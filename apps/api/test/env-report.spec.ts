@@ -49,6 +49,10 @@ describe('env report (#1237)', () => {
     expect(envGroupOf('AI_READABLE_ENABLED')).toBe('publishing');
     expect(envGroupOf('AI_PLUGINS_ALLOW_PRIVATE_URLS')).toBe('ai');
     expect(envGroupOf('WEB_SOURCES_ENABLED')).toBe('connectors');
+    // The notes ceiling and the ADR's two note knobs, which land with their phases, share one group.
+    expect(envGroupOf('NOTES_ENABLED')).toBe('notes');
+    expect(envGroupOf('NOTE_AUDIO_RETENTION_DAYS')).toBe('notes');
+    expect(envGroupOf('NOTE_AUDIT_MAX_WORKSPACES')).toBe('notes');
     expect(KEYS.filter((k) => envGroupOf(k) === 'other')).toEqual([]);
   });
 });

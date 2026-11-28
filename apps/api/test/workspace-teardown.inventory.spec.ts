@@ -38,6 +38,20 @@ describe('workspace teardown inventory', () => {
     expect(WORKSPACE_ROWS).not.toContain('Note');
   });
 
+  it('keeps both filing columns nullable on every reference model', () => {
+    // `nullWorkspaceReferences` writes `workspaceId: null, projectId: null`; a model missing either column,
+    // or carrying it as required, would make the teardown transaction throw and the workspace never delete.
+    const fieldsOf = (name: string) => models.find((m) => m.name === name)!.fields;
+    const unusable = WORKSPACE_REFERENCE_ROWS.filter((m) => {
+      const fields = fieldsOf(m);
+      return (
+        !fields.some((f) => f.name === 'workspaceId' && !f.isRequired) ||
+        !fields.some((f) => f.name === 'projectId' && !f.isRequired)
+      );
+    });
+    expect(unusable).toEqual([]);
+  });
+
   it('clears what RESTRICTs a parent before the parent', () => {
     const at = (m: Prisma.ModelName) => WORKSPACE_ROWS.indexOf(m);
     expect(at('WorkflowRun')).toBeLessThan(at('WorkflowDefinition'));

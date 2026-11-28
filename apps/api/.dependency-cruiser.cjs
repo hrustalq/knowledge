@@ -395,11 +395,13 @@ module.exports = {
       name: 'no-orphans',
       comment:
         'A module nothing imports is either dead or a forgotten wiring step. Entrypoints, ' +
-        'declaration files and standalone scripts are legitimately unreferenced.',
+        'declaration files and standalone scripts are legitimately unreferenced. So is a ' +
+        '`*.inventory.ts`: it is a catalogue a spec enforces, and docs/features/88 files one ' +
+        'before the route that will read it exists.',
       severity: 'error',
       from: {
         orphan: true,
-        pathNot: '\\.d\\.ts$|^src/(main|worker\\.main|mcp\\.main|learner\\.main)\\.ts$|^src/scripts/',
+        pathNot: '\\.d\\.ts$|^src/(main|worker\\.main|mcp\\.main|learner\\.main)\\.ts$|^src/scripts/|\\.inventory\\.ts$',
       },
       to: {},
     },

@@ -229,9 +229,10 @@ type ReferenceDelegate = {
  * `workspace_id` and `project_id` are filing hints, not ownership
  * (docs/features/88): the row survives the workspace, and this sweep never
  * deletes it. Both columns are nulled together because they are one filing —
- * a note's `workspace_id` follows a project's moves, so a row naming this
- * workspace has a `project_id` inside it or null. A future `reference` model
- * must keep both columns nullable, or this UPDATE has nowhere to write.
+ * the ADR makes `workspace_id` follow a project's moves (§ Deletion 3), so a
+ * row naming this workspace will carry a `project_id` inside it or null. A
+ * future `reference` model must keep both columns nullable, or this UPDATE has
+ * nowhere to write.
  */
 export async function nullWorkspaceReferences(
   tx: Prisma.TransactionClient,

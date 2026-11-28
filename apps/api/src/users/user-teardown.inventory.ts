@@ -1,5 +1,3 @@
-import type { Prisma } from '@prisma/client';
-
 /**
  * What a future account-deletion route must do with each table (#1391,
  * docs/features/88 § Deletion 1).
@@ -18,7 +16,9 @@ import type { Prisma } from '@prisma/client';
  * Every Prisma model with an `ownerId`/`userId` column is filed —
  * `user-teardown.inventory.spec.ts` fails when one is not — so the first route
  * that deletes an account cannot orphan a row, and the note models are filed
- * here before their tables exist rather than after rows do.
+ * here before their tables exist rather than after rows do. Object-storage
+ * prefixes are listed beside the models (`USER_TEARDOWN_PREFIXES`): they are
+ * not rows, and nothing else sweeps them.
  */
 export type UserTeardownDisposition = 'cascade' | 'delete' | 'keep';
 
@@ -65,6 +65,19 @@ export const USER_TEARDOWN = {
   NoteReference: 'keep',
   NoteFinding: 'keep',
 } as const satisfies Record<string, UserTeardownDisposition>;
+
+/**
+ * Object-storage prefixes an account-deletion route must handle, relative to
+ * the bucket (`{ownerId}` is substituted per person).
+ *
+ * Not rows, so no model can carry them: `users/{ownerId}/` holds a person's
+ * note audio (docs/features/88 § *Audio and object layout*), outside every
+ * `workspaces/{ws}/` prefix, so workspace teardown never touches it and no
+ * cascade reaches it. The route substitutes the id and hands each prefix to
+ * `StorageService.purgePrefix`. A prefix must keep the `{ownerId}` placeholder
+ * and end in `/` — a prefix without it would span every person's objects.
+ */
+export const USER_TEARDOWN_PREFIXES = ['users/{ownerId}/'] as const;
 
 /** Note models the ADR files before their tables exist (#1393/#1394). */
 export const USER_TEARDOWN_FORWARD = ['NoteReference', 'NoteFinding', 'NoteJob'] as const;

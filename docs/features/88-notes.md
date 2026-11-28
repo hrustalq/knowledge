@@ -170,8 +170,9 @@ model NoteFinding {
 ```
 
 A `NoteJob` outbox row (the `IngestionJob` shape: `status`, `attempts`, `error`, claim by status) is written in the
-same transaction as a note write; the worker chunks, embeds and queues the audit. Chunk text lives in the note index,
-not in a second PG table: `notes.transcript` is the truth and the index is derived from it.
+same transaction as a note write that has work to do — from phase 2's transcription on. Phase 1 writes the row and
+nothing else. Chunk text lives in the note index, not in a second PG table: `notes.transcript` is the truth and the
+index is derived from it.
 
 ### Refs are references, and what that means in practice
 
@@ -498,8 +499,10 @@ No code ships with this document. When phase 1 lands it introduces:
   `NOTE_AUDIT_MAX_WORKSPACES` (10). Audio format and length ceilings reuse the memo block
   (`MEMO_MAX_BYTES`, `MEMO_MAX_MINUTES`) — one speech pipeline, one ceiling — while retention is personal and gets its
   own name. `TRANSCRIPTION_*` is read unchanged.
-- **Migration**: `notes`, `note_references`, `note_findings`, `note_jobs`, `note_settings`, plus the GIN index on
-  `notes.transcript`. Additive and nullable throughout; it survives a rollback.
+- **Migration**, phase by phase, each additive and nullable and none needing a backfill: `notes` in #1407;
+  `note_settings` with the person's switch in #1408; `note_jobs` with transcription in #1393; `note_references` and
+  `note_findings` with the auditor in #1394; the GIN index on `notes.transcript` with search in #1395. Every one
+  survives a rollback.
 - **`AiUsageOperation`** gains `note-audit`; transcription keeps `transcription`. Spend is the owner's, and
   `assertWithinBudget` runs before a transcription and before a re-audit.
 - **Teardown**: `Note` joins `WORKSPACE_TEARDOWN` as the new `reference` disposition (with the spec change), and the

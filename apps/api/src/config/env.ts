@@ -787,6 +787,14 @@ export const envSchema = z.object({
   MEMO_AUDIO_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
 
   /**
+   * The notes ceiling (#1390, docs/features/88): a note is a person's own row,
+   * outside every workspace, and this is the server-wide switch over it. Off,
+   * every `/v1/notes` route 404s and the `notes` toolset is never offered. No
+   * route mounts before #1408, so it ships off and changes nothing yet.
+   */
+  NOTES_ENABLED: boolish(false),
+
+  /**
    * Git remote (#636, docs/features/71). Commit emails are
    * `<userId>@users.noreply.<domain>`, never a person's address. Frozen into
    * each commit as it is written, so a change applies to new commits only.

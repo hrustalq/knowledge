@@ -153,6 +153,7 @@ const GROUP_PREFIXES: Record<string, EnvGroup> = {
   HARVEST_: 'chat',
 
   MEMO_: 'memos',
+  NOTES_: 'notes',
 
   LIVE_: 'live',
   COLLAB_: 'live',

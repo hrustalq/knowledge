@@ -35,6 +35,7 @@
     "./flows": "./src/flows/index.ts",
     "./embeds": "./src/embeds/index.ts",
     "./memos": "./src/memos/index.ts",
+    "./notes": "./src/notes/index.ts",
     "./memory": "./src/memory/index.ts",
     "./blueprints": "./src/blueprints/index.ts",
     "./admin": "./src/admin/index.ts",

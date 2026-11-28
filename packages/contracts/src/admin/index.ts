@@ -22,6 +22,7 @@ export const ENV_GROUPS = [
   'connectors',
   'chat',
   'memos',
+  'notes',
   'live',
   'other',
 ] as const;

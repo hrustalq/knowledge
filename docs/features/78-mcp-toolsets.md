@@ -62,13 +62,19 @@ The registrar files in `apps/api/src/mcp/tools/` are not the grouping and were n
 
 ## The offer
 
-A tool is offered when `isOffered` passes three filters:
+A tool is offered when `isOffered` passes four filters:
 
 1. **The key's scope.** A read key keeps the reads, a capture key the reads and
    `CAPTURE_TOOLS` (unchanged, doc 33).
 2. **The key's own toolset list**, when it has one (below).
 3. **Its toolset's section is on somewhere.** `offSections` holds the sections that are
    off, or unavailable on this server, in **every** workspace the connection reaches.
+4. **A toolset with no section has its own switch.** `notes` belongs to no workspace section, so
+   `offSections` can never hide it: its switch is the person's own row (#1390 § Auth). The caller
+   computes `offToolsets` the way it computes `offSections` — `McpService.offToolsetsFor`, one
+   query, passed in `McpExtras`, read for `initialize` / `tools/list` and the connection page, once
+   at startup for stdio. A failed read **withholds** `notes`; the per-call `guard.notes` still 404s
+   after a settings change.
 
 ### Several workspaces: the union
 

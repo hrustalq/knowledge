@@ -41,6 +41,8 @@ import { ExportService } from '../export/export.service.js';
 import type { Principal } from '../auth/principal.js';
 import { FlowsService } from '../flows/flows.service.js';
 import { MemosService } from '../memos/memos.service.js';
+import { NotesService } from '../notes/notes.service.js';
+import { NoteSettingsService } from '../notes/note-settings.service.js';
 import { EmbedsService } from '../embeds/embeds.service.js';
 import { CaptureService } from '../captures/capture.service.js';
 import { ComponentUsagesService } from '../components/component-usages.service.js';
@@ -128,6 +130,8 @@ export class McpServices {
     readonly memos: MemosService,
     readonly blueprints: BlueprintsService,
     readonly scaffolds: ProjectScaffoldService,
+    readonly notes: NotesService,
+    readonly noteSettings: NoteSettingsService,
   ) {}
 
   webUrl(): string {
@@ -227,6 +231,13 @@ export class McpServices {
       exportJob: (id: string, role: WorkspaceRole) => check(() => this.access.workspaceOf('export', id), role),
       // The workspace only; whether the caller uploaded it is MemosService's 404 (#551).
       memo: (id: string, role: WorkspaceRole) => check(() => this.access.workspaceOf('memo', id), role),
+      /**
+       * The notes gate (#1390 § Auth, #1410): `assertEnabled` — the env ceiling and
+       * the person's own switch, read on execution. A note has no workspace, so this
+       * is the explicit assertion `@Access` would otherwise make; the owner check of a
+       * named note stays `NoteAccessService.require` (a bare 404) inside the service.
+       */
+      notes: () => this.notes.assertEnabled(principal),
     };
   }
 }

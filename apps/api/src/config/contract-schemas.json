@@ -18577,6 +18577,7 @@
       "agents",
       "insights",
       "memos",
+      "notes",
       "sharing",
       "embeds",
       "chat",
@@ -18588,7 +18589,8 @@
     "type": "string",
     "enum": [
       "section-off",
-      "key-toolsets"
+      "key-toolsets",
+      "person-off"
     ]
   },
   "MePermissionsResponse": {

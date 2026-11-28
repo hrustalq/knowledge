@@ -1,11 +1,11 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CAPTURE_KIT_CLIENTS, MCP_LEARNING_TARGET, SKILL_DIRS, SKILL_DIR_KEYS, mcpClients, type CaptureKitClient, type SkillDirKey } from '@knowledge/contracts';
-import type { CaptureKitResponse, McpSkillStamp, McpToolSummary, SkillStackResponse, WorkspaceFeature, WorkspaceRole } from '@knowledge/contracts';
+import type { CaptureKitResponse, McpSkillStamp, McpToolSummary, McpToolset, SkillStackResponse, WorkspaceFeature, WorkspaceRole } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { DEV_PRINCIPAL, type Principal } from '../auth/principal.js';
-import { CAPTURE_TOOLS, MCP_SERVER_NAME, authoringOf, featureOfTool, instructionsFor, isOffered, settleTools, trackTools } from './mcp-tools.js';
+import { CAPTURE_TOOLS, MCP_SERVER_NAME, authoringOf, featureOfTool, instructionsFor, isOffered, offeredToolsets, settleTools, trackTools } from './mcp-tools.js';
 import { publishModeOf } from '../auth/editing-policy.service.js';
 import { CAPTURE_KIT_VERSION, renderCaptureKit, renderCaptureKitInstaller } from './capture-kit.js';
 import { renderSetupInstaller, type SetupInput } from './setup.js';
@@ -27,6 +27,7 @@ import { McpServices } from './mcp-services.js';
 import { registerSearchTools } from './tools/search.js';
 import { registerPagesTools } from './tools/pages.js';
 import { registerWorkspaceTools } from './tools/workspace.js';
+import { registerNotesTools } from './tools/notes.js';
 import { registerConnectorsTools } from './tools/connectors.js';
 import { registerGraphTools } from './tools/graph.js';
 import { registerAgentsTools } from './tools/agents.js';
@@ -136,23 +137,36 @@ export interface McpExtras {
    * caller. Absent offers every section's tools — the per-call gate is the check.
    */
   offSections?: readonly WorkspaceFeature[];
+  /**
+   * Toolsets withheld for a reason no workspace owns (#1410): `notes` until the
+   * person turns notes on. Computed by the caller like `offSections`, because the
+   * read is async and `buildServer` stays synchronous.
+   */
+  offToolsets?: readonly McpToolset[];
 }
 
 
 @Injectable()
 export class McpService extends McpServices {
+  private readonly logger = new Logger(McpService.name);
+
   async serveStdio(): Promise<void> {
     // ponytail: learnings read once at startup; a learning approved later reaches a restarted stdio server.
-    // Likewise the sections: one switched off later is refused per call until a restart drops its tools.
+    // Likewise the sections and the person's own switches: one turned off later is refused per call
+    // until a restart drops its tools.
     const offSections = await this.sectionsOffFor(DEV_PRINCIPAL);
-    const instructions = await this.instructionsFor(DEV_PRINCIPAL, offSections);
-    await this.buildServer(DEV_PRINCIPAL, { instructions, offSections }).server.connect(new StdioServerTransport());
+    const offToolsets = await this.offToolsetsFor(DEV_PRINCIPAL);
+    const instructions = await this.instructionsFor(DEV_PRINCIPAL, offSections, offToolsets);
+    await this.buildServer(DEV_PRINCIPAL, { instructions, offSections, offToolsets }).server.connect(new StdioServerTransport());
   }
 
   /** The instructions for the tools this caller is offered, plus the team guidance it is given (#305). */
-  async instructionsFor(principal: Principal, offSections?: readonly WorkspaceFeature[]): Promise<string> {
+  async instructionsFor(principal: Principal, offSections?: readonly WorkspaceFeature[], offToolsets?: readonly McpToolset[]): Promise<string> {
     const whoami = await this.whoami(principal);
-    return instructionsFor(principal, offSections, authoringOf(whoami.workspaces)) + renderMcpLearnings(await this.learningsFor(whoami), 'text');
+    return (
+      instructionsFor(principal, offSections, authoringOf(whoami.workspaces), offToolsets) +
+      renderMcpLearnings(await this.learningsFor(whoami), 'text')
+    );
   }
 
   /**
@@ -193,7 +207,7 @@ export class McpService extends McpServices {
   buildServer(principal: Principal, extras: McpExtras = {}): { server: McpServer; tools: McpToolSummary[] } {
     const server = new McpServer(
       { name: MCP_SERVER_NAME, version: PRODUCT_VERSION },
-      { instructions: extras.instructions ?? instructionsFor(principal, extras.offSections) },
+      { instructions: extras.instructions ?? instructionsFor(principal, extras.offSections, undefined, extras.offToolsets) },
     );
     // Every call is filed as `mcp` traffic (#79), whoever the principal is.
     const caller: AnalyticsCaller = { principal, channel: 'mcp', ...(extras.noTrack ? { noTrack: true } : {}) };
@@ -213,11 +227,22 @@ export class McpService extends McpServices {
       skill: () => this.skillFor(principal, undefined, extras),
       skillStamp: () => this.skillStampFor(principal, extras),
       stack: () => this.skillStackOf(principal, extras),
-      offered: (tool) => isOffered(tool, principal, extras.offSections),
+      offered: (tool) => isOffered(tool, principal, extras.offSections, extras.offToolsets),
+      offeredToolsets: async () => {
+        // A failed read withholds notes rather than failing whoami; the per-call guard still refuses.
+        const off =
+          extras.offToolsets ??
+          (await this.offToolsetsFor(principal).catch((err: unknown) => {
+            this.logger.warn({ err }, 'MCP note settings unavailable; the notes toolset is withheld');
+            return ['notes'] as const;
+          }));
+        return offeredToolsets((tool) => isOffered(tool, principal, extras.offSections, off));
+      },
     };
     registerSearchTools(ctx);
     registerPagesTools(ctx);
     registerWorkspaceTools(ctx);
+    registerNotesTools(ctx);
     registerConnectorsTools(ctx);
     registerGraphTools(ctx);
     registerAgentsTools(ctx);
@@ -240,7 +265,7 @@ export class McpService extends McpServices {
       registerDraftTools(server, { drafts: extras.drafts, principal, guard, json });
     }
 
-    return { server, tools: settleTools(handles, principal, extras.offSections) };
+    return { server, tools: settleTools(handles, principal, extras.offSections, extras.offToolsets) };
   }
 
   /** The SKILL.md for `principal` — see skill.ts. `url` overrides the endpoint it names. */
@@ -290,6 +315,15 @@ export class McpService extends McpServices {
   private async skillInput(principal: Principal, url: string | undefined, extras: McpExtras): Promise<SkillInput> {
     const whoami = await this.whoami(principal);
     const offSections = extras.offSections ?? (await this.features.offEverywhere(whoami.workspaces.map((w) => w.workspaceId)));
+    // The skill, the stack and the installer read the same offer: a route that passes neither
+    // still withholds a personal toolset the person turned off (#1410). A failed read withholds
+    // notes rather than failing the document, as the controller's own read does.
+    const offToolsets =
+      extras.offToolsets ??
+      (await this.offToolsetsFor(principal).catch((err: unknown) => {
+        this.logger.warn({ err }, 'MCP note settings unavailable; the notes toolset is withheld');
+        return ['notes'] as const;
+      }));
     return {
       url: url ?? this.publicUrl(),
       serverName: MCP_SERVER_NAME,
@@ -297,7 +331,7 @@ export class McpService extends McpServices {
       authMode: this.config.get('AUTH_MODE') === 'api-key' ? 'api-key' : 'none',
       webUrl: this.webUrl(),
       whoami,
-      tools: this.toolsFor(principal, { ...extras, offSections }),
+      tools: this.toolsFor(principal, { ...extras, offSections, offToolsets }),
       learnings: await this.learningsFor(whoami),
       git: this.config.get('GIT_REMOTE_ENABLED') === true && !offSections.includes('git'),
     };
@@ -446,6 +480,16 @@ export class McpService extends McpServices {
   async sectionsOffFor(principal: Principal): Promise<WorkspaceFeature[]> {
     const { workspaces } = await this.reachable(principal);
     return this.features.offEverywhere(workspaces.map((w) => w.id));
+  }
+
+  /**
+   * The toolsets a caller's own settings withhold (#1410): `notes` until
+   * `NOTES_ENABLED` and the person's row are both on (`NoteSettingsService.availableFor`,
+   * the predicate every notes route asks). One query, read per request;
+   * stdio reads it once at startup, as it does the sections.
+   */
+  async offToolsetsFor(principal: Principal): Promise<McpToolset[]> {
+    return (await this.noteSettings.availableFor(principal)) ? [] : ['notes'];
   }
 
   async whoami(principal: Principal): Promise<McpWhoami> {

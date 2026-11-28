@@ -6,7 +6,7 @@ import { StorageService } from '../storage/storage.service.js';
 import { GraphService } from '../graph/graph.service.js';
 import { FULLTEXT_PROVIDER, type FulltextProvider } from '../fulltext/fulltext.provider.js';
 import { ProjectCascadeService } from '../projects/project-cascade.service.js';
-import { WORKSPACE_ROWS } from './workspace-teardown.inventory.js';
+import { WORKSPACE_ROWS, nullWorkspaceReferences } from './workspace-teardown.inventory.js';
 import { ReadCache } from '../cache/read-cache.service.js';
 
 /** Pages per transaction: each batch commits on its own, so an interrupted teardown resumes where it stopped. */
@@ -25,6 +25,9 @@ type WorkspaceDelegate = { deleteMany(args: { where: { workspaceId: string } }):
  *
  * Pages go through `cascadeDocuments` rather than a second teardown of the
  * revision DAG; the rest is the `workspace` list of the inventory, in order.
+ * The `reference` rows (a note) are unfiled first — their `workspace_id` and
+ * `project_id` nulled — and only then are the rows and projects deleted, so a
+ * kept row never has to be cleared after what it names is gone.
  * External failures are logged and swallowed: the rows are gone, what is left
  * is unreferenced garbage, and nothing can read the workspace any more.
  *
@@ -90,6 +93,8 @@ export class WorkspaceTeardownService {
       async (tx) => {
         // The one child whose FK does not cascade and which has no workspace_id.
         await tx.assistantMessage.deleteMany({ where: { thread: { workspaceId } } });
+        // Kept rows stop naming the workspace before its projects are gone.
+        await nullWorkspaceReferences(tx, workspaceId);
         for (const model of WORKSPACE_ROWS) await delegateOf(tx, model).deleteMany({ where: { workspaceId } });
       },
       // ponytail: one transaction for every event table; batch page_views / chat_messages if a workspace outgrows the timeout.

@@ -17,6 +17,12 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The note row exists — the first slice of voice notes (#1407).** A `notes` table that belongs to a person, not to
+  a workspace: `owner_id` is the access rule, and the optional `workspace_id`/`project_id` are filing hints that
+  grant nothing, so deleting a workspace or leaving it will not take a note with it. Alongside it, the shared
+  `@knowledge/contracts/notes` types the API and MCP phases will speak. Nothing is mounted yet: no route, no service,
+  no tool, and `NOTES_ENABLED` defaults to off, so there is nothing to open.
+
 - **A `plantuml` fence draws UML and C4 diagrams (#1388).** Use case, component, class, sequence and the rest of
   PlantUML, plus C4-PlantUML (`!include <C4/C4_Context>`), now render in the read view, the editor, share links and
   both export formats instead of showing as a code block. The official `@plantuml/core` engine (PlantUML compiled to
@@ -42,6 +48,13 @@ in the pull request that introduces them — see
 - **The Oh My Pi setup note no longer prescribes a new session (#1365).** Upstream now waits for configured MCP
   servers before headless turns; the workaround applied to 16.3.0 and earlier. Doc 33 links each remaining vendor
   warning to its upstream report.
+
+### Operations
+
+- **#1407 notes scaffold.** One migration (`20270212100000_notes`): one new table, additive and expand-only — no
+  backfill and no foreign keys, so it survives a rollback and the previous release never reads it. `NOTES_ENABLED`
+  (default `false`) is the notes ceiling and is documented in `.env.example`; no `/v1/notes` route is mounted yet, so
+  turning it on changes nothing.
 
 ## [0.64.0] — 2026-11-21
 

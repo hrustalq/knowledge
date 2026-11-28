@@ -4984,6 +4984,59 @@ model PlaudImport {
   @@map("plaud_imports")
 }
 
+/// A person's note (#1390, docs/features/88): something they want to remember,
+/// created from a transcript or audio, readable from any workspace or none.
+/// `owner_id` is the ACL; the two refs are filing hints and carry no rights.
+/// Never a page: it has no `documents` row, no graph vertex and no `AccessScope`.
+model Note {
+  id          String  @id @default(uuid()) @db.Uuid
+  /// users.id. No FK (house policy) — the dev principal has no users row.
+  ownerId     String  @map("owner_id") @db.Uuid
+  /// Optional reference, never ownership: null = unfiled. No FK.
+  workspaceId String? @map("workspace_id") @db.Uuid
+  /// Optional reference, never ownership: where the audit starts. No FK — a
+  /// project move must re-point it, which a foreign key never sees.
+  projectId   String? @map("project_id") @db.Uuid
+
+  /// When the thing happened (a walk, a call), not when the row was made.
+  occurredAt DateTime? @map("occurred_at") @db.Timestamptz
+
+  title      String
+  /// NOTE_SOURCES: manual | audio | plaud | zoom | slack | webhook.
+  source     String  @default("manual")
+  /// The source system's id; (owner, source, external_id) is the ingestion key.
+  externalId String? @map("external_id")
+
+  /// NOTE_STATUSES: draft → transcribing → indexing → ready | failed.
+  status String  @default("draft")
+  /// The step a failed note failed in, so a failure is resumable and not a dead end.
+  stage  String?
+  error  String?
+
+  /// NoteSegment[] — masked before it is written (one masker per note).
+  transcript Json?
+  language   String?
+  summary    String?
+  /// NoteAuditScope — { mode: 'all' | 'projects' | 'none', projectIds? }.
+  /// Null reads as all. Fixed by the ADR; #1409 writes it.
+  auditScope Json?   @map("audit_scope")
+
+  /// The person's language, frozen at create; the ADR's row carries it and the
+  /// web/ingestion phases read it. Nothing in this phase does.
+  locale     String  @default("en")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  /// One note per source record per person. NULLs never collide in PostgreSQL,
+  /// so manual notes (no external id) are not constrained by this key.
+  @@unique([ownerId, source, externalId])
+  @@index([ownerId, createdAt])
+  @@index([ownerId, workspaceId])
+  @@index([status])
+  @@map("notes")
+}
+
 /// A memory bank (#986): where an agent keeps what it learns for itself. One
 /// per (workspace, `bank_id`), the free-text id a Hindsight client names it by.
 /// Never a page: its memories are read only through the bank.

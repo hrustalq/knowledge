@@ -54,6 +54,7 @@
         "connectors": "Connectors",
         "chat": "Chat",
         "memos": "Memos",
+        "notes": "Notes",
         "live": "Live updates and co-editing",
         "other": "Other"
       }

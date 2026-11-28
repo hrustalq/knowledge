@@ -60,6 +60,9 @@ model Note {
   /// Optional reference, never ownership. No FK.
   projectId   String? @map("project_id") @db.Uuid
 
+  /// When the thing happened (a walk, a call), not when the row was made.
+  occurredAt  DateTime? @map("occurred_at") @db.Timestamptz
+
   title       String
   /// NOTE_SOURCES: manual | audio | plaud | zoom | slack | webhook.
   source      String  @default("manual")
@@ -77,6 +80,10 @@ model Note {
   summary        String?  // the recap, written by note-auditor
   errorAnalysis  Json?    // { wentWrong, cause, fix, findingIds }
   durationSeconds Int?    @map("duration_seconds")
+
+  /// NoteAuditScope — { mode: 'all' | 'projects' | 'none', projectIds? }.
+  /// Stored from phase 1, read by note-auditor from phase 3; null reads as all.
+  auditScope    Json?    @map("audit_scope")
 
   /// `users/{ownerId}/notes/{id}/source.<ext>`; kept after a purge so the
   /// delete path never has to guess it.
@@ -97,6 +104,7 @@ model Note {
   @@unique([ownerId, source, externalId])
   @@index([ownerId, createdAt])
   @@index([ownerId, workspaceId])
+  @@index([status])
   @@map("notes")
 }
 ```
@@ -350,7 +358,7 @@ No route carries a workspace id in its path. Each is `@Returns`-typed and its ha
 | `GET /v1/notes` | read | the owner's library, cursor-paged; filters `workspaceId`, `projectId`, `status`; never selects `transcript` (the list's `omit`) |
 | `GET /v1/notes/:id` | read | the note, `references[]` with absolute links, `findings[]` grouped by workspace, `summary`, `errorAnalysis`, `progress` |
 | `GET /v1/notes/search` | read | the owner-scoped index; `?q&limit&workspaceId`; returns notes with the citing `segmentIndex` |
-| `PATCH /v1/notes/:id` | write | `{ title?, workspaceId?, projectId? }` — rename, file or unfile |
+| `PATCH /v1/notes/:id` | write | `{ title?, workspaceId?, projectId?, auditScope? }` — rename, file or unfile, narrow the audit; `projectId: null` unfiles |
 | `DELETE /v1/notes/:id` | write | row + children + vectors + audio versions |
 | `POST /v1/notes/:id/re-audit` | write, unpinned | queue the audit again |
 | `PATCH /v1/me/notes` | session | `{ enabled }` — the person's own switch |
@@ -387,9 +395,13 @@ wrapped `wrapUntrusted(…, 'note')`; the transcript is what a third party said.
 
 - **Enumeration.** `workspace_members` rows for the owner with `role != 'guest'` — the `WORKSPACE_READER` rule, because
   `requireRole(viewer)` refuses a guest and an audit "within" a workspace a person only holds page grants on is not a
-  workspace pass. Ordered: the filed workspace first, then the owner's memberships newest-first, capped by
-  `NOTE_AUDIT_MAX_WORKSPACES` (default 10). Skipped workspaces are counted on the note (`audit.skipped`), so a partial
-  audit says it is partial instead of implying it read everything.
+  workspace pass. `audit_scope` narrows the set first: `all` (or null) = every membership; `projects` = only the
+  workspaces holding one of `projectIds`, and inside them only those projects; `none` = the note is never audited.
+  Each id is checked with `canSeeProject` **at write** and again **at each pass**, so a project the owner lost access
+  to drops out of the audit instead of failing it — and the note is not edited to forget it. Ordered: the filed
+  workspace first, then the owner's memberships newest-first, capped by `NOTE_AUDIT_MAX_WORKSPACES` (default 10).
+  Skipped workspaces are counted on the note (`audit.skipped`), so a partial audit says it is partial instead of
+  implying it read everything.
 - **One pass, one workspace.** Each pass is its own `agent_runs` row — `workspace_id` = that workspace,
   `subject_key = note:<id>`, `trigger: 'manual'`, running as the owner through `principalFor` — with its own
   `PermissionService.scopeFor(principal, workspaceId)`. **No prompt ever carries text from two workspaces**; findings

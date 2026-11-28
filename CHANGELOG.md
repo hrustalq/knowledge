@@ -17,6 +17,16 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A note can be filed to a project and its audit narrowed (#1409, phase 1.3 of voice notes).**
+  `PATCH /v1/notes/:id` renames a note, files it to a workspace or to a project the owner can read right now, unfiles
+  it (`workspaceId: null`) or clears the project alone (`projectId: null`), and stores its `auditScope` — every
+  membership (`all`, which a null scope reads as), only the listed projects, or none. Filing a project files the note
+  where the project lives; moving or removing the workspace drops a project that no longer belongs, so the two refs
+  never disagree, and a create that names a project applies the same check and files the note there too. A project that
+  is missing or restricted away answers one 400 that never confirms it exists; one outside the key's pin or outside the
+  owner's memberships is refused with the same 403 any workspace route gives. `auditScope` is stored and read back, and
+  used by nobody until the auditor lands in phase 3.
+
 - **A person can keep notes of their own, and nobody else can read them (#1408, phase 1.2 of voice notes).**
   `POST /v1/notes` creates a note from a transcript, `GET /v1/notes` lists the owner's library newest-first with
   cursor paging, `GET /v1/notes/:id` returns one with its transcript, and `DELETE /v1/notes/:id` removes it. The

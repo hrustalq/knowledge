@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { NoteDetailResponse, NoteListResponse } from '@knowledge/contracts';
 import { CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
-import { CreateNoteDto, ListNotesQueryDto } from './dto/notes.dto.js';
+import { CreateNoteDto, ListNotesQueryDto, UpdateNoteDto } from './dto/notes.dto.js';
 import { NotesService } from './notes.service.js';
 
 /**
@@ -44,6 +44,18 @@ export class NotesController {
   async get(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<NoteDetailResponse> {
     await this.notes.assertEnabled(principal);
     return this.notes.get(principal, id);
+  }
+
+  @Patch(':id')
+  @Returns('NoteDetailResponse')
+  @ApiOperation({ summary: 'Rename, file or unfile a note, and narrow its audit; another person’s id is a bare 404' })
+  async patch(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateNoteDto,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<NoteDetailResponse> {
+    await this.notes.assertEnabled(principal);
+    return this.notes.patch(principal, id, dto);
   }
 
   @Delete(':id')

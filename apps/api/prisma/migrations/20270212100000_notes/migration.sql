@@ -1,6 +1,7 @@
 -- The note row (docs/features/88, #1407). Additive and expand-only: one new
--- table, every column nullable or defaulted, no foreign keys and no backfill,
--- so the previous release never reads it and a rollback drops nothing it wrote.
+-- table, no foreign keys and no backfill (its NOT NULL columns start on an
+-- empty table), so the previous release never reads it and a rollback drops
+-- nothing it wrote.
 CREATE TABLE "notes" (
     "id" UUID NOT NULL,
     "owner_id" UUID NOT NULL,

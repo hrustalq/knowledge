@@ -395,13 +395,15 @@ module.exports = {
       name: 'no-orphans',
       comment:
         'A module nothing imports is either dead or a forgotten wiring step. Entrypoints, ' +
-        'declaration files and standalone scripts are legitimately unreferenced. So is a ' +
-        '`*.inventory.ts`: it is a catalogue a spec enforces, and docs/features/88 files one ' +
-        'before the route that will read it exists.',
+        'declaration files and standalone scripts are legitimately unreferenced. So is the ' +
+        'account-teardown inventory: docs/features/88 § Deletion 1 files it before the route ' +
+        'that will read it exists, and its spec is what keeps it honest. Named by file on ' +
+        'purpose — another such inventory adds itself here when it ships.',
       severity: 'error',
       from: {
         orphan: true,
-        pathNot: '\\.d\\.ts$|^src/(main|worker\\.main|mcp\\.main|learner\\.main)\\.ts$|^src/scripts/|\\.inventory\\.ts$',
+        pathNot:
+          '\\.d\\.ts$|^src/(main|worker\\.main|mcp\\.main|learner\\.main)\\.ts$|^src/scripts/|^src/users/user-teardown\\.inventory\\.ts$',
       },
       to: {},
     },

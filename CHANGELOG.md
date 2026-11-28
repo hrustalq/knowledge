@@ -51,10 +51,10 @@ in the pull request that introduces them — see
 
 ### Operations
 
-- **#1407 notes scaffold.** One migration (`20270212100000_notes`): one new table, additive and expand-only — every
-  column nullable or defaulted, no backfill, no foreign keys — so it survives a rollback and the previous release
-  never reads it. `NOTES_ENABLED` (default `false`) is the notes ceiling and is documented in `.env.example`; no
-  `/v1/notes` route is mounted yet, so turning it on changes nothing.
+- **#1407 notes scaffold.** One migration (`20270212100000_notes`): one new table, additive and expand-only — no
+  backfill and no foreign keys, so it survives a rollback and the previous release never reads it. `NOTES_ENABLED`
+  (default `false`) is the notes ceiling and is documented in `.env.example`; no `/v1/notes` route is mounted yet, so
+  turning it on changes nothing.
 
 ## [0.64.0] — 2026-11-21
 

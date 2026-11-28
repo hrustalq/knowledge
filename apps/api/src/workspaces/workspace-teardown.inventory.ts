@@ -233,6 +233,10 @@ type ReferenceDelegate = {
  * row naming this workspace will carry a `project_id` inside it or null. A
  * future `reference` model must keep both columns nullable, or this UPDATE has
  * nowhere to write.
+ *
+ * The match is `workspace_id`: a row filed only to a project of this workspace
+ * (no `workspace_id`) is not unfiled here. #1409's filing rule is what keeps the
+ * two columns in step; if it does not, this needs a second, project-scoped pass.
  */
 export async function nullWorkspaceReferences(
   tx: Prisma.TransactionClient,

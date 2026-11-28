@@ -45,7 +45,7 @@ export const USER_TEARDOWN = {
   SsoAuthRequest: 'delete',
   PlaudLink: 'delete',
   ExternalIdentity: 'delete',
-  // Work for a note nobody can read again (#1394): it goes with the account.
+  // Work for a note nobody can read again (#1393, transcription): it goes with the account.
   NoteJob: 'delete',
 
   // Deliberately survives the person.
@@ -70,14 +70,16 @@ export const USER_TEARDOWN = {
  * Object-storage prefixes an account-deletion route must handle, relative to
  * the bucket (`{ownerId}` is substituted per person).
  *
- * Not rows, so no model can carry them: `users/{ownerId}/` holds a person's
- * note audio (docs/features/88 § *Audio and object layout*), outside every
- * `workspaces/{ws}/` prefix, so workspace teardown never touches it and no
- * cascade reaches it. The route substitutes the id and hands each prefix to
- * `StorageService.purgePrefix`. A prefix must keep the `{ownerId}` placeholder
- * and end in `/` — a prefix without it would span every person's objects.
+ * Not rows, so no model can carry them, and none sits under `workspaces/{ws}/`:
+ * `users/{ownerId}/` is a person's note audio (docs/features/88 § *Audio and
+ * object layout*, the ADR's named entry) and `avatars/users/{ownerId}/` is their
+ * uploaded avatar (`StorageService.avatarObjectKey`). Workspace teardown touches
+ * neither and no cascade reaches them. The route substitutes the id and hands
+ * each prefix to `StorageService.purgePrefix`. A prefix must keep the
+ * `{ownerId}` placeholder and end in `/` — a prefix without it would span every
+ * person's objects.
  */
-export const USER_TEARDOWN_PREFIXES = ['users/{ownerId}/'] as const;
+export const USER_TEARDOWN_PREFIXES = ['users/{ownerId}/', 'avatars/users/{ownerId}/'] as const;
 
 /** Note models the ADR files before their tables exist (#1393/#1394). */
 export const USER_TEARDOWN_FORWARD = ['NoteReference', 'NoteFinding', 'NoteJob'] as const;

@@ -26,7 +26,7 @@ describe('user teardown inventory', () => {
     expect(unknown).toEqual([]);
   });
 
-  it('files every forward note model, with the disposition the ADR fixes', () => {
+  it('files every forward note model, with its disposition', () => {
     // Deleting any of these from the map while keeping it forward would otherwise pass both tests above:
     // the note children carry no `ownerId`/`userId`, so the completeness check never sees them.
     for (const model of USER_TEARDOWN_FORWARD) expect(Object.keys(USER_TEARDOWN)).toContain(model);

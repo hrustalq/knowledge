@@ -715,6 +715,18 @@ export interface MeResponse {
    * a platform admin or the dev principal, and no key pins them to one workspace.
    */
   canCreateWorkspace: boolean;
+  /**
+   * Notes are available to this caller **now** — `NOTES_ENABLED` (the server
+   * ceiling) AND their own switch (`PATCH /v1/me/notes`). False means every
+   * `/v1/notes` route answers 404 and no notes tool is offered, so a client
+   * must not show an entry point it would be refused at.
+   *
+   * The API always answers it; it is optional only because the typed client
+   * (`@knowledge/api-client/schema.d.ts`) is regenerated at release, and a
+   * feature PR does not carry that artifact. A client must read an absent value
+   * as false — never as "the question was not asked".
+   */
+  notesEnabled?: boolean;
   /** Empty in dev mode (the dev principal is admin+operator everywhere). */
   memberships: WorkspaceMembership[];
 }

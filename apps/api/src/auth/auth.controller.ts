@@ -19,6 +19,7 @@ import { toCsv } from '../analytics/analytics-csv.js';
 import type { Principal } from './principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { CachePolicy } from '../common/http-cache.js';
+import { NoteSettingsService } from '../notes/note-settings.service.js';
 
 @ApiTags('auth')
 // Sessions, keys and sign-in answers carry credentials: never kept (#472).
@@ -29,6 +30,7 @@ export class AuthController {
     private readonly access: AccessService,
     private readonly audit: AuditService,
     private readonly config: ConfigService<Env, true>,
+    private readonly noteSettings: NoteSettingsService,
   ) {}
 
   @Get('me')
@@ -41,6 +43,7 @@ export class AuthController {
       await this.access.memberships(principal),
       this.config.get('AUTH_REQUIRE_VERIFIED_EMAIL', { infer: true }),
       this.config.get('AUTH_SIGNUP_ENABLED', { infer: true }),
+      await this.noteSettings.availableFor(principal),
     );
   }
 

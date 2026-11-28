@@ -38,6 +38,7 @@ import { HomeModule } from './home/home.module.js';
 import { GlossaryModule } from './glossary/glossary.module.js';
 import { ImportModule } from './import/import.module.js';
 import { MemosModule } from './memos/memos.module.js';
+import { NotesModule } from './notes/notes.module.js';
 import { PlaudModule } from './plaud/plaud.module.js';
 import { WorkflowsModule } from './workflows/workflows.module.js';
 import { WorkflowMaterializeModule } from './workflows/workflow-materialize.module.js';
@@ -107,6 +108,7 @@ import { MemoryModule } from './memory/memory.module.js';
     GlossaryModule,
     ImportModule,
     MemosModule,
+    NotesModule,
     PlaudModule,
     WorkflowsModule,
     // API-only: materialisation writes pages, so it runs here and not in the

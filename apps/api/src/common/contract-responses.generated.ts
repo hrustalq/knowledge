@@ -278,6 +278,9 @@ import type {
   MethodologyPreviewResponse,
   MyDraftBranchResponse,
   MyLiveDraftResponse,
+  NoteDetailResponse,
+  NoteListResponse,
+  NoteSettingsResponse,
   NotificationPreferences,
   NotificationUnreadCountResponse,
   OAuthDecisionResponse,
@@ -677,6 +680,9 @@ export interface ContractResponses {
   MethodologyPreviewResponse: MethodologyPreviewResponse;
   MyDraftBranchResponse: MyDraftBranchResponse;
   MyLiveDraftResponse: MyLiveDraftResponse;
+  NoteDetailResponse: NoteDetailResponse;
+  NoteListResponse: NoteListResponse;
+  NoteSettingsResponse: NoteSettingsResponse;
   NotificationPreferences: NotificationPreferences;
   NotificationUnreadCountResponse: NotificationUnreadCountResponse;
   OAuthDecisionResponse: OAuthDecisionResponse;

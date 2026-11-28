@@ -17,6 +17,22 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A person can keep notes of their own, and nobody else can read them (#1408, phase 1.2 of voice notes).**
+  `POST /v1/notes` creates a note from a transcript, `GET /v1/notes` lists the owner's library newest-first with
+  cursor paging, `GET /v1/notes/:id` returns one with its transcript, and `DELETE /v1/notes/:id` removes it. The
+  transcript is masked before the single write — a spoken password, an email or a phone number is stored as a
+  placeholder, and one value said twice keeps one placeholder — so the row and the response never carry raw text.
+  A note belongs to its owner: another person's id, an unknown id and a platform admin all get the same bare 404,
+  and an API key pinned to a workspace sees only the notes filed there.
+
+  The second opt-in is the person's: `PATCH /v1/me/notes` turns their own notes on or off, and `GET /v1/me` now
+  reports `notesEnabled` as the effective answer — the server's `NOTES_ENABLED` **and** their switch. A client reads
+  it before offering a notes entry point.
+
+  **Operations:** the release adds the additive `note_settings` migration (one new table, no backfill; it survives a
+  rollback). `NOTES_ENABLED` still defaults to off, and every person's switch starts off, so both must be turned on
+  for a notes route to exist — with either off, every `/v1/notes` route answers 404.
+
 - **The note row exists — the first slice of voice notes (#1407).** A `notes` table that belongs to a person, not to
   a workspace: `owner_id` is the access rule, and the optional `workspace_id`/`project_id` are filing hints that
   grant nothing, so deleting a workspace or leaving it will not take a note with it. Alongside it, the shared

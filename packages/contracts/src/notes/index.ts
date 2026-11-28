@@ -64,6 +64,14 @@ export interface NoteDetailResponse {
   note: NoteDetail;
 }
 
+/**
+ * `PATCH /v1/me/notes` and nothing else: the stored switch that was just
+ * written, not the effective availability `MeResponse.notesEnabled` reports.
+ */
+export interface NoteSettingsResponse {
+  enabled: boolean;
+}
+
 /** A transcript-first create: manual by definition. `source`/`externalId` arrive with ingestion (#1397). */
 export interface CreateNoteInput {
   title: string;

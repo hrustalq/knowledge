@@ -13,6 +13,7 @@ export function toMeResponse(
   memberships: Pick<WorkspaceMember, 'workspaceId' | 'role' | 'trustedOperator' | 'capabilities' | 'source'>[],
   verificationRequired: boolean,
   signupEnabled: boolean,
+  notesEnabled: boolean,
 ): MeResponse {
   return {
     userId: principal.userId,
@@ -26,6 +27,7 @@ export function toMeResponse(
     emailVerified: principal.emailVerified ?? true,
     emailVerificationRequired: verificationRequired,
     canCreateWorkspace: workspaceCreationRefusal(principal, signupEnabled) === null,
+    notesEnabled,
     memberships: memberships.map((m) => ({
       workspaceId: m.workspaceId,
       role: m.role as WorkspaceRole,

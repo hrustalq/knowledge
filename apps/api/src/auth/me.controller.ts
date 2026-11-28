@@ -8,6 +8,7 @@ import type {
   ListSessionsResponse,
   MePermissionsResponse,
   MeResponse,
+  NoteSettingsResponse,
   RotateApiKeyResponse,
 } from '@knowledge/contracts';
 import { ConfigService } from '@nestjs/config';
@@ -16,7 +17,7 @@ import { toMeResponse } from './me-response.js';
 import { Access, CurrentPrincipal, SessionOnly, UnverifiedOk } from './access.decorator.js';
 import { AccessService } from './access.service.js';
 import type { Principal } from './principal.js';
-import { UpdateMeDto } from './me.dto.js';
+import { UpdateMeDto, SetNoteEnabledDto } from './me.dto.js';
 import { CreateApiKeyDto } from './api-keys.dto.js';
 import { ApiKeysService } from './api-keys.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -28,6 +29,7 @@ import { Returns } from '../common/returns.decorator.js';
 import { CachePolicy } from '../common/http-cache.js';
 import { PermissionsResolver } from '../permissions/permissions.resolver.js';
 import { WorkspaceQueryDto } from '../templates/templates.dto.js';
+import { NoteSettingsService } from '../notes/note-settings.service.js';
 
 /**
  * The caller's own account.
@@ -51,6 +53,7 @@ export class MeController {
     private readonly sessions: SessionsService,
     private readonly audit: AuditService,
     private readonly permissions: PermissionsResolver,
+    private readonly noteSettings: NoteSettingsService,
   ) {}
 
   @Get('permissions')
@@ -92,6 +95,21 @@ export class MeController {
       });
     }
     return this.meOf(next);
+  }
+
+  /**
+   * The person's own notes switch (docs/features/88 § Auth). Reachable while
+   * notes are off — it is the switch — and it answers with the stored value it
+   * just wrote, not the effective availability `GET /v1/me` reports. A session
+   * route in the key matrix, so a `kn_` key is refused before the handler.
+   */
+  @Patch('notes')
+  @Returns('NoteSettingsResponse')
+  @SessionOnly()
+  @ApiOperation({ summary: 'Turn my own notes on or off; every /v1/notes route follows it' })
+  async setNotes(@CurrentPrincipal() principal: Principal, @Body() dto: SetNoteEnabledDto): Promise<NoteSettingsResponse> {
+    await this.noteSettings.setEnabled(principal.userId, dto.enabled);
+    return { enabled: dto.enabled };
   }
 
   @Post('api-key')
@@ -176,6 +194,7 @@ export class MeController {
       await this.access.memberships(principal),
       this.config.get('AUTH_REQUIRE_VERIFIED_EMAIL', { infer: true }),
       this.config.get('AUTH_SIGNUP_ENABLED', { infer: true }),
+      await this.noteSettings.availableFor(principal),
     );
   }
 

@@ -5037,6 +5037,18 @@ model Note {
   @@map("notes")
 }
 
+/// The person's own notes switch (#1390, docs/features/88 § Auth). `NOTES_ENABLED`
+/// is the server ceiling; this row is the product switch, default off, and an
+/// absent row reads as off. No FK (house policy): the dev principal has no users row.
+model NoteSettings {
+  /// users.id.
+  userId    String   @id @map("user_id") @db.Uuid
+  enabled   Boolean  @default(false)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("note_settings")
+}
+
 /// A memory bank (#986): where an agent keeps what it learns for itself. One
 /// per (workspace, `bank_id`), the free-text id a Hindsight client names it by.
 /// Never a page: its memories are read only through the bank.

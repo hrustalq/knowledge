@@ -45,6 +45,8 @@ export const USER_TEARDOWN = {
   SsoAuthRequest: 'delete',
   PlaudLink: 'delete',
   ExternalIdentity: 'delete',
+  // A preference of a person who no longer exists has nothing to keep.
+  NoteSettings: 'delete',
   // Work for a note nobody can read again (#1393, transcription): it goes with the account.
   NoteJob: 'delete',
 

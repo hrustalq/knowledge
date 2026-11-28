@@ -121,6 +121,9 @@ export const WORKSPACE_TEARDOWN = {
   // A person's note (docs/features/88): the row outlives the workspace, which
   // the sweep nulls off it. Never deleted here — see `nullWorkspaceReferences`.
   Note: 'reference',
+  // The person's notes switch (#1408): it carries no `workspace_id`, and one
+  // workspace's death has nothing to do with a preference. It goes with the person.
+  NoteSettings: 'platform',
   // Memory banks (#986), leaves to root.
   MemoryTransferArchive: 'workspace',
   MemoryOperation: 'workspace',

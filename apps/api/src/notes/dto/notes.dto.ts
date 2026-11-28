@@ -3,21 +3,24 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayNotEmpty,
   IsArray,
   IsIn,
   IsInt,
   IsISO8601,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { NOTE_STATUSES, type NoteStatus } from '@knowledge/contracts';
+import { NOTE_AUDIT_MODES, NOTE_STATUSES, type NoteAuditMode, type NoteStatus } from '@knowledge/contracts';
 import { vmsg } from '../../common/validation.js';
 
 /** One stretch of speech as the caller sends it. Masked before it is stored; `speaker` is a label, never a person id. */
@@ -86,10 +89,73 @@ export class CreateNoteDto {
   @IsUUID()
   workspaceId?: string;
 
-  @ApiPropertyOptional({ format: 'uuid', description: 'Optional project reference; grants nothing and is not checked until #1409' })
+  @ApiPropertyOptional({ format: 'uuid', description: 'Optional filing; accepted only for a project you can read now, and it files the note to that project’s workspace' })
   @IsOptional()
   @IsUUID()
   projectId?: string;
+}
+
+/**
+ * The audit narrow (#1390 § Cross-workspace audit). `all` (or null) is every
+ * membership; `projects` only those listed; `none` never audits. `projectIds`
+ * is validated only for `projects` — for the other modes `@ValidateIf` skips it,
+ * and the service stores `{ mode }` alone, so a meaningless list is dropped
+ * rather than kept as dead JSON.
+ */
+export class NoteAuditScopeDto {
+  @ApiProperty({ enum: NOTE_AUDIT_MODES, description: 'Which memberships the auditor may read' })
+  @IsIn(NOTE_AUDIT_MODES as readonly string[], { message: vmsg('isIn') })
+  mode!: NoteAuditMode;
+
+  @ApiPropertyOptional({ type: [String], format: 'uuid', description: 'Required with mode=projects; 1–100, only projects you can read now' })
+  @ValidateIf((o: NoteAuditScopeDto) => o.mode === 'projects')
+  @ArrayNotEmpty()
+  @ArrayMaxSize(100, { message: vmsg('arrayMaxSize') })
+  @IsUUID('all', { each: true, message: vmsg('isUuid') })
+  projectIds?: string[];
+}
+
+/**
+ * `PATCH /v1/notes/:id` — every field optional; `null` clears a filing or the
+ * scope, an absent field is left alone. `title` is not nullable: the column is
+ * required, so an explicit `null` is a 400 (`@ValidateIf` on absence rather than
+ * `@IsOptional`, which would skip `null` too and reach `.trim()`).
+ */
+export class UpdateNoteDto {
+  @ApiPropertyOptional({ description: 'The note’s own title; trimmed, never a page’s title' })
+  @ValidateIf((o: UpdateNoteDto) => o.title !== undefined)
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(300, { message: vmsg('maxLength') })
+  title?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'File the note to a workspace you can read; null unfiles it and its project',
+  })
+  @IsOptional()
+  @IsUUID()
+  workspaceId?: string | null;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'File the note to a readable project (its workspace too); null clears the project only',
+  })
+  @IsOptional()
+  @IsUUID()
+  projectId?: string | null;
+
+  @ApiPropertyOptional({ type: NoteAuditScopeDto, nullable: true, description: 'The audit narrow; null clears it, which reads as all' })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => NoteAuditScopeDto)
+  auditScope?: NoteAuditScopeDto | null;
 }
 
 /** The owner's library, newest first, cursor-paged. */

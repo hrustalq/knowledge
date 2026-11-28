@@ -15,7 +15,9 @@ export type NoteSource = (typeof NOTE_SOURCES)[number];
 export const NOTE_STATUSES = ['draft', 'transcribing', 'indexing', 'ready', 'failed'] as const;
 export type NoteStatus = (typeof NOTE_STATUSES)[number];
 
-export type NoteAuditMode = 'all' | 'projects' | 'none';
+/** The audit narrow's modes (#1390 § Cross-workspace audit): every membership, only the listed projects, or never. */
+export const NOTE_AUDIT_MODES = ['all', 'projects', 'none'] as const;
+export type NoteAuditMode = (typeof NOTE_AUDIT_MODES)[number];
 /** Null reads as `all`. Fixed by the ADR; #1409 writes it. */
 export interface NoteAuditScope {
   mode: NoteAuditMode;

@@ -14,10 +14,13 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { Principal } from '../auth/principal.js';
 import { AccessService } from '../auth/access.service.js';
 import { createMasker } from '../common/mask.js';
+import { t } from '../i18n/t.js';
+import { canSeeProject } from '../permissions/access-scope.js';
+import { PermissionService } from '../permissions/permission.service.js';
 import { NoteAccessService } from './note-access.service.js';
 import { NoteSettingsService } from './note-settings.service.js';
 import { assertWorkspaceAllowed, filedWorkspace, noteFilterFor, noteScopeFor, pinOf } from './note-scope.js';
-import type { CreateNoteDto, ListNotesQueryDto } from './dto/notes.dto.js';
+import type { CreateNoteDto, ListNotesQueryDto, NoteAuditScopeDto, UpdateNoteDto } from './dto/notes.dto.js';
 
 /** A row as the list reads it: every column but the transcript. */
 type NoteRow = Omit<Note, 'transcript'>;
@@ -42,6 +45,7 @@ export class NotesService {
     private readonly access: NoteAccessService,
     private readonly settings: NoteSettingsService,
     private readonly roles: AccessService,
+    private readonly permissions: PermissionService,
   ) {}
 
   /**
@@ -64,16 +68,24 @@ export class NotesService {
    * A pinned key files the note to its workspace when the DTO names none, and
    * naming another workspace is a 403 rather than a rewrite. Naming a
    * workspace at all is a claim the caller can read it, so it takes
-   * `requireRole(viewer)` (docs/features/88 § Refs): the reference must point
-   * somewhere the person can open, or it is a workspace id leaking into their
-   * own data. `projectId` is stored as a plain reference, unchecked — the
-   * project check and the PATCH that files a note are #1409's, and filing
-   * grants nothing in the meantime.
+   * `requireReadableWorkspace` (docs/features/88 § Refs): the reference must
+   * point somewhere the person can open, or it is a workspace id leaking into
+   * their own data.
+   *
+   * A named project is accepted only when readable now (#1408 deferred this
+   * check here), and it files the note where the project lives: naming a
+   * project in a different workspace from the one the body names is the same
+   * 400 the PATCH answers, so a create cannot produce the incoherent
+   * `(workspace_id, project_id)` pair either. Filing grants nothing: the row
+   * belongs to `ownerId` alone.
    */
   async create(principal: Principal, dto: CreateNoteDto): Promise<NoteDetailResponse> {
     const pin = pinOf(principal);
-    assertWorkspaceAllowed(pin, dto.workspaceId);
-    if (dto.workspaceId) await this.roles.requireRole(principal, dto.workspaceId, 'viewer');
+    if (dto.workspaceId) await this.requireReadableWorkspace(principal, dto.workspaceId);
+    const project = dto.projectId ? await this.requireReadableProject(principal, dto.projectId) : null;
+    if (project && dto.workspaceId && dto.workspaceId !== project.workspaceId) {
+      throw new BadRequestException(t('error.project.notFound', { id: project.id }));
+    }
     const mask = createMasker();
     const transcript: NoteSegment[] = dto.transcript.map((segment) => ({
       i: segment.i,
@@ -92,8 +104,8 @@ export class NotesService {
         transcript: transcript as unknown as Prisma.InputJsonValue,
         ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
         ...(dto.language ? { language: dto.language } : {}),
-        ...(dto.projectId ? { projectId: dto.projectId } : {}),
-        workspaceId: filedWorkspace(pin, dto.workspaceId),
+        ...(project ? { projectId: project.id } : {}),
+        workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
       },
     });
     return { note: toDetail(row) };
@@ -153,6 +165,85 @@ export class NotesService {
   }
 
   /**
+   * Rename, file or unfile a note, and store its audit narrow (#1390 § Route
+   * sketch). Another owner's id never reaches here: `require` 404s first, and a
+   * pinned key can only patch a note filed to its workspace.
+   *
+   * The two refs stay coherent: `projectId` is null or a project inside
+   * `workspaceId`. Filing a project sets the workspace to the project's;
+   * moving the workspace drops a project that no longer belongs; unfiling the
+   * workspace (`workspaceId: null`) drops the project too, because a project
+   * reference without its workspace cannot be read by a pinned key and breaks
+   * the teardown's `reference` rule, which nulls both. A body naming both
+   * incompatibly is a 400 `error.project.notFound` — filing must not confirm a
+   * project the caller cannot open there. `projectId: null` clears the project
+   * only; the workspace filing stays.
+   *
+   * A pinned key's explicit `null` is honoured rather than rewritten — the pin
+   * is a scope, not a default — while naming another workspace is a 403. Only
+   * what changed is written, and a patch that changes nothing answers the row
+   * as it is without a write (so `updatedAt` does not move for nothing).
+   */
+  async patch(principal: Principal, id: string, dto: UpdateNoteDto): Promise<NoteDetailResponse> {
+    const row = await this.access.require(principal, id);
+    const data: Prisma.NoteUpdateInput = {};
+    if (dto.title !== undefined) {
+      const title = dto.title.trim();
+      if (title !== row.title) data.title = title;
+    }
+
+    let workspaceId = row.workspaceId;
+    let projectId = row.projectId;
+    if (dto.workspaceId !== undefined) {
+      if (dto.workspaceId === null) {
+        workspaceId = null;
+        projectId = null;
+      } else {
+        await this.requireReadableWorkspace(principal, dto.workspaceId);
+        workspaceId = dto.workspaceId;
+        if (projectId !== null) {
+          // A project filed in another workspace (or since deleted) does not
+          // follow the move: keeping it would leave `(workspace_id, project_id)`
+          // incoherent, and a pinned key could not resolve it.
+          const filed = await this.prisma.project.findUnique({ where: { id: projectId }, select: { workspaceId: true } });
+          if (filed?.workspaceId !== workspaceId) projectId = null;
+        }
+      }
+    }
+    if (dto.projectId !== undefined) {
+      if (dto.projectId === null) {
+        projectId = null;
+      } else {
+        const project = await this.requireReadableProject(principal, dto.projectId);
+        // Both fields named, and the project does not live in the workspace the
+        // body asked for: that project does not exist there. A `workspaceId:
+        // null` is not a contradiction — the project is the specific
+        // instruction and wins.
+        if (dto.workspaceId && dto.workspaceId !== project.workspaceId) {
+          throw new BadRequestException(t('error.project.notFound', { id: dto.projectId }));
+        }
+        workspaceId = project.workspaceId;
+        projectId = project.id;
+      }
+    }
+    if (workspaceId !== row.workspaceId) data.workspaceId = workspaceId;
+    if (projectId !== row.projectId) data.projectId = projectId;
+
+    if (dto.auditScope !== undefined) {
+      const scope = dto.auditScope === null ? null : await this.normalizeAuditScope(principal, dto.auditScope);
+      if (!sameAuditScope(scope, auditScopeOf(row.auditScope))) {
+        // A nullable JSON column refuses a plain `null`; `DbNull` is SQL NULL,
+        // which the ADR reads as `all` (the assistant-threads precedent).
+        data.auditScope = scope === null ? Prisma.DbNull : (scope as unknown as Prisma.InputJsonValue);
+      }
+    }
+
+    if (Object.keys(data).length === 0) return { note: toDetail(row) };
+    const updated = await this.prisma.note.update({ where: { id: row.id }, data });
+    return { note: toDetail(updated) };
+  }
+
+  /**
    * Delete the note row. The row goes after `require`, so a second DELETE is a
    * 404 because the row it would find is gone — not a 200 that deleted nothing.
    * Children, vectors and audio are later phases (#1393–#1395) and are not
@@ -162,6 +253,51 @@ export class NotesService {
     const row = await this.access.require(principal, id);
     await this.prisma.note.delete({ where: { id: row.id } });
     return { deleted: true };
+  }
+
+  /**
+   * The pin check and the viewer membership a workspace filing needs
+   * (docs/features/88 § Refs are references), reused by create and patch. A
+   * named workspace outside the key's pin is a 403 `apiKeyWorkspace` before the
+   * membership is read; a workspace the person cannot view is a 403 too.
+   */
+  private async requireReadableWorkspace(principal: Principal, workspaceId: string): Promise<void> {
+    assertWorkspaceAllowed(pinOf(principal), workspaceId);
+    await this.roles.requireRole(principal, workspaceId, 'viewer');
+  }
+
+  /**
+   * A project the owner can read right now: it exists, is inside the key's pin,
+   * its workspace is at least viewer, and `canSeeProject` admits a restricted
+   * one. The absent and the restricted-away cases answer the same
+   * `error.project.notFound`, so filing a note never confirms a project the
+   * caller cannot open.
+   */
+  private async requireReadableProject(principal: Principal, projectId: string): Promise<{ id: string; workspaceId: string }> {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { id: true, workspaceId: true, restricted: true },
+    });
+    if (!project) throw new BadRequestException(t('error.project.notFound', { id: projectId }));
+    await this.requireReadableWorkspace(principal, project.workspaceId);
+    if (project.restricted && !canSeeProject(await this.permissions.scopeFor(principal, project.workspaceId), project)) {
+      throw new BadRequestException(t('error.project.notFound', { id: projectId }));
+    }
+    return { id: project.id, workspaceId: project.workspaceId };
+  }
+
+  /**
+   * The validated scope to store: `{ mode }` unless `projects`, where each id
+   * must be readable now (`canSeeProject` at write, and again at each pass in
+   * #1394) and duplicates collapse in first-seen order. The writer refuses an
+   * unreadable id rather than storing one the auditor would silently drop —
+   * `viewer` is the auditor's own rule, which enumerates `role != 'guest'`.
+   */
+  private async normalizeAuditScope(principal: Principal, scope: NoteAuditScopeDto): Promise<NoteAuditScope> {
+    if (scope.mode !== 'projects') return { mode: scope.mode };
+    const projectIds = [...new Set(scope.projectIds ?? [])];
+    for (const projectId of projectIds) await this.requireReadableProject(principal, projectId);
+    return { mode: 'projects', projectIds };
   }
 }
 
@@ -214,6 +350,16 @@ function auditScopeOf(value: unknown): NoteAuditScope | null {
     return { mode, projectIds: projectIds as string[] };
   }
   return { mode };
+}
+
+/**
+ * Whether an incoming scope equals the stored one — same mode and the same
+ * project ids in the same order — so a patch that re-states the stored scope
+ * writes nothing. Both sides are built with `mode` first and `projectIds` only
+ * when present, so a JSON comparison is faithful.
+ */
+function sameAuditScope(incoming: NoteAuditScope | null, stored: NoteAuditScope | null): boolean {
+  return JSON.stringify(incoming) === JSON.stringify(stored);
 }
 
 /** The stored transcript, or null; a row that is not a `NoteSegment[]` reads as no transcript, never as a partial one. */

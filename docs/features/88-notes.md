@@ -26,10 +26,10 @@ readable by its owner, because none of them is its container.
 Every content row in the platform is workspace-scoped today. `AccessScope` is one workspace, `SearchService` takes
 one `AccessScope`, `GraphService` applies one workspace predicate, `llms.txt` enumerates workspaces, and an API key
 is either pinned to a workspace or unpinned. A note fits none of that: it must be readable from any workspace, survive
-the death of the project it mentions, and never become visible to a workspace admin — who is an *implicit admin in
-every workspace* (`requireRole` returns before the membership lookup for `principal.isAdmin`). Any model that stores a
-note under a workspace inherits at least one of those behaviours, and undoing it after rows and vectors exist is
-expensive.
+the death of the project it mentions, and never become visible to the workspace's admins or to a platform admin —
+`principal.isAdmin` is `users.is_admin`, and `requireRole` returns before the membership lookup for it, which makes a
+platform admin an implicit admin in every workspace. Any model that stores a note under a workspace inherits at
+least one of those behaviours, and undoing it after rows and vectors exist is expensive.
 
 The rest of the milestone (phases 1–8) builds on the model below: the row ([#1392](https://github.com/hrustalq/knowledge/issues/1392)),
 audio ([#1393](https://github.com/hrustalq/knowledge/issues/1393)), the auditor ([#1394](https://github.com/hrustalq/knowledge/issues/1394)),
@@ -82,7 +82,7 @@ model Note {
   durationSeconds Int?    @map("duration_seconds")
 
   /// NoteAuditScope — { mode: 'all' | 'projects' | 'none', projectIds? }.
-  /// Stored from phase 1, read by note-auditor from phase 3; null reads as all.
+  /// The field is #1409's; this fixes its shape. Null reads as all.
   auditScope    Json?    @map("audit_scope")
 
   /// `users/{ownerId}/notes/{id}/source.<ext>`; kept after a purge so the
@@ -95,6 +95,9 @@ model Note {
   /// The audit's lease and last successful pass (the note-auditor sweeper's shape).
   auditClaimedAt DateTime? @map("audit_claimed_at") @db.Timestamptz
   auditedAt      DateTime? @map("audited_at") @db.Timestamptz
+  /// The workspaces a capped pass did not read (string[]), so a partial audit
+  /// reports itself partial. Written by note-auditor (#1394).
+  auditSkipped   Json?     @map("audit_skipped")
 
   locale    String   @default("en")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -109,8 +112,10 @@ model Note {
 }
 ```
 
-- **No FK on `owner_id`, `workspace_id` or `project_id`** — house policy, and it is what lets the `AUTH_MODE=none`
-  principal own rows and what lets a note outlive the workspace it names.
+- **No FK on `owner_id` or `workspace_id`** — house policy (no FK on a user or workspace column), and it is what lets
+  the `AUTH_MODE=none` principal own rows and a note outlive the workspace it names. `project_id` has no FK for a
+  different reason: clearing it is a *product* rule that must also fire on a project **move**, which a foreign key
+  never sees — see *Deletion*, case 3.
 - **`owner_id` is a plain column, not a membership.** A note is not shared, delegated or transferable; sharing is out
   of scope for the milestone (umbrella, *Out of scope*).
 - **`title` is the note's own.** It is never a page's title and never appears in a merge-request description
@@ -268,8 +273,10 @@ they need is a route shape that does not pretend a workspace exists.
 - Notes routes carry **no `@Access`** and no `:workspaceId` path segment. `@Access` would resolve a workspace through
   `AclGuard`, and there is none to resolve; the repo's rule for that case is an explicit assertion
   (`assertCanSeeUser` is the precedent), which here is `notes.require(principal, id)`.
-- They are **not `@Public`** either: the global `AuthGuard` still runs, so a missing or revoked bearer is a 401 and a
-  disabled account is refused (`accountDisabled`).
+- They are **not `@Public`**, with one deliberate exception: the global `AuthGuard` still runs, so a missing or revoked
+  bearer is a 401 and a disabled account is refused (`accountDisabled`). The signed ingestion route of phase 6 is
+  `@Public` and verifies its HMAC inside the handler — the shape every webhook in this repo has, because a signed
+  caller holds no bearer to check.
 - One predicate decides availability: `notesEnabled(principal)` — the env ceiling AND the person's own switch. It is
   read **on execution**, like every permission here, and it 404s. The controller calls `assertEnabled()` first in every
   handler (the `git` module's shape), and `McpService` asks the same predicate when it settles the tool list.
@@ -278,7 +285,8 @@ they need is a route shape that does not pretend a workspace exists.
 
 `NOTES_ENABLED` is the server ceiling. The product switch is a **per-person** row, `note_settings (user_id unique,
 enabled boolean)`, default off, toggled by the person themselves (`PATCH /v1/me/notes`), and reported on `GET /v1/me`
-as `notesEnabled`.
+as `notesEnabled`. The umbrella names the second opt-in and assigns its shape to this phase — *"the product switch is
+decided in phase 0"* — so the row, the route and the field are the decision, not scope.
 
 Why not a `WorkspaceFeature`: a workspace switch would let an admin of one workspace hide a person's notes that have
 nothing to do with that workspace, and the `/notes` library has no selected workspace to read a switch from. Doc 77's
@@ -364,7 +372,7 @@ No route carries a workspace id in its path. Each is `@Returns`-typed and its ha
 | `POST /v1/notes/:id/re-audit` | write, unpinned | queue the audit again |
 | `PATCH /v1/me/notes` | session | `{ enabled }` — the person's own switch |
 | `POST /v1/notes/:id/audio`, `…/audio/finalize`, `GET …/audio` | write / write / read | phase 2; the memo reserve → presigned PUT → finalize shape, and a 302 to a presigned GET |
-| `POST /v1/notes/ingest` | HMAC, phase 6 | signed, idempotent external ingestion; the only notes route that authenticates without a principal |
+| `POST /v1/notes/ingest` | `@Public` + HMAC, phase 6 | signed, idempotent external ingestion, signature verified inside the handler (the repo's webhook shape) — the one notes route outside the bearer model |
 
 An unknown id, another person's id and an id outside a pinned key's scope all answer the **same bare 404** with no
 title — the memo rule, and for the same reason: confirming existence is a leak.
@@ -401,7 +409,7 @@ wrapped `wrapUntrusted(…, 'note')`; the transcript is what a third party said.
   Each id is checked with `canSeeProject` **at write** and again **at each pass**, so a project the owner lost access
   to drops out of the audit instead of failing it — and the note is not edited to forget it. Ordered: the filed
   workspace first, then the owner's memberships newest-first, capped by `NOTE_AUDIT_MAX_WORKSPACES` (default 10).
-  Skipped workspaces are counted on the note (`audit.skipped`), so a partial audit says it is partial instead of
+  Skipped workspaces are stored on the note (`notes.audit_skipped`), so a partial audit says it is partial instead of
   implying it read everything.
 - **One pass, one workspace.** Each pass is its own `agent_runs` row — `workspace_id` = that workspace,
   `subject_key = note:<id>`, `trigger: 'manual'`, running as the owner through `principalFor` — with its own
@@ -428,15 +436,15 @@ wrapped `wrapUntrusted(…, 'note')`; the transcript is what a third party said.
 
 Six cases, plus the one that falls out of a cross-workspace audit.
 
-| event | note row | transcript, summary, findings | references | audio | runs / MRs |
-| --- | --- | --- | --- | --- | --- |
-| **person deleted** | kept, unreadable (no delete route exists — see below) | kept | kept | **kept: nothing purges `users/`** | kept |
-| **workspace deleted** | kept; `workspace_id`/`project_id` nulled | kept, except findings of that workspace (deleted) | into it read `withheld` | kept | kept |
-| **project deleted** | kept; `project_id` nulled | findings citing its documents deleted; summary kept | into it read `withheld` | kept | kept |
-| **note deleted** | deleted | deleted | deleted | every version purged | runs and MRs stay |
-| **audio retention expired** | kept | kept | kept | every version purged, `audio_purged_at` stamped | kept |
-| **page archived** | kept | findings unchanged | read `archived` (still open) | kept | kept |
-| *owner leaves a workspace* | kept | next pass drops that workspace's findings; until then they read `withheld` | `withheld` | kept | kept |
+| event | note row | transcript, summary, findings | references | vectors (`NoteChunk`) | audio | runs / MRs |
+| --- | --- | --- | --- | --- | --- | --- |
+| **person deleted** | kept, unreadable (no delete route exists — see below) | kept | kept | kept | **kept: nothing purges `users/`** | kept |
+| **workspace deleted** | kept; `workspace_id`/`project_id` nulled | kept, except findings of that workspace (deleted) | into it read `withheld` | kept — the index is owner-scoped and no workspace purge reaches it | kept | kept |
+| **project deleted** | kept; `project_id` nulled | findings citing its documents deleted; summary kept | into it read `withheld` | kept | kept | kept |
+| **note deleted** | deleted | deleted | deleted | deleted by note id | every version purged | runs and MRs stay |
+| **audio retention expired** | kept | kept | kept | kept | every version purged, `audio_purged_at` stamped | kept |
+| **page archived** | kept | findings unchanged | read `archived` (still open) | kept | kept | kept |
+| *owner leaves a workspace* | kept | next pass drops that workspace's findings; until then they read `withheld` | `withheld` | kept | kept | kept |
 
 **1 · Person deleted.** There is no account-deletion route. `users.disabled_at` is the only offboarding the platform
 has (SCIM's `deleteUser` de-provisions one workspace, it does not delete the account). So today a person is disabled,
@@ -448,8 +456,19 @@ workspace to be deleted with. **Phase 1 files `Note`, `NoteReference`, `NoteFind
 `owner_id`/`user_id` must be filed there, or the spec fails — so the first route that deletes an account (whenever it
 lands) cannot orphan them. The audio prefix gets its entry at the same time.
 
-**2 · Workspace deleted.** `WORKSPACE_TEARDOWN` gains a fourth disposition, **`reference`**: the row carries a
-nullable `workspace_id` and *survives*, with that column nulled (and `project_id`, when it points into the workspace).
+| model | `WORKSPACE_TEARDOWN` | why |
+| --- | --- | --- |
+| `Note` | `reference` (new) | the row survives the workspace; its refs are nulled |
+| `NoteReference` | `platform` | carries no `workspace_id`; it lives and dies with the note, so teardown must not touch it |
+| `NoteFinding` | `workspace` | carries `workspace_id` and a verbatim quote from it |
+| `NoteJob` | `platform` | carries no `workspace_id`; it is the note's work, not the workspace's |
+
+A model in none of them fails `workspace-teardown.inventory.spec.ts`, and that is the point of writing the four down
+before the tables exist: phase 3 cannot add `note_findings` without choosing a disposition for it.
+
+**2 · Workspace deleted.** `WORKSPACE_TEARDOWN` gains a disposition — the union already holds five (`workspace`,
+`audit`, `page`, `parent`, `platform`), so `reference` is the sixth: the row carries a nullable `workspace_id` and
+*survives*, with that column nulled (and `project_id`, when it points into the workspace).
 `workspace-teardown.inventory.spec.ts` currently allows only `workspace` / `audit` / `page` for a table with
 `workspace_id`; allowing `reference` is the schema change phase 1 ships, and the spec must also require the teardown
 step to be a nulling `UPDATE`, never a delete. `Note` is filed `reference`.
@@ -458,17 +477,23 @@ step to be a nulling `UPDATE`, never a delete. `Note` is filed `reference`.
 workspace**. Teardown's promise is that a deleted workspace's content is gone; a quote outliving it would break that
 promise through a row that is not a page. `NoteReference` carries no quote, so it stays and reads `withheld`.
 
-**3 · Project deleted.** `ProjectCascadeService` already nulls `memo_types.project_id`, `plaud_links` and
-`plaud_imports` on a project move or delete; notes join that list. Its second step: delete the `note_findings` whose
-`document_id` is among the documents it is cascading — the same reasoning as workspace teardown, one level narrower
-(a project's pages are the project's content). References keep the old `document_id` and read `withheld`; the note's
-own transcript, summary and analysis stay.
+**3 · Project deleted.** `ProjectsService.repointMemoSettings` (`projects.service.ts:78`) is the one place that
+re-points rows naming a project, and it runs on all three paths — an empty project deleted (:322), a cascade (:365)
+and a **move** (:423). Notes join it: `notes.project_id` follows a move and goes null on a delete, and the
+`workspace_id` the row still carries follows the same rule (a project moved to another workspace would otherwise leave
+a stale filing). `ProjectCascadeService` then deletes the `note_findings` whose `document_id` is among the documents it
+is cascading — the same reasoning as workspace teardown, one level narrower (a project's pages are the project's
+content). References keep the old `document_id` and read `withheld`; the note's own transcript, summary and analysis
+stay.
 
 **4 · Note deleted.** One transaction: `note_findings`, `note_references`, `note_jobs`, the row, then the index's
 vectors by note id and `purgeObjectVersions` for the audio. Idempotent (a `deleteMany` guarded on the id); a second
-DELETE is a 404. The `agent_runs` rows it produced stay — they are history, and `ai/run-privacy.ts` gains the `note:`
-subject-key prefix beside `memo:` so the run list, its counts and every finding verb keep them owner-only. Merge
-requests a filed note opened stay, as a memo's do; their links then 404.
+DELETE is a 404. The `agent_runs` rows it produced stay — they are history, and they must be **stricter than a memo's**:
+`ai/run-privacy.ts`'s `PRIVATE_PREFIXES` are read by `seesEveryRun`, which returns true for a platform admin, so a
+`memo:` run is admin-readable today. A `note:` run holds page quotes and the note's analysis, and *The rule* says no
+admin bypass, so phase 3 adds the prefix with its own predicate — the owner or the dev principal, never `isAdmin` —
+read by `privateRunWhere`, `mayReadRun` and `runFrameAddress` alike. Merge requests a filed note opened stay, as a
+memo's do; their links then 404.
 
 **5 · Audio retention expired.** `NoteRetentionSweeper` (worker, `Ticker` + `exclusive`, the
 `MemoRetentionSweeper` shape) purges every version of the audio of a settled note (`ready`/`failed`) older than
@@ -486,8 +511,8 @@ workspace's finding set, which is how an archived page's finding leaves without 
 
 | option | why not |
 | --- | --- |
-| **A per-user hidden workspace** (one private workspace per person; notes are documents in it) | It makes a workspace admin the notes' admin: `requireRole` returns early for `principal.isAdmin`, and every workspace member list, admin console page, health rollup and `llms.txt` hub would have to learn to hide one workspace per person. Teardown would delete the notes with the workspace — the exact opposite of the requirement. It also multiplies the tenant model (members, money, ceilings, `workspace_settings`) by the user count for storage that has no members and no billing. |
-| **Nullable `workspace_id`/`project_id` on `memos`** | A memo's required project is load-bearing in five places: `MemosService.require` resolves the workspace through it, `readMemoProposals` needs a project to propose into, `MemoPublishSweeper` opens MRs there, `ProjectDeletionCounts.memos` and the cascade count it, and retention runs per project's audio. Nullable columns rewrite all five and still leave the memo a project holding with no references, no audit and no index — a second product wearing the first's table. The umbrella keeps memos unchanged. |
+| **A per-user hidden workspace** (one private workspace per person; notes are documents in it) | It hands the notes to that workspace's admins — and to a platform admin, who is an implicit admin everywhere (`requireRole` returns before the membership lookup for `principal.isAdmin`) — the opposite of the rule. Every workspace member list, admin console page, health rollup and `llms.txt` hub would have to learn to hide one workspace per person. Teardown would delete the notes with the workspace — the exact opposite of the requirement. It also multiplies the tenant model (members, money, ceilings, `workspace_settings`) by the user count for storage that has no members and no billing. |
+| **Nullable `workspace_id`/`project_id` on `memos`** | A memo's required project is load-bearing: `readMemoProposals` needs a project to propose into, `MemoPublishSweeper` opens the merge requests there, and `ProjectDeletionCounts.memos` plus `ProjectCascadeService` count and cascade it. Nullable columns rewrite those paths and still leave the memo a project holding with no references, no audit and no index — a second product wearing the first's table. The umbrella keeps memos unchanged. |
 | **A note as a `documents` row with owner-only visibility** | `documents.project_id` is required and `path` is a tree; page search, Ask, `llms.txt`, relations, exports, publishing and health all read `Document` rows and their graph vertices. Owner-only visibility would need a fourth dimension inside `visibilityWhere`/`visibilitySql`/`canSee` (three spellings pinned to each other), a fake project or a nullable `project_id` that breaks the tree, moves and the cascade — and the note would still be canonical knowledge by existing: indexed, citable, publishable, exportable. A row that must be excluded from ten surfaces is worse than a row that is in none. |
 | **A note as a memory-bank unit** (reuse the owner-only Hindsight banks, doc 80) | Banks are agent-written memories on the Hindsight wire: recall/reflect/retain, no transcript, no segments, no references, no audio, no citations. A note is a document-shaped object with evidence; stored as a memory it would be an opaque blob, and extending the wire would distort it. It would also make notes depend on `MEMORY_ENABLED` and `MemoryAccessService`, a second ACL for the same row. |
 
@@ -500,13 +525,14 @@ No code ships with this document. When phase 1 lands it introduces:
   (`MEMO_MAX_BYTES`, `MEMO_MAX_MINUTES`) — one speech pipeline, one ceiling — while retention is personal and gets its
   own name. `TRANSCRIPTION_*` is read unchanged.
 - **Migration**, phase by phase, each additive and nullable and none needing a backfill: `notes` in #1407;
-  `note_settings` with the person's switch in #1408; `note_jobs` with transcription in #1393; `note_references` and
-  `note_findings` with the auditor in #1394; the GIN index on `notes.transcript` with search in #1395. Every one
-  survives a rollback.
+  `note_settings` with the person's switch in #1408; `note_jobs` with transcription in #1393; `note_references`,
+  `note_findings` and the note's own `audit_claimed_at` / `audited_at` / `audit_skipped` / `error_analysis` columns
+  with the auditor in #1394; the GIN index on `notes.transcript` with search in #1395. Every one survives a rollback.
 - **`AiUsageOperation`** gains `note-audit`; transcription keeps `transcription`. Spend is the owner's, and
   `assertWithinBudget` runs before a transcription and before a re-audit.
-- **Teardown**: `Note` joins `WORKSPACE_TEARDOWN` as the new `reference` disposition (with the spec change), and the
-  three note models join `USER_TEARDOWN` (new, spec-enforced) whether or not the account-deletion route exists yet.
+- **Teardown**: `Note` joins `WORKSPACE_TEARDOWN` as the new `reference` disposition (with the spec change), and all
+  four note models join `USER_TEARDOWN` (new, spec-enforced, each with the disposition the table in *Deletion 1*
+  names) whether or not the account-deletion route exists yet.
 
 ## Open questions
 

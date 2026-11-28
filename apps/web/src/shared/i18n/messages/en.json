@@ -5538,7 +5538,8 @@
       "offHere": "Off in this workspace",
       "offReason": {
         "section-off": "Not offered: this section is switched off.",
-        "key-toolsets": "Not offered: outside this key's toolsets."
+        "key-toolsets": "Not offered: outside this key's toolsets.",
+        "person-off": "Not offered: this is turned off for you."
       },
       "offHereHint": "Switched off in this workspace; offered because another workspace you reach has it on. Calls here are refused.",
       "features": "Features settings",
@@ -5605,6 +5606,10 @@
       "memos": {
         "label": "Memos",
         "description": "Your recordings: transcripts, summaries and proposals."
+      },
+      "notes": {
+        "label": "Notes",
+        "description": "Your own notes: transcripts, their status and what they are filed to."
       },
       "sharing": {
         "label": "Sharing and access",

@@ -3,7 +3,7 @@ import { pageText } from '../../common/page-text.js';
 import type { UntrustedOrigin } from '../../common/untrusted.js';
 import type { AnalyticsCaller } from '../../analytics/analytics.recorder.js';
 import type { Principal } from '../../auth/principal.js';
-import type { McpSkillStamp } from '@knowledge/contracts';
+import type { McpSkillStamp, McpToolset } from '@knowledge/contracts';
 import type { McpWhoami, StackSkill } from '../skill.js';
 import type { McpServices } from '../mcp-services.js';
 
@@ -30,6 +30,13 @@ export interface McpToolContext {
   stack(): Promise<StackSkill[]>;
   /** Whether this caller is offered the tool: what decides which stack resources are listed. */
   offered(tool: string): boolean;
+  /**
+   * The toolsets this caller is offered, in catalogue order (#1410). Async where
+   * `offered` is not: a `tools/call` request carries no `offToolsets` (only
+   * `initialize` / `tools/list` compute it), so a personal switch is read here
+   * rather than inheriting an offer rule that never saw it.
+   */
+  offeredToolsets(): Promise<McpToolset[]>;
 }
 
 export type McpGuard = ReturnType<McpServices['guardFor']>;
@@ -58,6 +65,7 @@ const ORIGIN: Record<string, UntrustedOrigin> = {
   knowledge_handoff_work_item: 'task',
   knowledge_get_page_insights: 'search',
   knowledge_list_memos: 'memo',
+  knowledge_list_notes: 'note',
   knowledge_list_templates: 'template',
   knowledge_get_template: 'template',
   knowledge_get_draft: 'draft',

@@ -293,6 +293,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Turn my own notes on or off; every /v1/notes route follows it */
+        patch: operations["MeController_setNotes"];
+        trace?: never;
+    };
     "/v1/me/api-key": {
         parameters: {
             query?: never;
@@ -5577,6 +5594,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My notes, newest first, cursor-paged; never the transcript */
+        get: operations["NotesController_list"];
+        put?: never;
+        /** Create a note from a transcript: masked, filed and ready to read */
+        post: operations["NotesController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A note with its transcript; another person’s id is a bare 404 */
+        get: operations["NotesController_get"];
+        put?: never;
+        post?: never;
+        /** Delete a note; a second delete is a 404 */
+        delete: operations["NotesController_remove"];
+        options?: never;
+        head?: never;
+        /** Rename, file or unfile a note, and narrow its audit; another person’s id is a bare 404 */
+        patch: operations["NotesController_patch"];
+        trace?: never;
+    };
     "/v1/plaud/link": {
         parameters: {
             query?: never;
@@ -8823,6 +8877,10 @@ export interface components {
             /** @description Display name shown wherever this account acts; omit to leave unchanged */
             displayName?: string;
         };
+        SetNoteEnabledDto: {
+            /** @description False means every /v1/notes route answers 404 for this caller */
+            enabled: boolean;
+        };
         CreateApiKeyDto: {
             /** @description What the key is for — "Claude Code on my laptop". Shown in the key list. */
             name: string;
@@ -8839,7 +8897,7 @@ export interface components {
             /** @description Pin a 'capture' key to these projects (at most 20); omit for every project. Refused on any other scope. */
             projectIds?: string[];
             /** @description Limit the key to these MCP toolsets ('core' is always added); omit for every toolset. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs. */
-            toolsets?: ("core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "sharing" | "embeds" | "chat" | "projects" | "drafts")[];
+            toolsets?: ("core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "projects" | "drafts")[];
             /** @description Days until the key stops working (1–365); omit for no expiry. */
             expiresInDays?: number;
             /** @description A setup key (#1371): accepted only by the skill and capture-kit installer routes, and only for an hour (INSTALL_KEY_TTL_MINUTES). The Connect wizard mints one for a client that signs in through the browser. Refused together with expiresInDays. */
@@ -11073,6 +11131,63 @@ export interface components {
              */
             userId: string | null;
         };
+        NoteSegmentDto: {
+            /** @description Position in the transcript, from 0 */
+            i: number;
+            /** @description Seconds from the start of the recording */
+            start: number;
+            /** @description Seconds from the start of the recording */
+            end: number;
+            /** @description What was said; secrets, emails and phones become placeholders before the write */
+            text: string;
+            /** @description A speaker label as the transcript has it; left as written */
+            speaker?: string;
+        };
+        CreateNoteDto: {
+            /** @description The note’s own title; trimmed, never a page’s title */
+            title: string;
+            /** @description The transcript in order; 1–2000 segments */
+            transcript: components["schemas"]["NoteSegmentDto"][];
+            /** @description When the thing happened (ISO 8601), not when the row was made */
+            occurredAt?: string;
+            /** @description The transcript’s language, as the caller read it */
+            language?: string;
+            /**
+             * Format: uuid
+             * @description Optional filing; a pinned key files to its own workspace
+             */
+            workspaceId?: string;
+            /**
+             * Format: uuid
+             * @description Optional filing; accepted only for a project you can read now, and it files the note to that project’s workspace
+             */
+            projectId?: string;
+        };
+        NoteAuditScopeDto: {
+            /**
+             * @description Which memberships the auditor may read
+             * @enum {string}
+             */
+            mode: "all" | "projects" | "none";
+            /** @description Required with mode=projects; 1–100, only projects you can read now */
+            projectIds?: string[];
+        };
+        UpdateNoteDto: {
+            /** @description The note’s own title; trimmed, never a page’s title */
+            title?: string;
+            /**
+             * Format: uuid
+             * @description File the note to a workspace you can read; null unfiles it and its project
+             */
+            workspaceId?: string | null;
+            /**
+             * Format: uuid
+             * @description File the note to a readable project (its workspace too); null clears the project only
+             */
+            projectId?: string | null;
+            /** @description The audit narrow; null clears it, which reads as all */
+            auditScope?: components["schemas"]["NoteAuditScopeDto"] | null;
+        };
         PlaudRulesDto: {
             /** @description Only recordings started on or after this day, YYYY-MM-DD. Unset = the day the settings were first saved */
             since?: string;
@@ -11956,7 +12071,7 @@ export interface components {
             /** @description Pin a 'capture' key to these projects (at most 20); omit for every project. Refused on any other scope. */
             projectIds?: string[];
             /** @description Limit the key to these MCP toolsets ('core' is always added); omit for every toolset. A key with a list works over MCP only: it is refused on REST routes, the git remote and plain-markdown URLs. */
-            toolsets?: ("core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "sharing" | "embeds" | "chat" | "projects" | "drafts")[];
+            toolsets?: ("core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "projects" | "drafts")[];
             /** @description A setup key (#1371): accepted only by the skill and capture-kit installer routes, and only for an hour (INSTALL_KEY_TTL_MINUTES). The Connect wizard mints one for a client that signs in through the browser. Refused together with expiresInDays. */
             install?: boolean;
             /** @description Days until the grant ends (1–365); omitted means 90. */
@@ -15122,7 +15237,7 @@ export interface components {
             degree: number;
         };
         /** @enum {string} */
-        EnvGroup: "core" | "storage" | "auth" | "mail" | "ai" | "agents" | "memory" | "ingestion" | "search" | "quality" | "publishing" | "connectors" | "chat" | "memos" | "live" | "other";
+        EnvGroup: "core" | "storage" | "auth" | "mail" | "ai" | "agents" | "memory" | "ingestion" | "search" | "quality" | "publishing" | "connectors" | "chat" | "memos" | "notes" | "live" | "other";
         /** @enum {string} */
         EnvSource: "env" | "default";
         ExportCapabilitiesResponse: {
@@ -16286,9 +16401,9 @@ export interface components {
             readOnly: boolean;
         };
         /** @enum {string} */
-        McpToolset: "core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "sharing" | "embeds" | "chat" | "projects" | "drafts";
+        McpToolset: "core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "projects" | "drafts";
         /** @enum {string} */
-        McpToolsetOffReason: "section-off" | "key-toolsets";
+        McpToolsetOffReason: "section-off" | "key-toolsets" | "person-off";
         MePermissionsResponse: {
             "platform:admin": boolean;
             "workspace:create": boolean;
@@ -16313,6 +16428,7 @@ export interface components {
             emailVerified: boolean;
             emailVerificationRequired: boolean;
             canCreateWorkspace: boolean;
+            notesEnabled?: boolean;
             memberships: components["schemas"]["WorkspaceMembership"][];
         };
         /** @enum {string} */
@@ -16722,10 +16838,72 @@ export interface components {
             branch: components["schemas"]["BranchInfo"] | null;
             pages: string[];
         };
+        /** @enum {string} */
+        NoteAuditMode: "all" | "projects" | "none";
+        NoteAuditScope: {
+            mode: components["schemas"]["NoteAuditMode"];
+            projectIds?: string[];
+        };
         NoteCapturePayload: {
             body: string;
             appliesTo?: string[];
         };
+        NoteDetail: {
+            noteId: string;
+            title: string;
+            source: components["schemas"]["NoteSource"];
+            externalId: string | null;
+            status: components["schemas"]["NoteStatus"];
+            stage: string | null;
+            error: string | null;
+            occurredAt: string | null;
+            language: string | null;
+            summary: string | null;
+            workspaceId: string | null;
+            projectId: string | null;
+            auditScope: components["schemas"]["NoteAuditScope"] | null;
+            createdAt: string;
+            updatedAt: string;
+            transcript: components["schemas"]["NoteSegment"][] | null;
+        };
+        NoteDetailResponse: {
+            note: components["schemas"]["NoteDetail"];
+        };
+        NoteInfo: {
+            noteId: string;
+            title: string;
+            source: components["schemas"]["NoteSource"];
+            externalId: string | null;
+            status: components["schemas"]["NoteStatus"];
+            stage: string | null;
+            error: string | null;
+            occurredAt: string | null;
+            language: string | null;
+            summary: string | null;
+            workspaceId: string | null;
+            projectId: string | null;
+            auditScope: components["schemas"]["NoteAuditScope"] | null;
+            createdAt: string;
+            updatedAt: string;
+        };
+        NoteListResponse: {
+            notes: components["schemas"]["NoteInfo"][];
+            nextCursor: string | null;
+        };
+        NoteSegment: {
+            i: number;
+            start: number;
+            end: number;
+            text: string;
+            speaker?: string;
+        };
+        NoteSettingsResponse: {
+            enabled: boolean;
+        };
+        /** @enum {string} */
+        NoteSource: "manual" | "audio" | "plaud" | "zoom" | "slack" | "webhook";
+        /** @enum {string} */
+        NoteStatus: "draft" | "transcribing" | "indexing" | "ready" | "failed";
         /** @enum {string} */
         NotificationCategory: "mention" | "review" | "comment" | "document" | "verification" | "access" | "job" | "source";
         NotificationEntry: {
@@ -19670,6 +19848,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MePermissionsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MeController_setNotes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetNoteEnabledDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSettingsResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
@@ -37568,6 +37790,229 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoSpeakersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_list: {
+        parameters: {
+            query?: {
+                /** @description Only notes filed to this workspace */
+                workspaceId?: string;
+                /** @description Only notes filed to this project */
+                projectId?: string;
+                /** @description Only notes in this state */
+                status?: "draft" | "transcribing" | "indexing" | "ready" | "failed";
+                /** @description The previous page’s nextCursor; malformed is a 400, never a restart */
+                cursor?: string;
+                /** @description Page size, 1–100; 50 when omitted */
+                limit?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteListResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_create: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNoteDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetailResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetailResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateNoteDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetailResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

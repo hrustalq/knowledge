@@ -17,6 +17,13 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A person's notes are readable over MCP (#1410, phase 1.4 of voice notes).** The `notes` toolset adds
+  `knowledge_list_notes` (the owner's library, newest first, cursor-paged) and `knowledge_get_note` (one note with its
+  masked transcript as timed segments, wrapped untrusted). Both are reads, offered to a read key too, and offered only
+  when `NOTES_ENABLED` and the person's own switch are on: the toolset has no workspace section, so a new `offToolsets`
+  filter withholds it and the connection page explains the absence as `person-off`. `knowledge_whoami` now reports the
+  toolsets a connection is offered, and the generated skill has a "Your notes" section and a `knowledge-notes` stack skill.
+
 - **A note can be filed to a project and its audit narrowed (#1409, phase 1.3 of voice notes).**
   `PATCH /v1/notes/:id` renames a note, files it to a workspace or to a project the owner can read right now, unfiles
   it (`workspaceId: null`) or clears the project alone (`projectId: null`), and stores its `auditScope` — every

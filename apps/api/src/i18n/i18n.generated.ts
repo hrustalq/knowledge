@@ -338,6 +338,9 @@ export type I18nTranslations = {
             "noModel": string;
             "nothingToAudit": string;
             "summary": string;
+            "proposalTitleContradiction": string;
+            "proposalTitleStale": string;
+            "proposalDetail": string;
         };
         "charting": {
             "disabled": string;

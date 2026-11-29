@@ -3321,6 +3321,20 @@ export interface AgentRunDetails {
   noteAudit?: {
     findings: NoteAuditFinding[];
     dropped: Array<{ reason: NoteAuditDropReason }>;
+    /**
+     * The action proposals this pass's findings opened (#1440, phase 3.5), and
+     * the map from a projected finding's position in the run's `findings` to
+     * the audit entry it came from. Written once per settled run, as the
+     * pass's claim: a second sweep sees it and leaves the run alone.
+     * `entries` is what lets `draft` find the note line a suggestion answers
+     * without the line entering the run itself.
+     */
+    proposals?: {
+      at: string;
+      attempted: number;
+      opened: number;
+      entries: Array<{ index: number; findingIndex: number }>;
+    };
   };
 }
 

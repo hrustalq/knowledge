@@ -47,7 +47,11 @@ describe('buildNoteAuditQuery', () => {
       title: '',
       transcript: [segment(0, 'A'.repeat(9_000)), segment(1, 'M'.repeat(2_000)), segment(2, 'Z'.repeat(4_000))],
     });
-    expect(query?.text).toBe(`${'A'.repeat(8_000)}\n[…]\n${'Z'.repeat(4_000)}`);
+    const text = query?.text ?? '';
+    expect(text).toBe(`${'A'.repeat(8_000)}\n[…]\n${'Z'.repeat(4_000)}`);
+    // The 12,000 cap bounds the note's own text; the marker is the only extra thing the text carries.
+    expect(text.replace('\n[…]\n', '')).toHaveLength(12_000);
+    expect(text.length).toBeLessThanOrEqual(12_005);
     // The middle never reached the text, so no finding may cite it; the head's own line counts even cut.
     expect(query?.segmentIndices).toEqual([0, 2]);
   });

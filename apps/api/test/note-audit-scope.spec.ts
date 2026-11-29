@@ -58,11 +58,33 @@ function project(id: string, workspaceId: string, restricted = false): Project {
 interface MemberFindManyArgs {
   where: { userId: string; role: { not: string }; workspace: { deletedAt: null } };
   select: { workspaceId: true; createdAt: true };
-  orderBy: { createdAt: 'desc' }[];
+  orderBy: { createdAt?: 'asc' | 'desc'; workspaceId?: 'asc' | 'desc' }[];
 }
 
 interface ProjectFindManyArgs {
   where: { id: { in: string[] }; workspaceId: { in: string[] } };
+}
+
+/**
+ * The fake applies the `orderBy` the planner asked for and nothing of its own:
+ * an absent or one-sided clause leaves the rows in fixture order, so a planner
+ * that drops its ordering (or turns it around) fails the order cases instead of
+ * inheriting a sort the fake performed.
+ */
+function orderedBy(rows: readonly Member[], orderBy: MemberFindManyArgs['orderBy']): Member[] {
+  const compare = (a: Member, b: Member, rule: { createdAt?: 'asc' | 'desc'; workspaceId?: 'asc' | 'desc' }): number => {
+    if (rule.createdAt) {
+      const byDate = a.createdAt.getTime() - b.createdAt.getTime();
+      if (byDate !== 0) return rule.createdAt === 'desc' ? -byDate : byDate;
+    }
+    if (rule.workspaceId) {
+      const byId = a.workspaceId.localeCompare(b.workspaceId);
+      if (byId !== 0) return rule.workspaceId === 'desc' ? -byId : byId;
+    }
+    return 0;
+  };
+  const rules = orderBy ?? [];
+  return [...rows].sort((a, b) => rules.reduce((result, rule) => result || compare(a, b, rule), 0));
 }
 
 interface HarnessOptions {
@@ -79,20 +101,22 @@ function harness(options: HarnessOptions) {
     workspaceMember: {
       findMany: vi.fn(async (args: MemberFindManyArgs) => {
         calls.members += 1;
-        return options.members
-          .filter((row) => row.userId === args.where.userId)
-          .filter((row) => row.role !== args.where.role.not)
-          .filter((row) => (args.where.workspace.deletedAt === null ? row.live !== false : true))
-          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.workspaceId.localeCompare(b.workspaceId))
-          .map((row) => ({ workspaceId: row.workspaceId, createdAt: row.createdAt }));
+        return orderedBy(
+          options.members
+            .filter((row) => row.userId === args.where.userId)
+            .filter((row) => row.role !== args.where.role.not)
+            .filter((row) => (args.where.workspace.deletedAt === null ? row.live !== false : true)),
+          args.orderBy,
+        ).map((row) => ({ workspaceId: row.workspaceId, createdAt: row.createdAt }));
       }),
     },
     project: {
-      findMany: vi.fn(async (args: ProjectFindManyArgs) =>
-        (options.projects ?? []).filter(
+      findMany: vi.fn(async (args: ProjectFindManyArgs) => {
+        calls.projects += 1;
+        return (options.projects ?? []).filter(
           (row) => args.where.id.in.includes(row.id) && args.where.workspaceId.in.includes(row.workspaceId),
-        ),
-      ),
+        );
+      }),
     },
   };
   const scopeFor = vi.fn(async (_principal: Principal, workspaceId: string) =>
@@ -257,7 +281,7 @@ describe('planNoteAudit', () => {
     const plan = await planNoteAudit(deps, PRINCIPAL, subject({ transcript: null }));
     expect(plan).toEqual({ query: null, targets: [], skipped: [] });
     expect(scopeFor).not.toHaveBeenCalled();
-    expect(calls.members).toBe(0);
+    expect(calls).toEqual({ members: 0, projects: 0 });
   });
 
   it('carries one note-derived query and no workspace text', async () => {
@@ -265,9 +289,11 @@ describe('planNoteAudit', () => {
     const note = subject({ workspaceId: 'w1' });
     const plan = await planNoteAudit(deps, PRINCIPAL, note);
     expect(plan.targets).toHaveLength(2);
+    // One query answers both passes, byte-identical to the pure builder's: no workspace was consulted for it.
     expect(plan.query).toEqual(buildNoteAuditQuery(note));
     expect(plan.query?.text).toBe('Deploy failed\nthe deploy failed');
-    for (const target of plan.targets) expect(plan.query?.text).not.toContain(target.workspaceId);
+    // And a target carries no text of its own — only what the pass needs to read.
+    for (const target of plan.targets) expect(Object.keys(target).sort()).toEqual(['projectIds', 'scope', 'workspaceId']);
   });
 });
 

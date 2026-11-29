@@ -137,8 +137,8 @@ in the pull request that introduces them — see
 
 - **#1437 note audit caps.** `NOTE_AUDIT_MAX_WORKSPACES` (default `10`; `0` audits no workspace), `NOTE_AUDIT_MAX_PAGES`
   (default `60`) and `NOTE_AUDIT_MAX_FINDINGS` (default `20`) are documented in `.env.example` and group under `notes`
-  in the env report. Nothing reads them yet — the audit that spends them lands with phase 3.3 — so the defaults ship
-  off the traffic path.
+  in the env report. Nothing calls the audit planner yet — it arrives with phase 3.3 — and the two cost caps are not
+  read at all until then, so the defaults ship off the traffic path.
 
 ## [0.64.0] — 2026-11-21
 

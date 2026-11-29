@@ -78,6 +78,7 @@ function harness(env: Record<string, unknown> = {}) {
     presignGet: vi.fn().mockResolvedValue('https://bucket.test/get'),
     headObject: vi.fn().mockResolvedValue(null),
     deleteObject: vi.fn().mockResolvedValue(undefined),
+    purgeObjectVersions: vi.fn().mockResolvedValue(undefined),
   };
   const producer = { enqueue: vi.fn().mockResolvedValue(undefined) };
   const notes = new NotesService(
@@ -286,7 +287,10 @@ describe('NotesService.create — the audio reservation', () => {
     expect(data).not.toHaveProperty('language');
     expect(data).not.toHaveProperty('transcript');
     expect(prisma.note.update).toHaveBeenCalledWith({ where: { id: 'n1' }, data: { audioKey: 'users/u1/notes/n1/source.mp3' } });
-    expect(storage.presignPut).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3', 'audio/mpeg', 900, { contentLength: 500 });
+    expect(storage.presignPut).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3', 'audio/mpeg', 900, {
+      bindContentType: true,
+      contentLength: 500,
+    });
     expect(result.upload).toMatchObject({ url: 'https://bucket.test/put', method: 'PUT', headers: { 'Content-Type': 'audio/mpeg' } });
     expect(result.note).toMatchObject({ noteId: 'n1', source: 'audio', status: 'draft' });
   });
@@ -303,11 +307,15 @@ describe('NotesService.create — the audio reservation', () => {
     expect(data).toMatchObject({ projectId: 'p9', workspaceId: 'w9' });
   });
 
-  it('refuses a body naming both sources, and writes nothing', async () => {
+  it('refuses a body naming both sources, a body naming neither, and a JSON null audio, with no write', async () => {
     const { prisma, notes } = harness();
     await expect(notes.create(session, { title: 'x', transcript: segments('hi'), audio })).rejects.toBeInstanceOf(
       BadRequestException,
     );
+    await expect(notes.create(session, { title: 'x' })).rejects.toBeInstanceOf(BadRequestException);
+    // `@IsOptional()` treats null as absent, so the service is where a null
+    // `audio` is told apart from an empty transcript.
+    await expect(notes.create(session, { title: 'x', audio: null as never })).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.note.create).not.toHaveBeenCalled();
   });
 
@@ -342,26 +350,46 @@ describe('NotesService.reserveAudio', () => {
     expect(prisma.note.update).not.toHaveBeenCalled();
   });
 
-  it('the same extension writes nothing and deletes nothing', async () => {
+  it('the same extension writes nothing, purges nothing and deletes nothing', async () => {
     const { prisma, notes, storage } = harness();
     prisma.note.findFirst.mockResolvedValue(draft());
     const result = await notes.reserveAudio(session, 'n1', { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 10 });
     expect(result.upload).toBeDefined();
-    expect(prisma.note.update).not.toHaveBeenCalled();
+    expect(prisma.note.updateMany).not.toHaveBeenCalled();
+    expect(storage.purgeObjectVersions).not.toHaveBeenCalled();
     expect(storage.deleteObject).not.toHaveBeenCalled();
   });
 
-  it('an extension change deletes the old object and rewrites the key', async () => {
+  it('an extension change rewrites the key and then purges every version of the old object', async () => {
     const { prisma, notes, storage } = harness();
     prisma.note.findFirst.mockResolvedValue(draft());
-    prisma.note.update.mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ ...draft(), ...data }));
 
     const result = await notes.reserveAudio(session, 'n1', { filename: 'walk.m4a', contentType: 'audio/mp4', sizeBytes: 700 });
 
-    expect(storage.deleteObject).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3');
-    expect(prisma.note.update).toHaveBeenCalledWith({ where: { id: 'n1' }, data: { audioKey: 'users/u1/notes/n1/source.m4a' } });
-    expect(storage.presignPut).toHaveBeenCalledWith('users/u1/notes/n1/source.m4a', 'audio/mp4', 900, { contentLength: 700 });
+    expect(prisma.note.updateMany).toHaveBeenCalledWith({
+      where: { id: 'n1', status: 'draft' },
+      data: { audioKey: 'users/u1/notes/n1/source.m4a' },
+    });
+    // A DeleteObject on the versioned bucket would leave the replaced recording
+    // unreachable by any key the row names, so every version goes.
+    expect(storage.purgeObjectVersions).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3');
+    expect(storage.presignPut).toHaveBeenCalledWith('users/u1/notes/n1/source.m4a', 'audio/mp4', 900, {
+      bindContentType: true,
+      contentLength: 700,
+    });
     expect(result.note.noteId).toBe('n1');
+  });
+
+  it('a finalize that commits under the re-reserve answers 409 and purges nothing', async () => {
+    const { prisma, notes, storage } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft());
+    prisma.note.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      notes.reserveAudio(session, 'n1', { filename: 'walk.m4a', contentType: 'audio/mp4', sizeBytes: 700 }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(storage.purgeObjectVersions).not.toHaveBeenCalled();
+    expect(storage.presignPut).not.toHaveBeenCalled();
   });
 
   it('refuses the same three claims a create does', async () => {
@@ -370,7 +398,7 @@ describe('NotesService.reserveAudio', () => {
     await expect(notes.reserveAudio(session, 'n1', { filename: 'x.txt', contentType: 'text/plain', sizeBytes: 10 })).rejects.toBeInstanceOf(UnsupportedMediaTypeException);
     await expect(notes.reserveAudio(session, 'n1', { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 5_000 })).rejects.toBeInstanceOf(PayloadTooLargeException);
     await expect(notes.reserveAudio(session, 'n1', { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 10, durationSeconds: 120 })).rejects.toBeInstanceOf(PayloadTooLargeException);
-    expect(prisma.note.update).not.toHaveBeenCalled();
+    expect(prisma.note.updateMany).not.toHaveBeenCalled();
   });
 });
 
@@ -505,6 +533,11 @@ describe('CreateNoteDto — one source', () => {
     expect(await errors({ title: 'x', transcript: [] })).toBeGreaterThan(0);
     expect(await errors({ title: 'x', transcript: segments('hi') })).toBe(0);
     expect(await errors({ title: 'x', audio })).toBe(0);
+  });
+
+  it('treats a JSON null audio as no audio, so the transcript rule runs', async () => {
+    expect(await errors({ title: 'x', audio: null })).toBeGreaterThan(0);
+    expect(await errors({ title: 'x', audio: null, transcript: segments('hi') })).toBe(0);
   });
 
   it('lets a body naming both through the DTO, and the service refuses it: a DTO can skip a rule, never forbid one', async () => {

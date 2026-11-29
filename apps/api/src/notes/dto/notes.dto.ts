@@ -104,11 +104,13 @@ export class CreateNoteDto {
   /**
    * Required for a transcript create, skipped only when `audio` reserves the
    * recording instead. `@ValidateIf` can skip a rule but never forbid a second
-   * source: a body carrying both is refused by the service (400 `oneSource`),
-   * and one carrying neither fails here.
+   * source, and `@IsOptional()` on `audio` treats a JSON `null` as absent — so
+   * the condition is "no audio at all", and a body with neither source fails
+   * here. A body carrying both passes this DTO and is refused by the service
+   * (400 `oneSource`), which is the only place a second source can be forbidden.
    */
   @ApiPropertyOptional({ type: [NoteSegmentDto], description: 'The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording' })
-  @ValidateIf((o: CreateNoteDto) => o.audio === undefined)
+  @ValidateIf((o: CreateNoteDto) => !o.audio)
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(2000)

@@ -124,7 +124,10 @@ export class NotesService {
    * belongs to `ownerId` alone.
    */
   async create(principal: Principal, dto: CreateNoteDto): Promise<CreateNoteResponse> {
-    if (dto.transcript && dto.audio) throw new BadRequestException(t('error.note.oneSource'));
+    // Exactly one source: `@ValidateIf` can skip a rule but never forbid a
+    // second one, and it cannot tell a JSON `null` from an absent field, so the
+    // DTO alone would let `{ title, audio: null }` write an empty transcript.
+    if (Boolean(dto.transcript) === Boolean(dto.audio)) throw new BadRequestException(t('error.note.oneSource'));
     // The audio's own refusals come before the refs, as a memo's do: the file's
     // name is the caller's, and a format or a length the pipeline cannot take is
     // answered without reading a workspace.
@@ -188,20 +191,28 @@ export class NotesService {
    * (the memo deletes its row instead, because a memo is an upload in
    * progress).
    *
-   * Only a `draft` may be re-reserved, so bytes cannot be swapped under a note
-   * whose job already ran. The same three ceilings decide before a URL is
-   * handed out; the key is recomputed, and an extension that changed deletes the
-   * old object best-effort — refusing a corrected file because the first had the
-   * wrong type is worse than one delete. Nothing writes `contentType` here: it
-   * is the finalize's to write, from the format the final key names.
+   * Only a `draft` may be re-reserved — checked on read and again on the write,
+   * so a finalize that committed while this request was in flight cannot have
+   * its key swapped under a queued job. The same three ceilings decide before a
+   * URL is handed out. An extension that changed rewrites the key and then
+   * purges every version of the old object, after the row names the new key: a
+   * purge that ran first would leave the note pointing at bytes that are gone,
+   * and an ordinary delete on the versioned bucket would leave the replaced
+   * recording unreachable by any key the row names. Nothing writes
+   * `contentType` here — that is the finalize's to write, from the format the
+   * final key names.
    */
   async reserveAudio(principal: Principal, id: string, audio: NoteAudioInput): Promise<NoteAudioResponse> {
     const row = await this.access.require(principal, id);
     if (row.status !== 'draft') throw new ConflictException(t('error.note.alreadyUploaded'));
     const ext = this.acceptedAudio(audio);
     const audioKey = this.storage.noteObjectKey(principal.userId, row.id, `source${ext}`);
-    if (row.audioKey && row.audioKey !== audioKey) await this.storage.deleteObject(row.audioKey).catch(() => undefined);
-    const updated = row.audioKey === audioKey ? row : await this.prisma.note.update({ where: { id: row.id }, data: { audioKey } });
+    if (row.audioKey !== audioKey) {
+      const claimed = await this.prisma.note.updateMany({ where: { id: row.id, status: 'draft' }, data: { audioKey } });
+      if (claimed.count === 0) throw new ConflictException(t('error.note.alreadyUploaded'));
+      if (row.audioKey) await this.storage.purgeObjectVersions(row.audioKey).catch(() => undefined);
+    }
+    const updated = row.audioKey === audioKey ? row : { ...row, audioKey };
     return {
       note: toDetail(updated),
       upload: await this.uploadFor(audioKey, this.contentTypeOf(ext), audio.sizeBytes),
@@ -479,10 +490,10 @@ export class NotesService {
     return NOTE_FORMATS.find((f) => f.extension === extension)?.contentTypes[0] ?? 'application/octet-stream';
   }
 
-  /** The presigned PUT a reservation answers with: the format's own type, and the length signed so a PUT cannot store a larger file. */
+  /** The presigned PUT a reservation answers with: the format's own type, with the length and the type signed so a PUT cannot store a larger file or relabel it. */
   private async uploadFor(key: string, contentType: string, sizeBytes: number): Promise<NoteUpload> {
     return {
-      url: await this.storage.presignPut(key, contentType, 900, { contentLength: sizeBytes }),
+      url: await this.storage.presignPut(key, contentType, 900, { bindContentType: true, contentLength: sizeBytes }),
       method: 'PUT',
       headers: { 'Content-Type': contentType },
       expiresAt: new Date(Date.now() + 900_000).toISOString(),

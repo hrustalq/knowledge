@@ -243,8 +243,14 @@ function harness(
       }),
     },
     document: {
-      findMany: vi.fn(async (args: { where: { workspaceId: string; id: { in: string[] } } }) =>
-        pages.filter((row) => row.workspaceId === args.where.workspaceId && args.where.id.in.includes(row.id)),
+      // Two shapes: a finding's read names its workspace, a page reference's
+      // read names only the ids (#1446). Both predicates are applied.
+      findMany: vi.fn(async (args: { where: { workspaceId?: string; id: { in: string[] } } }) =>
+        pages.filter(
+          (row) =>
+            (args.where.workspaceId === undefined || row.workspaceId === args.where.workspaceId) &&
+            args.where.id.in.includes(row.id),
+        ),
       ),
     },
     documentBranch: {
@@ -487,7 +493,7 @@ describe('readNoteReadings — the four states', () => {
 });
 
 describe('readNoteReadings — references and the audit block', () => {
-  it('returns the references as stored, oldest first', async () => {
+  it('keeps the stored order, and returns a url row untouched', async () => {
     const { deps } = harness({
       references: [
         ref({ id: 'ref2', createdAt: new Date('2026-11-29T11:00:00.000Z'), origin: 'audit', kind: 'url', label: 'the tracker', url: 'https://tracker.test/1', documentId: null, segmentIndex: null }),
@@ -565,5 +571,115 @@ describe('readNoteReadings — references and the audit block', () => {
 
     const bad = await readNoteReadings(harness().deps, principal, note({ auditedAt: at, auditSkipped: { ws: 3 } }));
     expect(bad.audit.skipped).toEqual([]);
+  });
+});
+
+describe('readNoteReadings — references re-checked on read (#1446)', () => {
+  const withheld = {
+    referenceId: 'ref1',
+    noteId: 'n1',
+    origin: 'mentioned',
+    kind: 'page',
+    label: 'the runbook',
+    segmentIndex: 0,
+    documentId: null,
+    revisionId: null,
+    url: null,
+    createdAt: '2026-11-29T10:00:00.000Z',
+  };
+
+  it('a page reference with a live page carries the absolute link and its ids', async () => {
+    const { deps } = harness({ references: [ref()], pages: [doc()] });
+
+    const readings = await readNoteReadings(deps, principal, note());
+
+    expect(readings.references).toEqual([
+      { ...withheld, documentId: 'd1', url: 'https://kb.test/documents/d1' },
+    ]);
+  });
+
+  it('the owner left the workspace: withheld with the label kept', async () => {
+    const { deps } = harness({
+      references: [ref({ documentId: 'd9' })],
+      pages: [doc({ id: 'd9', workspaceId: 'ws2', projectId: 'p9' })],
+      scopeFor: async (_principal, workspaceId) => {
+        if (workspaceId === 'ws2') throw new ForbiddenException('not a member');
+        return scope({ workspaceId });
+      },
+    });
+
+    const readings = await readNoteReadings(deps, principal, note());
+
+    // The label is the note's own words and survives; nothing of the page does.
+    expect(readings.references).toEqual([withheld]);
+  });
+
+  it('a deleted page reads withheld', async () => {
+    // The workspace still resolves; the page does not exist any more.
+    const { deps } = harness({ references: [ref()] });
+
+    const readings = await readNoteReadings(deps, principal, note());
+
+    expect(readings.references).toEqual([withheld]);
+  });
+
+  it('a restricted page the fresh scope cannot open reads withheld', async () => {
+    const { deps } = harness({
+      references: [ref()],
+      pages: [doc({ restrictedBy: ['node-1'] })],
+      scopeFor: async (_principal, workspaceId) => scope({ workspaceId, denied: new Set(['node-1']) }),
+    });
+
+    const readings = await readNoteReadings(deps, principal, note());
+
+    expect(readings.references).toEqual([withheld]);
+  });
+
+  it('a url reference is returned as stored and costs no page read', async () => {
+    const { deps, prisma } = harness({
+      references: [
+        ref({
+          kind: 'url',
+          label: 'https://example.test/runbook',
+          url: 'https://example.test/runbook',
+          documentId: null,
+          segmentIndex: 2,
+          origin: 'audit',
+        }),
+      ],
+    });
+
+    const readings = await readNoteReadings(deps, principal, note());
+
+    expect(readings.references).toEqual([
+      {
+        referenceId: 'ref1',
+        noteId: 'n1',
+        origin: 'audit',
+        kind: 'url',
+        label: 'https://example.test/runbook',
+        segmentIndex: 2,
+        documentId: null,
+        revisionId: null,
+        url: 'https://example.test/runbook',
+        createdAt: '2026-11-29T10:00:00.000Z',
+      },
+    ]);
+    // No page to re-check, so no read at all.
+    expect(prisma.document.findMany).not.toHaveBeenCalled();
+  });
+
+  it('resolves one scope per workspace for a finding and a reference in the same one', async () => {
+    const { deps, scopeFor } = harness({
+      findings: [finding({ documentId: 'd1', revisionId: 'r1' })],
+      references: [ref()],
+      pages: [doc()],
+      branches: [{ documentId: 'd1', name: 'main', headRevisionId: 'r1' }],
+    });
+
+    await readNoteReadings(deps, principal, note());
+
+    expect(scopeFor).toHaveBeenCalledTimes(1);
+    expect(scopeFor.mock.calls.map(([, workspaceId]) => workspaceId)).toEqual(['ws1']);
   });
 });

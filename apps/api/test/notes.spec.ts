@@ -72,12 +72,20 @@ function fakePrisma() {
       findFirst: vi.fn().mockResolvedValue(null),
     },
     // The read-only extras of `GET /v1/notes/:id` (#1439): the stored findings,
-    // the references, and the pages they point at.
+    // the references, and the pages they point at. The writers are #1446's —
+    // every transcript create replaces its mention set, empty or not.
     noteFinding: { findMany: vi.fn().mockResolvedValue([]) },
-    noteReference: { findMany: vi.fn().mockResolvedValue([]) },
+    noteReference: {
+      findMany: vi.fn().mockResolvedValue([]),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
     agentRun: { findFirst: vi.fn().mockResolvedValue(null) },
     document: { findMany: vi.fn().mockResolvedValue([]) },
     documentBranch: { findMany: vi.fn().mockResolvedValue([]) },
+    // The workspaces a mention may resolve in (#1446): none by default, so a
+    // transcript naming a path writes a `file` row.
+    workspaceMember: { findMany: vi.fn().mockResolvedValue([]) },
     noteSettings: {
       findUnique: vi.fn().mockResolvedValue(null),
       upsert: vi.fn(),
@@ -232,6 +240,85 @@ describe('NotesService.create', () => {
     const stored = (prisma.note.create.mock.calls[0]![0].data.transcript as NoteSegment[]);
     expect(stored.map((s) => s.text)).toEqual(['Почта [EMAIL_1]', 'Да, [EMAIL_1] верная']);
     expect(stored.map((s) => s.speaker)).toEqual(['Nina', 'Oleg']);
+  });
+
+  it('extracts and resolves its transcript’s mentions inside the insert transaction (#1446)', async () => {
+    const { prisma, notes } = harness();
+    const PAGE = { id: 'd1', workspaceId: 'w1', projectId: 'p1', path: 'docs/features/88-notes.md', restrictedBy: [] };
+    // Every write the transaction receives is recorded by the client it was
+    // handed: a replace that escaped the transaction has no entry here.
+    const written: string[] = [];
+    prisma.note.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => rowOf(data));
+    // The reads apply the predicates the resolution asks with, so a page in
+    // another workspace, or on another path, cannot resolve from a fixture.
+    prisma.workspaceMember.findMany.mockImplementation(async (args: { where: { userId: string; role?: { not: string } } }) =>
+      [{ workspaceId: 'w1', userId: 'u1', role: 'viewer' }].filter(
+        (row) => row.userId === args.where.userId && (args.where.role?.not === undefined || row.role !== args.where.role.not),
+      ),
+    );
+    prisma.document.findMany.mockImplementation(
+      async (args: { where: { workspaceId: { in: string[] }; path: { in: string[] } } }) =>
+        [PAGE, { ...PAGE, id: 'd2', workspaceId: 'w2' }].filter(
+          (row) => args.where.workspaceId.in.includes(row.workspaceId) && args.where.path.in.includes(row.path),
+        ),
+    );
+    prisma.$transaction.mockImplementationOnce((async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        ...prisma,
+        note: {
+          ...prisma.note,
+          // The marker is pushed by the transaction's own client, not by the
+          // shared fake: an insert issued on the plain client records nothing.
+          create: vi.fn(async (args: never) => {
+            written.push('insert@tx');
+            return prisma.note.create(args);
+          }),
+        },
+        noteReference: {
+          deleteMany: vi.fn(async (args: never) => {
+            written.push('delete@tx');
+            return prisma.noteReference.deleteMany(args);
+          }),
+          createMany: vi.fn(async (args: never) => {
+            written.push('create@tx');
+            return prisma.noteReference.createMany(args);
+          }),
+        },
+      })) as never);
+
+    await notes.create(session, {
+      title: 'Call',
+      transcript: segments('see https://example.test/runbook and docs/features/88-notes.md'),
+    });
+
+    // The insert, then the delete, then the replace — on the transaction's own
+    // client, in that order.
+    expect(written).toEqual(['insert@tx', 'delete@tx', 'create@tx']);
+    expect(prisma.noteReference.deleteMany).toHaveBeenCalledWith({ where: { noteId: 'n1', origin: 'mentioned' } });
+    expect(prisma.noteReference.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          noteId: 'n1',
+          origin: 'mentioned',
+          kind: 'url',
+          label: 'https://example.test/runbook',
+          segmentIndex: 0,
+          documentId: null,
+          revisionId: null,
+          url: 'https://example.test/runbook',
+        },
+        {
+          noteId: 'n1',
+          origin: 'mentioned',
+          kind: 'page',
+          label: 'docs/features/88-notes.md',
+          segmentIndex: 0,
+          documentId: 'd1',
+          revisionId: null,
+          url: null,
+        },
+      ],
+    });
   });
 
   it('writes manual and ready, freezes the person’s language, and only the fields it was given', async () => {
@@ -875,6 +962,7 @@ describe('NotesService.get and remove', () => {
     prisma.document.findMany.mockResolvedValue([
       {
         id: 'd1',
+        workspaceId: 'w1',
         projectId: 'p1',
         path: '/d1/',
         restrictedBy: [],
@@ -910,6 +998,8 @@ describe('NotesService.get and remove', () => {
         ],
       },
     ]);
+    // #1446: the page reference is re-authorized on this read, so an open page
+    // carries its derived link even though the row stores none.
     expect(result.note.references).toEqual([
       {
         referenceId: 'ref1',
@@ -920,7 +1010,7 @@ describe('NotesService.get and remove', () => {
         segmentIndex: 0,
         documentId: 'd1',
         revisionId: null,
-        url: null,
+        url: 'https://kb.test/documents/d1',
         createdAt: '2026-11-29T10:00:00.000Z',
       },
     ]);
@@ -946,6 +1036,22 @@ describe('NotesService.get and remove', () => {
     // The write paths never read them, either: a create costs no audit read.
     expect(prisma.noteFinding.findMany).not.toHaveBeenCalled();
     expect(prisma.noteReference.findMany).not.toHaveBeenCalled();
+  });
+
+  it('a stranger’s note is a bare 404 before any reference is read (#1446)', async () => {
+    const { prisma, notes } = harness();
+    const row = rowOf({ ownerId: 'u1', title: 't', source: 'manual', status: 'ready', locale: 'en' });
+    // The fake applies the owner predicate: the row exists, for u1 only, so a
+    // read that dropped the filter would hand it to u2 and this case would fail.
+    prisma.note.findFirst.mockImplementation(async (args: { where: { id: string; ownerId: string } }) =>
+      args.where.id === 'n1' && args.where.ownerId === 'u1' ? row : null,
+    );
+
+    await expect(notes.get({ ...session, userId: 'u2' } as Principal, 'n1')).rejects.toBeInstanceOf(NotFoundException);
+
+    expect(prisma.note.findFirst).toHaveBeenLastCalledWith({ where: { id: 'n1', ownerId: 'u2' } });
+    expect(prisma.noteReference.findMany).not.toHaveBeenCalled();
+    expect(prisma.document.findMany).not.toHaveBeenCalled();
   });
 
   it('a second owner gets 404, and a second delete does too', async () => {

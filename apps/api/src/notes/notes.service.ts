@@ -41,6 +41,8 @@ import { StorageService } from '../storage/storage.service.js';
 import { NoteAccessService } from './note-access.service.js';
 import { NoteSettingsService } from './note-settings.service.js';
 import { readNoteReadings } from './note-readings.js';
+import { extractMentionedReferences, resolveMentionedReferences } from './note-references.js';
+import { replaceMentionedReferences } from './note-references.writer.js';
 import { AUDIT_LEASE_MS, NOTE_AUDIT_JOB, noteContentTypeOf } from './notes.constants.js';
 import { NotesProducer } from './notes.producer.js';
 import { assertWorkspaceAllowed, filedWorkspace, noteFilterFor, noteScopeFor, pinOf } from './note-scope.js';
@@ -105,7 +107,12 @@ export class NotesService {
    * into `locale`. The text is masked here, before the row exists — one masker
    * over the segments in order, so a value said twice keeps one placeholder and
    * nothing raw ever reaches the DB or the response. Speaker labels are not
-   * masked: they are labels, not speech. It answers `{ note }` and no `upload`.
+   * masked: they are labels, not speech. The transcript's mentions are then
+   * extracted from that masked text and resolved against the pages the caller
+   * can open (#1446), and the note's insert and its `note_references` rows are
+   * one transaction: a note whose transcript names a page but carries no
+   * reference is a note whose mentions nobody wrote. It answers `{ note }` and
+   * no `upload`.
    *
    * An **audio create** reserves a recording instead: `source: 'audio'`,
    * `status: 'draft'`, no transcript, and the answer carries the presigned PUT.
@@ -221,19 +228,33 @@ export class NotesService {
       text: mask(segment.text),
       ...(segment.speaker !== undefined ? { speaker: segment.speaker } : {}),
     }));
-    const row = await this.prisma.note.create({
-      data: {
-        ownerId: principal.userId,
-        source: 'manual',
-        status: 'ready',
-        locale: principal.savedLocale ?? principal.locale,
-        title: dto.title.trim(),
-        transcript: transcript as unknown as Prisma.InputJsonValue,
-        ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
-        ...(dto.language ? { language: dto.language } : {}),
-        ...(project ? { projectId: project.id } : {}),
-        workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
-      },
+    // Extracted and resolved before the write: the membership and page reads
+    // that decide a page are not part of the note's insert transaction, and a
+    // transcript with no mention costs no read at all.
+    const references = await resolveMentionedReferences(
+      this.prisma,
+      this.permissions,
+      principal,
+      extractMentionedReferences(transcript),
+    );
+    const row = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.note.create({
+        data: {
+          ownerId: principal.userId,
+          source: 'manual',
+          status: 'ready',
+          locale: principal.savedLocale ?? principal.locale,
+          title: dto.title.trim(),
+          transcript: transcript as unknown as Prisma.InputJsonValue,
+          ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
+          ...(dto.language ? { language: dto.language } : {}),
+          ...(project ? { projectId: project.id } : {}),
+          workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
+        },
+      });
+      // The transcript and the mentions it names are one write set.
+      await replaceMentionedReferences(tx, created.id, references);
+      return created;
     });
     return { note: toDetail(row) };
   }

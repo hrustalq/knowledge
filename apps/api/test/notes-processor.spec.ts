@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { NotesOutboxSweeper } from '../src/notes/notes-outbox.sweeper.js';
 import { NotesProcessor } from '../src/notes/notes.processor.js';
@@ -53,15 +54,22 @@ function build(
     payload?: Record<string, unknown> | null;
     jobClaim?: number;
     noteClaim?: number;
+    /** The in-transaction `ready` write's count, when it loses the note after the settle's own claim (#1446). */
+    readyClaim?: number;
     probe?: number;
     transcribe?: (request: { bill?: { costMicros: number | null } }) => Promise<unknown>;
+    /** The owner's readable workspaces and the pages a mention may resolve in (#1446). */
+    members?: Array<{ workspaceId: string; userId: string; role: string }>;
+    pages?: Array<{ id: string; workspaceId: string; projectId: string; path: string; restrictedBy: string[] }>;
   } = {},
 ) {
   const note = options.note === undefined ? { ...NOTE } : options.note;
   const prisma = {
     note: {
       findUnique: vi.fn(async (_args: { where: { id: string } }) => note),
-      updateMany: vi.fn(async (_args: Call) => ({ count: options.noteClaim ?? 1 })),
+      updateMany: vi.fn(async (args: Call) => ({
+        count: (args.data as { status?: string }).status === 'ready' ? (options.readyClaim ?? options.noteClaim ?? 1) : (options.noteClaim ?? 1),
+      })),
       update: vi.fn(async (_args: Call) => ({})),
     },
     noteJob: {
@@ -73,9 +81,57 @@ function build(
       updateMany: vi.fn(async (_args: Call) => ({ count: options.jobClaim ?? 1 })),
       update: vi.fn(async (_args: Call) => ({})),
     },
+    // The settle replaces its mention set (#1446) inside the same transaction,
+    // even when the transcript names nothing.
+    noteReference: {
+      deleteMany: vi.fn(async (_args: Call) => ({ count: 0 })),
+      createMany: vi.fn(async (_args: { data: unknown[] }) => ({ count: 0 })),
+    },
+    // The resolution reads: the owner's reader memberships, and the pages a
+    // path could name. Both apply the predicate they are asked with — a
+    // `findMany` that ignored the workspace would resolve a page the code
+    // never queried.
+    workspaceMember: {
+      findMany: vi.fn(async (args: { where: { userId: string; role?: { not: string } } }) =>
+        (options.members ?? []).filter(
+          (row) => row.userId === args.where.userId && (args.where.role?.not === undefined || row.role !== args.where.role.not),
+        ),
+      ),
+    },
+    document: {
+      findMany: vi.fn(async (args: { where: { workspaceId: { in: string[] }; path: { in: string[] } } }) =>
+        (options.pages ?? []).filter(
+          (row) => args.where.workspaceId.in.includes(row.workspaceId) && args.where.path.in.includes(row.path),
+        ),
+      ),
+    },
     $transaction: vi.fn(),
   };
-  prisma.$transaction.mockImplementation(async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma));
+  // The transaction hands the processor its own client, and every write it
+  // records here went through that client — a replace outside the boundary
+  // would show up as a plain `noteReference` call with no `@tx` entry.
+  const txWrites: string[] = [];
+  const tx = {
+    ...prisma,
+    note: {
+      ...prisma.note,
+      updateMany: vi.fn(async (args: Call) => {
+        txWrites.push((args.data as { status?: string }).status === 'ready' ? 'note.updateMany:ready' : 'note.updateMany:claim');
+        return prisma.note.updateMany(args);
+      }),
+    },
+    noteReference: {
+      deleteMany: vi.fn(async (args: Call) => {
+        txWrites.push('noteReference.deleteMany');
+        return prisma.noteReference.deleteMany(args);
+      }),
+      createMany: vi.fn(async (args: { data: unknown[] }) => {
+        txWrites.push('noteReference.createMany');
+        return prisma.noteReference.createMany(args);
+      }),
+    },
+  };
+  prisma.$transaction.mockImplementation(async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(tx as never));
   const storage = {
     // The real key builder, so the spec asserts the `users/` prefix rather than a fake's guess.
     noteObjectKey: StorageService.prototype.noteObjectKey,
@@ -101,18 +157,35 @@ function build(
   };
   const agents = { enqueue: vi.fn(async (_runId: string) => undefined) };
   const queued = { enqueue: vi.fn(async (_jobId: string, _noteId: string, _type?: string) => undefined) };
+  const permissions = {
+    scopeFor: vi.fn(async (_principal: unknown, workspaceId: string) => ({
+      workspaceId,
+      userId: 'u1',
+      role: 'viewer',
+      bypass: true,
+      guest: false,
+      readOnly: false,
+      groupIds: new Set<string>(),
+      denied: new Set<string>(),
+      granted: new Set<string>(),
+    })),
+  };
+  // The owner as background work resolves them; a disabled account is what
+  // throws `ForbiddenException` and keeps the transcription's mentions
+  // unresolved (#1446).
+  const access = { principalFor: vi.fn(async () => ({ userId: 'u1', locale: 'en', mode: 'session', isAdmin: false })) };
   const processor = new NotesProcessor(
     prisma as never,
     storage as never,
     speech as never,
     usage as never,
     { get: (key: string) => (key === 'MEMO_MAX_BYTES' ? 1_000 : 120) } as never,
-    {} as never,
-    {} as never,
+    permissions as never,
+    access as never,
     agents as never,
     queued as never,
   );
-  return { processor, prisma, storage, speech, usage, agents, queued };
+  return { processor, prisma, storage, speech, usage, agents, queued, permissions, access, txWrites };
 }
 
 const writes = (prisma: ReturnType<typeof build>['prisma']): Call[] =>
@@ -432,6 +505,120 @@ describe('a failed transcript (#1426)', () => {
     expect(storage.downloadToFile).not.toHaveBeenCalled();
     const failed = writes(prisma).filter((args) => args.data.status === 'failed');
     expect(failed[0]!.data.error).toBe('error.note.audioMissing');
+  });
+});
+
+describe('a settle writes its transcript’s mentions (#1446)', () => {
+  const NAMED = [
+    { i: 0, start: 0, end: 2, text: 'see https://example.test/runbook and docs/features/88-notes.md' },
+  ];
+  const transcribe = async () => ({ segments: NAMED, language: 'en', costMicros: 1 });
+  const PAGE = { id: 'd1', workspaceId: 'ws1', projectId: 'p1', path: 'docs/features/88-notes.md', restrictedBy: [] };
+
+  it('replaces them inside the settle transaction, resolving the one page the owner can open', async () => {
+    const { processor: run, prisma, txWrites } = build({
+      transcribe,
+      members: [{ workspaceId: 'ws1', userId: 'u1', role: 'viewer' }],
+      pages: [PAGE],
+    });
+
+    await run.process(JOB as never);
+
+    // The `ready` write, then the delete, then the insert — all on the client
+    // the transaction handed the processor.
+    expect(txWrites.slice(0, 3)).toEqual(['note.updateMany:ready', 'noteReference.deleteMany', 'noteReference.createMany']);
+    expect(prisma.noteReference.deleteMany).toHaveBeenCalledWith({ where: { noteId: 'n1', origin: 'mentioned' } });
+    expect(prisma.noteReference.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          noteId: 'n1',
+          origin: 'mentioned',
+          kind: 'url',
+          label: 'https://example.test/runbook',
+          segmentIndex: 0,
+          documentId: null,
+          revisionId: null,
+          url: 'https://example.test/runbook',
+        },
+        {
+          noteId: 'n1',
+          origin: 'mentioned',
+          kind: 'page',
+          label: 'docs/features/88-notes.md',
+          segmentIndex: 0,
+          documentId: 'd1',
+          revisionId: null,
+          url: null,
+        },
+      ],
+    });
+    // The note became what the person recorded: one write set, settled ready.
+    expect(writes(prisma).some((args) => args.data.status === 'ready')).toBe(true);
+  });
+
+  it('a disabled owner writes them unresolved and does not fail the transcription', async () => {
+    const { processor: run, prisma, access } = build({ transcribe });
+    access.principalFor.mockRejectedValueOnce(new ForbiddenException('run owner unavailable'));
+
+    await run.process(JOB as never);
+
+    expect(prisma.noteReference.createMany).toHaveBeenCalledWith({
+      data: [
+        {
+          noteId: 'n1',
+          origin: 'mentioned',
+          kind: 'url',
+          label: 'https://example.test/runbook',
+          segmentIndex: 0,
+          documentId: null,
+          revisionId: null,
+          url: 'https://example.test/runbook',
+        },
+        {
+          noteId: 'n1',
+          origin: 'mentioned',
+          kind: 'file',
+          label: 'docs/features/88-notes.md',
+          segmentIndex: 0,
+          documentId: null,
+          revisionId: null,
+          url: null,
+        },
+      ],
+    });
+    // Resolution is a convenience, not a right: the note still settles, and no
+    // page was read for an owner nobody can resolve.
+    expect(writes(prisma).some((args) => args.data.status === 'ready')).toBe(true);
+    expect(writes(prisma).some((args) => args.data.status === 'failed')).toBe(false);
+    expect(prisma.document.findMany).not.toHaveBeenCalled();
+  });
+
+  it('a resolution failure that is not a refusal fails the settle', async () => {
+    const { processor: run, prisma, access } = build({ transcribe });
+    // Only `ForbiddenException` is the disabled-owner case; anything else is an
+    // outage, and a half-read workspace must not pass for “no pages”.
+    access.principalFor.mockRejectedValueOnce(new Error('pg down'));
+
+    await run.process(JOB as never);
+
+    expect(prisma.noteReference.deleteMany).not.toHaveBeenCalled();
+    expect(writes(prisma).some((args) => args.data.status === 'failed')).toBe(true);
+  });
+
+  it('a settle that lost the note writes no reference at all: the replace rolls back with it', async () => {
+    const { processor: run, prisma, txWrites } = build({ transcribe, readyClaim: 0 });
+
+    await run.process(JOB as never);
+
+    // The guarded update matched nothing, so the transaction threw before the
+    // replace — the delete never ran either. (The failure path then opens its
+    // own transaction to mark the note failed; that is the only later write.)
+    expect(txWrites[0]).toBe('note.updateMany:ready');
+    expect(txWrites).not.toContain('noteReference.deleteMany');
+    expect(txWrites).not.toContain('noteReference.createMany');
+    expect(prisma.noteReference.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.noteReference.createMany).not.toHaveBeenCalled();
+    expect(writes(prisma).some((args) => args.data.status === 'failed')).toBe(true);
   });
 });
 

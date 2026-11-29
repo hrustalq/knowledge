@@ -224,11 +224,12 @@ export async function stampAudit(
 }
 
 /**
- * The stored analysis with the ids of the rows this pass wrote: each citation
- * takes every row whose own `segmentIndex` it is, in the order
- * `createManyAndReturn` returned them, and the citations ascend. An analysis
- * whose citations map to no row is null — the wire type has no analysis without
- * a reference, and the read never composes one.
+ * The stored analysis with the ids of the rows this pass wrote. A row is
+ * identified by its own `(kind, segmentIndex, documentId)` — never by the
+ * position `createManyAndReturn` returned it in — and a citation names a note
+ * line, so every row of that line answers it, in the order the write returned
+ * them. An analysis whose citations map to no row is null: the wire type has no
+ * analysis without a reference, and the read never composes one.
  */
 function withFindingIds(
   analysis: NoteAuditAnalysisReading | null,

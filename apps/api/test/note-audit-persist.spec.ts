@@ -317,6 +317,27 @@ describe('replaceWorkspaceFindings', () => {
     expect(result.errorAnalysis?.findingIds).toEqual(['id-2', 'id-1']);
   });
 
+  it('drops a cited line the write produced no row for, keeping the rows it did write', async () => {
+    const { prisma, store } = harness({ pages: [{ id: 'd1', projectId: 'p1', workspaceId: 'ws1' }] });
+
+    const result = await replaceWorkspaceFindings(
+      prisma as never,
+      'n1',
+      runOf({
+        details: detailsOf(
+          [{ kind: 'relevant', segmentIndex: 0, documentId: 'd1', revisionId: 'r1', quote: 'q' }],
+          // Line 5 answers no row: the citation is dropped, and nothing else is
+          // emptied — the point the all-rows implementation would miss.
+          analysisOf([5]),
+        ),
+      }),
+    );
+
+    expect(result.written).toBe(1);
+    expect(store).toHaveLength(1);
+    expect(result.errorAnalysis).toBeNull();
+  });
+
   it('stores null for an analysis whose cited lines produced no row', async () => {
     const { prisma, store } = harness();
 

@@ -3053,6 +3053,30 @@ describe('the notes toolset (#1410)', () => {
     expect(s.notes.auditInfo).not.toHaveBeenCalled();
   });
 
+  it('asks the notes guard before the service for a re-audit, and a refused call is an error (#1448)', async () => {
+    const s = service(accessWith('viewer'));
+    s.notes.assertEnabled.mockRejectedValueOnce(new NotFoundException());
+
+    const res = await (await connect(s.mcp, write())).callTool({ name: 'knowledge_reaudit_note', arguments: { noteId: NOTE } });
+
+    // The handler's first line is the guard, so a refused call never reaches the
+    // service — deleting `guard.notes('write')` from it fails this case.
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toBe('Not Found');
+    expect(s.notes.reaudit).not.toHaveBeenCalled();
+    expect(s.notes.auditInfo).not.toHaveBeenCalled();
+  });
+
+  it('refuses the re-audit at execution for a read or capture key, not only by the tool list (#1448)', async () => {
+    const s = service(accessWith('viewer'));
+    const capture = keyPrincipal({ id: 'k', scope: 'capture', workspaceId: null });
+
+    // A client holding a stale tool list still hits the same refusal REST's
+    // AclGuard makes on `POST /v1/notes/:id/re-audit`.
+    await expect(s.mcp.guardFor(read()).notes('write')).rejects.toThrow(/apiKeyReadOnly/);
+    await expect(s.mcp.guardFor(capture).notes('write')).rejects.toThrow(/apiKeyCaptureOnly/);
+  });
+
   it('names all five tools in the skill, and says the recap and analysis are stored (#1448)', async () => {
     const s = service(accessWith('viewer'));
     const principal = write();

@@ -242,6 +242,21 @@ describe('readNoteFindings — the error analysis (#1448)', () => {
     expect(reading.errorAnalysis).toBeNull();
   });
 
+  it('drops a citation that no kept finding answers, even when the line was allowed', () => {
+    // Line 1 is in the pass's allowed set, but this answer kept no finding on
+    // it — only a kept finding's line may be cited. (The other half of the
+    // conjunction, allowedIndices, cannot be isolated: the kept set is a
+    // subset of it by construction, because a finding on an unallowed line is
+    // dropped before it can be kept.)
+    const reading = readNoteFindings(
+      { findings: [twoKeepers[0]!], errorAnalysis: analysis({ segmentIndices: [1] }) },
+      pass(),
+    );
+
+    expect(reading.findings).toHaveLength(1);
+    expect(reading.errorAnalysis).toBeNull();
+  });
+
   it('keeps the citations that survive, deduped and sorted', () => {
     const reading = readNoteFindings(
       { findings: twoKeepers, errorAnalysis: analysis({ segmentIndices: [1, 0, 1, 2] }) },

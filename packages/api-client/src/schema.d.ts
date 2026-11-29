@@ -5619,7 +5619,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A note with its transcript; another person’s id is a bare 404 */
+        /** A note with its transcript, references, findings and audit; another person’s id is a bare 404 */
         get: operations["NotesController_get"];
         put?: never;
         post?: never;
@@ -5659,6 +5659,40 @@ export interface paths {
         put?: never;
         /** Confirm the recording landed: the note becomes transcribing and its transcription is queued */
         post: operations["NotesController_finalizeAudio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notes/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a note whose transcription failed; any other state is a 409 */
+        post: operations["NotesController_retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notes/{id}/re-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue the note-auditor again; a pinned key is a 403 and a live audit a 409 */
+        post: operations["NotesController_reaudit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11190,10 +11224,12 @@ export interface components {
         CreateNoteDto: {
             /** @description The note’s own title; trimmed, never a page’s title */
             title: string;
-            /** @description The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording */
+            /** @description The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording or `audioUrl` names one */
             transcript?: components["schemas"]["NoteSegmentDto"][];
             /** @description Reserve the note’s audio instead of sending a transcript; the note starts at `draft` */
             audio?: components["schemas"]["NoteAudioDto"];
+            /** @description An https URL of the recording; the worker fetches it once through safeFetch and the link is never stored on the note */
+            audioUrl?: string;
             /** @description When the thing happened (ISO 8601), not when the row was made */
             occurredAt?: string;
             /** @description The transcript’s language, as the caller read it; an audio create leaves it for the transcription to decide */
@@ -12645,6 +12681,10 @@ export interface components {
             memo?: {
                 memoId: string;
             };
+            noteAudit?: {
+                noteId: string;
+                projectIds?: string[] | null;
+            };
             coverage?: {
                 windowDays: number;
             };
@@ -13041,7 +13081,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AiUsageOperation: "ask" | "chat" | "chat-stream" | "review" | "suggest" | "glossary" | "import" | "workflow" | "route" | "agent" | "connector" | "codebase" | "wiki" | "changelog" | "chat-capture" | "component-draft" | "lint" | "audit" | "contradiction" | "community" | "harvest" | "citation_check" | "coach" | "memory-extract" | "memory-recall" | "memory-reflect" | "memory-mental-model" | "memory-consolidate" | "memory-consolidate-screen" | "extraction" | "public_ask" | "test-suite" | "test-fixture-ranking" | "transcription" | "memo" | "memo-triage" | "source-recipe" | "source-judge" | "blueprint-derive" | "blueprint-generate" | "blueprint-interview" | "purpose-interview" | "configurator";
+        AiUsageOperation: "ask" | "chat" | "chat-stream" | "review" | "suggest" | "glossary" | "import" | "workflow" | "route" | "agent" | "connector" | "codebase" | "wiki" | "changelog" | "chat-capture" | "component-draft" | "lint" | "audit" | "note-audit" | "contradiction" | "community" | "harvest" | "citation_check" | "coach" | "memory-extract" | "memory-recall" | "memory-reflect" | "memory-mental-model" | "memory-consolidate" | "memory-consolidate-screen" | "extraction" | "public_ask" | "test-suite" | "test-fixture-ranking" | "transcription" | "memo" | "memo-triage" | "source-recipe" | "source-judge" | "blueprint-derive" | "blueprint-generate" | "blueprint-interview" | "purpose-interview" | "configurator";
         AiUsageResponse: {
             from: string;
             to: string;
@@ -16902,12 +16942,19 @@ export interface components {
             note: components["schemas"]["NoteDetail"];
             upload: components["schemas"]["NoteUpload"];
         };
+        NoteAuditInfo: {
+            status: components["schemas"]["NoteAuditStatus"];
+            auditedAt: string | null;
+            skipped: string[];
+        };
         /** @enum {string} */
         NoteAuditMode: "all" | "projects" | "none";
         NoteAuditScope: {
             mode: components["schemas"]["NoteAuditMode"];
             projectIds?: string[];
         };
+        /** @enum {string} */
+        NoteAuditStatus: "none" | "running" | "ready" | "failed";
         NoteCapturePayload: {
             body: string;
             appliesTo?: string[];
@@ -16929,9 +16976,33 @@ export interface components {
             createdAt: string;
             updatedAt: string;
             transcript: components["schemas"]["NoteSegment"][] | null;
+            references?: components["schemas"]["NoteReference"][];
+            findings?: components["schemas"]["NoteFindingGroup"][];
+            audit?: components["schemas"]["NoteAuditInfo"];
         };
         NoteDetailResponse: {
             note: components["schemas"]["NoteDetail"];
+        };
+        NoteFindingGroup: {
+            workspaceId: string;
+            findings: components["schemas"]["NoteFindingView"][];
+        };
+        /** @enum {string} */
+        NoteFindingKind: "relevant" | "contradiction" | "stale-reference" | "gap" | "resource";
+        /** @enum {string} */
+        NoteFindingState: "current" | "outdated" | "archived" | "withheld";
+        NoteFindingView: {
+            findingId: string;
+            workspaceId: string;
+            projectId: string | null;
+            documentId: string | null;
+            revisionId: string | null;
+            kind: components["schemas"]["NoteFindingKind"];
+            segmentIndex: number;
+            state: components["schemas"]["NoteFindingState"];
+            title: string | null;
+            url: string | null;
+            quote: string | null;
         };
         NoteInfo: {
             noteId: string;
@@ -16954,6 +17025,22 @@ export interface components {
             notes: components["schemas"]["NoteInfo"][];
             nextCursor: string | null;
         };
+        NoteReference: {
+            referenceId: string;
+            noteId: string;
+            origin: components["schemas"]["NoteReferenceOrigin"];
+            kind: components["schemas"]["NoteReferenceKind"];
+            label: string;
+            segmentIndex: number | null;
+            documentId: string | null;
+            revisionId: string | null;
+            url: string | null;
+            createdAt: string;
+        };
+        /** @enum {string} */
+        NoteReferenceKind: "page" | "url" | "file" | "artifact";
+        /** @enum {string} */
+        NoteReferenceOrigin: "mentioned" | "audit";
         NoteSegment: {
             i: number;
             start: number;
@@ -38155,6 +38242,90 @@ export interface operations {
         };
     };
     NotesController_finalizeAudio: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetailResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_retry: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetailResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_reaudit: {
         parameters: {
             query?: never;
             header?: {

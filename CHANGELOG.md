@@ -17,6 +17,17 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A note’s audit becomes something its owner reads (#1439, phase 3.4 of voice notes).** A settled audit cycle now
+  writes what its passes found: each workspace’s set is replaced in one transaction — so a re-audit never doubles a
+  finding, and a workspace the owner has left loses its set on the next pass — and the note’s recap, `audited_at`
+  and the workspaces a capped pass skipped are stamped together, guarded on the lease. `GET /v1/notes/:id` returns
+  the references as stored, the findings grouped by workspace and an audit block whose status is derived on every
+  read (`none | running | ready | failed`). Every finding is re-authorized against a fresh scope: a page the owner can
+  no longer open reads `withheld` with no id, title, quote or link, a page that moved reads `outdated`, and an
+  archived one keeps its link. A failed pass writes nothing and the previous set survives; the pass’s model calls
+  bill as their own `note-audit` operation, one row per upstream round on the workspace whose budget gated it. A
+  `note:` run is owner-or-dev only — a platform admin is refused a note’s audit history, as they are refused the note.
+
 - **A note is audited against its owner’s workspaces (#1438, phase 3.3 of voice notes).** A new read-only built-in
   agent, `note-auditor`, runs one pass per workspace its owner can read — one `agent_runs` row per workspace, each
   under that workspace’s own scope, so no prompt carries text from two of them — and answers findings that code

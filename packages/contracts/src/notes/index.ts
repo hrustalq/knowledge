@@ -51,6 +51,59 @@ export type NoteFindingKind = (typeof NOTE_FINDING_KINDS)[number];
 export const NOTE_FINDING_STATES = ['current', 'outdated', 'archived', 'withheld'] as const;
 export type NoteFindingState = (typeof NOTE_FINDING_STATES)[number];
 
+/**
+ * What `GET /v1/notes/:id` says about the note's audit (docs/features/88 §
+ * Cross-workspace audit). Derived on every read, never stored — the ADR has no
+ * status column: a held lease means `running`, a latest `note:` run that
+ * failed or was cancelled (or a fan-out that never produced one) means
+ * `failed`, a stamped `audited_at` means `ready`, and nothing means `none`.
+ */
+export const NOTE_AUDIT_STATUSES = ['none', 'running', 'ready', 'failed'] as const;
+export type NoteAuditStatus = (typeof NOTE_AUDIT_STATUSES)[number];
+
+/**
+ * The audit block of a note detail. `auditedAt` is the last pass that read
+ * something — a cycle that found nothing to read leaves it null and says
+ * `none`, which is honest: no pass read anything.
+ */
+export interface NoteAuditInfo {
+  status: NoteAuditStatus;
+  auditedAt: string | null;
+  /** Workspaces the last pass enumerated but did not read (cap overflow, lost projects). */
+  skipped: string[];
+}
+
+/**
+ * One stored finding as the note's owner reads it now (docs/features/88 §
+ * Cross-workspace audit). `state` is re-derived on every read, never trusted
+ * as stored: `withheld` strips the page's ids, title, quote and link, because
+ * a person removed from a workspace must not keep reading its pages through
+ * their own note. A `gap` has no page at all and reads `current`.
+ *
+ * No `createdAt` and no page title of its own: a view is a claim about a note
+ * line and, when the page opens, a link to it.
+ */
+export interface NoteFindingView {
+  findingId: string;
+  workspaceId: string;
+  /** The project the page was in when the pass ran; null when it has none, or moved. A project id is not a link. */
+  projectId: string | null;
+  documentId: string | null;
+  revisionId: string | null;
+  kind: NoteFindingKind;
+  segmentIndex: number;
+  state: NoteFindingState;
+  title: string | null;
+  url: string | null;
+  quote: string | null;
+}
+
+/** One workspace's findings, grouped because a finding is always one workspace's and a prompt never carries two. */
+export interface NoteFindingGroup {
+  workspaceId: string;
+  findings: NoteFindingView[];
+}
+
 /** `mentioned` is extracted from the transcript; `audit` is found by note-auditor. */
 export const NOTE_REFERENCE_ORIGINS = ['mentioned', 'audit'] as const;
 export type NoteReferenceOrigin = (typeof NOTE_REFERENCE_ORIGINS)[number];
@@ -170,6 +223,16 @@ export interface NoteInfo {
 
 export interface NoteDetail extends NoteInfo {
   transcript: NoteSegment[] | null;
+  /**
+   * The note's references as stored. Filled only by `GET /v1/notes/:id`; a
+   * create, a patch and a re-audit answer the note alone, so this is absent
+   * there rather than an empty list that would read as “none”.
+   */
+  references?: NoteReference[];
+  /** The audit's findings, grouped by workspace. Filled only by `GET /v1/notes/:id`. */
+  findings?: NoteFindingGroup[];
+  /** The audit block, derived on read. Filled only by `GET /v1/notes/:id`. */
+  audit?: NoteAuditInfo;
 }
 
 export interface NoteListResponse {

@@ -1844,6 +1844,28 @@
           "memoId"
         ]
       },
+      "noteAudit": {
+        "type": "object",
+        "properties": {
+          "noteId": {
+            "type": "string"
+          },
+          "projectIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "noteId"
+        ]
+      },
       "coverage": {
         "type": "object",
         "properties": {
@@ -3599,6 +3621,7 @@
       "component-draft",
       "lint",
       "audit",
+      "note-audit",
       "contradiction",
       "community",
       "harvest",
@@ -20515,6 +20538,29 @@
       "upload"
     ]
   },
+  "NoteAuditInfo": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "$ref": "#/components/schemas/NoteAuditStatus"
+      },
+      "auditedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "skipped": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "status",
+      "auditedAt",
+      "skipped"
+    ]
+  },
   "NoteAuditMode": {
     "type": "string",
     "enum": [
@@ -20538,6 +20584,15 @@
     },
     "required": [
       "mode"
+    ]
+  },
+  "NoteAuditStatus": {
+    "type": "string",
+    "enum": [
+      "none",
+      "running",
+      "ready",
+      "failed"
     ]
   },
   "NoteCapturePayload": {
@@ -20628,6 +20683,21 @@
           }
         ],
         "nullable": true
+      },
+      "references": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteReference"
+        }
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteFindingGroup"
+        }
+      },
+      "audit": {
+        "$ref": "#/components/schemas/NoteAuditInfo"
       }
     },
     "required": [
@@ -20658,6 +20728,100 @@
     },
     "required": [
       "note"
+    ]
+  },
+  "NoteFindingGroup": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteFindingView"
+        }
+      }
+    },
+    "required": [
+      "workspaceId",
+      "findings"
+    ]
+  },
+  "NoteFindingKind": {
+    "type": "string",
+    "enum": [
+      "relevant",
+      "contradiction",
+      "stale-reference",
+      "gap",
+      "resource"
+    ]
+  },
+  "NoteFindingState": {
+    "type": "string",
+    "enum": [
+      "current",
+      "outdated",
+      "archived",
+      "withheld"
+    ]
+  },
+  "NoteFindingView": {
+    "type": "object",
+    "properties": {
+      "findingId": {
+        "type": "string"
+      },
+      "workspaceId": {
+        "type": "string"
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "documentId": {
+        "type": "string",
+        "nullable": true
+      },
+      "revisionId": {
+        "type": "string",
+        "nullable": true
+      },
+      "kind": {
+        "$ref": "#/components/schemas/NoteFindingKind"
+      },
+      "segmentIndex": {
+        "type": "number"
+      },
+      "state": {
+        "$ref": "#/components/schemas/NoteFindingState"
+      },
+      "title": {
+        "type": "string",
+        "nullable": true
+      },
+      "url": {
+        "type": "string",
+        "nullable": true
+      },
+      "quote": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "findingId",
+      "workspaceId",
+      "projectId",
+      "documentId",
+      "revisionId",
+      "kind",
+      "segmentIndex",
+      "state",
+      "title",
+      "url",
+      "quote"
     ]
   },
   "NoteInfo": {
@@ -20757,6 +20921,73 @@
     "required": [
       "notes",
       "nextCursor"
+    ]
+  },
+  "NoteReference": {
+    "type": "object",
+    "properties": {
+      "referenceId": {
+        "type": "string"
+      },
+      "noteId": {
+        "type": "string"
+      },
+      "origin": {
+        "$ref": "#/components/schemas/NoteReferenceOrigin"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/NoteReferenceKind"
+      },
+      "label": {
+        "type": "string"
+      },
+      "segmentIndex": {
+        "type": "number",
+        "nullable": true
+      },
+      "documentId": {
+        "type": "string",
+        "nullable": true
+      },
+      "revisionId": {
+        "type": "string",
+        "nullable": true
+      },
+      "url": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "referenceId",
+      "noteId",
+      "origin",
+      "kind",
+      "label",
+      "segmentIndex",
+      "documentId",
+      "revisionId",
+      "url",
+      "createdAt"
+    ]
+  },
+  "NoteReferenceKind": {
+    "type": "string",
+    "enum": [
+      "page",
+      "url",
+      "file",
+      "artifact"
+    ]
+  },
+  "NoteReferenceOrigin": {
+    "type": "string",
+    "enum": [
+      "mentioned",
+      "audit"
     ]
   },
   "NoteSegment": {

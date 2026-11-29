@@ -39,10 +39,10 @@ export const AUDIT_SETTLE_GRACE_MS = 60_000;
 
 /**
  * The `agent_runs.subject_key` of a note's audit runs: one note, one key, so
- * the sweeper can ask whether any of its passes is still live. Not in
- * `PRIVATE_PREFIXES` yet — 3.4 (#1439) owns that — so until then a `note:` run
- * is workspace-visible, a window the platform already accepts (the feature is
- * off by default and the pass reads under `WORKSPACE_AUDIENCE`).
+ * the sweeper can ask whether any of its passes is still live. In
+ * `PRIVATE_PREFIXES` since 3.4 (#1439), read by `privateRunWhere`, `mayReadRun`
+ * and `runFrameAddress` alike — and owner-or-dev, never `isAdmin`: a note run
+ * holds page quotes and the note's analysis.
  */
 export const NOTE_RUN_PREFIX = 'note:';
 

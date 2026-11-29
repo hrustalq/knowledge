@@ -208,7 +208,7 @@ export class NotesProcessor extends WorkerHost {
         data: {
           status: 'done',
           completedAt: new Date(),
-          payload: { runs: ids.length, skipped: plan.skipped.length, runIds: ids },
+          payload: { runs: ids.length, skipped: plan.skipped.length, skippedWorkspaces: plan.skipped, runIds: ids },
         },
       });
       return ids;

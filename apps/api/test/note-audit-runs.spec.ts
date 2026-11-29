@@ -92,7 +92,10 @@ function route() {
       inTx -= 1;
     }
   });
-  const config = { get: (key: string) => ({ NOTES_ENABLED: true, MEMO_MAX_BYTES: 1_000, MEMO_MAX_MINUTES: 1 })[key] };
+  const config = {
+    get: (key: string) =>
+      ({ NOTES_ENABLED: true, MEMO_MAX_BYTES: 1_000, MEMO_MAX_MINUTES: 1, WEB_BASE_URL: 'https://kb.test' })[key],
+  };
   const producer = {
     enqueue: vi.fn(async (_jobId: string, _noteId: string, _type?: string) => {
       events.push('enqueue');
@@ -494,13 +497,16 @@ describe("the processor's audit branch", () => {
         input: { noteAudit: { noteId: 'n1', projectIds: ['p1'] } },
       },
     });
-    // The job closes done with counts and ids, and never the note's words.
+    // The job closes done with counts and ids, and never the note's words. The
+    // skipped workspace is named as an id as well as counted (#1439) — the
+    // sweeper stamps `notes.audit_skipped` from the ids, so a partial audit
+    // says which part it skipped.
     expect(prisma.noteJob.update).toHaveBeenCalledWith({
       where: { id: 'aj1' },
       data: {
         status: 'done',
         completedAt: expect.any(Date),
-        payload: { runs: 1, skipped: 1, runIds: ['run-ws1'] },
+        payload: { runs: 1, skipped: 1, skippedWorkspaces: ['ws2'], runIds: ['run-ws1'] },
       },
     });
     expect(agents.enqueue).toHaveBeenCalledWith('run-ws1');

@@ -20,18 +20,16 @@ import { StorageService } from '../storage/storage.service.js';
 import { asLocale } from '../i18n/locale.js';
 import { t, withLocale } from '../i18n/t.js';
 import { MEMO_RUN_PREFIX } from '../ai/run-privacy.js';
-import { SPEAKER_CHUNK_SECONDS, SPEAKER_OVERLAP_SECONDS, detectPauses, fixedCuts, pauseCuts, probeSeconds, splitAudio } from './audio.js';
+import { SpeechService } from '../speech/speech.service.js';
 import { MEMO_QUEUE } from './memos.constants.js';
-import { TranscriptionClient } from './transcription.client.js';
-import { stitchTranscript, type ChunkTranscript } from './transcript.js';
 
 /**
  * A memo's transcription (#551, docs/features/68): download → ffprobe the
  * length (the ceiling is enforced here, on the file, not on the browser's
- * word) → ffmpeg into ten-minute mp3 chunks (≤ 60 s, cut at pauses, for
- * gen-api) → one speech call per chunk →
- * stitched and masked → written once. The unmasked text lives only in this
- * job's memory; the temp dir goes whatever happens.
+ * word) → `SpeechService` cuts, transcribes and stitches → written once. What
+ * stays here is the memo's own policy: the minute and byte ceilings, the
+ * progress touch, the usage row, the failure message. The unmasked text lives
+ * only in this job's memory; the temp dir goes whatever happens.
  */
 @Processor(MEMO_QUEUE)
 export class MemosProcessor extends WorkerHost {
@@ -43,7 +41,7 @@ export class MemosProcessor extends WorkerHost {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
-    private readonly stt: TranscriptionClient,
+    private readonly speech: SpeechService,
     private readonly usage: AiUsageService,
     private readonly agents: AgentProducer,
     config: ConfigService<Env, true>,
@@ -87,41 +85,34 @@ export class MemosProcessor extends WorkerHost {
     const dir = await mkdtemp(join(tmpdir(), 'memo-'));
     const started = Date.now();
     let seconds = 0;
-    // A sum only while every chunk reported one: a partial sum would read as the whole bill.
-    let cost: number | null = 0;
+    // What the server has charged so far: the service bills each piece into
+    // this box, so a later failure records the pieces already answered (#793).
+    const bill: { costMicros: number | null } = { costMicros: 0 };
     let failure: string | undefined;
     try {
       const source = join(dir, 'source');
       // A Plaud recording the person asked us to transcribe (#864) has no copy here: it is read from Plaud, as them.
       if (row.source === 'plaud' && row.externalId) await this.downloadFromPlaud(userId, row.externalId, source);
       else await this.storage.downloadToFile(audioKey, source);
-      seconds = await probeSeconds(source);
+      seconds = await this.speech.probeSeconds(source);
       if (seconds > this.maxMinutes * 60) {
         throw new Error(t('error.memo.tooLong', { minutes: Math.ceil(seconds / 60), limit: this.maxMinutes }));
       }
-      // gen-api returns no timestamps (#584), so its pieces are short and end at pauses.
-      // A server that tells speakers apart gets the recording whole when it can (#878): its labels are per request.
-      const cuts = this.stt.speakers
-        ? fixedCuts(seconds, SPEAKER_CHUNK_SECONDS)
-        : this.stt.provider === 'gen-api'
-          ? pauseCuts(await detectPauses(source), seconds)
-          : fixedCuts(seconds);
-      const chunks: ChunkTranscript[] = [];
-      // Speaker pieces overlap, so one person keeps one number across them (#893).
-      for (const chunk of await splitAudio(source, dir, cuts, seconds, this.stt.speakers ? SPEAKER_OVERLAP_SECONDS : 0)) {
-        const part = await this.stt.transcribe(chunk.path, chunk.offset, chunk.duration);
-        cost = cost === null || part.cost === undefined ? null : cost + part.cost;
-        chunks.push(part);
+      const result = await this.speech.transcribe({
+        path: source,
+        seconds,
+        speakers: this.speech.speakers,
+        voice: (n) => t('error.memo.speaker', { n }),
+        bill,
         // Progress, so the sweeper tells a long recording from a dead worker (#776).
-        await this.prisma.memo.update({ where: { id: memoId }, data: { updatedAt: new Date() } });
-      }
-      const { segments, language } = stitchTranscript(chunks, (n) => t('error.memo.speaker', { n }));
+        onProgress: () => this.prisma.memo.update({ where: { id: memoId }, data: { updatedAt: new Date() } }).then(() => undefined),
+      });
       await this.prisma.memo.update({
         where: { id: memoId },
         data: {
           status: 'transcribed',
-          transcript: segments as unknown as Prisma.InputJsonValue,
-          language,
+          transcript: result.segments as unknown as Prisma.InputJsonValue,
+          language: result.language,
           durationSeconds: Math.round(seconds),
         },
       });
@@ -135,10 +126,10 @@ export class MemosProcessor extends WorkerHost {
         void this.usage.recordTranscription({
           workspaceId,
           userId,
-          provider: this.stt.provider,
-          model: this.stt.model,
+          provider: this.speech.provider,
+          model: this.speech.model,
           // Only gen-stt reports a cost, in rubles: 2.39 s came back as 0.0179 at 0.45 ₽ a minute (#793).
-          cost: cost === null ? null : { micros: Math.round(cost * 1_000_000), currency: GEN_API_COST_CURRENCY },
+          cost: bill.costMicros === null ? null : { micros: bill.costMicros, currency: GEN_API_COST_CURRENCY },
           audioSeconds: Math.round(seconds),
           durationMs: Date.now() - started,
           ok: !failure,

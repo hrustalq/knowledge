@@ -76,6 +76,13 @@ in the pull request that introduces them — see
   `qwen mcp approve knowledge` once, binding the approval to that config — changing the key returns it to
   Pending. Neither vendor documents header expansion, so the client table cites the loader that resolves it.
 
+### Changed
+
+- **The speech steps behind memos moved into one shared service (#1424).** Cutting, transcribing and stitching a local
+  file now live behind `SpeechService`, which the notes phase will call too, so the two features cannot drift apart.
+  Internal refactor, no behaviour change: memo transcripts, statuses, error messages and recorded spend stay as they
+  were.
+
 ### Fixed
 
 - **The Oh My Pi setup note no longer prescribes a new session (#1365).** Upstream now waits for configured MCP

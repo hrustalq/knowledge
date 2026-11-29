@@ -451,7 +451,8 @@ describe('NoteIndexWriter', () => {
     expect(graph.deleteNoteChunks).toHaveBeenCalledTimes(2);
     expect(graph.deleteNoteChunks).toHaveBeenNthCalledWith(1, 'n1');
     // Every call deletes before it writes, not just the first: a delete that
-    // ran after the second call's write would duplicate the new chunks.
+    // ran after the second call's write would remove the chunks that call just
+    // wrote — it deletes by note id, so the note would end up with none.
     for (const at of [0, 1]) {
       expect(graph.deleteNoteChunks.mock.invocationCallOrder[at]).toBeLessThan(
         graph.writeNoteChunks.mock.invocationCallOrder[at]!,

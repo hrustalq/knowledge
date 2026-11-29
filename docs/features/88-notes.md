@@ -121,8 +121,9 @@ model Note {
 - **`title` is the note's own.** It is never a page's title and never appears in a merge-request description
   (doc 68's rule for memos: a reviewer who cannot open the note learns nothing from the MR).
 - **The status lifecycle mirrors memos**, so `noteProgressFor` can be the same derivation later: a transcript-first
-  create inserts `indexing` and an audio note starts at `draft` → `transcribing`. `ready` is the only state a reader
-  searches; `failed` keeps `stage`.
+  create lands `ready`; an audio note starts at `draft` → `transcribing` and lands `ready` when its transcript is
+  written (#1426). `indexing` waits for the note index (#1395) — nothing writes it yet. `ready` is the only state a
+  reader searches; `failed` keeps `stage`.
 
 Two children carry the parts that are queried rather than read whole:
 
@@ -528,8 +529,11 @@ No code ships with this document. When phase 1 lands it introduces:
   `note_settings` with the person's switch in #1408; `note_jobs` with transcription in #1393; `note_references`,
   `note_findings` and the note's own `audit_claimed_at` / `audited_at` / `audit_skipped` / `error_analysis` columns
   with the auditor in #1394; the GIN index on `notes.transcript` with search in #1395. Every one survives a rollback.
-- **`AiUsageOperation`** gains `note-audit`; transcription keeps `transcription`. Spend is the owner's, and
-  `assertWithinBudget` runs before a transcription and before a re-audit.
+- **`AiUsageOperation`** gains `note-audit`; transcription keeps `transcription`. Spend is the owner's:
+  `ai_usage.workspace_id` is nullable since #1426, and a note's row carries the note's workspace when it is filed,
+  NULL when it is not — so an unfiled note's spend appears in no workspace's usage report. `assertWithinBudget`
+  runs against a filed note's workspace before its transcription; an unfiled note has no workspace budget and is
+  ungated until phase 8's personal quota. The re-audit's budget scope is #1394's to settle.
 - **Teardown**: `Note` joins `WORKSPACE_TEARDOWN` as the new `reference` disposition (with the spec change), and all
   four note models join `USER_TEARDOWN` (new, spec-enforced, each with the disposition the table in *Deletion 1*
   names) whether or not the account-deletion route exists yet.

@@ -135,6 +135,11 @@ in the pull request that introduces them — see
   (default `false`) is the notes ceiling and is documented in `.env.example`; no `/v1/notes` route is mounted yet, so
   turning it on changes nothing.
 
+- **#1437 note audit caps.** `NOTE_AUDIT_MAX_WORKSPACES` (default `10`; `0` audits no workspace), `NOTE_AUDIT_MAX_PAGES`
+  (default `60`) and `NOTE_AUDIT_MAX_FINDINGS` (default `20`) are documented in `.env.example` and group under `notes`
+  in the env report. Nothing calls the audit planner yet — it arrives with phase 3.3 — and the two cost caps are not
+  read at all until then, so the defaults ship off the traffic path.
+
 ## [0.64.0] — 2026-11-21
 
 ### Added

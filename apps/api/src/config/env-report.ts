@@ -153,9 +153,8 @@ const GROUP_PREFIXES: Record<string, EnvGroup> = {
   HARVEST_: 'chat',
 
   MEMO_: 'memos',
-  // `NOTES_ENABLED` today, and the ADR's `NOTE_AUDIO_RETENTION_DAYS` /
-  // `NOTE_AUDIT_MAX_WORKSPACES` when their phases land: both spellings, because
-  // a prefix is matched literally.
+  // `NOTES_ENABLED`, `NOTE_AUDIO_RETENTION_DAYS` and phase 3.2's
+  // `NOTE_AUDIT_MAX_*` caps: both spellings, because a prefix is matched literally.
   NOTES_: 'notes',
   NOTE_: 'notes',
 

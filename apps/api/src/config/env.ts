@@ -795,6 +795,16 @@ export const envSchema = z.object({
   NOTE_AUDIO_RETENTION_DAYS: z.coerce.number().int().min(0).default(90),
 
   /**
+   * Workspaces one audit pass reads; the rest are recorded on the note as skipped,
+   * so a partial audit says it is partial (docs/features/88 § Cross-workspace audit).
+   */
+  NOTE_AUDIT_MAX_WORKSPACES: z.coerce.number().int().min(0).default(10),
+  /** Pages a pass may read across its searches; a cost knob, not a contract. */
+  NOTE_AUDIT_MAX_PAGES: z.coerce.number().int().min(1).default(60),
+  /** Findings one pass may keep; a cost knob, not a contract. */
+  NOTE_AUDIT_MAX_FINDINGS: z.coerce.number().int().min(1).default(20),
+
+  /**
    * The notes ceiling (#1390, docs/features/88): a note is a person's own row,
    * outside every workspace, and this is the server-wide switch over it. Off,
    * every `/v1/notes` route 404s and the `notes` toolset is never offered. No

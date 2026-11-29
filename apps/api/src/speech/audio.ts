@@ -16,10 +16,14 @@ export const CHUNK_SECONDS = 600;
 export const SHORT_CHUNK_SECONDS = 60;
 /**
  * A piece for a server that tells speakers apart (#878): its labels mean
- * something only inside one request, so a recording goes whole when it can.
- * An hour at 32 kbit/s is about 14 MiB.
+ * something only inside one request, so a recording goes whole as far as the
+ * server allows. gen-api's `speech-to-text` refuses any request over 1200 s —
+ * measured on #1428: a 29 m 17 s recording answered HTTP 200 with a duration
+ * refusal and `cost` 0 — so pieces are cut 60 s under that cap (#1433), and
+ * with the overlap below no later piece is over 1170 s. 19 minutes at
+ * 32 kbit/s is about 4.4 MiB.
  */
-export const SPEAKER_CHUNK_SECONDS = 3600;
+export const SPEAKER_CHUNK_SECONDS = 1140;
 /**
  * How far each later speaker piece reaches back into the one before (#893):
  * both transcribe these seconds, which is how `stitchTranscript` tells which

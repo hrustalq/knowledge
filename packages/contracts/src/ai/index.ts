@@ -14,6 +14,7 @@ import type { AiActionId } from '@knowledge/contracts/content';
 import type { ApiBreakingChangePolicy, ApiDriftSpec } from '@knowledge/contracts/api';
 import type { WorkItemConflictRule, WorkItemIssueRule, WorkItemVerificationRule } from '@knowledge/contracts/connectors';
 import type { FlowAnswer, FlowKey } from '@knowledge/contracts/flows';
+import type { NoteAuditDropReason, NoteAuditFinding } from '@knowledge/contracts/notes';
 import type { WorkspaceFeature, WorkspaceUse } from '@knowledge/contracts/identity';
 import type { LintPolicy, ReviewThreadAnchor } from '@knowledge/contracts/reviews';
 import type { WorkflowGraph, WorkflowTrigger } from '@knowledge/contracts/workflows';
@@ -1613,6 +1614,12 @@ export const BUILT_IN_AGENT_KEYS = [
   'tester',
   /** Proposes the pages a memo's transcript changes, as merge requests (#551). Started only by the memo worker. */
   'secretary',
+  /**
+   * Audits one note against one workspace its owner can read (#1394, phase 3.3).
+   * One run per workspace, started only by the notes worker — never from the
+   * Run button, because a pass with no note has nothing to read.
+   */
+  'note-auditor',
   /** Drafts a `web` source's extraction recipe when a version fails its checks (#674). Never from the Run button. */
   'interpreter',
   /** Drafts a project blueprint's styleguide and page guidance from a derived tree (#716). Never from the Run button. */
@@ -1736,6 +1743,14 @@ export interface AgentRunInput {
   apiFixtureRanking?: { documentId: string; entityKey: string; candidatesHash: string };
   /** The memo a `secretary` run reads (#551). Set only by the memo worker once the transcript is written. */
   memo?: { memoId: string };
+  /**
+   * The note a `note-auditor` run reads (#1394, phase 3.3), and the projects a
+   * `projects` audit narrows that pass to. Ids only: the note's words stay on
+   * the note, so nothing the model said reaches a run's `input`, and the pass
+   * re-reads the transcript under its own scope. The workspace is the run's
+   * own — one run per workspace, and `workspaceId` on the run is what binds it.
+   */
+  noteAudit?: { noteId: string; projectIds?: string[] | null };
   /**
    * How far back a surveyor run reads answer feedback (docs/features/38,
    * phase 4). Absent, the worker uses `COVERAGE_WINDOW_DAYS`.
@@ -3283,6 +3298,18 @@ export interface AgentRunDetails {
    * under. Ids only, never titles; the publisher flags each `requested`.
    */
   sourceUnchecked?: Array<{ documentId: string; reason: 'cap' | 'restricted' }>;
+  /**
+   * What one `note-auditor` pass found (#1394, phase 3.3): the findings the code
+   * kept and the ones it dropped, with the reason. A finding rides on the run
+   * rather than in a table because the generic {@link AgentFinding} shape
+   * (title/detail/documentIds/severity) cannot carry a segment index or a
+   * revision quote; 3.4 (#1439) reads `details.noteAudit.findings` and writes
+   * `note_findings` rows, one workspace at a time.
+   */
+  noteAudit?: {
+    findings: NoteAuditFinding[];
+    dropped: Array<{ reason: NoteAuditDropReason }>;
+  };
 }
 
 /**

@@ -68,6 +68,8 @@ function build(
       findUnique: vi.fn(async (_args: { where: { id: string }; select: { payload: true } }) => ({
         payload: options.payload ?? null,
       })),
+      // The audit job a `ready` settle creates (#1438).
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'audit-1', ...data })),
       updateMany: vi.fn(async (_args: Call) => ({ count: options.jobClaim ?? 1 })),
       update: vi.fn(async (_args: Call) => ({})),
     },
@@ -97,14 +99,20 @@ function build(
     assertWithinBudget: vi.fn(async (_workspaceId: string, _userId: string) => undefined),
     recordTranscription: vi.fn(async (_input: Record<string, unknown>) => undefined),
   };
+  const agents = { enqueue: vi.fn(async (_runId: string) => undefined) };
+  const queued = { enqueue: vi.fn(async (_jobId: string, _noteId: string, _type?: string) => undefined) };
   const processor = new NotesProcessor(
     prisma as never,
     storage as never,
     speech as never,
     usage as never,
     { get: (key: string) => (key === 'MEMO_MAX_BYTES' ? 1_000 : 120) } as never,
+    {} as never,
+    {} as never,
+    agents as never,
+    queued as never,
   );
-  return { processor, prisma, storage, speech, usage };
+  return { processor, prisma, storage, speech, usage, agents, queued };
 }
 
 const writes = (prisma: ReturnType<typeof build>['prisma']): Call[] =>
@@ -428,17 +436,17 @@ describe('a failed transcript (#1426)', () => {
 });
 
 describe('the note outbox relay (#1426)', () => {
-  it('re-enqueues stale queued rows by their own id, and changes no status', async () => {
+  it('re-enqueues stale queued rows by their own id and type, and changes no status', async () => {
     const rows = [
-      { id: 'j1', noteId: 'n1' },
-      { id: 'j2', noteId: 'n2' },
+      { id: 'j1', noteId: 'n1', type: 'transcribe' },
+      { id: 'j2', noteId: 'n2', type: 'audit' },
     ];
     const prisma = {
       noteJob: {
         findMany: vi.fn(async (_args: { where: Record<string, unknown>; take: number; orderBy: Record<string, string> }) => rows),
       },
     };
-    const producer = { enqueue: vi.fn(async (_jobId: string, _noteId: string) => undefined) };
+    const producer = { enqueue: vi.fn(async (_jobId: string, _noteId: string, _type?: string) => undefined) };
     const sweeper = new NotesOutboxSweeper(prisma as never, producer as never);
     await sweeper.sweep();
 
@@ -450,10 +458,20 @@ describe('the note outbox relay (#1426)', () => {
     expect(query.where.status).toBe('queued');
     expect(Date.now() - query.where.createdAt.lt.getTime()).toBeGreaterThanOrEqual(59_000);
     expect(query).toMatchObject({ take: 20, orderBy: { createdAt: 'asc' } });
+    // The job's name is its type: a relayed audit keeps meaning what it was created for.
     expect(producer.enqueue.mock.calls).toEqual([
-      ['j1', 'n1'],
-      ['j2', 'n2'],
+      ['j1', 'n1', 'transcribe'],
+      ['j2', 'n2', 'audit'],
     ]);
+  });
+
+  it('leaves a row of an unknown type queued rather than enqueuing a name no processor runs', async () => {
+    const prisma = { noteJob: { findMany: vi.fn(async () => [{ id: 'j1', noteId: 'n1', type: 'summarise' }]) } };
+    const producer = { enqueue: vi.fn(async () => undefined) };
+    const sweeper = new NotesOutboxSweeper(prisma as never, producer as never);
+    await sweeper.sweep();
+
+    expect(producer.enqueue).not.toHaveBeenCalled();
   });
 });
 

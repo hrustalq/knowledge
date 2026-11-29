@@ -17,6 +17,16 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A note is audited against its owner’s workspaces (#1438, phase 3.3 of voice notes).** A new read-only built-in
+  agent, `note-auditor`, runs one pass per workspace its owner can read — one `agent_runs` row per workspace, each
+  under that workspace’s own scope, so no prompt carries text from two of them — and answers findings that code
+  validates: a page the pass did not read cannot be cited, a quote must be that page’s text modulo whitespace, and a
+  note line outside the query cannot be cited at all; a refused finding is dropped with its reason. The agent is never
+  offered as a runnable agent. `POST /v1/notes/:id/re-audit` runs it again — refused for a workspace-pinned API key,
+  which would otherwise read another workspace’s pages through the job, and a 409 while a pass is live — and a note
+  that finishes transcribing is audited once, automatically. Findings stay on the run for now: persistence, the note’s
+  summary and the audit on the read path are phase 3.4 (#1439).
+
 - **A note's recording can fail and age out (#1427, phase 2.4 of voice notes).** `POST /v1/notes/:id/retry` re-runs a
   note that failed at `transcribing` (any other state is a 409, and the old transcript is never touched);
   `POST /v1/notes` takes an `https` `audioUrl` that the worker fetches once through the guarded fetcher into the note's

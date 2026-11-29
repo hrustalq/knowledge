@@ -55,6 +55,46 @@ export type NoteFindingState = (typeof NOTE_FINDING_STATES)[number];
 export const NOTE_REFERENCE_ORIGINS = ['mentioned', 'audit'] as const;
 export type NoteReferenceOrigin = (typeof NOTE_REFERENCE_ORIGINS)[number];
 
+/**
+ * Why a pass threw a finding away (docs/features/88 § Cross-workspace audit).
+ * Kept beside the finding rather than logged and forgotten: a person debugging
+ * “the auditor missed this” needs to know whether the model never answered, the
+ * code refused it, or the cap cut it.
+ *
+ * - `unknown-kind` — not an object, or a `kind` outside {@link NOTE_FINDING_KINDS}.
+ * - `unknown-segment` — no integer `segmentIndex`, or one the pass's query did not carry.
+ * - `unknown-page` — a page id the pass's own tool calls never returned.
+ * - `unread-page` — a page the pass did return but could not read, so it cannot be quoted.
+ * - `quote-missing` — a `contradiction` with no quote; a contradiction is a *claim* about a page.
+ * - `quote-not-verbatim` — a quote that is not the page's text modulo whitespace.
+ * - `over-limit` — past `NOTE_AUDIT_MAX_FINDINGS`.
+ */
+export const NOTE_AUDIT_DROP_REASONS = [
+  'unknown-kind',
+  'unknown-segment',
+  'unknown-page',
+  'unread-page',
+  'quote-missing',
+  'quote-not-verbatim',
+  'over-limit',
+] as const;
+export type NoteAuditDropReason = (typeof NOTE_AUDIT_DROP_REASONS)[number];
+
+/**
+ * One thing one audit pass found, before 3.4 (#1439) writes it as a
+ * {@link NoteFinding}: the pass supplies `workspaceId` and `projectId` from the
+ * target it ran in, so this row carries only what the model and the drop rules
+ * produced. `revisionId` is always the head the pass read — never the model's
+ * word — and `quote` is page text verbatim modulo whitespace, or null.
+ */
+export interface NoteAuditFinding {
+  kind: NoteFindingKind;
+  segmentIndex: number;
+  documentId: string | null;
+  revisionId: string | null;
+  quote: string | null;
+}
+
 /** What a reference points at. A `page` is the one kind that carries a document id. */
 export const NOTE_REFERENCE_KINDS = ['page', 'url', 'file', 'artifact'] as const;
 export type NoteReferenceKind = (typeof NOTE_REFERENCE_KINDS)[number];

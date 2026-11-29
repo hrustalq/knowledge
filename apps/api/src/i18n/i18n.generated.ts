@@ -296,6 +296,8 @@ export type I18nTranslations = {
         "testerDesc": string;
         "secretary": string;
         "secretaryDesc": string;
+        "noteAuditor": string;
+        "noteAuditorDesc": string;
         "interpreter": string;
         "interpreterDesc": string;
         "scaffolder": string;
@@ -330,6 +332,12 @@ export type I18nTranslations = {
             "noModel": string;
             "summary": string;
             "sourceLabel": string;
+        };
+        "noteAudit": {
+            "noNote": string;
+            "noModel": string;
+            "nothingToAudit": string;
+            "summary": string;
         };
         "charting": {
             "disabled": string;
@@ -1036,6 +1044,9 @@ export type I18nTranslations = {
             "urlNotHttps": string;
             "urlUnresolved": string;
             "urlPrivate": string;
+            "notAuditable": string;
+            "auditRunning": string;
+            "auditNoteMissing": string;
             "speaker": string;
         };
         "ingestionJob": {

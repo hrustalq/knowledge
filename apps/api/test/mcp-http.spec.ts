@@ -3059,8 +3059,10 @@ describe('the notes toolset (#1410)', () => {
 
     const res = await (await connect(s.mcp, write())).callTool({ name: 'knowledge_reaudit_note', arguments: { noteId: NOTE } });
 
-    // The handler's first line is the guard, so a refused call never reaches the
-    // service — deleting `guard.notes('write')` from it fails this case.
+    // The handler's first line is the guard, and the refusal here comes from
+    // its `assertEnabled` read: the service was never reached. The write-scope
+    // half is proven on that same guard in the next case — a narrowed key is
+    // not offered this tool at all, so no call can reach the handler to test it.
     expect(res.isError).toBe(true);
     expect(textOf(res)).toBe('Not Found');
     expect(s.notes.reaudit).not.toHaveBeenCalled();

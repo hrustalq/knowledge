@@ -27,9 +27,10 @@ import type { StorageService } from '../src/storage/storage.service.js';
  * person of its own (not the shared dev principal), so every row this run
  * writes belongs to it and `afterAll` deletes it. The speech server is a local
  * `node:http` fake: an `openai-compatible` answer carries segments and no
- * speakers, because only the gen-api branch reads `TRANSCRIPTION_SPEAKERS`;
- * the speaker path is pinned in `speech.spec.ts` and proven live by #1428's
- * 29-minute recording.
+ * speakers, because only the gen-api branch reads `TRANSCRIPTION_SPEAKERS`.
+ * The speaker path is pinned in `speech.spec.ts`; the live 29-minute run #1393's
+ * first criterion wants is blocked by the gen-api network's 1200 s request cap
+ * (#1433), not by this code.
  *
  * Needs `make infra-up` and a migrated database; not part of `make verify`:
  * `pnpm --filter @knowledge/api exec vitest run --config ./vitest.config.e2e.ts test/notes-audio.e2e-spec.ts`
@@ -115,9 +116,13 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let config: ConfigService;
+  /** The person's own address, unique per run: two runs against one database must not share usage rows, notes or a switch. */
+  const email = `notes-audio-e2e-${nonce}@example.test`;
+
   let storage: StorageService;
   let sweeper: NoteRetentionSweeper;
   let session: string;
+  let sessionId: string;
   let userId: string;
   let speech: Server;
   let speechPort: number;
@@ -155,12 +160,17 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     return note.noteId;
   }
 
-  /** Confirm the bytes landed and wait for the note to leave `transcribing`; the other state is reported with its stage. */
+  /** Confirm the bytes landed: the answer is `transcribing`, and the `NoteJob` that will do the work is queued. */
   async function finalize(id: string): Promise<void> {
     const res = await http().post(`/v1/notes/${id}/audio/finalize`).set(auth()).expect(ok(201));
     expect((res.body as NoteDetailResponse).note.status).toBe('transcribing');
   }
 
+  /**
+   * The note once it reaches `status`. A note that settles the other way fails
+   * the case with its stage and message, so a broken run reports why instead of
+   * hanging until the timeout.
+   */
   async function waitFor(id: string, status: Extract<NoteStatus, 'ready' | 'failed'>, ms = 120_000): Promise<NoteDetail> {
     return until(
       async () => {
@@ -219,14 +229,16 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     sweeper = app.get(NoteRetentionSweeper);
 
     const user = await prisma.user.upsert({
-      where: { email: 'notes-audio-e2e@example.test' },
+      where: { email },
       update: { isAdmin: false, emailVerifiedAt: new Date() },
-      create: { email: 'notes-audio-e2e@example.test', displayName: 'Notes audio e2e', isAdmin: false, emailVerifiedAt: new Date() },
+      create: { email, displayName: 'Notes audio e2e', isAdmin: false, emailVerifiedAt: new Date() },
     });
     userId = user.id;
     // The person's switch defaults off; an absent row reads as off, so the run turns it on for its own person only.
     await app.get(NoteSettingsService).setEnabled(userId, true);
-    session = (await app.get(SessionsService).create(userId)).token;
+    const created = await app.get(SessionsService).create(userId);
+    session = created.token;
+    sessionId = created.session.id;
   }, 180_000);
 
   afterAll(async () => {
@@ -239,6 +251,7 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
         await prisma.note.deleteMany({ where: { id: { in: noteIds } } });
         await prisma.aiUsage.deleteMany({ where: { userId } });
         await prisma.noteSettings.deleteMany({ where: { userId } });
+        if (sessionId) await prisma.session.deleteMany({ where: { id: sessionId } });
       }
       await app.close();
     }
@@ -248,6 +261,7 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
 
   it('transcribes a reserved recording into masked segments, one call and one usage row', async () => {
     const started = Date.now();
+    const before = requests.requests;
     const id = await reserve();
     await finalize(id);
 
@@ -266,8 +280,9 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     expect(stored.durationSeconds).toBeGreaterThanOrEqual(3);
     expect(stored.durationSeconds).toBeLessThanOrEqual(4);
 
-    // One request, one row: the server reports no cost, so the row records none rather than a made-up zero ruble.
-    expect(requests.requests).toBe(1);
+    // One request and one row, counted against this case's own start: the file is one chunk and the server reports no
+    // cost, so the row records none rather than a made-up zero ruble.
+    expect(requests.requests).toBe(before + 1);
     const rows = await until(
       async () => {
         const found = await usageRows(started);
@@ -281,6 +296,7 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
   });
 
   it('a speech server that is down fails the note at transcribing, and retry finishes it whole', async () => {
+    const before = requests.requests;
     await close(speech);
     const id = await reserve();
     const started = Date.now();
@@ -289,6 +305,8 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     const failed = await waitFor(id, 'failed');
     // A refused connection, not a 500: the client cannot reach the server and says so. No partial transcript either.
     expect(failed).toMatchObject({ status: 'failed', stage: 'transcribing', transcript: null, error: message('memo', 'speechServerDown') });
+    // Nothing reached a handler: the server was closed, so the counter cannot have moved.
+    expect(requests.requests).toBe(before);
     // The attempt reached ffprobe, so it is billed once — a failed transcription still cost the probe.
     const failedRows = await until(
       async () => {
@@ -309,24 +327,31 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     // The whole transcript, not a fragment: both segments, both masked, and no failure left on the note.
     expect(note).toMatchObject({ status: 'ready', stage: null, error: null });
     expect(note.transcript!.map((segment) => segment.text)).toEqual(MASKED);
-    // The down attempt never reached the handler; the retry was the second request it saw.
-    expect(requests.requests).toBe(2);
+    // Exactly one handler call for the retry: the down attempt never reached one.
+    expect(requests.requests).toBe(before + 1);
   });
 
   it('retention purges every version of the audio and keeps the note readable', async () => {
     const id = noteIds[0]!;
     const row = await prisma.note.findUniqueOrThrow({ where: { id }, select: { audioKey: true } });
+    expect(row.audioKey).toBeTruthy();
+    // The version the upload wrote: after the sweep this exact version must be gone, not merely hidden behind a marker.
+    const head = await storage.headObject(row.audioKey!);
+    expect(head?.versionId).toBeTruthy();
     const days = config.get('NOTE_AUDIO_RETENTION_DAYS', { infer: true });
     expect(days).toBeGreaterThan(0);
-    // The sweeper's own clock is the lever: `0` would mean "keep", so a future `now` is the honest window.
-    await sweeper.sweep(new Date(Date.now() + (days + 1) * 86_400_000));
+    // The window is the row's own age, so this run ages its own note instead of moving the sweeper's clock: a future
+    // `now` would expire every other note on a shared database at once, and purged versions cannot be restored.
+    await prisma.note.update({ where: { id }, data: { createdAt: new Date(Date.now() - (days + 1) * 86_400_000) } });
+    await sweeper.sweep(new Date());
 
     const stamped = await prisma.note.findUniqueOrThrow({ where: { id }, select: { status: true, audioPurgedAt: true } });
     expect(stamped.status).toBe('ready');
     expect(stamped.audioPurgedAt).toBeInstanceOf(Date);
-    // The versioned bucket: a plain delete would be a marker, so the object must be gone to every reader.
-    expect(row.audioKey).toBeTruthy();
+    // The versioned bucket: the key must stop resolving *and* the version must be unreadable by its own id, which a
+    // delete marker alone would not achieve.
     expect(await storage.headObject(row.audioKey!)).toBeNull();
+    await expect(storage.getObjectBytes(row.audioKey!, head!.versionId)).rejects.toThrow();
 
     const after = (await http().get(`/v1/notes/${id}`).set(auth()).expect(ok(200))).body as NoteDetailResponse;
     expect(after.note).toMatchObject({ status: 'ready' });
@@ -337,17 +362,19 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     expect(audio.body.message).toBe(message('note', 'audioGone'));
   });
 
-  it('refuses a private audioUrl before any fetch, with no row and no speech call', async () => {
-    const before = await prisma.note.count({ where: { ownerId: userId } });
+  it('refuses a private audioUrl with the guard’s own message, writing no row and calling no server', async () => {
+    const notes = await prisma.note.count({ where: { ownerId: userId } });
+    const before = requests.requests;
     const res = await http()
       .post('/v1/notes')
       .set(auth())
       .send({ title: `Walk ${nonce}`, audioUrl: 'https://127.0.0.1/x.mp3' })
       .expect(ok(400));
-    // The message, not only the class: `urlNotHttps` answers 400 too.
+    // The message, not only the class: `urlNotHttps` answers 400 too. The guard's ordering — scheme, then every
+    // resolved address, before a row, a job or a byte — is what `notes.spec.ts` pins; here it is the HTTP edge.
     expect(res.body.message).toBe(message('note', 'urlPrivate', { address: '127.0.0.1' }));
 
-    expect(await prisma.note.count({ where: { ownerId: userId } })).toBe(before);
-    expect(requests.requests).toBe(2);
+    expect(await prisma.note.count({ where: { ownerId: userId } })).toBe(notes);
+    expect(requests.requests).toBe(before);
   });
 });

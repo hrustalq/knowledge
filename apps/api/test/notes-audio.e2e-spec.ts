@@ -252,6 +252,9 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
         await prisma.aiUsage.deleteMany({ where: { userId } });
         await prisma.noteSettings.deleteMany({ where: { userId } });
         if (sessionId) await prisma.session.deleteMany({ where: { id: sessionId } });
+        // The run's person is its own (a per-run address), so it goes too: keeping it would leave one orphan account
+        // per run. No FK on a user column, so this cannot strand anything the deletes above did not already take.
+        await prisma.user.deleteMany({ where: { id: userId } });
       }
       await app.close();
     }
@@ -343,6 +346,21 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     // The window is the row's own age, so this run ages its own note instead of moving the sweeper's clock: a future
     // `now` would expire every other note on a shared database at once, and purged versions cannot be restored.
     await prisma.note.update({ where: { id }, data: { createdAt: new Date(Date.now() - (days + 1) * 86_400_000) } });
+    // `sweep` is whole-database by design, so this case refuses to run beside another note that is already due — its
+    // audio would be purged for good. The assertion comes before the sweep: a shared database is refused, not damaged.
+    const due = await prisma.note.findMany({
+      where: {
+        status: { in: ['ready', 'failed'] },
+        audioPurgedAt: null,
+        audioKey: { not: null },
+        createdAt: { lt: new Date(Date.now() - days * 86_400_000) },
+      },
+      select: { id: true },
+    });
+    expect(
+      due.map((row) => row.id),
+      'the retention case needs a database where its own note is the only one past the window — run it against a migrated throwaway database',
+    ).toEqual([id]);
     await sweeper.sweep(new Date());
 
     const stamped = await prisma.note.findUniqueOrThrow({ where: { id }, select: { status: true, audioPurgedAt: true } });

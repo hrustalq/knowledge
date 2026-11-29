@@ -307,9 +307,9 @@ What was measured on one real call (17 s, two voices, 2026-11-11): the answer is
 1200 s per request**, measured on #1428 (2026-11-29): a 29 m 17 s recording — 7.36 MB of `.m4a`, one 7.03 MB mp3
 after the worker's normalisation — is refused with HTTP **200** whose `response` is a one-element array holding a
 plain string, `Длительность аудио превышает допустимый максимум (1200 сек.)`, and `cost` 0. `SPEAKER_CHUNK_SECONDS`
-(3600) sits above that cap, so a recording longer than 20 minutes is not transcribed on this path today: the pipeline
-sends it whole and the server refuses it. Still not measured: the network's size limit (a duration refusal answers
-first) and what `cost` is per minute (17 s was billed 2 and a refusal 0, which is not a rate).
+(3600) sits above that cap, so a recording longer than 20 minutes is not transcribed on this path today: every piece
+the pipeline sends is over the server's maximum. Still not measured: the network's size limit (a duration refusal
+answers first) and what `cost` is per minute (17 s was billed 2 and a refusal 0, which is not a rate).
 
 - `scribeSegments` (`transcript.ts`) turns words into segments: a new one when the voice changes, after a pause
   of two seconds, or at a sentence end once a segment has run twenty seconds. The client hands the stitcher

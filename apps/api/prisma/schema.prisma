@@ -5025,6 +5025,13 @@ model Note {
   /// Null reads as all. Fixed by the ADR; #1409 writes it.
   auditScope Json?   @map("audit_scope")
 
+  /// The audit's lease and last successful pass (the note-auditor sweeper's shape).
+  auditClaimedAt DateTime? @map("audit_claimed_at") @db.Timestamptz
+  auditedAt      DateTime? @map("audited_at") @db.Timestamptz
+  /// The workspaces a capped pass did not read (string[]), so a partial audit reports itself partial.
+  /// Written by note-auditor (#1394) — nothing reads it here.
+  auditSkipped   Json?     @map("audit_skipped")
+
   /// The person's language, frozen at create; the ADR's row carries it and the
   /// web/ingestion phases read it. Nothing in this phase does.
   locale     String  @default("en")
@@ -5049,6 +5056,65 @@ model Note {
   @@index([ownerId, workspaceId])
   @@index([status])
   @@map("notes")
+}
+
+/// A page, URL, file or artifact a note names (#1390: references are
+/// first-class). No FK on `note_id`, `document_id` or `revision_id`: ids are
+/// references (house policy), so a deleted page or revision cannot take the
+/// mention with it — it reads `withheld` instead (docs/features/88 § Deletion).
+model NoteReference {
+  id     String @id @default(uuid()) @db.Uuid
+  /// notes.id. No FK: it lives and dies with the note, in the note's own delete
+  /// transaction, never by a cascade.
+  noteId String @map("note_id") @db.Uuid
+  /// NOTE_REFERENCE_ORIGINS: 'mentioned' (extracted from the transcript) | 'audit' (found by note-auditor).
+  origin String
+  /// NOTE_REFERENCE_KINDS: page | url | file | artifact.
+  kind   String
+  /// The note's own words for it — never the page's title.
+  label  String
+  /// The transcript segment the mention sits in; null for an audit find.
+  segmentIndex Int?     @map("segment_index")
+  documentId   String?  @map("document_id") @db.Uuid
+  /// The head the mention was read at; the page may have moved since.
+  revisionId   String?  @map("revision_id") @db.Uuid
+  url          String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([noteId])
+  @@index([documentId])
+  @@map("note_references")
+}
+
+/// One thing note-auditor found, always inside ONE workspace (#1390). No FK:
+/// the ids name a page the owner may lose access to, and the finding must
+/// survive that as a row worth re-authorizing (docs/features/88 § Read).
+model NoteFinding {
+  id     String @id @default(uuid()) @db.Uuid
+  /// notes.id. No FK: deleted with the note, in the note's own transaction.
+  noteId String @map("note_id") @db.Uuid
+  /// The workspace the pass ran in. Required: a finding with no workspace is a
+  /// finding nobody can re-check, and one workspace per finding is what keeps
+  /// two workspaces' text out of one row (docs/features/88 § Deletion 2).
+  workspaceId String  @map("workspace_id") @db.Uuid
+  projectId   String? @map("project_id") @db.Uuid
+  documentId  String? @map("document_id") @db.Uuid
+  /// The head the quote was taken from; the page may have moved since.
+  revisionId  String? @map("revision_id") @db.Uuid
+  /// NOTE_FINDING_KINDS: relevant | contradiction | stale-reference | gap | resource.
+  kind        String
+  /// Verbatim page text. It is the workspace's content, not the person's — see
+  /// Deletion: workspace teardown deletes the finding, quote included.
+  quote       String?
+  /// The note line the finding answers. Required, unlike a reference's: a
+  /// finding always cites one.
+  segmentIndex Int   @map("segment_index")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([noteId])
+  @@index([workspaceId])
+  @@index([documentId])
+  @@map("note_findings")
 }
 
 /// The note's work outbox (#1390, docs/features/88 § The row): written in the

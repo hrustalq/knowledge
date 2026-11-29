@@ -32,6 +32,73 @@ export interface NoteAuditScope {
   projectIds?: string[];
 }
 
+/**
+ * What a finding says about the note (docs/features/88 § The row): a note line
+ * the workspace agrees with, one it contradicts, a page the note names that has
+ * moved, a gap the workspace does not fill, or a resource worth opening. These
+ * are the ADR's verbs — `stale-reference` describes the page, not the note.
+ */
+export const NOTE_FINDING_KINDS = ['relevant', 'contradiction', 'stale-reference', 'gap', 'resource'] as const;
+export type NoteFindingKind = (typeof NOTE_FINDING_KINDS)[number];
+
+/**
+ * What a stored finding reads as when it is re-authorized on the next read:
+ * `current`, `outdated` (the page moved on), `archived` (the page opens but is
+ * archived), or `withheld` (the page is gone, or the owner can no longer open
+ * it — a `withheld` finding carries no title, quote or URL). #1394's 3.4 puts
+ * the state on the wire; this phase names the closed set only.
+ */
+export const NOTE_FINDING_STATES = ['current', 'outdated', 'archived', 'withheld'] as const;
+export type NoteFindingState = (typeof NOTE_FINDING_STATES)[number];
+
+/** `mentioned` is extracted from the transcript; `audit` is found by note-auditor. */
+export const NOTE_REFERENCE_ORIGINS = ['mentioned', 'audit'] as const;
+export type NoteReferenceOrigin = (typeof NOTE_REFERENCE_ORIGINS)[number];
+
+/** What a reference points at. A `page` is the one kind that carries a document id. */
+export const NOTE_REFERENCE_KINDS = ['page', 'url', 'file', 'artifact'] as const;
+export type NoteReferenceKind = (typeof NOTE_REFERENCE_KINDS)[number];
+
+/**
+ * A page, URL, file or artifact a note names. `label` is the note's own words
+ * for it — never the page's title, which the owner may no longer be able to
+ * read. It has no workspace of its own: it lives and dies with the note, and a
+ * page it points at may go missing while the mention stays readable.
+ */
+export interface NoteReference {
+  referenceId: string;
+  noteId: string;
+  origin: NoteReferenceOrigin;
+  kind: NoteReferenceKind;
+  label: string;
+  /** The transcript segment the mention sits in; null for an audit find. */
+  segmentIndex: number | null;
+  documentId: string | null;
+  revisionId: string | null;
+  url: string | null;
+  createdAt: string;
+}
+
+/**
+ * One thing the auditor found. A finding always belongs to exactly one
+ * workspace — with none, nobody could re-check it — and `workspaceId` is that
+ * workspace, not a filing hint. `quote` is the workspace's content verbatim,
+ * never the note's; nothing here carries a page title. `segmentIndex` is
+ * required because a finding answers one note line.
+ */
+export interface NoteFinding {
+  findingId: string;
+  noteId: string;
+  workspaceId: string;
+  projectId: string | null;
+  documentId: string | null;
+  revisionId: string | null;
+  kind: NoteFindingKind;
+  quote: string | null;
+  segmentIndex: number;
+  createdAt: string;
+}
+
 /** One stretch of speech; times in seconds from the start of the recording. Masked before it is stored. */
 export interface NoteSegment {
   i: number;

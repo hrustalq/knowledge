@@ -118,6 +118,11 @@ export const WORKSPACE_TEARDOWN = {
   ExportJob: 'workspace',
   ImportJob: 'workspace',
   Memo: 'workspace',
+  // A finding carries a verbatim quote of a page in this workspace (#1390,
+  // docs/features/88 § Deletion 2): teardown's promise is that a deleted
+  // workspace's content is gone, so the quote goes with it — a row that is not
+  // a page must not outlive the page it quotes.
+  NoteFinding: 'workspace',
   // A person's note (docs/features/88): the row outlives the workspace, which
   // the sweep nulls off it. Never deleted here — see `nullWorkspaceReferences`.
   Note: 'reference',
@@ -127,6 +132,10 @@ export const WORKSPACE_TEARDOWN = {
   // A note's work outbox (#1425, docs/features/88 § Deletion 1): it carries no
   // `workspace_id`; it is the note's work, not the workspace's.
   NoteJob: 'platform',
+  // A page, URL, file or artifact a note names (#1390, docs/features/88 §
+  // Deletion 1): no `workspace_id` and no quote — it lives and dies with the
+  // note, so a workspace's death must not touch it.
+  NoteReference: 'platform',
   // Memory banks (#986), leaves to root.
   MemoryTransferArchive: 'workspace',
   MemoryOperation: 'workspace',

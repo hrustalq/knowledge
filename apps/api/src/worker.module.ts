@@ -18,6 +18,7 @@ import { ChatWorkerModule } from './chat/chat-worker.module.js';
 import { ApiTestRunWorkerModule } from './api-specs/api-test-run-worker.module.js';
 import { MemosWorkerModule } from './memos/memos-worker.module.js';
 import { MemoryWorkerModule } from './memory/memory-worker.module.js';
+import { NotesWorkerModule } from './notes/notes-worker.module.js';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { MemoryWorkerModule } from './memory/memory-worker.module.js';
     ApiTestRunWorkerModule,
     MemosWorkerModule,
     MemoryWorkerModule,
+    NotesWorkerModule,
   ],
   // ops_events retention (#1240), here so exactly one process sweeps.
   providers: [OpsRetentionSweeper],

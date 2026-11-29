@@ -1028,6 +1028,9 @@ export type I18nTranslations = {
             "alreadyUploaded": string;
             "audioGone": string;
             "oneSource": string;
+            "transcriptionFailed": string;
+            "audioMissing": string;
+            "speaker": string;
         };
         "ingestionJob": {
             "notFound": string;

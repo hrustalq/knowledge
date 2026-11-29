@@ -1,5 +1,17 @@
-import type { MemoSegment } from '@knowledge/contracts';
 import { createMasker } from '../chat/harvest-mask.js';
+
+/**
+ * One segment of a masked transcript. Structural on purpose: `MemoSegment` and
+ * `NoteSegment` have exactly this shape, so both assign from it without a cast
+ * and this shared module names neither contract.
+ */
+export interface SpeechSegment {
+  i: number;
+  start: number;
+  end: number;
+  text: string;
+  speaker?: string;
+}
 
 /** One chunk's answer from the speech server, as `verbose_json` shapes it. */
 export interface ChunkTranscript {
@@ -139,11 +151,11 @@ function matchVoices(before: ChunkTranscript, after: ChunkTranscript): Map<strin
  */
 export function stitchTranscript(
   chunks: ChunkTranscript[],
-  /** Names the n-th anonymous voice, in the memo's language. */
+  /** Names the n-th anonymous voice, in the caller's language. */
   voice: (n: number) => string = (n) => `Speaker ${n}`,
-): { segments: MemoSegment[]; language: string | null } {
+): { segments: SpeechSegment[]; language: string | null } {
   const mask = createMasker();
-  const segments: MemoSegment[] = [];
+  const segments: SpeechSegment[] = [];
   let voices = 0;
   // seams[i]: where chunk i takes over from chunk i - 1, when the two overlap.
   const seams = chunks.map((chunk, i) => {

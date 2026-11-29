@@ -1,0 +1,353 @@
+import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import type { CreateNoteResponse, NoteDetail, NoteDetailResponse, NoteStatus } from '@knowledge/contracts';
+import request from 'supertest';
+import type { NoteRetentionSweeper } from '../src/notes/note-retention.sweeper.js';
+import type { PrismaService } from '../src/prisma/prisma.service.js';
+import type { StorageService } from '../src/storage/storage.service.js';
+
+/**
+ * #1428 — phase 2's acceptance (docs/features/88, #1393) end to end against
+ * live infra and a fake speech server: a reserved recording becomes a note
+ * through the real worker module, a speech server that is down leaves the note
+ * `failed` at `transcribing` and a retry finishes it, retention purges the
+ * audio while the transcript stays, and a private `audioUrl` is refused before
+ * any fetch.
+ *
+ * Like `analytics-flow.e2e-spec.ts` it forces `AUTH_MODE=api-key` and acts as a
+ * person of its own (not the shared dev principal), so every row this run
+ * writes belongs to it and `afterAll` deletes it. The speech server is a local
+ * `node:http` fake: an `openai-compatible` answer carries segments and no
+ * speakers, because only the gen-api branch reads `TRANSCRIPTION_SPEAKERS`;
+ * the speaker path is pinned in `speech.spec.ts` and proven live by #1428's
+ * 29-minute recording.
+ *
+ * Needs `make infra-up` and a migrated database; not part of `make verify`:
+ * `pnpm --filter @knowledge/api exec vitest run --config ./vitest.config.e2e.ts test/notes-audio.e2e-spec.ts`
+ */
+
+const run = promisify(execFile);
+
+/** The two segments the fake server answers with: a phone and an email, so masking is proven at the HTTP edge. */
+const ANSWER = {
+  text: 'Позвони на +7 999 123-45-67 и напиши anna@example.com сегодня.',
+  language: 'ru',
+  segments: [
+    { start: 0, end: 1.5, text: 'Позвони на +7 999 123-45-67' },
+    { start: 1.5, end: 3, text: 'и напиши anna@example.com сегодня.' },
+  ],
+};
+
+const MASKED = ['Позвони на [PHONE_1]', 'и напиши [EMAIL_1] сегодня.'];
+
+/** The English catalogue, so a refusal is asserted by the message its key renders rather than by the exception class. */
+const CATALOGUE = JSON.parse(readFileSync(join(import.meta.dirname, '../src/i18n/en/error.json'), 'utf8')) as Record<
+  'note' | 'memo',
+  Record<string, string>
+>;
+
+/** One `error.*` message as the en catalogue spells it, with its `{placeholders}` filled. */
+function message(namespace: 'note' | 'memo', key: string, args: Record<string, string | number> = {}): string {
+  const text = CATALOGUE[namespace][key];
+  if (text === undefined) throw new Error(`the en catalogue has no ${namespace}.${key}`);
+  return Object.entries(args).reduce((filled, [name, value]) => filled.replaceAll(`{${name}}`, String(value)), text);
+}
+
+/**
+ * The fake speech server's one route. It drains the multipart body before
+ * answering — a server that replied before reading it would race the client's
+ * upload — and counts the requests, which is how a case proves the whisper path
+ * was (or was not) reached.
+ */
+function speechHandler(count: { requests: number }) {
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (req.method !== 'POST' || req.url !== '/audio/transcriptions') {
+      res.writeHead(404).end();
+      return;
+    }
+    count.requests += 1;
+    for await (const _chunk of req) {
+      // Drained on purpose: the answer stands for what the file said.
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(ANSWER));
+  };
+}
+
+/** Starts a server on `port` (0 = ephemeral, the port given back) — the same object is re-listened to heal the fake. */
+async function listen(server: Server, port = 0): Promise<number> {
+  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
+  return (server.address() as AddressInfo).port;
+}
+
+/** Closes the server and every open connection, so the next fetch is a real `ECONNREFUSED`, not a hung socket. */
+async function close(server: Server): Promise<void> {
+  await new Promise<void>((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+  });
+}
+
+/** Polls `read` until it answers, the analytics spec's helper: a note settles in seconds, but a fake server plus ffmpeg is not free. */
+async function until<T>(read: () => Promise<T | null | undefined>, what: string, ms = 10_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = await read();
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+describe('a recorded note, end to end (e2e, #1428)', () => {
+  const nonce = randomBytes(4).toString('hex');
+  const requests = { requests: 0 };
+  const noteIds: string[] = [];
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let config: ConfigService;
+  let storage: StorageService;
+  let sweeper: NoteRetentionSweeper;
+  let session: string;
+  let userId: string;
+  let speech: Server;
+  let speechPort: number;
+  let fixtureDir: string;
+  let audio: Buffer;
+
+  const http = () => request(app.getHttpServer());
+  const auth = () => ({ Authorization: `Bearer ${session}` });
+  const ok = (code: number) => (res: request.Response) => {
+    if (res.status !== code) throw new Error(`${res.status} (wanted ${code}): ${JSON.stringify(res.body)}`);
+  };
+
+  /** The presigned PUT of a reservation: two headers, the bucket's own, no bearer token involved. */
+  async function upload(url: string, headers: Record<string, string>, body: Buffer): Promise<void> {
+    // A copy into its own view: `fetch` types a Node Buffer out of `BodyInit`, and the length must stay the signed one.
+    const res = await fetch(url, { method: 'PUT', headers, body: new Uint8Array(body) });
+    if (res.status !== 200) throw new Error(`PUT ${res.status}: ${await res.text()}`);
+  }
+
+  /** Create an audio note and put its bytes up: the two steps every recording case starts with. */
+  async function reserve(): Promise<string> {
+    const created = await http()
+      .post('/v1/notes')
+      .set(auth())
+      .send({
+        title: `Walk ${nonce}`,
+        audio: { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: audio.length, durationSeconds: 3 },
+      })
+      .expect(ok(201));
+    const { note, upload: ticket } = created.body as CreateNoteResponse;
+    noteIds.push(note.noteId);
+    expect(note).toMatchObject({ source: 'audio', status: 'draft', transcript: null });
+    expect(ticket).toMatchObject({ method: 'PUT', headers: { 'Content-Type': 'audio/mpeg' } });
+    await upload(ticket!.url, ticket!.headers, audio);
+    return note.noteId;
+  }
+
+  /** Confirm the bytes landed and wait for the note to leave `transcribing`; the other state is reported with its stage. */
+  async function finalize(id: string): Promise<void> {
+    const res = await http().post(`/v1/notes/${id}/audio/finalize`).set(auth()).expect(ok(201));
+    expect((res.body as NoteDetailResponse).note.status).toBe('transcribing');
+  }
+
+  async function waitFor(id: string, status: Extract<NoteStatus, 'ready' | 'failed'>, ms = 120_000): Promise<NoteDetail> {
+    return until(
+      async () => {
+        const { note } = (await http().get(`/v1/notes/${id}`).set(auth()).expect(ok(200))).body as NoteDetailResponse;
+        if (note.status === status) return note;
+        if (note.status === 'ready' || note.status === 'failed') {
+          throw new Error(`note ${id} is ${note.status} at ${note.stage}, not ${status}: ${note.error}`);
+        }
+        return undefined;
+      },
+      `note ${id} to be ${status}`,
+      ms,
+    );
+  }
+
+  /** The `transcription` rows this person wrote since `since`: one per attempt that reached ffprobe. */
+  const usageRows = (since: number) =>
+    prisma.aiUsage.findMany({
+      where: { userId, operation: 'transcription', createdAt: { gte: new Date(since) } },
+      orderBy: { createdAt: 'asc' },
+    });
+
+  beforeAll(async () => {
+    fixtureDir = await mkdtemp(join(tmpdir(), 'notes-audio-e2e-'));
+    const source = join(fixtureDir, 'source.mp3');
+    // A real recording, because the worker's ffprobe/ffmpeg are the pipeline under test; three seconds of silence is one chunk.
+    await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '3', '-c:a', 'libmp3lame', '-b:a', '32k', source]);
+    audio = await readFile(source);
+
+    // The fake server first: its port is the env the app validates once, below.
+    speech = createServer(speechHandler(requests));
+    speechPort = await listen(speech);
+
+    // Before the app module is imported: ConfigModule validates the env once, and a top-level import would beat this.
+    process.env.AUTH_MODE = 'api-key';
+    process.env.NOTES_ENABLED = 'true';
+    process.env.TRANSCRIPTION_PROVIDER = 'openai-compatible';
+    process.env.TRANSCRIPTION_MODEL = 'whisper-1';
+    process.env.TRANSCRIPTION_BASE_URL = `http://127.0.0.1:${speechPort}`;
+    process.env.TRANSCRIPTION_SPEAKERS = 'false';
+
+    const [{ createE2eApp }, { NotesWorkerModule }, { PrismaService }, { SessionsService }, { NoteSettingsService }, { NoteRetentionSweeper }, { StorageService }] =
+      await Promise.all([
+        import('./e2e-app.js'),
+        import('../src/notes/notes-worker.module.js'),
+        import('../src/prisma/prisma.service.js'),
+        import('../src/auth/sessions.service.js'),
+        import('../src/notes/note-settings.service.js'),
+        import('../src/notes/note-retention.sweeper.js'),
+        import('../src/storage/storage.service.js'),
+      ]);
+    app = await createE2eApp([NotesWorkerModule]);
+    prisma = app.get(PrismaService);
+    config = app.get(ConfigService);
+    storage = app.get(StorageService);
+    sweeper = app.get(NoteRetentionSweeper);
+
+    const user = await prisma.user.upsert({
+      where: { email: 'notes-audio-e2e@example.test' },
+      update: { isAdmin: false, emailVerifiedAt: new Date() },
+      create: { email: 'notes-audio-e2e@example.test', displayName: 'Notes audio e2e', isAdmin: false, emailVerifiedAt: new Date() },
+    });
+    userId = user.id;
+    // The person's switch defaults off; an absent row reads as off, so the run turns it on for its own person only.
+    await app.get(NoteSettingsService).setEnabled(userId, true);
+    session = (await app.get(SessionsService).create(userId)).token;
+  }, 180_000);
+
+  afterAll(async () => {
+    if (app) {
+      if (userId) {
+        // Every object this run wrote goes before its row, and the rows the run owns go with it: the analytics spec's rule.
+        const rows = await prisma.note.findMany({ where: { id: { in: noteIds } }, select: { audioKey: true } });
+        for (const row of rows) if (row.audioKey) await storage.purgeObjectVersions(row.audioKey).catch(() => undefined);
+        await prisma.noteJob.deleteMany({ where: { noteId: { in: noteIds } } });
+        await prisma.note.deleteMany({ where: { id: { in: noteIds } } });
+        await prisma.aiUsage.deleteMany({ where: { userId } });
+        await prisma.noteSettings.deleteMany({ where: { userId } });
+      }
+      await app.close();
+    }
+    if (speech) await close(speech).catch(() => undefined);
+    if (fixtureDir) await rm(fixtureDir, { recursive: true, force: true });
+  });
+
+  it('transcribes a reserved recording into masked segments, one call and one usage row', async () => {
+    const started = Date.now();
+    const id = await reserve();
+    await finalize(id);
+
+    const note = await waitFor(id, 'ready');
+    expect(note).toMatchObject({ status: 'ready', stage: null, error: null, language: 'ru', source: 'audio' });
+    // Offsets on the recording's own clock, one per segment the server answered, masked before the write.
+    expect(note.transcript).toHaveLength(2);
+    expect(note.transcript!.map((segment) => segment.i)).toEqual([0, 1]);
+    expect(note.transcript!.map((segment) => [segment.start, segment.end])).toEqual([
+      [0, 1.5],
+      [1.5, 3],
+    ]);
+    expect(note.transcript!.map((segment) => segment.text)).toEqual(MASKED);
+    // The length is a column, not a wire field: the probe's rounded seconds, and the same number the usage row bills.
+    const stored = await prisma.note.findUniqueOrThrow({ where: { id }, select: { durationSeconds: true } });
+    expect(stored.durationSeconds).toBeGreaterThanOrEqual(3);
+    expect(stored.durationSeconds).toBeLessThanOrEqual(4);
+
+    // One request, one row: the server reports no cost, so the row records none rather than a made-up zero ruble.
+    expect(requests.requests).toBe(1);
+    const rows = await until(
+      async () => {
+        const found = await usageRows(started);
+        return found.length ? found : undefined;
+      },
+      'the transcription usage row',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ provider: 'openai-compatible', model: 'whisper-1', ok: true, costMicros: null });
+    expect(rows[0]!.audioSeconds).toBe(stored.durationSeconds);
+  });
+
+  it('a speech server that is down fails the note at transcribing, and retry finishes it whole', async () => {
+    await close(speech);
+    const id = await reserve();
+    const started = Date.now();
+    await finalize(id);
+
+    const failed = await waitFor(id, 'failed');
+    // A refused connection, not a 500: the client cannot reach the server and says so. No partial transcript either.
+    expect(failed).toMatchObject({ status: 'failed', stage: 'transcribing', transcript: null, error: message('memo', 'speechServerDown') });
+    // The attempt reached ffprobe, so it is billed once — a failed transcription still cost the probe.
+    const failedRows = await until(
+      async () => {
+        const found = await usageRows(started);
+        return found.length ? found : undefined;
+      },
+      'the failed attempt’s usage row',
+    );
+    expect(failedRows).toHaveLength(1);
+    expect(failedRows[0]).toMatchObject({ ok: false, error: message('memo', 'speechServerDown') });
+
+    // The server comes back on the same port — the app's client reads its URL once, so that is where it must return.
+    await listen(speech, speechPort);
+    const retried = await http().post(`/v1/notes/${id}/retry`).set(auth()).expect(ok(201));
+    expect((retried.body as NoteDetailResponse).note).toMatchObject({ status: 'transcribing', stage: null, error: null });
+
+    const note = await waitFor(id, 'ready');
+    // The whole transcript, not a fragment: both segments, both masked, and no failure left on the note.
+    expect(note).toMatchObject({ status: 'ready', stage: null, error: null });
+    expect(note.transcript!.map((segment) => segment.text)).toEqual(MASKED);
+    // The down attempt never reached the handler; the retry was the second request it saw.
+    expect(requests.requests).toBe(2);
+  });
+
+  it('retention purges every version of the audio and keeps the note readable', async () => {
+    const id = noteIds[0]!;
+    const row = await prisma.note.findUniqueOrThrow({ where: { id }, select: { audioKey: true } });
+    const days = config.get('NOTE_AUDIO_RETENTION_DAYS', { infer: true });
+    expect(days).toBeGreaterThan(0);
+    // The sweeper's own clock is the lever: `0` would mean "keep", so a future `now` is the honest window.
+    await sweeper.sweep(new Date(Date.now() + (days + 1) * 86_400_000));
+
+    const stamped = await prisma.note.findUniqueOrThrow({ where: { id }, select: { status: true, audioPurgedAt: true } });
+    expect(stamped.status).toBe('ready');
+    expect(stamped.audioPurgedAt).toBeInstanceOf(Date);
+    // The versioned bucket: a plain delete would be a marker, so the object must be gone to every reader.
+    expect(row.audioKey).toBeTruthy();
+    expect(await storage.headObject(row.audioKey!)).toBeNull();
+
+    const after = (await http().get(`/v1/notes/${id}`).set(auth()).expect(ok(200))).body as NoteDetailResponse;
+    expect(after.note).toMatchObject({ status: 'ready' });
+    expect(after.note.transcript!.map((segment) => segment.text)).toEqual(MASKED);
+
+    // A note without audio is still a note; its recording is confirmed gone, not missing.
+    const audio = await http().get(`/v1/notes/${id}/audio`).set(auth()).expect(ok(410));
+    expect(audio.body.message).toBe(message('note', 'audioGone'));
+  });
+
+  it('refuses a private audioUrl before any fetch, with no row and no speech call', async () => {
+    const before = await prisma.note.count({ where: { ownerId: userId } });
+    const res = await http()
+      .post('/v1/notes')
+      .set(auth())
+      .send({ title: `Walk ${nonce}`, audioUrl: 'https://127.0.0.1/x.mp3' })
+      .expect(ok(400));
+    // The message, not only the class: `urlNotHttps` answers 400 too.
+    expect(res.body.message).toBe(message('note', 'urlPrivate', { address: '127.0.0.1' }));
+
+    expect(await prisma.note.count({ where: { ownerId: userId } })).toBe(before);
+    expect(requests.requests).toBe(2);
+  });
+});

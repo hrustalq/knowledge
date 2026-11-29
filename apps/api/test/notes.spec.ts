@@ -124,6 +124,12 @@ function harness(env: Record<string, unknown> = {}) {
     purgeObjectVersions: vi.fn().mockResolvedValue(undefined),
   };
   const producer = { enqueue: vi.fn().mockResolvedValue(undefined) };
+  // The note index (#1395): the create writes chunks and flips to `ready`, the
+  // delete removes them. A fake, so no spec touches ArcadeDB or an embedding.
+  const indexer = {
+    indexNote: vi.fn(async (_noteId: string) => undefined),
+    deleteNote: vi.fn(async (_noteId: string) => undefined),
+  };
   const notes = new NotesService(
     prisma as never,
     access,
@@ -133,8 +139,26 @@ function harness(env: Record<string, unknown> = {}) {
     storage as never,
     producer as never,
     config as never,
+    indexer as never,
   );
-  return { prisma, access, settings, roles, permissions, storage, producer, notes };
+  return { prisma, access, settings, roles, permissions, storage, producer, notes, indexer };
+}
+
+/**
+ * A transcript create's two writes (#1395): the insert as the create built it,
+ * and the flip that follows — `ready` written onto the row the insert wrote, so
+ * the response is the row after the flip. The fake applies the id it is handed:
+ * a flip aimed at another row answers nothing, and `toDetail` fails on it.
+ */
+function createsAndFlips(prisma: ReturnType<typeof fakePrisma>) {
+  let inserted: Record<string, unknown> | null = null;
+  prisma.note.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+    inserted = rowOf(data);
+    return inserted;
+  });
+  prisma.note.update.mockImplementation(async (args: { where: { id: string }; data: Record<string, unknown> }) =>
+    inserted && args.where.id === inserted.id ? { ...inserted, ...args.data } : null,
+  );
 }
 
 /** A `notes` row as Postgres would return it, built from the create's data. */
@@ -208,7 +232,7 @@ describe('NoteAccessService.require', () => {
 describe('NotesService.create', () => {
   it('masks a spoken password, an email and a phone before the single write, and answers masked', async () => {
     const { prisma, notes } = harness();
-    prisma.note.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => rowOf(data));
+    createsAndFlips(prisma);
     const result = await notes.create(session, {
       title: '  Walk with Anna  ',
       transcript: segments(
@@ -229,7 +253,7 @@ describe('NotesService.create', () => {
 
   it('keeps one placeholder for a value said twice, and leaves speaker labels as written', async () => {
     const { prisma, notes } = harness();
-    prisma.note.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => rowOf(data));
+    createsAndFlips(prisma);
     await notes.create(session, {
       title: 'Call',
       transcript: [
@@ -248,7 +272,7 @@ describe('NotesService.create', () => {
     // Every write the transaction receives is recorded by the client it was
     // handed: a replace that escaped the transaction has no entry here.
     const written: string[] = [];
-    prisma.note.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => rowOf(data));
+    createsAndFlips(prisma);
     // The reads apply the predicates the resolution asks with, so a page in
     // another workspace, or on another path, cannot resolve from a fixture.
     prisma.workspaceMember.findMany.mockImplementation(async (args: { where: { userId: string; role?: { not: string } } }) =>
@@ -321,12 +345,15 @@ describe('NotesService.create', () => {
     });
   });
 
-  it('writes manual and ready, freezes the person’s language, and only the fields it was given', async () => {
+  it('writes manual and indexing, freezes the person’s language, and only the fields it was given', async () => {
     const { prisma, notes, roles } = harness();
-    prisma.note.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => rowOf(data));
-    await notes.create(session, { title: 'A thought', transcript: segments('hello') });
+    createsAndFlips(prisma);
+    const result = await notes.create(session, { title: 'A thought', transcript: segments('hello') });
     const data = prisma.note.create.mock.calls[0]![0].data;
-    expect(data).toMatchObject({ ownerId: 'u1', source: 'manual', status: 'ready', locale: 'ru', title: 'A thought' });
+    // The insert is `indexing`; the flip after the index is what makes it ready.
+    expect(data).toMatchObject({ ownerId: 'u1', source: 'manual', status: 'indexing', locale: 'ru', title: 'A thought' });
+    expect(prisma.note.update).toHaveBeenCalledWith({ where: { id: 'n1' }, data: { status: 'ready' } });
+    expect(result.note.status).toBe('ready');
     expect(data).not.toHaveProperty('occurredAt');
     expect(data).not.toHaveProperty('language');
     expect(data).not.toHaveProperty('projectId');
@@ -335,9 +362,22 @@ describe('NotesService.create', () => {
     expect(roles.requireRole).not.toHaveBeenCalled();
   });
 
+  it('answers ready even when the index fails: the vectors are an enhancement', async () => {
+    const { prisma, notes, indexer } = harness();
+    createsAndFlips(prisma);
+    indexer.indexNote.mockRejectedValueOnce(new Error('embedding down'));
+
+    const result = await notes.create(session, { title: 'Walk', transcript: segments('the quarterly runbook') });
+
+    expect(indexer.indexNote).toHaveBeenCalledWith('n1');
+    // The flip still ran: the lexical leg needs the transcript, not the vectors.
+    expect(prisma.note.update).toHaveBeenCalledWith({ where: { id: 'n1' }, data: { status: 'ready' } });
+    expect(result.note.status).toBe('ready');
+  });
+
   it('files a pinned key’s note to its workspace, and refuses a different one instead of rewriting it', async () => {
     const { prisma, notes, roles } = harness();
-    prisma.note.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => rowOf(data));
+    createsAndFlips(prisma);
     await notes.create(pinned, { title: 'Filed', transcript: segments('x') });
     expect(prisma.note.create.mock.calls[0]![0].data.workspaceId).toBe('w1');
     // An unnamed workspace is filled from the pin: a key can only be minted to a
@@ -363,7 +403,7 @@ describe('NotesService.create', () => {
   it('stores a project only when readable now, and files the note where the project lives', async () => {
     const { prisma, notes, roles } = harness();
     prisma.project.findUnique.mockResolvedValue({ id: 'p9', workspaceId: 'w9', restricted: false });
-    prisma.note.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => rowOf(data));
+    createsAndFlips(prisma);
     const result = await notes.create(session, { title: 'Call', transcript: segments('x'), projectId: 'p9' });
     expect(roles.requireRole).toHaveBeenCalledWith(session, 'w9', 'viewer');
     const data = prisma.note.create.mock.calls[0]![0].data;
@@ -1076,7 +1116,7 @@ describe('NotesService.remove — jobs and audio', () => {
   });
 
   it('deletes the jobs and the row in one transaction, then purges every audio version', async () => {
-    const { prisma, notes, storage } = harness();
+    const { prisma, notes, storage, indexer } = harness();
     prisma.note.findFirst.mockResolvedValue(stored());
 
     await expect(notes.remove(session, 'n1')).resolves.toEqual({ deleted: true });
@@ -1089,6 +1129,11 @@ describe('NotesService.remove — jobs and audio', () => {
     expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(
       storage.purgeObjectVersions.mock.invocationCallOrder[0]!,
     );
+    // The note's vectors follow the row (#1395), never precede it: the row's own
+    // delete is the write the vector delete must come after, not the transaction
+    // that merely opened.
+    expect(indexer.deleteNote).toHaveBeenCalledWith('n1');
+    expect(prisma.note.delete.mock.invocationCallOrder[0]).toBeLessThan(indexer.deleteNote.mock.invocationCallOrder[0]!);
     // A `DeleteObject` on the versioned bucket is a marker, not a deletion.
     expect(storage.purgeObjectVersions).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3');
     expect(storage.deleteObject).not.toHaveBeenCalled();
@@ -1103,6 +1148,15 @@ describe('NotesService.remove — jobs and audio', () => {
     prisma.note.findFirst.mockResolvedValue(stored());
     storage.purgeObjectVersions.mockRejectedValueOnce(new Error('bucket down'));
     await expect(notes.remove(session, 'n1')).resolves.toEqual({ deleted: true });
+  });
+
+  it('a failed vector delete does not fail the delete: an orphan is unreachable, the row is not', async () => {
+    const { prisma, notes, indexer } = harness();
+    prisma.note.findFirst.mockResolvedValue(stored({ audioKey: null }));
+    indexer.deleteNote.mockRejectedValueOnce(new Error('graph down'));
+
+    await expect(notes.remove(session, 'n1')).resolves.toEqual({ deleted: true });
+    expect(prisma.note.delete).toHaveBeenCalledWith({ where: { id: 'n1' } });
   });
 });
 

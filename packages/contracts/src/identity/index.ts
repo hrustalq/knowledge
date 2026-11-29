@@ -2178,7 +2178,10 @@ export const MCP_TOOLSETS = {
   memos: { feature: 'memos', tools: ['knowledge_list_memos', 'knowledge_get_memo'] },
   // #1410: no `feature` — no workspace owns a note (docs/features/88 § MCP). Its
   // switch is the person's own row, so `offToolsets` withholds it, never `offSections`.
-  notes: { tools: ['knowledge_list_notes', 'knowledge_get_note'] },
+  // #1447 adds the write door and the note's own search.
+  notes: {
+    tools: ['knowledge_create_note', 'knowledge_list_notes', 'knowledge_get_note', 'knowledge_search_notes'],
+  },
   sharing: {
     tools: [
       'knowledge_share_page',

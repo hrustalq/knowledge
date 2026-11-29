@@ -53,9 +53,12 @@ function build(
     note?: Record<string, unknown> | null;
     payload?: Record<string, unknown> | null;
     jobClaim?: number;
+    /** The settle's own claim (`status: 'transcribing'`); 0 = another attempt won the note. */
     noteClaim?: number;
-    /** The in-transaction `ready` write's count, when it loses the note after the settle's own claim (#1446). */
-    readyClaim?: number;
+    /** The in-transaction `indexing` write; 0 = the note left `transcribing` mid-call. */
+    indexClaim?: number;
+    /** The post-commit flip's count; 0 means the note was deleted between the settle and the flip (#1395). */
+    flipClaim?: number;
     probe?: number;
     transcribe?: (request: { bill?: { costMicros: number | null } }) => Promise<unknown>;
     /** The owner's readable workspaces and the pages a mention may resolve in (#1446). */
@@ -67,9 +70,12 @@ function build(
   const prisma = {
     note: {
       findUnique: vi.fn(async (_args: { where: { id: string } }) => note),
-      updateMany: vi.fn(async (args: Call) => ({
-        count: (args.data as { status?: string }).status === 'ready' ? (options.readyClaim ?? options.noteClaim ?? 1) : (options.noteClaim ?? 1),
-      })),
+      updateMany: vi.fn(async (args: Call) => {
+        const status = (args.data as { status?: string }).status;
+        return {
+          count: status === 'indexing' ? (options.indexClaim ?? 1) : status === 'ready' ? (options.flipClaim ?? 1) : (options.noteClaim ?? 1),
+        };
+      }),
       update: vi.fn(async (_args: Call) => ({})),
     },
     noteJob: {
@@ -116,7 +122,7 @@ function build(
     note: {
       ...prisma.note,
       updateMany: vi.fn(async (args: Call) => {
-        txWrites.push((args.data as { status?: string }).status === 'ready' ? 'note.updateMany:ready' : 'note.updateMany:claim');
+        txWrites.push((args.data as { status?: string }).status === 'indexing' ? 'note.updateMany:indexing' : 'note.updateMany:claim');
         return prisma.note.updateMany(args);
       }),
     },
@@ -174,6 +180,12 @@ function build(
   // throws `ForbiddenException` and keeps the transcription's mentions
   // unresolved (#1446).
   const access = { principalFor: vi.fn(async () => ({ userId: 'u1', locale: 'en', mode: 'session', isAdmin: false })) };
+  // The note index (#1395): a settle writes the chunks after its transaction and
+  // flips `indexing → ready`. A fake, so no spec touches ArcadeDB or an embedding.
+  const indexer = {
+    indexNote: vi.fn(async (_noteId: string) => undefined),
+    deleteNote: vi.fn(async (_noteId: string) => undefined),
+  };
   const processor = new NotesProcessor(
     prisma as never,
     storage as never,
@@ -184,8 +196,9 @@ function build(
     access as never,
     agents as never,
     queued as never,
+    indexer as never,
   );
-  return { processor, prisma, storage, speech, usage, agents, queued, permissions, access, txWrites };
+  return { processor, prisma, storage, speech, usage, agents, queued, permissions, access, indexer, txWrites };
 }
 
 const writes = (prisma: ReturnType<typeof build>['prisma']): Call[] =>
@@ -206,17 +219,23 @@ describe('a note becomes a transcript (#1426)', () => {
     expect(safeFetchMock).not.toHaveBeenCalled();
     expect(speech.transcribe).toHaveBeenCalledTimes(1);
 
-    // One guarded write: the masked segments, the language, the rounded length, `ready`.
-    const ready = writes(prisma).filter((args) => args.data.status === 'ready');
-    expect(ready).toHaveLength(1);
-    expect(ready[0]!.where).toEqual({ id: 'n1', status: 'transcribing' });
-    expect(ready[0]!.data).toMatchObject({
+    // One guarded write in the transaction — the masked segments, the language,
+    // the rounded length, `indexing` — then the index and the flip to `ready`.
+    const indexing = writes(prisma).filter((args) => args.data.status === 'indexing');
+    expect(indexing).toHaveLength(1);
+    expect(indexing[0]!.where).toEqual({ id: 'n1', status: 'transcribing' });
+    expect(indexing[0]!.data).toMatchObject({
       transcript: SEGMENTS,
       language: 'ru',
       durationSeconds: 2,
       stage: null,
       error: null,
     });
+    const ready = writes(prisma).filter((args) => args.data.status === 'ready');
+    expect(ready).toHaveLength(1);
+    // The flip is guarded on `indexing`: a note deleted while its chunks were
+    // written must not be resurrected by a settled transcription (#1395).
+    expect(ready[0]!.where).toEqual({ id: 'n1', status: 'indexing' });
 
     // The job's summary, never the transcript.
     const done = prisma.noteJob.update.mock.calls.map(([args]) => args).filter((args) => args.data.status === 'done');
@@ -318,10 +337,14 @@ describe('a recording link becomes a transcript (#1427)', () => {
     expect(speech.transcribe).toHaveBeenCalledTimes(1);
     expect(speech.transcribe.mock.calls[0]![0]).toMatchObject({ path });
 
-    // `ready` with the transcript, the job done with the outcome, one usage row.
+    // `indexing` with the transcript, the job done with the outcome, one usage
+    // row — then the index and the flip to `ready` (#1395).
+    const indexing = writes(prisma).filter((args) => args.data.status === 'indexing');
+    expect(indexing).toHaveLength(1);
+    expect(indexing[0]!.data).toMatchObject({ transcript: SEGMENTS, language: 'ru', durationSeconds: 2 });
     const ready = writes(prisma).filter((args) => args.data.status === 'ready');
     expect(ready).toHaveLength(1);
-    expect(ready[0]!.data).toMatchObject({ transcript: SEGMENTS, language: 'ru', durationSeconds: 2 });
+    expect(ready[0]!.where).toEqual({ id: 'n1', status: 'indexing' });
     const done = prisma.noteJob.update.mock.calls.map(([args]) => args).filter((args) => args.data.status === 'done');
     expect(done[0]!.data.payload).toEqual({ language: 'ru', durationSeconds: 2 });
     expect(usage.recordTranscription).toHaveBeenCalledTimes(1);
@@ -524,9 +547,9 @@ describe('a settle writes its transcript’s mentions (#1446)', () => {
 
     await run.process(JOB as never);
 
-    // The `ready` write, then the delete, then the insert — all on the client
-    // the transaction handed the processor.
-    expect(txWrites.slice(0, 3)).toEqual(['note.updateMany:ready', 'noteReference.deleteMany', 'noteReference.createMany']);
+    // The transcript's write (`indexing`), then the delete, then the insert — all
+    // on the client the transaction handed the processor.
+    expect(txWrites.slice(0, 3)).toEqual(['note.updateMany:indexing', 'noteReference.deleteMany', 'noteReference.createMany']);
     expect(prisma.noteReference.deleteMany).toHaveBeenCalledWith({ where: { noteId: 'n1', origin: 'mentioned' } });
     expect(prisma.noteReference.createMany).toHaveBeenCalledWith({
       data: [
@@ -552,7 +575,9 @@ describe('a settle writes its transcript’s mentions (#1446)', () => {
         },
       ],
     });
-    // The note became what the person recorded: one write set, settled ready.
+    // The note became what the person recorded: one write set, settled
+    // `indexing`, and the flip to `ready` after its chunks (#1395).
+    expect(txWrites[0]).toBe('note.updateMany:indexing');
     expect(writes(prisma).some((args) => args.data.status === 'ready')).toBe(true);
   });
 
@@ -606,19 +631,56 @@ describe('a settle writes its transcript’s mentions (#1446)', () => {
   });
 
   it('a settle that lost the note writes no reference at all: the replace rolls back with it', async () => {
-    const { processor: run, prisma, txWrites } = build({ transcribe, readyClaim: 0 });
+    const { processor: run, prisma, txWrites } = build({ transcribe, indexClaim: 0 });
 
     await run.process(JOB as never);
 
     // The guarded update matched nothing, so the transaction threw before the
     // replace — the delete never ran either. (The failure path then opens its
     // own transaction to mark the note failed; that is the only later write.)
-    expect(txWrites[0]).toBe('note.updateMany:ready');
+    expect(txWrites[0]).toBe('note.updateMany:indexing');
     expect(txWrites).not.toContain('noteReference.deleteMany');
     expect(txWrites).not.toContain('noteReference.createMany');
     expect(prisma.noteReference.deleteMany).not.toHaveBeenCalled();
     expect(prisma.noteReference.createMany).not.toHaveBeenCalled();
     expect(writes(prisma).some((args) => args.data.status === 'failed')).toBe(true);
+  });
+});
+
+describe('the settle’s own index (#1395)', () => {
+  it('writes the note’s chunks and flips it to ready, after the commit', async () => {
+    const { processor: run, prisma, indexer } = build();
+
+    await run.process(JOB as never);
+
+    expect(indexer.indexNote).toHaveBeenCalledWith('n1');
+    const ready = writes(prisma).filter((args) => args.data.status === 'ready');
+    expect(ready).toHaveLength(1);
+    expect(ready[0]!.where).toEqual({ id: 'n1', status: 'indexing' });
+    // The flip won, so the chunks are the note's and stay: only a lost flip
+    // removes them.
+    expect(indexer.deleteNote).not.toHaveBeenCalled();
+  });
+
+  it('a failed embed still flips to ready: the lexical leg needs the transcript alone', async () => {
+    const { processor: run, prisma, indexer } = build();
+    indexer.indexNote.mockRejectedValueOnce(new Error('embeddings down'));
+
+    await run.process(JOB as never);
+
+    expect(writes(prisma).some((args) => args.data.status === 'ready')).toBe(true);
+    expect(writes(prisma).some((args) => args.data.status === 'failed')).toBe(false);
+  });
+
+  it('a flip that lost the note removes the chunks it just wrote', async () => {
+    const { processor: run, indexer } = build({ flipClaim: 0 });
+
+    await run.process(JOB as never);
+
+    // The guarded flip matched nothing: the note was deleted between the commit
+    // and the flip, so the chunks describe a note nobody can read.
+    expect(indexer.indexNote).toHaveBeenCalledWith('n1');
+    expect(indexer.deleteNote).toHaveBeenCalledWith('n1');
   });
 });
 

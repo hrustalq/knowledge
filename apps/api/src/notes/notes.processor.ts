@@ -31,6 +31,7 @@ import {
   type MentionedReferenceRow,
 } from './note-references.js';
 import { replaceMentionedReferences } from './note-references.writer.js';
+import { NoteIndexWriter } from './note-index.writer.js';
 import { NOTE_AUDIT_JOB, NOTE_RUN_PREFIX, NOTES_QUEUE, noteContentTypeOf } from './notes.constants.js';
 import { NotesProducer } from './notes.producer.js';
 import { claimAudit, transcriptOf } from './notes.service.js';
@@ -47,8 +48,9 @@ type Stage = 'fetching' | 'transcribing';
  * and one of the note, so a redelivery or a settled note transcribes nothing
  * twice; download — or, for a recording link, one guarded fetch (#1427) —
  * → probe (the minute ceiling is enforced here, on the file) → `SpeechService`
- * → the transcript, its language and length written with `ready` in one
- * transaction with the job's outcome. What stays here is the note's own policy:
+ * → the transcript, its language and length written with `indexing` in one
+ * transaction with the job's outcome, then the note's own index and the flip to
+ * `ready` (#1395). What stays here is the note's own policy:
  * the ceiling, the usage row, the failure message, the step a failure stopped
  * at, and the spend that belongs to a person rather than to a workspace.
  *
@@ -74,6 +76,7 @@ export class NotesProcessor extends WorkerHost {
     private readonly access: AccessService,
     private readonly agents: AgentProducer,
     private readonly notes: NotesProducer,
+    private readonly indexer: NoteIndexWriter,
   ) {
     super();
     // The memo block's ceilings, reused: one speech pipeline, one ceiling pair.
@@ -342,7 +345,8 @@ export class NotesProcessor extends WorkerHost {
    * One attempt at turning a recording into a transcript: the budget before any
    * byte, one temp dir per attempt, the bytes from `obtain`, and the shared
    * tail — probe, the minute ceiling, the speech call, and the settle (the
-   * note's transcript and the job's outcome) in one transaction.
+   * note's transcript and the job's outcome) in one transaction, then the
+   * index and its guarded flip (#1395).
    *
    * `obtain` returns the local file to transcribe, or `null` when the work
    * stopped being needed — then nothing is billed and nothing is failed,
@@ -376,6 +380,11 @@ export class NotesProcessor extends WorkerHost {
     let dir: string | undefined;
     let seconds = 0;
     let failure: string | undefined;
+    /**
+     * Whether the settle transaction committed — the index runs only then. The
+     * `source === null` path (another attempt won the note) returns without one.
+     */
+    let committed = false;
     /** The audit job this attempt's settle created, if the claim won. */
     let auditJobId: string | null = null;
     try {
@@ -404,7 +413,10 @@ export class NotesProcessor extends WorkerHost {
         const settled = await tx.note.updateMany({
           where: { id: noteId, status: 'transcribing' },
           data: {
-            status: 'ready',
+            // #1395: `ready` follows the note's own index, in `indexSettled`
+            // below — the transcript is searchable lexically before its chunks
+            // exist, so a failed embed does not keep the note out of reach.
+            status: 'indexing',
             transcript: result.segments as unknown as Prisma.InputJsonValue,
             language: result.language,
             durationSeconds: Math.round(seconds),
@@ -437,6 +449,7 @@ export class NotesProcessor extends WorkerHost {
           },
         });
       });
+      committed = true;
     } catch (error) {
       failure = (error as Error).message || t('error.note.transcriptionFailed');
     } finally {
@@ -461,9 +474,38 @@ export class NotesProcessor extends WorkerHost {
       }
     }
     if (failure) await this.fail(noteId, jobId, failure, progress.stage);
+    // The note's own index and its guarded flip, after the commit (#1395).
+    if (committed) await this.indexSettled(noteId);
     // The audit job a settle created follows the commit, and a lost enqueue is
     // the outbox relay's — it must never fail a note that is already `ready`.
     if (!failure && auditJobId) await this.enqueueAudit(auditJobId, noteId);
+  }
+
+  /**
+   * The vector half of a settle (#1395): write the note's chunks, then flip
+   * `indexing → ready` with a guarded write.
+   *
+   * The flip is separate from the settle transaction because the chunks are a
+   * second store: a note whose embed failed is still searchable by its own
+   * words, so the failure is logged and the flip goes ahead. `count === 0`
+   * means the note was deleted — or settled elsewhere — between the commit and
+   * now: the chunks just written describe a note nobody can read, so they are
+   * removed rather than left as orphans.
+   *
+   * The create path uses a plain `note.update` instead (decision: no competing
+   * settle can exist for a row that request just inserted); here a retry or a
+   * redelivery could, which is what the guard is for.
+   */
+  private async indexSettled(noteId: string): Promise<void> {
+    await this.indexer.indexNote(noteId).catch((error: unknown) =>
+      this.logger.warn(`note ${noteId}: index failed: ${(error as Error)?.message ?? String(error)}`),
+    );
+    const flipped = await this.prisma.note.updateMany({ where: { id: noteId, status: 'indexing' }, data: { status: 'ready' } });
+    if (flipped.count === 0) {
+      await this.indexer.deleteNote(noteId).catch((error: unknown) =>
+        this.logger.warn(`note ${noteId}: chunk delete failed: ${(error as Error)?.message ?? String(error)}`),
+      );
+    }
   }
 
   /**

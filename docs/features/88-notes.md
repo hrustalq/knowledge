@@ -122,10 +122,12 @@ model Note {
   (doc 68's rule for memos: a reviewer who cannot open the note learns nothing from the MR).
 - **The status lifecycle mirrors memos**, so `noteProgressFor` can be the same derivation later: a transcript-first
   create lands `ready`; an audio note starts at `draft` → `transcribing` and lands `ready` when its transcript is
-  written (#1426). `indexing` waits for the note index (#1395) — nothing writes it yet. `ready` is the only state a
-  reader searches; `failed` keeps `stage`. A recording-link note fetches its bytes in the worker while still `draft`; a
-  failure there keeps `stage: 'fetching'` and is not retryable (the link was never stored), while a failed transcription
-  keeps `stage: 'transcribing'` and is what `retry` resumes.
+  written (#1426). `indexing` is the note index's own step (#1395): a transcript create and a transcription settle are
+  inserted or written `indexing`, their chunks are written, and the flip to `ready` follows whatever the vector store
+  answered — the lexical leg needs nothing but the stored transcript, so a failed embed costs recall, never the note.
+  `ready` is the only state a reader searches; `failed` keeps `stage`. A recording-link note fetches its bytes in the
+  worker while still `draft`; a failure there keeps `stage: 'fetching'` and is not retryable (the link was never stored),
+  while a failed transcription keeps `stage: 'transcribing'` and is what `retry` resumes.
 
 Two children carry the parts that are queried rather than read whole:
 

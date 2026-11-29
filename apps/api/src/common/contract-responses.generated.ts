@@ -282,6 +282,7 @@ import type {
   NoteAudioResponse,
   NoteDetailResponse,
   NoteListResponse,
+  NoteSearchResponse,
   NoteSettingsResponse,
   NotificationPreferences,
   NotificationUnreadCountResponse,
@@ -686,6 +687,7 @@ export interface ContractResponses {
   NoteAudioResponse: NoteAudioResponse;
   NoteDetailResponse: NoteDetailResponse;
   NoteListResponse: NoteListResponse;
+  NoteSearchResponse: NoteSearchResponse;
   NoteSettingsResponse: NoteSettingsResponse;
   NotificationPreferences: NotificationPreferences;
   NotificationUnreadCountResponse: NotificationUnreadCountResponse;

@@ -248,3 +248,33 @@ export class ListNotesQueryDto {
   @Max(100)
   limit?: number = 50;
 }
+
+/**
+ * `GET /v1/notes/search` (#1395): the owner's own index, by their own words.
+ *
+ * `q` is trimmed, so a blank query is a 400 from `@IsNotEmpty` rather than a
+ * `tsquery` built from nothing — the service never sees one. `workspaceId`
+ * narrows to one filing and is held to the key's pin exactly as `list` is: a
+ * pinned key naming another workspace is a 403, never a silent rewrite.
+ */
+export class SearchNotesQueryDto {
+  @ApiProperty({ description: 'What to look for, in your own words' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(512, { message: vmsg('maxLength') })
+  q!: string;
+
+  @ApiPropertyOptional({ description: 'Hits to return, 1–50; 20 when omitted' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number = 20;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Only notes filed to this workspace' })
+  @IsOptional()
+  @IsUUID()
+  workspaceId?: string;
+}

@@ -217,7 +217,9 @@ export class NoteProposalSweeper implements OnModuleInit, OnModuleDestroy {
     if (!run) return;
     // 3.4's reader, not a second parse: a row the audit could not have written
     // projects nothing (and is still marked, or every tick would read it again).
-    const findings = readAuditDetails(run.details) ?? [];
+    // #1448's reader answers `{ findings, errorAnalysis }`; only the findings
+    // project, and the analysis (#1448) proposes nothing.
+    const findings = readAuditDetails(run.details)?.findings ?? [];
     const pages = await this.pagesFor(run.workspaceId, findings);
     const projected = buildNoteProposals({
       findings,

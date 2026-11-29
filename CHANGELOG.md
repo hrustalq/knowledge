@@ -17,6 +17,18 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A note's audit stores its error analysis, and the notes surface is re-runnable over MCP (#1448, phase 4.3 of
+  voice notes).** The `note-auditor` now answers `{ wentWrong, cause, fix, segmentIndices }` for a note that reports
+  a failure, and the write turns its cited note lines into `{ wentWrong, cause, fix, findingIds }` — the ids of that
+  pass's own `note_findings` rows — so an analysis that cites a finding the pass did not store is dropped rather than
+  invented, and one left with no citation is absent. Findings stay per workspace; only the analysis is note-level,
+  written by the pass in the note's filed workspace (the same one that supplies the summary, else the first pass in
+  plan order), and a later pass that answers none clears it. `GET /v1/notes/:id` and `knowledge_get_note` return it,
+  re-authorized like a finding: a citation withheld from the reader drops out, and an analysis left with none reads
+  `null`. `knowledge_reaudit_note` queues the auditor again for a write key and never for a pinned one (a pass reads
+  every workspace its owner can open), and the generated skill names all five note tools. The re-audit route also
+  refuses a note whose audit scope is `none` instead of queueing a pass that reads nothing. The migration is one
+  additive nullable jsonb column and reverses by dropping it.
 - **A note is found by its own words (#1447, phase 4.2 of voice notes).** `GET /v1/notes/search` and
   `knowledge_search_notes` search the owner's notes over the transcript alone — PostgreSQL full-text with the
   `simple` configuration (a note may switch language mid-recording) and `NoteChunk` vectors in the graph, fused with

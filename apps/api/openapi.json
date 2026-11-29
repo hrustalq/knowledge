@@ -30892,6 +30892,90 @@
         ]
       }
     },
+    "/v1/notes/search": {
+      "get": {
+        "operationId": "NotesController_search",
+        "parameters": [
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "What to look for, in your own words",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Hits to return, 1–50; 20 when omitted",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": false,
+            "in": "query",
+            "description": "Only notes filed to this workspace",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteSearchResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Search your own notes by their own words; every hit cites the transcript segment it matched",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
     "/v1/notes/{id}": {
       "get": {
         "operationId": "NotesController_get",
@@ -77504,6 +77588,14 @@
           },
           "audit": {
             "$ref": "#/components/schemas/NoteAuditInfo"
+          },
+          "errorAnalysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteErrorAnalysis"
+              }
+            ],
+            "nullable": true
           }
         },
         "required": [
@@ -77534,6 +77626,32 @@
         },
         "required": [
           "note"
+        ]
+      },
+      "NoteErrorAnalysis": {
+        "type": "object",
+        "properties": {
+          "wentWrong": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "findingIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "wentWrong",
+          "cause",
+          "fix",
+          "findingIds"
         ]
       },
       "NoteFindingGroup": {
@@ -77794,6 +77912,108 @@
         "enum": [
           "mentioned",
           "audit"
+        ]
+      },
+      "NoteSearchHit": {
+        "type": "object",
+        "properties": {
+          "noteId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NoteSource"
+          },
+          "externalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/NoteStatus"
+          },
+          "stage": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "language": {
+            "type": "string",
+            "nullable": true
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "workspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "auditScope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteAuditScope"
+              }
+            ],
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "segmentIndex": {
+            "type": "number"
+          },
+          "snippet": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "auditScope",
+          "createdAt",
+          "error",
+          "externalId",
+          "language",
+          "noteId",
+          "occurredAt",
+          "projectId",
+          "segmentIndex",
+          "snippet",
+          "source",
+          "stage",
+          "status",
+          "summary",
+          "title",
+          "updatedAt",
+          "workspaceId"
+        ]
+      },
+      "NoteSearchResponse": {
+        "type": "object",
+        "properties": {
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteSearchHit"
+            }
+          }
+        },
+        "required": [
+          "hits"
         ]
       },
       "NoteSegment": {

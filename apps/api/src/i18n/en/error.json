@@ -329,6 +329,7 @@
     "urlUnresolved": "The host {host} does not resolve to an address.",
     "urlPrivate": "That link points to a private address ({address}); a recording must be on the public internet.",
     "notAuditable": "Only a ready note can be audited again.",
+    "auditDisabled": "This note’s audit scope is off, so the auditor will not run on it.",
     "auditRunning": "The note auditor is already running on this note; wait for it to finish.",
     "auditNoteMissing": "The note was deleted before its audit could run.",
     "speaker": "Speaker {n}"

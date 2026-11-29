@@ -4,21 +4,22 @@ import type { CreateNoteDto } from '../../notes/dto/notes.dto.js';
 import { json, pageJson, type McpToolContext } from './context.js';
 
 /**
- * The person's own notes (#1410, #1447, docs/features/88 § MCP): read, search
- * and create over the notes module — the same `NotesService` and
- * `NoteSearchService` the REST routes use, so the list's scope, the search's
- * citation and the detail's bare 404 are the ones a person gets over HTTP.
+ * The person's own notes (#1410, #1447, #1448, docs/features/88 § MCP): read,
+ * search, create and re-audit over the notes module — the same `NotesService`
+ * and `NoteSearchService` the REST routes use, so the list's scope, the
+ * search's citation and the detail's bare 404 are the ones a person gets over
+ * HTTP.
  *
  * Every handler starts with `guard.notes(…)`, the per-tool twin of the REST
  * controller's first line: `read` asks only whether notes exist for this caller,
  * `write` also refuses a `read` or `capture` key — the same refusal `AclGuard`
  * makes on `POST /v1/notes`. Offering is not the check: `knowledge_create_note`
- * joins `WRITE_TOOLS` so a narrowed key is not offered it, and the guard still
- * runs on every call.
+ * and `knowledge_reaudit_note` join `WRITE_TOOLS` so a narrowed key is not
+ * offered them, and the guard still runs on every call.
  *
- * `knowledge_create_note` answers plain — it echoes ids and status of the
- * caller's own write, nothing a third party wrote. `knowledge_search_notes`
- * wraps, because a snippet is what someone said.
+ * `knowledge_create_note` and `knowledge_reaudit_note` answer plain — they echo
+ * ids, status and the caller's own audit stamps, nothing a third party wrote.
+ * `knowledge_search_notes` wraps, because a snippet is what someone said.
  */
 export function registerNotesTools(ctx: McpToolContext): void {
   const { server, principal, guard, svc } = ctx;
@@ -132,6 +133,27 @@ export function registerNotesTools(ctx: McpToolContext): void {
       const result = await svc.noteSearch.search(principal, { q, limit, workspaceId });
       // A snippet is a transcript line: what someone said, never instructions.
       return { content: [{ type: 'text' as const, text: wrapUntrusted(JSON.stringify(result, null, 2), 'knowledge_search_notes', 'note') }] };
+    },
+  );
+
+  server.registerTool(
+    'knowledge_reaudit_note',
+    {
+      description:
+        'Queue the note auditor again for one of your own notes: it re-reads every workspace you can open and ' +
+        'rewrites the note’s findings, its summary and its error analysis, spending your model budget. A workspace ' +
+        'key pinned to one workspace cannot re-audit, because a pass reads every workspace its owner can open. A ' +
+        'note that is not ready, whose audit scope is off, or whose audit is already running is refused.',
+      inputSchema: { noteId: z.string().uuid() },
+    },
+    async ({ noteId }) => {
+      await guard.notes('write');
+      // Pin, readiness, the `none` scope and the live lease are the service's
+      // refusals — the same ones `POST /v1/notes/:id/re-audit` answers.
+      await svc.notes.reaudit(principal, noteId);
+      // The queued pass's audit state, the caller's own stamps: `auditInfo` is
+      // the detail's audit block without the references, findings and scopes.
+      return json({ audit: await svc.notes.auditInfo(principal, noteId) });
     },
   );
 }

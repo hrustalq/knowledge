@@ -27,6 +27,11 @@ export type NoteAuditCandidate = Pick<SearchResult, 'documentId' | 'title' | 'sn
  * here so a model that can comply does, and so the runner's drops are the
  * backstop rather than the only teacher.
  *
+ * The error analysis (#1448) is asked for only when the note reports a failure:
+ * a note that describes nothing going wrong has nothing to analyse, and a
+ * model told to answer one anyway would invent a failure. Its caps and its
+ * citation rule are the reader's (`note-audit.read.ts`), never advice here.
+ *
  * `max` is `NOTE_AUDIT_MAX_FINDINGS`; it is the caller's knob, not a constant.
  */
 export function noteAuditOutputContract(max: number): string {
@@ -44,7 +49,12 @@ export function noteAuditOutputContract(max: number): string {
     'note describes; "resource" is a page worth opening for this line. Report only pages: a URL, a ticket, a ' +
     'person or a file is not a finding of this pass. Answer only with findings these tool results support and ' +
     `the note lines below state; an empty list is the right answer for a note the workspace cannot help with. At ` +
-    `most ${max} findings, the most consequential first.`
+    `most ${max} findings, the most consequential first. ` +
+    'When the note describes an error, a failure or something that broke, also answer ' +
+    '"errorAnalysis": {"wentWrong": string, "cause": string, "fix": string, "segmentIndices": [number]} — what ' +
+    'failed, why as the pages you read support it ("the pages do not state a cause" when they do not), what to do ' +
+    'about it, and the note lines it rests on, each a line one of your findings cites. Omit it entirely when the ' +
+    'note reports no failure.'
   );
 }
 

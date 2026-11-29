@@ -1048,6 +1048,7 @@ export type I18nTranslations = {
             "urlUnresolved": string;
             "urlPrivate": string;
             "notAuditable": string;
+            "auditDisabled": string;
             "auditRunning": string;
             "auditNoteMissing": string;
             "speaker": string;

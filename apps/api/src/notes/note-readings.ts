@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import type {
   NoteAuditInfo,
   NoteAuditStatus,
+  NoteErrorAnalysis,
   NoteFindingGroup,
   NoteFindingKind,
   NoteFindingState,
@@ -75,6 +76,8 @@ export interface NoteReadingNote {
   auditedAt: Date | null;
   /** The raw `notes.audit_skipped` jsonb; parsed fail-soft here. */
   auditSkipped: unknown;
+  /** The raw `notes.error_analysis` jsonb; parsed fail-soft and re-authorized here (#1448). */
+  errorAnalysis: unknown;
 }
 
 export interface NoteReadingsDeps {
@@ -98,6 +101,12 @@ export interface NoteReadings {
   /** Grouped by workspace: a finding is always one workspace's. */
   findings: NoteFindingGroup[];
   audit: NoteAuditInfo;
+  /**
+   * The auditor's stored error analysis, re-authorized like a finding (#1448),
+   * or null when no pass answered one, the column is malformed, or every
+   * finding it cites is withheld from this reader now.
+   */
+  errorAnalysis: NoteErrorAnalysis | null;
 }
 
 /**
@@ -125,6 +134,48 @@ export function findingStateFor(
   if (!canSee(scope, document)) return 'withheld';
   if (document.archivedAt !== null) return 'archived';
   return document.headRevisionId === finding.revisionId ? 'current' : 'outdated';
+}
+
+/**
+ * The audit block of a note: the derived status, the last stamp and the
+ * workspaces a capped pass did not read (#1439). Extracted in #1448 so a
+ * re-audit's acknowledgement can answer the queued pass's state without paying
+ * a detail's references, findings and per-workspace scope reads — the tool's
+ * answer is a queue ack, and that is all it costs.
+ */
+export async function auditInfoOf(
+  db: NoteReadingsDeps['prisma'],
+  note: NoteReadingNote,
+): Promise<NoteAuditInfo> {
+  return {
+    status: await statusOf(db, note),
+    auditedAt: note.auditedAt?.toISOString() ?? null,
+    skipped: skippedOf(note.auditSkipped),
+  };
+}
+
+/**
+ * The stored error analysis, fail-soft and re-authorized like a finding
+ * (#1448, docs/features/88 § Cross-workspace audit).
+ *
+ * Parsed only when it is the whole shape — three non-blank strings and a
+ * `findingIds` array of strings — and then reduced to the findings **this read
+ * returned un-withheld**: a person removed from a workspace must not keep
+ * reading its pages through their own note, and the analysis is a claim about
+ * what those pages say. Anything malformed reads as absent; an analysis left
+ * with no surviving citation reads `null`, never one without a reference. The
+ * stored column is untouched — a re-audit replaces it, a read never rewrites it.
+ */
+function analysisOf(value: unknown, visible: ReadonlySet<string>): NoteErrorAnalysis | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  if (typeof row.wentWrong !== 'string' || !row.wentWrong.trim()) return null;
+  if (typeof row.cause !== 'string' || !row.cause.trim()) return null;
+  if (typeof row.fix !== 'string' || !row.fix.trim()) return null;
+  if (!Array.isArray(row.findingIds) || row.findingIds.some((id) => typeof id !== 'string')) return null;
+  const findingIds = (row.findingIds as string[]).filter((id) => visible.has(id));
+  if (findingIds.length === 0) return null;
+  return { wentWrong: row.wentWrong, cause: row.cause, fix: row.fix, findingIds };
 }
 
 /**
@@ -172,14 +223,16 @@ export async function readNoteReadings(
     groups.push({ workspaceId, findings: await viewsFor(deps, workspaceId, rows, scope) });
   }
 
+  const referenceViews = await referenceViewsFor(deps, principal, references, scopes);
+  const visible = new Set<string>();
+  for (const group of groups) {
+    for (const view of group.findings) if (view.state !== 'withheld') visible.add(view.findingId);
+  }
   return {
-    references: await referenceViewsFor(deps, principal, references, scopes),
+    references: referenceViews,
     findings: groups,
-    audit: {
-      status: await statusOf(deps.prisma, note),
-      auditedAt: note.auditedAt?.toISOString() ?? null,
-      skipped: skippedOf(note.auditSkipped),
-    },
+    audit: await auditInfoOf(deps.prisma, note),
+    errorAnalysis: analysisOf(note.errorAnalysis, visible),
   };
 }
 

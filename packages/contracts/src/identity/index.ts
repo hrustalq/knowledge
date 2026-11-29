@@ -2180,7 +2180,13 @@ export const MCP_TOOLSETS = {
   // switch is the person's own row, so `offToolsets` withholds it, never `offSections`.
   // #1447 adds the write door and the note's own search.
   notes: {
-    tools: ['knowledge_create_note', 'knowledge_list_notes', 'knowledge_get_note', 'knowledge_search_notes'],
+    tools: [
+      'knowledge_create_note',
+      'knowledge_list_notes',
+      'knowledge_get_note',
+      'knowledge_search_notes',
+      'knowledge_reaudit_note',
+    ],
   },
   sharing: {
     tools: [

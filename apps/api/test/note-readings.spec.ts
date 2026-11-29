@@ -3,6 +3,7 @@ import { ForbiddenException } from '@nestjs/common';
 import type { Principal } from '../src/auth/principal.js';
 import type { AccessScope } from '../src/permissions/access-scope.js';
 import {
+  auditInfoOf,
   findingStateFor,
   readNoteReadings,
   type FindingDocument,
@@ -190,6 +191,7 @@ const note = (over: Partial<NoteReadingNote> = {}): NoteReadingNote => ({
   auditClaimedAt: null,
   auditedAt: null,
   auditSkipped: null,
+  errorAnalysis: null,
   ...over,
 });
 
@@ -681,5 +683,119 @@ describe('readNoteReadings — references re-checked on read (#1446)', () => {
 
     expect(scopeFor).toHaveBeenCalledTimes(1);
     expect(scopeFor.mock.calls.map(([, workspaceId]) => workspaceId)).toEqual(['ws1']);
+  });
+});
+
+describe('readNoteReadings — the stored error analysis (#1448)', () => {
+  const analysis = (over: Record<string, unknown> = {}) => ({
+    wentWrong: 'the deploy failed at the migration',
+    cause: 'the release job never ran the rollback',
+    fix: 'run the rollback first',
+    findingIds: ['f1'],
+    ...over,
+  });
+
+  it('returns the stored analysis, re-authorized: only findings this read did not withhold', async () => {
+    const { deps } = harness({
+      findings: [finding({ id: 'f1' }), finding({ id: 'f2', documentId: null, revisionId: null, kind: 'gap' })],
+      pages: [doc()],
+      branches: [{ documentId: 'd1', name: 'main', headRevisionId: 'r1' }],
+    });
+
+    const readings = await readNoteReadings(deps, principal, note({ errorAnalysis: analysis({ findingIds: ['f1', 'f2'] }) }));
+
+    expect(readings.errorAnalysis).toEqual({
+      wentWrong: 'the deploy failed at the migration',
+      cause: 'the release job never ran the rollback',
+      fix: 'run the rollback first',
+      findingIds: ['f1', 'f2'],
+    });
+  });
+
+  it('a note with no audit reads null, and never composes one', async () => {
+    const readings = await readNoteReadings(harness().deps, principal, note());
+
+    expect(readings.errorAnalysis).toBeNull();
+  });
+
+  it('drops a citation on a now-withheld finding, and reads null when nothing survives', async () => {
+    // f1's page no longer loads — the owner left the workspace, or the page is
+    // gone — so the finding is withheld and the analysis must not keep quoting
+    // its way into the page.
+    const withheldOnly = await readNoteReadings(
+      harness({ findings: [finding({ id: 'f1', documentId: 'd9' })] }).deps,
+      principal,
+      note({ errorAnalysis: analysis({ findingIds: ['f1'] }) }),
+    );
+    expect(withheldOnly.findings[0]!.findings[0]!.state).toBe('withheld');
+    expect(withheldOnly.errorAnalysis).toBeNull();
+
+    const mixed = await readNoteReadings(
+      harness({
+        findings: [finding({ id: 'f1' }), finding({ id: 'f2', documentId: 'd9', projectId: 'p9' })],
+        pages: [doc()],
+        branches: [{ documentId: 'd1', name: 'main', headRevisionId: 'r1' }],
+      }).deps,
+      principal,
+      note({ errorAnalysis: analysis({ findingIds: ['f2', 'f1'] }) }),
+    );
+    expect(mixed.errorAnalysis?.findingIds).toEqual(['f1']);
+  });
+
+  it('drops an id that is not a finding of this note at all', async () => {
+    const readings = await readNoteReadings(
+      harness({ findings: [finding({ id: 'f1' })], pages: [doc()], branches: [{ documentId: 'd1', name: 'main', headRevisionId: 'r1' }] }).deps,
+      principal,
+      note({ errorAnalysis: analysis({ findingIds: ['f1', 'f-other'] }) }),
+    );
+
+    expect(readings.errorAnalysis?.findingIds).toEqual(['f1']);
+  });
+
+  it.each([
+    ['a column that is not an object', ['w', 'c', 'f']],
+    ['a blank wentWrong', analysis({ wentWrong: '  ' })],
+    ['a non-string cause', analysis({ cause: 7 })],
+    ['a blank fix', analysis({ fix: '' })],
+    ['findingIds that is not an array', analysis({ findingIds: 'f1' })],
+    ['a findingIds entry that is not a string', analysis({ findingIds: ['f1', 2] })],
+  ])('a malformed column — %s — reads null, never a partial analysis', async (_label, errorAnalysis) => {
+    const readings = await readNoteReadings(
+      harness({ findings: [finding({ id: 'f1' })], pages: [doc()], branches: [{ documentId: 'd1', name: 'main', headRevisionId: 'r1' }] }).deps,
+      principal,
+      note({ errorAnalysis }),
+    );
+
+    expect(readings.errorAnalysis).toBeNull();
+  });
+
+  it('never rewrites the stored column: the analysis is derived, not written', async () => {
+    const stored = analysis();
+    const readings = await readNoteReadings(
+      harness({ findings: [finding({ id: 'f1' })], pages: [doc()], branches: [{ documentId: 'd1', name: 'main', headRevisionId: 'r1' }] }).deps,
+      principal,
+      note({ errorAnalysis: stored }),
+    );
+
+    expect(readings.errorAnalysis).not.toBe(stored);
+    expect(stored.findingIds).toEqual(['f1']);
+  });
+});
+
+describe('auditInfoOf (#1448)', () => {
+  it('answers the audit block without reading findings, references or a scope', async () => {
+    const at = new Date('2026-11-20T12:00:00.000Z');
+    const { deps, prisma, scopeFor } = harness({
+      runs: [{ subjectKey: 'note:n1', status: 'succeeded', createdAt: at }],
+    });
+
+    const info = await auditInfoOf(deps.prisma, note({ auditedAt: at, auditSkipped: ['w9'] }));
+
+    expect(info).toEqual({ status: 'ready', auditedAt: at.toISOString(), skipped: ['w9'] });
+    // The point of the extraction: a queue acknowledgement pays none of these.
+    expect(prisma.noteFinding.findMany).not.toHaveBeenCalled();
+    expect(prisma.noteReference.findMany).not.toHaveBeenCalled();
+    expect(prisma.document.findMany).not.toHaveBeenCalled();
+    expect(scopeFor).not.toHaveBeenCalled();
   });
 });

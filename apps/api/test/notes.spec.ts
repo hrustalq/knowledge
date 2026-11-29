@@ -179,6 +179,8 @@ function rowOf(data: Record<string, unknown>, id = 'n1') {
     transcript: data.transcript ?? null,
     language: data.language ?? null,
     summary: null,
+    // The auditor's error analysis (#1448) — filled only by the detail's read.
+    errorAnalysis: data.errorAnalysis ?? null,
     auditScope: null,
     // The audit's lease and last successful pass (#1439) — the status derivation reads all three.
     auditClaimedAt: data.auditClaimedAt ?? null,
@@ -969,6 +971,14 @@ describe('NotesService.get and remove', () => {
       transcript: segments('the deploy migrates first'),
       auditedAt: at,
       auditSkipped: ['w9'],
+      // The auditor's stored analysis (#1448): its id is the finding below, so
+      // the detail returns it as stored.
+      errorAnalysis: {
+        wentWrong: 'the deploy failed at the migration',
+        cause: 'the release job runs the migration first',
+        fix: 'run the rollback, then the migration',
+        findingIds: ['f1'],
+      },
     });
     prisma.note.findFirst.mockResolvedValue(row);
     prisma.noteFinding.findMany.mockResolvedValue([
@@ -1055,9 +1065,27 @@ describe('NotesService.get and remove', () => {
       },
     ]);
     expect(result.note.audit).toEqual({ status: 'ready', auditedAt: at.toISOString(), skipped: ['w9'] });
+    // #1448: the analysis rides on the same detail, its citation the finding this
+    // read returned un-withheld.
+    expect(result.note.errorAnalysis).toEqual({
+      wentWrong: 'the deploy failed at the migration',
+      cause: 'the release job runs the migration first',
+      fix: 'run the rollback, then the migration',
+      findingIds: ['f1'],
+    });
   });
 
-  it('create, patch and re-audit answer the note alone: the three read-only fields stay undefined', async () => {
+  it('a note with no audit reads errorAnalysis null, and a create still answers without the field (#1448)', async () => {
+    const { prisma, notes } = harness();
+    const row = rowOf({ ownerId: 'u1', title: 't', source: 'manual', status: 'ready', locale: 'en', transcript: segments('x') });
+    prisma.note.findFirst.mockResolvedValue(row);
+
+    const result = await notes.get(session, 'n1');
+
+    expect(result.note.errorAnalysis).toBeNull();
+  });
+
+  it('create, patch and re-audit answer the note alone: the read-only fields stay undefined', async () => {
     const { prisma, notes } = harness();
     const row = rowOf({ ownerId: 'u1', title: 't', source: 'manual', status: 'ready', locale: 'en', transcript: segments('x') });
     prisma.note.create.mockResolvedValue(row);
@@ -1072,6 +1100,9 @@ describe('NotesService.get and remove', () => {
       expect(answer.note).not.toHaveProperty('references');
       expect(answer.note).not.toHaveProperty('findings');
       expect(answer.note).not.toHaveProperty('audit');
+      // #1448's fourth: the API always sends it on a detail read, and these
+      // three answer the note as it was written — absent, which reads as null.
+      expect(answer.note).not.toHaveProperty('errorAnalysis');
     }
     // The write paths never read them, either: a create costs no audit read.
     expect(prisma.noteFinding.findMany).not.toHaveBeenCalled();
@@ -1105,6 +1136,38 @@ describe('NotesService.get and remove', () => {
     await expect(notes.remove(session, 'n1')).resolves.toEqual({ deleted: true });
     expect(prisma.note.delete).toHaveBeenLastCalledWith({ where: { id: 'n1' } });
     await expect(notes.remove(session, 'n1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('NotesService.auditInfo (#1448)', () => {
+  it('answers the audit block after a claim, without reading the detail', async () => {
+    const { prisma, notes } = harness();
+    const at = new Date('2026-11-29T12:00:00.000Z');
+    const row = rowOf({ ownerId: 'u1', title: 't', source: 'manual', status: 'ready', locale: 'en', auditedAt: at, auditSkipped: ['w9'] });
+    prisma.note.findFirst.mockResolvedValue(row);
+    // The claim writes the lease onto the row the fake answers.
+    prisma.note.updateMany.mockImplementation(async () => {
+      row.auditClaimedAt = new Date('2026-11-29T13:00:00.000Z');
+      return { count: 1 };
+    });
+
+    // The re-audit claims the lease, then the acknowledgement reads the queue's truth.
+    await notes.reaudit(session, 'n1');
+    const info = await notes.auditInfo(session, 'n1');
+
+    expect(info).toEqual({ status: 'running', auditedAt: at.toISOString(), skipped: ['w9'] });
+    // The acknowledgement costs no references, no findings, no scope.
+    expect(prisma.noteFinding.findMany).not.toHaveBeenCalled();
+    expect(prisma.noteReference.findMany).not.toHaveBeenCalled();
+    expect(prisma.document.findMany).not.toHaveBeenCalled();
+    expect(prisma.documentBranch.findMany).not.toHaveBeenCalled();
+  });
+
+  it("another owner's note is the same bare 404 the detail answers", async () => {
+    const { prisma, notes } = harness();
+
+    await expect(notes.auditInfo({ ...session, userId: 'u2' } as Principal, 'n1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.note.findFirst).toHaveBeenLastCalledWith({ where: { id: 'n1', ownerId: 'u2' } });
   });
 });
 

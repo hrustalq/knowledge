@@ -3322,6 +3322,14 @@ export interface AgentRunDetails {
     findings: NoteAuditFinding[];
     dropped: Array<{ reason: NoteAuditDropReason }>;
     /**
+     * The note-level error analysis this pass answered (#1448), reduced to the
+     * note lines it may cite. A pass cannot know a `note_findings` id — the
+     * rows do not exist yet — so its citations are `segmentIndices`, and the
+     * sweeper that writes the rows maps them to the ids it just created. Null
+     * when the note reported no failure, or when no citation survived.
+     */
+    errorAnalysis?: { wentWrong: string; cause: string; fix: string; segmentIndices: number[] } | null;
+    /**
      * The action proposals this pass's findings opened (#1440, phase 3.5), and
      * the map from a projected finding's position in the run's `findings` to
      * the audit entry it came from. Written once per settled run, as the

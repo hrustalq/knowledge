@@ -35,12 +35,30 @@ export interface NoteAuditReading {
   summary: string | null;
   findings: NoteAuditFinding[];
   dropped: Array<{ reason: NoteAuditDropReason }>;
+  /**
+   * The model's error analysis, reduced to the note lines this answer may
+   * cite — mapped to the stored findings' real ids when it is persisted
+   * (#1448). Null when the note reported no failure, when the answer's object
+   * is malformed, or when no citation survives.
+   */
+  errorAnalysis: NoteAuditAnalysisAnswer | null;
+}
+
+/** The answer's error analysis before persistence gives it `findingIds`. */
+export interface NoteAuditAnalysisAnswer {
+  wentWrong: string;
+  cause: string;
+  fix: string;
+  /** The note lines it rests on: each one a finding this answer kept answers. */
+  segmentIndices: number[];
 }
 
 /** The house `detail` cap, the same one a memo proposal's detail gets. */
 const MAX_QUOTE_CHARS = 2_000;
 /** A summary is a recap, not a page. */
 const MAX_SUMMARY_CHARS = 2_000;
+/** The same `detail` cap for each of the analysis's three prose fields. */
+const MAX_ANALYSIS_CHARS = 2_000;
 
 /**
  * The findings the model's answer may keep, each validated rather than
@@ -141,7 +159,56 @@ export function readNoteFindings(value: unknown, ctx: NoteAuditPassContext): Not
       quote: verbatim ? quote.slice(0, MAX_QUOTE_CHARS) : null,
     });
   }
-  return { summary, findings, dropped };
+  return { summary, findings, dropped, errorAnalysis: readAnalysis(raw.errorAnalysis, findings, ctx) };
+}
+
+/**
+ * The answer's error analysis, validated and reduced to the lines it may cite
+ * (#1448, docs/features/88 § Cross-workspace audit).
+ *
+ * All three prose fields are required: the wire type has three strings, and a
+ * model that does not know the cause is told to say so in `cause` rather than
+ * omit the field — an omitted one would force a fourth state on the wire or an
+ * invented default. Each is trimmed and cut at the house `detail` cap, the
+ * same one a quote gets.
+ *
+ * A citation survives only when the pass's query carried the line **and** one
+ * of this answer's kept findings answers it: the analysis is the auditor's own
+ * conclusion, so it may not rest on a line the pass dropped. A citation that
+ * matches none is dropped, the rest deduped and sorted, and an analysis left
+ * with nothing to cite is null — the reader never composes one. A dropped
+ * analysis is simply absent; it adds no value to the findings' drop vocabulary,
+ * which accounts for findings only.
+ */
+function readAnalysis(
+  value: unknown,
+  findings: readonly NoteAuditFinding[],
+  ctx: NoteAuditPassContext,
+): NoteAuditAnalysisAnswer | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const wentWrong = proseOf(row.wentWrong);
+  const cause = proseOf(row.cause);
+  const fix = proseOf(row.fix);
+  if (wentWrong === null || cause === null || fix === null) return null;
+
+  const cited = new Set(findings.map((finding) => finding.segmentIndex));
+  const answered = Array.isArray(row.segmentIndices) ? row.segmentIndices : [];
+  const segmentIndices = [
+    ...new Set(
+      answered.filter(
+        (index): index is number =>
+          typeof index === 'number' && Number.isInteger(index) && ctx.allowedIndices.has(index) && cited.has(index),
+      ),
+    ),
+  ].sort((a, b) => a - b);
+  if (segmentIndices.length === 0) return null;
+  return { wentWrong, cause, fix, segmentIndices };
+}
+
+/** A required prose field: trimmed and capped, or null when absent or blank. */
+function proseOf(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, MAX_ANALYSIS_CHARS) : null;
 }
 
 /** The finding kind the answer names, or null when it is not one of the closed set. */

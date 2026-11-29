@@ -1,5 +1,5 @@
 import type { ConfigService } from '@nestjs/config';
-import type { NoteSegment } from '@knowledge/contracts';
+import type { NoteAuditMode, NoteSegment } from '@knowledge/contracts';
 import { WORKSPACE_READER, type Principal } from '../auth/principal.js';
 import type { Env } from '../config/env.js';
 import { canSeeProject, type AccessScope } from '../permissions/access-scope.js';
@@ -143,6 +143,22 @@ export async function planNoteAudit(
     targets.push({ workspaceId, scope, projectIds: null });
   }
   return { query, targets, skipped };
+}
+
+/**
+ * The stored `notes.audit_scope` as a **spender** reads it — the re-audit gate
+ * (#1448, docs/features/88 § Cross-workspace audit). It is
+ * `parseNoteAuditScope(value).mode`: absent reads as `all`, and anything
+ * unparseable reads `none`, fail-closed, so a malformed row is refused rather
+ * than widened.
+ *
+ * This is not the wire's reader: `auditScopeOf` (`notes.service.ts`) maps a
+ * malformed row to `null` for display, which a client reads as `all`. The two
+ * readers disagree on purpose — a gate that spends money must not inherit the
+ * display rule — so nothing outside the re-audit refusal may call this.
+ */
+export function auditModeFor(value: unknown): NoteAuditMode {
+  return parseNoteAuditScope(value).mode;
 }
 
 /**

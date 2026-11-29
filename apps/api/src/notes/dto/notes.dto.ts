@@ -102,15 +102,16 @@ export class CreateNoteDto {
   title!: string;
 
   /**
-   * Required for a transcript create, skipped only when `audio` reserves the
-   * recording instead. `@ValidateIf` can skip a rule but never forbid a second
-   * source, and `@IsOptional()` on `audio` treats a JSON `null` as absent — so
-   * the condition is "no audio at all", and a body with neither source fails
-   * here. A body carrying both passes this DTO and is refused by the service
-   * (400 `oneSource`), which is the only place a second source can be forbidden.
+   * Required for a transcript create, skipped when `audio` reserves the
+   * recording or `audioUrl` names one instead. `@ValidateIf` can skip a rule but
+   * never forbid a second source, and `@IsOptional()` on the other two treats a
+   * JSON `null` as absent — so the condition is "no other source at all", and a
+   * body with none fails here. A body carrying two passes this DTO and is
+   * refused by the service (400 `oneSource`), which is the only place a second
+   * source can be forbidden.
    */
-  @ApiPropertyOptional({ type: [NoteSegmentDto], description: 'The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording' })
-  @ValidateIf((o: CreateNoteDto) => !o.audio)
+  @ApiPropertyOptional({ type: [NoteSegmentDto], description: 'The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording or `audioUrl` names one' })
+  @ValidateIf((o: CreateNoteDto) => !o.audio && !o.audioUrl)
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(2000)
@@ -124,6 +125,12 @@ export class CreateNoteDto {
   @ValidateNested()
   @Type(() => NoteAudioDto)
   audio?: NoteAudioDto;
+
+  @ApiPropertyOptional({ description: 'An https URL of the recording; the worker fetches it once through safeFetch and the link is never stored on the note' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048, { message: vmsg('maxLength') })
+  audioUrl?: string;
 
   @ApiPropertyOptional({ description: 'When the thing happened (ISO 8601), not when the row was made' })
   @IsOptional()

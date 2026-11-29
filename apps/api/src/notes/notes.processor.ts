@@ -1,34 +1,47 @@
+import { createWriteStream } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Logger } from '@nestjs/common';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { Logger, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Note } from '@prisma/client';
-import { GEN_API_COST_CURRENCY } from '@knowledge/contracts';
+import { GEN_API_COST_CURRENCY, NOTE_FORMATS, noteExtensionFor } from '@knowledge/contracts';
 import { Job } from 'bullmq';
 import { AiUsageService } from '../ai/ai-usage.service.js';
+import { formatBytes } from '../common/format-bytes.js';
+import { safeFetch } from '../common/safe-fetch.js';
 import type { Env } from '../config/env.js';
 import { asLocale } from '../i18n/locale.js';
 import { t, withLocale } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SpeechService } from '../speech/speech.service.js';
 import { StorageService } from '../storage/storage.service.js';
-import { NOTES_QUEUE } from './notes.constants.js';
+import { NOTES_QUEUE, noteContentTypeOf } from './notes.constants.js';
+
+/** One fetch per attempt, and a slow CDN is still a fetch: the memo path's timeout. */
+const FETCH_TIMEOUT_MS = 10 * 60_000;
+
+/** The step an attempt is in — stored on a failure, because it is what `retry` decides on. */
+type Stage = 'fetching' | 'transcribing';
 
 /**
  * A note's transcription (#1426, docs/features/88, phase 2.3): the memo shape,
  * minus everything a note does not have. One guarded claim of the `NoteJob`
  * and one of the note, so a redelivery or a settled note transcribes nothing
- * twice; download → probe (the minute ceiling is enforced here, on the file) →
- * `SpeechService` → the transcript, its language and length written with
- * `ready` in one transaction with the job's outcome. What stays here is the
- * note's own policy: the ceiling, the usage row, the failure message, and the
- * spend that belongs to a person rather than to a workspace.
+ * twice; download — or, for a recording link, one guarded fetch (#1427) —
+ * → probe (the minute ceiling is enforced here, on the file) → `SpeechService`
+ * → the transcript, its language and length written with `ready` in one
+ * transaction with the job's outcome. What stays here is the note's own policy:
+ * the ceiling, the usage row, the failure message, the step a failure stopped
+ * at, and the spend that belongs to a person rather than to a workspace.
  */
 @Processor(NOTES_QUEUE)
 export class NotesProcessor extends WorkerHost {
   private readonly logger = new Logger(NotesProcessor.name);
+  private readonly maxBytes: number;
   private readonly maxMinutes: number;
 
   constructor(
@@ -39,6 +52,8 @@ export class NotesProcessor extends WorkerHost {
     config: ConfigService<Env, true>,
   ) {
     super();
+    // The memo block's ceilings, reused: one speech pipeline, one ceiling pair.
+    this.maxBytes = config.get('MEMO_MAX_BYTES', { infer: true });
     this.maxMinutes = config.get('MEMO_MAX_MINUTES', { infer: true });
   }
 
@@ -48,6 +63,11 @@ export class NotesProcessor extends WorkerHost {
    * redelivery or a job settled by another worker returns before any byte
    * moves. The rest runs in the note's frozen language, so a stored `error` is
    * in the language the person reads.
+   *
+   * A `draft` note whose job carries a link is the fetch path (#1427); anything
+   * else is the 2.3 transcription. The link is read from the job row, not from
+   * the BullMQ payload: a job relayed by the outbox after a lost enqueue must
+   * still know what to fetch.
    */
   async process(job: Job<{ noteId: string }>): Promise<void> {
     const jobId = job.id;
@@ -67,7 +87,11 @@ export class NotesProcessor extends WorkerHost {
       });
       return;
     }
-    await withLocale(asLocale(note.locale), () => this.settle(note, jobId));
+    const row = await this.prisma.noteJob.findUnique({ where: { id: jobId }, select: { payload: true } });
+    const audioUrl = note.status === 'draft' ? payloadUrl(row?.payload) : null;
+    await withLocale(asLocale(note.locale), () =>
+      audioUrl ? this.ingest(note, jobId, audioUrl) : this.settle(note, jobId),
+    );
   }
 
   /**
@@ -88,30 +112,120 @@ export class NotesProcessor extends WorkerHost {
   }
 
   /**
-   * The one attempt: budget, download, probe, ceiling, transcribe, settle. A
-   * failure writes no transcript and leaves the note `failed` at
-   * `transcribing`, with the server's own message.
+   * The 2.3 path: the reserved recording is in the bucket, so its bytes are a
+   * download. The budget is asked before it — by `attempt` — because a refused
+   * budget must hand out no bytes.
    */
   private async transcribe(note: Note, jobId: string): Promise<void> {
-    const { id: noteId, ownerId, workspaceId, audioKey } = note;
+    await this.attempt(note, jobId, 'transcribing', async (dir) => {
+      if (!note.audioKey) throw new Error(t('error.note.audioMissing'));
+      const source = join(dir, 'source');
+      await this.storage.downloadToFile(note.audioKey, source);
+      return source;
+    });
+  }
+
+  /**
+   * The link source (#1427): a `draft` note whose job carries an `https` URL.
+   * The recording is fetched once through `safeFetch` — its bounded redirect
+   * loop dials every hop through the guarded connector, so a name that resolves
+   * private at runtime is refused even though create checked it — capped on the
+   * streamed bytes and written to the attempt's temp file.
+   *
+   * The note is claimed **before** the object goes to the bucket, guarded on
+   * `{ status: 'draft', audioKey: null }`: a reservation that landed while the
+   * fetch ran wins, so the fetched object is never written over a key the
+   * person has already reserved. A lost claim closes the job `done`, writes
+   * nothing and bills nothing.
+   *
+   * The format comes from the link's own extension, else the response's
+   * `Content-Type` (`noteExtensionFor`, the one function memos use); the stored
+   * type is the format's own, never the header's string. A link whose name and
+   * header say nothing notes take is the 2.2 `unsupportedFormat` refusal.
+   */
+  private async ingest(note: Note, jobId: string, url: string): Promise<void> {
+    await this.attempt(note, jobId, 'fetching', async (dir, progress) => {
+      const res = await safeFetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      if (!res.ok || !res.body) throw new Error(t('error.note.audioUrlFailed'));
+      const path = new URL(url).pathname;
+      const ext = noteExtensionFor(path, res.headers.get('content-type') ?? '');
+      if (!ext) {
+        throw new UnsupportedMediaTypeException(
+          t('error.note.unsupportedFormat', {
+            filename: path.split('/').pop() || url,
+            accepted: NOTE_FORMATS.map((format) => format.extension).join(', '),
+          }),
+        );
+      }
+      const source = join(dir, 'source');
+      const bytes = await this.streamCapped(res.body, source);
+      const audioKey = this.storage.noteObjectKey(note.ownerId, note.id, `source${ext}`);
+      const contentType = noteContentTypeOf(ext);
+      const claimed = await this.prisma.note.updateMany({
+        where: { id: note.id, status: 'draft', audioKey: null },
+        data: { status: 'transcribing', audioKey, contentType, sizeBytes: bytes, stage: null, error: null },
+      });
+      if (claimed.count === 0) {
+        // A reservation won the note while the fetch ran: its bytes are the
+        // person's, so nothing is written under a key it now names — and the
+        // link is cleared, because no attempt of ours will use it again.
+        await this.prisma.noteJob.update({
+          where: { id: jobId },
+          data: { status: 'done', completedAt: new Date(), payload: Prisma.DbNull },
+        });
+        return null;
+      }
+      await this.storage.putObjectFile(audioKey, source, contentType);
+      // The object is in the bucket now, so a later failure is a transcription
+      // failure and retryable. An upload that failed stays `fetching`: the
+      // object never landed, and a retry would need the link this job no
+      // longer means to keep.
+      progress.stage = 'transcribing';
+      return source;
+    });
+  }
+
+  /**
+   * One attempt at turning a recording into a transcript: the budget before any
+   * byte, one temp dir per attempt, the bytes from `obtain`, and the shared
+   * tail — probe, the minute ceiling, the speech call, and the settle (the
+   * note's transcript and the job's outcome) in one transaction.
+   *
+   * `obtain` returns the local file to transcribe, or `null` when the work
+   * stopped being needed — then nothing is billed and nothing is failed,
+   * because the caller already closed the job. It reports the step it reached
+   * through `progress.stage`: a link note stays `fetching` until its object has
+   * landed in the bucket, and a failure from there on is `transcribing`.
+   *
+   * A failure writes no transcript. The note ends `failed` at
+   * `progress.stage` with the server's own message, and the job carries the
+   * message and no payload.
+   */
+  private async attempt(
+    note: Note,
+    jobId: string,
+    initialStage: Stage,
+    obtain: (dir: string, progress: { stage: Stage }) => Promise<string | null>,
+  ): Promise<void> {
+    const { id: noteId, ownerId, workspaceId } = note;
     const started = Date.now();
-    let dir: string | undefined;
-    let seconds = 0;
+    const progress = { stage: initialStage };
     // What the server has charged so far: the service bills each piece into
     // this box, so a later failure records the pieces already answered (#793).
     const bill: { costMicros: number | null } = { costMicros: 0 };
+    let dir: string | undefined;
+    let seconds = 0;
     let failure: string | undefined;
     try {
-      // Before the download: a refused budget costs nothing, so it writes no
-      // usage row and hands out no bytes. An unfiled note has no workspace to
-      // charge and is ungated (no personal quota before phase 8).
+      // Before the download or the fetch: a refused budget costs nothing, so it
+      // writes no usage row and hands out no bytes. An unfiled note has no
+      // workspace to charge and is ungated (no personal quota before phase 8).
       if (workspaceId) await this.usage.assertWithinBudget(workspaceId, ownerId);
-      if (!audioKey) throw new Error(t('error.note.audioMissing'));
       // Inside the try, so a full disk settles the note `failed` instead of
       // escaping with the job stuck `running` and the note `transcribing`.
       dir = await mkdtemp(join(tmpdir(), 'note-'));
-      const source = join(dir, 'source');
-      await this.storage.downloadToFile(audioKey, source);
+      const source = await obtain(dir, progress);
+      if (source === null) return;
       seconds = await this.speech.probeSeconds(source);
       if (seconds > this.maxMinutes * 60) {
         throw new Error(t('error.note.tooLong', { minutes: Math.ceil(seconds / 60), limit: this.maxMinutes }));
@@ -175,26 +289,62 @@ export class NotesProcessor extends WorkerHost {
         });
       }
     }
-    if (failure) await this.fail(noteId, jobId, failure);
+    if (failure) await this.fail(noteId, jobId, failure, progress.stage);
   }
 
   /**
-   * Writes the failure once, in one transaction with the job's: a note
-   * `failed` at `transcribing` is resumable by 2.4's retry, and a job that says
-   * so is what the sweeper and the operator read. No transcript on this path.
+   * Writes a fetched body to `path`, refusing the byte over `MEMO_MAX_BYTES`
+   * while it streams — the plaud cap, so a large link is never held in the
+   * heap. The refusal quotes the measured size, which is why the message is
+   * built where the count is.
    */
-  private async fail(noteId: string, jobId: string, message: string): Promise<void> {
-    this.logger.warn(`Note ${noteId} failed at transcribing: ${message}`);
+  private async streamCapped(body: ReadableStream<Uint8Array>, path: string): Promise<number> {
+    const max = this.maxBytes;
+    let bytes = 0;
+    const cap = new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        bytes += chunk.length;
+        done(
+          bytes > max
+            ? new PayloadTooLargeException(
+                t('error.note.tooLarge', { size: formatBytes(bytes), limit: formatBytes(max) }),
+              )
+            : null,
+          chunk,
+        );
+      },
+    });
+    await pipeline(Readable.fromWeb(body as never), cap, createWriteStream(path));
+    return bytes;
+  }
+
+  /**
+   * Writes the failure once, in one transaction with the note's and the job's
+   * writes. The stage says what happened — `transcribing` is resumable by
+   * `retry` (#1427), while `fetching` is not — the link was never stored, so
+   * there is nothing to re-run against. The job's payload is cleared with
+   * `DbNull`, because a link must not outlive the attempt that used it. No
+   * transcript on this path.
+   */
+  private async fail(noteId: string, jobId: string, message: string, stage: Stage): Promise<void> {
+    this.logger.warn(`Note ${noteId} failed at ${stage}: ${message}`);
     const error = message.slice(0, 1000);
     await this.prisma.$transaction(async (tx) => {
       await tx.note.updateMany({
-        where: { id: noteId, status: 'transcribing' },
-        data: { status: 'failed', stage: 'transcribing', error },
+        where: { id: noteId, status: { in: ['draft', 'transcribing'] } },
+        data: { status: 'failed', stage, error },
       });
       await tx.noteJob.update({
         where: { id: jobId },
-        data: { status: 'failed', error: { message: error }, completedAt: new Date() },
+        data: { status: 'failed', error: { message: error }, completedAt: new Date(), payload: Prisma.DbNull },
       });
     });
   }
+}
+
+/** The link a job's payload carries, or null: anything else is not something this processor may dial. */
+function payloadUrl(value: unknown): string | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { audioUrl } = value as { audioUrl?: unknown };
+  return typeof audioUrl === 'string' && audioUrl !== '' ? audioUrl : null;
 }

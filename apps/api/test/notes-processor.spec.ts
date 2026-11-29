@@ -1,9 +1,24 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Prisma } from '@prisma/client';
 import { NotesOutboxSweeper } from '../src/notes/notes-outbox.sweeper.js';
 import { NotesProcessor } from '../src/notes/notes.processor.js';
+import { StorageService } from '../src/storage/storage.service.js';
+
+// The link's one fetch (#1427): mocked, so no spec touches the network.
+vi.mock('../src/common/safe-fetch.js', () => ({ safeFetch: vi.fn() }));
+const { safeFetch } = await import('../src/common/safe-fetch.js');
+const safeFetchMock = vi.mocked(safeFetch);
+
+/** A 200 whose body is `bytes`, as `safeFetch` would answer. */
+const fetched = (body: string, contentType = 'audio/mpeg') =>
+  new Response(Buffer.from(body), { status: 200, headers: { 'content-type': contentType } });
+
+beforeEach(() => {
+  safeFetchMock.mockReset();
+  safeFetchMock.mockResolvedValue(fetched('OggS') as never);
+});
 
 /**
  * The note processor and its relay (#1426): what a queued `NoteJob` does to its
@@ -35,6 +50,7 @@ interface Call {
 function build(
   options: {
     note?: Record<string, unknown> | null;
+    payload?: Record<string, unknown> | null;
     jobClaim?: number;
     noteClaim?: number;
     probe?: number;
@@ -49,13 +65,21 @@ function build(
       update: vi.fn(async (_args: Call) => ({})),
     },
     noteJob: {
+      findUnique: vi.fn(async (_args: { where: { id: string }; select: { payload: true } }) => ({
+        payload: options.payload ?? null,
+      })),
       updateMany: vi.fn(async (_args: Call) => ({ count: options.jobClaim ?? 1 })),
       update: vi.fn(async (_args: Call) => ({})),
     },
     $transaction: vi.fn(),
   };
   prisma.$transaction.mockImplementation(async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma));
-  const storage = { downloadToFile: vi.fn(async () => undefined) };
+  const storage = {
+    // The real key builder, so the spec asserts the `users/` prefix rather than a fake's guess.
+    noteObjectKey: StorageService.prototype.noteObjectKey,
+    downloadToFile: vi.fn(async (_objectKey: string, _path: string) => undefined),
+    putObjectFile: vi.fn(async (_objectKey: string, _path: string, _contentType: string) => undefined),
+  };
   const speech = {
     provider: 'gen-api',
     model: 'gen-stt',
@@ -78,7 +102,7 @@ function build(
     storage as never,
     speech as never,
     usage as never,
-    { get: () => 120 } as never,
+    { get: (key: string) => (key === 'MEMO_MAX_BYTES' ? 1_000 : 120) } as never,
   );
   return { processor, prisma, storage, speech, usage };
 }
@@ -97,6 +121,8 @@ describe('a note becomes a transcript (#1426)', () => {
       storage.downloadToFile.mock.invocationCallOrder[0]!,
     );
     expect(storage.downloadToFile).toHaveBeenCalledTimes(1);
+    // The 2.3 path reads the bucket; it never fetches a link.
+    expect(safeFetchMock).not.toHaveBeenCalled();
     expect(speech.transcribe).toHaveBeenCalledTimes(1);
 
     // One guarded write: the masked segments, the language, the rounded length, `ready`.
@@ -161,6 +187,188 @@ describe('a note becomes a transcript (#1426)', () => {
     expect(usage.recordTranscription).not.toHaveBeenCalled();
     const closed = prisma.noteJob.update.mock.calls.map(([args]) => args).filter((args) => args.data.status === 'done');
     expect(closed).toHaveLength(1);
+  });
+});
+
+describe('a recording link becomes a transcript (#1427)', () => {
+  const LINK = 'https://cdn.test/walk.mp3';
+  /** A link note as the create leaves it: `draft`, no key, the URL on its job. */
+  const linkNote = (overrides: Record<string, unknown> = {}) => ({ ...NOTE, status: 'draft', audioKey: null, ...overrides });
+  const withLink = (overrides: Parameters<typeof build>[0] = {}, noteOverrides: Record<string, unknown> = {}) =>
+    build({ note: linkNote(noteOverrides), payload: { audioUrl: LINK }, ...overrides });
+
+  it('fetches once, caps the bytes, claims before the upload, then transcribes the local file', async () => {
+    const { processor, prisma, storage, speech, usage } = withLink();
+    await processor.process(JOB as never);
+
+    // The budget is asked before the first byte is obtained — the fetch included.
+    expect(usage.assertWithinBudget.mock.calls[0]).toEqual(['ws1', 'u1']);
+    expect(usage.assertWithinBudget.mock.invocationCallOrder[0]).toBeLessThan(
+      safeFetchMock.mock.invocationCallOrder[0]!,
+    );
+    expect(safeFetchMock).toHaveBeenCalledTimes(1);
+    expect(safeFetchMock.mock.calls[0]![0]).toBe(LINK);
+
+    // The format comes from the link's own extension; the stored type is the
+    // format's own, under the owner's prefix — outside every workspace.
+    expect(storage.putObjectFile).toHaveBeenCalledTimes(1);
+    const [key, path, type] = storage.putObjectFile.mock.calls[0]!;
+    expect(key).toBe('users/u1/notes/n1/source.mp3');
+    expect(path).toMatch(/\/source$/);
+    expect(type).toBe('audio/mpeg');
+
+    // The claim happens while the note is still keyless, and before the object
+    // is written: a reservation that landed during the fetch wins.
+    const claim = writes(prisma).find((args) => args.data.status === 'transcribing');
+    expect(claim!.where).toEqual({ id: 'n1', status: 'draft', audioKey: null });
+    expect(claim!.data).toMatchObject({
+      audioKey: 'users/u1/notes/n1/source.mp3',
+      contentType: 'audio/mpeg',
+      sizeBytes: 4,
+      stage: null,
+      error: null,
+    });
+    expect(prisma.note.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      storage.putObjectFile.mock.invocationCallOrder[0]!,
+    );
+
+    // No second download: the probe and the speech call read the fetched file.
+    expect(storage.downloadToFile).not.toHaveBeenCalled();
+    expect(speech.transcribe).toHaveBeenCalledTimes(1);
+    expect(speech.transcribe.mock.calls[0]![0]).toMatchObject({ path });
+
+    // `ready` with the transcript, the job done with the outcome, one usage row.
+    const ready = writes(prisma).filter((args) => args.data.status === 'ready');
+    expect(ready).toHaveLength(1);
+    expect(ready[0]!.data).toMatchObject({ transcript: SEGMENTS, language: 'ru', durationSeconds: 2 });
+    const done = prisma.noteJob.update.mock.calls.map(([args]) => args).filter((args) => args.data.status === 'done');
+    expect(done[0]!.data.payload).toEqual({ language: 'ru', durationSeconds: 2 });
+    expect(usage.recordTranscription).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the format from the response type when the link has no usable extension', async () => {
+    safeFetchMock.mockResolvedValueOnce(fetched('OggS', 'audio/mp4; codecs=mp4a') as never);
+    const { processor, storage } = build({ note: linkNote(), payload: { audioUrl: 'https://cdn.test/recordings/7' } });
+    await processor.process(JOB as never);
+
+    expect(storage.putObjectFile).toHaveBeenCalledWith(
+      'users/u1/notes/n1/source.m4a',
+      expect.stringMatching(/\/source$/),
+      'audio/mp4',
+    );
+  });
+
+  it('a fetch refused at runtime leaves the note failed at fetching, with no probe, no speech call and no usage row', async () => {
+    const blocked = 'blocked: cdn.test resolves to a private address (10.0.0.5)';
+    safeFetchMock.mockRejectedValueOnce(new Error(blocked));
+    const { processor, prisma, speech, usage } = withLink();
+    await processor.process(JOB as never);
+
+    expect(speech.probeSeconds).not.toHaveBeenCalled();
+    expect(speech.transcribe).not.toHaveBeenCalled();
+    expect(usage.recordTranscription).not.toHaveBeenCalled();
+    const failed = writes(prisma).filter((args) => args.data.status === 'failed');
+    expect(failed[0]!.data).toEqual({ status: 'failed', stage: 'fetching', error: blocked });
+    // The link dies with the job that used it.
+    const jobFailed = prisma.noteJob.update.mock.calls.map(([args]) => args).filter((args) => args.data.status === 'failed');
+    expect(jobFailed[0]!.data).toMatchObject({
+      status: 'failed',
+      completedAt: expect.any(Date),
+      payload: Prisma.DbNull,
+    });
+  });
+
+  it('a non-2xx answer is audioUrlFailed', async () => {
+    safeFetchMock.mockResolvedValueOnce(new Response('nope', { status: 404 }) as never);
+    const { processor, prisma, speech } = withLink();
+    await processor.process(JOB as never);
+
+    expect(speech.transcribe).not.toHaveBeenCalled();
+    const failed = writes(prisma).filter((args) => args.data.status === 'failed');
+    expect(failed[0]!.data).toMatchObject({ status: 'failed', stage: 'fetching', error: 'error.note.audioUrlFailed' });
+  });
+
+  it('a body over MEMO_MAX_BYTES is refused with the measured size, before any claim or upload', async () => {
+    safeFetchMock.mockResolvedValueOnce(fetched('x'.repeat(1_200)) as never);
+    const { processor, prisma, storage, speech } = withLink();
+    await processor.process(JOB as never);
+
+    expect(speech.probeSeconds).not.toHaveBeenCalled();
+    expect(storage.putObjectFile).not.toHaveBeenCalled();
+    expect(writes(prisma).filter((args) => args.data.status === 'transcribing')).toHaveLength(0);
+    const failed = writes(prisma).filter((args) => args.data.status === 'failed');
+    expect(failed[0]!.data).toMatchObject({ status: 'failed', stage: 'fetching', error: 'error.note.tooLarge' });
+  });
+
+  it('a link whose name and type say nothing notes take is unsupportedFormat', async () => {
+    safeFetchMock.mockResolvedValueOnce(fetched('BM', 'image/png') as never);
+    const { processor, prisma, storage } = build({ note: linkNote(), payload: { audioUrl: 'https://cdn.test/scan.png' } });
+    await processor.process(JOB as never);
+
+    expect(storage.putObjectFile).not.toHaveBeenCalled();
+    const failed = writes(prisma).filter((args) => args.data.status === 'failed');
+    expect(failed[0]!.data).toMatchObject({ status: 'failed', stage: 'fetching', error: 'error.note.unsupportedFormat' });
+  });
+
+  it('a reservation that won the note while the fetch ran gets the job closed done, no object and no link', async () => {
+    const { processor, prisma, storage, speech } = withLink({ noteClaim: 0 });
+    await processor.process(JOB as never);
+
+    expect(storage.putObjectFile).not.toHaveBeenCalled();
+    expect(speech.transcribe).not.toHaveBeenCalled();
+    const done = prisma.noteJob.update.mock.calls.map(([args]) => args).filter((args) => args.data.status === 'done');
+    expect(done).toHaveLength(1);
+    // The link dies with the attempt even when the attempt writes nothing.
+    expect(done[0]!.data.payload).toBe(Prisma.DbNull);
+    // Nothing is failed: the note is the person's reservation, not our failure.
+    expect(writes(prisma).filter((args) => args.data.status === 'failed')).toHaveLength(0);
+  });
+
+  it('stops a streamed body at the byte cap while it streams, instead of draining it first', async () => {
+    let served = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        served += 1;
+        controller.enqueue(new Uint8Array(800).fill(120));
+        if (served >= 100) controller.close();
+      },
+    });
+    safeFetchMock.mockResolvedValueOnce(
+      new Response(body, { status: 200, headers: { 'content-type': 'audio/mpeg' } }) as never,
+    );
+    const { processor, prisma } = withLink();
+
+    await processor.process(JOB as never);
+
+    // 800-byte chunks under a 1000-byte cap: the refusal lands on the second
+    // chunk, so an implementation that buffered the whole body first (100
+    // pulls) is distinguishable from one that caps the stream.
+    expect(served).toBeGreaterThanOrEqual(2);
+    expect(served).toBeLessThan(100);
+    const failed = writes(prisma).filter((args) => args.data.status === 'failed');
+    expect(failed[0]!.data).toMatchObject({ status: 'failed', stage: 'fetching', error: 'error.note.tooLarge' });
+  });
+
+  it('an upload that fails stays at fetching: the object never landed, and a retry could not read it', async () => {
+    const { processor, prisma, storage, speech } = withLink();
+    storage.putObjectFile.mockRejectedValueOnce(new Error('bucket down'));
+
+    await processor.process(JOB as never);
+
+    expect(speech.probeSeconds).not.toHaveBeenCalled();
+    const failed = writes(prisma).filter((args) => args.data.status === 'failed');
+    expect(failed[0]!.data).toMatchObject({ status: 'failed', stage: 'fetching', error: 'bucket down' });
+  });
+
+  it('a draft whose job carries no link takes the ordinary path', async () => {
+    const { processor, storage, speech } = build({
+      note: linkNote({ audioKey: 'users/u1/notes/n1/source.mp3' }),
+    });
+    await processor.process(JOB as never);
+
+    expect(storage.downloadToFile).toHaveBeenCalledTimes(1);
+    expect(safeFetchMock).not.toHaveBeenCalled();
+    expect(speech.transcribe).toHaveBeenCalledTimes(1);
   });
 });
 

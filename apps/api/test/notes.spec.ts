@@ -24,6 +24,24 @@ import { noteFilterFor, noteScopeFor } from '../src/notes/note-scope.js';
 import { StorageService } from '../src/storage/storage.service.js';
 import { MeController } from '../src/auth/me.controller.js';
 
+// The link guard's own lookup: `cdn.test` is public, `internal.test` resolves
+// inside, `nowhere.test` does not resolve at all. Keyed by name, so no spec
+// touches the network.
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:dns/promises')>();
+  const answers: Record<string, string | null> = {
+    'cdn.test': '93.184.216.34',
+    'internal.test': '10.0.0.5',
+    'nowhere.test': null,
+  };
+  const lookup = async (host: string, opts?: { all?: boolean }) => {
+    const answer = host in answers ? answers[host]! : '93.184.216.34';
+    if (answer === null) throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
+    return opts?.all ? [{ address: answer, family: 4 }] : { address: answer, family: 4 };
+  };
+  return { ...real, lookup, default: { ...real, lookup } };
+});
+
 /**
  * Notes (#1408, #1409, docs/features/88): what is pinned here is the owner
  * model, not the plumbing — the scope is built from the principal and never
@@ -49,6 +67,7 @@ function fakePrisma() {
     },
     noteJob: {
       create: vi.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ id: 'job-1', ...data })),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     noteSettings: {
       findUnique: vi.fn().mockResolvedValue(null),
@@ -336,6 +355,89 @@ describe('NotesService.create — the audio reservation', () => {
   });
 });
 
+describe('NotesService.create — the recording link', () => {
+  const LINK = 'https://cdn.test/walk.mp3';
+
+  it('writes the draft note and its job together, enqueues after the commit, and answers no upload', async () => {
+    const { prisma, notes, producer } = harness();
+    prisma.note.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => rowOf(data));
+
+    const result = await notes.create(session, { title: '  Walk  ', audioUrl: LINK });
+
+    // The row and the job are one write: a note without its job is work nobody
+    // will pick up, and a job without its note names nothing.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    const data = prisma.note.create.mock.calls[0]![0].data;
+    expect(data).toMatchObject({ ownerId: 'u1', source: 'audio', status: 'draft', title: 'Walk', locale: 'ru' });
+    // The link lives on the job, never on the note, and the key arrives with
+    // the worker's fetch (#1427).
+    expect(data).not.toHaveProperty('audioUrl');
+    expect(data).not.toHaveProperty('audioKey');
+    expect(data).not.toHaveProperty('transcript');
+    expect(prisma.noteJob.create).toHaveBeenCalledWith({
+      data: { noteId: 'n1', type: 'transcribe', payload: { audioUrl: LINK } },
+    });
+    expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(
+      producer.enqueue.mock.invocationCallOrder[0]!,
+    );
+    expect(producer.enqueue).toHaveBeenCalledWith('job-1', 'n1');
+    expect(result).not.toHaveProperty('upload');
+    expect(result.note).toMatchObject({ noteId: 'n1', source: 'audio', status: 'draft' });
+  });
+
+  it('files a link note exactly as a transcript one', async () => {
+    const { prisma, notes, roles } = harness();
+    prisma.project.findUnique.mockResolvedValue({ id: 'p9', workspaceId: 'w9', restricted: false });
+    prisma.note.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => rowOf(data));
+
+    await notes.create(session, { title: 'Walk', audioUrl: LINK, projectId: 'p9' });
+
+    expect(roles.requireRole).toHaveBeenCalledWith(session, 'w9', 'viewer');
+    expect(prisma.note.create.mock.calls[0]![0].data).toMatchObject({ projectId: 'p9', workspaceId: 'w9' });
+  });
+
+  it('refuses a second source with oneSource, and writes nothing', async () => {
+    const { prisma, notes } = harness();
+    const audio = { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 10 };
+    const bodies = [
+      { title: 'x', audioUrl: LINK, transcript: segments('hi') },
+      { title: 'x', audioUrl: LINK, audio },
+    ];
+    for (const body of bodies) {
+      const refused = await notes.create(session, body).catch((e: unknown) => e);
+      expect(refused).toBeInstanceOf(BadRequestException);
+      expect((refused as Error).message).toBe('error.note.oneSource');
+    }
+    expect(prisma.note.create).not.toHaveBeenCalled();
+    expect(prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses an http link, a private address, an unresolvable host and a non-URL before any write', async () => {
+    const { prisma, notes } = harness();
+    // The guard judges the scheme first, so a loopback `http` link is
+    // `urlNotHttps`; the address rule is proven by an `https` name that
+    // resolves inside. Both refuse before a fetch, a row or a job.
+    const cases: Array<[string, string]> = [
+      ['http://127.0.0.1/x.mp3', 'error.note.urlNotHttps'],
+      // The address rule itself, on a scheme the guard already accepted: an IP
+      // literal and a name that resolves inside.
+      ['https://127.0.0.1/x.mp3', 'error.note.urlPrivate'],
+      ['https://internal.test/x.mp3', 'error.note.urlPrivate'],
+      ['https://nowhere.test/x.mp3', 'error.note.urlUnresolved'],
+      ['not a url', 'error.note.urlInvalid'],
+    ];
+    for (const [url, key] of cases) {
+      const refused = await notes.create(session, { title: 'x', audioUrl: url }).catch((e: unknown) => e);
+      expect(refused, url).toBeInstanceOf(BadRequestException);
+      expect((refused as Error).message, url).toBe(key);
+    }
+    expect(prisma.note.create).not.toHaveBeenCalled();
+    expect(prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
 describe('NotesService.reserveAudio', () => {
   const draft = (overrides: Record<string, unknown> = {}) => ({
     ...rowOf({ ownerId: 'u1', title: 'Walk', source: 'audio', status: 'draft', locale: 'ru' }),
@@ -524,6 +626,83 @@ describe('the audio routes’ door', () => {
   });
 });
 
+describe('NotesService.retry', () => {
+  const failed = (overrides: Record<string, unknown> = {}) => ({
+    ...rowOf({ ownerId: 'u1', title: 'Walk', source: 'audio', status: 'failed', locale: 'ru' }),
+    audioKey: 'users/u1/notes/n1/source.mp3',
+    stage: 'transcribing',
+    error: 'speech server refused',
+    ...overrides,
+  });
+
+  it('moves a failed transcription back to transcribing in one transaction with a new job, and enqueues after it', async () => {
+    const { prisma, notes, producer } = harness();
+    prisma.note.findFirst.mockResolvedValue(failed());
+
+    const result = await notes.retry(session, 'n1');
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.note.updateMany).toHaveBeenCalledWith({
+      where: { id: 'n1', status: 'failed', stage: 'transcribing' },
+      data: { status: 'transcribing', stage: null, error: null },
+    });
+    expect(prisma.noteJob.create).toHaveBeenCalledWith({ data: { noteId: 'n1', type: 'transcribe' } });
+    expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(producer.enqueue.mock.invocationCallOrder[0]!);
+    expect(producer.enqueue).toHaveBeenCalledWith('job-1', 'n1');
+    // No transcript is written here: the answer clears what the failure left.
+    expect(result.note).toMatchObject({ noteId: 'n1', status: 'transcribing', stage: null, error: null });
+  });
+
+  it.each([
+    ['a ready note', { status: 'ready', stage: null }],
+    ['a draft', { status: 'draft' }],
+    ['a failed fetch', { stage: 'fetching' }],
+  ])('refuses %s with a 409 and writes nothing', async (_label, overrides) => {
+    const { prisma, notes, producer } = harness();
+    prisma.note.findFirst.mockResolvedValue(failed(overrides));
+
+    const refused = await notes.retry(session, 'n1').catch((e: unknown) => e);
+
+    expect(refused).toBeInstanceOf(ConflictException);
+    expect((refused as Error).message).toBe('error.note.notRetryable');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(producer.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('refuses a retry whose bytes are gone with a 400 audioMissing', async () => {
+    const { prisma, notes } = harness();
+    // Two shapes of "gone": never written, and purged by retention — the key
+    // stays on the row after a purge, so the stamp is what says so.
+    for (const row of [failed({ audioKey: null }), failed({ audioPurgedAt: new Date() })]) {
+      prisma.note.findFirst.mockResolvedValue(row);
+      const refused = await notes.retry(session, 'n1').catch((e: unknown) => e);
+      expect(refused).toBeInstanceOf(BadRequestException);
+      expect((refused as Error).message).toBe('error.note.audioMissing');
+    }
+    expect(prisma.noteJob.create).not.toHaveBeenCalled();
+  });
+
+  it('a claim that loses the race is a 409, with no job and no enqueue', async () => {
+    const { prisma, notes, producer } = harness();
+    prisma.note.findFirst.mockResolvedValue(failed());
+    prisma.note.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(notes.retry(session, 'n1')).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(producer.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('another owner is the bare 404 and writes nothing', async () => {
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(null);
+
+    await expect(notes.retry({ ...session, userId: 'u2' } as Principal, 'n1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.note.updateMany).not.toHaveBeenCalled();
+    expect(prisma.noteJob.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('CreateNoteDto — one source', () => {
   const errors = async (body: Record<string, unknown>) => (await validate(plainToInstance(CreateNoteDto, body))).length;
   const audio = { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 10 };
@@ -533,6 +712,13 @@ describe('CreateNoteDto — one source', () => {
     expect(await errors({ title: 'x', transcript: [] })).toBeGreaterThan(0);
     expect(await errors({ title: 'x', transcript: segments('hi') })).toBe(0);
     expect(await errors({ title: 'x', audio })).toBe(0);
+  });
+
+  it('accepts a recording link as the only source; its shape is the guard’s, not the DTO’s', async () => {
+    expect(await errors({ title: 'x', audioUrl: 'https://cdn.test/walk.mp3' })).toBe(0);
+    // No `@IsUrl` here on purpose: the guard owns the message keys, and a
+    // non-string is the only thing the DTO can refuse without duplicating it.
+    expect(await errors({ title: 'x', audioUrl: 42 })).toBeGreaterThan(0);
   });
 
   it('treats a JSON null audio as no audio, so the transcript rule runs', async () => {
@@ -635,6 +821,44 @@ describe('NotesService.get and remove', () => {
     await expect(notes.remove(session, 'n1')).resolves.toEqual({ deleted: true });
     expect(prisma.note.delete).toHaveBeenLastCalledWith({ where: { id: 'n1' } });
     await expect(notes.remove(session, 'n1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('NotesService.remove — jobs and audio', () => {
+  const stored = (overrides: Record<string, unknown> = {}) => ({
+    ...rowOf({ ownerId: 'u1', title: 'Walk', source: 'audio', status: 'ready', locale: 'ru' }),
+    audioKey: 'users/u1/notes/n1/source.mp3',
+    ...overrides,
+  });
+
+  it('deletes the jobs and the row in one transaction, then purges every audio version', async () => {
+    const { prisma, notes, storage } = harness();
+    prisma.note.findFirst.mockResolvedValue(stored());
+
+    await expect(notes.remove(session, 'n1')).resolves.toEqual({ deleted: true });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.noteJob.deleteMany).toHaveBeenCalledWith({ where: { noteId: 'n1' } });
+    expect(prisma.note.delete).toHaveBeenCalledWith({ where: { id: 'n1' } });
+    // The row goes first (the ADR's order): a purge that ran before it would
+    // leave a live row pointing at bytes that are gone.
+    expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(
+      storage.purgeObjectVersions.mock.invocationCallOrder[0]!,
+    );
+    // A `DeleteObject` on the versioned bucket is a marker, not a deletion.
+    expect(storage.purgeObjectVersions).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3');
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+  });
+
+  it('a note without audio purges nothing, and a failed purge does not fail the delete', async () => {
+    const { prisma, notes, storage } = harness();
+    prisma.note.findFirst.mockResolvedValue(stored({ audioKey: null }));
+    await notes.remove(session, 'n1');
+    expect(storage.purgeObjectVersions).not.toHaveBeenCalled();
+
+    prisma.note.findFirst.mockResolvedValue(stored());
+    storage.purgeObjectVersions.mockRejectedValueOnce(new Error('bucket down'));
+    await expect(notes.remove(session, 'n1')).resolves.toEqual({ deleted: true });
   });
 });
 
@@ -858,6 +1082,7 @@ describe('availability — the two switches', () => {
       get: vi.fn(),
       reserveAudio: vi.fn(),
       finalizeAudio: vi.fn(),
+      retry: vi.fn(),
       audioUrl: vi.fn(),
       patch: vi.fn(),
       remove: vi.fn(),
@@ -868,15 +1093,17 @@ describe('availability — the two switches', () => {
     await expect(controller.get('n1', session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.reserveAudio('n1', {} as never, session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.finalizeAudio('n1', session)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(controller.retry('n1', session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.audio('n1', session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.patch('n1', {}, session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.remove('n1', session)).rejects.toBeInstanceOf(NotFoundException);
-    expect(notes.assertEnabled).toHaveBeenCalledTimes(8);
+    expect(notes.assertEnabled).toHaveBeenCalledTimes(9);
     expect(notes.create).not.toHaveBeenCalled();
     expect(notes.list).not.toHaveBeenCalled();
     expect(notes.get).not.toHaveBeenCalled();
     expect(notes.reserveAudio).not.toHaveBeenCalled();
     expect(notes.finalizeAudio).not.toHaveBeenCalled();
+    expect(notes.retry).not.toHaveBeenCalled();
     expect(notes.audioUrl).not.toHaveBeenCalled();
     expect(notes.patch).not.toHaveBeenCalled();
     expect(notes.remove).not.toHaveBeenCalled();
@@ -890,6 +1117,13 @@ describe('availability — the two switches', () => {
     expect(returns(NotesController.prototype.create)).toBe('CreateNoteResponse');
     expect(returns(NotesController.prototype.reserveAudio)).toBe('NoteAudioResponse');
     expect(returns(NotesController.prototype.finalizeAudio)).toBe('NoteDetailResponse');
+  });
+
+  it('declares the retry route beside the audio ones, answering the note’s detail', () => {
+    expect(Reflect.getMetadata('path', NotesController.prototype.retry)).toBe(':id/retry');
+    expect(Reflect.getMetadata('swagger/apiExtension', NotesController.prototype.retry)?.['x-returns']).toBe(
+      'NoteDetailResponse',
+    );
   });
 
   it('PATCH /:id answers NoteDetailResponse, which the generated @Returns map already carries', () => {

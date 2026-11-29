@@ -1030,6 +1030,12 @@ export type I18nTranslations = {
             "oneSource": string;
             "transcriptionFailed": string;
             "audioMissing": string;
+            "notRetryable": string;
+            "audioUrlFailed": string;
+            "urlInvalid": string;
+            "urlNotHttps": string;
+            "urlUnresolved": string;
+            "urlPrivate": string;
             "speaker": string;
         };
         "ingestionJob": {

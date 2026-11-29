@@ -98,7 +98,11 @@ export interface NoteUpload {
   expiresAt: string;
 }
 
-/** A create is a transcript (`manual`, `ready`) or an audio reservation (`audio`, `draft`). */
+/**
+ * A create is one of three: a transcript (`manual`, `ready`), an audio
+ * reservation (`audio`, `draft`), or an `https` recording link the worker
+ * fetches once (`audio`, `draft`) — exactly one of the three, never several.
+ */
 export interface CreateNoteInput {
   title: string;
   occurredAt?: string;
@@ -107,9 +111,11 @@ export interface CreateNoteInput {
   projectId?: string;
   transcript?: NoteSegment[];
   audio?: NoteAudioInput;
+  /** An `https` link to the recording; fetched once by the worker through the guarded fetcher, never stored on the note. */
+  audioUrl?: string;
 }
 
-/** A transcript create answers no `upload`; an audio create answers the draft note and its presigned PUT. */
+/** A transcript or link create answers no `upload`; a reservation answers the draft note and its presigned PUT. */
 export interface CreateNoteResponse {
   note: NoteDetail;
   upload?: NoteUpload;

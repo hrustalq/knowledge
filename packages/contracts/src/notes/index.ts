@@ -240,6 +240,26 @@ export interface NoteListResponse {
   nextCursor: string | null;
 }
 
+/**
+ * One note the owner's own index found (#1395, docs/features/88 § The index):
+ * the list row, the line that matched it and a piece of that line.
+ *
+ * `segmentIndex` is a position the stored transcript has — the best-overlapping
+ * segment for a lexical match, the vertex's own segment for a vector one — never
+ * a number derived from the match alone. `snippet` is that segment's text with
+ * its whitespace collapsed and cut at a word boundary, so a client can show why
+ * the note matched without fetching the transcript.
+ */
+export interface NoteSearchHit extends NoteInfo {
+  segmentIndex: number;
+  snippet: string;
+}
+
+/** `GET /v1/notes/search` and `knowledge_search_notes` (#1395). Empty is an answer. */
+export interface NoteSearchResponse {
+  hits: NoteSearchHit[];
+}
+
 export interface NoteDetailResponse {
   note: NoteDetail;
 }

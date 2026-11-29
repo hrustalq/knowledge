@@ -376,15 +376,27 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     scaffold: vi.fn(async () => ({ project: { projectId: 'p-1' }, pageCount: 3 })),
   };
   // Notes (#1410): the two collaborators after `scaffolds`. A missing one is `undefined` at
-  // runtime and every notes tool throws, so both are always built here.
+  // runtime and every notes tool throws, so they are always built here.
   const notes = {
     list: vi.fn(async () => ({ notes: [], nextCursor: null })),
     get: vi.fn(async () => ({ note: {} })),
+    create: vi.fn(async (_p: Principal, dto: { title: string; workspaceId?: string; transcript?: unknown[] }) => ({
+      note: { noteId: 'n-created', title: dto.title, status: 'ready', workspaceId: dto.workspaceId ?? null, transcript: dto.transcript ?? null },
+    })),
     assertEnabled: vi.fn(async () => undefined),
   };
   const noteSettings = { availableFor: vi.fn(async () => true) };
+  // The note index (#1447): the search tool's one collaborator. A fake, so no
+  // spec builds a hybrid index.
+  const noteSearch = {
+    search: vi.fn(async (_p: Principal, query: { q: string }) => ({
+      hits: [{ noteId: 'n-1', title: 'Runbook', segmentIndex: 0, snippet: query.q, status: 'ready' }],
+    })),
+  };
   const mcp = new McpService(
-    ...([...Object.values(deps), flows, ...Array(5).fill({}), blueprints, scaffolds, notes, noteSettings] as unknown as ConstructorParameters<typeof McpService>),
+    ...([...Object.values(deps), flows, ...Array(5).fill({}), blueprints, scaffolds, notes, noteSettings, noteSearch] as unknown as ConstructorParameters<
+      typeof McpService
+    >),
   );
   return {
     mcp,
@@ -392,6 +404,7 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     scaffolds,
     notes,
     noteSettings,
+    noteSearch,
     health,
     search,
     documents,
@@ -2769,10 +2782,11 @@ describe('MCP page text is wrapped (#1136)', () => {
 });
 
 /**
- * #1410: the notes toolset. A note belongs to a person, not a workspace, so it
- * has no section to switch off: both tools are offered while `NOTES_ENABLED`
- * and the person's own row are on, withheld through `offToolsets` otherwise,
- * and every call still asks `guard.notes` first.
+ * #1410, #1447: the notes toolset. A note belongs to a person, not a workspace,
+ * so it has no section to switch off: its tools are offered while `NOTES_ENABLED`
+ * and the person's own row are on, withheld through `offToolsets` otherwise, and
+ * every call still asks `guard.notes(role)` first — the write verb refused for a
+ * read or capture key at execution, not only by the offer.
  */
 describe('the notes toolset (#1410)', () => {
   const NOTE = '44444444-4444-4444-8444-444444444444';
@@ -2789,31 +2803,37 @@ describe('the notes toolset (#1410)', () => {
     workspaces: [],
   });
 
-  it('is offered to a read key and a write key, both as reads', async () => {
-    for (const principal of [read(), write()]) {
-      const client = await connect(service(accessWith('viewer')).mcp, principal);
-      const tools = (await client.listTools()).tools;
-      for (const name of ['knowledge_list_notes', 'knowledge_get_note']) {
-        const tool = tools.find((t) => t.name === name);
-        expect(tool, name).toBeDefined();
-        expect(tool?.annotations?.readOnlyHint, name).toBe(true);
-      }
+  it('offers the reads to a read key, and the create only to a write key, marked as a write', async () => {
+    const reads = await (await connect(service(accessWith('viewer')).mcp, read())).listTools();
+    for (const name of ['knowledge_list_notes', 'knowledge_get_note', 'knowledge_search_notes']) {
+      const tool = reads.tools.find((t) => t.name === name);
+      expect(tool, name).toBeDefined();
+      expect(tool?.annotations?.readOnlyHint, name).toBe(true);
     }
+    expect(reads.tools.map((t) => t.name)).not.toContain('knowledge_create_note');
+
+    const writes = await (await connect(service(accessWith('viewer')).mcp, write())).listTools();
+    const created = writes.tools.find((t) => t.name === 'knowledge_create_note');
+    expect(created).toBeDefined();
+    expect(created?.annotations?.readOnlyHint).toBe(false);
+    expect(writes.tools.map((t) => t.name)).toContain('knowledge_search_notes');
   });
 
-  it("withholds both tools, the section and the instructions while the person's switch is off", async () => {
+  it("withholds every notes tool, the section and the instructions while the person's switch is off", async () => {
     const s = service(accessWith('viewer'));
     const principal = write();
     const client = await connect(s.mcp, principal, { offToolsets: ['notes'] });
     const names = (await client.listTools()).tools.map((t) => t.name);
-    expect(names).not.toContain('knowledge_list_notes');
-    expect(names).not.toContain('knowledge_get_note');
-    expect(client.getInstructions() ?? '').not.toMatch(/knowledge_list_notes|knowledge_get_note/);
-    expect(instructionsFor(principal, [], undefined, ['notes'])).not.toMatch(/knowledge_list_notes|knowledge_get_note/);
+    const NOTE_TOOLS = /knowledge_(list_notes|get_note|search_notes|create_note)/;
+    for (const name of ['knowledge_list_notes', 'knowledge_get_note', 'knowledge_search_notes', 'knowledge_create_note']) {
+      expect(names).not.toContain(name);
+    }
+    expect(client.getInstructions() ?? '').not.toMatch(NOTE_TOOLS);
+    expect(instructionsFor(principal, [], undefined, ['notes'])).not.toMatch(NOTE_TOOLS);
 
     vi.spyOn(s.mcp, 'whoami').mockResolvedValue(whoamiOf(principal));
     const skill = await s.mcp.skillFor(principal, undefined, { offToolsets: ['notes'] });
-    expect(skill).not.toMatch(/knowledge_list_notes|knowledge_get_note/);
+    expect(skill).not.toMatch(NOTE_TOOLS);
     expect(skill).not.toContain('### Your notes');
   });
 
@@ -2840,6 +2860,64 @@ describe('the notes toolset (#1410)', () => {
     expect(got.isError).toBe(true);
     expect(textOf(got)).toBe('Not Found');
     expect(get.notes.get).not.toHaveBeenCalled();
+  });
+
+  it('refuses the write verb for a read or a capture key at execution, not only by the tool list', async () => {
+    const s = service(accessWith('viewer'));
+    const capture = keyPrincipal({ id: 'k', scope: 'capture', workspaceId: null });
+
+    // First line of defence: a narrowed key is not offered the tool at all.
+    expect((await (await connect(s.mcp, read())).listTools()).tools.map((t) => t.name)).not.toContain('knowledge_create_note');
+    expect((await (await connect(s.mcp, capture)).listTools()).tools.map((t) => t.name)).not.toContain('knowledge_create_note');
+
+    // And the guard the handler calls first refuses it on execution — the same
+    // refusal AclGuard makes on `POST /v1/notes`, which is what a client holding
+    // a stale tool list hits.
+    await expect(s.mcp.guardFor(read()).notes('write')).rejects.toThrow(/apiKeyReadOnly/);
+    await expect(s.mcp.guardFor(capture).notes('write')).rejects.toThrow(/apiKeyCaptureOnly/);
+    // A read is still allowed for either key, and a write key passes.
+    await expect(s.mcp.guardFor(read()).notes('read')).resolves.toBeUndefined();
+    await expect(s.mcp.guardFor(capture).notes('read')).resolves.toBeUndefined();
+    await expect(s.mcp.guardFor(write()).notes('write')).resolves.toBeUndefined();
+    // The switch is asked before the verb, every time.
+    expect(s.notes.assertEnabled).toHaveBeenCalled();
+  });
+
+  it('creates from a write key and answers it filed to the pin when no workspace is named', async () => {
+    const s = service(accessWith('editor'));
+    const pinned = keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A });
+    // `NotesService.create` files an unnamed workspace from the pin; the fake
+    // applies that one rule so the answer shows where the note landed.
+    s.notes.create.mockImplementationOnce((async (principal: Principal, dto: { title: string; workspaceId?: string }) => ({
+      note: { noteId: 'n-created', title: dto.title, status: 'ready', workspaceId: dto.workspaceId ?? principal.apiKey?.workspaceId ?? null },
+    })) as never);
+
+    const res = await (await connect(s.mcp, pinned)).callTool({
+      name: 'knowledge_create_note',
+      arguments: { title: 'Walk with Anna', transcript: [{ i: 0, start: 0, end: 1, text: 'the quarterly runbook' }] },
+    });
+
+    expect(res.isError).toBeFalsy();
+    // Plain, not wrapped: ids and status of the caller's own write.
+    expect(JSON.parse(textOf(res)).note.workspaceId).toBe(WS_A);
+    expect(s.notes.create).toHaveBeenCalledWith(
+      pinned,
+      expect.objectContaining({ title: 'Walk with Anna', transcript: [{ i: 0, start: 0, end: 1, text: 'the quarterly runbook' }] }),
+    );
+  });
+
+  it('answers a search in one wrapped block, and a hostile snippet cannot close it', async () => {
+    const s = service(accessWith('viewer'));
+    s.noteSearch.search.mockResolvedValueOnce({
+      hits: [{ noteId: NOTE, title: HOSTILE, segmentIndex: 3, snippet: HOSTILE }],
+    } as never);
+
+    const res = await (await connect(s.mcp, read())).callTool({ name: 'knowledge_search_notes', arguments: { q: 'runbook', limit: 5 } });
+    const text = textOf(res);
+    expect(text.startsWith('<note tool="knowledge_search_notes">')).toBe(true);
+    expect(text.endsWith('\n</note>')).toBe(true);
+    expect(text.match(/<\s*\/\s*note/giu)).toHaveLength(1);
+    expect(s.noteSearch.search).toHaveBeenCalledWith(expect.anything(), { q: 'runbook', limit: 5, workspaceId: undefined });
   });
 
   it("answers another owner's note with the same bare 404, and wraps nothing", async () => {
@@ -2906,7 +2984,8 @@ describe('the notes toolset (#1410)', () => {
     const { client, close } = await overHttp(s.mcp, principal);
     try {
       expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('knowledge_list_notes');
-      expect(client.getInstructions() ?? '').not.toMatch(/knowledge_list_notes|knowledge_get_note/);
+      expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('knowledge_create_note');
+      expect(client.getInstructions() ?? '').not.toMatch(/knowledge_(list_notes|get_note|search_notes|create_note)/);
     } finally {
       quiet.mockRestore();
       await close();

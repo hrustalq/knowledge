@@ -480,7 +480,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`a16f5804d37e\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`b90b704be945\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -570,6 +570,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_repo_wiki\` | read | A codebase connector's repo wiki: its sections and the page each one is, which are stale or waiting in a merge request, and how the repository's .knowledge/wiki.yml steers it — effort asked beside effort applied. |
 | \`knowledge_search\` | read | Semantic search over the knowledge base. |
 | \`knowledge_search_chat\` | read | Search what people said in the team chats (Telegram, Time, Mattermost) this workspace made searchable. |
+| \`knowledge_search_notes\` | read | Search your own notes by their own words — the transcripts, lexically and semantically, fused. |
 | \`knowledge_suggest_test_fixtures\` | read | What to call before testing one HTTP operation: the operations of its spec that produce a value it needs (declared response links first, then a path parameter matched to a producer's response field), the test fixtures already calling them (candidates, with the reason and, once a person asked the tester in the app, its explanation), and the fixtures bound now. |
 | \`knowledge_trace_relation\` | read | Shortest relation path between two entities, alternating entity/document steps with edge types. |
 | \`knowledge_whoami\` | read | Start here. |
@@ -746,7 +747,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`5f89c0cc3955\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`3606b0265cf8\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -827,6 +828,7 @@ curl -fsSL -H "Authorization: Bearer $KNOWLEDGE_API_KEY" "https://kb.example.com
 | \`knowledge_repo_wiki\` | read | A codebase connector's repo wiki: its sections and the page each one is, which are stale or waiting in a merge request, and how the repository's .knowledge/wiki.yml steers it — effort asked beside effort applied. |
 | \`knowledge_search\` | read | Semantic search over the knowledge base. |
 | \`knowledge_search_chat\` | read | Search what people said in the team chats (Telegram, Time, Mattermost) this workspace made searchable. |
+| \`knowledge_search_notes\` | read | Search your own notes by their own words — the transcripts, lexically and semantically, fused. |
 | \`knowledge_suggest_test_fixtures\` | read | What to call before testing one HTTP operation: the operations of its spec that produce a value it needs (declared response links first, then a path parameter matched to a producer's response field), the test fixtures already calling them (candidates, with the reason and, once a person asked the tester in the app, its explanation), and the fixtures bound now. |
 | \`knowledge_trace_relation\` | read | Shortest relation path between two entities, alternating entity/document steps with edge types. |
 | \`knowledge_whoami\` | read | Start here. |
@@ -1140,7 +1142,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`dec261728708\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`69813cebfc25\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -1179,6 +1181,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_create_branch\` | write | Create a branch on a document, from a given revision or the default-branch head. |
 | \`knowledge_create_document\` | write | Create a new page from markdown in a project, optionally nested under another page. |
 | \`knowledge_create_merge_request\` | write | Open a GitLab-style merge request from a branch. |
+| \`knowledge_create_note\` | write | Create one of your own notes, from a transcript or from an https link to a recording the server fetches once. |
 | \`knowledge_create_release_tag\` | write | Name an instant (now, or \`at\`) so the graph can later be read as of it with asOf=tag:<name>. |
 | \`knowledge_create_revision\` | write | Create a new markdown revision on a branch (immutable; parented on the branch head), upload the content and finalize it for indexing. |
 | \`knowledge_diff_api_spec\` | read | What changed in an API spec document between two revisions, classified: each change names its rule (operation-removed, operation-added, operation-deprecated, required-param-added, optional-param-added, param-removed, param-became-required, param-type-changed, request-body-required, request-property-required-added, property-type-changed, enum-value-removed, enum-value-added, response-status-removed, response-status-added, response-property-removed, response-property-added, security-requirement-added, security-requirement-removed, channel-removed, channel-added, message-payload-field-removed, message-payload-field-added), its severity (breaking / non-breaking / info), the operation's entityKey and what changed inside it (subject, before, after). |
@@ -1254,6 +1257,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_scaffold_project\` | write | Create a project from a blueprint in one transaction: the project, its conventions (styleguide, templates, glossary) and every page of its tree, published at once. |
 | \`knowledge_search\` | read | Semantic search over the knowledge base. |
 | \`knowledge_search_chat\` | read | Search what people said in the team chats (Telegram, Time, Mattermost) this workspace made searchable. |
+| \`knowledge_search_notes\` | read | Search your own notes by their own words — the transcripts, lexically and semantically, fused. |
 | \`knowledge_set_test_fixtures\` | write | Replace the test fixtures bound to one operation's QA suite, in run order: suite-level fixtures (no caseId) run once before every case; a fixture with a caseId runs just before that case, and its captures shadow the suite's for it. |
 | \`knowledge_share_page\` | write | Create a public, read-only link to a page (docs/features/43) that anyone with the URL can open without signing in — only when a person asked for one. |
 | \`knowledge_start_upload\` | write | Write a new revision of a page from a local file instead of pasting it: returns a presigned PUT URL (valid 15 minutes) and a curl command. |
@@ -1511,7 +1515,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`5902a5da3870\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`2443381cca43\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -1602,6 +1606,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_repo_wiki\` | read | A codebase connector's repo wiki: its sections and the page each one is, which are stale or waiting in a merge request, and how the repository's .knowledge/wiki.yml steers it — effort asked beside effort applied. |
 | \`knowledge_search\` | read | Semantic search over the knowledge base. |
 | \`knowledge_search_chat\` | read | Search what people said in the team chats (Telegram, Time, Mattermost) this workspace made searchable. |
+| \`knowledge_search_notes\` | read | Search your own notes by their own words — the transcripts, lexically and semantically, fused. |
 | \`knowledge_suggest_test_fixtures\` | read | What to call before testing one HTTP operation: the operations of its spec that produce a value it needs (declared response links first, then a path parameter matched to a producer's response field), the test fixtures already calling them (candidates, with the reason and, once a person asked the tester in the app, its explanation), and the fixtures bound now. |
 | \`knowledge_trace_relation\` | read | Shortest relation path between two entities, alternating entity/document steps with edge types. |
 | \`knowledge_whoami\` | read | Start here. |
@@ -1791,7 +1796,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`6ccb98ee1c2a\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`aeb6d0905de2\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -1873,6 +1878,7 @@ curl -fsSL -H "Authorization: Bearer $KNOWLEDGE_API_KEY" "https://kb.example.com
 | \`knowledge_repo_wiki\` | read | A codebase connector's repo wiki: its sections and the page each one is, which are stale or waiting in a merge request, and how the repository's .knowledge/wiki.yml steers it — effort asked beside effort applied. |
 | \`knowledge_search\` | read | Semantic search over the knowledge base. |
 | \`knowledge_search_chat\` | read | Search what people said in the team chats (Telegram, Time, Mattermost) this workspace made searchable. |
+| \`knowledge_search_notes\` | read | Search your own notes by their own words — the transcripts, lexically and semantically, fused. |
 | \`knowledge_suggest_test_fixtures\` | read | What to call before testing one HTTP operation: the operations of its spec that produce a value it needs (declared response links first, then a path parameter matched to a producer's response field), the test fixtures already calling them (candidates, with the reason and, once a person asked the tester in the app, its explanation), and the fixtures bound now. |
 | \`knowledge_trace_relation\` | read | Shortest relation path between two entities, alternating entity/document steps with edge types. |
 | \`knowledge_whoami\` | read | Start here. |
@@ -2199,7 +2205,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`af9a9d7c1c25\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`40b1aa5b6a38\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -2239,6 +2245,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_create_branch\` | write | Create a branch on a document, from a given revision or the default-branch head. |
 | \`knowledge_create_document\` | write | Create a new page from markdown in a project, optionally nested under another page. |
 | \`knowledge_create_merge_request\` | write | Open a GitLab-style merge request from a branch. |
+| \`knowledge_create_note\` | write | Create one of your own notes, from a transcript or from an https link to a recording the server fetches once. |
 | \`knowledge_create_release_tag\` | write | Name an instant (now, or \`at\`) so the graph can later be read as of it with asOf=tag:<name>. |
 | \`knowledge_create_revision\` | write | Create a new markdown revision on a branch (immutable; parented on the branch head), upload the content and finalize it for indexing. |
 | \`knowledge_diff_api_spec\` | read | What changed in an API spec document between two revisions, classified: each change names its rule (operation-removed, operation-added, operation-deprecated, required-param-added, optional-param-added, param-removed, param-became-required, param-type-changed, request-body-required, request-property-required-added, property-type-changed, enum-value-removed, enum-value-added, response-status-removed, response-status-added, response-property-removed, response-property-added, security-requirement-added, security-requirement-removed, channel-removed, channel-added, message-payload-field-removed, message-payload-field-added), its severity (breaking / non-breaking / info), the operation's entityKey and what changed inside it (subject, before, after). |
@@ -2314,6 +2321,7 @@ older \`capture kit v<N>\`, say so too and name the command that refreshes it, r
 | \`knowledge_scaffold_project\` | write | Create a project from a blueprint in one transaction: the project, its conventions (styleguide, templates, glossary) and every page of its tree, published at once. |
 | \`knowledge_search\` | read | Semantic search over the knowledge base. |
 | \`knowledge_search_chat\` | read | Search what people said in the team chats (Telegram, Time, Mattermost) this workspace made searchable. |
+| \`knowledge_search_notes\` | read | Search your own notes by their own words — the transcripts, lexically and semantically, fused. |
 | \`knowledge_set_test_fixtures\` | write | Replace the test fixtures bound to one operation's QA suite, in run order: suite-level fixtures (no caseId) run once before every case; a fixture with a caseId runs just before that case, and its captures shadow the suite's for it. |
 | \`knowledge_share_page\` | write | Create a public, read-only link to a page (docs/features/43) that anyone with the URL can open without signing in — only when a person asked for one. |
 | \`knowledge_start_upload\` | write | Write a new revision of a page from a local file instead of pasting it: returns a presigned PUT URL (valid 15 minutes) and a curl command. |
@@ -2791,6 +2799,13 @@ exports[`the offered tool set (#822) > a capture key 1`] = `
       "annotations": {
         "readOnlyHint": true,
       },
+      "name": "knowledge_search_notes",
+      "schema": "5223359677d5f567",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true,
+      },
       "name": "knowledge_suggest_test_fixtures",
       "schema": "59a2eca171f92243",
     },
@@ -3238,6 +3253,13 @@ exports[`the offered tool set (#822) > a read key 1`] = `
       "annotations": {
         "readOnlyHint": true,
       },
+      "name": "knowledge_search_notes",
+      "schema": "5223359677d5f567",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true,
+      },
       "name": "knowledge_suggest_test_fixtures",
       "schema": "59a2eca171f92243",
     },
@@ -3362,6 +3384,13 @@ exports[`the offered tool set (#822) > a write key 1`] = `
       },
       "name": "knowledge_create_merge_request",
       "schema": "a7be82f272240288",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": false,
+      },
+      "name": "knowledge_create_note",
+      "schema": "becde9fc8a3a53b7",
     },
     {
       "annotations": {
@@ -3887,6 +3916,13 @@ exports[`the offered tool set (#822) > a write key 1`] = `
       },
       "name": "knowledge_search_chat",
       "schema": "94d30e2a8cfd658f",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true,
+      },
+      "name": "knowledge_search_notes",
+      "schema": "5223359677d5f567",
     },
     {
       "annotations": {
@@ -4070,6 +4106,13 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
       "annotations": {
         "readOnlyHint": false,
       },
+      "name": "knowledge_create_note",
+      "schema": "becde9fc8a3a53b7",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": false,
+      },
       "name": "knowledge_create_release_tag",
       "schema": "e362f0476e765108",
     },
@@ -4590,6 +4633,13 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
       },
       "name": "knowledge_search_chat",
       "schema": "94d30e2a8cfd658f",
+    },
+    {
+      "annotations": {
+        "readOnlyHint": true,
+      },
+      "name": "knowledge_search_notes",
+      "schema": "5223359677d5f567",
     },
     {
       "annotations": {

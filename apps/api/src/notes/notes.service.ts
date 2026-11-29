@@ -41,6 +41,8 @@ import { StorageService } from '../storage/storage.service.js';
 import { NoteAccessService } from './note-access.service.js';
 import { NoteSettingsService } from './note-settings.service.js';
 import { readNoteReadings } from './note-readings.js';
+import { NoteIndexWriter } from './note-index.writer.js';
+import { transcriptOf } from './note-transcript.js';
 import { extractMentionedReferences, resolveMentionedReferences } from './note-references.js';
 import { replaceMentionedReferences } from './note-references.writer.js';
 import { AUDIT_LEASE_MS, NOTE_AUDIT_JOB, noteContentTypeOf } from './notes.constants.js';
@@ -81,6 +83,7 @@ export class NotesService {
     private readonly storage: StorageService,
     private readonly producer: NotesProducer,
     config: ConfigService<Env, true>,
+    private readonly indexer: NoteIndexWriter,
   ) {
     // The memo block's ceilings, reused: one speech pipeline, one ceiling
     // (docs/features/88 § Operations).
@@ -103,8 +106,13 @@ export class NotesService {
   /**
    * Create a note in one write, from exactly one source.
    *
-   * A **transcript create** is `manual`, `ready`, the caller's language frozen
-   * into `locale`. The text is masked here, before the row exists — one masker
+   * A **transcript create** is `manual`, the caller's language frozen into
+   * `locale`, and it answers `ready` — but it is inserted `indexing`, and the
+   * flip follows the note's own index in the same call (#1395). The vectors are
+   * an enhancement: the lexical leg needs nothing but the stored transcript, so
+   * a failed embed is logged and the note still becomes `ready`. A row stranded
+   * in `indexing` is a crashed process, which phase 8's observability owns. The
+   * text is masked here, before the row exists — one masker
    * over the segments in order, so a value said twice keeps one placeholder and
    * nothing raw ever reaches the DB or the response. Speaker labels are not
    * masked: they are labels, not speech. The transcript's mentions are then
@@ -242,7 +250,9 @@ export class NotesService {
         data: {
           ownerId: principal.userId,
           source: 'manual',
-          status: 'ready',
+          // #1395: the note is searchable once its chunks exist; the flip to
+          // `ready` follows the index attempt, whatever its outcome.
+          status: 'indexing',
           locale: principal.savedLocale ?? principal.locale,
           title: dto.title.trim(),
           transcript: transcript as unknown as Prisma.InputJsonValue,
@@ -256,7 +266,11 @@ export class NotesService {
       await replaceMentionedReferences(tx, created.id, references);
       return created;
     });
-    return { note: toDetail(row) };
+    // In this call, never a job (#1395): a plain `note.update` is enough
+    // because no other settle can be racing a row this request just inserted.
+    await this.index(row.id);
+    const flipped = await this.prisma.note.update({ where: { id: row.id }, data: { status: 'ready' } });
+    return { note: toDetail(flipped) };
   }
 
   /**
@@ -586,7 +600,9 @@ export class NotesService {
    * holding an old version id.
    *
    * `note_findings` / `note_references` arrive with #1394 and are deleted there
-   * with their FKs' note; the vectors with #1395.
+   * with their FKs' note; the note's vectors are removed here, after the row
+   * (#1395) — an orphan is unreachable through PG's final say, so the delete
+   * must not fail over the store.
    */
   async remove(principal: Principal, id: string): Promise<{ deleted: true }> {
     const row = await this.access.require(principal, id);
@@ -594,12 +610,30 @@ export class NotesService {
       await tx.noteJob.deleteMany({ where: { noteId: row.id } });
       await tx.note.delete({ where: { id: row.id } });
     });
+    // The vectors follow the row (#1395). Best-effort on purpose: an orphan is
+    // unreachable through PG's final say, so a store that is down must not keep
+    // the person's own note alive — the failure is logged, and the delete stands.
+    await this.indexer.deleteNote(row.id).catch((error: unknown) =>
+      this.logger.warn(`note ${row.id}: vector delete failed: ${(error as Error)?.message ?? String(error)}`),
+    );
     if (row.audioKey) {
       await this.storage.purgeObjectVersions(row.audioKey).catch((error: unknown) =>
         this.logger.warn(`note ${row.id}: audio purge failed: ${(error as Error).message}`),
       );
     }
     return { deleted: true };
+  }
+
+  /**
+   * The vector half of a transcript create (#1395), best-effort: a failure is
+   * logged with the note id and the note still becomes `ready`. The lexical leg
+   * needs nothing but the stored transcript, so a missing vector costs recall,
+   * never the note.
+   */
+  private async index(noteId: string): Promise<void> {
+    await this.indexer.indexNote(noteId).catch((error: unknown) =>
+      this.logger.warn(`note ${noteId}: index failed: ${(error as Error)?.message ?? String(error)}`),
+    );
   }
 
   /**
@@ -758,7 +792,13 @@ function cursorWhere(cursor: string | undefined): Prisma.NoteWhereInput {
   return { OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: id } }] };
 }
 
-function toInfo(row: NoteRow): NoteInfo {
+/**
+ * A row as the wire's list type: every column a reader may see, never the
+ * transcript. Exported for `NoteSearchService` (#1395), whose hits are a
+ * `NoteInfo` plus the citing segment — one mapping, so a field added to
+ * `NoteInfo` cannot arrive on the list and be missing from a search hit.
+ */
+export function toInfo(row: NoteRow): NoteInfo {
   return {
     noteId: row.id,
     title: row.title,
@@ -809,16 +849,11 @@ function sameAuditScope(incoming: NoteAuditScope | null, stored: NoteAuditScope 
   return JSON.stringify(incoming) === JSON.stringify(stored);
 }
 
-/** The stored transcript, or null; a row that is not a `NoteSegment[]` reads as no transcript, never as a partial one. */
-export function transcriptOf(value: unknown): NoteSegment[] | null {
-  if (!Array.isArray(value)) return null;
-  const segments: NoteSegment[] = [];
-  for (const item of value) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
-    const { i, start, end, text, speaker } = item as Record<string, unknown>;
-    if (typeof i !== 'number' || typeof start !== 'number' || typeof end !== 'number' || typeof text !== 'string') return null;
-    if (speaker !== undefined && typeof speaker !== 'string') return null;
-    segments.push({ i, start, end, text, ...(typeof speaker === 'string' ? { speaker } : {}) });
-  }
-  return segments;
-}
+/**
+ * The stored transcript, or null; a row that is not a `NoteSegment[]` reads as
+ * no transcript, never as a partial one. Re-exported from `note-transcript.ts`
+ * because the index writer reads a transcript without going through this
+ * service — a service↔writer value import would be a runtime cycle — while
+ * every existing caller keeps one import path.
+ */
+export { transcriptOf };

@@ -17,6 +17,17 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A note is found by its own words (#1447, phase 4.2 of voice notes).** `GET /v1/notes/search` and
+  `knowledge_search_notes` search the owner's notes over the transcript alone — PostgreSQL full-text with the
+  `simple` configuration (a note may switch language mid-recording) and `NoteChunk` vectors in the graph, fused with
+  RRF — and every hit cites a `segmentIndex` the transcript has plus a snippet of that line: a match made only by the
+  transcript's JSON keys, or a vertex naming a line an edit removed, is dropped rather than cited. The pin narrows a
+  search exactly as it narrows the list, and `ready` is the only state a reader searches. A transcript create and a
+  transcription settle now write the note's chunks (`indexing` in between, never blocking the note on the vector
+  store) and a delete removes them. `knowledge_create_note` adds the write door over MCP — from a transcript or an
+  `https` recording link, never an `audio` reservation — and the notes guard learns `read`/`write`, so a `read` or
+  `capture` key is refused a note the same way `AclGuard` refuses it over REST. Page search and `search_queries`
+  still never see a note. The migration is one additive GIN index on `notes.transcript` and reverses by dropping it.
 - **A note's mentions become references (#1446, phase 4.1 of voice notes).** A stored transcript is read by code —
   never a model call — for the URLs it says and the file and repo paths it names, and those become `note_references`
   rows: a path is promoted to a page only when exactly one page its owner can open carries it today, so a path two

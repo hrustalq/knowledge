@@ -1,11 +1,12 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Redirect } from '@nestjs/common';
 import { ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { CreateNoteResponse, NoteAudioResponse, NoteDetailResponse, NoteListResponse } from '@knowledge/contracts';
+import type { CreateNoteResponse, NoteAudioResponse, NoteDetailResponse, NoteListResponse, NoteSearchResponse } from '@knowledge/contracts';
 import { CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
-import { CreateNoteDto, ListNotesQueryDto, ReserveNoteAudioDto, UpdateNoteDto } from './dto/notes.dto.js';
+import { CreateNoteDto, ListNotesQueryDto, ReserveNoteAudioDto, SearchNotesQueryDto, UpdateNoteDto } from './dto/notes.dto.js';
+import { NoteSearchService } from './note-search.service.js';
 import { NotesService } from './notes.service.js';
 
 /**
@@ -24,7 +25,10 @@ import { NotesService } from './notes.service.js';
 @ApiTags('notes')
 @Controller('v1/notes')
 export class NotesController {
-  constructor(private readonly notes: NotesService) {}
+  constructor(
+    private readonly notes: NotesService,
+    private readonly noteSearch: NoteSearchService,
+  ) {}
 
   @Post()
   @Returns('CreateNoteResponse')
@@ -40,6 +44,19 @@ export class NotesController {
   async list(@Query() query: ListNotesQueryDto, @CurrentPrincipal() principal: Principal): Promise<NoteListResponse> {
     await this.notes.assertEnabled(principal);
     return this.notes.list(principal, query);
+  }
+
+  /**
+   * Declared before `@Get(':id')`: `search` is a literal segment, and Nest
+   * matches in declaration order — after `:id` the UUID pipe would answer 400
+   * for it (#1395).
+   */
+  @Get('search')
+  @Returns('NoteSearchResponse')
+  @ApiOperation({ summary: 'Search your own notes by their own words; every hit cites the transcript segment it matched' })
+  async search(@Query() query: SearchNotesQueryDto, @CurrentPrincipal() principal: Principal): Promise<NoteSearchResponse> {
+    await this.notes.assertEnabled(principal);
+    return this.noteSearch.search(principal, query);
   }
 
   @Get(':id')

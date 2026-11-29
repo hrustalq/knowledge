@@ -55,3 +55,36 @@ export const NOTE_RUN_PREFIX = 'note:';
 export function noteContentTypeOf(extension: string): string {
   return NOTE_FORMATS.find((f) => f.extension === extension)?.contentTypes[0] ?? 'application/octet-stream';
 }
+
+/**
+ * Segments embedded and written per batch by `NoteIndexWriter` (#1395): one
+ * `embedBatch` call per this many segments, and the vertices of a batch are
+ * written as soon as it is embedded, so a long recording does not hold every
+ * vector in memory before the first one exists.
+ */
+export const NOTE_INDEX_BATCH = 64;
+
+/**
+ * How much of the citing segment a search hit carries (#1395): enough to see
+ * why the note matched, cut at a word boundary rather than mid-word.
+ */
+export const NOTE_SNIPPET_CHARS = 280;
+
+/**
+ * How many candidates each leg fetches per hit returned (#1395) — the page
+ * search's over-fetch. The vector prefilter is `ownerId` alone and the pin and
+ * every other rule are applied by PG afterwards, so a dropped hit must not
+ * shrink the page the caller asked for.
+ */
+export const NOTE_SEARCH_POOL = 3;
+
+/**
+ * The text a note chunk is embedded under (#1395): the note's title, a
+ * newline, then the segment's own text — the page recipe's reasoning
+ * (`chunkEmbedText`), so a query naming the note's title ranks its segments.
+ * The vertex still stores the segment's text alone: this string is what the
+ * model sees, never what a reader is shown.
+ */
+export function noteChunkEmbedText(title: string, text: string): string {
+  return title ? `${title}\n${text}` : text;
+}

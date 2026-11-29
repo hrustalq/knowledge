@@ -20990,6 +20990,108 @@
       "audit"
     ]
   },
+  "NoteSearchHit": {
+    "type": "object",
+    "properties": {
+      "noteId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/NoteSource"
+      },
+      "externalId": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "$ref": "#/components/schemas/NoteStatus"
+      },
+      "stage": {
+        "type": "string",
+        "nullable": true
+      },
+      "error": {
+        "type": "string",
+        "nullable": true
+      },
+      "occurredAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "language": {
+        "type": "string",
+        "nullable": true
+      },
+      "summary": {
+        "type": "string",
+        "nullable": true
+      },
+      "workspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "auditScope": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/NoteAuditScope"
+          }
+        ],
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      },
+      "segmentIndex": {
+        "type": "number"
+      },
+      "snippet": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "auditScope",
+      "createdAt",
+      "error",
+      "externalId",
+      "language",
+      "noteId",
+      "occurredAt",
+      "projectId",
+      "segmentIndex",
+      "snippet",
+      "source",
+      "stage",
+      "status",
+      "summary",
+      "title",
+      "updatedAt",
+      "workspaceId"
+    ]
+  },
+  "NoteSearchResponse": {
+    "type": "object",
+    "properties": {
+      "hits": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteSearchHit"
+        }
+      }
+    },
+    "required": [
+      "hits"
+    ]
+  },
   "NoteSegment": {
     "type": "object",
     "properties": {

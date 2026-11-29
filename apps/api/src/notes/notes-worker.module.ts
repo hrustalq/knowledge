@@ -2,11 +2,14 @@ import { Module } from '@nestjs/common';
 import { AgentQueueModule } from '../agents/agent-queue.module.js';
 import { AiCoreModule } from '../ai/ai-core.module.js';
 import { AuthCoreModule } from '../auth/auth-core.module.js';
+import { EmbeddingModule } from '../embedding/embedding.module.js';
+import { GraphModule } from '../graph/graph.module.js';
 import { PermissionsCoreModule } from '../permissions/permissions-core.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { SpeechModule } from '../speech/speech.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { NoteAuditSweeper } from './note-audit.sweeper.js';
+import { NoteIndexWriter } from './note-index.writer.js';
 import { NoteRetentionSweeper } from './note-retention.sweeper.js';
 import { NotesOutboxSweeper } from './notes-outbox.sweeper.js';
 import { NotesProcessor } from './notes.processor.js';
@@ -25,6 +28,11 @@ import { NotesQueueModule } from './notes-queue.module.js';
  * escalating it), and `AgentQueueModule` to start each pass on the agent queue.
  * All three are controller-free halves the worker already loads elsewhere, so
  * none closes a cycle.
+ *
+ * The note index (#1395) adds `GraphModule` and `EmbeddingModule` with
+ * `NoteIndexWriter` itself: a settle writes the note's chunks after its
+ * transaction, and the writer is provided here rather than through
+ * `NotesCoreModule` so the worker still loads no service a request serves.
  */
 @Module({
   imports: [
@@ -36,7 +44,9 @@ import { NotesQueueModule } from './notes-queue.module.js';
     PermissionsCoreModule,
     AuthCoreModule,
     AgentQueueModule,
+    GraphModule,
+    EmbeddingModule,
   ],
-  providers: [NotesProcessor, NotesOutboxSweeper, NoteRetentionSweeper, NoteAuditSweeper],
+  providers: [NotesProcessor, NotesOutboxSweeper, NoteRetentionSweeper, NoteAuditSweeper, NoteIndexWriter],
 })
 export class NotesWorkerModule {}

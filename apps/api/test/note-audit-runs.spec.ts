@@ -110,6 +110,8 @@ function route() {
     {} as never,
     producer as never,
     config as never,
+    // This spec only drives the re-audit route: it never indexes a note.
+    {} as never,
   );
   return { prisma, producer, notes, events };
 }
@@ -302,6 +304,12 @@ function processor(options: { note?: Record<string, unknown> | null; auditClaim?
     }),
   };
   const config = { get: (key: string) => ({ MEMO_MAX_BYTES: 1_000, MEMO_MAX_MINUTES: 120, NOTE_AUDIT_MAX_WORKSPACES: 10 })[key] };
+  // The note index (#1395): the settle writes chunks and flips `indexing → ready`
+  // after its commit. A fake — this spec is about the audit, not the vectors.
+  const indexer = {
+    indexNote: vi.fn(async (_noteId: string) => undefined),
+    deleteNote: vi.fn(async (_noteId: string) => undefined),
+  };
   const built = new NotesProcessor(
     prisma as never,
     storage as never,
@@ -312,8 +320,9 @@ function processor(options: { note?: Record<string, unknown> | null; auditClaim?
     { principalFor: vi.fn() } as never,
     agents as never,
     notes as never,
+    indexer as never,
   );
-  return { processor: built, prisma, storage, speech, usage, agents, notes, config, events };
+  return { processor: built, prisma, storage, speech, usage, agents, notes, config, indexer, events };
 }
 
 describe('a note that reaches ready is audited once', () => {
@@ -322,14 +331,17 @@ describe('a note that reaches ready is audited once', () => {
 
     await run.process({ id: 'j1', name: 'transcribe', data: { noteId: 'n1' } } as never);
 
-    // The settle's own claim runs outside; the ready write, the audit claim and
-    // the job are all inside one transaction, and the enqueue follows its commit.
+    // The settle's own claim runs outside; the transcript's write (now
+    // `indexing`), the audit claim and the job are all inside one transaction,
+    // and the enqueue follows its commit. The flip to `ready` is the plain write
+    // after the commit, once the note's chunks are written (#1395).
     expect(events).toEqual([
       'note:update',
       'note:update@tx',
       'claim:audit@tx',
       'create:audit@tx',
       'commit',
+      'note:update',
       'enqueue:audit',
     ]);
     expect(prisma.noteJob.create).toHaveBeenCalledTimes(1);
@@ -346,7 +358,7 @@ describe('a note that reaches ready is audited once', () => {
 
     await run.process({ id: 'j1', name: 'transcribe', data: { noteId: 'n1' } } as never);
 
-    expect(events).toEqual(['note:update', 'note:update@tx', 'claim:audit@tx', 'commit']);
+    expect(events).toEqual(['note:update', 'note:update@tx', 'claim:audit@tx', 'commit', 'note:update']);
     expect(prisma.noteJob.create).not.toHaveBeenCalled();
     expect(notes.enqueue).not.toHaveBeenCalled();
     expect(prisma.note.updateMany.mock.calls.map(([args]) => (args as { data: { status?: string } }).data.status)).toContain(
@@ -469,6 +481,8 @@ function fanout(options: {
     access as never,
     agents as never,
     { enqueue: vi.fn() } as never,
+    // The audit branch reads no note text of its own and indexes nothing.
+    {} as never,
   );
   return { processor: built, prisma, agents, access, permissions, memberCalls, projectCalls };
 }

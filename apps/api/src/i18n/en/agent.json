@@ -320,7 +320,10 @@
     "noNote": "The note auditor was started without a note of yours to read; only the notes worker starts it.",
     "noModel": "No model is configured for the note auditor, so the note was not read this time.",
     "nothingToAudit": "This note has no transcript to audit yet, so nothing was read.",
-    "summary": "Reviewed {count} findings in {workspaces}."
+    "summary": "Reviewed {count} findings in {workspaces}.",
+    "proposalTitleContradiction": "A note contradicts {page}",
+    "proposalTitleStale": "A note finds {page} stale",
+    "proposalDetail": "The note's audit compared this page with the note. The page says:"
   },
   "charting": {
     "disabled": "Community summaries are off on this server (COMMUNITY_SUMMARIES_ENABLED).",

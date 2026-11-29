@@ -435,6 +435,12 @@ wrapped `wrapUntrusted(…, 'note')`; the transcript is what a third party said.
 - **A filed note may propose pages; an unfiled note never does.** A filed note's findings enter the memo publish path
   unchanged (`AgentFindingsService.propose` → `MemoPublishSweeper`'s shape, `editor` re-checked at open time, MR
   attributed to the owner). An unfiled note's findings are read-only. The auditor itself writes no page.
+  Only a `contradiction` or a `stale-reference` proposes, because `propose` rewrites exactly one cited page and must
+  have one to rewrite: `relevant` is agreement, a `resource` is a link and a `gap` names no page at all. The request
+  carries no line of the note — the kind and the page's own quote, since a merge request is readable by everyone who
+  may view the page — and the note line reaches only the model that drafts the rewrite. It opens once per settled
+  set: the latest succeeded pass in each workspace, marked on the run like a memo's `published_at`, so a re-audit of
+  the same set opens nothing twice while a later audit may propose again once the earlier request merged or closed.
 
 ## Deletion
 

@@ -17,6 +17,17 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A filed note's audit proposes the pages it disagrees with (#1440, phase 3.5 of voice notes).** A settled
+  `note-auditor` pass on a note filed to a workspace and a project opens one merge request per page finding that
+  claims the page's text is wrong — a contradiction or a stale reference, and nothing else: `relevant` is agreement,
+  a `resource` is a link and a `gap` has no page to rewrite. The request names the kind and quotes the page, never a
+  line of the note, because a merge request is readable by everyone who may view the page; the note's own line reaches
+  only the model that drafts the rewrite. It opens once per settled set — the latest succeeded pass in each
+  workspace, claimed on the run the way a memo's publish is — so a re-audit opens nothing twice, an unfiled note
+  opens nothing at all, and a failed re-audit does not shadow the set the last succeeded pass left. A page its owner
+  can no longer edit is refused before the drafter is paid for, and a refused proposal leaves the run's Propose
+  button usable.
+
 - **A note’s audit becomes something its owner reads (#1439, phase 3.4 of voice notes).** A settled audit cycle now
   writes what its passes found: each workspace’s set is replaced in one transaction — so a re-audit never doubles a
   finding, and a workspace the owner has left loses its set on the next pass — and the note’s recap, `audited_at`

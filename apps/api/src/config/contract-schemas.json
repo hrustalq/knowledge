@@ -20698,6 +20698,14 @@
       },
       "audit": {
         "$ref": "#/components/schemas/NoteAuditInfo"
+      },
+      "errorAnalysis": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/NoteErrorAnalysis"
+          }
+        ],
+        "nullable": true
       }
     },
     "required": [
@@ -20728,6 +20736,32 @@
     },
     "required": [
       "note"
+    ]
+  },
+  "NoteErrorAnalysis": {
+    "type": "object",
+    "properties": {
+      "wentWrong": {
+        "type": "string"
+      },
+      "cause": {
+        "type": "string"
+      },
+      "fix": {
+        "type": "string"
+      },
+      "findingIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "wentWrong",
+      "cause",
+      "fix",
+      "findingIds"
     ]
   },
   "NoteFindingGroup": {

@@ -421,6 +421,11 @@ wrapped `wrapUntrusted(…, 'note')`; the transcript is what a third party said.
   `subject_key = note:<id>`, `trigger: 'manual'`, running as the owner through `principalFor` — with its own
   `PermissionService.scopeFor(principal, workspaceId)`. **No prompt ever carries text from two workspaces**; findings
   are merged into the note afterwards, each tagged with the workspace its pass ran in.
+- **The error analysis is note-level, and one pass owns it.** Findings stay per workspace, but
+  `notes.error_analysis` (`{ wentWrong, cause, fix, findingIds }`) is written by the pass in the note's **filed**
+  workspace — the same pass that supplies the summary, else the first pass in plan order for an unfiled note — with
+  `findingIds` the ids of that pass's own `note_findings` rows (the model cites note lines, and the write maps them),
+  and a later pass that answers none clears the column, because it means “the last successful pass's analysis”.
 - **What a finding stores:** `workspace_id` (required), `document_id`, `revision_id` (the head the quote came from),
   `quote` (verbatim page text), `segment_index` (the note line it answers), `kind`. A finding with no `document_id`
   (a gap) still has its workspace.
@@ -538,8 +543,9 @@ No code ships with this document. When phase 1 lands it introduces:
   own name. `TRANSCRIPTION_*` is read unchanged.
 - **Migration**, phase by phase, each additive and nullable and none needing a backfill: `notes` in #1407;
   `note_settings` with the person's switch in #1408; `note_jobs` with transcription in #1393; `note_references`,
-  `note_findings` and the note's own `audit_claimed_at` / `audited_at` / `audit_skipped` / `error_analysis` columns
-  with the auditor in #1394; the GIN index on `notes.transcript` with search in #1395. Every one survives a rollback.
+  `note_findings` and the note's own `audit_claimed_at` / `audited_at` / `audit_skipped` columns with the auditor in
+  #1394; the GIN index on `notes.transcript` with search in #1395, and `notes.error_analysis` with the error analysis
+  it stores in #1448. Every one survives a rollback.
 - **`AiUsageOperation`** gains `note-audit`; transcription keeps `transcription`. Spend is the owner's:
   `ai_usage.workspace_id` is nullable since #1426, and a note's row carries the note's workspace when it is filed,
   NULL when it is not — so an unfiled note's spend appears in no workspace's usage report. `assertWithinBudget`

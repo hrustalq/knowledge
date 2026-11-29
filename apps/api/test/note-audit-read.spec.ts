@@ -199,6 +199,119 @@ describe('readNoteFindings — the drop rules', () => {
   });
 });
 
+describe('readNoteFindings — the error analysis (#1448)', () => {
+  /** A finding kept on line 0, and one on line 1, so an analysis can cite either. */
+  const twoKeepers = [
+    finding({ segmentIndex: 0, quote: 'Deploying the billing service' }),
+    finding({ segmentIndex: 1, kind: 'resource', quote: 'the rollback is manual' }),
+  ];
+  const analysis = (over: Record<string, unknown> = {}) => ({
+    wentWrong: 'the deploy failed at the migration step',
+    cause: 'the release job runs the migration without the rollback script',
+    fix: 'run the rollback before the next deploy',
+    segmentIndices: [0],
+    ...over,
+  });
+
+  it('keeps an analysis that cites a line one of this answer’s kept findings answers', () => {
+    const reading = readNoteFindings({ findings: twoKeepers, errorAnalysis: analysis() }, pass());
+
+    expect(reading.findings).toHaveLength(2);
+    expect(reading.errorAnalysis).toEqual({
+      wentWrong: 'the deploy failed at the migration step',
+      cause: 'the release job runs the migration without the rollback script',
+      fix: 'run the rollback before the next deploy',
+      segmentIndices: [0],
+    });
+  });
+
+  it('drops a citation on a line whose only finding was dropped, and a line outside the query', () => {
+    // Line 1's only finding is a kind outside the closed set, so it is dropped
+    // and the line cites nothing; line 7 was never in the query.
+    const reading = readNoteFindings(
+      {
+        findings: [twoKeepers[0]!, finding({ segmentIndex: 1, kind: 'vibes' })],
+        errorAnalysis: analysis({ segmentIndices: [1, 7] }),
+      },
+      pass(),
+    );
+
+    expect(reading.findings).toHaveLength(1);
+    // Every citation is gone: the answer keeps no analysis rather than one with
+    // no reference.
+    expect(reading.errorAnalysis).toBeNull();
+  });
+
+  it('keeps the citations that survive, deduped and sorted', () => {
+    const reading = readNoteFindings(
+      { findings: twoKeepers, errorAnalysis: analysis({ segmentIndices: [1, 0, 1, 2] }) },
+      pass(),
+    );
+
+    expect(reading.errorAnalysis?.segmentIndices).toEqual([0, 1]);
+  });
+
+  it.each([
+    ['a missing wentWrong', { wentWrong: undefined }],
+    ['a blank cause', { cause: '   ' }],
+    ['a non-string fix', { fix: 42 }],
+    ['no citation list', { segmentIndices: undefined }],
+    ['a citation list that is not an array', { segmentIndices: '0' }],
+    ['a non-integer citation', { segmentIndices: [0.5] }],
+    ['a string citation', { segmentIndices: ['0'] }],
+  ])('reads %s as no analysis, and keeps the findings', (_label, over) => {
+    const reading = readNoteFindings({ findings: twoKeepers, errorAnalysis: analysis(over) }, pass());
+
+    expect(reading.errorAnalysis).toBeNull();
+    expect(reading.findings).toHaveLength(2);
+  });
+
+  it.each([['an array', []], ['a string', 'analysis'], ['a number', 1]])(
+    'reads %s in place of the object as no analysis',
+    (_label, errorAnalysis) => {
+      const reading = readNoteFindings({ findings: twoKeepers, errorAnalysis }, pass());
+
+      expect(reading.errorAnalysis).toBeNull();
+      expect(reading.findings).toHaveLength(2);
+    },
+  );
+
+  it('cuts a long fix at the house detail cap of 2 000 characters, and trims each field', () => {
+    const reading = readNoteFindings(
+      {
+        findings: twoKeepers,
+        errorAnalysis: analysis({
+          wentWrong: '  the deploy failed  ',
+          fix: 'x'.repeat(3_000),
+        }),
+      },
+      pass(),
+    );
+
+    expect(reading.errorAnalysis?.wentWrong).toBe('the deploy failed');
+    expect(reading.errorAnalysis?.fix).toHaveLength(2_000);
+  });
+
+  it('answers no analysis when the answer carries none, and still keeps its findings', () => {
+    const reading = readNoteFindings({ findings: twoKeepers }, pass());
+
+    expect(reading.errorAnalysis).toBeNull();
+    expect(reading.findings).toHaveLength(2);
+  });
+
+  it('does not let a dropped analysis add a reason to the findings’ vocabulary', () => {
+    // A dropped analysis is simply absent: `dropped` accounts for findings only,
+    // and the union is a closed contract.
+    const reading = readNoteFindings(
+      { findings: [finding({ kind: 'vibes' })], errorAnalysis: analysis() },
+      pass(),
+    );
+
+    expect(reasons(reading)).toEqual(['unknown-kind']);
+    expect(reading.errorAnalysis).toBeNull();
+  });
+});
+
 describe('the drop vocabulary', () => {
   it('is closed and every member is reachable by a case above', () => {
     expect([...NOTE_AUDIT_DROP_REASONS].sort()).toEqual(

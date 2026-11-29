@@ -5612,6 +5612,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/notes/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search your own notes by their own words; every hit cites the transcript segment it matched */
+        get: operations["NotesController_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/notes/{id}": {
         parameters: {
             query?: never;
@@ -16979,9 +16996,16 @@ export interface components {
             references?: components["schemas"]["NoteReference"][];
             findings?: components["schemas"]["NoteFindingGroup"][];
             audit?: components["schemas"]["NoteAuditInfo"];
+            errorAnalysis?: components["schemas"]["NoteErrorAnalysis"] | null;
         };
         NoteDetailResponse: {
             note: components["schemas"]["NoteDetail"];
+        };
+        NoteErrorAnalysis: {
+            wentWrong: string;
+            cause: string;
+            fix: string;
+            findingIds: string[];
         };
         NoteFindingGroup: {
             workspaceId: string;
@@ -17041,6 +17065,28 @@ export interface components {
         NoteReferenceKind: "page" | "url" | "file" | "artifact";
         /** @enum {string} */
         NoteReferenceOrigin: "mentioned" | "audit";
+        NoteSearchHit: {
+            noteId: string;
+            title: string;
+            source: components["schemas"]["NoteSource"];
+            externalId: string | null;
+            status: components["schemas"]["NoteStatus"];
+            stage: string | null;
+            error: string | null;
+            occurredAt: string | null;
+            language: string | null;
+            summary: string | null;
+            workspaceId: string | null;
+            projectId: string | null;
+            auditScope: components["schemas"]["NoteAuditScope"] | null;
+            createdAt: string;
+            updatedAt: string;
+            segmentIndex: number;
+            snippet: string;
+        };
+        NoteSearchResponse: {
+            hits: components["schemas"]["NoteSearchHit"][];
+        };
         NoteSegment: {
             i: number;
             start: number;
@@ -38045,6 +38091,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreateNoteResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_search: {
+        parameters: {
+            query: {
+                /** @description What to look for, in your own words */
+                q: string;
+                /** @description Hits to return, 1–50; 20 when omitted */
+                limit?: number;
+                /** @description Only notes filed to this workspace */
+                workspaceId?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSearchResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

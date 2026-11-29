@@ -237,6 +237,94 @@ describe('POST /v1/notes/:id/re-audit — the route', () => {
 });
 
 /* -------------------------------------------------------------------------- */
+/* The re-audit's `none` refusal (#1448)                                       */
+/* -------------------------------------------------------------------------- */
+
+describe('POST /v1/notes/:id/re-audit — an audit scope of none is refused (#1448)', () => {
+  /** The route harness, with a note carrying the given raw audit scope. */
+  async function refuseWith(scope: unknown) {
+    const { prisma, producer, notes } = route();
+    prisma.note.findFirst.mockResolvedValue({ ...READY, auditScope: scope });
+    const error = (await notes.reaudit(session, 'n1').catch((caught: unknown) => caught)) as ConflictException;
+    return { error, prisma, producer, notes };
+  }
+
+  it.each([
+    ['none', { mode: 'none' }],
+    // Fail-closed: a mode nobody can parse reads as none, never as all.
+    ['a bogus mode', { mode: 'bogus' }],
+    ['a projects scope with no ids', { mode: 'projects', projectIds: [] }],
+    ['a projects scope whose ids are not strings', { mode: 'projects', projectIds: [7] }],
+    ['a scope that is not an object', 'none'],
+  ])('refuses %s with a 409 auditDisabled, and queues nothing', async (_label, scope) => {
+    const { error, prisma, producer } = await refuseWith(scope);
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(error.getStatus()).toBe(409);
+    expect(error.message).toBe('error.note.auditDisabled');
+    // The refusal precedes the claim: no lease, no job, no enqueue — the
+    // shipped route used to queue a `planned: 0` pass and answer 200.
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(producer.enqueue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['all', { mode: 'all' }],
+    ['projects', { mode: 'projects', projectIds: ['11111111-1111-4111-8111-111111111111'] }],
+    ['an absent scope (null reads as all)', null],
+  ])('still queues a pass for %s', async (_label, scope) => {
+    const { prisma, producer, notes } = route();
+    prisma.note.findFirst.mockResolvedValue({ ...READY, auditScope: scope });
+
+    await notes.reaudit(session, 'n1');
+
+    expect(prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(producer.enqueue).toHaveBeenCalledWith('job-1', 'n1', 'audit');
+  });
+
+  it("a stranger's note with a none scope is the bare 404, never a 409 that confirms it exists", async () => {
+    const { prisma, producer, notes } = route();
+    // The fake applies the owner predicate: the row exists for u1 only.
+    prisma.note.findFirst.mockImplementation(async (args: unknown) => {
+      const where = (args as { where: { ownerId: string } }).where;
+      return where.ownerId === 'u1' ? { ...READY, auditScope: { mode: 'none' } } : null;
+    });
+
+    const refused = (await notes.reaudit({ ...session, userId: 'u2' } as Principal, 'n1').catch(
+      (error: unknown) => error,
+    )) as NotFoundException;
+
+    expect(refused).toBeInstanceOf(NotFoundException);
+    expect(refused.getStatus()).toBe(404);
+    expect(refused.message).toBe('Not Found');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(producer.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('the readiness refusal precedes the scope refusal: a draft is notAuditable', async () => {
+    const { prisma, producer, notes } = route();
+    prisma.note.findFirst.mockResolvedValue({ ...READY, status: 'draft', auditScope: { mode: 'none' } });
+
+    const refused = (await notes.reaudit(session, 'n1').catch((error: unknown) => error)) as ConflictException;
+
+    expect(refused.message).toBe('error.note.notAuditable');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(producer.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('the scope refusal precedes the lease: a none note with a live lease is auditDisabled', async () => {
+    const { prisma, notes } = route();
+    prisma.note.findFirst.mockResolvedValue({ ...READY, auditClaimedAt: at, auditScope: { mode: 'none' } });
+
+    const refused = (await notes.reaudit(session, 'n1').catch((error: unknown) => error)) as ConflictException;
+
+    expect(refused.message).toBe('error.note.auditDisabled');
+    expect(prisma.note.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
 /* The transcription settle                                                    */
 /* -------------------------------------------------------------------------- */
 

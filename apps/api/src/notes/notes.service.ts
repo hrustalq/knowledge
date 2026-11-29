@@ -16,6 +16,7 @@ import {
   noteExtensionFor,
   type NoteAudioInput,
   type NoteAudioResponse,
+  type NoteAuditInfo,
   type NoteAuditScope,
   type CreateNoteResponse,
   type NoteDetail,
@@ -40,7 +41,8 @@ import { PermissionService } from '../permissions/permission.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { NoteAccessService } from './note-access.service.js';
 import { NoteSettingsService } from './note-settings.service.js';
-import { readNoteReadings } from './note-readings.js';
+import { auditModeFor } from './note-audit.scope.js';
+import { auditInfoOf, readNoteReadings } from './note-readings.js';
 import { NoteIndexWriter } from './note-index.writer.js';
 import { transcriptOf } from './note-transcript.js';
 import { extractMentionedReferences, resolveMentionedReferences } from './note-references.js';
@@ -400,25 +402,49 @@ export class NotesService {
    * page titles and quotes through a job started from W — a scope escape by
    * proxy. This is the one verb a personal key has and a pinned one does not.
    *
+   * **A note whose audit scope is `none` is refused** (409
+   * `error.note.auditDisabled`), read by `auditModeFor` — the spender's parse,
+   * fail-closed, so a row nobody can parse is refused too. The ADR says such a
+   * note is never audited; the shipped route answered 200 and queued a job that
+   * read nothing, which #1448 corrects here, in the service, so REST and MCP
+   * cannot drift. The owner check precedes it: a stranger's note with a `none`
+   * scope is still the bare 404, never a 409 that confirms the note exists.
+   *
    * The lease and the job commit together, so a request that answers 200 has a
    * job a relay can find, and a second request inside `AUDIT_LEASE_MS` is a
    * 409 rather than a second pass over the same note. An older lease is
    * retakeable on purpose: a worker that died mid-fan-out leaves one behind,
    * and nothing else would ever clear it.
    *
-   * Nothing on the wire changes: the answer is the note as it was, and the
-   * audit's own state (`audited_at`, `summary`, the findings) is 3.4's (#1439).
+   * Nothing on the wire changes: the answer is the note as it was; the audit's
+   * own state is `auditInfo`'s (#1448).
    */
   async reaudit(principal: Principal, id: string): Promise<NoteDetailResponse> {
     const pin = pinOf(principal);
     if (pin) throw new ForbiddenException(t('error.auth.apiKeyWorkspace', { workspaceId: pin }));
     const row = await this.access.require(principal, id);
     if (row.status !== 'ready') throw new ConflictException(t('error.note.notAuditable'));
+    if (auditModeFor(row.auditScope) === 'none') throw new ConflictException(t('error.note.auditDisabled'));
     const now = new Date();
     const queued = await this.prisma.$transaction((tx) => claimAudit(tx, row.id, now));
     if (!queued.jobId) throw new ConflictException(t('error.note.auditRunning'));
     await this.producer.enqueue(queued.jobId, row.id, NOTE_AUDIT_JOB);
     return { note: toDetail(row) };
+  }
+
+  /**
+   * The audit block of one note, for a caller who has just queued a pass
+   * (#1448, `knowledge_reaudit_note`): `require` + `auditInfoOf`, the same
+   * status derivation `GET /v1/notes/:id` reports, and nothing else.
+   *
+   * Deliberately not `get`: an acknowledgement must not pay the references,
+   * findings and per-workspace scope reads a detail costs, and after a claim it
+   * answers `{ status: 'running', auditedAt: <previous>, skipped: <previous> }`
+   * — the queue's truth, honestly.
+   */
+  async auditInfo(principal: Principal, id: string): Promise<NoteAuditInfo> {
+    const row = await this.access.require(principal, id);
+    return auditInfoOf(this.prisma, row);
   }
 
   /**

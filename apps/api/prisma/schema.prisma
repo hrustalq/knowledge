@@ -5021,6 +5021,10 @@ model Note {
   transcript Json?
   language   String?
   summary    String?
+  /// The auditor's error analysis: { wentWrong, cause, fix, findingIds }, the
+  /// last successful pass's — `findingIds` are `note_findings` ids of that pass
+  /// (docs/features/88 § Cross-workspace audit).
+  errorAnalysis Json? @map("error_analysis")
   /// NoteAuditScope — { mode: 'all' | 'projects' | 'none', projectIds? }.
   /// Null reads as all. Fixed by the ADR; #1409 writes it.
   auditScope Json?   @map("audit_scope")

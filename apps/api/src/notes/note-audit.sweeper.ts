@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import type { NoteErrorAnalysis } from '@knowledge/contracts';
 import { Ticker } from '../common/ticker.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { readAuditDetails, replaceWorkspaceFindings, stampAudit } from './note-audit.persist.js';
@@ -43,6 +44,14 @@ const BATCH = 50;
  * once. A failed or cancelled run touches nothing — its workspace keeps the
  * previous set, because erasing a good one on a transient failure is the loss a
  * person cannot see.
+ *
+ * #1448: the note-level error analysis is one pass's, not a merge of every
+ * pass's. Findings stay per workspace; the analysis follows the summary — the
+ * pass in the note's filed workspace, else the first in plan order — so a filed
+ * note's recap and its analysis never come from two different workspaces. That
+ * pass having no reading leaves the column untouched (it replaces no findings
+ * either); answering none clears it, because the column means “the last
+ * successful pass's analysis”, not “one ever”.
  */
 @Injectable()
 export class NoteAuditSweeper implements OnModuleInit, OnModuleDestroy {
@@ -103,7 +112,7 @@ export class NoteAuditSweeper implements OnModuleInit, OnModuleDestroy {
   private async settle(noteId: string, claimedAt: Date, now: Date): Promise<void> {
     const fresh = await this.prisma.note.findUnique({
       where: { id: noteId },
-      select: { auditClaimedAt: true },
+      select: { auditClaimedAt: true, workspaceId: true },
     });
     if (!fresh?.auditClaimedAt || fresh.auditClaimedAt.getTime() !== claimedAt.getTime()) return;
 
@@ -123,28 +132,43 @@ export class NoteAuditSweeper implements OnModuleInit, OnModuleDestroy {
     const byId = new Map(rows.map((row) => [row.id, row]));
     let succeeded = 0;
     let summary: string | null = null;
+    // The note-level analysis (#1448): what each succeeded pass's replace wrote,
+    // keyed by run — a run with no reading has no entry, which is what leaves
+    // the column untouched. `filed` is the plan-ordered succeeded list, because
+    // the analysis belongs to the pass in the note's filed workspace.
+    const written = new Map<string, NoteErrorAnalysis | null>();
+    const filed: Array<{ id: string; workspaceId: string }> = [];
     // `runIds` order is the plan's order — the filed workspace first — so the
     // recap is the first succeeded pass's, not whichever row Postgres returned.
     for (const runId of runIds) {
       const run = byId.get(runId);
       if (!run || run.status !== 'succeeded') continue;
       succeeded += 1;
+      filed.push({ id: run.id, workspaceId: run.workspaceId });
       if (summary === null && run.summary) summary = run.summary;
       // A succeeded pass that read nothing (no transcript, no model) carries no
       // `details.noteAudit`: it stamps the cycle but replaces nothing.
       if (readAuditDetails(run.details) === null) continue;
-      await replaceWorkspaceFindings(this.prisma, noteId, run);
+      const result = await replaceWorkspaceFindings(this.prisma, noteId, run);
+      written.set(run.id, result.errorAnalysis);
     }
 
     if (succeeded === 0) {
       await this.clearLease(noteId, claimedAt);
       return;
     }
+    // One pass owns the note-level analysis, the same one that supplies the
+    // recap: the note's filed workspace, else the first pass in plan order. A
+    // pass with no reading leaves the column as it was; one that answered none
+    // clears it, and a failed or cancelled pass is not a candidate at all.
+    const owner = filed.find((run) => run.workspaceId === fresh.workspaceId) ?? filed[0];
+    const errorAnalysis = owner && written.has(owner.id) ? written.get(owner.id)! : undefined;
     await stampAudit(this.prisma, noteId, {
       claimedAt,
       auditedAt: now,
       summary,
       skipped: skippedWorkspacesOf(payload),
+      errorAnalysis,
     });
   }
 

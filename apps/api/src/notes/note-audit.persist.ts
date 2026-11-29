@@ -1,6 +1,6 @@
-import type { NoteAuditFinding, NoteFindingKind } from '@knowledge/contracts';
+import type { NoteAuditFinding, NoteErrorAnalysis, NoteFindingKind } from '@knowledge/contracts';
 import { NOTE_FINDING_KINDS } from '@knowledge/contracts';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
 /**
@@ -9,12 +9,19 @@ import type { PrismaService } from '../prisma/prisma.service.js';
  * own stamps moved — in that order, each guarded, so a crash in between is
  * repaired by the next sweep instead of erasing a good set.
  *
+ * #1448 adds the note-level error analysis: the pass's answer carries note
+ * lines, the writer maps them to the ids of the rows it just created, and the
+ * stamp stores `{ wentWrong, cause, fix, findingIds }` in the one guarded write
+ * that moves `audited_at`.
+ *
  * Plain functions over a `Pick<PrismaService, …>`, the `note-audit.scope.ts`
  * shape: the sweeper calls them and a spec builds them by hand.
  */
 
 /** The house recap cap, the one `readNoteFindings` applies to a pass's summary. */
 const MAX_SUMMARY_CHARS = 2_000;
+/** The house `detail` cap `note-audit.read.ts` applies to each of the three fields. */
+const MAX_ANALYSIS_CHARS = 2_000;
 
 /** One finished pass as the sweeper reads it. */
 export interface NoteAuditRunRow {
@@ -27,6 +34,40 @@ export interface NoteAuditRunRow {
   details: unknown;
 }
 
+/** The stored analysis before the written rows exist: note lines, not ids. */
+export interface NoteAuditAnalysisReading {
+  wentWrong: string;
+  cause: string;
+  fix: string;
+  /** The note lines it rests on — one finding this pass kept answers each. */
+  segmentIndices: number[];
+}
+
+/** One finished pass's answer as the row holds it. */
+export interface NoteAuditDetailsReading {
+  findings: NoteAuditFinding[];
+  errorAnalysis: NoteAuditAnalysisReading | null;
+}
+
+/** What one workspace's replace wrote. */
+export interface WorkspaceFindingsWrite {
+  written: number;
+  /**
+   * The analysis with the written rows' real ids, or null when the pass
+   * answered none, answered a malformed one, or cited only lines it wrote no
+   * row for.
+   */
+  errorAnalysis: NoteErrorAnalysis | null;
+}
+
+/** A row `createManyAndReturn` hands back: the id, and what identifies its line. */
+interface WrittenFindingRow {
+  id: string;
+  kind: string;
+  segmentIndex: number;
+  documentId: string | null;
+}
+
 /**
  * The reading a pass produced, or `null` when the row holds no reading at all.
  *
@@ -37,8 +78,13 @@ export interface NoteAuditRunRow {
  * empty set. A malformed answer is `null` too, **fail soft and never throw**:
  * a bad JSON must not fail a note or erase a good set; the next successful
  * pass replaces it.
+ *
+ * #1448 re-validates the error analysis from the same object: a malformed one
+ * reads as absent while the findings still persist, because a broken analysis
+ * must not cost the pass its findings. The analysis keeps note lines here —
+ * the row's ids do not exist yet — and `replaceWorkspaceFindings` maps them.
  */
-export function readAuditDetails(details: unknown): NoteAuditFinding[] | null {
+export function readAuditDetails(details: unknown): NoteAuditDetailsReading | null {
   if (!details || typeof details !== 'object' || Array.isArray(details)) return null;
   const noteAudit = (details as { noteAudit?: unknown }).noteAudit;
   if (!noteAudit || typeof noteAudit !== 'object' || Array.isArray(noteAudit)) return null;
@@ -66,30 +112,38 @@ export function readAuditDetails(details: unknown): NoteAuditFinding[] | null {
       quote: typeof row.quote === 'string' && row.quote !== '' ? row.quote : null,
     });
   }
-  return findings;
+  return { findings, errorAnalysis: readAnalysisAnswer((noteAudit as { errorAnalysis?: unknown }).errorAnalysis) };
 }
 
 /**
  * Replace ONE workspace's set in one transaction, and answer what was written.
  *
- * `deleteMany` then `createMany`, in that order, inside `db.$transaction`: a
- * second persist of the same run leaves one set, and a workspace whose owner
- * left loses its findings on the next pass. The pages are read **before** the
- * transaction, one query for every distinct id, because `projectId` is a copy
- * of where the page lives at write time — a page that moved out of the
- * workspace (or was deleted) contributes `null`, never a foreign project id.
+ * `deleteMany` then `createManyAndReturn`, in that order, inside
+ * `db.$transaction`: a second persist of the same run leaves one set, and a
+ * workspace whose owner left loses its findings on the next pass. The pages are
+ * read **before** the transaction, one query for every distinct id, because
+ * `projectId` is a copy of where the page lives at write time — a page that
+ * moved out of the workspace (or was deleted) contributes `null`, never a
+ * foreign project id.
  *
  * A `gap` has no `documentId`, so its row carries null ids and a null
  * `projectId`: that is the row the read turns into a page-less `current`.
- * A row with no reading replaces nothing and writes nothing.
+ * A row with no reading replaces nothing and writes nothing — and, because the
+ * empty set still has to clear a previous one, an empty reading runs the delete
+ * and skips the insert (`createManyAndReturn` with no data is not a call).
+ *
+ * The analysis is written **after** the findings and with their real ids: the
+ * citation mapping is the rows' own `(kind, segmentIndex, documentId)`, never
+ * an array position, because `createManyAndReturn`'s order is not a contract.
  */
 export async function replaceWorkspaceFindings(
   db: Pick<PrismaService, 'noteFinding' | 'document' | '$transaction'>,
   noteId: string,
   run: NoteAuditRunRow,
-): Promise<number> {
-  const findings = readAuditDetails(run.details);
-  if (findings === null) return 0;
+): Promise<WorkspaceFindingsWrite> {
+  const reading = readAuditDetails(run.details);
+  if (reading === null) return { written: 0, errorAnalysis: null };
+  const findings = reading.findings;
   const documentIds = [...new Set(findings.flatMap((finding) => (finding.documentId ? [finding.documentId] : [])))];
   const pages = documentIds.length
     ? await db.document.findMany({
@@ -108,11 +162,16 @@ export async function replaceWorkspaceFindings(
     quote: finding.quote,
     segmentIndex: finding.segmentIndex,
   }));
+  let written: WrittenFindingRow[] = [];
   await db.$transaction(async (tx) => {
     await tx.noteFinding.deleteMany({ where: { noteId, workspaceId: run.workspaceId } });
-    await tx.noteFinding.createMany({ data });
+    if (data.length === 0) return;
+    written = await tx.noteFinding.createManyAndReturn({
+      data,
+      select: { id: true, kind: true, segmentIndex: true, documentId: true },
+    });
   });
-  return data.length;
+  return { written: data.length, errorAnalysis: withFindingIds(reading.errorAnalysis, written) };
 }
 
 /**
@@ -127,11 +186,22 @@ export async function replaceWorkspaceFindings(
  *
  * `skipped` is stored as its array, `[]` when nothing was skipped, so a reader
  * can tell “audited everything” from “never audited” by `auditedAt` alone.
+ *
+ * #1448: `errorAnalysis: undefined` leaves the column as it is (a pass with no
+ * reading, or a failed one), `null` clears it to SQL NULL with `Prisma.DbNull`
+ * — a plain `null` is refused on a nullable jsonb — and an object writes it.
+ * The column is the last successful pass's, never a merge of every pass's.
  */
 export async function stampAudit(
   db: Pick<PrismaService, 'note' | 'noteJob' | 'agentRun'>,
   noteId: string,
-  stamp: { claimedAt: Date; auditedAt: Date | null; summary: string | null; skipped: string[] },
+  stamp: {
+    claimedAt: Date;
+    auditedAt: Date | null;
+    summary: string | null;
+    skipped: string[];
+    errorAnalysis?: NoteErrorAnalysis | null;
+  },
 ): Promise<boolean> {
   const updated = await db.note.updateMany({
     where: { id: noteId, auditClaimedAt: stamp.claimedAt },
@@ -140,9 +210,65 @@ export async function stampAudit(
       summary: stamp.summary === null ? null : stamp.summary.slice(0, MAX_SUMMARY_CHARS),
       auditSkipped: stamp.skipped as unknown as Prisma.InputJsonValue,
       auditClaimedAt: null,
+      ...(stamp.errorAnalysis === undefined
+        ? {}
+        : {
+            errorAnalysis:
+              stamp.errorAnalysis === null
+                ? Prisma.DbNull
+                : (stamp.errorAnalysis as unknown as Prisma.InputJsonValue),
+          }),
     },
   });
   return updated.count > 0;
+}
+
+/**
+ * The stored analysis with the ids of the rows this pass wrote: each citation
+ * takes every row whose own `segmentIndex` it is, in the order
+ * `createManyAndReturn` returned them, and the citations ascend. An analysis
+ * whose citations map to no row is null — the wire type has no analysis without
+ * a reference, and the read never composes one.
+ */
+function withFindingIds(
+  analysis: NoteAuditAnalysisReading | null,
+  rows: readonly WrittenFindingRow[],
+): NoteErrorAnalysis | null {
+  if (analysis === null) return null;
+  const idsBySegment = new Map<number, string[]>();
+  for (const row of rows) {
+    const ids = idsBySegment.get(row.segmentIndex);
+    if (ids) ids.push(row.id);
+    else idsBySegment.set(row.segmentIndex, [row.id]);
+  }
+  const findingIds = analysis.segmentIndices.flatMap((segmentIndex) => idsBySegment.get(segmentIndex) ?? []);
+  if (findingIds.length === 0) return null;
+  return { wentWrong: analysis.wentWrong, cause: analysis.cause, fix: analysis.fix, findingIds };
+}
+
+/**
+ * The stored analysis, re-validated from the row: three non-blank prose fields
+ * each capped at the house `detail` cap, and an integer citation list that
+ * survives deduplication. Anything else is `null` — fail soft, the findings
+ * still persist.
+ */
+function readAnalysisAnswer(value: unknown): NoteAuditAnalysisReading | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const wentWrong = proseOf(row.wentWrong);
+  const cause = proseOf(row.cause);
+  const fix = proseOf(row.fix);
+  if (wentWrong === null || cause === null || fix === null) return null;
+  const raw = Array.isArray(row.segmentIndices) ? row.segmentIndices : null;
+  if (!raw || raw.some((index) => typeof index !== 'number' || !Number.isInteger(index))) return null;
+  const segmentIndices = [...new Set(raw as number[])].sort((a, b) => a - b);
+  if (segmentIndices.length === 0) return null;
+  return { wentWrong, cause, fix, segmentIndices };
+}
+
+/** A required prose field: trimmed and capped, or null when absent or blank. */
+function proseOf(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value.trim().slice(0, MAX_ANALYSIS_CHARS) : null;
 }
 
 /** The closed finding-kind set, read from the contract rather than spelled twice. */

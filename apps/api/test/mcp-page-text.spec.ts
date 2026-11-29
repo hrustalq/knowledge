@@ -106,6 +106,7 @@ const PLAIN: Record<string, string> = {
   knowledge_ingest: 'the queued job',
   knowledge_create_document: 'ids of the caller\'s new page',
   knowledge_create_note: 'ids and status of the caller\'s own write',
+  knowledge_reaudit_note: 'the queued pass’s audit state, the caller’s own stamps',
   knowledge_start_upload: 'an upload ticket',
   knowledge_finalize_upload: 'ids and status of the caller\'s write',
   knowledge_create_release_tag: 'the tag the caller made',

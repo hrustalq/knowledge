@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Prisma } from '@prisma/client';
 import { NoteAuditSweeper } from '../src/notes/note-audit.sweeper.js';
 import { AUDIT_LEASE_MS, AUDIT_SETTLE_GRACE_MS } from '../src/notes/notes.constants.js';
 
@@ -20,6 +21,10 @@ interface NoteRow {
   auditedAt: Date | null;
   summary: string | null;
   auditSkipped: unknown;
+  /** The note's current filing; the analysis follows the pass here (#1448). */
+  workspaceId?: string | null;
+  /** The stored analysis, as the stamp leaves it. */
+  errorAnalysis?: unknown;
 }
 
 interface RunRow {
@@ -41,6 +46,7 @@ interface JobRow {
 }
 
 interface StoredFinding {
+  id?: string;
   noteId: string;
   workspaceId: string;
   projectId: string | null;
@@ -66,11 +72,23 @@ const note = (over: Partial<NoteRow> = {}): NoteRow => ({
   auditedAt: null,
   summary: null,
   auditSkipped: null,
+  workspaceId: null,
   ...over,
 });
 
-/** The 3.3 `details` shape one pass leaves. */
-const detailsOf = (findings: unknown[]) => ({ noteAudit: { findings, dropped: [] } });
+/** The 3.3 `details` shape one pass leaves, with #1448's analysis beside the findings. */
+const detailsOf = (findings: unknown[], errorAnalysis?: unknown) => ({
+  noteAudit: { findings, dropped: [], ...(errorAnalysis === undefined ? {} : { errorAnalysis }) },
+});
+
+/** The analysis a pass answers, before the sweeper maps its lines to ids. */
+const analysisOf = (over: Record<string, unknown> = {}) => ({
+  wentWrong: 'the deploy failed',
+  cause: 'the rollback never ran',
+  fix: 'run the rollback first',
+  segmentIndices: [0],
+  ...over,
+});
 
 function harness(
   options: { notes?: NoteRow[]; runs?: RunRow[]; jobs?: JobRow[]; pages?: PageRow[]; stored?: StoredFinding[] } = {},
@@ -80,6 +98,7 @@ function harness(
   const jobs = options.jobs ?? [];
   const pages = options.pages ?? [];
   const store: StoredFinding[] = [...(options.stored ?? [])];
+  let minted = 0;
   const prisma = {
     note: {
       findMany: vi.fn(
@@ -100,15 +119,22 @@ function harness(
             .slice(0, args.take)
             .map((row) => ({ id: row.id, auditClaimedAt: row.auditClaimedAt })),
       ),
-      // The lease re-read before persisting: the row as it stands now.
+      // The lease re-read before persisting: the row as it stands now, with the
+      // filing the analysis follows (#1448).
       findUnique: vi.fn(async (args: { where: { id: string } }) => {
         const row = notes.find((candidate) => candidate.id === args.where.id);
-        return row ? { auditClaimedAt: row.auditClaimedAt } : null;
+        return row ? { auditClaimedAt: row.auditClaimedAt, workspaceId: row.workspaceId ?? null } : null;
       }),
       updateMany: vi.fn(
         async (args: {
           where: { id: string; auditClaimedAt: Date | null };
-          data: { auditClaimedAt: null; auditedAt?: Date | null; summary?: string | null; auditSkipped?: unknown };
+          data: {
+            auditClaimedAt: null;
+            auditedAt?: Date | null;
+            summary?: string | null;
+            auditSkipped?: unknown;
+            errorAnalysis?: unknown;
+          };
         }) => {
           const row = notes.find((candidate) => candidate.id === args.where.id);
           if (!row) return { count: 0 };
@@ -122,6 +148,7 @@ function harness(
           if ('auditedAt' in args.data) row.auditedAt = args.data.auditedAt ?? null;
           if ('summary' in args.data) row.summary = args.data.summary ?? null;
           if ('auditSkipped' in args.data) row.auditSkipped = args.data.auditSkipped;
+          if ('errorAnalysis' in args.data) row.errorAnalysis = args.data.errorAnalysis;
           return { count: 1 };
         },
       ),
@@ -164,9 +191,14 @@ function harness(
         }
         return { count: removed };
       }),
-      createMany: vi.fn(async (args: { data: StoredFinding[] }) => {
-        store.push(...args.data);
-        return { count: args.data.length };
+      createManyAndReturn: vi.fn(async (args: { data: StoredFinding[] }) => {
+        const rows = args.data.map((row) => {
+          minted += 1;
+          return { id: `id-${minted}`, kind: row.kind, segmentIndex: row.segmentIndex, documentId: row.documentId };
+        });
+        args.data.forEach((row, at) => store.push({ ...row, id: rows[at]!.id }));
+        // Out of order on purpose: the mapping is by the rows' own fields.
+        return [...rows].reverse();
       }),
     },
     document: {
@@ -388,7 +420,15 @@ describe('NoteAuditSweeper — one settled cycle, one persist (#1439)', () => {
     expect(prisma.note.updateMany).toHaveBeenCalledTimes(1);
     expect(prisma.note.updateMany).toHaveBeenCalledWith({
       where: { id: 'n1', auditClaimedAt: lease },
-      data: { auditedAt: now, summary: 'first recap', auditSkipped: ['ws4'], auditClaimedAt: null },
+      data: {
+        auditedAt: now,
+        summary: 'first recap',
+        auditSkipped: ['ws4'],
+        auditClaimedAt: null,
+        // The owning pass read its workspace but answered no analysis (#1448):
+        // a reading with no analysis clears the column.
+        errorAnalysis: Prisma.DbNull,
+      },
     });
     expect(notes[0]!.auditedAt).toEqual(now);
     expect(notes[0]!.auditSkipped).toEqual(['ws4']);
@@ -424,7 +464,7 @@ describe('NoteAuditSweeper — one settled cycle, one persist (#1439)', () => {
     // …and the cycle is still a cycle: it read something, so it stamps.
     expect(prisma.note.updateMany).toHaveBeenCalledWith({
       where: { id: 'n1', auditClaimedAt: lease },
-      data: { auditedAt: now, summary: 'ok', auditSkipped: [], auditClaimedAt: null },
+      data: { auditedAt: now, summary: 'ok', auditSkipped: [], auditClaimedAt: null, errorAnalysis: Prisma.DbNull },
     });
     expect(notes[0]!.auditedAt).toEqual(now);
   });
@@ -536,7 +576,210 @@ describe('NoteAuditSweeper — one settled cycle, one persist (#1439)', () => {
     // n1's latest job is n2's: it is not this note's cycle.
     expect(prisma.agentRun.findMany).not.toHaveBeenCalled();
     expect(prisma.noteFinding.deleteMany).not.toHaveBeenCalled();
-    expect(prisma.noteFinding.createMany).not.toHaveBeenCalled();
+    expect(prisma.noteFinding.createManyAndReturn).not.toHaveBeenCalled();
     expect(store.map((row) => row.workspaceId)).toEqual(['ws1']);
+  });
+});
+
+describe('NoteAuditSweeper — which pass owns the note-level analysis (#1448)', () => {
+  const claimedAt = () => ago(5 * 60_000);
+  /** The data of the last stamp — the one guarded write that moves the column. */
+  const stampData = (prisma: ReturnType<typeof harness>['prisma']) =>
+    (prisma.note.updateMany.mock.calls.at(-1)![0] as { data: Record<string, unknown> }).data;
+
+  it('the filed workspace’s pass wins over an earlier pass in plan order — a note re-filed mid-audit', async () => {
+    const lease = claimedAt();
+    const { sweeper, prisma, store } = harness({
+      // The cycle was planned while the note was unfiled, and the person filed
+      // it to ws2 before the passes settled.
+      notes: [note({ id: 'n1', auditClaimedAt: lease, workspaceId: 'ws2' })],
+      pages: [
+        { id: 'd1', projectId: 'p1', workspaceId: 'ws1' },
+        { id: 'd2', projectId: 'p2', workspaceId: 'ws2' },
+      ],
+      runs: [
+        {
+          id: 'run-1',
+          workspaceId: 'ws1',
+          subjectKey: 'note:n1',
+          status: 'succeeded',
+          details: detailsOf([findingOf('ws1', 'd1')], analysisOf({ wentWrong: 'from ws1' })),
+        },
+        {
+          id: 'run-2',
+          workspaceId: 'ws2',
+          subjectKey: 'note:n1',
+          status: 'succeeded',
+          details: detailsOf([findingOf('ws2', 'd2')], analysisOf({ wentWrong: 'from ws2' })),
+        },
+      ],
+      jobs: [{ noteId: 'n1', type: 'audit', status: 'done', payload: { runs: 2, skipped: 0, runIds: ['run-1', 'run-2'] } }],
+    });
+
+    await sweeper.sweep(now);
+
+    const filedRow = store.find((row) => row.workspaceId === 'ws2')!;
+    expect(stampData(prisma).errorAnalysis).toEqual({
+      wentWrong: 'from ws2',
+      cause: 'the rollback never ran',
+      fix: 'run the rollback first',
+      findingIds: [filedRow.id],
+    });
+  });
+
+  it('an unfiled note takes the first succeeded pass in plan order', async () => {
+    const lease = claimedAt();
+    const { sweeper, prisma, store } = harness({
+      notes: [note({ id: 'n1', auditClaimedAt: lease })],
+      pages: [
+        { id: 'd1', projectId: 'p1', workspaceId: 'ws1' },
+        { id: 'd2', projectId: 'p2', workspaceId: 'ws2' },
+      ],
+      runs: [
+        {
+          id: 'run-1',
+          workspaceId: 'ws1',
+          subjectKey: 'note:n1',
+          status: 'succeeded',
+          details: detailsOf([findingOf('ws1', 'd1')], analysisOf({ wentWrong: 'from ws1' })),
+        },
+        {
+          id: 'run-2',
+          workspaceId: 'ws2',
+          subjectKey: 'note:n1',
+          status: 'succeeded',
+          details: detailsOf([findingOf('ws2', 'd2')], analysisOf({ wentWrong: 'from ws2' })),
+        },
+      ],
+      jobs: [{ noteId: 'n1', type: 'audit', status: 'done', payload: { runs: 2, skipped: 0, runIds: ['run-1', 'run-2'] } }],
+    });
+
+    await sweeper.sweep(now);
+
+    expect(stampData(prisma).errorAnalysis).toMatchObject({ wentWrong: 'from ws1', findingIds: ['id-1'] });
+    expect(store).toHaveLength(2);
+  });
+
+  it('a failed pass never owns it, even when its answer carries an analysis', async () => {
+    const lease = claimedAt();
+    const { sweeper, prisma } = harness({
+      notes: [note({ id: 'n1', auditClaimedAt: lease, workspaceId: 'ws1' })],
+      pages: [{ id: 'd2', projectId: 'p2', workspaceId: 'ws2' }],
+      runs: [
+        {
+          id: 'run-1',
+          workspaceId: 'ws1',
+          subjectKey: 'note:n1',
+          status: 'failed',
+          details: detailsOf([], analysisOf({ wentWrong: 'from the failed pass' })),
+        },
+        {
+          id: 'run-2',
+          workspaceId: 'ws2',
+          subjectKey: 'note:n1',
+          status: 'succeeded',
+          details: detailsOf([findingOf('ws2', 'd2')], analysisOf({ wentWrong: 'from ws2' })),
+        },
+      ],
+      jobs: [{ noteId: 'n1', type: 'audit', status: 'done', payload: { runs: 2, skipped: 0, runIds: ['run-1', 'run-2'] } }],
+    });
+
+    await sweeper.sweep(now);
+
+    expect(stampData(prisma).errorAnalysis).toMatchObject({ wentWrong: 'from ws2' });
+  });
+
+  it('a pass with no reading leaves the column untouched, even when a later pass answered one', async () => {
+    const lease = claimedAt();
+    const { sweeper, prisma, notes } = harness({
+      notes: [
+        note({
+          id: 'n1',
+          auditClaimedAt: lease,
+          workspaceId: 'ws1',
+          errorAnalysis: { wentWrong: 'the analysis an earlier cycle stored' },
+        }),
+      ],
+      pages: [{ id: 'd2', projectId: 'p2', workspaceId: 'ws2' }],
+      runs: [
+        // The filed workspace's pass had no transcript and no model: it read
+        // nothing, so it owns nothing — the column keeps what it held.
+        { id: 'run-1', workspaceId: 'ws1', subjectKey: 'note:n1', status: 'succeeded', summary: 'no model' },
+        {
+          id: 'run-2',
+          workspaceId: 'ws2',
+          subjectKey: 'note:n1',
+          status: 'succeeded',
+          details: detailsOf([findingOf('ws2', 'd2')], analysisOf({ wentWrong: 'from ws2' })),
+        },
+      ],
+      jobs: [{ noteId: 'n1', type: 'audit', status: 'done', payload: { runs: 2, skipped: 0, runIds: ['run-1', 'run-2'] } }],
+    });
+
+    await sweeper.sweep(now);
+
+    expect('errorAnalysis' in stampData(prisma)).toBe(false);
+    expect(notes[0]!.errorAnalysis).toEqual({ wentWrong: 'the analysis an earlier cycle stored' });
+    // The later pass still replaced its own workspace's findings.
+    expect(notes[0]!.auditedAt).toEqual(now);
+  });
+
+  it('a reading with no analysis clears the column: the last successful pass’s, not one ever', async () => {
+    const lease = claimedAt();
+    const { sweeper, prisma, notes } = harness({
+      notes: [
+        note({ id: 'n1', auditClaimedAt: lease, workspaceId: 'ws1', errorAnalysis: { wentWrong: 'an earlier answer' } }),
+      ],
+      pages: [{ id: 'd1', projectId: 'p1', workspaceId: 'ws1' }],
+      runs: [
+        {
+          id: 'run-1',
+          workspaceId: 'ws1',
+          subjectKey: 'note:n1',
+          status: 'succeeded',
+          // The note no longer reports a failure, so the pass answers no analysis.
+          details: detailsOf([findingOf('ws1', 'd1')]),
+        },
+      ],
+      jobs: [{ noteId: 'n1', type: 'audit', status: 'done', payload: { runs: 1, skipped: 0, runIds: ['run-1'] } }],
+    });
+
+    await sweeper.sweep(now);
+
+    expect(stampData(prisma).errorAnalysis).toBe(Prisma.DbNull);
+    expect(notes[0]!.errorAnalysis).toBe(Prisma.DbNull);
+  });
+
+  it('a crash between the replace and the stamp re-maps the ids on the next tick', async () => {
+    const lease = claimedAt();
+    const { sweeper, prisma, notes, store } = harness({
+      notes: [note({ id: 'n1', auditClaimedAt: lease, workspaceId: 'ws1' })],
+      pages: [{ id: 'd1', projectId: 'p1', workspaceId: 'ws1' }],
+      runs: [
+        {
+          id: 'run-1',
+          workspaceId: 'ws1',
+          subjectKey: 'note:n1',
+          status: 'succeeded',
+          details: detailsOf([findingOf('ws1', 'd1')], analysisOf()),
+        },
+      ],
+      jobs: [{ noteId: 'n1', type: 'audit', status: 'done', payload: { runs: 1, skipped: 0, runIds: ['run-1'] } }],
+    });
+    // The first tick writes the findings, then dies before the stamp.
+    prisma.note.updateMany.mockRejectedValueOnce(new Error('the process died'));
+
+    await sweeper.sweep(now);
+
+    expect(notes[0]!.auditedAt).toBeNull();
+    expect(store.map((row) => row.id)).toEqual(['id-1']);
+
+    // The lease is still held, so the next tick repeats the replace — fresh
+    // ids — and stamps once with the ids it just wrote, not the dead ones.
+    await sweeper.sweep(now);
+
+    expect(store.map((row) => row.id)).toEqual(['id-2']);
+    expect(stampData(prisma).errorAnalysis).toMatchObject({ findingIds: ['id-2'] });
+    expect(notes[0]!.auditedAt).toEqual(now);
   });
 });

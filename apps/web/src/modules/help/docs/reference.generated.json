@@ -4992,6 +4992,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/notes/search",
+      "tag": "notes",
+      "summary": "Search your own notes by their own words; every hit cites the transcript segment it matched",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/notifications",
       "tag": "notifications",
       "summary": "The caller's inbox, newest first. Coalesced rows carry metadata.count (docs/features/22)",
@@ -6953,6 +6963,40 @@
       ]
     },
     {
+      "name": "knowledge_create_note",
+      "description": "Create one of your own notes, from a transcript or from an https link to a recording the server fetches once. Your note, owned by you: nobody else sees it and it never appears in knowledge_search. Pass exactly one source — `transcript` or `audioUrl` — and omit `workspaceId` to file it where your key is pinned.",
+      "inputs": [
+        {
+          "name": "title",
+          "optional": false
+        },
+        {
+          "name": "occurredAt",
+          "optional": true
+        },
+        {
+          "name": "language",
+          "optional": true
+        },
+        {
+          "name": "workspaceId",
+          "optional": true
+        },
+        {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "transcript",
+          "optional": true
+        },
+        {
+          "name": "audioUrl",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "knowledge_create_release_tag",
       "description": "Name an instant (now, or `at`) so the graph can later be read as of it with asOf=tag:<name>. Names are unique per workspace.",
       "inputs": [
@@ -8245,6 +8289,16 @@
       ]
     },
     {
+      "name": "knowledge_reaudit_note",
+      "description": "Queue the note auditor again for one of your own notes: it re-reads every workspace you can open and rewrites the note’s findings, its summary and its error analysis, spending your model budget. A workspace key pinned to one workspace cannot re-audit, because a pass reads every workspace its owner can open. A note that is not ready, whose audit scope is off, or whose audit is already running is refused.",
+      "inputs": [
+        {
+          "name": "noteId",
+          "optional": false
+        }
+      ]
+    },
+    {
       "name": "knowledge_regenerate_wiki",
       "description": "",
       "inputs": [
@@ -8466,6 +8520,24 @@
         },
         {
           "name": "to",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "knowledge_search_notes",
+      "description": "Search your own notes by their own words — the transcripts, lexically and semantically, fused. Each hit carries the transcript segment it matched (`segmentIndex`) and a `snippet` of it. Only your own notes; page search (`knowledge_search`) never returns a note. A pinned key sees only notes filed to its workspace.",
+      "inputs": [
+        {
+          "name": "q",
+          "optional": false
+        },
+        {
+          "name": "limit",
+          "optional": true
+        },
+        {
+          "name": "workspaceId",
           "optional": true
         }
       ]

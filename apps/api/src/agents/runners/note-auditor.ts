@@ -35,7 +35,10 @@ export const noteAuditorRunner: AgentRunner = { key: 'note-auditor', run: auditP
  * findings ride on the run's `details` for 3.4 (#1439) to write, and the
  * generic `findings` array stays empty because a note finding is not an
  * `AgentFinding` — it has no title, and it has a segment index and a revision
- * quote the generic shape cannot carry.
+ * quote the generic shape cannot carry. The answer's error analysis (#1448)
+ * rides beside them, reduced to the note lines it may cite: the reader drops a
+ * citation no kept finding answers, and the sweeper turns those lines into the
+ * ids of the rows it writes.
  */
 async function auditPass(
   svc: AgentServices,
@@ -131,6 +134,15 @@ async function auditPass(
       reading.summary ??
       t('agent.noteAudit.summary', { count: reading.findings.length, workspaces: 1 }),
     findings: [],
-    details: { noteAudit: { findings: reading.findings, dropped: reading.dropped } },
+    // #1448: the analysis rides beside the findings. Its citations are note
+    // lines here — the only thing a model can name — and the sweeper maps them
+    // to the ids of the rows it writes.
+    details: {
+      noteAudit: {
+        findings: reading.findings,
+        dropped: reading.dropped,
+        errorAnalysis: reading.errorAnalysis,
+      },
+    },
   };
 }

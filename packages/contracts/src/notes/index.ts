@@ -74,6 +74,26 @@ export interface NoteAuditInfo {
 }
 
 /**
+ * The auditor's error analysis (docs/features/88 § Cross-workspace audit): what
+ * one pass made of a note that reports something going wrong. `wentWrong` is
+ * the failure as the note states it, `cause` why the pages the pass read say it
+ * happened (“the pages do not state a cause” when they do not), and `fix` what
+ * to do about it. `findingIds` are `note_findings` ids of the pass that wrote
+ * the analysis, so every claim in it points at something that pass persisted.
+ *
+ * The stored column is the last successful pass's, so a later pass that answers
+ * no analysis clears it; a note audited before this field existed carries none,
+ * and a reader treats a stored analysis whose findings no longer open as absent
+ * rather than as a claim.
+ */
+export interface NoteErrorAnalysis {
+  wentWrong: string;
+  cause: string;
+  fix: string;
+  findingIds: string[];
+}
+
+/**
  * One stored finding as the note's owner reads it now (docs/features/88 §
  * Cross-workspace audit). `state` is re-derived on every read, never trusted
  * as stored: `withheld` strips the page's ids, title, quote and link, because
@@ -233,6 +253,14 @@ export interface NoteDetail extends NoteInfo {
   findings?: NoteFindingGroup[];
   /** The audit block, derived on read. Filled only by `GET /v1/notes/:id`. */
   audit?: NoteAuditInfo;
+  /**
+   * The auditor's error analysis, or null when the last successful pass
+   * answered none. The API always sends it on a detail read (`GET
+   * /v1/notes/:id`, `knowledge_get_note`); a create, a patch and a re-audit
+   * answer the note alone, so it is absent there and an absent value reads as
+   * `null`.
+   */
+  errorAnalysis?: NoteErrorAnalysis | null;
 }
 
 export interface NoteListResponse {

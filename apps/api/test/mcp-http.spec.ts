@@ -1,4 +1,4 @@
-import { Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -383,6 +383,9 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     create: vi.fn(async (_p: Principal, dto: { title: string; workspaceId?: string; transcript?: unknown[] }) => ({
       note: { noteId: 'n-created', title: dto.title, status: 'ready', workspaceId: dto.workspaceId ?? null, transcript: dto.transcript ?? null },
     })),
+    // The re-audit (#1448): the route's service path, then the audit block.
+    reaudit: vi.fn(async () => ({ note: { noteId: 'n-reaudited', status: 'ready' } })),
+    auditInfo: vi.fn(async () => ({ status: 'running', auditedAt: null, skipped: [] })),
     assertEnabled: vi.fn(async () => undefined),
   };
   const noteSettings = { availableFor: vi.fn(async () => true) };
@@ -516,7 +519,7 @@ describe('McpService over a principal', () => {
     const filed = MCP_TOOLSET_KEYS.flatMap((key) => [...MCP_TOOLSETS[key].tools]);
     expect(new Set(filed).size, 'a tool is filed in two toolsets').toBe(filed.length);
     expect([...filed].sort()).toEqual(offered);
-    // 93 registered: nothing was dropped for want of a toolset.
+    // 94 registered: nothing was dropped for want of a toolset.
     expect(Object.keys((server as unknown as { _registeredTools: object })._registeredTools).sort()).toEqual(offered);
   });
 
@@ -2830,10 +2833,14 @@ describe('the notes toolset (#1410)', () => {
     const readKey = await connect(service(accessWith('viewer')).mcp, read());
     expect(readKey.getInstructions() ?? '').toMatch(/knowledge_search_notes/);
     expect(readKey.getInstructions() ?? '').not.toMatch(/knowledge_create_note/);
+    // #1448: the re-audit spends the person's budget, so only a key offered it
+    // is told about it.
+    expect(readKey.getInstructions() ?? '').not.toMatch(/knowledge_reaudit_note/);
 
     const writeKey = await connect(service(accessWith('viewer')).mcp, write());
     expect(writeKey.getInstructions() ?? '').toMatch(/knowledge_create_note/);
     expect(writeKey.getInstructions() ?? '').toMatch(/knowledge_search_notes/);
+    expect(writeKey.getInstructions() ?? '').toMatch(/knowledge_reaudit_note queues the auditor again/);
   });
 
   it("withholds every notes tool, the section and the instructions while the person's switch is off", async () => {
@@ -2841,8 +2848,14 @@ describe('the notes toolset (#1410)', () => {
     const principal = write();
     const client = await connect(s.mcp, principal, { offToolsets: ['notes'] });
     const names = (await client.listTools()).tools.map((t) => t.name);
-    const NOTE_TOOLS = /knowledge_(list_notes|get_note|search_notes|create_note)/;
-    for (const name of ['knowledge_list_notes', 'knowledge_get_note', 'knowledge_search_notes', 'knowledge_create_note']) {
+    const NOTE_TOOLS = /knowledge_(list_notes|get_note|search_notes|create_note|reaudit_note)/;
+    for (const name of [
+      'knowledge_list_notes',
+      'knowledge_get_note',
+      'knowledge_search_notes',
+      'knowledge_create_note',
+      'knowledge_reaudit_note',
+    ]) {
       expect(names).not.toContain(name);
     }
     expect(client.getInstructions() ?? '').not.toMatch(NOTE_TOOLS);
@@ -2991,6 +3004,90 @@ describe('the notes toolset (#1410)', () => {
     expect(text.match(/<\s*\/\s*note/giu)).toHaveLength(1);
   });
 
+  it('offers the re-audit only to a write key, marked as a write (#1448)', async () => {
+    const reads = await (await connect(service(accessWith('viewer')).mcp, read())).listTools();
+    expect(reads.tools.map((t) => t.name)).not.toContain('knowledge_reaudit_note');
+
+    const writes = await (await connect(service(accessWith('viewer')).mcp, write())).listTools();
+    const tool = writes.tools.find((t) => t.name === 'knowledge_reaudit_note');
+    expect(tool).toBeDefined();
+    expect(tool?.annotations?.readOnlyHint).toBe(false);
+
+    // A capture key reads and never writes: the re-audit is not offered either.
+    const captures = await (
+      await connect(service(accessWith('editor')).mcp, keyPrincipal({ id: 'k', scope: 'capture', workspaceId: null }))
+    ).listTools();
+    expect(captures.tools.map((t) => t.name)).not.toContain('knowledge_reaudit_note');
+  });
+
+  it('queues a pass and answers the audit block, plain (#1448)', async () => {
+    const s = service(accessWith('viewer'));
+    const principal = write();
+
+    const res = await (await connect(s.mcp, principal)).callTool({ name: 'knowledge_reaudit_note', arguments: { noteId: NOTE } });
+
+    expect(res.isError).toBeFalsy();
+    // The service's own refusals ran first, then the note was claimed.
+    expect(s.notes.reaudit).toHaveBeenCalledWith(principal, NOTE);
+    // The acknowledgement is the queued pass's audit state, the caller's own
+    // stamps — plain, and deliberately not `get`: no references, no findings.
+    expect(JSON.parse(textOf(res))).toEqual({ audit: { status: 'running', auditedAt: null, skipped: [] } });
+    expect(s.notes.auditInfo).toHaveBeenCalledWith(principal, NOTE);
+    expect(s.notes.get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a pinned key', new ForbiddenException('error.auth.apiKeyWorkspace')],
+    ['another owner', new NotFoundException()],
+    ['a note whose audit scope is off', new ConflictException('error.note.auditDisabled')],
+    ['a live audit', new ConflictException('error.note.auditRunning')],
+  ])('surfaces the service’s refusal for %s, and reads nothing more', async (_label, refusal) => {
+    const s = service(accessWith('viewer'));
+    s.notes.reaudit.mockRejectedValueOnce(refusal);
+
+    const res = await (await connect(s.mcp, write())).callTool({ name: 'knowledge_reaudit_note', arguments: { noteId: NOTE } });
+
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toBe((refusal as Error).message);
+    // A refusal is a refusal: nothing was acknowledged, so no audit block was read.
+    expect(s.notes.auditInfo).not.toHaveBeenCalled();
+  });
+
+  it('names all five tools in the skill, and says the recap and analysis are stored (#1448)', async () => {
+    const s = service(accessWith('viewer'));
+    const principal = write();
+    vi.spyOn(s.mcp, 'whoami').mockResolvedValue(whoamiOf(principal));
+
+    const skill = await s.mcp.skillFor(principal);
+
+    for (const name of [
+      'knowledge_create_note',
+      'knowledge_list_notes',
+      'knowledge_get_note',
+      'knowledge_search_notes',
+      'knowledge_reaudit_note',
+    ]) {
+      expect(skill, name).toContain(`\`${name}\``);
+    }
+    expect(skill).toContain('### Your notes');
+    expect(skill).toMatch(/`summary` and `errorAnalysis` are the auditor's own stored fields/);
+    // There is no recap or analysis tool, and the skill must not invent one.
+    expect(skill).not.toMatch(/knowledge_recap|knowledge_analyze/);
+  });
+
+  it('a read key’s skill names no re-audit and no create: a write tool it cannot run', async () => {
+    const s = service(accessWith('viewer'));
+    const principal = read();
+    vi.spyOn(s.mcp, 'whoami').mockResolvedValue(whoamiOf(principal));
+
+    const skill = await s.mcp.skillFor(principal);
+
+    expect(skill).toContain('### Your notes');
+    expect(skill).toContain('`knowledge_list_notes`');
+    expect(skill).not.toContain('`knowledge_reaudit_note`');
+    expect(skill).not.toContain('`knowledge_create_note`');
+  });
+
   it('has knowledge_whoami report the toolset', async () => {
     const s = service(accessWith('viewer'));
     const principal = write();
@@ -3024,7 +3121,8 @@ describe('the notes toolset (#1410)', () => {
     try {
       expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('knowledge_list_notes');
       expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('knowledge_create_note');
-      expect(client.getInstructions() ?? '').not.toMatch(/knowledge_(list_notes|get_note|search_notes|create_note)/);
+      expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('knowledge_reaudit_note');
+      expect(client.getInstructions() ?? '').not.toMatch(/knowledge_(list_notes|get_note|search_notes|create_note|reaudit_note)/);
     } finally {
       quiet.mockRestore();
       await close();

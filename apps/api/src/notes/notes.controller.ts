@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { NoteDetailResponse, NoteListResponse } from '@knowledge/contracts';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Redirect } from '@nestjs/common';
+import { ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { CreateNoteResponse, NoteAudioResponse, NoteDetailResponse, NoteListResponse } from '@knowledge/contracts';
 import { CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
-import { CreateNoteDto, ListNotesQueryDto, UpdateNoteDto } from './dto/notes.dto.js';
+import { CreateNoteDto, ListNotesQueryDto, ReserveNoteAudioDto, UpdateNoteDto } from './dto/notes.dto.js';
 import { NotesService } from './notes.service.js';
 
 /**
@@ -16,6 +16,10 @@ import { NotesService } from './notes.service.js';
  * capture key on every non-GET route that has no `@Access`. Whether notes exist
  * for this caller at all is `NotesService.assertEnabled`, asked first in every
  * handler because it is a setting, not a route shape.
+ *
+ * The audio routes are the memo reserve → presigned PUT → finalize shape
+ * (#1425). `GET :id/audio` is the memo one too: authorize, then 302 to a signed
+ * URL, because `<audio>` cannot send an Authorization header.
  */
 @ApiTags('notes')
 @Controller('v1/notes')
@@ -23,9 +27,9 @@ export class NotesController {
   constructor(private readonly notes: NotesService) {}
 
   @Post()
-  @Returns('NoteDetailResponse')
-  @ApiOperation({ summary: 'Create a note from a transcript: masked, filed and ready to read' })
-  async create(@Body() dto: CreateNoteDto, @CurrentPrincipal() principal: Principal): Promise<NoteDetailResponse> {
+  @Returns('CreateNoteResponse')
+  @ApiOperation({ summary: 'Create a note from a transcript, or reserve a recording and get its presigned upload URL' })
+  async create(@Body() dto: CreateNoteDto, @CurrentPrincipal() principal: Principal): Promise<CreateNoteResponse> {
     await this.notes.assertEnabled(principal);
     return this.notes.create(principal, dto);
   }
@@ -44,6 +48,37 @@ export class NotesController {
   async get(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<NoteDetailResponse> {
     await this.notes.assertEnabled(principal);
     return this.notes.get(principal, id);
+  }
+
+  @Post(':id/audio')
+  @Returns('NoteAudioResponse')
+  @ApiOperation({ summary: 'Reserve a recording again for a note still in draft, and get its presigned upload URL' })
+  async reserveAudio(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReserveNoteAudioDto,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<NoteAudioResponse> {
+    await this.notes.assertEnabled(principal);
+    return this.notes.reserveAudio(principal, id, dto);
+  }
+
+  @Post(':id/audio/finalize')
+  @Returns('NoteDetailResponse')
+  @ApiOperation({ summary: 'Confirm the recording landed: the note becomes transcribing and its transcription is queued' })
+  async finalizeAudio(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<NoteDetailResponse> {
+    await this.notes.assertEnabled(principal);
+    return this.notes.finalizeAudio(principal, id);
+  }
+
+  @Get(':id/audio')
+  @Redirect(undefined, 302)
+  @ApiExcludeEndpoint() // binary redirect; not useful in the generated client
+  async audio(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<{ url: string; statusCode: number }> {
+    await this.notes.assertEnabled(principal);
+    return { url: await this.notes.audioUrl(principal, id), statusCode: 302 };
   }
 
   @Patch(':id')

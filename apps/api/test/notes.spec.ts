@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  GoneException,
+  NotFoundException,
+  PayloadTooLargeException,
+  UnsupportedMediaTypeException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -11,8 +19,9 @@ import { NoteAccessService } from '../src/notes/note-access.service.js';
 import { NoteSettingsService } from '../src/notes/note-settings.service.js';
 import { NotesService } from '../src/notes/notes.service.js';
 import { NotesController } from '../src/notes/notes.controller.js';
-import { UpdateNoteDto } from '../src/notes/dto/notes.dto.js';
+import { CreateNoteDto, UpdateNoteDto } from '../src/notes/dto/notes.dto.js';
 import { noteFilterFor, noteScopeFor } from '../src/notes/note-scope.js';
+import { StorageService } from '../src/storage/storage.service.js';
 import { MeController } from '../src/auth/me.controller.js';
 
 /**
@@ -29,13 +38,17 @@ const pinned = { ...session, apiKey: { id: 'k', scope: 'write', workspaceId: 'w1
 
 /** A fake PrismaService, the `memos.spec.ts` shape: only the calls the services make. */
 function fakePrisma() {
-  return {
+  const prisma = {
     note: {
       findFirst: vi.fn().mockResolvedValue(null),
       create: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       delete: vi.fn(),
+    },
+    noteJob: {
+      create: vi.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ id: 'job-1', ...data })),
     },
     noteSettings: {
       findUnique: vi.fn().mockResolvedValue(null),
@@ -45,18 +58,39 @@ function fakePrisma() {
       findUnique: vi.fn().mockResolvedValue(null),
     },
   };
+  // One transaction boundary: the callback gets the same fakes, so a spec can
+  // assert that the status move and the job row went through it together.
+  return { ...prisma, $transaction: vi.fn(async (fn: (tx: typeof prisma) => unknown) => fn(prisma)) };
 }
 
 function harness(env: Record<string, unknown> = {}) {
   const prisma = fakePrisma();
-  const values: Record<string, unknown> = { NOTES_ENABLED: true, ...env };
+  const values: Record<string, unknown> = { NOTES_ENABLED: true, MEMO_MAX_BYTES: 1_000, MEMO_MAX_MINUTES: 1, ...env };
   const config = { get: (key: string) => values[key] };
   const access = new NoteAccessService(prisma as never);
   const settings = new NoteSettingsService(prisma as never, config as never);
   const roles = { requireRole: vi.fn().mockResolvedValue(undefined) };
   const permissions = { scopeFor: vi.fn().mockResolvedValue({ bypass: true, guest: false, denied: new Set() }) };
-  const notes = new NotesService(prisma as never, access, settings, roles as never, permissions as never);
-  return { prisma, access, settings, roles, permissions, notes };
+  const storage = {
+    // The real key builder, so the specs assert the `users/` prefix rather than a fake's guess.
+    noteObjectKey: StorageService.prototype.noteObjectKey,
+    presignPut: vi.fn().mockResolvedValue('https://bucket.test/put'),
+    presignGet: vi.fn().mockResolvedValue('https://bucket.test/get'),
+    headObject: vi.fn().mockResolvedValue(null),
+    deleteObject: vi.fn().mockResolvedValue(undefined),
+  };
+  const producer = { enqueue: vi.fn().mockResolvedValue(undefined) };
+  const notes = new NotesService(
+    prisma as never,
+    access,
+    settings,
+    roles as never,
+    permissions as never,
+    storage as never,
+    producer as never,
+    config as never,
+  );
+  return { prisma, access, settings, roles, permissions, storage, producer, notes };
 }
 
 /** A `notes` row as Postgres would return it, built from the create's data. */
@@ -79,6 +113,11 @@ function rowOf(data: Record<string, unknown>, id = 'n1') {
     summary: null,
     auditScope: null,
     locale: data.locale,
+    audioKey: data.audioKey ?? null,
+    audioPurgedAt: data.audioPurgedAt ?? null,
+    contentType: data.contentType ?? null,
+    sizeBytes: data.sizeBytes ?? 0,
+    durationSeconds: data.durationSeconds ?? null,
     createdAt: at,
     updatedAt: at,
   };
@@ -221,6 +260,272 @@ describe('NotesService.create', () => {
       notes.create(session, { title: 'x', transcript: segments('x'), workspaceId: 'w1', projectId: 'p9' }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.note.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('NotesService.create — the audio reservation', () => {
+  const audio = { filename: 'Walk with Anna.mp3', contentType: 'audio/mpeg', sizeBytes: 500, durationSeconds: 60 };
+
+  /** A reserved `draft` row as Postgres would return it, keyless until the second write. */
+  const draft = (overrides: Record<string, unknown> = {}) => ({
+    ...rowOf({ ownerId: 'u1', title: 'Walk', source: 'audio', status: 'draft', locale: 'ru', audioKey: '' }),
+    ...overrides,
+  });
+
+  it('writes the draft, its key and a presigned PUT under the format’s own type', async () => {
+    const { prisma, notes, storage } = harness();
+    const row = draft();
+    prisma.note.create.mockResolvedValue(row);
+    prisma.note.update.mockResolvedValue({ ...row, audioKey: 'users/u1/notes/n1/source.mp3' });
+
+    const result = await notes.create(session, { title: '  Walk  ', audio });
+
+    const data = prisma.note.create.mock.calls[0]![0].data;
+    expect(data).toMatchObject({ ownerId: 'u1', source: 'audio', status: 'draft', title: 'Walk', audioKey: '', locale: 'ru' });
+    // `language` is the transcript's own: an audio create leaves it for 2.3's probe.
+    expect(data).not.toHaveProperty('language');
+    expect(data).not.toHaveProperty('transcript');
+    expect(prisma.note.update).toHaveBeenCalledWith({ where: { id: 'n1' }, data: { audioKey: 'users/u1/notes/n1/source.mp3' } });
+    expect(storage.presignPut).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3', 'audio/mpeg', 900, { contentLength: 500 });
+    expect(result.upload).toMatchObject({ url: 'https://bucket.test/put', method: 'PUT', headers: { 'Content-Type': 'audio/mpeg' } });
+    expect(result.note).toMatchObject({ noteId: 'n1', source: 'audio', status: 'draft' });
+  });
+
+  it('files an audio note exactly as a transcript one, and checks the same refs', async () => {
+    const { prisma, notes, roles } = harness();
+    prisma.project.findUnique.mockResolvedValue({ id: 'p9', workspaceId: 'w9', restricted: false });
+    prisma.note.create.mockResolvedValue(draft({ projectId: 'p9', workspaceId: 'w9' }));
+    prisma.note.update.mockResolvedValue(draft({ projectId: 'p9', workspaceId: 'w9', audioKey: 'users/u1/notes/n1/source.mp3' }));
+
+    await notes.create(session, { title: 'Walk', audio, projectId: 'p9' });
+    expect(roles.requireRole).toHaveBeenCalledWith(session, 'w9', 'viewer');
+    const data = prisma.note.create.mock.calls[0]![0].data;
+    expect(data).toMatchObject({ projectId: 'p9', workspaceId: 'w9' });
+  });
+
+  it('refuses a body naming both sources, and writes nothing', async () => {
+    const { prisma, notes } = harness();
+    await expect(notes.create(session, { title: 'x', transcript: segments('hi'), audio })).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(prisma.note.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a format notes do not take with 415, naming the accepted extensions', async () => {
+    const { prisma, notes } = harness();
+    const refused = await notes.create(session, { title: 'x', audio: { ...audio, filename: 'talk.mp4', contentType: 'video/mp4' } }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(UnsupportedMediaTypeException);
+    // `t()` returns the key with no i18n context, so this pins the message chosen.
+    expect((refused as Error).message).toBe('error.note.unsupportedFormat');
+    expect(prisma.note.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a claimed size or duration over the memo ceilings with 413, before any write', async () => {
+    const { prisma, notes } = harness();
+    await expect(notes.create(session, { title: 'x', audio: { ...audio, sizeBytes: 1_001 } })).rejects.toBeInstanceOf(PayloadTooLargeException);
+    await expect(notes.create(session, { title: 'x', audio: { ...audio, durationSeconds: 61 } })).rejects.toBeInstanceOf(PayloadTooLargeException);
+    expect(prisma.note.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('NotesService.reserveAudio', () => {
+  const draft = (overrides: Record<string, unknown> = {}) => ({
+    ...rowOf({ ownerId: 'u1', title: 'Walk', source: 'audio', status: 'draft', locale: 'ru' }),
+    audioKey: 'users/u1/notes/n1/source.mp3',
+    ...overrides,
+  });
+
+  it('re-reserves only a note still in draft', async () => {
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft({ status: 'transcribing' }));
+    await expect(notes.reserveAudio(session, 'n1', { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 10 })).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.note.update).not.toHaveBeenCalled();
+  });
+
+  it('the same extension writes nothing and deletes nothing', async () => {
+    const { prisma, notes, storage } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft());
+    const result = await notes.reserveAudio(session, 'n1', { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 10 });
+    expect(result.upload).toBeDefined();
+    expect(prisma.note.update).not.toHaveBeenCalled();
+    expect(storage.deleteObject).not.toHaveBeenCalled();
+  });
+
+  it('an extension change deletes the old object and rewrites the key', async () => {
+    const { prisma, notes, storage } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft());
+    prisma.note.update.mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ ...draft(), ...data }));
+
+    const result = await notes.reserveAudio(session, 'n1', { filename: 'walk.m4a', contentType: 'audio/mp4', sizeBytes: 700 });
+
+    expect(storage.deleteObject).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3');
+    expect(prisma.note.update).toHaveBeenCalledWith({ where: { id: 'n1' }, data: { audioKey: 'users/u1/notes/n1/source.m4a' } });
+    expect(storage.presignPut).toHaveBeenCalledWith('users/u1/notes/n1/source.m4a', 'audio/mp4', 900, { contentLength: 700 });
+    expect(result.note.noteId).toBe('n1');
+  });
+
+  it('refuses the same three claims a create does', async () => {
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft());
+    await expect(notes.reserveAudio(session, 'n1', { filename: 'x.txt', contentType: 'text/plain', sizeBytes: 10 })).rejects.toBeInstanceOf(UnsupportedMediaTypeException);
+    await expect(notes.reserveAudio(session, 'n1', { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 5_000 })).rejects.toBeInstanceOf(PayloadTooLargeException);
+    await expect(notes.reserveAudio(session, 'n1', { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 10, durationSeconds: 120 })).rejects.toBeInstanceOf(PayloadTooLargeException);
+    expect(prisma.note.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('NotesService.finalizeAudio', () => {
+  const draft = (overrides: Record<string, unknown> = {}) => ({
+    ...rowOf({ ownerId: 'u1', title: 'Walk', source: 'audio', status: 'draft', locale: 'ru' }),
+    audioKey: 'users/u1/notes/n1/source.mp3',
+    ...overrides,
+  });
+  const head = (contentLength: number) => ({ contentLength, versionId: 'v1', contentType: 'audio/x-whatever' });
+
+  it('takes the bucket’s size, the format’s type, and writes one status move and one queued job in one transaction', async () => {
+    const { prisma, notes, storage, producer } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft());
+    storage.headObject.mockResolvedValue(head(640));
+
+    const result = await notes.finalizeAudio(session, 'n1');
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.note.updateMany).toHaveBeenCalledWith({
+      where: { id: 'n1', status: 'draft' },
+      data: { status: 'transcribing', sizeBytes: 640, contentType: 'audio/mpeg' },
+    });
+    expect(prisma.noteJob.create).toHaveBeenCalledWith({ data: { noteId: 'n1', type: 'transcribe' } });
+    // The enqueue is after the commit, with the job row's own id.
+    expect(producer.enqueue).toHaveBeenCalledWith('job-1', 'n1');
+    expect(result.note).toMatchObject({ noteId: 'n1', status: 'transcribing' });
+  });
+
+  it('a double finalize answers 409 and queues nothing more', async () => {
+    const { prisma, notes, storage, producer } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft());
+    storage.headObject.mockResolvedValue(head(10));
+    await notes.finalizeAudio(session, 'n1');
+
+    prisma.note.findFirst.mockResolvedValue(draft({ status: 'transcribing' }));
+    await expect(notes.finalizeAudio(session, 'n1')).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(producer.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('loses the race inside the transaction too: a second updateMany claiming nothing is a 409 and no job', async () => {
+    const { prisma, notes, storage } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft());
+    storage.headObject.mockResolvedValue(head(10));
+    prisma.note.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(notes.finalizeAudio(session, 'n1')).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.noteJob.create).not.toHaveBeenCalled();
+  });
+
+  it('an oversize object is deleted and the row stays draft, so the person can reserve again', async () => {
+    const { prisma, notes, storage } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft());
+    storage.headObject.mockResolvedValue(head(1_001));
+
+    await expect(notes.finalizeAudio(session, 'n1')).rejects.toBeInstanceOf(PayloadTooLargeException);
+    expect(storage.deleteObject).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.note.updateMany).not.toHaveBeenCalled();
+    expect(prisma.noteJob.create).not.toHaveBeenCalled();
+  });
+
+  it('an upload that never arrived is a 400 uploadMissing', async () => {
+    const { prisma, notes, storage } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft());
+    storage.headObject.mockResolvedValue(null);
+    await expect(notes.finalizeAudio(session, 'n1')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('a key that was never written has no object, so it is the same 400', async () => {
+    const { prisma, notes, storage } = harness();
+    prisma.note.findFirst.mockResolvedValue(draft({ audioKey: '' }));
+    await expect(notes.finalizeAudio(session, 'n1')).rejects.toBeInstanceOf(BadRequestException);
+    expect(storage.headObject).not.toHaveBeenCalled();
+  });
+});
+
+describe('NotesService.audioUrl', () => {
+  const stored = (overrides: Record<string, unknown> = {}) => ({
+    ...rowOf({ ownerId: 'u1', title: 'Walk', source: 'audio', status: 'transcribing', locale: 'ru' }),
+    audioKey: 'users/u1/notes/n1/source.mp3',
+    contentType: 'audio/mpeg',
+    ...overrides,
+  });
+
+  it('answers a presigned read URL under the stored type', async () => {
+    const { prisma, notes, storage } = harness();
+    prisma.note.findFirst.mockResolvedValue(stored());
+    await expect(notes.audioUrl(session, 'n1')).resolves.toBe('https://bucket.test/get');
+    expect(storage.presignGet).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3', {
+      filename: 'Walk.mp3',
+      contentType: 'audio/mpeg',
+      disposition: 'inline',
+    });
+  });
+
+  it('a purged or key-less note is 410 audioGone, never a 404', async () => {
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(stored({ audioPurgedAt: new Date() }));
+    await expect(notes.audioUrl(session, 'n1')).rejects.toBeInstanceOf(GoneException);
+
+    prisma.note.findFirst.mockResolvedValue(stored({ audioKey: null }));
+    await expect(notes.audioUrl(session, 'n1')).rejects.toBeInstanceOf(GoneException);
+  });
+});
+
+describe('the audio routes’ door', () => {
+  it('a stranger’s id, and a pinned key’s id outside its pin, are a bare 404 on every route that names one', async () => {
+    const { prisma, notes } = harness();
+    const claim = { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 10 };
+
+    await expect(notes.reserveAudio(session, 'n1', claim)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(notes.finalizeAudio(session, 'n1')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(notes.audioUrl(session, 'n1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.note.findFirst).toHaveBeenLastCalledWith({ where: { id: 'n1', ownerId: 'u1' } });
+
+    await expect(notes.reserveAudio(pinned, 'n1', claim)).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.note.findFirst).toHaveBeenLastCalledWith({
+      where: { id: 'n1', ownerId: 'u1', workspaceId: { in: ['w1'] } },
+    });
+    expect(prisma.note.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('CreateNoteDto — one source', () => {
+  const errors = async (body: Record<string, unknown>) => (await validate(plainToInstance(CreateNoteDto, body))).length;
+  const audio = { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: 10 };
+
+  it('requires a transcript when no audio is reserved, and accepts audio alone', async () => {
+    expect(await errors({ title: 'x' })).toBeGreaterThan(0);
+    expect(await errors({ title: 'x', transcript: [] })).toBeGreaterThan(0);
+    expect(await errors({ title: 'x', transcript: segments('hi') })).toBe(0);
+    expect(await errors({ title: 'x', audio })).toBe(0);
+  });
+
+  it('lets a body naming both through the DTO, and the service refuses it: a DTO can skip a rule, never forbid one', async () => {
+    const dto = plainToInstance(CreateNoteDto, { title: 'x', transcript: segments('hi'), audio });
+    await expect(validate(dto)).resolves.toEqual([]);
+    const { notes } = harness();
+    await expect(notes.create(session, dto)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('refuses an audio claim without a size or with a blank filename', async () => {
+    expect(await errors({ title: 'x', audio: { filename: '  ', contentType: 'audio/mpeg', sizeBytes: 10 } })).toBeGreaterThan(0);
+    expect(await errors({ title: 'x', audio: { filename: 'walk.mp3', contentType: 'audio/mpeg' } })).toBeGreaterThan(0);
+  });
+});
+
+describe('StorageService.noteObjectKey', () => {
+  it('puts a note’s audio under users/, outside every workspace prefix, and cannot be climbed out of', () => {
+    const storage = Object.create(StorageService.prototype) as StorageService;
+    expect(storage.noteObjectKey('u1', 'n1', 'source.mp3')).toBe('users/u1/notes/n1/source.mp3');
+    // One safe segment: a name with separators is folded, never a path.
+    expect(storage.noteObjectKey('u1', 'n1', '../../etc/passwd')).toBe('users/u1/notes/n1/.._.._etc_passwd');
   });
 });
 
@@ -518,6 +823,9 @@ describe('availability — the two switches', () => {
       create: vi.fn(),
       list: vi.fn(),
       get: vi.fn(),
+      reserveAudio: vi.fn(),
+      finalizeAudio: vi.fn(),
+      audioUrl: vi.fn(),
       patch: vi.fn(),
       remove: vi.fn(),
     };
@@ -525,14 +833,30 @@ describe('availability — the two switches', () => {
     await expect(controller.create({ title: 'x', transcript: [] } as never, session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.list({}, session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.get('n1', session)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(controller.reserveAudio('n1', {} as never, session)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(controller.finalizeAudio('n1', session)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(controller.audio('n1', session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.patch('n1', {}, session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.remove('n1', session)).rejects.toBeInstanceOf(NotFoundException);
-    expect(notes.assertEnabled).toHaveBeenCalledTimes(5);
+    expect(notes.assertEnabled).toHaveBeenCalledTimes(8);
     expect(notes.create).not.toHaveBeenCalled();
     expect(notes.list).not.toHaveBeenCalled();
     expect(notes.get).not.toHaveBeenCalled();
+    expect(notes.reserveAudio).not.toHaveBeenCalled();
+    expect(notes.finalizeAudio).not.toHaveBeenCalled();
+    expect(notes.audioUrl).not.toHaveBeenCalled();
     expect(notes.patch).not.toHaveBeenCalled();
     expect(notes.remove).not.toHaveBeenCalled();
+  });
+
+  it('declares the audio routes with their own paths and contract types, so `:id` never swallows them', () => {
+    const returns = (fn: unknown) => Reflect.getMetadata('swagger/apiExtension', fn as never)?.['x-returns'];
+    expect(Reflect.getMetadata('path', NotesController.prototype.reserveAudio)).toBe(':id/audio');
+    expect(Reflect.getMetadata('path', NotesController.prototype.finalizeAudio)).toBe(':id/audio/finalize');
+    expect(Reflect.getMetadata('path', NotesController.prototype.audio)).toBe(':id/audio');
+    expect(returns(NotesController.prototype.create)).toBe('CreateNoteResponse');
+    expect(returns(NotesController.prototype.reserveAudio)).toBe('NoteAudioResponse');
+    expect(returns(NotesController.prototype.finalizeAudio)).toBe('NoteDetailResponse');
   });
 
   it('PATCH /:id answers NoteDetailResponse, which the generated @Returns map already carries', () => {

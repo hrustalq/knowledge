@@ -131,6 +131,15 @@ export class StorageService {
   }
 
   /**
+   * A note's audio (#1390): outside the `workspaces/` tree on purpose — a note
+   * belongs to a person, so workspace teardown and `purgePrefix` must never take
+   * it. The one key builder; the phase that purges a user prefix reads it too.
+   */
+  noteObjectKey(ownerId: string, noteId: string, name: string): string {
+    return `users/${ownerId}/notes/${noteId}/${safeSegment(name)}`;
+  }
+
+  /**
    * Avatars (docs/features/23). Deliberately outside the `workspaces/` tree
    * that every other key sits under: a user belongs to several workspaces and a
    * face does not change between them, so filing it under one would make the

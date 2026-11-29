@@ -1,24 +1,43 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  GoneException,
+  Injectable,
+  NotFoundException,
+  PayloadTooLargeException,
+  UnsupportedMediaTypeException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma, type Note } from '@prisma/client';
-import type {
-  NoteAuditScope,
-  NoteDetail,
-  NoteDetailResponse,
-  NoteInfo,
-  NoteListResponse,
-  NoteSegment,
-  NoteSource,
-  NoteStatus,
+import {
+  NOTE_FORMATS,
+  noteExtensionFor,
+  type NoteAudioInput,
+  type NoteAudioResponse,
+  type NoteAuditScope,
+  type CreateNoteResponse,
+  type NoteDetail,
+  type NoteDetailResponse,
+  type NoteInfo,
+  type NoteListResponse,
+  type NoteSegment,
+  type NoteSource,
+  type NoteStatus,
+  type NoteUpload,
 } from '@knowledge/contracts';
 import { PrismaService } from '../prisma/prisma.service.js';
+import type { Env } from '../config/env.js';
 import type { Principal } from '../auth/principal.js';
 import { AccessService } from '../auth/access.service.js';
+import { formatBytes } from '../common/format-bytes.js';
 import { createMasker } from '../common/mask.js';
 import { t } from '../i18n/t.js';
 import { canSeeProject } from '../permissions/access-scope.js';
 import { PermissionService } from '../permissions/permission.service.js';
+import { StorageService } from '../storage/storage.service.js';
 import { NoteAccessService } from './note-access.service.js';
 import { NoteSettingsService } from './note-settings.service.js';
+import { NotesProducer } from './notes.producer.js';
 import { assertWorkspaceAllowed, filedWorkspace, noteFilterFor, noteScopeFor, pinOf } from './note-scope.js';
 import type { CreateNoteDto, ListNotesQueryDto, NoteAuditScopeDto, UpdateNoteDto } from './dto/notes.dto.js';
 
@@ -40,13 +59,24 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
  */
 @Injectable()
 export class NotesService {
+  private readonly maxBytes: number;
+  private readonly maxMinutes: number;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: NoteAccessService,
     private readonly settings: NoteSettingsService,
     private readonly roles: AccessService,
     private readonly permissions: PermissionService,
-  ) {}
+    private readonly storage: StorageService,
+    private readonly producer: NotesProducer,
+    config: ConfigService<Env, true>,
+  ) {
+    // The memo block's ceilings, reused: one speech pipeline, one ceiling
+    // (docs/features/88 § Operations).
+    this.maxBytes = config.get('MEMO_MAX_BYTES', { infer: true });
+    this.maxMinutes = config.get('MEMO_MAX_MINUTES', { infer: true });
+  }
 
   /**
    * Throws the same bare 404 the notes routes use; called first in every notes
@@ -59,11 +89,25 @@ export class NotesService {
   }
 
   /**
-   * Create a note from a transcript in one write: `manual`, `ready`, the
-   * caller's language frozen into `locale`. The text is masked here, before the
-   * row exists — one masker over the segments in order, so a value said twice
-   * keeps one placeholder and nothing raw ever reaches the DB or the response.
-   * Speaker labels are not masked: they are labels, not speech.
+   * Create a note in one write, from exactly one source.
+   *
+   * A **transcript create** is `manual`, `ready`, the caller's language frozen
+   * into `locale`. The text is masked here, before the row exists — one masker
+   * over the segments in order, so a value said twice keeps one placeholder and
+   * nothing raw ever reaches the DB or the response. Speaker labels are not
+   * masked: they are labels, not speech. It answers `{ note }` and no `upload`.
+   *
+   * An **audio create** reserves a recording instead: `source: 'audio'`,
+   * `status: 'draft'`, no transcript, and the answer carries the presigned PUT.
+   * The format, the claimed size and the claimed length are refused up front —
+   * a two-hour file told it is the wrong type once it has finished uploading is
+   * the rudest thing a form can do. The row is written first and its key second,
+   * because a note's key carries the id the insert mints. `language` is not
+   * written: it is the transcript's own, and 2.3's probe decides it.
+   *
+   * A body naming both sources is refused (400 `oneSource`): `@ValidateIf` can
+   * skip a rule but never forbid a second one, and a DTO that silently preferred
+   * one would be the bug this path is least able to see later.
    *
    * A pinned key files the note to its workspace when the DTO names none, and
    * naming another workspace is a 403 rather than a rewrite. Naming a
@@ -79,15 +123,42 @@ export class NotesService {
    * `(workspace_id, project_id)` pair either. Filing grants nothing: the row
    * belongs to `ownerId` alone.
    */
-  async create(principal: Principal, dto: CreateNoteDto): Promise<NoteDetailResponse> {
+  async create(principal: Principal, dto: CreateNoteDto): Promise<CreateNoteResponse> {
+    if (dto.transcript && dto.audio) throw new BadRequestException(t('error.note.oneSource'));
+    // The audio's own refusals come before the refs, as a memo's do: the file's
+    // name is the caller's, and a format or a length the pipeline cannot take is
+    // answered without reading a workspace.
+    const audioExt = dto.audio ? this.acceptedAudio(dto.audio) : null;
     const pin = pinOf(principal);
     if (dto.workspaceId) await this.requireReadableWorkspace(principal, dto.workspaceId);
     const project = dto.projectId ? await this.requireReadableProject(principal, dto.projectId) : null;
     if (project && dto.workspaceId && dto.workspaceId !== project.workspaceId) {
       throw new BadRequestException(t('error.project.notFound', { id: project.id }));
     }
+    if (dto.audio && audioExt) {
+      const row = await this.prisma.note.create({
+        data: {
+          ownerId: principal.userId,
+          source: 'audio',
+          status: 'draft',
+          locale: principal.savedLocale ?? principal.locale,
+          title: dto.title.trim(),
+          // Placeholder: the key needs the id the insert just minted.
+          audioKey: '',
+          ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
+          ...(project ? { projectId: project.id } : {}),
+          workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
+        },
+      });
+      const audioKey = this.storage.noteObjectKey(principal.userId, row.id, `source${audioExt}`);
+      const updated = await this.prisma.note.update({ where: { id: row.id }, data: { audioKey } });
+      return {
+        note: toDetail(updated),
+        upload: await this.uploadFor(audioKey, this.contentTypeOf(audioExt), dto.audio.sizeBytes),
+      };
+    }
     const mask = createMasker();
-    const transcript: NoteSegment[] = dto.transcript.map((segment) => ({
+    const transcript: NoteSegment[] = (dto.transcript ?? []).map((segment) => ({
       i: segment.i,
       start: segment.start,
       end: segment.end,
@@ -109,6 +180,92 @@ export class NotesService {
       },
     });
     return { note: toDetail(row) };
+  }
+
+  /**
+   * Reserve the audio again for a note still in `draft`: the file was the wrong
+   * one, or the upload was refused, and the note is the person's record to keep
+   * (the memo deletes its row instead, because a memo is an upload in
+   * progress).
+   *
+   * Only a `draft` may be re-reserved, so bytes cannot be swapped under a note
+   * whose job already ran. The same three ceilings decide before a URL is
+   * handed out; the key is recomputed, and an extension that changed deletes the
+   * old object best-effort — refusing a corrected file because the first had the
+   * wrong type is worse than one delete. Nothing writes `contentType` here: it
+   * is the finalize's to write, from the format the final key names.
+   */
+  async reserveAudio(principal: Principal, id: string, audio: NoteAudioInput): Promise<NoteAudioResponse> {
+    const row = await this.access.require(principal, id);
+    if (row.status !== 'draft') throw new ConflictException(t('error.note.alreadyUploaded'));
+    const ext = this.acceptedAudio(audio);
+    const audioKey = this.storage.noteObjectKey(principal.userId, row.id, `source${ext}`);
+    if (row.audioKey && row.audioKey !== audioKey) await this.storage.deleteObject(row.audioKey).catch(() => undefined);
+    const updated = row.audioKey === audioKey ? row : await this.prisma.note.update({ where: { id: row.id }, data: { audioKey } });
+    return {
+      note: toDetail(updated),
+      upload: await this.uploadFor(audioKey, this.contentTypeOf(ext), audio.sizeBytes),
+    };
+  }
+
+  /**
+   * Step 2 of the reservation: the bytes are up. The size is re-read from the
+   * bucket rather than trusted — a presigned PUT is a capability, and one that
+   * checks only the claimed size checks nothing — and the stored content type is
+   * the format's own, never the client's claim.
+   *
+   * The status move and the outbox row are one transaction: a note moved to
+   * `transcribing` without its `NoteJob` is work nobody will ever pick up, and
+   * the move is guarded on `draft`, so a double finalize queues once and answers
+   * 409. The enqueue happens after the commit, so a rollback never leaves a job
+   * for an unmoved note; a lost enqueue is the outbox relay's problem in 2.3.
+   *
+   * An object over `MEMO_MAX_BYTES` is deleted and the note **stays `draft`** —
+   * deliberately not the memo's answer. A memo row is a failed upload and goes
+   * with it; a note is the person's record, with a title and a filing, and
+   * `POST /:id/audio` exists to reserve a smaller file.
+   */
+  async finalizeAudio(principal: Principal, id: string): Promise<NoteDetailResponse> {
+    const row = await this.access.require(principal, id);
+    if (row.status !== 'draft') throw new ConflictException(t('error.note.alreadyUploaded'));
+    // A note whose key was never written has no object: the same answer as an
+    // upload that never arrived.
+    if (!row.audioKey) throw new BadRequestException(t('error.note.uploadMissing'));
+    const head = await this.storage.headObject(row.audioKey);
+    if (!head) throw new BadRequestException(t('error.note.uploadMissing'));
+    if (head.contentLength > this.maxBytes) {
+      await this.storage.deleteObject(row.audioKey).catch(() => undefined);
+      throw new PayloadTooLargeException(
+        t('error.note.tooLarge', { size: formatBytes(head.contentLength), limit: formatBytes(this.maxBytes) }),
+      );
+    }
+    const contentType = this.contentTypeOf(extensionOfKey(row.audioKey));
+    const job = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.note.updateMany({
+        where: { id: row.id, status: 'draft' },
+        data: { status: 'transcribing', sizeBytes: head.contentLength, contentType },
+      });
+      if (claimed.count === 0) throw new ConflictException(t('error.note.alreadyUploaded'));
+      return tx.noteJob.create({ data: { noteId: row.id, type: 'transcribe' } });
+    });
+    await this.producer.enqueue(job.id, row.id);
+    return { note: toDetail({ ...row, status: 'transcribing', sizeBytes: head.contentLength, contentType }) };
+  }
+
+  /**
+   * A short-lived read URL: `<audio>` cannot send an Authorization header. A
+   * note with no key, or one whose bytes were purged by retention, answers 410
+   * rather than 404 — the note is confirmed, its recording is not. The type
+   * served is the format's own, never the client's claim.
+   */
+  async audioUrl(principal: Principal, id: string): Promise<string> {
+    const row = await this.access.require(principal, id);
+    if (!row.audioKey || row.audioPurgedAt) throw new GoneException(t('error.note.audioGone'));
+    return this.storage.presignGet(row.audioKey, {
+      filename: `${row.title}${extensionOfKey(row.audioKey)}`,
+      contentType: row.contentType ?? this.contentTypeOf(extensionOfKey(row.audioKey)),
+      disposition: 'inline',
+    });
   }
 
   /**
@@ -287,6 +444,52 @@ export class NotesService {
   }
 
   /**
+   * The extension an audio claim is stored under, after the three refusals a
+   * claim can be answered with before any bytes move: a format notes do not
+   * take (415, naming the accepted list), a claimed size over `MEMO_MAX_BYTES`
+   * and a claimed length over `MEMO_MAX_MINUTES` (both 413). The extension
+   * decides; the content type is only the fallback when the name has no usable
+   * one.
+   */
+  private acceptedAudio(audio: NoteAudioInput): string {
+    const ext = noteExtensionFor(audio.filename, audio.contentType);
+    if (!ext) {
+      throw new UnsupportedMediaTypeException(
+        t('error.note.unsupportedFormat', {
+          filename: audio.filename,
+          accepted: NOTE_FORMATS.map((f) => f.extension).join(', '),
+        }),
+      );
+    }
+    if (audio.sizeBytes > this.maxBytes) {
+      throw new PayloadTooLargeException(
+        t('error.note.tooLarge', { size: formatBytes(audio.sizeBytes), limit: formatBytes(this.maxBytes) }),
+      );
+    }
+    if (audio.durationSeconds !== undefined && audio.durationSeconds > this.maxMinutes * 60) {
+      throw new PayloadTooLargeException(
+        t('error.note.tooLong', { minutes: Math.ceil(audio.durationSeconds / 60), limit: this.maxMinutes }),
+      );
+    }
+    return ext;
+  }
+
+  /** The format's own content type for an extension — never the client's claim; generic if a stored key outlived its format. */
+  private contentTypeOf(extension: string): string {
+    return NOTE_FORMATS.find((f) => f.extension === extension)?.contentTypes[0] ?? 'application/octet-stream';
+  }
+
+  /** The presigned PUT a reservation answers with: the format's own type, and the length signed so a PUT cannot store a larger file. */
+  private async uploadFor(key: string, contentType: string, sizeBytes: number): Promise<NoteUpload> {
+    return {
+      url: await this.storage.presignPut(key, contentType, 900, { contentLength: sizeBytes }),
+      method: 'PUT',
+      headers: { 'Content-Type': contentType },
+      expiresAt: new Date(Date.now() + 900_000).toISOString(),
+    };
+  }
+
+  /**
    * The validated scope to store: `{ mode }` unless `projects`, where each id
    * must be readable now (`canSeeProject` at write, and again at each pass in
    * #1394) and duplicates collapse in first-seen order. The writer refuses an
@@ -299,6 +502,12 @@ export class NotesService {
     for (const projectId of projectIds) await this.requireReadableProject(principal, projectId);
     return { mode: 'projects', projectIds };
   }
+}
+
+/** The extension a stored key ends in (`.mp3`), or '' for a key that has none. */
+function extensionOfKey(key: string): string {
+  const dot = key.lastIndexOf('.');
+  return dot < 0 ? '' : key.slice(dot);
 }
 
 /** The keyset predicate of one page: strictly older, or same instant and a smaller id. */

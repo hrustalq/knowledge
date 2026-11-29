@@ -54,8 +54,44 @@ export class NoteSegmentDto {
 }
 
 /**
- * A transcript-first create: `manual` by definition, so `source` and
- * `externalId` are not fields here — they arrive with ingestion (#1397).
+ * What an audio reservation sends: the file's name and claimed type, its
+ * claimed size, and its length when the browser read one. Every value is a
+ * claim — the bucket's HEAD overrides the size at finalize, and the stored
+ * content type is the format's own.
+ */
+export class NoteAudioDto {
+  @ApiProperty({ description: 'The recording’s file name; its extension picks the stored format' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(300, { message: vmsg('maxLength') })
+  filename!: string;
+
+  @ApiProperty({ description: 'The browser’s content type — a fallback only, the extension decides' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100, { message: vmsg('maxLength') })
+  contentType!: string;
+
+  @ApiProperty({ description: 'The claimed size in bytes; the stored size is re-read from the bucket' })
+  @IsInt()
+  @Min(1)
+  sizeBytes!: number;
+
+  @ApiPropertyOptional({ description: 'The claimed length in seconds, when the browser knows it' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  durationSeconds?: number;
+}
+
+/** `POST /v1/notes/:id/audio` — the re-reservation body: the same claims as a create's `audio`. */
+export class ReserveNoteAudioDto extends NoteAudioDto {}
+
+/**
+ * A create: a transcript-first one (`manual`, `ready`) or an audio reservation
+ * (`audio`, `draft`). `source` and `externalId` are not fields here — they
+ * arrive with ingestion (#1397).
  */
 export class CreateNoteDto {
   @ApiProperty({ description: 'The note’s own title; trimmed, never a page’s title' })
@@ -65,20 +101,34 @@ export class CreateNoteDto {
   @MaxLength(300, { message: vmsg('maxLength') })
   title!: string;
 
-  @ApiProperty({ type: [NoteSegmentDto], description: 'The transcript in order; 1–2000 segments' })
+  /**
+   * Required for a transcript create, skipped only when `audio` reserves the
+   * recording instead. `@ValidateIf` can skip a rule but never forbid a second
+   * source: a body carrying both is refused by the service (400 `oneSource`),
+   * and one carrying neither fails here.
+   */
+  @ApiPropertyOptional({ type: [NoteSegmentDto], description: 'The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording' })
+  @ValidateIf((o: CreateNoteDto) => o.audio === undefined)
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(2000)
   @ValidateNested({ each: true })
   @Type(() => NoteSegmentDto)
-  transcript!: NoteSegmentDto[];
+  transcript?: NoteSegmentDto[];
+
+  @ApiPropertyOptional({ type: NoteAudioDto, description: 'Reserve the note’s audio instead of sending a transcript; the note starts at `draft`' })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => NoteAudioDto)
+  audio?: NoteAudioDto;
 
   @ApiPropertyOptional({ description: 'When the thing happened (ISO 8601), not when the row was made' })
   @IsOptional()
   @IsISO8601()
   occurredAt?: string;
 
-  @ApiPropertyOptional({ description: 'The transcript’s language, as the caller read it' })
+  @ApiPropertyOptional({ description: 'The transcript’s language, as the caller read it; an audio create leaves it for the transcription to decide' })
   @IsOptional()
   @IsString()
   @MaxLength(16, { message: vmsg('maxLength') })

@@ -30752,7 +30752,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoteDetailResponse"
+                  "$ref": "#/components/schemas/CreateNoteResponse"
                 }
               }
             }
@@ -30778,7 +30778,7 @@
             }
           }
         },
-        "summary": "Create a note from a transcript: masked, filed and ready to read",
+        "summary": "Create a note from a transcript, or reserve a recording and get its presigned upload URL",
         "tags": [
           "notes"
         ]
@@ -31078,6 +31078,144 @@
           }
         },
         "summary": "Delete a note; a second delete is a 404",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/{id}/audio": {
+      "post": {
+        "operationId": "NotesController_reserveAudio",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveNoteAudioDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteAudioResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reserve a recording again for a note still in draft, and get its presigned upload URL",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/{id}/audio/finalize": {
+      "post": {
+        "operationId": "NotesController_finalizeAudio",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetailResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirm the recording landed: the note becomes transcribing and its transcription is queued",
         "tags": [
           "notes"
         ]
@@ -53843,6 +53981,32 @@
           "text"
         ]
       },
+      "NoteAudioDto": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "description": "The recording’s file name; its extension picks the stored format"
+          },
+          "contentType": {
+            "type": "string",
+            "description": "The browser’s content type — a fallback only, the extension decides"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "description": "The claimed size in bytes; the stored size is re-read from the bucket"
+          },
+          "durationSeconds": {
+            "type": "number",
+            "description": "The claimed length in seconds, when the browser knows it"
+          }
+        },
+        "required": [
+          "filename",
+          "contentType",
+          "sizeBytes"
+        ]
+      },
       "CreateNoteDto": {
         "type": "object",
         "properties": {
@@ -53851,11 +54015,19 @@
             "description": "The note’s own title; trimmed, never a page’s title"
           },
           "transcript": {
-            "description": "The transcript in order; 1–2000 segments",
+            "description": "The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NoteSegmentDto"
             }
+          },
+          "audio": {
+            "description": "Reserve the note’s audio instead of sending a transcript; the note starts at `draft`",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NoteAudioDto"
+              }
+            ]
           },
           "occurredAt": {
             "type": "string",
@@ -53863,7 +54035,7 @@
           },
           "language": {
             "type": "string",
-            "description": "The transcript’s language, as the caller read it"
+            "description": "The transcript’s language, as the caller read it; an audio create leaves it for the transcription to decide"
           },
           "workspaceId": {
             "type": "string",
@@ -53877,8 +54049,33 @@
           }
         },
         "required": [
-          "title",
-          "transcript"
+          "title"
+        ]
+      },
+      "ReserveNoteAudioDto": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "description": "The recording’s file name; its extension picks the stored format"
+          },
+          "contentType": {
+            "type": "string",
+            "description": "The browser’s content type — a fallback only, the extension decides"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "description": "The claimed size in bytes; the stored size is re-read from the bucket"
+          },
+          "durationSeconds": {
+            "type": "number",
+            "description": "The claimed length in seconds, when the browser knows it"
+          }
+        },
+        "required": [
+          "filename",
+          "contentType",
+          "sizeBytes"
         ]
       },
       "NoteAuditScopeDto": {
@@ -67671,6 +67868,20 @@
           "thread"
         ]
       },
+      "CreateNoteResponse": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "$ref": "#/components/schemas/NoteDetail"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/NoteUpload"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
       "CreatePageFromFindingResponse": {
         "type": "object",
         "properties": {
@@ -76963,6 +77174,21 @@
           "pages"
         ]
       },
+      "NoteAudioResponse": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "$ref": "#/components/schemas/NoteDetail"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/NoteUpload"
+          }
+        },
+        "required": [
+          "note",
+          "upload"
+        ]
+      },
       "NoteAuditMode": {
         "type": "string",
         "enum": [
@@ -77263,6 +77489,35 @@
           "indexing",
           "ready",
           "failed"
+        ]
+      },
+      "NoteUpload": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PUT"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "method",
+          "headers",
+          "expiresAt"
         ]
       },
       "NotificationCategory": {

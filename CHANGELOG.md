@@ -17,6 +17,22 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A note can be a recording (#1425, phase 2.2 of voice notes).** `POST /v1/notes` takes an `audio` object instead of
+  a `transcript` and answers the `draft` note with a presigned upload URL; `POST /v1/notes/:id/audio` reserves again
+  for a note still in draft (a corrected file may even change the format, and the old object is dropped),
+  `POST /v1/notes/:id/audio/finalize` confirms the bytes and the note becomes `transcribing`, and
+  `GET /v1/notes/:id/audio` redirects to a short-lived read URL — or answers 410 once the audio is purged. The stored
+  size is re-read from the bucket, the stored content type is the format's own and never the client's claim, and the
+  audio lives under `users/{ownerId}/notes/{id}/`, outside every workspace prefix. A finalize writes the note's
+  `NoteJob` row in the same transaction as its status move and enqueues it after the commit; the transcription that
+  reads it lands in phase 2.3, so a finalized note stays `transcribing` until then. A body carrying both a transcript
+  and an `audio` is refused. Audio over the memo ceiling is deleted and the note stays `draft`, so a smaller file can
+  be reserved.
+
+  **Operations:** `NOTE_AUDIO_RETENTION_DAYS` (default 90; `0` keeps audio) is the note's own retention, read by the
+  sweeper in phase 2.4. The release adds the additive `note_audio` migration — five nullable/defaulted columns on
+  `notes` and the new `note_jobs` table, no backfill — and it survives a rollback.
+
 - **A person's notes are readable over MCP (#1410, phase 1.4 of voice notes).** The `notes` toolset adds
   `knowledge_list_notes` (the owner's library, newest first, cursor-paged) and `knowledge_get_note` (one note with its
   masked transcript as timed segments, wrapped untrusted). Both are reads, offered to a read key too, and offered only

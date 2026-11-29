@@ -319,9 +319,15 @@
     "uploadMissing": "The recording did not arrive in object storage. Try again.",
     "alreadyUploaded": "This note’s recording is already uploaded.",
     "audioGone": "The recording is no longer stored; the transcript is kept.",
-    "oneSource": "A note comes from a transcript or from a recording — one source, not two.",
+    "oneSource": "A note comes from a transcript, a recording or a recording link — one source, not several.",
     "transcriptionFailed": "The recording could not be transcribed.",
     "audioMissing": "This note has no recording to transcribe.",
+    "notRetryable": "Only a transcription that failed can be retried.",
+    "audioUrlFailed": "The recording could not be fetched from that link.",
+    "urlInvalid": "That is not a URL.",
+    "urlNotHttps": "A recording link must use https.",
+    "urlUnresolved": "The host {host} does not resolve to an address.",
+    "urlPrivate": "That link points to a private address ({address}); a recording must be on the public internet.",
     "speaker": "Speaker {n}"
   },
   "ingestionJob": {

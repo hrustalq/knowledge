@@ -3,6 +3,7 @@ import {
   ConflictException,
   GoneException,
   Injectable,
+  Logger,
   NotFoundException,
   PayloadTooLargeException,
   UnsupportedMediaTypeException,
@@ -31,12 +32,14 @@ import type { Principal } from '../auth/principal.js';
 import { AccessService } from '../auth/access.service.js';
 import { formatBytes } from '../common/format-bytes.js';
 import { createMasker } from '../common/mask.js';
+import { assertSafeExternalUrl } from '../common/safe-url.js';
 import { t } from '../i18n/t.js';
 import { canSeeProject } from '../permissions/access-scope.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { NoteAccessService } from './note-access.service.js';
 import { NoteSettingsService } from './note-settings.service.js';
+import { noteContentTypeOf } from './notes.constants.js';
 import { NotesProducer } from './notes.producer.js';
 import { assertWorkspaceAllowed, filedWorkspace, noteFilterFor, noteScopeFor, pinOf } from './note-scope.js';
 import type { CreateNoteDto, ListNotesQueryDto, NoteAuditScopeDto, UpdateNoteDto } from './dto/notes.dto.js';
@@ -59,6 +62,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
  */
 @Injectable()
 export class NotesService {
+  private readonly logger = new Logger(NotesService.name);
   private readonly maxBytes: number;
   private readonly maxMinutes: number;
 
@@ -105,9 +109,19 @@ export class NotesService {
    * because a note's key carries the id the insert mints. `language` is not
    * written: it is the transcript's own, and 2.3's probe decides it.
    *
-   * A body naming both sources is refused (400 `oneSource`): `@ValidateIf` can
-   * skip a rule but never forbid a second one, and a DTO that silently preferred
-   * one would be the bug this path is least able to see later.
+   * A **recording link** create is the audio shape without a reservation: the
+   * row starts `draft` with no key, and one `NoteJob` carries the `https` URL
+   * for the worker to fetch while the note is still draft (#1427). The link's
+   * refusals — `urlInvalid`, `urlNotHttps`, `urlUnresolved`, `urlPrivate` — are
+   * answered here, synchronously, before any workspace is read or a byte is
+   * fetched. The URL lives only in the job's payload and is never a column: the
+   * processor replaces it on success and clears it on failure, so a link
+   * outlives nothing but the attempt that used it.
+   *
+   * A body naming more than one source is refused (400 `oneSource`):
+   * `@ValidateIf` can skip a rule but never forbid a second one, and a DTO that
+   * silently preferred one would be the bug this path is least able to see
+   * later.
    *
    * A pinned key files the note to its workspace when the DTO names none, and
    * naming another workspace is a 403 rather than a rewrite. Naming a
@@ -124,14 +138,21 @@ export class NotesService {
    * belongs to `ownerId` alone.
    */
   async create(principal: Principal, dto: CreateNoteDto): Promise<CreateNoteResponse> {
-    // Exactly one source: `@ValidateIf` can skip a rule but never forbid a
-    // second one, and it cannot tell a JSON `null` from an absent field, so the
-    // DTO alone would let `{ title, audio: null }` write an empty transcript.
-    if (Boolean(dto.transcript) === Boolean(dto.audio)) throw new BadRequestException(t('error.note.oneSource'));
+    // Exactly one source, counted over three: `@ValidateIf` can skip a rule but
+    // never forbid a second one, and it cannot tell a JSON `null` from an absent
+    // field, so the DTO alone would let `{ title, audio: null }` write an empty
+    // transcript.
+    const sources = Number(Boolean(dto.transcript)) + Number(Boolean(dto.audio)) + Number(Boolean(dto.audioUrl));
+    if (sources !== 1) throw new BadRequestException(t('error.note.oneSource'));
     // The audio's own refusals come before the refs, as a memo's do: the file's
     // name is the caller's, and a format or a length the pipeline cannot take is
     // answered without reading a workspace.
     const audioExt = dto.audio ? this.acceptedAudio(dto.audio) : null;
+    const audioUrl = dto.audioUrl ?? null;
+    // A link is a source refusal too, and the earliest one: the guard judges the
+    // scheme and then every address the name resolves to, so a private target
+    // never reaches a fetch, a row or a job.
+    if (audioUrl) await this.assertRecordingUrl(audioUrl);
     const pin = pinOf(principal);
     if (dto.workspaceId) await this.requireReadableWorkspace(principal, dto.workspaceId);
     const project = dto.projectId ? await this.requireReadableProject(principal, dto.projectId) : null;
@@ -157,8 +178,34 @@ export class NotesService {
       const updated = await this.prisma.note.update({ where: { id: row.id }, data: { audioKey } });
       return {
         note: toDetail(updated),
-        upload: await this.uploadFor(audioKey, this.contentTypeOf(audioExt), dto.audio.sizeBytes),
+        upload: await this.uploadFor(audioKey, noteContentTypeOf(audioExt), dto.audio.sizeBytes),
       };
+    }
+    if (audioUrl) {
+      // One transaction: a note moved to work the outbox cannot see would be a
+      // draft nothing ever fetches, and the relay re-sends from the job row, so
+      // the link must be there. The enqueue follows the commit (finalize's
+      // shape); a lost one is the relay's problem.
+      const { note, job } = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.note.create({
+          data: {
+            ownerId: principal.userId,
+            source: 'audio',
+            status: 'draft',
+            locale: principal.savedLocale ?? principal.locale,
+            title: dto.title.trim(),
+            ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
+            ...(project ? { projectId: project.id } : {}),
+            workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
+          },
+        });
+        const jobRow = await tx.noteJob.create({
+          data: { noteId: created.id, type: 'transcribe', payload: { audioUrl } },
+        });
+        return { note: created, job: jobRow };
+      });
+      await this.producer.enqueue(job.id, note.id);
+      return { note: toDetail(note) };
     }
     const mask = createMasker();
     const transcript: NoteSegment[] = (dto.transcript ?? []).map((segment) => ({
@@ -215,7 +262,7 @@ export class NotesService {
     const updated = row.audioKey === audioKey ? row : { ...row, audioKey };
     return {
       note: toDetail(updated),
-      upload: await this.uploadFor(audioKey, this.contentTypeOf(ext), audio.sizeBytes),
+      upload: await this.uploadFor(audioKey, noteContentTypeOf(ext), audio.sizeBytes),
     };
   }
 
@@ -250,7 +297,7 @@ export class NotesService {
         t('error.note.tooLarge', { size: formatBytes(head.contentLength), limit: formatBytes(this.maxBytes) }),
       );
     }
-    const contentType = this.contentTypeOf(extensionOfKey(row.audioKey));
+    const contentType = noteContentTypeOf(extensionOfKey(row.audioKey));
     const job = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.note.updateMany({
         where: { id: row.id, status: 'draft' },
@@ -264,6 +311,43 @@ export class NotesService {
   }
 
   /**
+   * Resume a transcription that failed at `transcribing` (#1427). Only that
+   * state is retryable: a ready note, a draft and a note whose link could not
+   * be fetched all answer 409, because none of them has bytes a second attempt
+   * could read — the fetch failure keeps `stage: 'fetching'` precisely so that
+   * refusal is honest (the link was never stored).
+   *
+   * A note whose bytes are gone is a 400 `audioMissing`: its object was purged
+   * by retention (the key stays on the row after a purge, on purpose, so the
+   * delete path never has to guess it) or never landed, so a job would fail on
+   * the same fact and the person would learn nothing from the retry.
+   *
+   * The move and the new `NoteJob` are one transaction, and the move is guarded
+   * on `failed` + `transcribing`, so two retries queue once and the second is a
+   * 409. The enqueue follows the commit; a lost one is the outbox relay's.
+   * Nothing writes a transcript here — the processor's settle guard (`status:
+   * 'transcribing'`) is what keeps a retry from painting over a note settled in
+   * flight.
+   */
+  async retry(principal: Principal, id: string): Promise<NoteDetailResponse> {
+    const row = await this.access.require(principal, id);
+    if (row.status !== 'failed' || row.stage !== 'transcribing') {
+      throw new ConflictException(t('error.note.notRetryable'));
+    }
+    if (!row.audioKey || row.audioPurgedAt) throw new BadRequestException(t('error.note.audioMissing'));
+    const job = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.note.updateMany({
+        where: { id: row.id, status: 'failed', stage: 'transcribing' },
+        data: { status: 'transcribing', stage: null, error: null },
+      });
+      if (claimed.count === 0) throw new ConflictException(t('error.note.notRetryable'));
+      return tx.noteJob.create({ data: { noteId: row.id, type: 'transcribe' } });
+    });
+    await this.producer.enqueue(job.id, row.id);
+    return { note: toDetail({ ...row, status: 'transcribing', stage: null, error: null }) };
+  }
+
+  /**
    * A short-lived read URL: `<audio>` cannot send an Authorization header. A
    * note with no key, or one whose bytes were purged by retention, answers 410
    * rather than 404 — the note is confirmed, its recording is not. The type
@@ -274,7 +358,7 @@ export class NotesService {
     if (!row.audioKey || row.audioPurgedAt) throw new GoneException(t('error.note.audioGone'));
     return this.storage.presignGet(row.audioKey, {
       filename: `${row.title}${extensionOfKey(row.audioKey)}`,
-      contentType: row.contentType ?? this.contentTypeOf(extensionOfKey(row.audioKey)),
+      contentType: row.contentType ?? noteContentTypeOf(extensionOfKey(row.audioKey)),
       disposition: 'inline',
     });
   }
@@ -412,14 +496,32 @@ export class NotesService {
   }
 
   /**
-   * Delete the note row. The row goes after `require`, so a second DELETE is a
-   * 404 because the row it would find is gone — not a 200 that deleted nothing.
-   * Children, vectors and audio are later phases (#1393–#1395) and are not
-   * stubbed here.
+   * Delete the note, its jobs and every audio version (#1427, docs/features/88
+   * § Deletion 4). The row goes first, in one transaction with its `NoteJob`
+   * rows — they carry no FK, so nothing else deletes them with it — and the
+   * purge follows the commit. A purge that ran first and then failed would
+   * leave a live row pointing at bytes nobody can read; a delete first can at
+   * worst leave versions no row names, and those are logged. A failed purge is
+   * therefore not thrown: the caller's delete did happen.
+   *
+   * `purgeObjectVersions`, never `deleteObject`: on the versioned bucket a
+   * plain delete is a marker, and the recording would stay readable to anyone
+   * holding an old version id.
+   *
+   * `note_findings` / `note_references` arrive with #1394 and are deleted there
+   * with their FKs' note; the vectors with #1395.
    */
   async remove(principal: Principal, id: string): Promise<{ deleted: true }> {
     const row = await this.access.require(principal, id);
-    await this.prisma.note.delete({ where: { id: row.id } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.noteJob.deleteMany({ where: { noteId: row.id } });
+      await tx.note.delete({ where: { id: row.id } });
+    });
+    if (row.audioKey) {
+      await this.storage.purgeObjectVersions(row.audioKey).catch((error: unknown) =>
+        this.logger.warn(`note ${row.id}: audio purge failed: ${(error as Error).message}`),
+      );
+    }
     return { deleted: true };
   }
 
@@ -485,9 +587,26 @@ export class NotesService {
     return ext;
   }
 
-  /** The format's own content type for an extension — never the client's claim; generic if a stored key outlived its format. */
-  private contentTypeOf(extension: string): string {
-    return NOTE_FORMATS.find((f) => f.extension === extension)?.contentTypes[0] ?? 'application/octet-stream';
+  /**
+   * Acceptance 2's synchronous half: an `https` link whose every resolved
+   * address is on the public internet, refused before a row, a job or a byte
+   * exists. The guard judges the scheme first, so `http://127.0.0.1/…` is
+   * `urlNotHttps` rather than a private address; the address rule is proven by
+   * an `https` name that resolves private.
+   *
+   * The runtime half is the worker's: `safeFetch` dials through a connector
+   * that checks the address the socket actually resolves, on every redirect hop
+   * — this check cannot close a rebinding window and does not pretend to. There
+   * is no allow-private door: a recording link is a third party's URL, and the
+   * phase's env list adds none.
+   */
+  private async assertRecordingUrl(url: string): Promise<void> {
+    await assertSafeExternalUrl(url, false, {
+      invalid: 'error.note.urlInvalid',
+      notHttps: 'error.note.urlNotHttps',
+      unresolved: 'error.note.urlUnresolved',
+      private: 'error.note.urlPrivate',
+    });
   }
 
   /** The presigned PUT a reservation answers with: the format's own type, with the length and the type signed so a PUT cannot store a larger file or relabel it. */

@@ -17,6 +17,14 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A note's recording can fail and age out (#1427, phase 2.4 of voice notes).** `POST /v1/notes/:id/retry` re-runs a
+  note that failed at `transcribing` (any other state is a 409, and the old transcript is never touched);
+  `POST /v1/notes` takes an `https` `audioUrl` that the worker fetches once through the guarded fetcher into the note's
+  own object, under the same byte ceiling and with the link held only by the job that used it; `DELETE` now removes the
+  note's jobs and every audio version; and `NoteRetentionSweeper` purges a settled note's audio after
+  `NOTE_AUDIO_RETENTION_DAYS` (90 by default, `0` keeps it), leaving the transcript, and drops a reservation that was
+  never finalized after a day.
+
 - **A recording becomes a note (#1426, phase 2.3 of voice notes).** A finalized note is transcribed in the worker: one
   guarded claim of the `NoteJob` and the note, one transaction writing the masked transcript, its language and length
   with `ready`, and one `transcription` usage row per attempt that reached the speech server's input — billed to the

@@ -123,7 +123,9 @@ model Note {
 - **The status lifecycle mirrors memos**, so `noteProgressFor` can be the same derivation later: a transcript-first
   create lands `ready`; an audio note starts at `draft` → `transcribing` and lands `ready` when its transcript is
   written (#1426). `indexing` waits for the note index (#1395) — nothing writes it yet. `ready` is the only state a
-  reader searches; `failed` keeps `stage`.
+  reader searches; `failed` keeps `stage`. A recording-link note fetches its bytes in the worker while still `draft`; a
+  failure there keeps `stage: 'fetching'` and is not retryable (the link was never stored), while a failed transcription
+  keeps `stage: 'transcribing'` and is what `retry` resumes.
 
 Two children carry the parts that are queried rather than read whole:
 
@@ -364,12 +366,13 @@ No route carries a workspace id in its path. Each is `@Returns`-typed and its ha
 
 | route | verbs | what |
 | --- | --- | --- |
-| `POST /v1/notes` | write | create from a transcript (or reserve audio, phase 2): title, `source`, `externalId`, optional `workspaceId`/`projectId`, `transcript` |
+| `POST /v1/notes` | write | create from a transcript, a reserved recording or an `https` recording link (`audioUrl`, fetched once by the worker, never stored on the note), phase 2: title, `source`, `externalId`, optional `workspaceId`/`projectId` |
 | `GET /v1/notes` | read | the owner's library, cursor-paged; filters `workspaceId`, `projectId`, `status`; never selects `transcript` (the list's `omit`) |
 | `GET /v1/notes/:id` | read | the note, `references[]` with absolute links, `findings[]` grouped by workspace, `summary`, `errorAnalysis`, `progress` |
 | `GET /v1/notes/search` | read | the owner-scoped index; `?q&limit&workspaceId`; returns notes with the citing `segmentIndex` |
 | `PATCH /v1/notes/:id` | write | `{ title?, workspaceId?, projectId?, auditScope? }` — rename, file or unfile, narrow the audit; `projectId: null` unfiles |
 | `DELETE /v1/notes/:id` | write | row + children + vectors + audio versions |
+| `POST /v1/notes/:id/retry` | write | a note that failed at `transcribing` transcribes again; any other state is a 409 |
 | `POST /v1/notes/:id/re-audit` | write, unpinned | queue the audit again |
 | `PATCH /v1/me/notes` | session | `{ enabled }` — the person's own switch |
 | `POST /v1/notes/:id/audio`, `…/audio/finalize`, `GET …/audio` | write / write / read | phase 2; the memo reserve → presigned PUT → finalize shape, and a 302 to a presigned GET |

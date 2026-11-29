@@ -70,6 +70,14 @@ export class NotesController {
     return this.notes.finalizeAudio(principal, id);
   }
 
+  @Post(':id/retry')
+  @Returns('NoteDetailResponse')
+  @ApiOperation({ summary: 'Retry a note whose transcription failed; any other state is a 409' })
+  async retry(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<NoteDetailResponse> {
+    await this.notes.assertEnabled(principal);
+    return this.notes.retry(principal, id);
+  }
+
   @Get(':id/audio')
   @Redirect(undefined, 302)
   @ApiExcludeEndpoint() // binary redirect; not useful in the generated client

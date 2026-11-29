@@ -26,6 +26,8 @@ import { NoteProposalSweeper } from '../src/notes/note-audit.propose.js';
 
 const WS = 'ws1';
 const OWNER = 'u1';
+/** The note's title: never a proposal's business, and the fixture carries it so a leak would show. */
+const NOTE_TITLE = 'Call with the platform team';
 /** A line no page would ever say, so “the description does not carry it” is provable. */
 const NOTE_LINE = 'Zebra-quokka-9174 said to restart the flux capacitor';
 
@@ -48,6 +50,8 @@ interface NoteRow {
   ownerId: string;
   workspaceId: string | null;
   projectId: string | null;
+  /** Never selected by the sweeper: a note's title is not a proposal's business. */
+  title: string;
   locale: string;
   transcript: unknown;
 }
@@ -69,6 +73,7 @@ const note = (over: Partial<NoteRow> = {}): NoteRow => ({
   ownerId: OWNER,
   workspaceId: WS,
   projectId: 'p1',
+  title: NOTE_TITLE,
   locale: 'en',
   transcript: [
     { i: 0, start: 0, end: 4, text: NOTE_LINE },
@@ -131,15 +136,21 @@ const scopeOf = (denied: string[] = []) => ({
 function dueRows(sql: string, limit: number, runs: readonly RunRow[], notes: readonly NoteRow[]) {
   const byNote = new Map(notes.map((row) => [row.id, row]));
   const auditorOnly = sql.includes("r.agent_key = 'note-auditor'");
+  const subquery = sql.includes('SELECT r2.id FROM agent_runs r2');
+  const subqueryAuditor = sql.includes("r2.agent_key = 'note-auditor'");
   const subquerySucceeded = sql.includes("r2.status = 'succeeded'");
+  const newestFirst = sql.includes('r2.finished_at DESC');
+  const tieBreakById = sql.includes('r2.id DESC');
   const candidates = runs.filter((row) => (auditorOnly ? row.agentKey === 'note-auditor' : true));
   const at = (row: RunRow) => row.finishedAt?.getTime() ?? -Infinity;
   const latest = new Map<string, RunRow>();
   for (const row of candidates) {
+    if (subqueryAuditor && row.agentKey !== 'note-auditor') continue;
     if (subquerySucceeded && row.status !== 'succeeded') continue;
     const key = `${row.subjectKey}|${row.workspaceId}`;
     const best = latest.get(key);
-    if (!best || at(row) > at(best) || (at(row) === at(best) && row.id > best.id)) latest.set(key, row);
+    const ahead = best ? (newestFirst ? at(row) > at(best) : at(row) < at(best)) : true;
+    if (ahead || (best && tieBreakById && at(row) === at(best) && row.id > best.id)) latest.set(key, row);
   }
   const onlySucceeded = sql.includes("r.status = 'succeeded'");
   const withFindings = sql.includes('jsonb_array_length');
@@ -152,7 +163,7 @@ function dueRows(sql: string, limit: number, runs: readonly RunRow[], notes: rea
     const note = noteId ? byNote.get(noteId) : undefined;
     if (!noteId || !note) continue;
     if (onlySucceeded && row.status !== 'succeeded') continue;
-    if (latest.get(`${row.subjectKey}|${row.workspaceId}`) !== row) continue;
+    if (subquery && latest.get(`${row.subjectKey}|${row.workspaceId}`) !== row) continue;
     const audit = (row.details as { noteAudit?: { findings?: unknown; proposals?: unknown } } | null)?.noteAudit;
     if (withFindings && !(Array.isArray(audit?.findings) && audit.findings.length > 0)) continue;
     if (unmarked && audit?.proposals != null) continue;
@@ -160,9 +171,11 @@ function dueRows(sql: string, limit: number, runs: readonly RunRow[], notes: rea
     if (filedProject && !note.projectId) continue;
     due.push({ id: row.id, workspace_id: row.workspaceId, note_id: note.id });
   }
-  return due
-    .sort((a, b) => at(runs.find((row) => row.id === a.id)!) - at(runs.find((row) => row.id === b.id)!))
-    .slice(0, limit);
+  const ordered = [...due].sort((a, b) => {
+    const atOf = (id: string) => at(runs.find((row) => row.id === id)!);
+    return atOf(a.id) - atOf(b.id);
+  });
+  return ordered.slice(0, limit);
 }
 
 function harness(
@@ -194,8 +207,9 @@ function harness(
         const id = values[1] as string;
         const row = runs.find((candidate) => candidate.id === id)!;
         const empty = row.findings === null || (Array.isArray(row.findings) && row.findings.length === 0);
-        // The guarded write: a non-empty array is somebody else's projection.
-        if (!empty) return 0;
+        // The guard is read from the statement: a write that lost it overwrites
+        // a non-empty array, and the case that keeps one goes red.
+        if (sql.includes("findings IS NULL OR findings = '[]'") && !empty) return 0;
         row.findings = payload;
         events.push('findings');
         return 1;
@@ -206,7 +220,8 @@ function harness(
         const row = runs.find((candidate) => candidate.id === id)!;
         const stored = (row.details as { noteAudit?: { proposals?: { at: string; opened: number } } }).noteAudit
           ?.proposals;
-        if (!stored || stored.at !== values[2]) return 0;
+        if (!stored) return 0;
+        if (sql.includes("'proposals' ->> 'at' =") && stored.at !== values[2]) return 0;
         stored.opened = values[0] as number;
         events.push('final');
         return 1;
@@ -216,8 +231,9 @@ function harness(
         const id = values[1] as string;
         const row = runs.find((candidate) => candidate.id === id)!;
         const details = row.details as { noteAudit?: { findings?: unknown; proposals?: unknown } };
-        // The pass's claim: a marked run is somebody else's.
-        if (details.noteAudit?.proposals != null) return 0;
+        // The pass's claim: a marked run is somebody else's, when the statement
+        // still carries the predicate.
+        if (sql.includes("'proposals' IS NULL") && details.noteAudit?.proposals != null) return 0;
         row.details = { ...details, noteAudit: { ...details.noteAudit, proposals: payload } };
         events.push('marker');
         return 1;
@@ -225,17 +241,23 @@ function harness(
       return 0;
     }),
     note: {
-      findUnique: vi.fn(async (args: { where: { id: string } }) => {
+      // Prisma returns only the selected columns; the fixture carries a title so
+      // a select that starts asking for it is visible, and a projection that
+      // copies it fails the note-free case.
+      findUnique: vi.fn(async (args: { where: { id: string }; select: Record<string, boolean> }) => {
         const row = notes.find((candidate) => candidate.id === args.where.id);
-        return row
-          ? {
-              ownerId: row.ownerId,
-              workspaceId: row.workspaceId,
-              projectId: row.projectId,
-              locale: row.locale,
-              transcript: row.transcript,
-            }
-          : null;
+        if (!row) return null;
+        const all: Record<string, unknown> = {
+          ownerId: row.ownerId,
+          workspaceId: row.workspaceId,
+          projectId: row.projectId,
+          locale: row.locale,
+          transcript: row.transcript,
+          title: row.title,
+        };
+        const selected: Record<string, unknown> = {};
+        for (const key of Object.keys(args.select)) selected[key] = all[key];
+        return selected;
       }),
     },
     project: {
@@ -327,18 +349,18 @@ describe('NoteProposalSweeper — the due set and the projection', () => {
     });
   });
 
-  it('is note-free: the page’s quote and title travel, no transcript line or note id does', async () => {
+  it('is note-free: the page’s quote and title travel, no transcript line, note title or note id does', async () => {
     const h = harness();
     await h.sweeper.sweep();
 
     const projected = projectedOf(h);
     expect(projected[0]!.detail).toContain('restart the worker before draining the queue');
     // The note is read for its transcript only, and a merge request is
-    // readable by every viewer of the page: neither a spoken line (present in
-    // the fixture) nor the note's id (the run's own input) may be projected.
+    // readable by every viewer of the page: neither a spoken line, the note's
+    // title nor its id (the run's own input) may be projected.
     const serialized = JSON.stringify(projected);
-    expect(serialized).not.toContain('Zebra-quokka-9174');
-    expect(serialized).not.toContain('flux capacitor');
+    expect(serialized).not.toContain(NOTE_LINE);
+    expect(serialized).not.toContain(NOTE_TITLE);
     expect(serialized).not.toContain('note-1');
     expect(projected[0]!.documentTitles).toEqual(['Deploy runbook']);
   });
@@ -445,7 +467,10 @@ describe('NoteProposalSweeper — the due set and the projection', () => {
     ],
     ['a failed pass with findings', [run({ status: 'failed' })]],
     ['a pass with no audit findings', [run({ details: detailsOf([]) })]],
-    ['another agent’s run', [run({ agentKey: 'curator', subjectKey: 'doc:d1', details: null })]],
+    // The same note, workspace and findings as the filed case: only the two
+    // agent-key predicates (outer and subquery) keep it out, so the fixture no
+    // longer passes for the wrong reason.
+    ['another agent’s run', [run({ agentKey: 'curator' })]],
   ])('%s is not due', async (_label, runs) => {
     const h = harness({ runs });
 
@@ -680,9 +705,8 @@ describe('the evidence path — the drafter sees the note line, the request does
     expect(h.prisma.note.findUnique).toHaveBeenCalledTimes(1);
     const user = h.messages[0]![1]!.content;
     expect(user).toContain('The note line this finding answers:');
-    expect(user).toContain('<note tool="note">');
-    expect(user).toContain(NOTE_LINE);
-    expect(user).toContain('</note>');
+    // The line must sit INSIDE the wrapper, not merely appear in the message.
+    expect(user).toMatch(/<note tool="note">[\s\S]*Zebra-quokka-9174[\s\S]*<\/note>/);
 
     expect(h.descriptions).toHaveLength(1);
     expect(h.descriptions[0]).toContain('restart the worker');

@@ -3,6 +3,14 @@
 // grants nothing. Shapes only — `class-validator` on the API (#1408) is where an
 // input is checked, and every date on the wire is an ISO string, as in `memos`.
 
+/**
+ * One format list, not two: a note's audio is captured by the same speech
+ * pipeline memos use, with one set of ceilings, so a format memos take is a
+ * format notes take. Re-exported rather than copied — two arrays would drift
+ * the day a format is added to one of them.
+ */
+export { MEMO_FORMATS as NOTE_FORMATS, memoExtensionFor as noteExtensionFor } from '@knowledge/contracts/memos';
+
 /** Where a note came from. A client (REST, MCP, web) is not a source; an upload is `audio`. */
 export const NOTE_SOURCES = ['manual', 'audio', 'plaud', 'zoom', 'slack', 'webhook'] as const;
 export type NoteSource = (typeof NOTE_SOURCES)[number];
@@ -74,12 +82,41 @@ export interface NoteSettingsResponse {
   enabled: boolean;
 }
 
-/** A transcript-first create: manual by definition. `source`/`externalId` arrive with ingestion (#1397). */
+/** What an upload claims about the recording; the bucket's own HEAD overrides the size and length at finalize. */
+export interface NoteAudioInput {
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+  durationSeconds?: number;
+}
+
+/** The presigned PUT a reservation answers with; the client writes the bytes and then finalizes. */
+export interface NoteUpload {
+  url: string;
+  method: 'PUT';
+  headers: Record<string, string>;
+  expiresAt: string;
+}
+
+/** A create is a transcript (`manual`, `ready`) or an audio reservation (`audio`, `draft`). */
 export interface CreateNoteInput {
   title: string;
   occurredAt?: string;
   language?: string;
   workspaceId?: string;
   projectId?: string;
-  transcript: NoteSegment[];
+  transcript?: NoteSegment[];
+  audio?: NoteAudioInput;
+}
+
+/** A transcript create answers no `upload`; an audio create answers the draft note and its presigned PUT. */
+export interface CreateNoteResponse {
+  note: NoteDetail;
+  upload?: NoteUpload;
+}
+
+/** The re-reservation and finalize answers; a finalize has no upload. */
+export interface NoteAudioResponse {
+  note: NoteDetail;
+  upload: NoteUpload;
 }

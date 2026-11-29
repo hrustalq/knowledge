@@ -101,6 +101,7 @@ import type {
   CreateMemoResponse,
   CreateMergeRequestResponse,
   CreateMergeRequestThreadResponse,
+  CreateNoteResponse,
   CreatePageFromFindingResponse,
   CreateProjectResponse,
   CreateShareLinkResponse,
@@ -278,6 +279,7 @@ import type {
   MethodologyPreviewResponse,
   MyDraftBranchResponse,
   MyLiveDraftResponse,
+  NoteAudioResponse,
   NoteDetailResponse,
   NoteListResponse,
   NoteSettingsResponse,
@@ -503,6 +505,7 @@ export interface ContractResponses {
   CreateMemoResponse: CreateMemoResponse;
   CreateMergeRequestResponse: CreateMergeRequestResponse;
   CreateMergeRequestThreadResponse: CreateMergeRequestThreadResponse;
+  CreateNoteResponse: CreateNoteResponse;
   CreatePageFromFindingResponse: CreatePageFromFindingResponse;
   CreateProjectResponse: CreateProjectResponse;
   CreateShareLinkResponse: CreateShareLinkResponse;
@@ -680,6 +683,7 @@ export interface ContractResponses {
   MethodologyPreviewResponse: MethodologyPreviewResponse;
   MyDraftBranchResponse: MyDraftBranchResponse;
   MyLiveDraftResponse: MyLiveDraftResponse;
+  NoteAudioResponse: NoteAudioResponse;
   NoteDetailResponse: NoteDetailResponse;
   NoteListResponse: NoteListResponse;
   NoteSettingsResponse: NoteSettingsResponse;

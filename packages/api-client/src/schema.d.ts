@@ -5604,7 +5604,7 @@ export interface paths {
         /** My notes, newest first, cursor-paged; never the transcript */
         get: operations["NotesController_list"];
         put?: never;
-        /** Create a note from a transcript: masked, filed and ready to read */
+        /** Create a note from a transcript, or reserve a recording and get its presigned upload URL */
         post: operations["NotesController_create"];
         delete?: never;
         options?: never;
@@ -5629,6 +5629,40 @@ export interface paths {
         head?: never;
         /** Rename, file or unfile a note, and narrow its audit; another person’s id is a bare 404 */
         patch: operations["NotesController_patch"];
+        trace?: never;
+    };
+    "/v1/notes/{id}/audio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reserve a recording again for a note still in draft, and get its presigned upload URL */
+        post: operations["NotesController_reserveAudio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/notes/{id}/audio/finalize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm the recording landed: the note becomes transcribing and its transcription is queued */
+        post: operations["NotesController_finalizeAudio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/plaud/link": {
@@ -11143,14 +11177,26 @@ export interface components {
             /** @description A speaker label as the transcript has it; left as written */
             speaker?: string;
         };
+        NoteAudioDto: {
+            /** @description The recording’s file name; its extension picks the stored format */
+            filename: string;
+            /** @description The browser’s content type — a fallback only, the extension decides */
+            contentType: string;
+            /** @description The claimed size in bytes; the stored size is re-read from the bucket */
+            sizeBytes: number;
+            /** @description The claimed length in seconds, when the browser knows it */
+            durationSeconds?: number;
+        };
         CreateNoteDto: {
             /** @description The note’s own title; trimmed, never a page’s title */
             title: string;
-            /** @description The transcript in order; 1–2000 segments */
-            transcript: components["schemas"]["NoteSegmentDto"][];
+            /** @description The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording */
+            transcript?: components["schemas"]["NoteSegmentDto"][];
+            /** @description Reserve the note’s audio instead of sending a transcript; the note starts at `draft` */
+            audio?: components["schemas"]["NoteAudioDto"];
             /** @description When the thing happened (ISO 8601), not when the row was made */
             occurredAt?: string;
-            /** @description The transcript’s language, as the caller read it */
+            /** @description The transcript’s language, as the caller read it; an audio create leaves it for the transcription to decide */
             language?: string;
             /**
              * Format: uuid
@@ -11162,6 +11208,16 @@ export interface components {
              * @description Optional filing; accepted only for a project you can read now, and it files the note to that project’s workspace
              */
             projectId?: string;
+        };
+        ReserveNoteAudioDto: {
+            /** @description The recording’s file name; its extension picks the stored format */
+            filename: string;
+            /** @description The browser’s content type — a fallback only, the extension decides */
+            contentType: string;
+            /** @description The claimed size in bytes; the stored size is re-read from the bucket */
+            sizeBytes: number;
+            /** @description The claimed length in seconds, when the browser knows it */
+            durationSeconds?: number;
         };
         NoteAuditScopeDto: {
             /**
@@ -14729,6 +14785,10 @@ export interface components {
             mentionedWithoutAccess: string[];
             thread: components["schemas"]["MergeRequestThread"];
         };
+        CreateNoteResponse: {
+            note: components["schemas"]["NoteDetail"];
+            upload?: components["schemas"]["NoteUpload"];
+        };
         CreatePageFromFindingResponse: {
             documentId: string;
             title: string;
@@ -16838,6 +16898,10 @@ export interface components {
             branch: components["schemas"]["BranchInfo"] | null;
             pages: string[];
         };
+        NoteAudioResponse: {
+            note: components["schemas"]["NoteDetail"];
+            upload: components["schemas"]["NoteUpload"];
+        };
         /** @enum {string} */
         NoteAuditMode: "all" | "projects" | "none";
         NoteAuditScope: {
@@ -16904,6 +16968,15 @@ export interface components {
         NoteSource: "manual" | "audio" | "plaud" | "zoom" | "slack" | "webhook";
         /** @enum {string} */
         NoteStatus: "draft" | "transcribing" | "indexing" | "ready" | "failed";
+        NoteUpload: {
+            url: string;
+            /** @enum {string} */
+            method: "PUT";
+            headers: {
+                [key: string]: string;
+            };
+            expiresAt: string;
+        };
         /** @enum {string} */
         NotificationCategory: "mention" | "review" | "comment" | "document" | "verification" | "access" | "job" | "source";
         NotificationEntry: {
@@ -37884,7 +37957,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["NoteDetailResponse"];
+                    "application/json": components["schemas"]["CreateNoteResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
@@ -38008,6 +38081,94 @@ export interface operations {
         };
         responses: {
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetailResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_reserveAudio: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReserveNoteAudioDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteAudioResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_finalizeAudio: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

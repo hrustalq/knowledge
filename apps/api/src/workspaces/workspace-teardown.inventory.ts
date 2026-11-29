@@ -124,6 +124,9 @@ export const WORKSPACE_TEARDOWN = {
   // The person's notes switch (#1408): it carries no `workspace_id`, and one
   // workspace's death has nothing to do with a preference. It goes with the person.
   NoteSettings: 'platform',
+  // A note's work outbox (#1425, docs/features/88 § Deletion 1): it carries no
+  // `workspace_id`; it is the note's work, not the workspace's.
+  NoteJob: 'platform',
   // Memory banks (#986), leaves to root.
   MemoryTransferArchive: 'workspace',
   MemoryOperation: 'workspace',

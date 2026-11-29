@@ -11194,6 +11194,20 @@
       "thread"
     ]
   },
+  "CreateNoteResponse": {
+    "type": "object",
+    "properties": {
+      "note": {
+        "$ref": "#/components/schemas/NoteDetail"
+      },
+      "upload": {
+        "$ref": "#/components/schemas/NoteUpload"
+      }
+    },
+    "required": [
+      "note"
+    ]
+  },
   "CreatePageFromFindingResponse": {
     "type": "object",
     "properties": {
@@ -20486,6 +20500,21 @@
       "pages"
     ]
   },
+  "NoteAudioResponse": {
+    "type": "object",
+    "properties": {
+      "note": {
+        "$ref": "#/components/schemas/NoteDetail"
+      },
+      "upload": {
+        "$ref": "#/components/schemas/NoteUpload"
+      }
+    },
+    "required": [
+      "note",
+      "upload"
+    ]
+  },
   "NoteAuditMode": {
     "type": "string",
     "enum": [
@@ -20786,6 +20815,35 @@
       "indexing",
       "ready",
       "failed"
+    ]
+  },
+  "NoteUpload": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "PUT"
+        ]
+      },
+      "headers": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "url",
+      "method",
+      "headers",
+      "expiresAt"
     ]
   },
   "NotificationCategory": {

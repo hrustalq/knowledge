@@ -18,6 +18,7 @@ import { redisConnectionFromUrl } from '../ingestion/redis.util.js';
 import { MAIL_QUEUE } from '../mail/mail.constants.js';
 import { MEMO_QUEUE } from '../memos/memos.constants.js';
 import { MEMORY_QUEUE } from '../memory/memory.constants.js';
+import { NOTES_QUEUE } from '../notes/notes.constants.js';
 import { readBeacons } from '../observability/ops-beacon.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SITE_BUILD_QUEUE } from '../publishing/site-build.constants.js';
@@ -33,6 +34,7 @@ export const MONITORED_QUEUES = [
   WORKFLOW_QUEUE,
   MEMORY_QUEUE,
   MEMO_QUEUE,
+  NOTES_QUEUE,
   MAIL_QUEUE,
   EMBEDS_QUEUE,
   SITE_BUILD_QUEUE,

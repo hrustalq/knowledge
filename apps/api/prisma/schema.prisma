@@ -5025,6 +5025,16 @@ model Note {
   /// web/ingestion phases read it. Nothing in this phase does.
   locale     String  @default("en")
 
+  /// `users/{ownerId}/notes/{id}/source.<ext>`; kept after a purge so the
+  /// delete path never has to guess it.
+  audioKey       String?   @map("audio_key")
+  audioPurgedAt  DateTime? @map("audio_purged_at") @db.Timestamptz
+  /// The format's own, never the client's claim.
+  contentType    String?   @map("content_type")
+  sizeBytes      Int       @default(0) @map("size_bytes")
+  /// The recording's length; null until phase 2.3's probe measures it.
+  durationSeconds Int?     @map("duration_seconds")
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -5035,6 +5045,28 @@ model Note {
   @@index([ownerId, workspaceId])
   @@index([status])
   @@map("notes")
+}
+
+/// The note's work outbox (#1390, docs/features/88 § The row): written in the
+/// same transaction as the status move that gives it its work. Relayed by the
+/// worker in 2.3.
+model NoteJob {
+  id         String    @id @default(uuid()) @db.Uuid
+  noteId     String    @map("note_id") @db.Uuid
+  /// The step: `transcribe` today.
+  type       String
+  /// queued → running → done | failed.
+  status     String    @default("queued")
+  attempts   Int       @default(0)
+  payload    Json?
+  error      Json?
+  startedAt  DateTime? @map("started_at") @db.Timestamptz
+  completedAt DateTime? @map("completed_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([status, createdAt])
+  @@index([noteId])
+  @@map("note_jobs")
 }
 
 /// The person's own notes switch (#1390, docs/features/88 § Auth). `NOTES_ENABLED`

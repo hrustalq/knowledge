@@ -1020,6 +1020,15 @@ export type I18nTranslations = {
             "analysisFailed": string;
             "notRetryable": string;
         };
+        "note": {
+            "unsupportedFormat": string;
+            "tooLarge": string;
+            "tooLong": string;
+            "uploadMissing": string;
+            "alreadyUploaded": string;
+            "audioGone": string;
+            "oneSource": string;
+        };
         "ingestionJob": {
             "notFound": string;
         };

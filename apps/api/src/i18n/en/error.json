@@ -312,6 +312,15 @@
     "analysisFailed": "The memo could not be analysed.",
     "notRetryable": "Only a failed memo can be retried."
   },
+  "note": {
+    "unsupportedFormat": "{filename} is not a recording a note takes. Accepted: {accepted}.",
+    "tooLarge": "That recording is {size}; the limit is {limit}.",
+    "tooLong": "That recording is {minutes} minutes long; the limit is {limit} minutes.",
+    "uploadMissing": "The recording did not arrive in object storage. Try again.",
+    "alreadyUploaded": "This note’s recording is already uploaded.",
+    "audioGone": "The recording is no longer stored; the transcript is kept.",
+    "oneSource": "A note comes from a transcript or from a recording — one source, not two."
+  },
   "ingestionJob": {
     "notFound": "Ingestion job {id} not found"
   },

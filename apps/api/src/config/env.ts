@@ -785,6 +785,14 @@ export const envSchema = z.object({
   MEMO_MAX_PROPOSALS: z.coerce.number().int().min(0).default(3),
   /** Days a memo's audio is kept; the transcript stays. 0 keeps audio until the memo is deleted. */
   MEMO_AUDIO_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
+  /**
+   * Days a note's audio is kept (#1390, docs/features/88 § Deletion row 5). The
+   * transcript survives either way, and 0 keeps audio until the note is
+   * deleted. Longer than a memo's 30 on purpose: a memo is a meeting someone
+   * writes up this month, a note is a recording its owner may want to hear
+   * again. Phase 2.4's sweeper reads it; nothing else does yet.
+   */
+  NOTE_AUDIO_RETENTION_DAYS: z.coerce.number().int().min(0).default(90),
 
   /**
    * The notes ceiling (#1390, docs/features/88): a note is a person's own row,

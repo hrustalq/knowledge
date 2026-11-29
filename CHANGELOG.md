@@ -17,6 +17,15 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A note's mentions become references (#1446, phase 4.1 of voice notes).** A stored transcript is read by code —
+  never a model call — for the URLs it says and the file and repo paths it names, and those become `note_references`
+  rows: a path is promoted to a page only when exactly one page its owner can open carries it today, so a path two
+  readable workspaces both hold stays a `file` and no page is guessed; a link is the note's own text. Mentions are
+  deduped by kind and label, capped at 50, and replaced — never appended — inside the note's own create or settle
+  transaction, so a retried transcription rewrites its set. A disabled owner does not fail a transcription: the note
+  settles and its mentions are written unresolved. `GET /v1/notes/:id` re-checks every page reference against a
+  fresh scope on each read — a page the owner can no longer open reads `withheld` with the label kept and no id,
+  revision or link — while URL, file and artifact rows read as stored. No env var, migration or contract change.
 - **A filed note's audit proposes the pages it disagrees with (#1440, phase 3.5 of voice notes).** A settled
   `note-auditor` pass on a note filed to a workspace and a project opens one merge request per page finding that
   claims the page's text is wrong — a contradiction or a stale reference, and nothing else: `relevant` is agreement,

@@ -266,6 +266,11 @@ function processor(options: { note?: Record<string, unknown> | null; auditClaim?
         return { id: `${data.type}-1`, ...data };
       }),
     },
+    // The settle replaces its mention set inside the same transaction (#1446).
+    noteReference: {
+      deleteMany: vi.fn(async () => ({ count: 0 })),
+      createMany: vi.fn(async () => ({ count: 0 })),
+    },
     $transaction: vi.fn(async (fn: (tx: typeof prisma) => Promise<unknown>) => {
       inTx += 1;
       try {

@@ -4,15 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { Logger, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { ForbiddenException, Logger, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Note } from '@prisma/client';
-import { GEN_API_COST_CURRENCY, NOTE_FORMATS, noteExtensionFor } from '@knowledge/contracts';
+import { GEN_API_COST_CURRENCY, NOTE_FORMATS, noteExtensionFor, type NoteSegment } from '@knowledge/contracts';
 import { Job } from 'bullmq';
 import { AgentProducer } from '../agents/agent.producer.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import { AccessService } from '../auth/access.service.js';
+import type { Principal } from '../auth/principal.js';
 import { formatBytes } from '../common/format-bytes.js';
 import { safeFetch } from '../common/safe-fetch.js';
 import type { Env } from '../config/env.js';
@@ -23,6 +24,13 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SpeechService } from '../speech/speech.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { planNoteAudit } from './note-audit.scope.js';
+import {
+  extractMentionedReferences,
+  resolveMentionedReferences,
+  unresolvedMentionedReferences,
+  type MentionedReferenceRow,
+} from './note-references.js';
+import { replaceMentionedReferences } from './note-references.writer.js';
 import { NOTE_AUDIT_JOB, NOTE_RUN_PREFIX, NOTES_QUEUE, noteContentTypeOf } from './notes.constants.js';
 import { NotesProducer } from './notes.producer.js';
 import { claimAudit, transcriptOf } from './notes.service.js';
@@ -345,6 +353,13 @@ export class NotesProcessor extends WorkerHost {
    * A failure writes no transcript. The note ends `failed` at
    * `progress.stage` with the server's own message, and the job carries the
    * message and no payload.
+   *
+   * The transcript's mentions are extracted and resolved **before** the settle
+   * and written in its transaction (#1446): a note that becomes `ready` with
+   * references that were never written would be a transcript whose mentions
+   * nobody can find. An owner who can no longer be resolved keeps the note —
+   * see {@link transcriptReferences} — while any other resolution failure fails
+   * the attempt, because a half-read workspace must not pass for “no pages”.
    */
   private async attempt(
     note: Note,
@@ -384,6 +399,7 @@ export class NotesProcessor extends WorkerHost {
         voice: (n) => t('error.note.speaker', { n }),
         bill,
       });
+      const references = await this.transcriptReferences(note, result.segments);
       await this.prisma.$transaction(async (tx) => {
         const settled = await tx.note.updateMany({
           where: { id: noteId, status: 'transcribing' },
@@ -399,6 +415,9 @@ export class NotesProcessor extends WorkerHost {
         // The note left `transcribing` while the call ran: the transcript must
         // not land on a row someone else has already settled.
         if (settled.count === 0) throw new Error(t('error.note.transcriptionFailed'));
+        // The transcript and the mentions it names settle together: a settle
+        // that rolled back leaves neither.
+        await replaceMentionedReferences(tx, noteId, references);
         // The note is ready, so its audit starts here (#1438): the lease and
         // the job commit with the status move, and a lost claim means a
         // re-audit won the race — the note still becomes ready, with no second
@@ -445,6 +464,36 @@ export class NotesProcessor extends WorkerHost {
     // The audit job a settle created follows the commit, and a lost enqueue is
     // the outbox relay's — it must never fail a note that is already `ready`.
     if (!failure && auditJobId) await this.enqueueAudit(auditJobId, noteId);
+  }
+
+  /**
+   * The mentions a fresh transcript names, resolved against the pages its owner
+   * may open (#1446, docs/features/88 § Model).
+   *
+   * A **disabled** (or deleted) owner is not a failed transcription:
+   * `principalFor` refuses that account with `ForbiddenException`, and
+   * resolution is a convenience, not a right — so those mentions are written
+   * unresolved (`file`/`url`, no ids) and the note still settles. **Only** that
+   * class is caught: a membership or page read that fails any other way is an
+   * outage, and the attempt fails rather than recording a half-read set as if
+   * the owner could open nothing.
+   *
+   * A transcript with no mention costs no read: no membership enumeration, no
+   * page query, no principal.
+   */
+  private async transcriptReferences(note: Note, segments: readonly NoteSegment[]): Promise<MentionedReferenceRow[]> {
+    const mentions = extractMentionedReferences(segments);
+    if (mentions.length === 0) return [];
+    let principal: Principal | null;
+    try {
+      principal = await this.access.principalFor(note.ownerId, asLocale(note.locale));
+    } catch (error) {
+      if (!(error instanceof ForbiddenException)) throw error;
+      principal = null;
+    }
+    return principal === null
+      ? unresolvedMentionedReferences(mentions)
+      : resolveMentionedReferences(this.prisma, this.permissions, principal, mentions);
   }
 
   /** The audit job row is already `queued`, so the relay re-sends what this loses. */

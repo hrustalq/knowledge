@@ -88,7 +88,12 @@ export interface NoteReadingsDeps {
 }
 
 export interface NoteReadings {
-  /** 3.1's rows, as stored: nothing writes them yet and their page state is #1395's. */
+  /**
+   * The note's references, each page **re-authorized on this read** (#1446): a
+   * page the owner can no longer open reads `withheld` — no id, no revision, no
+   * link, the label kept — while `url`, `file` and `artifact` rows are returned
+   * as stored.
+   */
   references: NoteReference[];
   /** Grouped by workspace: a finding is always one workspace's. */
   findings: NoteFindingGroup[];
@@ -132,6 +137,10 @@ export function findingStateFor(
  * left: its findings read `withheld` and the rest of the note still answers —
  * the membership rule is never re-implemented here. Any other failure is an
  * outage and fails the read, as `scopeFor` everywhere does.
+ *
+ * The references share the same map (#1446): a page reference is re-checked
+ * against its page's scope, so the same workspace is never resolved twice for
+ * a note that has both a finding and a mention in it.
  */
 export async function readNoteReadings(
   deps: NoteReadingsDeps,
@@ -164,7 +173,7 @@ export async function readNoteReadings(
   }
 
   return {
-    references: references.map(toReference),
+    references: await referenceViewsFor(deps, principal, references, scopes),
     findings: groups,
     audit: {
       status: await statusOf(deps.prisma, note),
@@ -268,6 +277,81 @@ function toFindingDocument(page: PageRow, headRevisionId: string | null): Findin
     archivedAt: page.archivedAt,
     headRevisionId,
   };
+}
+
+/**
+ * One page reference as the read loads it: the visibility columns `canSee`
+ * reads. No title and no head — a mention quotes nothing, and a page's link is
+ * derived from its id.
+ */
+interface ReferencePageRow {
+  id: string;
+  workspaceId: string;
+  projectId: string;
+  path: string;
+  restrictedBy: string[];
+  archivedAt: Date | null;
+  defaultBranch: string;
+}
+
+/**
+ * The note's references, with every page re-authorized on this read (#1446,
+ * docs/features/88 § Model). One document read for every page a reference
+ * names, then one scope per workspace — the request's own cache, so a
+ * workspace a finding already resolved is never resolved again.
+ *
+ * A page reference is `withheld` when the page is missing (deleted, moved out
+ * of the workspace, or a project the teardown cascaded), when `scopeFor`
+ * refused its workspace (the owner left), or when the fresh scope cannot open
+ * it. `withheld` strips the ids and the link and keeps the note's own words:
+ * `referenceId`, `noteId`, `origin`, `kind`, `label`, `segmentIndex`,
+ * `createdAt`. An open page gets `<WEB_BASE_URL>/documents/<id>`, derived here
+ * rather than stored — a base URL that moves must not rewrite rows.
+ *
+ * `url`, `file` and `artifact` rows are returned as stored; a URL reference's
+ * link is the note's own text and needs no re-check.
+ */
+async function referenceViewsFor(
+  deps: NoteReadingsDeps,
+  principal: Principal,
+  rows: ReferenceRow[],
+  scopes: Map<string, AccessScope | null>,
+): Promise<NoteReference[]> {
+  const documentIds = [
+    ...new Set(rows.flatMap((row) => (row.kind === 'page' && row.documentId !== null ? [row.documentId] : []))),
+  ];
+  const pages =
+    documentIds.length > 0
+      ? ((await deps.prisma.document.findMany({
+          where: { id: { in: documentIds } },
+          select: {
+            id: true,
+            workspaceId: true,
+            projectId: true,
+            path: true,
+            restrictedBy: true,
+            archivedAt: true,
+            defaultBranch: true,
+          },
+        })) as ReferencePageRow[])
+      : [];
+  const pageOf = new Map(pages.map((page) => [page.id, page]));
+
+  const views: NoteReference[] = [];
+  for (const row of rows) {
+    if (row.kind !== 'page' || row.documentId === null) {
+      views.push(toReference(row));
+      continue;
+    }
+    const page = pageOf.get(row.documentId) ?? null;
+    const scope = page === null ? null : await scopeOf(deps.permissions, principal, page.workspaceId, scopes);
+    if (page === null || scope === null || !canSee(scope, page)) {
+      views.push({ ...toReference(row), documentId: null, revisionId: null, url: null });
+      continue;
+    }
+    views.push({ ...toReference(row), url: `${deps.webBaseUrl}/documents/${page.id}` });
+  }
+  return views;
 }
 
 /**

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChunkTranscript } from '../src/speech/transcript.js';
 import { SpeechService } from '../src/speech/speech.service.js';
+import { SPEAKER_CHUNK_SECONDS, SPEAKER_OVERLAP_SECONDS } from '../src/speech/audio.js';
 
 /**
  * The shared speech pipeline (#1424): what it pins is that the steps lifted out
@@ -53,7 +54,7 @@ describe('SpeechService', () => {
     expect(await fake([]).service.probeSeconds('/tmp/source')).toBe(2.39);
   });
 
-  it('cuts at pauses for gen-api, and into hourly overlapping pieces for a server that labels speakers', async () => {
+  it('cuts at pauses for gen-api, and into overlapping pieces under the measured cap for a server that labels speakers', async () => {
     split.mockImplementation(async (_path, _dir, cuts, seconds) => pieces(cuts, seconds));
     vi.mocked(detectPauses).mockResolvedValue([45, 115]);
 
@@ -62,9 +63,51 @@ describe('SpeechService', () => {
     expect(detectPauses).toHaveBeenCalledWith('/tmp/source');
     expect(split).toHaveBeenLastCalledWith('/tmp/source', expect.any(String), [45, 105], 150, 0);
 
-    const scribe = fake([{ text: 'a' }, { text: 'b' }], { provider: 'gen-api', speakers: true });
+    const scribe = fake([{ text: 'a' }, { text: 'b' }, { text: 'c' }, { text: 'd' }], { provider: 'gen-api', speakers: true });
     await scribe.service.transcribe({ path: '/tmp/source', seconds: 4000, speakers: true });
-    expect(split).toHaveBeenLastCalledWith('/tmp/source', expect.any(String), [3600], 4000, 30);
+    expect(split).toHaveBeenLastCalledWith('/tmp/source', expect.any(String), [1140, 2280, 3420], 4000, 30);
+    expect(scribe.transcribe).toHaveBeenCalledTimes(4);
+  });
+
+  it('leaves every speaker piece under the request cap gen-api measured, the overlap counted (#1433)', () => {
+    // A later piece starts `SPEAKER_OVERLAP_SECONDS` before its cut, so that is the longest one sent: a constant
+    // raised past the measured 1200 s refusal (#1428, a 29 m 17 s recording) fails here, not only on a live run.
+    expect(SPEAKER_CHUNK_SECONDS + SPEAKER_OVERLAP_SECONDS).toBeLessThan(1200);
+  });
+
+  it('cuts a recording just over the cap in two and carries both voices across the seam (#1433)', async () => {
+    // The 29 m 17 s recording of #1428: cut at 1140 s, the second piece reaching 30 s back to 1110 s.
+    split.mockResolvedValue([
+      { path: '/chunks/chunk-0.mp3', offset: 0, duration: 1140 },
+      { path: '/chunks/chunk-1.mp3', offset: 1110, duration: 647 },
+    ]);
+    const { service, transcribe } = fake([
+      { anonymousSpeakers: true, words: [...say('speaker_0', 1131, 'anna'), ...say('speaker_1', 1132, 'boris')] },
+      {
+        anonymousSpeakers: true,
+        words: [
+          // In the overlap (local 20–30 s), Scribe calls the two voices the other way round: only the matching can pair them.
+          ...say('speaker_1', 21, 'anna'),
+          ...say('speaker_0', 22, 'boris'),
+          ...say('speaker_1', 40, 'after'),
+          ...say('speaker_0', 50, 'later'),
+        ],
+      },
+    ]);
+    const { segments } = await service.transcribe({ path: '/tmp/source', seconds: 1757, speakers: true });
+    expect(split).toHaveBeenCalledWith('/tmp/source', expect.any(String), [1140], 1757, 30);
+    // Two calls, at the seam's own geometry: 1140 s from 0, then 647 s from 1110.
+    expect(transcribe.mock.calls.map(([, offset, duration]) => [offset, duration])).toEqual([
+      [0, 1140],
+      [1110, 647],
+    ]);
+    // One voice keeps one number on both sides of 1140, though the second piece named it differently.
+    expect(segments.map((s) => [s.speaker, s.text, s.start])).toEqual([
+      ['Speaker 1', 'anna', 1131],
+      ['Speaker 2', 'boris', 1132],
+      ['Speaker 1', 'after', 1150],
+      ['Speaker 2', 'later', 1160],
+    ]);
   });
 
   it('stitches a Scribe piece and a plain piece into one numbered, offset transcript', async () => {

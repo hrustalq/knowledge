@@ -118,6 +118,12 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **A memo or note recording longer than 19 minutes transcribes on the speaker path (#1433, phase 2.4/2.5 of voice
+  notes).** gen-api's speaker-aware network refuses a request over 1200 s, so pieces are now cut at 1140 s — under the
+  limit with the 30 s reach-back counted — and a recording of any length reaches `ready` with speaker labels across its
+  seams. Each seam's 30 s overlap is transcribed, and billed, twice, so it lands in the spend: `ai_usage.audio_seconds`
+  still records the recording's own length, and the doubled seconds are inside `cost`.
+
 - **The Oh My Pi setup note no longer prescribes a new session (#1365).** Upstream now waits for configured MCP
   servers before headless turns; the workaround applied to 16.3.0 and earlier. Doc 33 links each remaining vendor
   warning to its upstream report.

@@ -1039,6 +1039,7 @@ export type I18nTranslations = {
             "alreadyUploaded": string;
             "audioGone": string;
             "oneSource": string;
+            "unfiledConflict": string;
             "transcriptionFailed": string;
             "audioMissing": string;
             "notRetryable": string;

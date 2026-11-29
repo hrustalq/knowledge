@@ -16989,6 +16989,7 @@ export interface components {
             summary: string | null;
             workspaceId: string | null;
             projectId: string | null;
+            projectName?: string | null;
             auditScope: components["schemas"]["NoteAuditScope"] | null;
             createdAt: string;
             updatedAt: string;
@@ -17041,6 +17042,7 @@ export interface components {
             summary: string | null;
             workspaceId: string | null;
             projectId: string | null;
+            projectName?: string | null;
             auditScope: components["schemas"]["NoteAuditScope"] | null;
             createdAt: string;
             updatedAt: string;
@@ -17078,6 +17080,7 @@ export interface components {
             summary: string | null;
             workspaceId: string | null;
             projectId: string | null;
+            projectName?: string | null;
             auditScope: components["schemas"]["NoteAuditScope"] | null;
             createdAt: string;
             updatedAt: string;
@@ -38027,6 +38030,8 @@ export interface operations {
                 projectId?: string;
                 /** @description Only notes in this state */
                 status?: "draft" | "transcribing" | "indexing" | "ready" | "failed";
+                /** @description Only notes filed nowhere; naming `workspaceId` or `projectId` with it is a 400 — the two contradict */
+                unfiled?: boolean;
                 /** @description The previous page’s nextCursor; malformed is a 400, never a restart */
                 cursor?: string;
                 /** @description Page size, 1–100; 50 when omitted */

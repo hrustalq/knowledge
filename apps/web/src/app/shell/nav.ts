@@ -9,6 +9,7 @@ import {
   GitPullRequestArrow,
   HeartPulse,
   House,
+  NotebookPen,
   Scale,
   Settings,
   Sparkles,
@@ -29,6 +30,15 @@ export interface NavItem {
 }
 
 export const HOME_NAV: NavItem = { to: '/', labelKey: 'nav.home', icon: House }
+
+/**
+ * The person's own notes library (#1452, docs/features/88 § Auth), drawn right
+ * below Home. It carries no `feature` on purpose: notes is not a
+ * `WorkspaceFeature` — there is no selected workspace to read a switch from, and
+ * a workspace admin must not be able to hide a person's own archive. The rail
+ * draws it only when `/me` reports `notesEnabled`.
+ */
+export const NOTES_NAV: NavItem = { to: '/notes', labelKey: 'nav.notes', icon: NotebookPen }
 
 // What looks after the knowledge base as a whole rather than one page (#605),
 // folded under one node right below Home so the rail stays short.

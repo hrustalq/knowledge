@@ -17,6 +17,15 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The personal notes library, and the switch that turns it on (#1452, phase 5.1 of voice notes).** `/notes` is a
+  top-level route in the shell, outside the workspace tree: it lists every note the caller owns across all filings,
+  cursor-paged, with a state filter, an `unfiled` chip (`GET /v1/notes` gains `unfiled`; naming a workspace or a
+  project with it is a 400) and search over the owner's own words. A row carries its source, its status — a `failed`
+  note names its stage, a `draft` says the upload never finished — and its project's name when the reader can still
+  open it, or a neutral “Filed” chip when the name is withheld. The rail row and the pages are the person's, not a
+  workspace section: neither route carries `meta.feature`, the rail draws the row only when `GET /v1/me` reports
+  `notesEnabled`, and `/settings/notes` writes the per-person `PATCH /v1/me/notes` that decides it. A library that is
+  off for this person says so and links to the switch rather than showing a refusal.
 - **A note's audit stores its error analysis, and the notes surface is re-runnable over MCP (#1448, phase 4.3 of
   voice notes).** The `note-auditor` now answers `{ wentWrong, cause, fix, segmentIndices }` for a note that reports
   a failure, and the write turns its cited note lines into `{ wentWrong, cause, fix, findingIds }` — the ids of that

@@ -98,7 +98,45 @@ function matches(note: NoteRowFixture, where: Record<string, unknown>): boolean 
   return true;
 }
 
-function harness(rows: NoteRowFixture[]) {
+/** A project as the name resolver reads it; `restricted` defaults to false. */
+interface ProjectFixture {
+  id: string;
+  name: string;
+  workspaceId: string;
+  restricted?: boolean;
+}
+
+/**
+ * The fakes the hit's `projectName` needs (#1452), with the predicates the
+ * resolver hands them applied — a fake returning its fixtures unconditionally
+ * would make “a workspace they left is withheld” true by accident.
+ */
+function projectFakes(projects: ProjectFixture[], memberships: Array<{ userId: string; workspaceId: string; role: string }>) {
+  return {
+    project: {
+      findMany: vi.fn(async (args: { where: { id?: { in: string[] }; workspaceId?: { in: string[] } } }) => {
+        const ids = args.where.id?.in;
+        const workspaces = args.where.workspaceId?.in;
+        return projects
+          .filter((project) => (ids ? ids.includes(project.id) : true))
+          .filter((project) => (workspaces ? workspaces.includes(project.workspaceId) : true))
+          .map((project) => ({ ...project, restricted: project.restricted ?? false }));
+      }),
+    },
+    workspaceMember: {
+      findMany: vi.fn(async (args: { where: { userId: string } }) =>
+        memberships
+          .filter((member) => member.userId === args.where.userId)
+          .map((member) => ({ workspaceId: member.workspaceId, role: member.role })),
+      ),
+    },
+  };
+}
+
+function harness(
+  rows: NoteRowFixture[],
+  extras: { projects?: ProjectFixture[]; memberships?: Array<{ userId: string; workspaceId: string; role: string }> } = {},
+) {
   const prisma = {
     note: {
       // The final read: the whole point of "PG has the final say", so the fake
@@ -106,6 +144,7 @@ function harness(rows: NoteRowFixture[]) {
       findMany: vi.fn(async (args: { where: Record<string, unknown> }) => rows.filter((note) => matches(note, args.where))),
       findUnique: vi.fn(async (args: { where: { id: string } }) => rows.find((note) => note.id === args.where.id) ?? null),
     },
+    ...projectFakes(extras.projects ?? [], extras.memberships ?? []),
     // The lexical leg matches nothing until a case says what PostgreSQL found.
     $queryRaw: vi.fn().mockResolvedValue([]),
   };
@@ -358,6 +397,47 @@ describe('the vector leg and the fusion', () => {
     const result = await h.search.search(session, { q: 'runbook' });
 
     expect(result.hits[0]!.snippet).toBe('the quarterly runbook');
+  });
+});
+
+/**
+ * A hit's `projectName` (#1452, decision 5): the same resolver the list uses, so
+ * a hit is a list row plus its citation — never a name the reader could not open.
+ */
+describe('a hit’s resolved project name', () => {
+  const PROJECTS: ProjectFixture[] = [
+    { id: 'p-open', name: 'Platform', workspaceId: 'w1' },
+    { id: 'p-secret', name: 'Hiring', workspaceId: 'w1', restricted: true },
+  ];
+
+  it('carries the name beside the citation and the snippet', async () => {
+    const h = harness([row({ workspaceId: 'w1', projectId: 'p-open' })], {
+      projects: PROJECTS,
+      memberships: [{ userId: 'u1', workspaceId: 'w1', role: 'viewer' }],
+    });
+    lexical(h.prisma, { noteId: 'n1' });
+
+    const result = await h.search.search(session, { q: 'runbook' });
+
+    expect(result.hits[0]).toMatchObject({
+      noteId: 'n1',
+      projectId: 'p-open',
+      projectName: 'Platform',
+      segmentIndex: 0,
+      snippet: 'the quarterly runbook',
+    });
+  });
+
+  it('withholds a restricted project’s name for a member, and keeps the filing itself', async () => {
+    const h = harness([row({ workspaceId: 'w1', projectId: 'p-secret' })], {
+      projects: PROJECTS,
+      memberships: [{ userId: 'u1', workspaceId: 'w1', role: 'editor' }],
+    });
+    lexical(h.prisma, { noteId: 'n1' });
+
+    const result = await h.search.search(session, { q: 'runbook' });
+
+    expect(result.hits[0]).toMatchObject({ noteId: 'n1', projectId: 'p-secret', projectName: null });
   });
 });
 

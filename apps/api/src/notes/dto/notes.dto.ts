@@ -5,6 +5,7 @@ import {
   ArrayMinSize,
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsISO8601,
@@ -233,6 +234,20 @@ export class ListNotesQueryDto {
   @IsOptional()
   @IsIn(NOTE_STATUSES as readonly string[], { message: vmsg('isIn') })
   status?: NoteStatus;
+
+  /**
+   * Only notes filed nowhere. The transform is the explicit one on purpose:
+   * `@Type(() => Boolean)` maps the query string `'false'` to `true` (a non-empty
+   * string is truthy), which would make the filter a lie — so `'true'` and
+   * `'false'` are read here, and anything else falls through to `@IsBoolean`.
+   */
+  @ApiPropertyOptional({
+    description: 'Only notes filed nowhere; naming `workspaceId` or `projectId` with it is a 400 — the two contradict',
+  })
+  @Transform(({ value }: { value: unknown }) => (value === 'true' ? true : value === 'false' ? false : value))
+  @IsOptional()
+  @IsBoolean()
+  unfiled?: boolean;
 
   @ApiPropertyOptional({ description: 'The previous page’s nextCursor; malformed is a 400, never a restart' })
   @IsOptional()

@@ -531,7 +531,7 @@ No code ships with this document. When phase 1 lands it introduces:
   with the auditor in #1394; the GIN index on `notes.transcript` with search in #1395. Every one survives a rollback.
 - **`AiUsageOperation`** gains `note-audit`; transcription keeps `transcription`. Spend is the owner's:
   `ai_usage.workspace_id` is nullable since #1426, and a note's row carries the note's workspace when it is filed,
-  NULL when it is not — so no workspace admin sees a person's note spend in their usage report. `assertWithinBudget`
+  NULL when it is not — so an unfiled note's spend appears in no workspace's usage report. `assertWithinBudget`
   runs against a filed note's workspace before its transcription; an unfiled note has no workspace budget and is
   ungated until phase 8's personal quota. The re-audit's budget scope is #1394's to settle.
 - **Teardown**: `Note` joins `WORKSPACE_TEARDOWN` as the new `reference` disposition (with the spec change), and all

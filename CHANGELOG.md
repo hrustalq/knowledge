@@ -19,9 +19,9 @@ in the pull request that introduces them — see
 
 - **A recording becomes a note (#1426, phase 2.3 of voice notes).** A finalized note is transcribed in the worker: one
   guarded claim of the `NoteJob` and the note, one transaction writing the masked transcript, its language and length
-  with `ready`, and one `transcription` usage row per attempt that reached the speech server — billed to the note's
-  owner and, for a filed note, to its workspace. A lost enqueue is relayed by the note outbox; a failure leaves the note
-  `failed` at `transcribing` with the server's message and no partial transcript.
+  with `ready`, and one `transcription` usage row per attempt that reached the speech server's input — billed to the
+  note's owner and, for a filed note, to its workspace. A lost enqueue is relayed by the note outbox; a failure leaves
+  the note `failed` at `transcribing` with the server's message and no partial transcript.
 
   **Operations:** the additive `note_usage` migration makes `ai_usage.workspace_id` nullable — a note with no workspace
   records its spend with no workspace, so it appears in no workspace's usage report. No backfill; survives a rollback.

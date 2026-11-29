@@ -94,8 +94,8 @@ export class NotesProcessor extends WorkerHost {
    */
   private async transcribe(note: Note, jobId: string): Promise<void> {
     const { id: noteId, ownerId, workspaceId, audioKey } = note;
-    const dir = await mkdtemp(join(tmpdir(), 'note-'));
     const started = Date.now();
+    let dir: string | undefined;
     let seconds = 0;
     // What the server has charged so far: the service bills each piece into
     // this box, so a later failure records the pieces already answered (#793).
@@ -107,6 +107,9 @@ export class NotesProcessor extends WorkerHost {
       // charge and is ungated (no personal quota before phase 8).
       if (workspaceId) await this.usage.assertWithinBudget(workspaceId, ownerId);
       if (!audioKey) throw new Error(t('error.note.audioMissing'));
+      // Inside the try, so a full disk settles the note `failed` instead of
+      // escaping with the job stuck `running` and the note `transcribing`.
+      dir = await mkdtemp(join(tmpdir(), 'note-'));
       const source = join(dir, 'source');
       await this.storage.downloadToFile(audioKey, source);
       seconds = await this.speech.probeSeconds(source);
@@ -143,13 +146,16 @@ export class NotesProcessor extends WorkerHost {
             // The outcome summary, never the transcript: a person's words live
             // on the note, once.
             payload: { language: result.language, durationSeconds: Math.round(seconds) },
+            // A job re-queued after a failure must not read `done` beside the
+            // old message; `DbNull` is SQL NULL, which is what "no error" is.
+            error: Prisma.DbNull,
           },
         });
       });
     } catch (error) {
       failure = (error as Error).message || t('error.note.transcriptionFailed');
     } finally {
-      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      if (dir) await rm(dir, { recursive: true, force: true }).catch(() => undefined);
       // One row per attempt that reached the speech server's input: a file
       // refused before it was probed cost nothing.
       if (seconds > 0) {

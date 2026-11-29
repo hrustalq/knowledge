@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Prisma } from '@prisma/client';
 import { NotesOutboxSweeper } from '../src/notes/notes-outbox.sweeper.js';
 import { NotesProcessor } from '../src/notes/notes.processor.js';
 
@@ -115,6 +116,8 @@ describe('a note becomes a transcript (#1426)', () => {
     expect(done).toHaveLength(1);
     expect(done[0]!.data.payload).toEqual({ language: 'ru', durationSeconds: 2 });
     expect(done[0]!.data.completedAt).toBeInstanceOf(Date);
+    // A success clears a previous attempt's message rather than leaving `done` beside it.
+    expect(done[0]!.data.error).toBe(Prisma.DbNull);
 
     expect(usage.recordTranscription).toHaveBeenCalledTimes(1);
     const row = usage.recordTranscription.mock.calls[0]![0] as Record<string, unknown>;

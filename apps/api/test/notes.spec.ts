@@ -68,7 +68,16 @@ function fakePrisma() {
     noteJob: {
       create: vi.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({ id: 'job-1', ...data })),
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      // The audit's latest job, read for `GET :id`'s status derivation (#1439).
+      findFirst: vi.fn().mockResolvedValue(null),
     },
+    // The read-only extras of `GET /v1/notes/:id` (#1439): the stored findings,
+    // the references, and the pages they point at.
+    noteFinding: { findMany: vi.fn().mockResolvedValue([]) },
+    noteReference: { findMany: vi.fn().mockResolvedValue([]) },
+    agentRun: { findFirst: vi.fn().mockResolvedValue(null) },
+    document: { findMany: vi.fn().mockResolvedValue([]) },
+    documentBranch: { findMany: vi.fn().mockResolvedValue([]) },
     noteSettings: {
       findUnique: vi.fn().mockResolvedValue(null),
       upsert: vi.fn(),
@@ -84,7 +93,14 @@ function fakePrisma() {
 
 function harness(env: Record<string, unknown> = {}) {
   const prisma = fakePrisma();
-  const values: Record<string, unknown> = { NOTES_ENABLED: true, MEMO_MAX_BYTES: 1_000, MEMO_MAX_MINUTES: 1, ...env };
+  const values: Record<string, unknown> = {
+    NOTES_ENABLED: true,
+    MEMO_MAX_BYTES: 1_000,
+    MEMO_MAX_MINUTES: 1,
+    // The trailing slash is deliberate: a finding's link is joined to a trimmed base.
+    WEB_BASE_URL: 'https://kb.test/',
+    ...env,
+  };
   const config = { get: (key: string) => values[key] };
   const access = new NoteAccessService(prisma as never);
   const settings = new NoteSettingsService(prisma as never, config as never);
@@ -132,6 +148,10 @@ function rowOf(data: Record<string, unknown>, id = 'n1') {
     language: data.language ?? null,
     summary: null,
     auditScope: null,
+    // The audit's lease and last successful pass (#1439) — the status derivation reads all three.
+    auditClaimedAt: data.auditClaimedAt ?? null,
+    auditedAt: data.auditedAt ?? null,
+    auditSkipped: data.auditSkipped ?? null,
     locale: data.locale,
     audioKey: data.audioKey ?? null,
     audioPurgedAt: data.audioPurgedAt ?? null,
@@ -808,6 +828,124 @@ describe('NotesService.get and remove', () => {
     prisma.note.findFirst.mockResolvedValue(row);
     const result = await notes.get(session, 'n1');
     expect(result.note.transcript).toEqual([{ i: 0, start: 0, end: 1, text: '[EMAIL_1]' }]);
+  });
+
+  it('the detail carries the references, the findings grouped by workspace and the derived audit (#1439)', async () => {
+    const { prisma, notes } = harness();
+    const at = new Date('2026-11-29T13:00:00.000Z');
+    const row = rowOf({
+      ownerId: 'u1',
+      title: 't',
+      source: 'manual',
+      status: 'ready',
+      locale: 'en',
+      transcript: segments('the deploy migrates first'),
+      auditedAt: at,
+      auditSkipped: ['w9'],
+    });
+    prisma.note.findFirst.mockResolvedValue(row);
+    prisma.noteFinding.findMany.mockResolvedValue([
+      {
+        id: 'f1',
+        noteId: 'n1',
+        workspaceId: 'w1',
+        projectId: 'p1',
+        documentId: 'd1',
+        revisionId: 'r1',
+        kind: 'relevant',
+        quote: 'migrate before the deploy',
+        segmentIndex: 0,
+        createdAt: new Date('2026-11-29T10:00:00.000Z'),
+      },
+    ]);
+    prisma.noteReference.findMany.mockResolvedValue([
+      {
+        id: 'ref1',
+        noteId: 'n1',
+        origin: 'mentioned',
+        kind: 'page',
+        label: 'the runbook',
+        segmentIndex: 0,
+        documentId: 'd1',
+        revisionId: null,
+        url: null,
+        createdAt: new Date('2026-11-29T10:00:00.000Z'),
+      },
+    ]);
+    prisma.document.findMany.mockResolvedValue([
+      {
+        id: 'd1',
+        projectId: 'p1',
+        path: '/d1/',
+        restrictedBy: [],
+        archivedAt: null,
+        defaultBranch: 'main',
+        title: 'Deploy runbook',
+      },
+    ]);
+    prisma.documentBranch.findMany.mockResolvedValue([{ documentId: 'd1', name: 'main', headRevisionId: 'r1' }]);
+    prisma.agentRun.findFirst.mockResolvedValue({ status: 'succeeded' });
+
+    const result = await notes.get(session, 'n1');
+
+    // The three fields the wire gained, filled only here — and the link is
+    // joined to a `WEB_BASE_URL` stripped of its trailing slash.
+    expect(result.note.findings).toEqual([
+      {
+        workspaceId: 'w1',
+        findings: [
+          {
+            findingId: 'f1',
+            workspaceId: 'w1',
+            projectId: 'p1',
+            documentId: 'd1',
+            revisionId: 'r1',
+            kind: 'relevant',
+            segmentIndex: 0,
+            state: 'current',
+            title: 'Deploy runbook',
+            url: 'https://kb.test/documents/d1',
+            quote: 'migrate before the deploy',
+          },
+        ],
+      },
+    ]);
+    expect(result.note.references).toEqual([
+      {
+        referenceId: 'ref1',
+        noteId: 'n1',
+        origin: 'mentioned',
+        kind: 'page',
+        label: 'the runbook',
+        segmentIndex: 0,
+        documentId: 'd1',
+        revisionId: null,
+        url: null,
+        createdAt: '2026-11-29T10:00:00.000Z',
+      },
+    ]);
+    expect(result.note.audit).toEqual({ status: 'ready', auditedAt: at.toISOString(), skipped: ['w9'] });
+  });
+
+  it('create, patch and re-audit answer the note alone: the three read-only fields stay undefined', async () => {
+    const { prisma, notes } = harness();
+    const row = rowOf({ ownerId: 'u1', title: 't', source: 'manual', status: 'ready', locale: 'en', transcript: segments('x') });
+    prisma.note.create.mockResolvedValue(row);
+    prisma.note.findFirst.mockResolvedValue(row);
+    prisma.note.update.mockResolvedValue({ ...row, title: 'renamed' });
+
+    const created = await notes.create(session, { title: 't', transcript: segments('x') });
+    const patched = await notes.patch(session, 'n1', { title: 'renamed' });
+    const reaudited = await notes.reaudit(session, 'n1');
+
+    for (const answer of [created, patched, reaudited]) {
+      expect(answer.note).not.toHaveProperty('references');
+      expect(answer.note).not.toHaveProperty('findings');
+      expect(answer.note).not.toHaveProperty('audit');
+    }
+    // The write paths never read them, either: a create costs no audit read.
+    expect(prisma.noteFinding.findMany).not.toHaveBeenCalled();
+    expect(prisma.noteReference.findMany).not.toHaveBeenCalled();
   });
 
   it('a second owner gets 404, and a second delete does too', async () => {

@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Ticker } from '../common/ticker.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { readAuditDetails, replaceWorkspaceFindings, stampAudit } from './note-audit.persist.js';
 import { AUDIT_SETTLE_GRACE_MS, NOTE_AUDIT_JOB, NOTE_RUN_PREFIX } from './notes.constants.js';
 
 const SWEEP_INTERVAL_MS = 30_000;
@@ -32,6 +33,16 @@ const BATCH = 50;
  *
  * 3.4 (#1439) extends this pass to persist each settled workspace's findings
  * and to stamp `audited_at` — the same “the runs are over” signal, read once.
+ * The cycle is identified by the **audit job's `payload.runIds`**, never by a
+ * timestamp: the job row is the only record that ties one fan-out's runs
+ * together (`agent_runs` are history), and a timestamp filter would re-persist
+ * an old cycle forever once `audited_at` moved.
+ *
+ * A crash between a replace and the stamp is safe: the lease is still held, so
+ * the next tick repeats the replace (delete + insert is idempotent) and stamps
+ * once. A failed or cancelled run touches nothing — its workspace keeps the
+ * previous set, because erasing a good one on a transient failure is the loss a
+ * person cannot see.
  */
 @Injectable()
 export class NoteAuditSweeper implements OnModuleInit, OnModuleDestroy {
@@ -73,12 +84,97 @@ export class NoteAuditSweeper implements OnModuleInit, OnModuleDestroy {
           }),
         ]);
         if (runs > 0 || jobs > 0) continue;
-        // Guarded on what this pass read: a lease a new request moved is its own.
-        await this.prisma.note.updateMany({
-          where: { id: note.id, auditClaimedAt: claimedAt },
-          data: { auditClaimedAt: null },
-        });
+        await this.settle(note.id, claimedAt, now);
       }
     });
   }
+
+  /**
+   * One settled cycle: persist what the job's runs read, then stamp or clear.
+   *
+   * The lease is re-read first, and a value that is no longer the one this pass
+   * batched abandons the note entirely — a newer request owns it, and
+   * persisting the old cycle over it would overwrite fresh findings. Only after
+   * that guard is the latest audit job read; its payload is the cycle's only
+   * marker. `planned: 0`, a payload with no `runIds` (an older row, or a cycle
+   * that read nothing) and a note with no job at all persist nothing and only
+   * free the lease, guarded on the value this pass saw.
+   */
+  private async settle(noteId: string, claimedAt: Date, now: Date): Promise<void> {
+    const fresh = await this.prisma.note.findUnique({
+      where: { id: noteId },
+      select: { auditClaimedAt: true },
+    });
+    if (!fresh?.auditClaimedAt || fresh.auditClaimedAt.getTime() !== claimedAt.getTime()) return;
+
+    const job = await this.prisma.noteJob.findFirst({
+      where: { noteId, type: NOTE_AUDIT_JOB },
+      orderBy: { createdAt: 'desc' },
+      select: { payload: true },
+    });
+    const payload = job?.payload ?? null;
+    const runIds = runIdsOf(payload);
+    if (plannedOf(payload) === 0 || !runIds) {
+      await this.clearLease(noteId, claimedAt);
+      return;
+    }
+
+    const rows = await this.prisma.agentRun.findMany({ where: { id: { in: runIds } } });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    let succeeded = 0;
+    let summary: string | null = null;
+    // `runIds` order is the plan's order — the filed workspace first — so the
+    // recap is the first succeeded pass's, not whichever row Postgres returned.
+    for (const runId of runIds) {
+      const run = byId.get(runId);
+      if (!run || run.status !== 'succeeded') continue;
+      succeeded += 1;
+      if (summary === null && run.summary) summary = run.summary;
+      // A succeeded pass that read nothing (no transcript, no model) carries no
+      // `details.noteAudit`: it stamps the cycle but replaces nothing.
+      if (readAuditDetails(run.details) === null) continue;
+      await replaceWorkspaceFindings(this.prisma, noteId, run);
+    }
+
+    if (succeeded === 0) {
+      await this.clearLease(noteId, claimedAt);
+      return;
+    }
+    await stampAudit(this.prisma, noteId, {
+      claimedAt,
+      auditedAt: now,
+      summary,
+      skipped: skippedWorkspacesOf(payload),
+    });
+  }
+
+  /** The clear, always guarded on the value this pass read: a moved lease is its new owner's. */
+  private async clearLease(noteId: string, claimedAt: Date): Promise<void> {
+    await this.prisma.note.updateMany({
+      where: { id: noteId, auditClaimedAt: claimedAt },
+      data: { auditClaimedAt: null },
+    });
+  }
+}
+
+/** The plan's `planned: 0` marker for a cycle that fanned nothing out. */
+function plannedOf(payload: unknown): number | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const planned = (payload as { planned?: unknown }).planned;
+  return typeof planned === 'number' ? planned : null;
+}
+
+/** The run ids a fan-out wrote, or null when the row carries none (an older payload, a `planned: 0` one). */
+function runIdsOf(payload: unknown): string[] | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const runIds = (payload as { runIds?: unknown }).runIds;
+  if (!Array.isArray(runIds) || runIds.length === 0) return null;
+  return runIds.every((id): id is string => typeof id === 'string') ? runIds : null;
+}
+
+/** The workspaces a capped pass did not read; an older row that only carries a count reads as none. */
+function skippedWorkspacesOf(payload: unknown): string[] {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
+  const skipped = (payload as { skippedWorkspaces?: unknown }).skippedWorkspaces;
+  return Array.isArray(skipped) ? skipped.filter((id): id is string => typeof id === 'string') : [];
 }

@@ -1378,6 +1378,18 @@ export type AiUsageOperation =
   | 'lint'
   /** Scoring a page's clarity, completeness and style for the quality auditor (#74). */
   | 'audit'
+  /**
+   * One `note-auditor` pass's model calls (#1439, docs/features/88 §
+   * Cross-workspace audit): a note read against the pages **one** workspace can
+   * open. Distinct from `audit`, which scores a page's quality — this one
+   * compares a person's note to pages.
+   *
+   * One row per upstream model round (doc 41: every upstream call writes one
+   * usage row), each carrying the pass's `agent_runs` row and attributed to the
+   * workspace whose budget gated it, so a workspace's report shows exactly what
+   * its audit spent.
+   */
+  | 'note-audit'
   /** Judging whether two passages contradict each other, one call per pair (#81). */
   | 'contradiction'
   /** Summarising one community of pages for global questions (#81). */

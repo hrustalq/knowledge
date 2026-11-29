@@ -40,6 +40,7 @@ import { PermissionService } from '../permissions/permission.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { NoteAccessService } from './note-access.service.js';
 import { NoteSettingsService } from './note-settings.service.js';
+import { readNoteReadings } from './note-readings.js';
 import { AUDIT_LEASE_MS, NOTE_AUDIT_JOB, noteContentTypeOf } from './notes.constants.js';
 import { NotesProducer } from './notes.producer.js';
 import { assertWorkspaceAllowed, filedWorkspace, noteFilterFor, noteScopeFor, pinOf } from './note-scope.js';
@@ -66,6 +67,8 @@ export class NotesService {
   private readonly logger = new Logger(NotesService.name);
   private readonly maxBytes: number;
   private readonly maxMinutes: number;
+  /** `WEB_BASE_URL` without its trailing slashes: a finding's link is joined to it. */
+  private readonly webBaseUrl: string;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -81,6 +84,8 @@ export class NotesService {
     // (docs/features/88 § Operations).
     this.maxBytes = config.get('MEMO_MAX_BYTES', { infer: true });
     this.maxMinutes = config.get('MEMO_MAX_MINUTES', { infer: true });
+    // Stored trimmed rather than trimmed per finding: one join, one shape.
+    this.webBaseUrl = config.get('WEB_BASE_URL', { infer: true }).replace(/\/+$/, '');
   }
 
   /**
@@ -444,10 +449,27 @@ export class NotesService {
     };
   }
 
-  /** The note with its transcript, for its owner only; anyone else gets `require`'s bare 404. */
+  /**
+   * The note with its transcript, for its owner only; anyone else gets
+   * `require`'s bare 404. The detail also carries the references as stored, the
+   * findings grouped by workspace and the audit block (#1439) — the only route
+   * that fills the three, because a create, a patch and a re-audit answer the
+   * note as it was written.
+   *
+   * Every finding is re-authorized here, against one scope per workspace for
+   * this request (`note-readings.ts`): a page the owner can no longer open
+   * reads `withheld` with no id, title, quote or link, and a scope that refuses
+   * the workspace outright (they left it) withholds that workspace's findings
+   * instead of failing the note.
+   */
   async get(principal: Principal, id: string): Promise<NoteDetailResponse> {
     const row = await this.access.require(principal, id);
-    return { note: toDetail(row) };
+    const readings = await readNoteReadings(
+      { prisma: this.prisma, permissions: this.permissions, webBaseUrl: this.webBaseUrl },
+      principal,
+      row,
+    );
+    return { note: { ...toDetail(row), ...readings } };
   }
 
   /**

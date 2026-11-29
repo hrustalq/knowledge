@@ -88,8 +88,10 @@ async function auditPass(
   const call = {
     config: agent.config,
     userId: run.createdBy,
-    // Not `note-audit`: that operation is #1439's, and a run bills as a run.
-    operation: 'agent' as const,
+    // The pass's own operation (#1439): one usage row per upstream round, on
+    // the workspace whose budget gated it — distinct from `audit`, which scores
+    // a page's quality.
+    operation: 'note-audit' as const,
     locale: run.locale as Locale,
   };
   const messages = [

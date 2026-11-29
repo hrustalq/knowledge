@@ -30950,7 +30950,7 @@
             }
           }
         },
-        "summary": "A note with its transcript; another person’s id is a bare 404",
+        "summary": "A note with its transcript, references, findings and audit; another person’s id is a bare 404",
         "tags": [
           "notes"
         ]
@@ -31216,6 +31216,134 @@
           }
         },
         "summary": "Confirm the recording landed: the note becomes transcribing and its transcription is queued",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/{id}/retry": {
+      "post": {
+        "operationId": "NotesController_retry",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetailResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retry a note whose transcription failed; any other state is a 409",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/{id}/re-audit": {
+      "post": {
+        "operationId": "NotesController_reaudit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetailResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Queue the note-auditor again; a pinned key is a 403 and a live audit a 409",
         "tags": [
           "notes"
         ]
@@ -54015,7 +54143,7 @@
             "description": "The note’s own title; trimmed, never a page’s title"
           },
           "transcript": {
-            "description": "The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording",
+            "description": "The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording or `audioUrl` names one",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NoteSegmentDto"
@@ -54028,6 +54156,10 @@
                 "$ref": "#/components/schemas/NoteAudioDto"
               }
             ]
+          },
+          "audioUrl": {
+            "type": "string",
+            "description": "An https URL of the recording; the worker fetches it once through safeFetch and the link is never stored on the note"
           },
           "occurredAt": {
             "type": "string",
@@ -58518,6 +58650,28 @@
               "memoId"
             ]
           },
+          "noteAudit": {
+            "type": "object",
+            "properties": {
+              "noteId": {
+                "type": "string"
+              },
+              "projectIds": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "nullable": true
+              }
+            },
+            "required": [
+              "noteId"
+            ]
+          },
           "coverage": {
             "type": "object",
             "properties": {
@@ -60273,6 +60427,7 @@
           "component-draft",
           "lint",
           "audit",
+          "note-audit",
           "contradiction",
           "community",
           "harvest",
@@ -77189,6 +77344,29 @@
           "upload"
         ]
       },
+      "NoteAuditInfo": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/NoteAuditStatus"
+          },
+          "auditedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "auditedAt",
+          "skipped"
+        ]
+      },
       "NoteAuditMode": {
         "type": "string",
         "enum": [
@@ -77212,6 +77390,15 @@
         },
         "required": [
           "mode"
+        ]
+      },
+      "NoteAuditStatus": {
+        "type": "string",
+        "enum": [
+          "none",
+          "running",
+          "ready",
+          "failed"
         ]
       },
       "NoteCapturePayload": {
@@ -77302,6 +77489,21 @@
               }
             ],
             "nullable": true
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteReference"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteFindingGroup"
+            }
+          },
+          "audit": {
+            "$ref": "#/components/schemas/NoteAuditInfo"
           }
         },
         "required": [
@@ -77332,6 +77534,100 @@
         },
         "required": [
           "note"
+        ]
+      },
+      "NoteFindingGroup": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteFindingView"
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "findings"
+        ]
+      },
+      "NoteFindingKind": {
+        "type": "string",
+        "enum": [
+          "relevant",
+          "contradiction",
+          "stale-reference",
+          "gap",
+          "resource"
+        ]
+      },
+      "NoteFindingState": {
+        "type": "string",
+        "enum": [
+          "current",
+          "outdated",
+          "archived",
+          "withheld"
+        ]
+      },
+      "NoteFindingView": {
+        "type": "object",
+        "properties": {
+          "findingId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "documentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "revisionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NoteFindingKind"
+          },
+          "segmentIndex": {
+            "type": "number"
+          },
+          "state": {
+            "$ref": "#/components/schemas/NoteFindingState"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          },
+          "quote": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "findingId",
+          "workspaceId",
+          "projectId",
+          "documentId",
+          "revisionId",
+          "kind",
+          "segmentIndex",
+          "state",
+          "title",
+          "url",
+          "quote"
         ]
       },
       "NoteInfo": {
@@ -77431,6 +77727,73 @@
         "required": [
           "notes",
           "nextCursor"
+        ]
+      },
+      "NoteReference": {
+        "type": "object",
+        "properties": {
+          "referenceId": {
+            "type": "string"
+          },
+          "noteId": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/NoteReferenceOrigin"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NoteReferenceKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "segmentIndex": {
+            "type": "number",
+            "nullable": true
+          },
+          "documentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "revisionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "referenceId",
+          "noteId",
+          "origin",
+          "kind",
+          "label",
+          "segmentIndex",
+          "documentId",
+          "revisionId",
+          "url",
+          "createdAt"
+        ]
+      },
+      "NoteReferenceKind": {
+        "type": "string",
+        "enum": [
+          "page",
+          "url",
+          "file",
+          "artifact"
+        ]
+      },
+      "NoteReferenceOrigin": {
+        "type": "string",
+        "enum": [
+          "mentioned",
+          "audit"
         ]
       },
       "NoteSegment": {

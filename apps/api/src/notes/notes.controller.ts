@@ -44,7 +44,9 @@ export class NotesController {
 
   @Get(':id')
   @Returns('NoteDetailResponse')
-  @ApiOperation({ summary: 'A note with its transcript; another person’s id is a bare 404' })
+  @ApiOperation({
+    summary: 'A note with its transcript, references, findings and audit; another person’s id is a bare 404',
+  })
   async get(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<NoteDetailResponse> {
     await this.notes.assertEnabled(principal);
     return this.notes.get(principal, id);

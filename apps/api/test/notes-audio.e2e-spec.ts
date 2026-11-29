@@ -343,25 +343,24 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     expect(head?.versionId).toBeTruthy();
     const days = config.get('NOTE_AUDIO_RETENTION_DAYS', { infer: true });
     expect(days).toBeGreaterThan(0);
+    // One clock for the note's age and the sweep, so the guard below judges exactly the rows the sweep will select.
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - days * 86_400_000);
     // The window is the row's own age, so this run ages its own note instead of moving the sweeper's clock: a future
     // `now` would expire every other note on a shared database at once, and purged versions cannot be restored.
-    await prisma.note.update({ where: { id }, data: { createdAt: new Date(Date.now() - (days + 1) * 86_400_000) } });
+    await prisma.note.update({ where: { id }, data: { createdAt: new Date(cutoff.getTime() - 86_400_000) } });
     // `sweep` is whole-database by design, so this case refuses to run beside another note that is already due — its
-    // audio would be purged for good. The assertion comes before the sweep: a shared database is refused, not damaged.
+    // audio would be purged for good. The predicate is the sweeper's own, and it is checked before the sweep runs: a
+    // shared database is refused, not damaged.
     const due = await prisma.note.findMany({
-      where: {
-        status: { in: ['ready', 'failed'] },
-        audioPurgedAt: null,
-        audioKey: { not: null },
-        createdAt: { lt: new Date(Date.now() - days * 86_400_000) },
-      },
+      where: { status: { in: ['ready', 'failed'] }, audioPurgedAt: null, audioKey: { not: null }, createdAt: { lt: cutoff } },
       select: { id: true },
     });
     expect(
       due.map((row) => row.id),
       'the retention case needs a database where its own note is the only one past the window — run it against a migrated throwaway database',
     ).toEqual([id]);
-    await sweeper.sweep(new Date());
+    await sweeper.sweep(now);
 
     const stamped = await prisma.note.findUniqueOrThrow({ where: { id }, select: { status: true, audioPurgedAt: true } });
     expect(stamped.status).toBe('ready');

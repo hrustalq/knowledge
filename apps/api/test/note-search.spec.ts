@@ -132,7 +132,11 @@ function builtQuery(prisma: ReturnType<typeof harness>['prisma'], at = 0) {
 
 describe('the lexical leg', () => {
   it('finds a note by its own words and cites the segment they are in', async () => {
-    const h = harness([row({ transcript: segments('we should open the quarterly runbook', 'and then deploy') })]);
+    // The term sits in the *second* segment: a citation that always answered
+    // the first line would pass a one-segment fixture and be wrong here.
+    const h = harness([
+      row({ transcript: segments('hello there, thanks for joining', 'we should open the quarterly runbook', 'and then deploy') }),
+    ]);
     lexical(h.prisma, { noteId: 'n1' });
 
     const result = await h.search.search(session, { q: 'runbook' });
@@ -142,7 +146,7 @@ describe('the lexical leg', () => {
       noteId: 'n1',
       title: 'Walk with Anna',
       status: 'ready',
-      segmentIndex: 0,
+      segmentIndex: 1,
       snippet: 'we should open the quarterly runbook',
     });
   });
@@ -239,7 +243,10 @@ describe('the search’s scope', () => {
     expect(h.prisma.note.findMany.mock.calls[0]![0].where).toMatchObject({ workspaceId: 'w2' });
 
     const before = h.prisma.$queryRaw.mock.calls.length;
-    await expect(h.search.search(pinned, { q: 'runbook', workspaceId: 'w2' })).rejects.toThrow(/apiKeyWorkspace/);
+    const refused = h.search.search(pinned, { q: 'runbook', workspaceId: 'w2' });
+    // A 403, not any refusal: the class and the key `AclGuard` uses.
+    await expect(refused).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(refused).rejects.toThrow(/apiKeyWorkspace/);
     expect(h.prisma.$queryRaw).toHaveBeenCalledTimes(before);
   });
 
@@ -294,10 +301,13 @@ describe('the vector leg and the fusion', () => {
       row({ id: 'lex', transcript: segments('the quarterly runbook') }),
       row({ id: 'vec', transcript: segments('the quarterly runbook') }),
     ]);
-    lexical(h.prisma, { noteId: 'both' }, { noteId: 'lex' });
+    // Each single-leg note leads its own leg, and the shared one is second in
+    // both: only a real fusion puts `both` first — concatenating the legs, or
+    // answering in fixture order, would list `lex` first.
+    lexical(h.prisma, { noteId: 'lex' }, { noteId: 'both' });
     h.graph.nearestNoteChunks.mockResolvedValueOnce([
-      { noteId: 'both', segmentIndex: 0, score: 0.9 },
-      { noteId: 'vec', segmentIndex: 0, score: 0.8 },
+      { noteId: 'vec', segmentIndex: 0, score: 0.9 },
+      { noteId: 'both', segmentIndex: 0, score: 0.8 },
     ]);
 
     const result = await h.search.search(session, { q: 'runbook' });
@@ -306,20 +316,39 @@ describe('the vector leg and the fusion', () => {
     expect(result.hits.filter((hit) => hit.noteId === 'both')).toHaveLength(1);
   });
 
-  it('cuts a long segment at a word boundary, at most the snippet length', async () => {
-    const long = 'the quarterly runbook '.repeat(20).trim();
+  it('cuts a 400-character segment at a word boundary, inside the cap', async () => {
+    const long = 'the quarterly runbook and the release train '.repeat(10).slice(0, 400);
+    expect(long).toHaveLength(400);
     const h = harness([row({ transcript: segments(long) })]);
     lexical(h.prisma, { noteId: 'n1' });
 
     const result = await h.search.search(session, { q: 'runbook' });
     const snippet = result.hits[0]!.snippet;
 
+    // The whole snippet — ellipsis included — is within the cap.
+    expect(snippet.length).toBeLessThanOrEqual(NOTE_SNIPPET_CHARS);
     expect(snippet.endsWith('…')).toBe(true);
     const kept = snippet.slice(0, -1);
-    expect(kept.length).toBeLessThanOrEqual(NOTE_SNIPPET_CHARS);
+    // Near the cap, not the first word: a cut that stopped early would pass a
+    // one-sided assertion.
+    expect(kept.length).toBeGreaterThan(NOTE_SNIPPET_CHARS - 30);
     // A prefix of the segment, and the next character is the boundary it cut at.
     expect(long.startsWith(kept)).toBe(true);
     expect(long[kept.length]).toBe(' ');
+  });
+
+  it('caps an unbroken run at the character limit, with nowhere to cut but the cap', async () => {
+    // The term is its own token (the tokenizer splits at the full stop), then a
+    // run with no whitespace at all: the only cut available is the cap itself.
+    const unbroken = `runbook.${'x'.repeat(392)}`;
+    const h = harness([row({ transcript: segments(unbroken) })]);
+    lexical(h.prisma, { noteId: 'n1' });
+
+    const result = await h.search.search(session, { q: 'runbook' });
+    const snippet = result.hits[0]!.snippet;
+
+    expect(snippet).toBe(`${unbroken.slice(0, NOTE_SNIPPET_CHARS - 1)}…`);
+    expect(snippet.length).toBe(NOTE_SNIPPET_CHARS);
   });
 
   it('collapses whitespace in a short snippet', async () => {
@@ -359,7 +388,11 @@ describe('NoteIndexWriter', () => {
     note: Record<string, unknown> | null,
     options: { embedBatch?: (texts: string[]) => Promise<number[][]> } = {},
   ) {
-    const prisma = { note: { findUnique: vi.fn(async (_args: unknown) => note) } };
+    const prisma = {
+      // The fake applies the id it is asked for: a writer that read the wrong
+      // note would get nothing and index nothing, and the case would fail.
+      note: { findUnique: vi.fn(async (args: { where: { id: string } }) => (note && note.id === args.where.id ? note : null)) },
+    };
     const graph = {
       ensureNoteChunks: vi.fn(async (_dimension: number) => undefined),
       deleteNoteChunks: vi.fn(async (_noteId: string) => undefined),
@@ -376,15 +409,18 @@ describe('NoteIndexWriter', () => {
   }
 
   it('writes one vertex per non-blank segment, embedded under the note’s title', async () => {
+    // A full segment's worth of text: a chunker that split a segment in two
+    // would write more than one vertex for it, which this case forbids.
+    const speech = 'the quarterly runbook '.repeat(15).trim();
     const { writer, graph, embeddings } = harness({
       id: 'n1',
       ownerId: 'u1',
       title: 'Walk',
       status: 'indexing',
       transcript: [
-        { i: 0, start: 0, end: 1, text: 'the quarterly runbook' },
-        { i: 1, start: 1, end: 2, text: '   ' },
-        { i: 2, start: 2, end: 3, text: 'and then deploy' },
+        { i: 0, start: 0, end: 30, text: speech },
+        { i: 1, start: 30, end: 31, text: '   ' },
+        { i: 2, start: 31, end: 32, text: 'and then deploy' },
       ],
     });
 
@@ -393,14 +429,16 @@ describe('NoteIndexWriter', () => {
     // The type is created before the first write: a fresh install may never have
     // started an ingestion job (the bootstrap the brief makes the writer own).
     expect(graph.ensureNoteChunks).toHaveBeenCalledWith(4);
-    expect(embeddings.embedBatch).toHaveBeenCalledWith(['Walk\nthe quarterly runbook', 'Walk\nand then deploy']);
+    expect(embeddings.embedBatch).toHaveBeenCalledWith([`Walk\n${speech}`, 'Walk\nand then deploy']);
     expect(graph.writeNoteChunks).toHaveBeenCalledTimes(1);
     const [ownerId, noteId, chunks, writtenAt] = graph.writeNoteChunks.mock.calls[0]!;
     expect(ownerId).toBe('u1');
     expect(noteId).toBe('n1');
     expect(chunks.map((chunk) => chunk.segmentIndex)).toEqual([0, 2]);
-    // The vertex stores the segment's own text, never the embedded title prefix.
-    expect(chunks.map((chunk) => chunk.text)).toEqual(['the quarterly runbook', 'and then deploy']);
+    // The whole segment, never a slice: the vertex stores the segment's own text
+    // (and never the embedded title prefix).
+    expect(chunks.map((chunk) => chunk.text)).toEqual([speech, 'and then deploy']);
+    expect(chunks[0]!.text.length).toBeGreaterThan(280);
     expect(writtenAt).toBeTypeOf('number');
   });
 
@@ -412,9 +450,13 @@ describe('NoteIndexWriter', () => {
 
     expect(graph.deleteNoteChunks).toHaveBeenCalledTimes(2);
     expect(graph.deleteNoteChunks).toHaveBeenNthCalledWith(1, 'n1');
-    expect(graph.writeNoteChunks.mock.invocationCallOrder[0]).toBeGreaterThan(
-      graph.deleteNoteChunks.mock.invocationCallOrder[0]!,
-    );
+    // Every call deletes before it writes, not just the first: a delete that
+    // ran after the second call's write would duplicate the new chunks.
+    for (const at of [0, 1]) {
+      expect(graph.deleteNoteChunks.mock.invocationCallOrder[at]).toBeLessThan(
+        graph.writeNoteChunks.mock.invocationCallOrder[at]!,
+      );
+    }
   });
 
   it('a note with no transcript, or only blank segments, has its chunks removed and nothing embedded', async () => {

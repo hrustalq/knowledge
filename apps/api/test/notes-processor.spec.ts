@@ -657,6 +657,9 @@ describe('the settle’s own index (#1395)', () => {
     const ready = writes(prisma).filter((args) => args.data.status === 'ready');
     expect(ready).toHaveLength(1);
     expect(ready[0]!.where).toEqual({ id: 'n1', status: 'indexing' });
+    // The flip won, so the chunks are the note's and stay: only a lost flip
+    // removes them.
+    expect(indexer.deleteNote).not.toHaveBeenCalled();
   });
 
   it('a failed embed still flips to ready: the lexical leg needs the transcript alone', async () => {

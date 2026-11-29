@@ -147,7 +147,8 @@ function harness(env: Record<string, unknown> = {}) {
 /**
  * A transcript create's two writes (#1395): the insert as the create built it,
  * and the flip that follows — `ready` written onto the row the insert wrote, so
- * the response is the row after the flip.
+ * the response is the row after the flip. The fake applies the id it is handed:
+ * a flip aimed at another row answers nothing, and `toDetail` fails on it.
  */
 function createsAndFlips(prisma: ReturnType<typeof fakePrisma>) {
   let inserted: Record<string, unknown> | null = null;
@@ -155,10 +156,9 @@ function createsAndFlips(prisma: ReturnType<typeof fakePrisma>) {
     inserted = rowOf(data);
     return inserted;
   });
-  prisma.note.update.mockImplementation(async (args: { where: { id: string }; data: Record<string, unknown> }) => ({
-    ...inserted!,
-    ...args.data,
-  }));
+  prisma.note.update.mockImplementation(async (args: { where: { id: string }; data: Record<string, unknown> }) =>
+    inserted && args.where.id === inserted.id ? { ...inserted, ...args.data } : null,
+  );
 }
 
 /** A `notes` row as Postgres would return it, built from the create's data. */
@@ -1129,9 +1129,11 @@ describe('NotesService.remove — jobs and audio', () => {
     expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(
       storage.purgeObjectVersions.mock.invocationCallOrder[0]!,
     );
-    // The note's vectors follow the row (#1395), never precede it.
+    // The note's vectors follow the row (#1395), never precede it: the row's own
+    // delete is the write the vector delete must come after, not the transaction
+    // that merely opened.
     expect(indexer.deleteNote).toHaveBeenCalledWith('n1');
-    expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(indexer.deleteNote.mock.invocationCallOrder[0]!);
+    expect(prisma.note.delete.mock.invocationCallOrder[0]).toBeLessThan(indexer.deleteNote.mock.invocationCallOrder[0]!);
     // A `DeleteObject` on the versioned bucket is a marker, not a deletion.
     expect(storage.purgeObjectVersions).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3');
     expect(storage.deleteObject).not.toHaveBeenCalled();

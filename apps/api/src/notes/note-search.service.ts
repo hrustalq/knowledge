@@ -256,14 +256,15 @@ function overlap(text: string, terms: readonly string[]): number {
 
 /**
  * A hit's snippet: the segment's text with its whitespace collapsed, at most
- * `NOTE_SNIPPET_CHARS` characters, cut at a word boundary and marked with `…`.
- * A single unbroken run of that length is cut where the cap falls — there is no
- * boundary to keep.
+ * `NOTE_SNIPPET_CHARS` characters **including** the `…` that marks a cut, and
+ * cut at a word boundary. A single unbroken run is cut where the cap falls —
+ * there is no boundary to keep — so the cap holds whatever the text is.
  */
 function snippetOf(text: string): string {
   const flat = text.replace(/\s+/gu, ' ').trim();
   if (flat.length <= NOTE_SNIPPET_CHARS) return flat;
-  const cut = flat.slice(0, NOTE_SNIPPET_CHARS);
+  // One character of the cap is the ellipsis itself.
+  const cut = flat.slice(0, NOTE_SNIPPET_CHARS - 1);
   const boundary = cut.lastIndexOf(' ');
   return `${(boundary > 0 ? cut.slice(0, boundary) : cut).trimEnd()}…`;
 }

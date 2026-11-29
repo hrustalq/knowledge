@@ -10,16 +10,22 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma, type Note } from '@prisma/client';
 import { GEN_API_COST_CURRENCY, NOTE_FORMATS, noteExtensionFor } from '@knowledge/contracts';
 import { Job } from 'bullmq';
+import { AgentProducer } from '../agents/agent.producer.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
+import { AccessService } from '../auth/access.service.js';
 import { formatBytes } from '../common/format-bytes.js';
 import { safeFetch } from '../common/safe-fetch.js';
 import type { Env } from '../config/env.js';
 import { asLocale } from '../i18n/locale.js';
 import { t, withLocale } from '../i18n/t.js';
+import { PermissionService } from '../permissions/permission.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SpeechService } from '../speech/speech.service.js';
 import { StorageService } from '../storage/storage.service.js';
-import { NOTES_QUEUE, noteContentTypeOf } from './notes.constants.js';
+import { planNoteAudit } from './note-audit.scope.js';
+import { NOTE_AUDIT_JOB, NOTE_RUN_PREFIX, NOTES_QUEUE, noteContentTypeOf } from './notes.constants.js';
+import { NotesProducer } from './notes.producer.js';
+import { claimAudit, transcriptOf } from './notes.service.js';
 
 /** One fetch per attempt, and a slow CDN is still a fetch: the memo path's timeout. */
 const FETCH_TIMEOUT_MS = 10 * 60_000;
@@ -28,7 +34,7 @@ const FETCH_TIMEOUT_MS = 10 * 60_000;
 type Stage = 'fetching' | 'transcribing';
 
 /**
- * A note's transcription (#1426, docs/features/88, phase 2.3): the memo shape,
+ * A note's work (#1426, docs/features/88, phases 2.3 and 3.3): the memo shape,
  * minus everything a note does not have. One guarded claim of the `NoteJob`
  * and one of the note, so a redelivery or a settled note transcribes nothing
  * twice; download — or, for a recording link, one guarded fetch (#1427) —
@@ -37,6 +43,12 @@ type Stage = 'fetching' | 'transcribing';
  * transaction with the job's outcome. What stays here is the note's own policy:
  * the ceiling, the usage row, the failure message, the step a failure stopped
  * at, and the spend that belongs to a person rather than to a workspace.
+ *
+ * A job's **name** is its type ({@link NoteJobType}), and this processor runs
+ * both: `transcribe` settles a recording, and `audit` fans 3.2's plan out into
+ * one `agent_runs` row per workspace (#1438). The audit branch reads no note
+ * text itself — the runner does, in its own workspace — so nothing here ever
+ * carries one workspace's words toward another's pass.
  */
 @Processor(NOTES_QUEUE)
 export class NotesProcessor extends WorkerHost {
@@ -49,7 +61,11 @@ export class NotesProcessor extends WorkerHost {
     private readonly storage: StorageService,
     private readonly speech: SpeechService,
     private readonly usage: AiUsageService,
-    config: ConfigService<Env, true>,
+    private readonly config: ConfigService<Env, true>,
+    private readonly permissions: PermissionService,
+    private readonly access: AccessService,
+    private readonly agents: AgentProducer,
+    private readonly notes: NotesProducer,
   ) {
     super();
     // The memo block's ceilings, reused: one speech pipeline, one ceiling pair.
@@ -68,6 +84,11 @@ export class NotesProcessor extends WorkerHost {
    * else is the 2.3 transcription. The link is read from the job row, not from
    * the BullMQ payload: a job relayed by the outbox after a lost enqueue must
    * still know what to fetch.
+   *
+   * `audit` (#1438) is the third shape: the note is only read for its title and
+   * transcript, and the passes run as the owner under 3.2's plan. A note that
+   * vanished under an audit job fails the job with its own message — the
+   * transcription's would describe work nobody asked for.
    */
   async process(job: Job<{ noteId: string }>): Promise<void> {
     const jobId = job.id;
@@ -78,13 +99,27 @@ export class NotesProcessor extends WorkerHost {
       data: { status: 'running', attempts: { increment: 1 }, startedAt: new Date() },
     });
     if (claimed.count === 0) return;
+    const audit = job.name === NOTE_AUDIT_JOB;
     const note = await this.prisma.note.findUnique({ where: { id: noteId } });
     if (!note) {
       // The note is gone, so there is no row to fail: only the job can report it.
       await this.prisma.noteJob.update({
         where: { id: jobId },
-        data: { status: 'failed', error: { message: t('error.note.transcriptionFailed') }, completedAt: new Date() },
+        data: {
+          status: 'failed',
+          error: { message: t(audit ? 'error.note.auditNoteMissing' : 'error.note.transcriptionFailed') },
+          completedAt: new Date(),
+        },
       });
+      return;
+    }
+    if (audit) {
+      await withLocale(asLocale(note.locale), () =>
+        // One failure sink for the fan-out, as the transcription path has: a
+        // plan read that throws must close the job, not leave it `running`
+        // until the lease window expires.
+        this.audit(note, jobId).catch((error: unknown) => this.auditFailed(jobId, note.id, error)),
+      );
       return;
     }
     const row = await this.prisma.noteJob.findUnique({ where: { id: jobId }, select: { payload: true } });
@@ -92,6 +127,116 @@ export class NotesProcessor extends WorkerHost {
     await withLocale(asLocale(note.locale), () =>
       audioUrl ? this.ingest(note, jobId, audioUrl) : this.settle(note, jobId),
     );
+  }
+
+  /**
+   * One audit pass's fan-out (#1438, docs/features/88 § Cross-workspace audit):
+   * 3.2's plan decides which workspaces are read and under what scope, and each
+   * becomes its own `agent_runs` row so no prompt ever carries text from two
+   * workspaces.
+   *
+   * A plan with nothing to audit — no usable transcript, or an `audit_scope` of
+   * `none` — clears the lease it holds and closes `done`. An empty note is not
+   * a failure, and a lease nobody clears would refuse a re-audit for half an
+   * hour. The clear is guarded on the value this pass saw: a re-audit that
+   * took the lease meanwhile owns it, and freeing it here would hand a second
+   * pass to a note already being audited.
+   *
+   * The job closes `done` with counts and the run ids, never the note's words:
+   * a person's speech lives on the note, once. The lease stays held — the runs
+   * settle asynchronously and this processor has no completion hook — so
+   * `NoteAuditSweeper` clears it once the last pass settles.
+   */
+  private async audit(note: Note, jobId: string): Promise<void> {
+    const principal = await this.access.principalFor(note.ownerId, asLocale(note.locale));
+    const plan = await planNoteAudit(
+      { prisma: this.prisma, permissions: this.permissions, config: this.config },
+      principal,
+      {
+        workspaceId: note.workspaceId,
+        auditScope: note.auditScope,
+        title: note.title,
+        transcript: transcriptOf(note.transcript),
+        errorAnalysis: null,
+      },
+    );
+    if (!plan.query || plan.targets.length === 0) {
+      const now = new Date();
+      await this.prisma.$transaction(async (tx) => {
+        await tx.note.updateMany({
+          where: { id: note.id, auditClaimedAt: note.auditClaimedAt },
+          data: { auditClaimedAt: null },
+        });
+        await tx.noteJob.update({
+          where: { id: jobId },
+          data: { status: 'done', completedAt: now, payload: { planned: 0 } },
+        });
+      });
+      return;
+    }
+    // The override row is per workspace *and* key, as the secretary's is, so a
+    // pass is configured by the workspace it reads and never by another's.
+    const overrides = await Promise.all(
+      plan.targets.map((target) =>
+        this.prisma.aiAgent.findUnique({
+          where: { workspaceId_key: { workspaceId: target.workspaceId, key: 'note-auditor' } },
+          select: { id: true },
+        }),
+      ),
+    );
+    const created = await this.prisma.$transaction(async (tx) => {
+      const ids: string[] = [];
+      for (const [at, target] of plan.targets.entries()) {
+        const run = await tx.agentRun.create({
+          data: {
+            workspaceId: target.workspaceId,
+            agentKey: 'note-auditor',
+            agentId: overrides[at]?.id ?? null,
+            trigger: 'manual',
+            subjectKey: `${NOTE_RUN_PREFIX}${note.id}`,
+            createdBy: note.ownerId,
+            locale: note.locale,
+            input: {
+              noteAudit: { noteId: note.id, projectIds: target.projectIds },
+            } as unknown as Prisma.InputJsonValue,
+          },
+        });
+        ids.push(run.id);
+      }
+      await tx.noteJob.update({
+        where: { id: jobId },
+        data: {
+          status: 'done',
+          completedAt: new Date(),
+          payload: { runs: ids.length, skipped: plan.skipped.length, runIds: ids },
+        },
+      });
+      return ids;
+    });
+    // After the commit, as every producer here does; a completed run whose job
+    // was lost is relayed by `AgentScheduleSweeper`.
+    for (const runId of created) await this.agents.enqueue(runId);
+  }
+
+  /**
+   * Closes an audit job whose fan-out threw. The note is `ready` and stays so —
+   * the audit is not the note's work — and the job carries the server's own
+   * message for whoever reads it.
+   *
+   * A fan-out that created no run is freed by `NoteAuditSweeper` on its next
+   * tick, because a `failed` job is not a live one. One that threw after some
+   * runs were created keeps its lease until those passes settle: a lost
+   * enqueue is `AgentScheduleSweeper`'s, so the pending runs still start, and
+   * the sweeper clears the lease once the last one is over. Either way the
+   * route's 30-minute retake is the ceiling, so a note is never frozen.
+   */
+  private async auditFailed(jobId: string, noteId: string, error: unknown): Promise<void> {
+    const message = (error instanceof Error ? error.message : String(error)).slice(0, 1_000);
+    this.logger.warn(`Note ${noteId} audit failed: ${message}`);
+    await this.prisma.noteJob.update({
+      where: { id: jobId },
+      data: { status: 'failed', error: { message }, completedAt: new Date() },
+    });
   }
 
   /**
@@ -216,6 +361,8 @@ export class NotesProcessor extends WorkerHost {
     let dir: string | undefined;
     let seconds = 0;
     let failure: string | undefined;
+    /** The audit job this attempt's settle created, if the claim won. */
+    let auditJobId: string | null = null;
     try {
       // Before the download or the fetch: a refused budget costs nothing, so it
       // writes no usage row and hands out no bytes. An unfiled note has no
@@ -252,6 +399,11 @@ export class NotesProcessor extends WorkerHost {
         // The note left `transcribing` while the call ran: the transcript must
         // not land on a row someone else has already settled.
         if (settled.count === 0) throw new Error(t('error.note.transcriptionFailed'));
+        // The note is ready, so its audit starts here (#1438): the lease and
+        // the job commit with the status move, and a lost claim means a
+        // re-audit won the race — the note still becomes ready, with no second
+        // job. Enqueued after the commit, below.
+        auditJobId = (await claimAudit(tx, noteId, new Date())).jobId;
         await tx.noteJob.update({
           where: { id: jobId },
           data: {
@@ -290,6 +442,16 @@ export class NotesProcessor extends WorkerHost {
       }
     }
     if (failure) await this.fail(noteId, jobId, failure, progress.stage);
+    // The audit job a settle created follows the commit, and a lost enqueue is
+    // the outbox relay's — it must never fail a note that is already `ready`.
+    if (!failure && auditJobId) await this.enqueueAudit(auditJobId, noteId);
+  }
+
+  /** The audit job row is already `queued`, so the relay re-sends what this loses. */
+  private async enqueueAudit(jobId: string, noteId: string): Promise<void> {
+    await this.notes.enqueue(jobId, noteId, NOTE_AUDIT_JOB).catch((error: unknown) =>
+      this.logger.warn(`note ${noteId}: audit enqueue failed: ${(error as Error)?.message ?? String(error)}`),
+    );
   }
 
   /**

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   GoneException,
   Injectable,
   Logger,
@@ -39,7 +40,7 @@ import { PermissionService } from '../permissions/permission.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { NoteAccessService } from './note-access.service.js';
 import { NoteSettingsService } from './note-settings.service.js';
-import { noteContentTypeOf } from './notes.constants.js';
+import { AUDIT_LEASE_MS, NOTE_AUDIT_JOB, noteContentTypeOf } from './notes.constants.js';
 import { NotesProducer } from './notes.producer.js';
 import { assertWorkspaceAllowed, filedWorkspace, noteFilterFor, noteScopeFor, pinOf } from './note-scope.js';
 import type { CreateNoteDto, ListNotesQueryDto, NoteAuditScopeDto, UpdateNoteDto } from './dto/notes.dto.js';
@@ -348,6 +349,39 @@ export class NotesService {
   }
 
   /**
+   * Queue the auditor again (#1438, docs/features/88 § Auth `re-audit` and
+   * § Cross-workspace audit). Only a `ready` note can be audited: a draft has
+   * no transcript, a note still transcribing will be audited by its own
+   * settle, and a failed one has nothing to read.
+   *
+   * **A pinned key is refused** (403 `apiKeyWorkspace`) before the note is
+   * read. An audit reads every workspace the owner can open, and `GET
+   * /v1/notes/:id` shows its findings, so a key minted for W could read W2's
+   * page titles and quotes through a job started from W — a scope escape by
+   * proxy. This is the one verb a personal key has and a pinned one does not.
+   *
+   * The lease and the job commit together, so a request that answers 200 has a
+   * job a relay can find, and a second request inside `AUDIT_LEASE_MS` is a
+   * 409 rather than a second pass over the same note. An older lease is
+   * retakeable on purpose: a worker that died mid-fan-out leaves one behind,
+   * and nothing else would ever clear it.
+   *
+   * Nothing on the wire changes: the answer is the note as it was, and the
+   * audit's own state (`audited_at`, `summary`, the findings) is 3.4's (#1439).
+   */
+  async reaudit(principal: Principal, id: string): Promise<NoteDetailResponse> {
+    const pin = pinOf(principal);
+    if (pin) throw new ForbiddenException(t('error.auth.apiKeyWorkspace', { workspaceId: pin }));
+    const row = await this.access.require(principal, id);
+    if (row.status !== 'ready') throw new ConflictException(t('error.note.notAuditable'));
+    const now = new Date();
+    const queued = await this.prisma.$transaction((tx) => claimAudit(tx, row.id, now));
+    if (!queued.jobId) throw new ConflictException(t('error.note.auditRunning'));
+    await this.producer.enqueue(queued.jobId, row.id, NOTE_AUDIT_JOB);
+    return { note: toDetail(row) };
+  }
+
+  /**
    * A short-lived read URL: `<audio>` cannot send an Authorization header. A
    * note with no key, or one whose bytes were purged by retention, answers 410
    * rather than 404 — the note is confirmed, its recording is not. The type
@@ -634,6 +668,37 @@ export class NotesService {
   }
 }
 
+/**
+ * Claim the audit lease and queue its job, in the caller's transaction.
+ *
+ * Two callers start an audit — a re-audit request and the settle of a
+ * transcription — and the predicate is written once because they must agree on
+ * what “already being audited” means: a lease inside {@link AUDIT_LEASE_MS} is
+ * live and the claim loses, an older one is a dead worker's and may be taken.
+ * It answers rather than throws because a lost claim means different things on
+ * the two sides: a 409 to the route, and the note simply staying `ready` at the
+ * settle — no job, no error, because the note became what the person recorded.
+ *
+ * The lease and the job row are written together, so a committed claim always
+ * has a job the outbox relay can find.
+ */
+export async function claimAudit(
+  tx: Prisma.TransactionClient,
+  noteId: string,
+  now: Date,
+): Promise<{ jobId: string | null }> {
+  const claimed = await tx.note.updateMany({
+    where: {
+      id: noteId,
+      OR: [{ auditClaimedAt: null }, { auditClaimedAt: { lt: new Date(now.getTime() - AUDIT_LEASE_MS) } }],
+    },
+    data: { auditClaimedAt: now },
+  });
+  if (claimed.count === 0) return { jobId: null };
+  const job = await tx.noteJob.create({ data: { noteId, type: NOTE_AUDIT_JOB } });
+  return { jobId: job.id };
+}
+
 /** The extension a stored key ends in (`.mp3`), or '' for a key that has none. */
 function extensionOfKey(key: string): string {
   const dot = key.lastIndexOf('.');
@@ -702,7 +767,7 @@ function sameAuditScope(incoming: NoteAuditScope | null, stored: NoteAuditScope 
 }
 
 /** The stored transcript, or null; a row that is not a `NoteSegment[]` reads as no transcript, never as a partial one. */
-function transcriptOf(value: unknown): NoteSegment[] | null {
+export function transcriptOf(value: unknown): NoteSegment[] | null {
   if (!Array.isArray(value)) return null;
   const segments: NoteSegment[] = [];
   for (const item of value) {

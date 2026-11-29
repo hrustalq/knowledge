@@ -78,6 +78,14 @@ export class NotesController {
     return this.notes.retry(principal, id);
   }
 
+  @Post(':id/re-audit')
+  @Returns('NoteDetailResponse')
+  @ApiOperation({ summary: 'Queue the note-auditor again; a pinned key is a 403 and a live audit a 409' })
+  async reaudit(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<NoteDetailResponse> {
+    await this.notes.assertEnabled(principal);
+    return this.notes.reaudit(principal, id);
+  }
+
   @Get(':id/audio')
   @Redirect(undefined, 302)
   @ApiExcludeEndpoint() // binary redirect; not useful in the generated client

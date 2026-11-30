@@ -14,12 +14,13 @@
  * default view. Search is the owner's own index (`/v1/notes/search`), not page
  * search; a non-empty query replaces the browse list, and clearing it returns.
  *
- * Rows are not links yet: `/notes/:id` is 5.2's route.
+ * A row opens the note's own page (`/notes/:id`, #1453).
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
+import { refDebounced } from '@vueuse/core'
 import { NotebookPen, Search } from 'lucide-vue-next'
 import { NOTE_STATUSES, type NoteListResponse, type NoteSearchResponse } from '@knowledge/contracts'
 import { apiInfiniteQueryOptions, apiQueryOptions } from '@/shared/api/queries'
@@ -43,17 +44,9 @@ const filedFilter = ref<NoteFiledFilter>(ALL)
 
 /* ----------------------------------------------------------------- search */
 
-/** Typed text, and the term the request actually uses: 250 ms behind the keys. */
+/** Typed text, and the term the request actually uses: trimmed, and 250 ms behind the keys (`@vueuse/core`, as five other modules do). */
 const term = ref('')
-const debouncedTerm = ref('')
-let debounce: ReturnType<typeof setTimeout> | undefined
-watch(term, (value) => {
-  clearTimeout(debounce)
-  debounce = setTimeout(() => {
-    debouncedTerm.value = value.trim()
-  }, 250)
-})
-onBeforeUnmount(() => clearTimeout(debounce))
+const debouncedTerm = refDebounced(computed(() => term.value.trim()), 250)
 
 const searching = computed(() => debouncedTerm.value !== '')
 const searchQuery = useQuery(
@@ -96,9 +89,7 @@ function loadMore() {
 }
 
 function clearSearch() {
-  clearTimeout(debounce)
   term.value = ''
-  debouncedTerm.value = ''
 }
 
 function clearFilters() {

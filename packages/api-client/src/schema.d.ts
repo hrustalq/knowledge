@@ -16990,6 +16990,7 @@ export interface components {
             workspaceId: string | null;
             projectId: string | null;
             projectName?: string | null;
+            audioAvailable?: boolean;
             auditScope: components["schemas"]["NoteAuditScope"] | null;
             createdAt: string;
             updatedAt: string;
@@ -17043,6 +17044,7 @@ export interface components {
             workspaceId: string | null;
             projectId: string | null;
             projectName?: string | null;
+            audioAvailable?: boolean;
             auditScope: components["schemas"]["NoteAuditScope"] | null;
             createdAt: string;
             updatedAt: string;
@@ -17081,6 +17083,7 @@ export interface components {
             workspaceId: string | null;
             projectId: string | null;
             projectName?: string | null;
+            audioAvailable?: boolean;
             auditScope: components["schemas"]["NoteAuditScope"] | null;
             createdAt: string;
             updatedAt: string;

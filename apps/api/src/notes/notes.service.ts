@@ -861,6 +861,9 @@ export function toInfo(row: NoteRow): NoteInfo {
     summary: row.summary,
     workspaceId: row.workspaceId,
     projectId: row.projectId,
+    // #1453: the player's condition. An `audioUrl` note stores no key, a purged
+    // upload has none, and a draft has no bytes yet — three bars, one field.
+    audioAvailable: Boolean(row.audioKey) && row.audioPurgedAt === null && row.status !== 'draft',
     auditScope: auditScopeOf(row.auditScope),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

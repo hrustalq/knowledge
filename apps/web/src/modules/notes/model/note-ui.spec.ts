@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { NOTE_SOURCES, NOTE_STATUSES } from '@knowledge/contracts'
 import {
+  NOTE_AUDIT_STATUSES,
+  NOTE_FINDING_KINDS,
+  NOTE_FINDING_STATES,
+  NOTE_SOURCES,
+  NOTE_STATUSES,
+} from '@knowledge/contracts'
+import {
+  NOTE_AUDIT_STATUS_LABEL,
+  NOTE_FINDING_KIND_LABEL,
+  NOTE_FINDING_STATE_CLASS,
+  NOTE_FINDING_STATE_LABEL,
   NOTE_SOURCE_LABEL,
   NOTE_STATUS_CLASS,
   NOTE_STATUS_ICON,
@@ -48,5 +58,41 @@ describe('note-ui', () => {
     // workspace without a project is still filed.
     expect(isNoteUnfiled({ workspaceId: null })).toBe(true)
     expect(isNoteUnfiled({ workspaceId: 'w1' })).toBe(false)
+  })
+
+  /**
+   * The detail's three vocabularies (#1453). A missing entry renders the raw key
+   * on screen — a `withheld` finding would read "notes.findingState.withheld" —
+   * and no gate would fail, so every value the wire can carry is checked, and
+   * the map is checked for extras too.
+   */
+  it('names every audit state', () => {
+    for (const status of NOTE_AUDIT_STATUSES) {
+      expect(NOTE_AUDIT_STATUS_LABEL[status], `${status} label`).toBe(`notes.auditStatus.${status}`)
+    }
+    expect(Object.keys(NOTE_AUDIT_STATUS_LABEL).sort()).toEqual([...NOTE_AUDIT_STATUSES].sort())
+  })
+
+  it('names every finding kind', () => {
+    const expected: Record<string, string> = {
+      relevant: 'notes.findingKind.relevant',
+      contradiction: 'notes.findingKind.contradiction',
+      'stale-reference': 'notes.findingKind.staleReference',
+      gap: 'notes.findingKind.gap',
+      resource: 'notes.findingKind.resource',
+    }
+    for (const kind of NOTE_FINDING_KINDS) {
+      expect(NOTE_FINDING_KIND_LABEL[kind], `${kind} label`).toBe(expected[kind])
+    }
+    expect(Object.keys(NOTE_FINDING_KIND_LABEL).sort()).toEqual([...NOTE_FINDING_KINDS].sort())
+  })
+
+  it('names and tints every finding state', () => {
+    for (const state of NOTE_FINDING_STATES) {
+      expect(NOTE_FINDING_STATE_LABEL[state], `${state} label`).toBe(`notes.findingState.${state}`)
+      expect(NOTE_FINDING_STATE_CLASS[state], `${state} class`).toBeTruthy()
+    }
+    expect(Object.keys(NOTE_FINDING_STATE_LABEL).sort()).toEqual([...NOTE_FINDING_STATES].sort())
+    expect(Object.keys(NOTE_FINDING_STATE_CLASS).sort()).toEqual([...NOTE_FINDING_STATES].sort())
   })
 })

@@ -8640,7 +8640,82 @@
     "serverOffTitle": "This server does not offer notes",
     "serverOff": "Your choice is stored, but this server has notes turned off, so nothing changes yet. Ask whoever runs this instance.",
     "switchedOn": "Notes are on.",
-    "switchedOff": "Notes are off."
+    "switchedOff": "Notes are off.",
+    "auditStatus": {
+      "none": "Not audited",
+      "running": "Auditing",
+      "ready": "Audited",
+      "failed": "The last pass failed"
+    },
+    "findingKind": {
+      "relevant": "Relevant",
+      "contradiction": "Contradicts",
+      "staleReference": "Page changed",
+      "gap": "Gap",
+      "resource": "Resource"
+    },
+    "findingState": {
+      "current": "Current",
+      "outdated": "Outdated",
+      "archived": "Archived",
+      "withheld": "Withheld"
+    },
+    "detail": {
+      "transcript": "Transcript",
+      "noTranscript": "The transcript appears here once the recording is transcribed.",
+      "seek": "Play from {time}",
+      "audioGone": "The recording is no longer available; the transcript is kept.",
+      "audioNotStored": "This note's recording is not stored; the transcript is kept.",
+      "tabs": "Note sections",
+      "tab": {
+        "summary": "Summary",
+        "audit": "Audit",
+        "analysis": "Error analysis",
+        "references": "References"
+      },
+      "summaryNone": "The auditor has not written a summary of this note yet.",
+      "state": {
+        "title": "This note is not ready yet",
+        "draft": "The upload never finished, so there are no bytes to transcribe.",
+        "transcribing": "A worker is transcribing the recording. This page refreshes itself while it runs.",
+        "indexing": "The transcript is written; its place in search is being built. This page refreshes itself while it runs.",
+        "failed": "The last attempt failed. Retrying it is not on this page yet.",
+        "stage": "Stage: {stage}",
+        "error": "Error: {error}"
+      },
+      "audit": {
+        "noneOff": "Auditing is switched off for this note, so no pass reads it.",
+        "noneNever": "No audit pass has read this note yet.",
+        "running": "A pass is reading this note against the workspaces you can open. This page refreshes itself while it runs.",
+        "failed": "The last pass failed, so these findings may be out of date. Running it again is not on this page yet.",
+        "ready": "Last read {when}.",
+        "skipped": "Not read: {workspaces}.",
+        "unknownWorkspace": "a workspace you no longer belong to",
+        "empty": "The pass read this note and found nothing to say.",
+        "openPage": "Open the page",
+        "withheld": "You can no longer open this page, so its text is withheld."
+      },
+      "analysis": {
+        "wentWrong": "What went wrong",
+        "cause": "Why",
+        "fix": "What to do",
+        "none": "The last pass produced no analysis of this note.",
+        "noneEver": "No audit pass has produced an analysis of this note yet.",
+        "lastRead": "Last read {when}.",
+        "cites": "Cites",
+        "cite": "Show finding {n} in the audit",
+        "unresolved": "Citations with no row on this read: {count}."
+      },
+      "references": {
+        "none": "This note names nothing yet.",
+        "kind": {
+          "page": "Page",
+          "url": "Link",
+          "file": "File",
+          "artifact": "Artifact"
+        }
+      }
+    }
   },
   "purposeSetup": {
     "title": "What is this workspace for?",

@@ -17,6 +17,21 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The note's own page (#1453, phase 5.2 of voice notes).** `/notes/:id` is the reading surface of one note: the
+  transcript on the left with a player while the recording is stored, and a rail of Summary, Audit, Error analysis and
+  References beside it from `xl`. A transcript line's time chip seeks the player and the line under the playhead is
+  marked; `NoteInfo.audioAvailable` (computed on the read — a key set, not purged, not a `draft`) decides whether the
+  player and its chips exist at all, so a pasted note shows no invented timestamps and a purged recording says the
+  bytes are gone while the transcript stays readable. The audit block is honest about its four states — no pass has
+  read it, a pass is running, the last one failed, or `auditedAt` names the last read — and names the workspaces a
+  capped pass skipped. Findings are grouped by workspace (a workspace the reader has left is named as that, never
+  invented), each is a claim about one line and links to its page in a new tab, and a `withheld` finding shows only
+  its kind and state: the API strips its title, quote and link, and the audit block never fills them in. The stored
+  analysis renders its three fields, and each citation jumps to the finding row it rests on; a note with no analysis
+  says so instead of drawing an empty card. References render all four kinds with the note's own label, linked only
+  when a URL was sent. `segmentAt` and a `useTranscriptPlayback` composable moved to `shared/` and the memo detail
+  adopts them, so both pages seek a transcript through one implementation without notes importing the memo module.
+  No new endpoint, no migration, no env var.
 - **The personal notes library, and the switch that turns it on (#1452, phase 5.1 of voice notes).** `/notes` is a
   top-level route in the shell, outside the workspace tree: it lists every note the caller owns across all filings,
   cursor-paged, with a state filter, an `unfiled` chip (`GET /v1/notes` gains `unfiled`; naming a workspace or a

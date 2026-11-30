@@ -95,6 +95,10 @@ jobs:
           cp .env.example .env
           cp .env.example apps/api/.env
           echo "COLLAB_ENABLED=true" >> apps/api/.env
+          # Notes (#1455): .env.example ships the ceiling off, and every
+          # /v1/notes route answers 404 while it is off — the browser gate
+          # seeds through those routes, so this job lifts it.
+          echo "NOTES_ENABLED=true" >> apps/api/.env
 
       - name: Infra
         run: docker compose up -d postgres minio minio-init redis arcadedb

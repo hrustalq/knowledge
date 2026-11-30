@@ -133,11 +133,12 @@ test('three chips in one row, and a +2 control for the rest', async ({ page }) =
   // Five citations, three of them drawn: the numbers are one series across both halves.
   await expect(page.locator('.kn-msg footer .kn-cite-no')).toHaveText(['1', '2', '3'])
 
-  // One row: every chip and the control sit on the same line…
-  const tops = await page
+  // One row: every chip and the control share a horizontal band (a control a
+  // pixel shorter still has the same centre)…
+  const bands = await page
     .locator('.kn-msg footer .kn-source-chip, .kn-msg footer .kn-source-more')
-    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
-  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(2)
+    .evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 }))
+  expect(Math.max(...bands) - Math.min(...bands)).toBeLessThanOrEqual(2)
   // …and the long titles truncate instead of overflowing it.
   const row = page.locator('.kn-msg footer .flex-nowrap')
   expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
@@ -174,20 +175,46 @@ test('the pointer opens the panel, and leaving it closes the panel', async ({ pa
   const title = hiddenPage.locator('.truncate').first()
   expect(await title.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('nowrap')
   expect(await panel(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  // The row keeps the rail's shape: number and title on one line, host below.
+  const lines = await hiddenPage.evaluate((el) => {
+    const top = (sel: string) => el.querySelector(sel)!.getBoundingClientRect().top
+    return { number: top('.kn-cite-no'), title: top('.kn-source-title') }
+  })
+  expect(Math.abs(lines.number - lines.title)).toBeLessThanOrEqual(3)
 
   // The pointer leaves the panel and the cards: the panel goes with it.
   await page.mouse.move(4, 4)
   await expect(panel(page)).toBeHidden()
 })
 
-test('a press opens the panel, and a second press closes it', async ({ page }) => {
+test('a press opens the panel when it is closed, and a second press closes it', async ({ page }) => {
   await openThread(page)
+
+  // Rest the pointer on the control and close the hover-opened panel from the
+  // keyboard: the pointer is still on the control, so the press that follows
+  // cannot be a hover, and what it does is the click's own toggle.
+  await moreControl(page).hover()
+  await expect(panel(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel(page)).toBeHidden()
 
   await moreControl(page).click()
   await expect(panel(page)).toBeVisible()
-  await expect(panel(page).locator('.kn-source-row')).toHaveCount(2)
-
   await moreControl(page).click()
+  await expect(panel(page)).toBeHidden()
+})
+
+test('a press on a panel the pointer opened keeps it open', async ({ page }) => {
+  await openThread(page)
+
+  await moreControl(page).hover()
+  await expect(panel(page)).toBeVisible()
+  await moreControl(page).click()
+  // The press landed on the control of a panel already showing: it must not
+  // close what it was aimed at. The close path is Escape or leaving.
+  await expect(panel(page)).toBeVisible()
+
+  await page.keyboard.press('Escape')
   await expect(panel(page)).toBeHidden()
 })
 
@@ -212,6 +239,8 @@ test('the keyboard opens the panel, tabs through its rows, and Escape returns to
   await expect(card).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(card).toBeHidden()
+  // The panel survived that press — otherwise the next Escape proves nothing.
+  await expect(panel(page)).toBeVisible()
 
   await page.keyboard.press('Escape')
   await expect(panel(page)).toBeHidden()

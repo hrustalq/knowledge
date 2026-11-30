@@ -268,10 +268,15 @@ function onTap(event: MouseEvent) {
   margin-top: 0.125rem;
 }
 
-/* The title and its attribution share a narrow chip (#1460): with the title on
-   a zero basis the host absorbed every pixel of the squeeze and the title
-   vanished; a content basis lets both truncate. */
+/* The title grows from a zero basis in a row, as it always has: a row wraps its
+   host onto a second line, and a content-sized title would wrap onto a line of
+   its own first. In an inline chip (#1460) the title shares the narrow width
+   with its host instead — a zero basis there let the host absorb every pixel of
+   the squeeze and the title vanished. */
 .kn-source-title {
+  flex: 1 1 0%;
+}
+.kn-source-chip .kn-source-title {
   flex: 1 1 auto;
 }
 

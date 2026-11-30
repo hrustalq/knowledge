@@ -151,6 +151,8 @@ const moreShort = computed(() => t('assistant.moreSourcesShort', { n: overflow.v
 
 /** The current open was the pointer resting on the control, not a press. */
 let openedByHover = false
+/** Set by the control's own click, consumed by the toggle that click causes in the same dispatch. */
+let pressOnControl = false
 let hoverTimer: ReturnType<typeof setTimeout> | null = null
 /** Long enough that crossing the control does not flash a panel, short enough to feel immediate. */
 const HOVER_OPEN_MS = 140
@@ -237,18 +239,34 @@ onBeforeUnmount(() => {
  * The panel's open state is ours, because the pointer can open it too. A press
  * on a panel the pointer already opened is the press that lands on the control,
  * not a wish to dismiss what it shows — that press keeps it open, and the next
- * one closes it.
+ * one closes it. Only the close caused by that same click is swallowed: Escape
+ * and an outside press reach the popover through this callback too, and they
+ * are always dismissals.
+ *
+ * `pressOnControl` is set by the control's click handler, which runs in the
+ * same dispatch as the popover's toggle and is cleared by a microtask once the
+ * dispatch ends — so a click that never toggles cannot leave a later Escape
+ * swallowed.
  */
 function onOpenChange(next: boolean) {
-  if (!next && openedByHover) {
+  if (!next && pressOnControl && openedByHover) {
+    pressOnControl = false
     openedByHover = false
     return
   }
+  pressOnControl = false
   openedByHover = false
   // A press takes over from a pending hover-open: the panel it opened is the
   // one whose Escape and second press must close it.
   if (next) clearHoverTimer()
   moreOpen.value = next
+}
+
+function onControlClick() {
+  pressOnControl = true
+  queueMicrotask(() => {
+    pressOnControl = false
+  })
 }
 
 /** Hover opens the panel without moving focus; a press or Enter lets it in, so the rows are tabbable. */
@@ -511,6 +529,7 @@ function saveEdit() {
                 class="kn-source-more shrink-0"
                 :aria-label="moreLabel"
                 :title="moreLabel"
+                @click="onControlClick"
                 @pointerenter="hoverEnter"
                 @pointerleave="hoverLeave"
               >

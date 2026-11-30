@@ -5155,6 +5155,38 @@ model NoteSettings {
   @@map("note_settings")
 }
 
+/// A signed-ingestion credential (#1473, docs/features/88 § Auth): a key names
+/// one owner, one source and one label, so the key that writes `zoom` notes
+/// cannot write `slack` ones and a person can revoke one integration without
+/// the others. The secret is 32 random bytes, shown once at mint and sealed
+/// with SETTINGS_ENCRYPTION_KEY in the slot naming this row; the row keeps only
+/// the envelope and an 8-character prefix.
+model NoteIngestKey {
+  id String @id @default(uuid()) @db.Uuid
+  /// users.id. No FK (house policy) — the dev principal has no users row.
+  ownerId String @map("owner_id") @db.Uuid
+  /// NOTE_INGEST_SOURCES: plaud | zoom | slack | webhook. The key writes one.
+  source String
+  /// The person's own name for it; (owner, source, label) is unique, so the
+  /// same name may exist under another source.
+  label String
+  /// gcm2 envelope of the secret, sealed for (`note_ingest_keys`,
+  /// `secret_cipher`, null, id). Never returned by any route.
+  secretCipher String @map("secret_cipher")
+  /// The first 8 characters of the secret, so two keys are tellable apart.
+  prefix String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  /// Best-effort, stamped on a verified delivery — never inside the note's
+  /// create transaction.
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz
+  /// Stamped by revoke. A revoked key is a 401 on ingest, never a 404.
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+
+  @@unique([ownerId, source, label])
+  @@index([ownerId, source])
+  @@map("note_ingest_keys")
+}
+
 /// A memory bank (#986): where an agent keeps what it learns for itself. One
 /// per (workspace, `bank_id`), the free-text id a Hindsight client names it by.
 /// Never a page: its memories are read only through the bank.

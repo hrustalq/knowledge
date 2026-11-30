@@ -229,6 +229,7 @@ import type {
   ListMergeRequestChecksResponse,
   ListMergeRequestThreadsResponse,
   ListMergeRequestsResponse,
+  ListNoteIngestKeysResponse,
   ListNotificationSubscriptionsResponse,
   ListNotificationsResponse,
   ListPlatformAuditLogsResponse,
@@ -281,6 +282,8 @@ import type {
   MyLiveDraftResponse,
   NoteAudioResponse,
   NoteDetailResponse,
+  NoteIngestKeyMintResponse,
+  NoteIngestResponse,
   NoteListResponse,
   NoteSearchResponse,
   NoteSettingsResponse,
@@ -634,6 +637,7 @@ export interface ContractResponses {
   ListMergeRequestChecksResponse: ListMergeRequestChecksResponse;
   ListMergeRequestThreadsResponse: ListMergeRequestThreadsResponse;
   ListMergeRequestsResponse: ListMergeRequestsResponse;
+  ListNoteIngestKeysResponse: ListNoteIngestKeysResponse;
   ListNotificationSubscriptionsResponse: ListNotificationSubscriptionsResponse;
   ListNotificationsResponse: ListNotificationsResponse;
   ListPlatformAuditLogsResponse: ListPlatformAuditLogsResponse;
@@ -686,6 +690,8 @@ export interface ContractResponses {
   MyLiveDraftResponse: MyLiveDraftResponse;
   NoteAudioResponse: NoteAudioResponse;
   NoteDetailResponse: NoteDetailResponse;
+  NoteIngestKeyMintResponse: NoteIngestKeyMintResponse;
+  NoteIngestResponse: NoteIngestResponse;
   NoteListResponse: NoteListResponse;
   NoteSearchResponse: NoteSearchResponse;
   NoteSettingsResponse: NoteSettingsResponse;

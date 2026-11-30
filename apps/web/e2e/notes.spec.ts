@@ -11,6 +11,9 @@ import type { NoteDetail, NoteFindingGroup, NoteSegment } from '@knowledge/contr
  * transcript indexes synchronously and answers `ready`, `PATCH /v1/notes/:id`
  * narrows the audit, `PATCH /v1/me/notes` is the person's switch), so this gate
  * exercises the shipped contract rather than a fixture invented in the browser.
+ * The run creates the workspace it files to and answers that workspace's purpose
+ * step: a fresh workspace's admin is redirected to /setup/purpose on every route
+ * until it is, and that onboarding is not what this gate is about.
  * Only the blocks no route can write are forced, by intercepting the detail read
  * and overlaying a contract-shaped block on the real body (`page.route` /
  * `unroute`, the `editor-load-failure.spec.ts` precedent): a stored
@@ -47,8 +50,8 @@ const DOCUMENT_ID = 'cccccccc-3333-4333-8333-cccccccccccc'
 const REVISION_ID = 'dddddddd-4444-4444-8444-dddddddddddd'
 const AUDITED_AT = new Date(Date.now() - 60_000).toISOString()
 
-/** The transcript the fixture overlays: three timed lines, so a chip has somewhere to seek. */
-const SEGMENTS: NoteSegment[] = [
+/** The transcript the gate seeds — a paste may carry timings (`start`/`end` in seconds), so the player has somewhere to seek. */
+const TIMED: NoteSegment[] = [
   { i: 0, start: 0, end: 3, text: 'The gate opens on the library.' },
   { i: 1, start: 3, end: 6, text: 'A finding answers this line.' },
   { i: 2, start: 6, end: 9, text: 'The last line seeks the player.' },
@@ -64,7 +67,9 @@ const PASTE: NoteSegment[] = [
  * The audit-only blocks, overlayable on a real detail body: a ready audit, one
  * findable page finding, one `withheld` finding (the API strips title, quote and
  * link, and the page must not fill them back in) and a stored error analysis
- * citing both. `workspaceId` is the roster's — a finding is always one
+ * citing both. Nothing a route can write is overlaid — the note, its transcript
+ * and its status are the seeded row's own — and `workspaceId` is the workspace
+ * this run created, which the caller's roster returns: a finding is always one
  * workspace's, and a name the reader cannot resolve is the one thing this
  * fixture must not invent.
  */
@@ -102,9 +107,6 @@ function auditedOverlay(note: NoteDetail, workspaceId: string): NoteDetail {
   }
   return {
     ...note,
-    status: 'ready',
-    source: 'manual',
-    transcript: SEGMENTS,
     findings: [findings],
     audit: { status: 'ready', auditedAt: AUDITED_AT, skipped: [] },
     errorAnalysis: {
@@ -151,12 +153,12 @@ interface Seed {
 }
 
 let seed: Seed
-/** The workspace this run created, when the roster had none; the teardown below removes it. */
+/** The workspace this run created — always its own, so its project tears down with it. */
 let ownedWorkspace: { workspaceId: string; name: string } | null = null
-/** Notes a test created for itself, so a failure before its own delete still leaves nothing behind. */
-const extraNotes: string[] = []
-/** The switch as this run found it: the teardown restores that, never a state the run imposed on someone else. */
-let switchWasEnabled = false
+/** Every note this run created, recorded at creation: a failed seed still leaves nothing behind. */
+const createdNotes: string[] = []
+/** The switch as this run found it — null while unknown; the teardown restores only an observed state. */
+let switchWasEnabled: boolean | null = null
 
 /* ---------------------------------------------------------------- the API */
 
@@ -169,9 +171,12 @@ async function switchNotes(request: APIRequestContext, enabled: boolean): Promis
   await expectOk(await request.patch(`${API}/v1/me/notes`, { data: { enabled } }), 'PATCH /v1/me/notes')
 }
 
+/** Create a note through the route the page reads, and record it for the teardown before anything can fail. */
 async function createNote(request: APIRequestContext, data: Record<string, unknown>): Promise<NoteDetail> {
   const res = await expectOk(await request.post(`${API}/v1/notes`, { data }), 'POST /v1/notes')
-  return ((await res.json()) as { note: NoteDetail }).note
+  const note = ((await res.json()) as { note: NoteDetail }).note
+  createdNotes.push(note.noteId)
+  return note
 }
 
 async function detailFrom(request: APIRequestContext, noteId: string): Promise<NoteDetail> {
@@ -285,20 +290,19 @@ test.beforeAll(async ({ request }) => {
   switchWasEnabled = ((await me.json()) as { notesEnabled?: boolean }).notesEnabled === true
   await switchNotes(request, true)
 
-  const rosterRes = await expectOk(await request.get(`${API}/v1/workspaces`), 'GET /v1/workspaces')
-  const roster = (await rosterRes.json()) as { workspaces: Array<{ workspaceId: string }> }
-  let workspaceId: string
-  if (roster.workspaces.length > 0) {
-    workspaceId = roster.workspaces[0].workspaceId
-  } else {
-    // A fresh database has no workspace, and a project needs one to be filed
-    // under. The roster is still the source: this run creates the workspace the
-    // roster will answer with, rather than inventing an id.
-    const name = `Notes gate ${RUN}`
-    const created = await expectOk(await request.post(`${API}/v1/workspaces`, { data: { name } }), 'POST /v1/workspaces')
-    workspaceId = ((await created.json()) as { workspaceId: string }).workspaceId
-    ownedWorkspace = { workspaceId, name }
-  }
+  // The workspace this gate owns. It creates one rather than borrowing the
+  // roster's first because it must be able to tear down the project it files a
+  // note to — a borrowed workspace's project is not the run's to delete — and
+  // because a fresh workspace's admin is sent to /setup/purpose on every route
+  // until the interview is answered, which is a step this gate is not about.
+  const name = `Notes gate ${RUN}`
+  const created = await expectOk(await request.post(`${API}/v1/workspaces`, { data: { name } }), 'POST /v1/workspaces')
+  const workspaceId = ((await created.json()) as { workspaceId: string }).workspaceId
+  ownedWorkspace = { workspaceId, name }
+  await expectOk(
+    await request.put(`${API}/v1/workspaces/${workspaceId}/purpose`, { data: { uses: [], disabled: [] } }),
+    'PUT /v1/workspaces/:id/purpose',
+  )
 
   const projectName = `Notes gate ${RUN} project`
   const projectRes = await expectOk(
@@ -307,7 +311,7 @@ test.beforeAll(async ({ request }) => {
   )
   const projectId = ((await projectRes.json()) as { project: { projectId: string } }).project.projectId
 
-  const plain = await createNote(request, { title: `Notes gate ${RUN} plain`, transcript: PASTE })
+  const plain = await createNote(request, { title: `Notes gate ${RUN} plain`, transcript: TIMED })
   const filed = await createNote(request, { title: `Notes gate ${RUN} filed`, projectId, transcript: PASTE })
   const noAudit = await createNote(request, { title: `Notes gate ${RUN} un-audited`, transcript: PASTE })
   await expectOk(
@@ -319,25 +323,19 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
-  // The library and the project this run created, in the order that leaves
-  // nothing dangling: the notes first (a project holding one answers 409
-  // `not-empty`), then the project — or, when the roster was empty and this run
-  // made the workspace, the workspace itself.
-  if (seed) {
-    for (const note of [seed.plain, seed.filed, seed.noAudit]) await request.delete(`${API}/v1/notes/${note.noteId}`)
-    for (const noteId of extraNotes) await request.delete(`${API}/v1/notes/${noteId}`)
-    if (ownedWorkspace) {
-      // A workspace's only project cannot be deleted on its own — the API
-      // refuses the last one (`error.project.lastInWorkspace`) — so the
-      // workspace teardown is the project's teardown for a workspace this run
-      // created.
-      await request.delete(`${API}/v1/workspaces/${ownedWorkspace.workspaceId}?confirm=${encodeURIComponent(ownedWorkspace.name)}`)
-    } else {
-      await request.delete(`${API}/v1/projects/${seed.projectId}`)
-    }
+  // What to remove is tracked as it is created, never derived from `seed`: a
+  // throw during the seeding still leaves nothing behind. The notes go first
+  // (a project holding one answers 409 `not-empty`), then the workspace this
+  // run created — whose teardown is the project's teardown too, because a
+  // workspace's only project cannot be deleted on its own (`error.project
+  // .lastInWorkspace`).
+  for (const noteId of createdNotes) await request.delete(`${API}/v1/notes/${noteId}`)
+  if (ownedWorkspace) {
+    await request.delete(`${API}/v1/workspaces/${ownedWorkspace.workspaceId}?confirm=${encodeURIComponent(ownedWorkspace.name)}`)
   }
-  // The switch is the person's, so the run puts it back where it found it.
-  if (!switchWasEnabled) await switchNotes(request, false)
+  // The switch is the person's: restore only the state this run observed, and
+  // leave it alone when the read that would have told us never answered.
+  if (switchWasEnabled === false) await switchNotes(request, false)
 })
 
 /* ---------------------------------------------------------------- the gates */
@@ -437,8 +435,9 @@ test('a time chip seeks the player, from the transcript and from a finding', asy
     player.pause()
     player.currentTime = 0
   })
-  await page.locator('[data-segment="2"]').click()
-  await expect.poll(() => audio.evaluate((el) => (el as HTMLAudioElement).currentTime)).toBeGreaterThan(5)
+  // The seeded transcript's third line starts at 0:06, so the chip says so.
+  await page.getByRole('button', { name: /^Play from 0:06/ }).click()
+  await expect.poll(() => audio.evaluate((el) => (el as HTMLAudioElement).currentTime)).toBeGreaterThanOrEqual(5.5)
 
   await audio.evaluate((el) => {
     const player = el as HTMLAudioElement
@@ -446,8 +445,10 @@ test('a time chip seeks the player, from the transcript and from a finding', asy
     player.currentTime = 0
   })
   await openTab(page, /^Audit/)
-  await page.locator(`[data-finding="${FINDING_CURRENT}"] button`).click()
-  await expect.poll(() => audio.evaluate((el) => (el as HTMLAudioElement).currentTime)).toBeGreaterThan(1)
+  // The finding answers segment 1, which starts at 0:03.
+  const chip = page.locator(`[data-finding="${FINDING_CURRENT}"]`).getByRole('button', { name: /^Play from 0:03/ })
+  await chip.click()
+  await expect.poll(() => audio.evaluate((el) => (el as HTMLAudioElement).currentTime)).toBeGreaterThanOrEqual(2.5)
 })
 
 test('a withheld finding renders its kind and state, and no link', async ({ page, request }) => {
@@ -465,7 +466,9 @@ test('a withheld finding renders its kind and state, and no link', async ({ page
   const current = page.locator(`[data-finding="${FINDING_CURRENT}"]`)
   await expect(current).toContainText('Relevant')
   await expect(current).toContainText(QUOTE)
-  await expect(current.locator('a[href]')).toHaveCount(1)
+  const link = current.locator('a[href]')
+  await expect(link).toHaveCount(1)
+  await expect(link).toHaveAttribute('target', '_blank')
 })
 
 test('a note whose audit is switched off says why, not “nothing found”', async ({ page }) => {
@@ -483,12 +486,17 @@ test('a stored analysis renders its three fields, and a citation jumps to its fi
   await page.goto(`/notes/${seed.plain.noteId}`)
   await openTab(page, /^Error analysis/)
 
-  await expect(page.getByRole('heading', { name: 'What went wrong' })).toBeVisible()
-  await expect(page.getByText(WENT_WRONG)).toBeVisible()
-  await expect(page.getByText(CAUSE)).toBeVisible()
-  await expect(page.getByText(FIX)).toBeVisible()
+  // Every assertion is scoped to the panel: the three field headings and their
+  // prose, not three strings somewhere on the page.
+  const panel = page.getByRole('region', { name: 'Error analysis' })
+  await expect(panel.getByRole('heading', { name: 'What went wrong' })).toBeVisible()
+  await expect(panel.getByText(WENT_WRONG)).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'Why', exact: true })).toBeVisible()
+  await expect(panel.getByText(CAUSE)).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'What to do' })).toBeVisible()
+  await expect(panel.getByText(FIX)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Show finding 1 in the audit' }).click()
+  await panel.getByRole('button', { name: 'Show finding 1 in the audit' }).click()
   await expect(page.getByRole('tab', { name: /^Audit/ })).toHaveAttribute('aria-selected', 'true')
   await expect
     .poll(() =>
@@ -509,8 +517,8 @@ test('a ready note offers Re-audit, File and Delete, and never Retry', async ({ 
   await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0)
 
   await page.getByRole('button', { name: `Actions for ${seed.plain.title}` }).click()
-  await expect(page.getByRole('menuitem', { name: /^File/ })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: /^Delete/ })).toBeVisible()
+  // Exactly the two verbs, so a Retry hiding as a menu item is caught too.
+  await expect(page.getByRole('menuitem')).toHaveText([/^File/, /^Delete/])
 
   // The dialog opens and closes; its bodies are 5.3's unit specs.
   await page.getByRole('menuitem', { name: /^File/ }).click()
@@ -551,7 +559,10 @@ test('a purged recording says so, and draws no player', async ({ page, request }
 test('delete confirms by title, returns to the library, and the row is gone', async ({ page, request }) => {
   const title = `Notes gate ${RUN} doomed`
   const doomed = await createNote(request, { title, transcript: PASTE })
-  extraNotes.push(doomed.noteId)
+
+  // Listed first, so the absence after the delete is a change, not a page that never rendered.
+  await page.goto('/notes')
+  await expect(page.locator(`a[href="/notes/${doomed.noteId}"]`)).toBeVisible()
 
   await page.goto(`/notes/${doomed.noteId}`)
   await page.getByRole('button', { name: `Actions for ${title}` }).click()
@@ -570,6 +581,19 @@ test('both languages render, their headings differ, and neither leaks a raw key'
   const heading = page.getByRole('heading', { level: 1 })
   const seen: string[] = []
 
+  /** The page's text and every attribute that reaches a reader — a raw key can hide in an aria-label or a menu item. */
+  const readable = () =>
+    page.evaluate(() => {
+      const parts = [document.body.innerText]
+      for (const el of document.body.querySelectorAll('*')) {
+        for (const name of ['aria-label', 'placeholder', 'title', 'alt']) {
+          const value = el.getAttribute(name)
+          if (value) parts.push(value)
+        }
+      }
+      return parts.join('\n')
+    })
+
   for (const [locale, expected, transcript] of [
     ['en', 'Notes', 'Transcript'],
     ['ru', 'Заметки', 'Расшифровка'],
@@ -579,13 +603,20 @@ test('both languages render, their headings differ, and neither leaks a raw key'
     await page.goto('/notes')
     await expect(heading).toHaveText(expected)
     seen.push(await heading.innerText())
-    expect(await page.locator('body').innerText()).not.toMatch(/notes\.[A-Za-z]/)
+    expect(await readable()).not.toMatch(/notes\.[A-Za-z]/)
 
-    // The detail carries the catalogue too — the action labels, the tab strip.
+    // The detail carries the catalogue too — the action labels, the tab strip and
+    // the menu behind the actions trigger, opened so its items are checked too.
     await page.goto(`/notes/${seed.plain.noteId}`)
     await expect(page.getByRole('region', { name: transcript }).getByRole('heading', { level: 2 })).toHaveText(transcript)
     await expect(page.getByRole('button', { name: new RegExp(locale === 'ru' ? '^Повторить аудит' : '^Re-audit') })).toBeVisible()
-    expect(await page.locator('body').innerText()).not.toMatch(/notes\.[A-Za-z]/)
+    expect(await readable()).not.toMatch(/notes\.[A-Za-z]/)
+
+    await page.getByRole('button', { name: new RegExp(locale === 'ru' ? '^Действия для' : '^Actions for') }).click()
+    await expect(page.getByRole('menuitem', { name: new RegExp(locale === 'ru' ? '^Подшить' : '^File') })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: new RegExp(locale === 'ru' ? '^Удалить' : '^Delete') })).toBeVisible()
+    expect(await readable()).not.toMatch(/notes\.[A-Za-z]/)
+    await page.keyboard.press('Escape')
   }
 
   expect(seen).toHaveLength(2)

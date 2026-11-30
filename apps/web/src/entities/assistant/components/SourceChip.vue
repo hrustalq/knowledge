@@ -129,7 +129,7 @@ function onTap(event: MouseEvent) {
           <span v-if="page?.verification" class="kn-verify-dot" :title="t(`assistant.provenance.verification.${page.verification}`)" />
         </span>
 
-        <span class="min-w-0 flex-1 truncate leading-snug">{{ source.title }}</span>
+        <span class="kn-source-title min-w-0 truncate leading-snug">{{ source.title }}</span>
 
         <!-- The host is the citation's real identity, so it is shown, not implied
              by a mark. In a row it gets its own line under the title; in a chip it
@@ -268,6 +268,13 @@ function onTap(event: MouseEvent) {
   margin-top: 0.125rem;
 }
 
+/* The title and its attribution share a narrow chip (#1460): with the title on
+   a zero basis the host absorbed every pixel of the squeeze and the title
+   vanished; a content basis lets both truncate. */
+.kn-source-title {
+  flex: 1 1 auto;
+}
+
 /* The citation number: the same glyph the answer's superscripts use, so the
    eye can carry it from the sentence to the chip. */
 .kn-cite-no {
@@ -364,7 +371,14 @@ function onTap(event: MouseEvent) {
 }
 .kn-source-chip .kn-site-host {
   /* Dimmed against the title it attributes, and it never wins the truncation
-     fight: a host that fits and a title that does not is the wrong trade. */
+     fight: a host that fits and a title that does not is the wrong trade. On a
+     footer narrower than three chips (#1460) it yields some of its width too,
+     so the title keeps a word rather than collapsing to nothing. */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
   opacity: 0.75;
 }
 .kn-source-row .kn-site-host {

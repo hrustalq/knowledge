@@ -107,10 +107,20 @@ describe('buildCreateBody', () => {
     expect(body?.audio && 'durationSeconds' in body.audio).toBe(false)
   })
 
-  it('refuses neither source: no title, an empty paste, no file', () => {
+  it('refuses neither source: no title, an empty paste, no useful recording', () => {
     expect(buildCreateBody(draft({ title: '   ' }))).toBeNull()
     expect(buildCreateBody(draft({ source: { kind: 'transcript', text: '\n \n' } }))).toBeNull()
+    // A zero-byte file is not a recording: nothing would be uploaded to
+    // transcribe, and the reserve would refuse it after a round trip.
     expect(buildCreateBody(draft({ source: { kind: 'audio', file: audioFile('empty.mp3', 'audio/mpeg', 0), durationSeconds: null } }))).toBeNull()
+  })
+
+  it('refuses an audio source with no file behind it', () => {
+    // Unreachable through the dialog — its tab builds the source only when a
+    // file is held — but the guard is what keeps a caller that refactors the
+    // union from sending an empty `audio` claim.
+    const file = null as unknown as File
+    expect(buildCreateBody(draft({ source: { kind: 'audio', file, durationSeconds: null } }))).toBeNull()
   })
 
   it('trims the title and carries the date only when one was given', () => {

@@ -20659,6 +20659,10 @@
         "type": "string",
         "nullable": true
       },
+      "projectName": {
+        "type": "string",
+        "nullable": true
+      },
       "auditScope": {
         "anyOf": [
           {
@@ -20905,6 +20909,10 @@
         "type": "string",
         "nullable": true
       },
+      "projectName": {
+        "type": "string",
+        "nullable": true
+      },
       "auditScope": {
         "anyOf": [
           {
@@ -21068,6 +21076,10 @@
         "nullable": true
       },
       "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectName": {
         "type": "string",
         "nullable": true
       },

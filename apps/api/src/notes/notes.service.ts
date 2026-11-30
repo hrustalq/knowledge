@@ -42,6 +42,7 @@ import { StorageService } from '../storage/storage.service.js';
 import { NoteAccessService } from './note-access.service.js';
 import { NoteSettingsService } from './note-settings.service.js';
 import { auditModeFor } from './note-audit.scope.js';
+import { attachProjectNames } from './note-project-names.js';
 import { auditInfoOf, readNoteReadings } from './note-readings.js';
 import { NoteIndexWriter } from './note-index.writer.js';
 import { transcriptOf } from './note-transcript.js';
@@ -468,6 +469,20 @@ export class NotesService {
    * transcript — a page of notes is a list, not a read — and `summary` is
    * selected: it is null until the auditor writes it (#1394).
    *
+   * `unfiled` narrows to the notes filed nowhere (`workspaceId: null`), and it
+   * **contradicts** a filing filter: a note cannot be filed nowhere and to a
+   * named workspace or project at once, so naming both is a 400
+   * (`error.note.unfiledConflict`) rather than a silent preference of one.
+   *
+   * Under a pinned key `unfiled` composes to an **empty page**, answered before
+   * the query: `where.workspaceId = null` written after `noteFilterFor(scope)`
+   * would overwrite the pin, and that is the one way this filter could become a
+   * scope escape. A pin sees only its workspace, so “unfiled” within it is
+   * genuinely nothing — not an error, and never a wider read.
+   *
+   * Each row carries its project's name when the caller may still open it
+   * (`attachProjectNames`); the row's own refs are unchanged.
+   *
    * The cursor is the last returned row's `createdAt|id`, keyset-ordered on
    * `(createdAt, id)` descending. One caveat the stored type forces:
    * `created_at` holds microseconds while a JS Date carries milliseconds, so a
@@ -486,12 +501,20 @@ export class NotesService {
     assertWorkspaceAllowed(pin, query.workspaceId);
     const scope = noteScopeFor(principal);
     const limit = query.limit ?? 50;
+    const unfiled = query.unfiled === true;
+    if (unfiled && (query.workspaceId !== undefined || query.projectId !== undefined)) {
+      throw new BadRequestException(t('error.note.unfiledConflict'));
+    }
+    // Before the query, because a pin plus `workspaceId: null` is a contradiction
+    // the `where` cannot express without dropping one of the two predicates.
+    if (unfiled && scope.workspaces) return { notes: [], nextCursor: null };
     const where: Prisma.NoteWhereInput = {
       ...noteFilterFor(scope),
       // A pinned key naming its own pin is already the scope's filter; adding it
       // again would only overwrite the scope entry, never widen it.
       ...(query.workspaceId && !scope.workspaces ? { workspaceId: query.workspaceId } : {}),
       ...(query.projectId ? { projectId: query.projectId } : {}),
+      ...(unfiled ? { workspaceId: null } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...cursorWhere(query.cursor),
     };
@@ -505,7 +528,7 @@ export class NotesService {
     const page = rows.slice(0, limit);
     const last = page.at(-1);
     return {
-      notes: page.map(toInfo),
+      notes: await attachProjectNames(this.prisma, principal, page.map(toInfo)),
       nextCursor: rows.length > limit && last ? `${last.createdAt.toISOString()}|${last.id}` : null,
     };
   }

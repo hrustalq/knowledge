@@ -6,6 +6,7 @@ import { EMBEDDING_PROVIDER, type EmbeddingProvider } from '../embedding/embeddi
 import { GraphService } from '../graph/graph.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { SearchNotesQueryDto } from './dto/notes.dto.js';
+import { attachProjectNames } from './note-project-names.js';
 import { assertWorkspaceAllowed, noteFilterFor, noteScopeFor, pinOf, type NoteScope } from './note-scope.js';
 import { NOTE_SEARCH_POOL, NOTE_SNIPPET_CHARS } from './notes.constants.js';
 import { transcriptOf } from './note-transcript.js';
@@ -109,7 +110,9 @@ export class NoteSearchService {
       hits.push({ ...toInfo(row), segmentIndex: cited.i, snippet: snippetOf(cited.text) });
       if (hits.length === limit) break;
     }
-    return { hits };
+    // The same project-name resolver the list uses (#1452): a hit is a list row
+    // plus its citation, so it carries the name under the same rule.
+    return { hits: await attachProjectNames(this.prisma, principal, hits) };
   }
 
   /**

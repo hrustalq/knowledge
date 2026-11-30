@@ -320,6 +320,7 @@
     "alreadyUploaded": "This note’s recording is already uploaded.",
     "audioGone": "The recording is no longer stored; the transcript is kept.",
     "oneSource": "A note comes from a transcript, a recording or a recording link — one source, not several.",
+    "unfiledConflict": "A note is either filed somewhere or filed nowhere: the unfiled filter cannot be combined with a workspace or a project.",
     "transcriptionFailed": "The recording could not be transcribed.",
     "audioMissing": "This note has no recording to transcribe.",
     "notRetryable": "Only a transcription that failed can be retried.",

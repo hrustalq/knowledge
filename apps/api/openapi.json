@@ -30823,6 +30823,15 @@
             }
           },
           {
+            "name": "unfiled",
+            "required": false,
+            "in": "query",
+            "description": "Only notes filed nowhere; naming `workspaceId` or `projectId` with it is a 400 — the two contradict",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "cursor",
             "required": false,
             "in": "query",
@@ -77549,6 +77558,10 @@
             "type": "string",
             "nullable": true
           },
+          "projectName": {
+            "type": "string",
+            "nullable": true
+          },
           "auditScope": {
             "anyOf": [
               {
@@ -77795,6 +77808,10 @@
             "type": "string",
             "nullable": true
           },
+          "projectName": {
+            "type": "string",
+            "nullable": true
+          },
           "auditScope": {
             "anyOf": [
               {
@@ -77958,6 +77975,10 @@
             "nullable": true
           },
           "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectName": {
             "type": "string",
             "nullable": true
           },

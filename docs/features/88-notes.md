@@ -196,7 +196,8 @@ pinned key's scope) and *which workspace does the audit start from*. They grant 
 Filing a note to W takes `requireRole(principal, W, 'viewer')` — the reference must point somewhere the person can
 read, or it would be a workspace id leaking into their own data. A project reference is checked with
 `canSeeProject`. Reads do not re-check membership: the note is the owner's, and a workspace they left is still a
-place their note was filed.
+place their note was filed. The library therefore names a project only when the reader can still open it, and a
+withheld name is not the note's data: the row says only that the note is filed.
 
 **A note is masked before it is stored, on every path.** One `createMasker()` per note, over the whole transcript, so
 a value said twice keeps one placeholder — the memo rule (doc 68, `stitchTranscript`), moved one step earlier for a
@@ -369,7 +370,7 @@ No route carries a workspace id in its path. Each is `@Returns`-typed and its ha
 | route | verbs | what |
 | --- | --- | --- |
 | `POST /v1/notes` | write | create from a transcript, a reserved recording or an `https` recording link (`audioUrl`, fetched once by the worker, never stored on the note), phase 2: title, `source`, `externalId`, optional `workspaceId`/`projectId` |
-| `GET /v1/notes` | read | the owner's library, cursor-paged; filters `workspaceId`, `projectId`, `status`; never selects `transcript` (the list's `omit`) |
+| `GET /v1/notes` | read | the owner's library, cursor-paged; filters `workspaceId`, `projectId`, `status`, `unfiled` (filed nowhere; `unfiled` with a filing filter is a 400); never selects `transcript` (the list's `omit`) |
 | `GET /v1/notes/:id` | read | the note, `references[]` with absolute links, `findings[]` grouped by workspace, `summary`, `errorAnalysis`, `progress` |
 | `GET /v1/notes/search` | read | the owner-scoped index; `?q&limit&workspaceId`; returns notes with the citing `segmentIndex` |
 | `PATCH /v1/notes/:id` | write | `{ title?, workspaceId?, projectId?, auditScope? }` — rename, file or unfile, narrow the audit; `projectId: null` unfiles |
@@ -561,8 +562,6 @@ None that reopen the model. These are phase-level knobs and are listed so nobody
 
 - the retention default (90) and whether a person may set their own below the ceiling — phase 8, `note_settings`;
 - whether delete is ever offered over MCP — today: no;
-- the `/notes` library's first empty state and whether "unfiled" is a filter or the default view — phase 5, with
-  `impeccable`;
 - the exact chunk size and RRF weights — phase 1, tuned against the note corpus, not decided blind;
 - sharing a note with another person, comments, mentions — explicitly out of scope for the milestone.
 

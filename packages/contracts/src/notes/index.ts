@@ -236,6 +236,15 @@ export interface NoteInfo {
   summary: string | null;
   workspaceId: string | null;
   projectId: string | null;
+  /**
+   * The project's name, resolved by the list and search reads for a project the
+   * caller can open now (#1452). Null when the note is unfiled, and null when
+   * the name is withheld: a restricted project the caller is not an admin of,
+   * or a project in a workspace they have left. A create, a patch, a re-audit
+   * and a detail omit the field, and an absent value reads as `null` — a name
+   * is a convenience of the two library reads, never part of the row.
+   */
+  projectName?: string | null;
   auditScope: NoteAuditScope | null;
   createdAt: string;
   updatedAt: string;

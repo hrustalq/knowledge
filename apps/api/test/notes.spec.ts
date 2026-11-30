@@ -19,7 +19,7 @@ import { NoteAccessService } from '../src/notes/note-access.service.js';
 import { NoteSettingsService } from '../src/notes/note-settings.service.js';
 import { NotesService } from '../src/notes/notes.service.js';
 import { NotesController } from '../src/notes/notes.controller.js';
-import { CreateNoteDto, UpdateNoteDto } from '../src/notes/dto/notes.dto.js';
+import { CreateNoteDto, ListNotesQueryDto, UpdateNoteDto } from '../src/notes/dto/notes.dto.js';
 import { noteFilterFor, noteScopeFor } from '../src/notes/note-scope.js';
 import { StorageService } from '../src/storage/storage.service.js';
 import { MeController } from '../src/auth/me.controller.js';
@@ -92,6 +92,9 @@ function fakePrisma() {
     },
     project: {
       findUnique: vi.fn().mockResolvedValue(null),
+      // The library's batched name read (#1452): empty until a case gives it
+      // fixtures, and every case that does gives it a predicate-applying fake.
+      findMany: vi.fn().mockResolvedValue([]),
     },
   };
   // One transaction boundary: the callback gets the same fakes, so a spec can
@@ -198,6 +201,57 @@ function rowOf(data: Record<string, unknown>, id = 'n1') {
 }
 
 const segments = (...texts: string[]) => texts.map((text, i) => ({ i, start: i, end: i + 1, text }));
+
+/**
+ * The predicates `list` hands `findMany`, applied rather than assumed: a fake
+ * that answered its fixtures regardless would make the `unfiled` cases pass for
+ * the wrong reason. `workspaceId: null` is Prisma's “is null”, so it is the one
+ * predicate the filter is.
+ */
+function matchesListWhere(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
+  if (where.ownerId !== undefined && row.ownerId !== where.ownerId) return false;
+  const workspace = where.workspaceId;
+  if (workspace !== undefined) {
+    if (workspace === null) {
+      if (row.workspaceId !== null) return false;
+    } else if (typeof workspace === 'string') {
+      if (row.workspaceId !== workspace) return false;
+    } else if (!(workspace as { in: string[] }).in.includes(row.workspaceId as string)) {
+      return false;
+    }
+  }
+  if (where.projectId !== undefined && row.projectId !== where.projectId) return false;
+  if (where.status !== undefined && row.status !== where.status) return false;
+  return true;
+}
+
+interface ProjectFixture {
+  id: string;
+  name: string;
+  workspaceId: string;
+  restricted?: boolean;
+}
+
+/** `project.findMany` with its `id`/`workspaceId` predicates applied, as PostgreSQL's would be. */
+function fakeProjects(projects: ProjectFixture[]) {
+  return vi.fn(async (args: { where: { id?: { in: string[] }; workspaceId?: { in: string[] } } }) => {
+    const ids = args.where.id?.in;
+    const workspaces = args.where.workspaceId?.in;
+    return projects
+      .filter((project) => (ids ? ids.includes(project.id) : true))
+      .filter((project) => (workspaces ? workspaces.includes(project.workspaceId) : true))
+      .map((project) => ({ ...project, restricted: project.restricted ?? false }));
+  });
+}
+
+/** `workspaceMember.findMany`, narrowed by `userId` like the real read. */
+function fakeMemberships(members: Array<{ userId: string; workspaceId: string; role: string }>) {
+  return vi.fn(async (args: { where: { userId: string } }) =>
+    members
+      .filter((member) => member.userId === args.where.userId)
+      .map((member) => ({ workspaceId: member.workspaceId, role: member.role })),
+  );
+}
 
 describe('noteScopeFor / noteFilterFor', () => {
   it('a session sees every note of the owner, unfiled included', () => {
@@ -947,6 +1001,197 @@ describe('NotesService.list', () => {
     await expect(notes.list(pinned, { workspaceId: 'w2' })).rejects.toBeInstanceOf(ForbiddenException);
     await expect(notes.list(session, { cursor: 'yesterday' })).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.note.findMany).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `unfiled` (#1452, decision 4): a chip over the owner's whole library, never a
+ * scope of its own. The three things worth pinning are the transform, the
+ * contradiction with a filing filter, and the pin — which composes to nothing
+ * rather than overwriting the scope.
+ */
+describe('ListNotesQueryDto.unfiled', () => {
+  const parse = (value: unknown) => plainToInstance(ListNotesQueryDto, { unfiled: value });
+  const errorsFor = async (value: unknown) => validate(parse(value));
+
+  it("reads the query string 'false' as false — the trap `@Type(() => Boolean)` falls into", () => {
+    // A non-empty string is truthy, so `@Type(() => Boolean)` would answer true
+    // here and turn the filter into a lie. The transform is explicit for this.
+    expect(parse('false').unfiled).toBe(false);
+    expect(parse('true').unfiled).toBe(true);
+  });
+
+  it('leaves an absent filter absent, and refuses a value that is neither true nor false', async () => {
+    expect(parse(undefined).unfiled).toBeUndefined();
+    expect(await errorsFor('yes')).not.toEqual([]);
+  });
+});
+
+describe('NotesService.list — unfiled', () => {
+  const filedRow = (id: string) =>
+    rowOf({ ownerId: 'u1', title: id, source: 'manual', status: 'ready', locale: 'en', workspaceId: 'w1' }, id);
+  const unfiledRow = (id: string) => rowOf({ ownerId: 'u1', title: id, source: 'manual', status: 'ready', locale: 'en' }, id);
+
+  /** The owner's two notes, behind a fake that applies the `where` it is handed. */
+  function given() {
+    const h = harness();
+    const rows = [unfiledRow('n-unfiled'), filedRow('n-filed')];
+    h.prisma.note.findMany.mockImplementation(async (args: { where: Record<string, unknown> }) =>
+      rows.filter((row) => matchesListWhere(row, args.where)),
+    );
+    return { ...h, rows };
+  }
+
+  it('returns only the note filed nowhere, of the owner’s two, and asks PostgreSQL for `workspaceId: null`', async () => {
+    const { notes, prisma } = given();
+
+    const page = await notes.list(session, { unfiled: true });
+
+    expect(page.notes.map((note) => note.noteId)).toEqual(['n-unfiled']);
+    expect(prisma.note.findMany.mock.calls[0]![0].where).toMatchObject({ ownerId: 'u1', workspaceId: null });
+  });
+
+  it('refuses `unfiled` with a workspace or a project, before any read', async () => {
+    const { notes, prisma } = harness();
+
+    for (const query of [{ unfiled: true, workspaceId: 'w1' }, { unfiled: true, projectId: 'p1' }]) {
+      const refused = await notes.list(session, query).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(BadRequestException);
+      // The key, not the class alone: both refusals must be the same one.
+      expect((refused as Error).message).toBe('error.note.unfiledConflict');
+    }
+    expect(prisma.note.findMany).not.toHaveBeenCalled();
+  });
+
+  it('composes to an empty page under a pinned key, never the owner’s unfiled notes', async () => {
+    // A pin is a scope: `workspaceId: null` written after `noteFilterFor(scope)`
+    // would overwrite it, which is the one way this filter could escape.
+    const { notes, prisma } = given();
+
+    await expect(notes.list(pinned, { unfiled: true })).resolves.toEqual({ notes: [], nextCursor: null });
+    expect(prisma.note.findMany).not.toHaveBeenCalled();
+  });
+
+  it("reads 'false' from the query string as false, so `unfiled=false` is the plain library", async () => {
+    const dto = plainToInstance(ListNotesQueryDto, { unfiled: 'false' });
+    const { notes, prisma } = given();
+
+    const page = await notes.list(session, dto);
+
+    expect(page.notes.map((note) => note.noteId)).toEqual(['n-unfiled', 'n-filed']);
+    expect(prisma.note.findMany.mock.calls[0]![0].where).not.toHaveProperty('workspaceId');
+  });
+});
+
+/**
+ * `projectName` (#1452, decision 5): the name is resolved for a project the
+ * caller can still open — and the withholding is part of the rule, not a gap.
+ * Every project fake here applies the `id`/`workspaceId` predicates, so “the
+ * workspace they left is not returned” is the code's doing and not the fixture's.
+ */
+describe('NotesService.list — the resolved project name', () => {
+  const PROJECTS: ProjectFixture[] = [
+    { id: 'p-open', name: 'Platform', workspaceId: 'w1' },
+    { id: 'p-secret', name: 'Hiring', workspaceId: 'w1', restricted: true },
+    { id: 'p-left', name: 'Elsewhere', workspaceId: 'w2' },
+  ];
+
+  const filedRow = (id: string, projectId: string) =>
+    rowOf(
+      {
+        ownerId: 'u1',
+        title: id,
+        source: 'manual',
+        status: 'ready',
+        locale: 'en',
+        workspaceId: PROJECTS.find((project) => project.id === projectId)?.workspaceId ?? 'w1',
+        projectId,
+      },
+      id,
+    );
+  const unfiledRow = (id: string) => rowOf({ ownerId: 'u1', title: id, source: 'manual', status: 'ready', locale: 'en' }, id);
+
+  function given(
+    rows: Array<Record<string, unknown>>,
+    memberships: Array<{ userId: string; workspaceId: string; role: string }> = [
+      { userId: 'u1', workspaceId: 'w1', role: 'viewer' },
+    ],
+  ) {
+    const h = harness();
+    h.prisma.note.findMany.mockResolvedValue(rows);
+    h.prisma.project.findMany = fakeProjects(PROJECTS);
+    h.prisma.workspaceMember.findMany = fakeMemberships(memberships);
+    return h;
+  }
+
+  it('names a filed note’s project for a plain member', async () => {
+    const { notes } = given([filedRow('n1', 'p-open')]);
+
+    const page = await notes.list(session, {});
+
+    expect(page.notes[0]!.projectName).toBe('Platform');
+  });
+
+  it('reads the memberships once and the page’s distinct projects once, not once per row', async () => {
+    const { notes, prisma } = given([filedRow('n1', 'p-open'), filedRow('n2', 'p-open'), filedRow('n3', 'p-secret')]);
+
+    await notes.list(session, {});
+
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.project.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.project.findMany.mock.calls[0]![0].where.id.in.sort()).toEqual(['p-open', 'p-secret']);
+  });
+
+  it('an unfiled row reads null, and a page with no project ids pays no project read', async () => {
+    const mixed = given([unfiledRow('n0'), filedRow('n1', 'p-open')]);
+
+    const page = await mixed.notes.list(session, {});
+
+    expect(page.notes.map((note) => note.projectName)).toEqual([null, 'Platform']);
+
+    // The resolver answers the rows unchanged when the page names no project at
+    // all — the contract reads an absent `projectName` as null, and there is
+    // nothing to read.
+    const onlyUnfiled = given([unfiledRow('n0')]);
+    const unfiledPage = await onlyUnfiled.notes.list(session, {});
+    expect(unfiledPage.notes[0]!.projectName ?? null).toBeNull();
+    expect(onlyUnfiled.prisma.project.findMany).not.toHaveBeenCalled();
+  });
+
+  it('withholds a restricted project from a member and names it for its workspace’s admin', async () => {
+    const member = given([filedRow('n1', 'p-secret')], [{ userId: 'u1', workspaceId: 'w1', role: 'editor' }]);
+    expect((await member.notes.list(session, {})).notes[0]!.projectName).toBeNull();
+
+    const admin = given([filedRow('n1', 'p-secret')], [{ userId: 'u1', workspaceId: 'w1', role: 'admin' }]);
+    expect((await admin.notes.list(session, {})).notes[0]!.projectName).toBe('Hiring');
+  });
+
+  it('reads null for a project in a workspace the caller left, though the fake holds the row', async () => {
+    // The fixture carries `p-left` in `w2`; only the membership predicate keeps
+    // it out, so dropping that predicate makes this case go red.
+    const { notes, prisma } = given([filedRow('n1', 'p-left')], [{ userId: 'u1', workspaceId: 'w1', role: 'viewer' }]);
+
+    const page = await notes.list(session, {});
+
+    expect(page.notes[0]!.projectName).toBeNull();
+    expect(prisma.project.findMany.mock.calls[0]![0].where).toEqual({ id: { in: ['p-left'] }, workspaceId: { in: ['w1'] } });
+  });
+
+  it('reads null for a project that no longer exists', async () => {
+    const { notes } = given([filedRow('n1', 'p-gone')]);
+
+    expect((await notes.list(session, {})).notes[0]!.projectName).toBeNull();
+  });
+
+  it('names every project for the dev principal, whose read is not narrowed to memberships', async () => {
+    const dev = { userId: 'dev', locale: 'en', mode: 'dev', isAdmin: false } as Principal;
+    const { notes, prisma } = given([filedRow('n1', 'p-left')], []);
+
+    const page = await notes.list(dev, {});
+
+    expect(page.notes[0]!.projectName).toBe('Elsewhere');
+    expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+    expect(prisma.project.findMany.mock.calls[0]![0].where).toEqual({ id: { in: ['p-left'] } });
   });
 });
 

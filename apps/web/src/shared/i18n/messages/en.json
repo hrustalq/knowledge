@@ -219,6 +219,7 @@
     "chatBots": "Chat bots",
     "captures": "Captures",
     "memos": "Memos",
+    "notes": "Notes",
     "newApiSpec": "API spec",
     "newTestFixture": "Test fixture",
     "apiReference": "API reference",
@@ -439,7 +440,8 @@
     "featuresHint": "Sections this workspace shows",
     "blueprintsHint": "Page trees a new project starts from",
     "editingHint": "How an edit reaches a page",
-    "memoryHint": "What agents remember between sessions, and how to connect one."
+    "memoryHint": "What agents remember between sessions, and how to connect one.",
+    "notesHint": "Your own notes library"
   },
   "connectors": {
     "pageSubtitle": "Keep pages in step with Confluence, Jira, Notion and markdown in git — in both directions.",
@@ -8587,6 +8589,58 @@
         "save": "Save rules"
       }
     }
+  },
+  "notes": {
+    "title": "Notes",
+    "subtitle": "Everything you recorded or pasted, across every workspace.",
+    "search": "Search your notes",
+    "searchPlaceholder": "Search your own words…",
+    "searchClear": "Clear search",
+    "searchEmptyTitle": "Nothing matches",
+    "searchEmpty": "No note of yours says that.",
+    "firstRunTitle": "No notes yet",
+    "firstRun": "A note arrives two ways: paste a transcript, or upload a recording. Wherever you filed it, it lands here.",
+    "filteredEmptyTitle": "Nothing matches",
+    "filteredEmpty": "No note of yours is in that state or that filing.",
+    "clearFilters": "Clear filters",
+    "filters": {
+      "status": "Filter by state",
+      "every": "Every state",
+      "unfiled": "Unfiled"
+    },
+    "stage": "while {stage}",
+    "draftHint": "the upload never finished",
+    "status": {
+      "draft": "Draft",
+      "transcribing": "Transcribing",
+      "indexing": "Indexing",
+      "ready": "Ready",
+      "failed": "Failed"
+    },
+    "source": {
+      "manual": "Pasted",
+      "audio": "Recording",
+      "plaud": "Plaud",
+      "zoom": "Zoom",
+      "slack": "Slack",
+      "webhook": "Webhook"
+    },
+    "list": {
+      "filed": "Filed",
+      "loadMore": "Load more",
+      "loadingMore": "Loading…"
+    },
+    "offTitle": "Notes are off for you",
+    "off": "Your notes library is a personal switch, and it is off. Turn it on to keep transcripts and recordings here.",
+    "offAction": "Open the notes setting",
+    "settingsSubtitle": "A personal library only you can read.",
+    "switch": "Notes",
+    "switchHint": "Keep your own transcripts and recordings in one place, across every workspace. Only you can read them, and this switch is the only thing that decides it for you.",
+    "switchWhere": "Your notes are in the sidebar, under Notes.",
+    "serverOffTitle": "This server does not offer notes",
+    "serverOff": "Your choice is stored, but this server has notes turned off, so nothing changes yet. Ask whoever runs this instance.",
+    "switchedOn": "Notes are on.",
+    "switchedOff": "Notes are off."
   },
   "purposeSetup": {
     "title": "What is this workspace for?",

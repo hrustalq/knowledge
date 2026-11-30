@@ -204,14 +204,17 @@ test('a press opens the panel when it is closed, and a second press closes it', 
   await expect(panel(page)).toBeHidden()
 })
 
-test('a press on a panel the pointer opened keeps it open', async ({ page }) => {
+test('a press toggles a panel the pointer opened', async ({ page }) => {
   await openThread(page)
 
   await moreControl(page).hover()
   await expect(panel(page)).toBeVisible()
+  // The press is a toggle on every surface: it closes what the pointer opened,
+  // and the next press opens it again.
   await moreControl(page).click()
-  // The press landed on the control of a panel already showing: it must not
-  // close what it was aimed at. The close path is Escape or leaving.
+  await expect(panel(page)).toBeHidden()
+
+  await moreControl(page).click()
   await expect(panel(page)).toBeVisible()
 
   await page.keyboard.press('Escape')

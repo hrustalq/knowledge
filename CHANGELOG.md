@@ -17,6 +17,12 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The editor's Markdown view (#1462).** A **Markdown** button in the editor bar swaps the rich editor for the page
+  as the Markdown a revision stores — on a new page and on an existing one alike — and switching back re-reads the
+  text through `@knowledge/editor-schema`, so a page round-trips through the schema it is written with. Save from
+  either view takes the same revision path, unsaved text survives the switch both ways, and the held title heading
+  is untouched. Labels and help text in English and Russian. No second dialect, no second storage.
+
 - **Notes become writable: create, file, re-audit, retry and delete (#1454, phase 5.3 of voice notes).** `/notes`
   creates a note from a pasted transcript — one segment per non-empty trimmed line, untimed, because a paste has no
   recording to seek — or from an uploaded recording, which runs the memo's reserve → presigned PUT with real
@@ -219,6 +225,13 @@ in the pull request that introduces them — see
   were.
 
 ### Fixed
+
+- **A private draft whose body never reached storage no longer strands its author (#1462).** `POST /v1/documents`
+  creates the page before its body is uploaded, so a refused upload left a page that read 200 while its content
+  answered 404 — to its own author, because no revision on the default branch was finalized — and there was no way
+  back to the text. The editor now takes that page over instead of leaving it behind: the empty revision is claimed,
+  the address becomes the page's edit route, and the next **Save** finalizes the same revision with the text still on
+  screen.
 
 - **A memo or note recording longer than 19 minutes transcribes on the speaker path (#1433, phase 2.4/2.5 of voice
   notes).** gen-api's speaker-aware network refuses a request over 1200 s, so pieces are now cut at 1140 s — under the

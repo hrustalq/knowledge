@@ -2016,6 +2016,44 @@ select.kn-api-method:focus-visible { outline: 2px solid var(--ring); outline-off
  * assistant's margin rule. The read view keeps its measure. */
 .kn-page-editor { --kn-measure: none; }
 .kn-page-editor .kn-editor-content { padding-inline: clamp(1.75rem, 3.5vw, 3.5rem); }
+
+/* Source mode (#1462) ------------------------------------------------------
+ *
+ * The page as Markdown, in the column the prose takes and at the same inset, so
+ * switching modes does not move the text sideways. The textarea spends whatever
+ * height is left below the title and scrolls itself, as the editor surface does.
+ */
+.kn-source {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 2rem clamp(1.75rem, 3.5vw, 3.5rem) 2rem;
+}
+.kn-source-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.kn-source-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+}
+.kn-source-help { font-size: 0.75rem; color: var(--muted-foreground); }
+.kn-source-body {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  resize: none;
+  border: none;
+  background: transparent;
+  outline: none;
+  color: var(--foreground);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.875rem;
+  line-height: 1.7;
+  tab-size: 2;
+}
 /* No hover, no block handles: a phone keeps the app's 1rem gutter, which still
  * holds the assistant's margin rule (0.85rem in). */
 @media (hover: none) {

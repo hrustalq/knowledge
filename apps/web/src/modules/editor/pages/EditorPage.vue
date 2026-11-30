@@ -39,6 +39,7 @@ import { toast } from 'vue-sonner'
 import { onKeyStroke, useStorage } from '@vueuse/core'
 import { useQueryClient } from '@tanstack/vue-query'
 import {
+  Code2,
   Eye,
   FilePlus2,
   GitCompareArrows,
@@ -139,6 +140,7 @@ import { useWorkingCopy } from '@/modules/editor/model/use-working-copy'
 import { nextInCollection, type CollectionRule } from '@/modules/editor/model/collection'
 import { workingBranchAsk } from '@/modules/editor/model/working-branch'
 import CollectionRuleFields from '@/modules/editor/components/CollectionRuleFields.vue'
+import EditorSourceMode from '@/modules/editor/components/EditorSourceMode.vue'
 import { docToMarkdown } from '@/entities/rich-editor'
 import type { CollabHandle } from '@/entities/rich-editor'
 import { loadCollab } from '@/entities/rich-editor'
@@ -212,6 +214,43 @@ function holdTitleHeading(markdown: string, pageTitle: string): string {
 
 /** `markdown` with the held title heading back in front. */
 const withTitleHeading = (markdown: string, pageTitle = title.value) => joinTitleHeading(markdown, titleHeading.value, pageTitle)
+
+/**
+ * Source mode (#1462): the page as the Markdown a revision stores, edited by
+ * hand. `sourceMarkdown` holds the textarea's text while it is on, so the rich
+ * editor's model is never rewritten behind its back — leaving the mode hands
+ * the text over in one parse, through the editor's own schema.
+ */
+const sourceMode = ref(false)
+const sourceMarkdown = ref('')
+
+/** The body the page holds — cheap, for the working copy and the diff. */
+const authoredBody = () => (sourceMode.value ? sourceMarkdown.value : body.value)
+
+/**
+ * The page as the author has it: the textarea in source mode, else the rich
+ * editor's serialized Markdown. Every write reads this one, so a save from
+ * either mode takes the same revision path.
+ */
+function authoredMarkdown(): string {
+  return sourceMode.value ? sourceMarkdown.value : (editorRef.value?.flush() ?? body.value)
+}
+
+/** Turn the source view on or off, carrying unsaved text either way. */
+function setSourceMode(on: boolean) {
+  if (on === sourceMode.value) return
+  if (on) {
+    sourceMarkdown.value = authoredMarkdown()
+    sourceMode.value = true
+    return
+  }
+  sourceMode.value = false
+  // An external `body` is what the rich editor re-parses. A shared draft's body
+  // lives in the Y.Doc instead, so there the text lands as one ordinary edit.
+  body.value = sourceMarkdown.value
+  if (collab.value) editorRef.value?.replaceContent(sourceMarkdown.value)
+}
+
 const headRevisionId = ref<string | null>(null)
 /**
  * `?branch=<name>` (#80): edit that branch rather than the default one — a
@@ -348,7 +387,7 @@ onMounted(() => {
   disconnectDraft = connectDraft({
     read: () => ({
       title: title.value,
-      markdown: editorRef.value?.flush() ?? body.value,
+      markdown: authoredMarkdown(),
       // A new page started from a template is a skeleton to fill (issue #69);
       // once published it is a page like any other, and the turn says so.
       ...(!isEdit.value && template.value ? { template: template.value } : {}),
@@ -426,7 +465,7 @@ const mentionablePages = computed(() =>
 function currentFields(): PageFields {
   return {
     title: title.value,
-    body: body.value,
+    body: authoredBody(),
     category: category.value,
     parentId: parentId.value,
     projectId: projectId.value,
@@ -440,6 +479,8 @@ function currentFields(): PageFields {
 function applyFields(fields: PageFields) {
   title.value = fields.title
   body.value = fields.body
+  // The textarea is the page while source mode is on, so it takes the fields too.
+  if (sourceMode.value) sourceMarkdown.value = fields.body
   category.value = fields.category as DocumentCategory
   parentId.value = fields.parentId
   projectId.value = fields.projectId
@@ -660,7 +701,11 @@ const workingCopy = useWorkingCopy({
   },
   documentId: () => editId.value,
   baseRevisionId: () => headRevisionId.value,
-  beforeFlush: () => editorRef.value?.flush(),
+  // The rich editor's own debounce is the only pending write; the textarea's
+  // text is already in `currentFields` while source mode is on.
+  beforeFlush: () => {
+    if (!sourceMode.value) editorRef.value?.flush()
+  },
 })
 const unstaged = workingCopy.unstaged
 
@@ -761,7 +806,7 @@ async function openTemplate(ref: string, { skeleton = false } = {}) {
     }
   }
   const fm = readFrontmatter(rendered.frontmatter)
-  const page = editorRef.value?.flush() ?? body.value
+  const page = authoredMarkdown()
   applyFields({
     ...mergeTemplateDefaults(currentFields(), { category: rendered.category, relations: fm.relations, tags: fm.tags }),
     title: title.value.trim() ? title.value : rendered.title,
@@ -854,7 +899,7 @@ const saveAsOpen = ref(false)
 const saveAsPage = ref<SaveAsTemplatePage | null>(null)
 
 function openSaveAs() {
-  const markdown = editorRef.value?.flush() ?? body.value
+  const markdown = authoredMarkdown()
   saveAsPage.value = {
     title: title.value,
     body: markdown,
@@ -886,8 +931,9 @@ watch(reviewOpen, (isOpen) => {
 })
 
 function openReview() {
-  // The model trails typing by the editor's pause; the diff must not.
-  editorRef.value?.flush()
+  // The model trails typing by the editor's pause; the diff must not. The
+  // textarea has no debounce — its text is already the page.
+  if (!sourceMode.value) editorRef.value?.flush()
   reviewOpen.value = true
 }
 
@@ -1123,6 +1169,35 @@ async function publishRevision(
   })
 }
 
+/**
+ * Take over a page `POST /v1/documents` created for this save but whose body
+ * never reached storage (#1462).
+ *
+ * Left alone it is worse than no page at all: the detail read answers 200 while
+ * its content answers 404 — to its author too, because nothing on its default
+ * branch has been finalized. So the editor becomes that page's editor: it holds
+ * the revision, so the next save writes that one instead of opening a second,
+ * and the author keeps the text on screen either way.
+ */
+async function adoptUnfinishedDraft(documentId: string, revisionId: string) {
+  editId.value = documentId
+  isDraft.value = true
+  headRevisionId.value = revisionId
+  pendingRevisionId.value = revisionId
+  // The edits now belong to a page: store them under its id, then free the
+  // new-page slot, in that order so a crash between the two loses nothing.
+  workingCopy.flush()
+  removeWorkingCopy(workingCopyKey(getWorkspaceId(), null))
+  // Keep the URL honest without unmounting the editor mid-save. Not a leave, so
+  // the leave question must not interrupt it.
+  leaving = true
+  try {
+    await router.replace(`/documents/${documentId}/edit`)
+  } finally {
+    leaving = false
+  }
+}
+
 /** The checks every write passes first: the markdown to write, or null when refused (and the author told why). */
 function readyToWrite(): string | null {
   // Publishing would drop them silently — the serializer skips suggestions — so
@@ -1133,7 +1208,7 @@ function readyToWrite(): string | null {
     editorRef.value?.revealAi()
     return null
   }
-  const markdown = editorRef.value?.flush() ?? body.value
+  const markdown = authoredMarkdown()
   // The held title heading counts: a page that is only its heading saves as it always did.
   if (!title.value.trim() || !withTitleHeading(markdown).trim()) {
     toast.error(t('editor.titleAndContentRequired'))
@@ -1187,7 +1262,7 @@ async function writeRevision(markdown: string, sentMessage: string, onTop: boole
       draftFields = { collabDraftId: draft.draftId, draftSnapshot: collab.value.seal() }
       // Read again in the same tick as the seal: a peer's edit that landed
       // while the draft was fetched must be in the revision it is marked as.
-      text = pageSource(editorRef.value?.flush() ?? markdown)
+      text = pageSource(authoredMarkdown())
       // Sealing cleared it for everyone; this tab's field follows.
       message.value = ''
     }
@@ -1264,7 +1339,14 @@ async function save(onTop = false) {
         },
       })
       // The body goes to storage, not through the API — see publishRevision.
-      await publishRevision(res.documentId, res.revisionId, pageSource(markdown))
+      try {
+        await publishRevision(res.documentId, res.revisionId, pageSource(markdown))
+      } catch (e) {
+        // The page exists and its body does not (#1462): see adoptUnfinishedDraft.
+        await adoptUnfinishedDraft(res.documentId, res.revisionId)
+        toast.error(t('editor.draftBodyNotStored', { reason: errorMessage(e, t) }))
+        return
+      }
       workingCopy.settle()
       toast.success(t('editor.draftSaved'))
       await router.push(`/documents/${res.documentId}`)
@@ -1543,6 +1625,16 @@ onBeforeUnmount(() => {
           <!-- Labels while the bar has room, icons when it does not; Publish
                keeps its word at every width — it is the one irreversible act here.
                On a phone-width bar the `kn-bar-fold` buttons move into More (#681). -->
+          <Button
+            variant="ghost"
+            size="sm"
+            class="kn-bar-fold"
+            :aria-pressed="sourceMode"
+            :title="t('editor.source.toggleHint')"
+            @click="setSourceMode(!sourceMode)"
+          >
+            <Code2 class="size-4" /> <span class="kn-bar-label">{{ t('editor.source.toggle') }}</span>
+          </Button>
           <Button variant="ghost" size="sm" class="kn-bar-fold" :title="t('editor.settings')" @click="settingsOpen = true">
             <Settings2 class="size-4" /> <span class="kn-bar-label">{{ t('editor.settings') }}</span>
           </Button>
@@ -1562,6 +1654,9 @@ onBeforeUnmount(() => {
                 </DropdownMenuItem>
                 <DropdownMenuItem @select="settingsOpen = true">
                   <Settings2 class="size-4" /> {{ t('editor.settings') }}
+                </DropdownMenuItem>
+                <DropdownMenuItem @select="setSourceMode(!sourceMode)">
+                  <Code2 class="size-4" /> {{ t('editor.source.toggle') }}
                 </DropdownMenuItem>
                 <DropdownMenuItem v-if="canShareBranch" @select="shareOpen = true">
                   <UserPlus class="size-4" /> {{ t('editor.draftBranch.share') }}
@@ -1754,6 +1849,7 @@ onBeforeUnmount(() => {
             </div>
 
             <RichEditor
+              v-show="!sourceMode"
               ref="editorRef"
               v-model="body"
               :collab="collab ?? undefined"
@@ -1777,6 +1873,13 @@ onBeforeUnmount(() => {
                 />
               </template>
             </RichEditor>
+            <!-- The same page, as the Markdown a revision stores (#1462). -->
+            <EditorSourceMode
+              v-if="sourceMode"
+              v-model="sourceMarkdown"
+              v-model:title="title"
+              :readonly="collab !== null && !collab.status.writable"
+            />
           </template>
         </div>
       </div>

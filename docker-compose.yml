@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17-alpine@sha256:d3244e8ce3f165ee3c93d9c4a4b1d0fe48b3a89e2287b717fdcbbde92d405065
+    image: postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     ports: ["127.0.0.1:5432:5432"]
     environment:
       POSTGRES_USER: knowledge
@@ -50,7 +50,7 @@ services:
       mc version enable local/knowledge"
 
   redis:
-    image: redis:8-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
+    image: redis:8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
     ports: ["127.0.0.1:6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -85,7 +85,7 @@ services:
   # Phase 5 optional BM25 layer (plan.md §11). Not started by default:
   # make infra-up-opensearch  (+ FULLTEXT_PROVIDER=opensearch in apps/api/.env)
   opensearch:
-    image: opensearchproject/opensearch:3@sha256:02d6d6e40c820ae08233b60540aa5d3d9364d64e2dc724e38d6c8c794879b2a0
+    image: opensearchproject/opensearch:3@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464
     profiles: ["opensearch"]
     ports: ["127.0.0.1:9200:9200"]
     environment:

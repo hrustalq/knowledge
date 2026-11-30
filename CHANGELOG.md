@@ -17,6 +17,20 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **Notes become writable: create, file, re-audit, retry and delete (#1454, phase 5.3 of voice notes).** `/notes`
+  creates a note from a pasted transcript — one segment per non-empty trimmed line, untimed, because a paste has no
+  recording to seek — or from an uploaded recording, which runs the memo's reserve → presigned PUT with real
+  progress → finalize shape and then lands on the new note, whose page polls while it transcribes. One dialog holds
+  both doors, with the title, the optional date and the filing shared between them, and exactly one source reaches
+  the API: the body builder refuses both and neither. The detail's actions re-run the audit (disabled only while a
+  pass holds its lease; the route's `notAuditable`, `auditDisabled` and `auditRunning` come back as its own
+  message), retry a transcription that failed at `transcribing`, file or unfile the note through one workspace →
+  project picker shared with the create dialog, and delete it after a confirmation that names it. A filing writes
+  `projectId` alone for a project, `workspaceId` + `projectId: null` for a workspace without one, `projectId: null`
+  to clear it, and `workspaceId: null` to unfile. `readDurationSeconds` moved to `shared/utils/audio-duration.ts`
+  and the memo uploader imports it from there, so both uploaders read a file's length through one implementation.
+  No new endpoint, no migration, no env var.
+
 - **The note's own page (#1453, phase 5.2 of voice notes).** `/notes/:id` is the reading surface of one note: the
   transcript on the left with a player while the recording is stored, and a rail of Summary, Audit, Error analysis and
   References beside it from `xl`. A transcript line's time chip seeks the player and the line under the playhead is

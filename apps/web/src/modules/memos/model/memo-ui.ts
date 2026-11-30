@@ -34,30 +34,3 @@ export const MEMO_STATUS_CLASS: Record<MemoStatus, string> = {
 export function isMemoInFlight(status: MemoStatus): boolean {
   return status !== 'done' && status !== 'failed' && status !== 'review'
 }
-
-/**
- * The length a file declares, read by the browser before anything uploads, so
- * an over-long recording is refused at the door. `null` when the browser cannot
- * decode the container — the worker's ffprobe is the real check either way.
- */
-export function readDurationSeconds(file: File): Promise<number | null> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file)
-    const audio = new Audio()
-    const done = (value: number | null) => {
-      URL.revokeObjectURL(url)
-      resolve(value)
-    }
-    const timer = setTimeout(() => done(null), 5000)
-    audio.preload = 'metadata'
-    audio.onloadedmetadata = () => {
-      clearTimeout(timer)
-      done(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null)
-    }
-    audio.onerror = () => {
-      clearTimeout(timer)
-      done(null)
-    }
-    audio.src = url
-  })
-}

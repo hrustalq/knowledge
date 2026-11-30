@@ -21,7 +21,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import { refDebounced } from '@vueuse/core'
-import { NotebookPen, Search } from 'lucide-vue-next'
+import { NotebookPen, Plus, Search } from 'lucide-vue-next'
 import { NOTE_STATUSES, type NoteListResponse, type NoteSearchResponse } from '@knowledge/contracts'
 import { apiInfiniteQueryOptions, apiQueryOptions } from '@/shared/api/queries'
 import { useAuthStore } from '@/stores/auth'
@@ -29,6 +29,7 @@ import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
 import { PageLayout, PageState } from '@knowledge/ui/layout'
+import NoteCreateDialog from '../components/NoteCreateDialog.vue'
 import NoteRow from '../components/NoteRow.vue'
 import { NOTE_STATUS_LABEL, isNoteInFlight, type NoteFiledFilter, type NoteStatusFilter } from '../model/note-ui'
 
@@ -37,6 +38,9 @@ const auth = useAuthStore()
 
 /** The switch, read as the API reports it: an absent value is off, never “unknown”. */
 const notesOn = computed(() => auth.me?.notesEnabled === true)
+
+/** The create dialog's one open state: the header and the first-run state share it. */
+const creating = ref(false)
 
 const ALL = 'all' as const
 const statusFilter = ref<NoteStatusFilter>(ALL)
@@ -100,6 +104,15 @@ function clearFilters() {
 
 <template>
   <PageLayout variant="list" :title="t('notes.title')" :subtitle="t('notes.subtitle')">
+    <!-- The create entry, only while the switch is on: with it off every notes
+         route 404s, and a button that cannot work is worse than none. -->
+    <template v-if="notesOn" #actions>
+      <Button size="sm" @click="creating = true">
+        <Plus class="size-4" aria-hidden="true" />
+        {{ t('notes.create.cta') }}
+      </Button>
+    </template>
+
     <!-- The switch is off for this person: the page says which way out, never a
          raw 404 the rail never linked to. -->
     <PageState
@@ -189,7 +202,16 @@ function clearFilters() {
         :icon="NotebookPen"
         :title="t('notes.firstRunTitle')"
         :description="t('notes.firstRun')"
-      />
+      >
+        <!-- The same dialog as the header's button (5.1 left the entry out until
+             this task existed, so the first run had nowhere to start). -->
+        <template #actions>
+          <Button size="sm" @click="creating = true">
+            <Plus class="size-4" aria-hidden="true" />
+            {{ t('notes.create.cta') }}
+          </Button>
+        </template>
+      </PageState>
 
       <template v-else>
         <ul class="divide-y rounded-lg border bg-card">
@@ -201,6 +223,9 @@ function clearFilters() {
           </Button>
         </div>
       </template>
+
+      <!-- One dialog, two doors onto it: the header's button and the empty state's. -->
+      <NoteCreateDialog v-model:open="creating" />
     </template>
   </PageLayout>
 </template>

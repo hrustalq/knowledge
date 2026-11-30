@@ -8,7 +8,12 @@
  * first (`order-first`), because a long transcript above the controls puts them
  * a scroll away.
  *
- * Read-only on purpose: creating, filing, re-auditing and deleting are 5.3's.
+ * Read-only until 5.3 (#1453): the head's `#actions` now carries `NoteActions`
+ * (#1454) — the audit run again, the note filed or unfiled, a retry on a
+ * transcription that failed and delete. Delete confirms by title and leaves for
+ * the library; a write that keeps the note refreshes its own query and the
+ * poll below follows the work it started.
+ *
  * The page's one move is the link between the rail and the transcript — a
  * finding's or a citation's time chip seeks the player, and an analysis citation
  * jumps to the finding row it rests on. Time chips exist only while the note
@@ -21,7 +26,7 @@
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { NotebookPen } from 'lucide-vue-next'
 import {
@@ -38,6 +43,7 @@ import { formatDateTime } from '@/shared/utils/format'
 import { PageLayout, PageState, PageTabs, panelId, tabId, type PageTab } from '@knowledge/ui/layout'
 import { useAuthStore } from '@/stores/auth'
 import { useTranscriptPlayback } from '@/shared/composables/use-transcript-playback'
+import NoteActions from '../components/NoteActions.vue'
 import NoteTranscript from '../components/NoteTranscript.vue'
 import NoteAuditPanel from '../components/NoteAuditPanel.vue'
 import NoteErrorAnalysis from '../components/NoteErrorAnalysis.vue'
@@ -52,6 +58,7 @@ import {
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const id = computed(() => String(route.params.id))
 
 /** The switch, read as the API reports it: an absent value is off, never “unknown”. */
@@ -160,6 +167,11 @@ function openFinding(findingId: string) {
 
 /** When the thing happened, not when the row was made; the template renders this only with a note. */
 const happenedAt = computed(() => note.value?.occurredAt ?? note.value?.createdAt ?? '')
+
+/** The note is gone: the actions already invalidated the library, so leaving is the whole move. */
+function onDeleted() {
+  void router.push('/notes')
+}
 </script>
 
 <template>
@@ -195,6 +207,12 @@ const happenedAt = computed(() => note.value?.occurredAt ?? note.value?.createdA
         <span>{{ formatDateTime(happenedAt) }}</span>
         <span>{{ t(NOTE_SOURCE_LABEL[note.source]) }}</span>
       </p>
+    </template>
+
+    <!-- The verbs (#1454): the whole group is the head's, not the rail's, so a
+         person finds them where every page keeps its actions. -->
+    <template #actions>
+      <NoteActions :note="note" @deleted="onDeleted" />
     </template>
 
     <NoteTranscript

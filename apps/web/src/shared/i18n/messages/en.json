@@ -8630,6 +8630,57 @@
       "loadMore": "Load more",
       "loadingMore": "Loading…"
     },
+    "create": {
+      "cta": "New note",
+      "title": "New note",
+      "description": "Paste a transcript or upload a recording. Wherever you file it, it is yours alone.",
+      "titleLabel": "Title",
+      "titlePlaceholder": "What is this about?",
+      "occurred": "When it happened",
+      "occurredHint": "Optional. The day of the walk or the call, not the day you made the note.",
+      "source": "Note source",
+      "tab": {
+        "transcript": "Transcript",
+        "recording": "Recording"
+      },
+      "pasteLabel": "Transcript",
+      "pastePlaceholder": "Paste a transcript — one line per turn",
+      "pasteHint": "Each non-empty line becomes one segment. A pasted transcript has no timings, so the note has no player.",
+      "submit": "Create note",
+      "submitting": "Creating…",
+      "noUpload": "The server did not answer an upload address. Try again."
+    },
+    "filing": {
+      "workspace": "Workspace",
+      "project": "Project",
+      "none": "Not filed",
+      "noProject": "No project",
+      "unlistedWorkspace": "A workspace you no longer belong to",
+      "unlistedProject": "Another project",
+      "hint": "Optional. Filing says where the note belongs; only you can read it.",
+      "projectsFailed": "The project list could not be read: {error}"
+    },
+    "upload": {
+      "cta": "Choose a recording",
+      "drop": "or drop it here",
+      "hint": "Accepted: {formats}. The server checks the size and length when the upload starts.",
+      "unsupported": "{name} is not a format notes take. Accepted: {accepted}.",
+      "reading": "Reading the length…",
+      "uploading": "Uploading {name}…",
+      "clear": "Remove the recording"
+    },
+    "actions": {
+      "for": "Actions for {title}",
+      "reaudit": "Re-audit",
+      "retry": "Retry",
+      "file": "File…",
+      "save": "Save",
+      "filingTitle": "File “{title}”",
+      "filingBody": "A note is yours wherever it is filed; this only says where it belongs.",
+      "deleteTitle": "Delete this note?",
+      "deleteBody": "“{title}” and its transcript, findings and recording are deleted. This cannot be undone.",
+      "delete": "Delete"
+    },
     "offTitle": "Notes are off for you",
     "off": "Your notes library is a personal switch, and it is off. Turn it on to keep transcripts and recordings here.",
     "offAction": "Open the notes setting",
@@ -8679,7 +8730,7 @@
         "draft": "The upload never finished, so there are no bytes to transcribe.",
         "transcribing": "A worker is transcribing the recording. This page refreshes itself while it runs.",
         "indexing": "The transcript is written; its place in search is being built. This page refreshes itself while it runs.",
-        "failed": "The last attempt failed. Retrying it is not on this page yet.",
+        "failed": "The last attempt failed. Retry it from the note’s actions.",
         "stage": "Stage: {stage}",
         "error": "Error: {error}"
       },
@@ -8687,7 +8738,7 @@
         "noneOff": "Auditing is switched off for this note, so no pass reads it.",
         "noneNever": "No audit pass has read this note yet.",
         "running": "A pass is reading this note against the workspaces you can open. This page refreshes itself while it runs.",
-        "failed": "The last pass failed, so these findings may be out of date. Running it again is not on this page yet.",
+        "failed": "The last pass failed, so these findings may be out of date. Run it again from the note’s actions.",
         "ready": "Last read {when}.",
         "skipped": "Not read: {workspaces}.",
         "unknownWorkspace": "a workspace you no longer belong to",

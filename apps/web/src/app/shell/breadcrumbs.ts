@@ -3,7 +3,7 @@ import { computed, type ComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
-import type { MemoDetailResponse, MergeRequestInfo } from '@knowledge/contracts'
+import type { MemoDetailResponse, MergeRequestInfo, NoteDetailResponse } from '@knowledge/contracts'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { useDocumentsStore } from '@/stores/documents'
 import { useProjectsStore } from '@/stores/projects'
@@ -105,6 +105,15 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
     })),
   )
 
+  /** A note's crumb is its title (#1453), from the note page's own query — the memo detail's shape. */
+  const noteId = computed(() => (route.path.startsWith('/notes/') ? String(route.params.id) : null))
+  const noteQuery = useQuery(
+    computed(() => ({
+      ...apiQueryOptions('/v1/notes/{id}', { path: { id: noteId.value ?? '' } }),
+      enabled: noteId.value !== null,
+    })),
+  )
+
   /**
    * A page the tree does not hold — another project's, or one opened before the
    * tree has it — is named from its own detail (#644), the page view's query by
@@ -165,6 +174,12 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
     if (path.startsWith('/memos/')) {
       const memo = (memoQuery.data.value as MemoDetailResponse | undefined)?.memo
       return [{ label: t('nav.memos'), to: '/memos' }, { label: memo?.title ?? (route.params.id as string).slice(0, 8) }]
+    }
+    if (path.startsWith('/notes/')) {
+      // A note has no workspace, so its trail is the library and the note: the
+      // project it is filed to is a badge on the page, not a parent.
+      const note = (noteQuery.data.value as NoteDetailResponse | undefined)?.note
+      return [{ label: t('nav.notes'), to: '/notes' }, { label: note?.title ?? (route.params.id as string).slice(0, 8) }]
     }
     if (path.startsWith('/settings')) {
       // Docs stop at the section rather than naming the article. Resolving the

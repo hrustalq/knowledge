@@ -1384,6 +1384,68 @@ describe('NotesService.get and remove', () => {
   });
 });
 
+/**
+ * `audioAvailable` (#1453, decision 2): the player's condition, computed from
+ * the row rather than stored. Each bar gets its own case — an `audioUrl` note
+ * stores no key, a purged upload keeps its key but has no bytes, and a draft
+ * has not received any yet — plus the transcript-only note, which never had a
+ * recording. Both library reads must carry it: a list that dropped the field
+ * would hide the player on a page it opens.
+ */
+describe('NoteInfo.audioAvailable (#1453)', () => {
+  const stored = (overrides: Record<string, unknown>) =>
+    rowOf({ ownerId: 'u1', title: 't', source: 'audio', status: 'ready', locale: 'en', ...overrides });
+
+  it('is true for a ready upload whose bytes are stored', async () => {
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(stored({ audioKey: 'users/u1/notes/n1/source.mp3' }));
+    const result = await notes.get(session, 'n1');
+    expect(result.note.audioAvailable).toBe(true);
+  });
+
+  it('is false for a purged upload, which keeps its key so the delete path need not guess it', async () => {
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(
+      stored({ audioKey: 'users/u1/notes/n1/source.mp3', audioPurgedAt: new Date('2026-11-29T12:00:00.000Z') }),
+    );
+    const result = await notes.get(session, 'n1');
+    expect(result.note.audioAvailable).toBe(false);
+  });
+
+  it('is false for an audioUrl note, which never stores a key', async () => {
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(stored({ audioKey: null }));
+    const result = await notes.get(session, 'n1');
+    expect(result.note.audioAvailable).toBe(false);
+  });
+
+  it('is false for a draft, whose bytes have not arrived', async () => {
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(
+      stored({ status: 'draft', audioKey: 'users/u1/notes/n1/source.mp3' }),
+    );
+    const result = await notes.get(session, 'n1');
+    expect(result.note.audioAvailable).toBe(false);
+  });
+
+  it('is false for a transcript-only note, though it is ready', async () => {
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(stored({ source: 'manual', audioKey: null }));
+    const result = await notes.get(session, 'n1');
+    expect(result.note.audioAvailable).toBe(false);
+  });
+
+  it('the list and the detail both carry it', async () => {
+    const { prisma, notes } = harness();
+    const row = stored({ audioKey: 'users/u1/notes/n1/source.mp3' });
+    prisma.note.findMany.mockResolvedValue([row]);
+    prisma.note.findFirst.mockResolvedValue(row);
+
+    expect((await notes.list(session, {})).notes[0]?.audioAvailable).toBe(true);
+    expect((await notes.get(session, 'n1')).note.audioAvailable).toBe(true);
+  });
+});
+
 describe('NotesService.auditInfo (#1448)', () => {
   it('answers the audit block after a claim, without reading the detail', async () => {
     const { prisma, notes } = harness();

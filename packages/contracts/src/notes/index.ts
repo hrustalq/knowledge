@@ -245,6 +245,13 @@ export interface NoteInfo {
    * is a convenience of the two library reads, never part of the row.
    */
   projectName?: string | null;
+  /**
+   * True when the note has a recording a player can fetch now — `audioKey`
+   * set, not purged, and not a `draft`. The API always sends it; an absent
+   * value reads as false, because `packages/api-client` is regenerated at
+   * release (#1453).
+   */
+  audioAvailable?: boolean;
   auditScope: NoteAuditScope | null;
   createdAt: string;
   updatedAt: string;

@@ -371,7 +371,7 @@ No route carries a workspace id in its path. Each is `@Returns`-typed and its ha
 | --- | --- | --- |
 | `POST /v1/notes` | write | create from a transcript, a reserved recording or an `https` recording link (`audioUrl`, fetched once by the worker, never stored on the note), phase 2: title, `source`, `externalId`, optional `workspaceId`/`projectId` |
 | `GET /v1/notes` | read | the owner's library, cursor-paged; filters `workspaceId`, `projectId`, `status`, `unfiled` (filed nowhere; `unfiled` with a filing filter is a 400); never selects `transcript` (the list's `omit`) |
-| `GET /v1/notes/:id` | read | the note, `references[]` with absolute links, `findings[]` grouped by workspace, `summary`, `errorAnalysis`, `progress` |
+| `GET /v1/notes/:id` | read | the note, `references[]` with absolute links, `findings[]` grouped by workspace, `summary`, `errorAnalysis`, `progress`, and `audioAvailable` — true when a player can fetch bytes now (a key set, not purged, not a `draft`) |
 | `GET /v1/notes/search` | read | the owner-scoped index; `?q&limit&workspaceId`; returns notes with the citing `segmentIndex` |
 | `PATCH /v1/notes/:id` | write | `{ title?, workspaceId?, projectId?, auditScope? }` — rename, file or unfile, narrow the audit; `projectId: null` unfiles |
 | `DELETE /v1/notes/:id` | write | row + children + vectors + audio versions |

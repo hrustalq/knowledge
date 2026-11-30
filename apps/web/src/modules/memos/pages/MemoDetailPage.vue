@@ -39,7 +39,8 @@ import MemoActions from '@/modules/memos/components/MemoActions.vue'
 import { useMemoTypes } from '@/modules/memos/model/memo-types'
 import MemoTypesDialog from '@/modules/memos/components/MemoTypesDialog.vue'
 import { apiUrl, getWorkspaceId } from '@/shared/api/api'
-import { MEMO_STATUS_CLASS, MEMO_STATUS_ICON, isMemoInFlight, segmentAt } from '@/modules/memos/model/memo-ui'
+import { useTranscriptPlayback } from '@/shared/composables/use-transcript-playback'
+import { MEMO_STATUS_CLASS, MEMO_STATUS_ICON, isMemoInFlight } from '@/modules/memos/model/memo-ui'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -81,8 +82,9 @@ const slow = computed(() => {
 
 const player = ref<HTMLAudioElement | null>(null)
 const lines = ref<HTMLElement | null>(null)
-/** The line under the playhead, and the lines a proposal pointed at. */
-const playing = ref<number | null>(null)
+/** Seeking, the line under the playhead and a line's start: the shared composable (#1453). */
+const { playing, seek, onTime, segmentStart, segmentIndexAt } = useTranscriptPlayback(transcript, player)
+/** The lines a proposal pointed at. */
 const cited = ref<ReadonlySet<number>>(new Set())
 
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -93,24 +95,12 @@ function reveal(i: number) {
     ?.scrollIntoView({ block: 'center', behavior: reduceMotion() ? 'auto' : 'smooth' })
 }
 
-function seek(seconds: number, play = true) {
-  const audio = player.value
-  if (!audio) return
-  audio.currentTime = seconds
-  if (play) void audio.play().catch(() => undefined)
-}
-
 function showCited(proposal: MemoProposal, segment: number) {
   cited.value = new Set(proposal.segments)
   const at = transcript.value.find((s) => s.i === segment)
   if (!at) return
   seek(at.start)
   void nextTick(() => reveal(segment))
-}
-
-function onTime() {
-  const now = player.value?.currentTime ?? 0
-  playing.value = segmentAt(transcript.value, now)
 }
 
 // `?t=` once, when the audio can take it.
@@ -121,7 +111,7 @@ function onReady() {
   const at = Number(route.query.t)
   if (!Number.isFinite(at) || at < 0) return
   seek(at, false)
-  const i = segmentAt(transcript.value, at)
+  const i = segmentIndexAt(at)
   if (i !== null) {
     cited.value = new Set([i])
     void nextTick(() => reveal(i))
@@ -132,8 +122,6 @@ watch(id, () => {
   cited.value = new Set()
   playing.value = null
 })
-
-const segmentStart = (i: number) => transcript.value.find((s) => s.i === i)?.start ?? 0
 
 const router = useRouter()
 const queryClient = useQueryClient()

@@ -20663,6 +20663,9 @@
         "type": "string",
         "nullable": true
       },
+      "audioAvailable": {
+        "type": "boolean"
+      },
       "auditScope": {
         "anyOf": [
           {
@@ -20913,6 +20916,9 @@
         "type": "string",
         "nullable": true
       },
+      "audioAvailable": {
+        "type": "boolean"
+      },
       "auditScope": {
         "anyOf": [
           {
@@ -21082,6 +21088,9 @@
       "projectName": {
         "type": "string",
         "nullable": true
+      },
+      "audioAvailable": {
+        "type": "boolean"
       },
       "auditScope": {
         "anyOf": [

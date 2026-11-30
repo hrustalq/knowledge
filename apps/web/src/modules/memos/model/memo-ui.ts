@@ -61,13 +61,3 @@ export function readDurationSeconds(file: File): Promise<number | null> {
     audio.src = url
   })
 }
-
-/** The cited segment nearest the start of the recording — where a proposal's evidence begins. */
-export function segmentAt(segments: ReadonlyArray<{ i: number; start: number; end: number }>, seconds: number): number | null {
-  let found: number | null = null
-  for (const s of segments) {
-    if (s.start > seconds) break
-    found = s.i
-  }
-  return found
-}

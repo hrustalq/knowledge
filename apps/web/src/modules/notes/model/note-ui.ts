@@ -1,6 +1,13 @@
 import type { Component } from 'vue'
 import { CircleCheck, CircleDashed, Loader2, Sparkles, TriangleAlert } from 'lucide-vue-next'
-import type { NoteInfo, NoteSource, NoteStatus } from '@knowledge/contracts'
+import type {
+  NoteAuditStatus,
+  NoteFindingKind,
+  NoteFindingState,
+  NoteInfo,
+  NoteSource,
+  NoteStatus,
+} from '@knowledge/contracts'
 
 /**
  * The notes library (#1452, docs/features/88): how a note's lifecycle reads on
@@ -72,3 +79,48 @@ export type NoteStatusFilter = NoteStatus | 'all'
 
 /** The list's filing chip. `unfiled` is a filter, never the default view. */
 export type NoteFiledFilter = 'all' | 'unfiled'
+
+/**
+ * The four audit states of a note's detail (#1453, docs/features/88 §
+ * Cross-workspace audit). The API derives the status on every read — there is
+ * no column — and each state says something different: `none` is "no pass read
+ * anything", `running` is a pass in flight, `failed` is the last one throwing,
+ * and `ready` is a stamped `auditedAt`. A UI that folded `none` into "nothing
+ * found" would be claiming an audit that never happened.
+ */
+export const NOTE_AUDIT_STATUS_LABEL: Record<NoteAuditStatus, string> = {
+  none: 'notes.auditStatus.none',
+  running: 'notes.auditStatus.running',
+  ready: 'notes.auditStatus.ready',
+  failed: 'notes.auditStatus.failed',
+}
+
+/** What a finding claims about a line. The ADR's verbs — `stale-reference` describes the page, not the note. */
+export const NOTE_FINDING_KIND_LABEL: Record<NoteFindingKind, string> = {
+  relevant: 'notes.findingKind.relevant',
+  contradiction: 'notes.findingKind.contradiction',
+  'stale-reference': 'notes.findingKind.staleReference',
+  gap: 'notes.findingKind.gap',
+  resource: 'notes.findingKind.resource',
+}
+
+/** How a stored finding reads when it is re-authorized on this read. */
+export const NOTE_FINDING_STATE_LABEL: Record<NoteFindingState, string> = {
+  current: 'notes.findingState.current',
+  outdated: 'notes.findingState.outdated',
+  archived: 'notes.findingState.archived',
+  withheld: 'notes.findingState.withheld',
+}
+
+/**
+ * The state's hue, never hue alone — the label rides beside it. `withheld` and
+ * `archived` are muted because the reader cannot act on either here; `current`
+ * is the settled ink and `outdated` the primary one, so a page that moved since
+ * the pass reads as something to look at rather than as a failure.
+ */
+export const NOTE_FINDING_STATE_CLASS: Record<NoteFindingState, string> = {
+  current: 'text-panel-tip-ink',
+  outdated: 'text-primary',
+  archived: 'text-muted-foreground',
+  withheld: 'text-muted-foreground',
+}

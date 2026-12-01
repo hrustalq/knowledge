@@ -293,7 +293,8 @@ describe('request_agent_mode names its target', () => {
     const { svc } = assistantTools();
     const res = await svc.execute('request_agent_mode', { intent: 'Create the page' }, ctx);
     expect(res.ok).toBe(false);
-    expect(JSON.parse(res.content).error).toContain('Name the agent to hand off to');
+    // Exact: the sentence the brief pins is what the model reads back.
+    expect(JSON.parse(res.content).error).toBe('Name the agent to hand off to — this agent cannot write pages.');
   });
 
   it('keeps the plain Ask → Agent switch byte-identical', async () => {

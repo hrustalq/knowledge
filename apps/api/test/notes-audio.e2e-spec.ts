@@ -381,7 +381,6 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
 
   it('an audioUrl note whose fetch fails is visible at failed/fetching, not retryable, and a replay does not fetch again', async () => {
     const noteCount = await prisma.note.count({ where: { ownerId: userId } });
-    const before = requests.requests;
     const body = {
       title: `Link ${nonce}`,
       source: 'zoom',
@@ -419,12 +418,15 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     expect(retried.body.message).toBe(message('note', 'notRetryable'));
 
     // The same source record delivered again is the REST duplicate: one note and
-    // one failed job remain, and nothing fetched a second time.
+    // one failed job remain. A second fetch would rewrite the row's failure and
+    // move its `updatedAt`, so the replay must leave both where the failed
+    // attempt left them — the speech counter cannot see this host.
     const replay = await http().post('/v1/notes').set(auth()).send(body).expect(ok(409));
     expect(replay.body.message).toBe(message('note', 'externalIdExists'));
     expect(await prisma.note.count({ where: { ownerId: userId } })).toBe(noteCount + 1);
     expect(await prisma.noteJob.count({ where: { noteId: note.noteId } })).toBe(1);
-    expect(requests.requests).toBe(before);
+    const after = (await http().get(`/v1/notes/${note.noteId}`).set(auth()).expect(ok(200))).body as NoteDetailResponse;
+    expect(after.note.updatedAt).toBe(failed.updatedAt);
   });
 
   it('refuses a private audioUrl with the guard’s own message, writing no row and calling no server', async () => {

@@ -146,6 +146,12 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
     const ids = await noteIds();
     return ids.length ? prisma.noteJob.count({ where: { noteId: { in: ids } } }) : 0;
   };
+  /**
+   * How many notes *anywhere* name this source record. A refusal that writes a
+   * row under another owner — or under none — would escape a count narrowed to
+   * this run's person, and this is the check that would catch it.
+   */
+  const notesFor = (externalId: string): Promise<number> => prisma.note.count({ where: { externalId } });
 
   /** The note's one audit job, once the worker has settled it; a failed job fails the case with its message. */
   async function auditJob(noteId: string) {
@@ -258,7 +264,8 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
     const note = await detail(noteId);
     expect(note).toMatchObject({ status: 'ready', source: 'zoom', externalId, stage: null, error: null });
     expect(note.transcript!.map((segment) => segment.text)).toEqual(MASKED);
-  });
+    // The audit settles on a worker tick, so the case may not be judged by vitest's 5 s default.
+  }, 30_000);
 
   it('lands a transcript-only delivery ready, masked, with its one audit', async () => {
     const externalId = `zoom-once-${nonce}`;
@@ -273,7 +280,7 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
 
     const jobs = await auditJob(noteId);
     expect(jobs).toHaveLength(1);
-  });
+  }, 30_000);
 
   it('answers one 401 for a bad signature, an unknown key, a revoked key and a stale stamp', async () => {
     const before = await prisma.note.count({ where: { ownerId: userId } });
@@ -308,6 +315,7 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
       expect(res.body.details).toBeUndefined();
     }
     expect(await prisma.note.count({ where: { ownerId: userId } })).toBe(before);
+    expect(await notesFor(`auth-${nonce}`)).toBe(0);
   });
 
   it('refuses a body over 1 MiB with its own 413, before any row exists', async () => {
@@ -330,6 +338,7 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
     const res = await deliver(body).expect(ok(413));
     expect(res.body.message).toBe(message('ingestTooLarge', { size: formatBytes(sent), limit: formatBytes(limit) }));
     expect(await prisma.note.count({ where: { ownerId: userId } })).toBe(before);
+    expect(await notesFor(`big-${nonce}`)).toBe(0);
     expect(await jobCount()).toBe(jobs);
   });
 
@@ -342,6 +351,7 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
     // The message, not only the status: `urlNotHttps` answers 400 too, and only one of them is the address rule.
     expect(res.body.message).toBe(message('urlPrivate', { address: '127.0.0.1' }));
     expect(await prisma.note.count({ where: { ownerId: userId } })).toBe(before);
+    expect(await notesFor(`private-${nonce}`)).toBe(0);
     expect(await jobCount()).toBe(jobs);
   });
 
@@ -372,7 +382,9 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
     expect(limited!.headers['retry-after']).toBe('60');
     expect(limited!.body).toMatchObject({ statusCode: 429, code: 'RATE_LIMITED', message: message('ingestRateLimited') });
     expect(await prisma.note.count({ where: { ownerId: userId } })).toBe(before);
-  });
+    expect(await notesFor(`wrong-${nonce}`)).toBe(0);
+    // A minute of deliveries plus the wait for a fresh window is well past the default 5 s; the cap is the window.
+  }, 60_000);
 
   it('accepts an audioUrl delivery and fails its fetch at `fetching`, with one failed job and no audit', async () => {
     const externalId = `link-${nonce}`;
@@ -405,5 +417,6 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
     // A `fetching` failure has no bytes to resume, so retry is the shipped 409 — not an endless second attempt.
     const retried = await http().post(`/v1/notes/${noteId}/retry`).set(auth()).expect(ok(409));
     expect(retried.body.message).toBe(message('notRetryable'));
-  });
+    // The fetch runs in the worker and the poll above allows 30 s, so the case may not be judged by 5 s.
+  }, 60_000);
 });

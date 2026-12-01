@@ -388,6 +388,67 @@ No route carries a workspace id in its path. Each is `@Returns`-typed and its ha
 An unknown id, another person's id and an id outside a pinned key's scope all answer the **same bare 404** with no
 title — the memo rule, and for the same reason: confirming existence is a leak.
 
+### Ingestion
+
+An external system pushes a note without a bearer: `POST /v1/notes/ingest` is the one notes route that is `@Public`.
+The global `AuthGuard` would refuse a caller holding no session before the handler could look at a signature, so the
+handler is the door — the shape every webhook in this repo has. The route carries `@ApiExcludeEndpoint()` and is
+absent from the OpenAPI document and the generated client, like the connector webhooks: it is a machine caller's
+route, and this section is its contract.
+
+**The credential.** `note_ingest_keys` holds one key per **owner and source**: the source it may write, the owner's
+`label`, a recognition `prefix`, the secret sealed with `SETTINGS_ENCRYPTION_KEY` in the slot naming its own row (so a
+copied envelope does not decrypt), `last_used_at` and `revoked_at`. The plaintext is 32 random bytes as base64url,
+shown exactly once in the mint and rotate answers; the list answers prefixes, never a secret or its envelope. Mint,
+rotate, revoke and list are **session** routes under `/v1/me/notes/ingest-keys` — a `kn_` key cannot mint one, or a
+key would outlive the revocation of the key that created it. Phase 7 mints one per provider connection.
+
+**The delivery.** Three headers, and one signed string:
+
+| header | value |
+| --- | --- |
+| `X-Knowledge-Key-Id` | the key row's id (a UUID) |
+| `X-Knowledge-Timestamp` | epoch seconds |
+| `X-Knowledge-Signature` | `sha256=<hex>` — HMAC-SHA256 under the key's secret over `<timestamp>.<raw body>` |
+
+The comparison is constant-time and it is made over the **raw** body: the bytes signed and the bytes sent are the
+same, which is why re-serialising a parsed body cannot pass. The stamp is inside the signed string, so a captured
+body cannot be replayed under a fresh one, and a stamp more than 300 s from now is refused on either side.
+
+**The body.** `title` (≤ 300), `source` (`NOTE_INGEST_SOURCES`) and `externalId` (≤ 200) are required; `occurredAt`
+(ISO 8601), `participants` (≤ 40 names, each ≤ 200 characters), `projectId` (a project the owner can read) and
+`auditScope` are optional; exactly one of `transcript` (1–2000 segments) and `audioUrl` (≤ 2048, `https`) is
+required. The raw body is capped at `NOTE_INGEST_MAX_BYTES` (1 MiB), and `source` must be the key's own — a `zoom`
+key cannot write `slack` notes.
+
+**Idempotency.** `(owner, source, externalId)` is unique: a second delivery of the same source record answers 202 with
+the first delivery's `Location` and note id, writes no second row and queues no second audit. That is why
+`externalId` is required here; a caller with no source record of its own uses `POST /v1/notes`, where a duplicate is a
+409.
+
+**Answers.**
+
+| status | when |
+| --- | --- |
+| 202 | `{ noteId }` and `Location: /v1/notes/:id` — the first delivery and every replay |
+| 400 | validation; `error.note.oneSource` (both sources); `error.note.ingestSource` (the body's source is not the key's); the four link refusals — `urlInvalid`, `urlNotHttps`, `urlUnresolved`, `urlPrivate`; `error.project.notFound` |
+| 401 | every failure of the credential: an unknown id, a revoked key, a damaged envelope, a bad signature and a stale stamp answer one status and one message, so a stranger learns nothing about which ids exist |
+| 404 | the owner's notes switch is off — `NOTES_ENABLED` or their own `note_settings` row — because for that owner the route does not exist |
+| 413 | the raw body is over `NOTE_INGEST_MAX_BYTES` |
+| 429 | a fixed-window counter per key and per owner + source (`NOTE_INGEST_RATE_PER_MIN`, default 60), with `Retry-After` |
+
+The order of the checks is part of the contract: the size, then the signature, then the two counters, then the
+source, then the create, then the audit. The counters run on a verified delivery only, and they count it even when
+the body is refused afterwards — a caller cannot spend a key's budget on deliveries that never became notes.
+
+**What a delivery becomes.** A transcript delivery is masked, stored, indexed and lands `ready`, and it is **audited
+once**: the create claims the note's audit lease and queues one `audit` job, unless the body says
+`auditScope: { mode: 'none' }`. An `audioUrl` delivery starts `draft` with one `transcribe` job carrying the link; the
+worker fetches it, and a successful fetch moves the note to `transcribing`. A failed fetch keeps `stage: 'fetching'`
+with `status: 'failed'` and a readable `error`, and it is **not** retryable — the link was never stored, so
+`POST /v1/notes/:id/retry` answers 409 `error.note.notRetryable`. A note that failed at `transcribing` is the one a
+retry resumes.
+
 ### MCP
 
 `MCP_TOOLSETS.notes` — a toolset with **no `feature`**, because no workspace section owns it. A section-less toolset is

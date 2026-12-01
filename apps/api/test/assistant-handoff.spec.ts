@@ -210,6 +210,63 @@ describe('request_agent_mode is offered where it can do something', () => {
   });
 });
 
+/**
+ * The chat call site decides the offer from the agent's own allowlist — the
+ * rule is only worth anything if `postMessage` actually applies it.
+ */
+function offeredFor(agentTools: string[]) {
+  const tools = Object.create(AssistantToolsService.prototype) as AssistantToolsService;
+  Object.assign(tools, {
+    readTools: { definitions: () => [], chatAvailable: async () => false },
+    code: { definitions: () => [] },
+  });
+  const svc = Object.create(AssistantService.prototype) as AssistantService;
+  const turn = {
+    mode: 'agent',
+    agent: { key: 'researcher', tools: agentTools, surfaces: ['interactive'], config: { webAccess: { effective: 'off' }, maxToolCalls: 8 } },
+    repos: [],
+    taskRepos: [],
+    chat: false,
+    messages: [],
+    labels: { label: () => 'S1', tag: () => undefined },
+    collected: new Map(),
+    uiBlocks: [],
+    emittedUiBlocks: 0,
+    prompt: null,
+    toolErrors: 0,
+    draft: null,
+    question: 'q',
+    projectId: null,
+  };
+  let offered: string[] = [];
+  Object.assign(svc, {
+    openTurn: vi.fn(async () => ({ enabled: true, userMessage: { id: 'm-user' }, thread: { id: 't-1', workspaceId: WS }, turn, call: {} })),
+    finishTurn: vi.fn(async () => ({ id: 'm-reply' })),
+    client: {
+      runWithTools: vi.fn(async (_call: unknown, _messages: unknown, defs: Array<{ function: { name: string } }>) => {
+        offered = defs.map((d) => d.function.name);
+        return { content: 'ok', trace: [] };
+      }),
+    },
+    tools,
+    plugins: { toolsFor: vi.fn(async () => []), isPluginTool: () => false },
+    events: { publish: vi.fn(async () => undefined) },
+  });
+  return { svc, offered: () => offered };
+}
+
+describe('the chat call site decides the offer', () => {
+  it('offers the switch to a write-less agent and withholds it from a writer', async () => {
+    const readOnly = offeredFor(['search_knowledge', 'request_agent_mode']);
+    await readOnly.svc.postMessage('t-1', { content: 'Write a page' }, DEV_PRINCIPAL);
+    expect(readOnly.offered()).toContain('request_agent_mode');
+
+    const writer = offeredFor(['search_knowledge', 'create_document']);
+    await writer.svc.postMessage('t-1', { content: 'Write a page' }, DEV_PRINCIPAL);
+    expect(writer.offered()).not.toContain('request_agent_mode');
+  });
+});
+
 describe('request_agent_mode names its target', () => {
   const ctx = { principal: DEV_PRINCIPAL, workspaceId: WS, mode: 'agent' as const, agentKey: 'researcher', agentCanWrite: false };
 
@@ -335,7 +392,11 @@ describe('the source-agent clause', () => {
   it('is absent from an agent that writes itself', async () => {
     const { call } = service();
     const turn = await call.prepareTurn(thread, { content: 'Write a page' }, 'm-1', WRITER, 'agent', DEV_PRINCIPAL);
-    expect(turn.messages[0]!.content).not.toContain('You cannot create or edit pages.');
+    const system = turn.messages[0]!.content;
+    expect(system).not.toContain('You cannot create or edit pages.');
+    // The whole clause, not only its opening sentence: a prompt that still
+    // named a handoff target would be handing off work it can do itself.
+    expect(system).not.toContain("agent: 'author'");
   });
 });
 

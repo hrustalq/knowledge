@@ -6,7 +6,7 @@ import { slots } from '../../ai/secret-slots.js';
 import { safeFetch } from '../../common/safe-fetch.js';
 import type { Env } from '../../config/env.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { signState, verifyState, type OauthState } from './github-jwt.js';
+import { signState, verifyWorkspaceState, type OauthState } from './github-jwt.js';
 
 /**
  * The user half of the GitHub integration (docs/features/30).
@@ -37,6 +37,15 @@ const GITHUB_SIGN_IN = { provider: 'github', method: 'oauth' } as const;
 export interface GithubIdentity {
   githubLogin: string;
   githubAvatarUrl: string | null;
+}
+
+/**
+ * What the GitHub OAuth round trip carries. The shared codec admits `null`
+ * because a notes flow has no workspace (#1490); every GitHub flow has one, so
+ * this narrows it back and nothing GitHub signs or verifies changes meaning.
+ */
+export interface GithubOauthState extends OauthState {
+  workspaceId: string;
 }
 
 @Injectable()
@@ -88,16 +97,16 @@ export class GithubOauthService {
    */
   sign(workspaceId: string, userId: string, returnTo: string): string | null {
     if (!this.key) return null;
-    return signState(
+    return signState<GithubOauthState>(
       { workspaceId, userId, returnTo, nonce: randomUUID(), exp: Math.floor(Date.now() / 1000) + STATE_TTL_SECONDS },
       this.key,
     );
   }
 
   /** Null for a forged, malformed or expired state. The callback is public; this is the gate. */
-  verify(raw: string): OauthState | null {
+  verify(raw: string): GithubOauthState | null {
     if (!this.key) return null;
-    return verifyState(raw, this.key);
+    return verifyWorkspaceState<GithubOauthState>(raw, this.key);
   }
 
   // --- the authorization code flow ---

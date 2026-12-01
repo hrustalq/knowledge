@@ -7,7 +7,7 @@ import { decryptSecret, encryptSecret, parseKey } from '../ai/secret-box.js';
 import { slots } from '../ai/secret-slots.js';
 import { safeFetch } from '../common/safe-fetch.js';
 import type { Env } from '../config/env.js';
-import { signState, verifyState, type OauthState } from '../connectors/github/github-jwt.js';
+import { signState, verifyWorkspaceState, type OauthState } from '../connectors/github/github-jwt.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PLAUD_MCP_URL, PLAUD_ORIGIN, plaudTool } from './plaud.client.js';
 
@@ -39,6 +39,8 @@ const STATE_TTL_SECONDS = 600;
 const DAY_MS = 86_400_000;
 
 export interface PlaudOauthState extends OauthState {
+  /** Plaud's link is made in a workspace, and the workspace is where its memos land. */
+  workspaceId: string;
   /** The PKCE verifier, sealed: the state travels through plaud.ai in a URL. */
   pkce: string;
 }
@@ -95,7 +97,7 @@ export class PlaudOauthService {
   /** Null for a forged, malformed or expired state. The callback is public; this is the gate. */
   verify(raw: string): PlaudOauthState | null {
     if (!this.key) return null;
-    const state = verifyState<PlaudOauthState>(raw, this.key);
+    const state = verifyWorkspaceState<PlaudOauthState>(raw, this.key);
     return state?.pkce ? state : null;
   }
 

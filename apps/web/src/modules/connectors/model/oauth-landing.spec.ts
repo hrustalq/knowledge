@@ -12,6 +12,16 @@ describe('readOauthLanding (#564)', () => {
     })
   })
 
+  it('reads a Zoom grant landing, which is a person’s own and not a workspace connection (#1490)', () => {
+    expect(readOauthLanding('zoom', 'connected', '/notes')).toEqual({
+      provider: 'zoom',
+      name: 'Zoom',
+      outcome: 'connected',
+      ok: true,
+      back: '/notes',
+    })
+  })
+
   it('reads anything unexpected as an error and never follows an off-site return path', () => {
     expect(readOauthLanding('figma', 'nonsense', '//evil.test/x')).toMatchObject({ outcome: 'error', ok: false, back: '/settings/connectors' })
     expect(readOauthLanding('figma', 'connected', '/\\evil.test')).toMatchObject({ ok: true, back: '/settings/connectors' })

@@ -10,6 +10,8 @@ import { NoteIngestKeysController } from './note-ingest-keys.controller.js';
 import { NoteIngestKeysService } from './note-ingest-keys.service.js';
 import { NotesCoreModule } from './notes-core.module.js';
 import { NotesController } from './notes.controller.js';
+import { ZoomController } from './zoom/zoom.controller.js';
+import { ZoomOauthService } from './zoom/zoom-oauth.service.js';
 
 /**
  * Notes (#1390), API side. Controller-bearing, so never imported by the worker
@@ -24,10 +26,16 @@ import { NotesController } from './notes.controller.js';
  * `PublicRateLimiter`, which the module provides itself — the `GitModule` and
  * `ApiRunnerCoreModule` shape, rather than importing the whole `PublicModule`
  * for one stateless counter.
+ *
+ * The Zoom grant (#1490) is the same kind of door: `ZoomController` is public
+ * at its callback and session-only elsewhere, and `ZoomOauthService` seals a
+ * credential with the API's key. It lives under `v1/zoom` rather than
+ * `v1/notes/zoom` because `NotesController`'s `@Get(':id')` is declared first
+ * and would claim the literal segment.
  */
 @Module({
   imports: [NotesCoreModule, AiModule, AuthCoreModule, PermissionsCoreModule, RedisModule],
-  controllers: [NotesController, NoteIngestKeysController, NoteIngestController],
-  providers: [NoteProposalSweeper, NoteIngestKeysService, PublicRateLimiter],
+  controllers: [NotesController, NoteIngestKeysController, NoteIngestController, ZoomController],
+  providers: [NoteProposalSweeper, NoteIngestKeysService, PublicRateLimiter, ZoomOauthService],
 })
 export class NotesModule {}

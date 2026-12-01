@@ -21332,6 +21332,43 @@
       "expiresAt"
     ]
   },
+  "NoteZoomAuthorizeResponse": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "url"
+    ]
+  },
+  "NoteZoomLinkResponse": {
+    "type": "object",
+    "properties": {
+      "available": {
+        "type": "boolean"
+      },
+      "connected": {
+        "type": "boolean"
+      },
+      "accountLabel": {
+        "type": "string",
+        "nullable": true
+      },
+      "expiresAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "available",
+      "connected",
+      "accountLabel",
+      "expiresAt"
+    ]
+  },
   "NotificationCategory": {
     "type": "string",
     "enum": [

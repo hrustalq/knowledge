@@ -333,7 +333,14 @@
     "auditDisabled": "This note’s audit scope is off, so the auditor will not run on it.",
     "auditRunning": "The note auditor is already running on this note; wait for it to finish.",
     "auditNoteMissing": "The note was deleted before its audit could run.",
-    "speaker": "Speaker {n}"
+    "speaker": "Speaker {n}",
+    "ingestUnauthorized": "This delivery could not be verified.",
+    "ingestSource": "This ingestion key writes {source} notes; the delivery names {given}.",
+    "ingestTooLarge": "That delivery is {size}; the limit is {limit}.",
+    "ingestRateLimited": "Too many deliveries from this key; try again in a minute.",
+    "ingestKeyExists": "You already have a {source} key named “{label}”.",
+    "ingestKeyRevoked": "This ingestion key is revoked and cannot be rotated; mint a new one.",
+    "externalIdExists": "A note for this source record already exists."
   },
   "ingestionJob": {
     "notFound": "Ingestion job {id} not found"

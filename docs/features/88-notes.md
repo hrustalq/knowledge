@@ -282,7 +282,8 @@ they need is a route shape that does not pretend a workspace exists.
 - They are **not `@Public`**, with one deliberate exception: the global `AuthGuard` still runs, so a missing or revoked
   bearer is a 401 and a disabled account is refused (`accountDisabled`). The signed ingestion route of phase 6 is
   `@Public` and verifies its HMAC inside the handler — the shape every webhook in this repo has, because a signed
-  caller holds no bearer to check.
+  caller holds no bearer to check — with a per-owner, per-source key held in `note_ingest_keys` and sealed with
+  `SETTINGS_ENCRYPTION_KEY`.
 - One predicate decides availability: `notesEnabled(principal)` — the env ceiling AND the person's own switch. It is
   read **on execution**, like every permission here, and it 404s. The controller calls `assertEnabled()` first in every
   handler (the `git` module's shape), and `McpService` asks the same predicate when it settles the tool list.
@@ -379,7 +380,7 @@ No route carries a workspace id in its path. Each is `@Returns`-typed and its ha
 | `POST /v1/notes/:id/re-audit` | write, unpinned | queue the audit again |
 | `PATCH /v1/me/notes` | session | `{ enabled }` — the person's own switch |
 | `POST /v1/notes/:id/audio`, `…/audio/finalize`, `GET …/audio` | write / write / read | phase 2; the memo reserve → presigned PUT → finalize shape, and a 302 to a presigned GET |
-| `POST /v1/notes/ingest` | `@Public` + HMAC, phase 6 | signed, idempotent external ingestion, signature verified inside the handler (the repo's webhook shape) — the one notes route outside the bearer model |
+| `POST /v1/notes/ingest` | `@Public` + HMAC, phase 6 | signed, idempotent external ingestion, signature verified inside the handler (the repo's webhook shape) — the one notes route outside the bearer model; the caller sends `X-Knowledge-Key-Id`, `X-Knowledge-Timestamp` and `X-Knowledge-Signature: sha256=<hex>` over `<timestamp>.<raw body>` |
 
 An unknown id, another person's id and an id outside a pinned key's scope all answer the **same bare 404** with no
 title — the memo rule, and for the same reason: confirming existence is a leak.

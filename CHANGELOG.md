@@ -22,6 +22,21 @@ in the pull request that introduces them — see
   text through `@knowledge/editor-schema`, so a page round-trips through the schema it is written with. Save from
   either view takes the same revision path, unsaved text survives the switch both ways, and the held title heading
   is untouched. Labels and help text in English and Russian. No second dialect, no second storage.
+- **Signed external ingestion for notes (#1473, phase 6.1 of voice notes).** `POST /v1/notes/ingest` is the one
+  notes route outside the bearer model: a caller signs the raw body with a per-owner, per-source key and the API
+  verifies `X-Knowledge-Signature: sha256=<hex>` over `<X-Knowledge-Timestamp>.<body>` within ±300 s, then creates
+  the note through the same service path the REST route uses. A `zoom` key cannot write `slack` notes, a body over
+  `NOTE_INGEST_MAX_BYTES` is a 413 before any read, and over `NOTE_INGEST_RATE_PER_MIN` deliveries a minute is a 429
+  with `Retry-After`. `(owner, source, externalId)` is the idempotency key: a replay answers the same `202` and the
+  same `Location: /v1/notes/:id`, writes no second row and queues nothing, while the REST create answers the same
+  duplicate with a 409. Keys are minted, rotated and revoked under `/v1/me/notes/ingest-keys` (session only); the
+  secret is 32 random bytes shown once and sealed with `SETTINGS_ENCRYPTION_KEY`, and the list carries prefixes and
+  last use. `POST /v1/notes` gains the optional `source`/`externalId` its doc row already promised — the shipped
+  contract omitted them. The migration is one additive table and reverses by dropping it.
+
+  **Operations:** two new env vars, both with defaults: `NOTE_INGEST_MAX_BYTES` (1048576) and
+  `NOTE_INGEST_RATE_PER_MIN` (60). The routes exist only while `NOTES_ENABLED` and the person's own notes switch are
+  on; minting needs `SETTINGS_ENCRYPTION_KEY` and fails loudly without it.
 
 - **Notes become writable: create, file, re-audit, retry and delete (#1454, phase 5.3 of voice notes).** `/notes`
   creates a note from a pasted transcript — one segment per non-empty trimmed line, untimed, because a paste has no

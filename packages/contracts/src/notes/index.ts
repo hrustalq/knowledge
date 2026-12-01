@@ -16,6 +16,14 @@ export const NOTE_SOURCES = ['manual', 'audio', 'plaud', 'zoom', 'slack', 'webho
 export type NoteSource = (typeof NOTE_SOURCES)[number];
 
 /**
+ * The sources a signed ingestion key may write (#1473, docs/features/88 §
+ * Auth). `manual` and `audio` are omitted on purpose: a key exists for a
+ * system that pushes notes, and neither of those is a system.
+ */
+export const NOTE_INGEST_SOURCES = ['plaud', 'zoom', 'slack', 'webhook'] as const;
+export type NoteIngestSource = (typeof NOTE_INGEST_SOURCES)[number];
+
+/**
  * The lifecycle, mirroring a memo's: a transcript-first create inserts
  * `indexing`, an audio note starts at `draft` → `transcribing`. `ready` is the
  * only state a reader searches; `failed` keeps `stage`.
@@ -343,6 +351,18 @@ export interface CreateNoteInput {
   language?: string;
   workspaceId?: string;
   projectId?: string;
+  /**
+   * Where the note came from. Absent derives it as the source always has — a
+   * transcript is `manual`, a reservation or a recording link is `audio`. An
+   * ingestion caller sets it to the system that pushed the note (#1473).
+   */
+  source?: NoteSource;
+  /**
+   * The source system's record id. With `source` it is the note's ingestion
+   * key: `(owner, source, externalId)` is unique, so a replayed create answers
+   * 409 instead of writing a second row (#1473).
+   */
+  externalId?: string;
   transcript?: NoteSegment[];
   audio?: NoteAudioInput;
   /** An `https` link to the recording; fetched once by the worker through the guarded fetcher, never stored on the note. */
@@ -359,4 +379,73 @@ export interface CreateNoteResponse {
 export interface NoteAudioResponse {
   note: NoteDetail;
   upload: NoteUpload;
+}
+
+/**
+ * What a signed delivery sends to `POST /v1/notes/ingest` (#1473,
+ * docs/features/88 § Route sketch): the note, the source's own record id, and
+ * exactly one of a transcript or an `https` recording link. No `workspaceId`,
+ * no `language`, no audio reservation — a webhook has no browser and no file.
+ *
+ * `source` must equal the key's own source; the key is what says who may write
+ * which system's notes.
+ */
+export interface NoteIngestInput {
+  /** The note's own title; trimmed, ≤ 300 characters. */
+  title: string;
+  source: NoteIngestSource;
+  /** The source system's record id; with the key's owner and source it is the note's idempotency key. */
+  externalId: string;
+  /** When the thing happened (ISO 8601), not when the delivery was made. */
+  occurredAt?: string;
+  /** The transcript in order; 1–2000 segments. Exactly one of this and `audioUrl`. */
+  transcript?: NoteSegment[];
+  /** An `https` link to the recording; the worker fetches it once, the link is never stored. Exactly one of this and `transcript`. */
+  audioUrl?: string;
+}
+
+/**
+ * The ingestion answer: the note the delivery wrote, or the one the first
+ * delivery of the same `(source, externalId)` already wrote. `Location:
+ * /v1/notes/:id` carries the same id, so a replay is indistinguishable from
+ * the first call.
+ */
+export interface NoteIngestResponse {
+  noteId: string;
+}
+
+/**
+ * One ingestion credential as its owner lists it (#1473). The secret is
+ * deliberately absent: it is shown once at mint and never returned again, and
+ * the prefix is enough to tell two keys of the same source apart.
+ */
+export interface NoteIngestKeySummary {
+  keyId: string;
+  source: NoteIngestSource;
+  label: string;
+  /** The first 8 characters of the secret. */
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+/** `GET /v1/me/notes/ingest-keys`: every key the caller ever minted, newest first, revoked ones included. */
+export interface ListNoteIngestKeysResponse {
+  keys: NoteIngestKeySummary[];
+}
+
+/**
+ * The only answer that carries an ingestion secret, and only once (#1473):
+ * mint and rotate. A rotate keeps the `keyId` and every other field, so a
+ * client that stores the id does not have to relearn it — the previous secret
+ * stops verifying the moment the new one is written.
+ */
+export interface NoteIngestKeyMintResponse {
+  keyId: string;
+  /** The plaintext secret, 32 random bytes as base64url. Shown once; never stored in the clear. */
+  secret: string;
+  prefix: string;
+  source: NoteIngestSource;
+  label: string;
 }

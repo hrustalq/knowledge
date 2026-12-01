@@ -130,6 +130,6 @@ async function toggle(next: boolean) {
         :reload="() => reload(slack)"
       />
     </section>
-    <p v-else-if="answered" class="text-muted-foreground text-xs">{{ t('notes.providers.notConfigured') }}</p>
+    <p v-else-if="on && answered" class="text-muted-foreground text-xs">{{ t('notes.providers.notConfigured') }}</p>
   </div>
 </template>

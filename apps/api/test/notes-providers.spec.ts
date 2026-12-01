@@ -141,7 +141,7 @@ type Store = ReturnType<typeof setup>;
 function grant(
   store: Store,
   provider: 'zoom' | 'slack',
-  opts: { access: string; refresh?: string | null; expiresInMs?: number | null; accountLabel?: string | null } = { access: '' },
+  opts: { access: string; refresh?: string | null; accountLabel?: string | null } = { access: '' },
 ): Cred {
   const row = {
     id: `${provider}-row`,
@@ -154,10 +154,7 @@ function grant(
     refreshSecret: null,
     // Zoom's tokenFor only answers a stored token that has time left; Slack's
     // has no expiry at all (null) and answers whatever is stored.
-    expiresAt:
-      provider === 'zoom'
-        ? new Date(Date.now() + (opts.expiresInMs ?? 3_600_000))
-        : null,
+    expiresAt: provider === 'zoom' ? new Date(Date.now() + 3_600_000) : null,
     refreshingUntil: null,
   } as Cred;
   row.secret = encryptSecret(opts.access, KEY, slots.credential(row, 'secret'));
@@ -261,16 +258,32 @@ describe('POST /v1/zoom/check', () => {
   });
 
   it('answers ok: false when the read itself fails — an outage is a result, not a throw', async () => {
+    // Two seams, both of which must be a result: the store refusing the read,
+    // and the vendor fetch throwing on the wire (me() catches, and the refresh
+    // that follows throws too, so the grant cannot be rescued either).
     const store = setup();
     grant(store, 'zoom', { access: ZOOM_TOKEN });
     store.prisma.credential.findFirst.mockRejectedValueOnce(new Error('connection terminated'));
 
     const { zoom } = controller(store);
     await expect(zoom.check(principal)).resolves.toEqual({ ok: false, accountLabel: null, message: 'error.note.providerCheckFailed' });
+
+    const unreachable = setup();
+    grant(unreachable, 'zoom', { access: ZOOM_TOKEN });
+    mockFetch.mockRejectedValue(new Error('socket hang up'));
+    await expect(controller(unreachable).zoom.check(principal)).resolves.toEqual({
+      ok: false,
+      accountLabel: null,
+      message: 'error.note.providerCheckFailed',
+    });
   });
 
-  it('is off in an unconfigured deployment, where no grant can exist', async () => {
+  it('is off in an unconfigured deployment, even for a row that exists', async () => {
+    // The grant is seeded *and* the deployment unconfigured: a check that read the
+    // row regardless of `configured` would answer `ok: true` here and call Zoom,
+    // so this is the case that proves the gate rather than the ordinary no-grant.
     const store = setup({ ZOOM_OAUTH_CLIENT_ID: '' });
+    grant(store, 'zoom', { access: ZOOM_TOKEN });
     const { zoom } = controller(store);
     expect(await zoom.check(principal)).toEqual({ ok: false, accountLabel: null, message: 'error.note.providerCheckFailed' });
     expect(mockFetch).not.toHaveBeenCalled();
@@ -313,21 +326,29 @@ describe('POST /v1/slack/check', () => {
     expect(await slack.check(principal)).toEqual({ ok: true, accountLabel: 'refreshed@example.test', message: null });
 
     expect(urlOf(1)).toBe('https://slack.com/api/oauth.v2.access');
+    // The refresh really spent the stored refresh token, Slack's form way.
+    const body = new URLSearchParams(mockFetch.mock.calls[1][1]!.body as string);
+    expect(body.get('grant_type')).toBe('refresh_token');
+    expect(body.get('refresh_token')).toBe('slack-refresh-1');
+    expect(body.get('client_id')).toBe('slack-client');
     expect(urlOf(2)).toBe('https://slack.com/api/users.info?user=U1');
     expect(authorizationOf(2)).toBe(`Bearer ${FRESH_SLACK}`);
     // Slack's refusal is a body, never a status: the second read is the proof.
     expect(store.creds[0]!.refreshingUntil).toBeNull();
   });
 
-  it('answers ok: false when the row holds no refresh token to spend', async () => {
+  it('answers ok: false when the row holds no refresh token to spend, and takes no lease', async () => {
     const store = setup();
     grant(store, 'slack', { access: SLACK_TOKEN, refresh: null });
     mockFetch.mockResolvedValueOnce(json({ ok: false, error: 'token_revoked' }));
 
     const { slack } = controller(store);
     expect(await slack.check(principal)).toEqual({ ok: false, accountLabel: null, message: 'error.note.providerCheckFailed' });
-    // No lease is taken for a refresh that cannot happen, and no second read runs.
+    // No lease is taken for a refresh that cannot happen, and no second read runs:
+    // a stuck `refreshingUntil` would make the next delivery wait for nothing.
     expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(store.prisma.credential.updateMany).not.toHaveBeenCalled();
+    expect(store.creds[0]!.refreshingUntil).toBeNull();
   });
 
   it('answers ok: false for a person with no grant or an unidentifiable row, without calling Slack', async () => {
@@ -456,9 +477,21 @@ describe('the two check routes’ contract', () => {
 describe('the two grants are independent', () => {
   it('a check reads its own provider’s row, never the other person’s', async () => {
     const store = setup();
+    // The stranger's row goes in **first**, so a lookup that lost its owner
+    // predicate would answer theirs and the case would catch it.
+    store.creds.push({
+      id: 'their-zoom',
+      userId: OTHER,
+      provider: 'zoom',
+      method: 'oauth',
+      accountId: ZOOM_ID,
+      accountLabel: 'Theirs',
+      secret: encryptSecret('their-token', KEY, slots.credential({ id: 'their-zoom' }, 'secret')),
+      refreshSecret: null,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      refreshingUntil: null,
+    } as Cred);
     grant(store, 'zoom', { access: ZOOM_TOKEN });
-    const theirs = { ...store.creds[0]!, id: 'their-zoom', userId: OTHER, secret: encryptSecret('theirs', KEY, slots.credential({ id: 'their-zoom' }, 'secret')) };
-    store.creds.push(theirs);
     mockFetch.mockResolvedValueOnce(json({ id: ZOOM_ID, email: 'mine@example.test' }));
 
     const { zoom } = controller(store);

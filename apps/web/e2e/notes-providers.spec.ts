@@ -357,3 +357,25 @@ test('one provider offered, the other not: only the configured row renders', asy
   await expect(row(page, 'slack')).toContainText('Slack Owner')
   await expect(page.getByText('This server has no Zoom or Slack app configured, so there is nothing to connect here.')).toHaveCount(0)
 })
+
+test('turning the person’s switch off hides the rows and never claims the providers are unconfigured', async ({ page }) => {
+  // Both providers configured: with notes off the card must disappear *without*
+  // the "not configured" hint, which would be a lie about the deployment. The
+  // reads are cached from the switch-on render, so this is the state where a
+  // hint guarded only by the query's own success would slip through.
+  status = { zoom: CONNECTED, slack: SLACK_CONNECTED }
+  await page.goto('/settings/notes')
+  await expect(row(page, 'zoom')).toBeVisible()
+
+  const toggle = page.getByRole('checkbox').first()
+  try {
+    await toggle.click()
+    await expect(row(page, 'zoom')).toHaveCount(0)
+    await expect(page.getByText('This server has no Zoom or Slack app configured, so there is nothing to connect here.')).toHaveCount(0)
+  } finally {
+    // The switch is the person's and every later case needs it on.
+    await expect(toggle).toBeEnabled()
+    await toggle.click()
+  }
+  await expect(row(page, 'zoom')).toBeVisible()
+})

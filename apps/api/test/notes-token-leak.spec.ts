@@ -35,10 +35,14 @@ import { SLACK_EVENT_HEADERS, SlackEventsService } from '../src/notes/slack/slac
  * The shapes are the ones the phase names: a `xoxp-`/`xoxb-`/`xoxa-` token, a
  * Zoom bearer (an `eyJ` JWT), the `gcm2$` envelope, the `download_token` and
  * `url_private_download` fields, a `permalink`, and any `zoom.us`/`slack.com`
- * file URL. A case is only worth its green when the same serialisation *does*
- * carry the note's own text — so each sweep is paired with a positive control,
- * and the log sweep asserts it captured lines at all: an empty capture list
- * would pass every `not.toContain` there is.
+ * file URL. Beside them sit the values this spec minted — the issued download
+ * token, the stored Zoom bearer and the Slack token — because a shape rule
+ * cannot see a token whose shape it does not know: `/download_?token/i` matches
+ * the field's *name*, never the hyphenated value Zoom issues. A case is only
+ * worth its green when the same serialisation *does* carry the note's own text
+ * — so each sweep is paired with a positive control, and the log sweep asserts
+ * it captured lines at all: an empty capture list would pass every
+ * `not.toContain` there is.
  */
 vi.mock('../src/common/safe-fetch.js', () => ({ safeFetch: vi.fn() }));
 vi.mock('../src/notes/slack/slack.client.js', () => ({
@@ -96,6 +100,9 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 /* ------------------------------------------------------------ the leak shapes */
 
+/** One minted value as a literal pattern — escaped, so a `-` or a `+` in a token matches itself. */
+const literal = (value: string) => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+
 const LEAKS = [
   { what: 'a Slack user token', pattern: /xox[abp]-/ },
   { what: 'a Zoom bearer (a JWT)', pattern: /eyJ[\w-]{4,}\.[\w-]{4,}\./ },
@@ -107,6 +114,12 @@ const LEAKS = [
   { what: 'a private download URL field', pattern: /url_?private_?download/i },
   { what: 'a permalink', pattern: /permalink/i },
   { what: 'a vendor file URL', pattern: /https?:\/\/[^\s"']*(?:zoom\.us|slack\.com)/i },
+  // The values this spec minted, beside the shapes: `/download_?token/i` matches
+  // the field *name* `download_token`, never the hyphenated value Zoom issues,
+  // and a shape rule cannot see a token whose shape it does not know.
+  { what: 'the issued download token', pattern: literal(DOWNLOAD_TOKEN) },
+  { what: 'the stored Zoom bearer', pattern: literal(ZOOM_BEARER) },
+  { what: 'the stored Slack token', pattern: literal(SLACK_TOKEN) },
 ] as const;
 
 /** Every named shape, absent from one serialisation — the phase's criterion 3, per payload. */
@@ -548,6 +561,33 @@ describe('a Zoom audio delivery', () => {
     expect(h.uploads).toHaveLength(1);
     expect([...h.uploads[0]!.body]).toEqual([...AUDIO]);
     expect(h.bucket.get(h.uploads[0]!.key)).toEqual(AUDIO);
+  });
+
+  it('reads the recording with the grant’s own bearer when Zoom issues no download token', async () => {
+    const h = harness();
+    grant(h, 'zoom');
+    mockFetch.mockResolvedValueOnce(new Response(AUDIO, { status: 200 }));
+    putFetch.mockImplementation(async (url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown }) => {
+      const key = new URL(url).searchParams.get('key')!;
+      h.uploads.push({ key, method: init.method ?? 'PUT', headers: init.headers ?? {}, body: init.body as Uint8Array });
+      h.bucket.set(key, init.body as Uint8Array);
+      return new Response(null, { status: 200 });
+    });
+
+    const answer = await deliverZoom(h, recording([M4A_FILE], false));
+
+    expect(answer).toEqual({ status: 202, body: { noteId: 'n1', created: true } });
+    // The stored access token, from `tokenFor` — the path an issued token skips,
+    // and the one that would leak a JWT if a producer ever logged its bearer.
+    expect((mockFetch.mock.calls[0][1]!.headers as Record<string, string>).authorization).toBe(`Bearer ${ZOOM_BEARER}`);
+    // The bytes really arrived, so the sweeps below are over a note that exists.
+    expect(h.uploads).toHaveLength(1);
+    expect([...h.uploads[0]!.body]).toEqual([...AUDIO]);
+    expect(JSON.stringify(h.prisma.__notes[0])).toContain('Weekly sync');
+    sweep('the answer', answer);
+    sweep('the note row', h.prisma.__notes[0]);
+    sweep('the job payloads', h.prisma.__jobs);
+    sweep('the logs', logged.join('\n'));
   });
 
   it('keeps a refused audio download out of the log', async () => {

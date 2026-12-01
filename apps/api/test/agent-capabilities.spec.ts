@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import { BUILT_IN_AGENT_KEYS, type BuiltInAgentKey } from '@knowledge/contracts';
+import {
+  AGENT_DOCUMENT_CAPABILITIES,
+  PAGE_WRITE_TOOLS,
+  pageWriteTools,
+  type AgentDocumentCapability,
+} from '../src/agents/agent-capabilities.js';
+import { BUILT_IN_AGENT_DEFAULTS } from '../src/agents/built-in-agents.js';
+
+/**
+ * The capability audit (#1477, part of #1461).
+ *
+ * These cases are the check and the map is the claim: every key in
+ * `BUILT_IN_AGENT_KEYS` has a row, an agent meant to create or propose a page
+ * holds the tool that does it, an agent meant not to holds neither, and every
+ * interactive agent that cannot write names the one it hands the request to.
+ *
+ * Each rule is read off the roster (`BUILT_IN_AGENT_DEFAULTS`), never off the
+ * map alone, so a row that drifts from its own agent fails here. The map was
+ * derived from each agent's prompt and description rather than from its
+ * `tools` list — deriving it from the allowlist would have made every one of
+ * these cases a tautology.
+ */
+
+// Read through the row type on purpose: the map's literal types would narrow
+// `document` to the values the roster happens to use, and every branch this
+// check exists to guard would then be an unreachable-comparison error.
+const capability = (key: BuiltInAgentKey): AgentDocumentCapability => AGENT_DOCUMENT_CAPABILITIES[key];
+const roster = (key: BuiltInAgentKey) => BUILT_IN_AGENT_DEFAULTS[key];
+
+describe('agent document capabilities', () => {
+  it(`covers every built-in key and invents none (${BUILT_IN_AGENT_KEYS.length} today)`, () => {
+    // A key missing from the map is a typecheck error too; this case is what
+    // makes it a failing test rather than a red squiggle somebody suppresses.
+    // An extra key is a row no roster has.
+    expect(Object.keys(AGENT_DOCUMENT_CAPABILITIES).sort()).toEqual([...BUILT_IN_AGENT_KEYS].sort());
+    expect(Object.keys(AGENT_DOCUMENT_CAPABILITIES)).toHaveLength(BUILT_IN_AGENT_KEYS.length);
+  });
+
+  it('gives each write entry exactly the tool its intended operation names', () => {
+    for (const key of BUILT_IN_AGENT_KEYS) {
+      const { document } = capability(key);
+      const tools = pageWriteTools(roster(key));
+      if (document === 'create') expect({ key, tools }).toEqual({ key, tools: ['create_document', 'propose_update'] });
+      else if (document === 'propose') expect({ key, tools }).toEqual({ key, tools: ['propose_update'] });
+      else expect({ key, tools }).toEqual({ key, tools: [] });
+    }
+  });
+
+  it('has one creating agent, the author, and no propose-only agent yet', () => {
+    const writers = BUILT_IN_AGENT_KEYS.filter((key) => capability(key).document !== 'none');
+    // The roster fact #1478's switch rests on: every handoff below lands on the
+    // one agent that can publish a page. A second writer is a decision made
+    // here, not a row that appears unnoticed.
+    expect(writers).toEqual(['author']);
+    expect(writers.filter((key) => capability(key).document === 'propose')).toEqual([]);
+  });
+
+  it('names no page write in any allowlist but the creating row', () => {
+    // Read off the declared list rather than through `pageWriteTools`: that
+    // helper strips a background agent's writes by construction, so a
+    // background row could name create_document and still pass the
+    // harness-shaped case above. This is the roster's own vocabulary.
+    for (const key of BUILT_IN_AGENT_KEYS) {
+      const named = PAGE_WRITE_TOOLS.filter((tool) => BUILT_IN_AGENT_DEFAULTS[key].tools.includes(tool));
+      if (capability(key).document === 'create') expect({ key, named }).toEqual({ key, named: [...PAGE_WRITE_TOOLS] });
+      else expect({ key, named }).toEqual({ key, named: [] });
+    }
+  });
+
+  it('files an agent background only when nothing can address it', () => {
+    // `surface` is the map's own judgement, so it needs a tie to the roster: an
+    // agent that declares `interactive` can be put a request to (a chat turn, an
+    // @mention, `suggest`), and filing it background would silently drop the
+    // switch it needs. The router is the one exception and says so at its row:
+    // it declares both surfaces, its answer is a routing decision the harness
+    // reads, and `conversational()` refuses it by name.
+    const addressable = BUILT_IN_AGENT_KEYS.filter((key) => BUILT_IN_AGENT_DEFAULTS[key].surfaces.includes('interactive'));
+    expect(addressable.filter((key) => capability(key).surface === 'background')).toEqual(['router']);
+    for (const key of addressable) {
+      const surface = key === 'router' ? 'background' : 'interactive';
+      expect({ key, surface: capability(key).surface }).toEqual({ key, surface });
+    }
+  });
+
+  it('names its tools on both agents that can take a chat turn', () => {
+    // `scopeToAgent` keeps every tool the mode offers when the list is empty, so
+    // an empty list would hand a chat agent the write tools in Agent mode. The
+    // built-ins with no list are all agents `conversational()` refuses.
+    for (const key of ['researcher', 'author'] as const) {
+      expect({ key, named: BUILT_IN_AGENT_DEFAULTS[key].tools.length > 0 }).toEqual({ key, named: true });
+    }
+  });
+
+  it('offers a switch from every interactive agent that cannot write, and from nothing else', () => {
+    const handoffFrom = BUILT_IN_AGENT_KEYS.filter((key) => capability(key).handoff !== null).sort();
+    expect(handoffFrom).toEqual(
+      ['architect', 'configurator', 'drafter', 'glossarist', 'linter', 'researcher', 'reviewer', 'scaffolder'].sort(),
+    );
+    for (const key of BUILT_IN_AGENT_KEYS) {
+      const row = capability(key);
+      // An agent that writes itself has nothing to hand off.
+      if (row.document !== 'none') expect({ key, handoff: row.handoff }).toEqual({ key, handoff: null });
+      // A background agent has nobody to ask, so a target there would name a
+      // switch no surface can offer.
+      if (row.surface === 'background') expect({ key, handoff: row.handoff }).toEqual({ key, handoff: null });
+      // The case #1461 exists for: the one an interactive agent would otherwise
+      // dead-end on.
+      if (row.document === 'none' && row.surface === 'interactive') {
+        expect({ key, handoff: row.handoff }).not.toEqual({ key, handoff: null });
+      }
+    }
+  });
+
+  it('points every handoff at an agent that can do the write', () => {
+    for (const key of BUILT_IN_AGENT_KEYS) {
+      const target = capability(key).handoff;
+      if (target === null) continue;
+      expect({ key, target, document: capability(target).document }).toEqual({ key, target: 'author', document: 'create' });
+    }
+  });
+
+  it('reads "holds no page write" from the harness, not from the list alone', () => {
+    // Two ways a row could lie, checked against the rule rather than against
+    // today's data: an empty allowlist is not "every tool the mode offers" for
+    // a built-in specialist, and a background agent holds no page write even
+    // when its list names one.
+    expect(pageWriteTools({ tools: [], surfaces: ['interactive'] })).toEqual([]);
+    expect(pageWriteTools({ tools: [...PAGE_WRITE_TOOLS], surfaces: ['background'] })).toEqual([]);
+    expect(pageWriteTools({ tools: ['read_document'], surfaces: ['interactive'] })).toEqual([]);
+    expect(pageWriteTools({ tools: [...PAGE_WRITE_TOOLS], surfaces: ['interactive'] })).toEqual([
+      'create_document',
+      'propose_update',
+    ]);
+  });
+});

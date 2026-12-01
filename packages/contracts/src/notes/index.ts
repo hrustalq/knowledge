@@ -229,6 +229,15 @@ export interface NoteSegment {
   speaker?: string;
 }
 
+/**
+ * A person who was in the room, as the source system named them (#1474): a
+ * label, never a `users` row. The transcript's per-segment `speaker` is the
+ * attribution; this is the list the source sent.
+ */
+export interface NoteParticipant {
+  name: string;
+}
+
 /** A list row: never the transcript (the list's `omit`). */
 export interface NoteInfo {
   noteId: string;
@@ -260,6 +269,13 @@ export interface NoteInfo {
    * release (#1453).
    */
   audioAvailable?: boolean;
+  /**
+   * Who the source system said was in the room (#1474), or null when it named
+   * nobody. Filled by every detail-shaped answer (`GET /v1/notes/:id`,
+   * `knowledge_get_note`, a create, a patch, a re-audit); the list and a search
+   * hit omit it, and an absent value reads as null.
+   */
+  participants?: NoteParticipant[] | null;
   auditScope: NoteAuditScope | null;
   createdAt: string;
   updatedAt: string;
@@ -367,6 +383,18 @@ export interface CreateNoteInput {
   audio?: NoteAudioInput;
   /** An `https` link to the recording; fetched once by the worker through the guarded fetcher, never stored on the note. */
   audioUrl?: string;
+  /**
+   * Who was in the room, as the caller knows it (#1474). Trimmed at the door,
+   * 1–200 characters and at most 40 entries; omitted or empty stores none, and
+   * the detail then reads null.
+   */
+  participants?: NoteParticipant[];
+  /**
+   * The audit narrow (#1474), stored exactly as `PATCH /v1/notes/:id` stores it:
+   * `{ mode: 'none' }` is kept, so a later re-audit refuses this note. Absent or
+   * null reads as `all`.
+   */
+  auditScope?: NoteAuditScope | null;
 }
 
 /** A transcript or link create answers no `upload`; a reservation answers the draft note and its presigned PUT. */
@@ -402,6 +430,23 @@ export interface NoteIngestInput {
   transcript?: NoteSegment[];
   /** An `https` link to the recording; the worker fetches it once, the link is never stored. Exactly one of this and `transcript`. */
   audioUrl?: string;
+  /**
+   * Who was in the room, as the source system named them (#1474): trimmed,
+   * 1–200 characters each, at most 40. Omitted or empty stores none.
+   */
+  participants?: NoteParticipant[];
+  /**
+   * The project the note is filed to (#1474). A project the key's owner cannot
+   * read now — or one that does not exist — is `error.project.notFound`, the
+   * same 400 the REST file action answers. The payload carries no workspace.
+   */
+  projectId?: string;
+  /**
+   * The audit narrow (#1474): `all` (or absent/null) is every membership,
+   * `projects` only those listed, `none` never audits. `{ mode: 'none' }` is
+   * stored, so a later re-audit refuses the note with 409.
+   */
+  auditScope?: NoteAuditScope | null;
 }
 
 /**

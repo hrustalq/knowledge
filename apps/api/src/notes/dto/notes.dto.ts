@@ -55,6 +55,21 @@ export class NoteSegmentDto {
 }
 
 /**
+ * One person the source system named as present (#1474). A label, never a
+ * `users` row: the caller's directory is not ours to match against, so the name
+ * is stored as given, trimmed. The trim runs before `@IsNotEmpty`, so a
+ * whitespace-only name is a 400 rather than an empty string in the row.
+ */
+export class NoteParticipantDto {
+  @ApiProperty({ description: 'The person’s name as the source wrote it; trimmed, 1–200 characters' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200, { message: vmsg('maxLength') })
+  name!: string;
+}
+
+/**
  * What an audio reservation sends: the file's name and claimed type, its
  * claimed size, and its length when the browser read one. Every value is a
  * claim — the bucket's HEAD overrides the size at finalize, and the stored
@@ -167,6 +182,37 @@ export class CreateNoteDto {
   @IsOptional()
   @IsUUID()
   projectId?: string;
+
+  /**
+   * Who was in the room (#1474). `@IsObject({ each: true })` is load-bearing:
+   * `@ValidateNested()` alone runs its child checks against no metadata for a
+   * non-object element, so `['x']` and `[null]` would pass and the row would
+   * store a name that is not a name. `[]` is accepted and stores NULL — an
+   * empty list is no list, and the column is nullable rather than empty-array.
+   */
+  @ApiPropertyOptional({
+    type: [NoteParticipantDto],
+    description: 'Who was in the room, as the caller knows it; up to 40 names, each 1–200 characters. Omitted or empty stores none',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(40, { message: vmsg('arrayMaxSize') })
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => NoteParticipantDto)
+  participants?: NoteParticipantDto[];
+
+  /**
+   * The audit narrow (#1474), stored by the same `normalizeAuditScope` the
+   * PATCH uses — never a second parser. `@IsOptional()` skips `null` as well as
+   * `undefined`, which is exactly "absent or null reads as `all`".
+   */
+  @ApiPropertyOptional({ type: () => NoteAuditScopeDto, nullable: true, description: 'The audit narrow; absent or null reads as all' })
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => NoteAuditScopeDto)
+  auditScope?: NoteAuditScopeDto | null;
 }
 
 /**

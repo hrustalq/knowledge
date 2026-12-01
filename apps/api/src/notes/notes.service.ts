@@ -23,6 +23,7 @@ import {
   type NoteDetailResponse,
   type NoteInfo,
   type NoteListResponse,
+  type NoteParticipant,
   type NoteSegment,
   type NoteSource,
   type NoteStatus,
@@ -203,11 +204,18 @@ export class NotesService {
    * belongs to `ownerId` alone.
    *
    * An ingestion caller may name its own `source` and `externalId` (#1473):
-   * both are written as given, and their unique index is the ingestion key —
-   * a second note for the same source record is a 409
+   * both are written as given, and their unique index is the ingestion key — a
+   * second note for the same source record is a 409
    * (`NoteExternalIdTakenException`), which the signed route turns into the
    * replay answer. An absent source is derived exactly as before: a transcript
    * is `manual`, a reservation or a link is `audio`.
+   *
+   * `participants` and `auditScope` (#1474) are this DTO's fields on purpose:
+   * the signed route hands its own DTO to this create, so a field validated only
+   * in the ingest DTO would have no writer. Both are written by all three
+   * branches, before any row: an empty participant list stores SQL NULL, and the
+   * scope goes through the PATCH's `normalizeAuditScope`, so `{ mode: 'none' }`
+   * is kept and a later re-audit refuses the note.
    */
   async create(principal: Principal, dto: CreateNoteDto): Promise<CreateNoteResponse> {
     // Exactly one source, counted over three: `@ValidateIf` can skip a rule but
@@ -231,6 +239,15 @@ export class NotesService {
     if (project && dto.workspaceId && dto.workspaceId !== project.workspaceId) {
       throw new BadRequestException(t('error.project.notFound', { id: project.id }));
     }
+    // #1474: both refusals happen before any branch writes. An empty list is no
+    // list, so it stores NULL rather than `[]`; the scope is the PATCH's own
+    // normalization, so the two writers cannot disagree about what is stored.
+    const participants = dto.participants?.length ? dto.participants.map((person) => ({ name: person.name })) : null;
+    const auditScope = dto.auditScope ? await this.normalizeAuditScope(principal, dto.auditScope) : null;
+    const sourceFields: Pick<Prisma.NoteUncheckedCreateInput, 'participants' | 'auditScope'> = {
+      ...(participants ? { participants: participants as unknown as Prisma.InputJsonValue } : {}),
+      ...(auditScope ? { auditScope: auditScope as unknown as Prisma.InputJsonValue } : {}),
+    };
     if (dto.audio && audioExt) {
       const row = await this.insertNote(this.prisma, {
         ownerId: principal.userId,
@@ -244,6 +261,7 @@ export class NotesService {
         ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
         ...(project ? { projectId: project.id } : {}),
         workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
+        ...sourceFields,
       });
       const audioKey = this.storage.noteObjectKey(principal.userId, row.id, `source${audioExt}`);
       const updated = await this.prisma.note.update({ where: { id: row.id }, data: { audioKey } });
@@ -268,6 +286,7 @@ export class NotesService {
           ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
           ...(project ? { projectId: project.id } : {}),
           workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
+          ...sourceFields,
         });
         const jobRow = await tx.noteJob.create({
           data: { noteId: created.id, type: 'transcribe', payload: { audioUrl } },
@@ -309,6 +328,7 @@ export class NotesService {
         ...(dto.language ? { language: dto.language } : {}),
         ...(project ? { projectId: project.id } : {}),
         workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
+        ...sourceFields,
       });
       // The transcript and the mentions it names are one write set.
       await replaceMentionedReferences(tx, created.id, references);
@@ -476,6 +496,24 @@ export class NotesService {
     if (!queued.jobId) throw new ConflictException(t('error.note.auditRunning'));
     await this.producer.enqueue(queued.jobId, row.id, NOTE_AUDIT_JOB);
     return { note: toDetail(row) };
+  }
+
+  /**
+   * The audit a just-created ingestion note owns (#1474): `reaudit`'s claim and
+   * enqueue without its principal checks — the caller has already asserted the
+   * owner's own switch, and the row was written for them a moment ago — and with
+   * the lease and the job row committed together, as `claimAudit` writes them.
+   *
+   * A lost claim means a live lease of {@link AUDIT_LEASE_MS} is already on the
+   * note, so nothing is enqueued: the note is being audited, and a second pass
+   * would only double the spend. A failed enqueue is deliberately not caught —
+   * the `queued` row stays, and `NotesOutboxSweeper` re-sends it after a minute,
+   * so the request may answer 500 while the work is still owned by the outbox.
+   */
+  async claimIngestAudit(noteId: string): Promise<void> {
+    const queued = await this.prisma.$transaction((tx) => claimAudit(tx, noteId, new Date()));
+    if (!queued.jobId) return;
+    await this.producer.enqueue(queued.jobId, noteId, NOTE_AUDIT_JOB);
   }
 
   /**
@@ -934,15 +972,38 @@ export function toInfo(row: NoteRow): NoteInfo {
   };
 }
 
-/** The detail carries the transcript; `locale` stays off the wire (docs/features/88). */
+/**
+ * The detail carries the transcript and who was in the room; `locale` stays off
+ * the wire (docs/features/88). Both of the detail's own fields are parsed, never
+ * passed through: the list's `toInfo` must not grow either.
+ */
 function toDetail(row: Note): NoteDetail {
-  return { ...toInfo(row), transcript: transcriptOf(row.transcript) };
+  return { ...toInfo(row), transcript: transcriptOf(row.transcript), participants: participantsOf(row.participants) };
 }
 
 /**
- * The stored `audit_scope`, or null. Nothing in this phase writes it (#1409
- * does), so a shape that is not a `NoteAuditScope` is null rather than a guess:
- * a malformed row must not become a permission the auditor reads.
+ * The stored `participants`, or null (#1474). The list is real only when every
+ * entry is an object with a string `name`; anything else reads as no
+ * participants, never as a partial list — a stored jsonb nobody can parse must
+ * not become a claim on the wire, the same refuse-not-guess rule `auditScopeOf`
+ * follows. A note with none stores SQL NULL, and so does an empty list.
+ */
+function participantsOf(value: unknown): NoteParticipant[] | null {
+  if (!Array.isArray(value)) return null;
+  const people: NoteParticipant[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+    const { name } = entry as { name?: unknown };
+    if (typeof name !== 'string') return null;
+    people.push({ name });
+  }
+  return people;
+}
+
+/**
+ * The stored `audit_scope`, or null. A shape that is not a `NoteAuditScope` is
+ * null rather than a guess: a malformed row must not become a permission the
+ * auditor reads.
  */
 function auditScopeOf(value: unknown): NoteAuditScope | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;

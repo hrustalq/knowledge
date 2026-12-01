@@ -22,9 +22,29 @@ import { CreateNoteIngestKeyDto, NoteIngestDto } from '../src/notes/dto/note-ing
 import { StorageService } from '../src/storage/storage.service.js';
 import { decryptSecret, encryptSecret, parseKey, secretSlot } from '../src/ai/secret-box.js';
 import { RateLimitedException } from '../src/public/public-rate-limit.js';
+import { NOTE_AUDIT_JOB } from '../src/notes/notes.constants.js';
 import type { Principal } from '../src/auth/principal.js';
 import { WORKSPACE_TEARDOWN } from '../src/workspaces/workspace-teardown.inventory.js';
 import { USER_TEARDOWN } from '../src/users/user-teardown.inventory.js';
+
+// The recording-link guard's own lookup, keyed by name in three states: a
+// public address, a private one and a name that does not resolve. A blanket
+// "public" answer would make the guard's private and unresolved refusals
+// unprovable from this file — and the spec drives all three below.
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:dns/promises')>();
+  const answers: Record<string, string | null> = {
+    'cdn.test': '93.184.216.34',
+    'internal.test': '10.0.0.5',
+    'nowhere.test': null,
+  };
+  const lookup = async (host: string, opts?: { all?: boolean }) => {
+    const answer: string | null = host in answers ? (answers[host] ?? null) : '93.184.216.34';
+    if (answer === null) throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
+    return opts?.all ? [{ address: answer, family: 4 }] : { address: answer, family: 4 };
+  };
+  return { ...real, lookup, default: { ...real, lookup } };
+});
 
 /**
  * #1473 (docs/features/88 § Auth and § Route sketch): the signed public
@@ -69,9 +89,10 @@ function rowOf(data: Record<string, unknown>, id = 'n1') {
     error: null,
     transcript: data.transcript ?? null,
     language: data.language ?? null,
+    participants: data.participants ?? null,
     summary: null,
     errorAnalysis: null,
-    auditScope: null,
+    auditScope: data.auditScope ?? null,
     auditClaimedAt: null,
     auditedAt: null,
     auditSkipped: null,
@@ -116,6 +137,7 @@ const duplicate = () =>
 function fakePrisma() {
   const notes: Array<Record<string, unknown>> = [];
   const keys: Array<Record<string, unknown>> = [];
+  const jobs: Array<Record<string, unknown>> = [];
   let inserted: Record<string, unknown> | null = null;
   const prisma = {
     note: {
@@ -137,15 +159,34 @@ function fakePrisma() {
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
         if (!inserted || where.id !== inserted.id) throw new Error(`update for an unknown row ${where.id}`);
         inserted = { ...inserted, ...data };
+        // The write lands in the table too, so a later read (`get`, `reaudit`)
+        // sees what the create wrote — a fake that only answered the update
+        // would make every post-create read look at the pre-flip row.
+        const at = notes.findIndex((row) => row.id === where.id);
+        if (at >= 0) notes[at] = inserted;
         return inserted;
       }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       delete: vi.fn().mockResolvedValue(undefined),
     },
     noteJob: {
-      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'job-1', ...data })),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        // The row lands in the table: "the job row stays after a failed
+        // enqueue" is a claim about the table, not about the call count.
+        const row = { id: `job-${jobs.length + 1}`, status: 'queued', ...data };
+        jobs.push(row);
+        return row;
+      }),
       findFirst: vi.fn().mockResolvedValue(null),
-      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      // A delete removes rows from the table, so a compensating delete on a
+      // failure path cannot pass the "the queued row stays" case.
+      deleteMany: vi.fn(async (args: { where?: { noteId?: string } } = {}) => {
+        const doomed = args.where?.noteId ? jobs.filter((job) => job.noteId === args.where!.noteId) : [...jobs];
+        const kept = jobs.filter((job) => !doomed.includes(job));
+        jobs.length = 0;
+        jobs.push(...kept);
+        return { count: doomed.length };
+      }),
     },
     noteFinding: { findMany: vi.fn().mockResolvedValue([]) },
     noteReference: {
@@ -197,6 +238,7 @@ function fakePrisma() {
     $transaction: vi.fn(async (fn: (tx: typeof prisma) => unknown) => fn(prisma)),
     __notes: notes,
     __keys: keys,
+    __jobs: jobs,
   };
 }
 
@@ -261,7 +303,7 @@ function harness(env: Record<string, unknown> = {}) {
   const limiter = { hit: vi.fn().mockResolvedValue(true) };
   const controller = new NoteIngestController(notes, keys, limiter as never, config as never);
   const keysController = new NoteIngestKeysController(keys);
-  return { prisma, notes, keys, keysController, controller, limiter, indexer, producer, roles };
+  return { prisma, notes, keys, keysController, controller, limiter, indexer, producer, roles, permissions };
 }
 
 const segments = (...texts: string[]) => texts.map((text, i) => ({ i, start: i, end: i + 1, text }));
@@ -342,9 +384,10 @@ describe('signed note ingestion (#1473)', () => {
     expect(result).toEqual({ noteId: 'n-existing' });
     expect(res.setHeader).toHaveBeenCalledWith('Location', '/v1/notes/n-existing');
     expect(h.prisma.note.create).toHaveBeenCalledTimes(1);
-    // No second row, no index work, no job.
+    // No second row, no index work, no job, and no audit claimed (#1474).
     expect(h.indexer.indexNote).not.toHaveBeenCalled();
     expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(h.producer.enqueue).not.toHaveBeenCalled();
   });
 
   it('an unknown id, a revoked key, a bad signature and a stale stamp are one 401 with one body', async () => {
@@ -568,5 +611,207 @@ describe('signed note ingestion (#1473)', () => {
     expect(await errors({ source: 'audio', label: 'Plaud' })).toBeGreaterThan(0);
     expect(await errors({ source: 'plaud', label: '   ' })).toBeGreaterThan(0);
     expect(await errors({ source: 'plaud', label: 'x'.repeat(101) })).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * #1474 (docs/features/88 § Model, § Route sketch): the delivery's full payload
+ * and the one audit. What is pinned here is the trust path's new half — a
+ * transcript delivery owns exactly one audit and a replay owns none, `none`
+ * claims nothing and stays refused by the re-audit gate, the participants list
+ * is bounded at the door, and a `projectId` files the note or answers the same
+ * 400 a missing project does, before any row.
+ */
+describe('#1474 — the ingest payload and the one audit', () => {
+  it('a transcript delivery stores the participants and claims exactly one audit', async () => {
+    const h = harness();
+
+    const { result } = await deliver(h, transcriptBody({ participants: [{ name: 'Ada' }, { name: 'Boris' }] }));
+
+    expect(result).toEqual({ noteId: 'n1' });
+    const data = h.prisma.note.create.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(data.participants).toEqual([{ name: 'Ada' }, { name: 'Boris' }]);
+
+    // The detail reads them back — the write and the parse are one contract.
+    const detail = await h.notes.get(session, 'n1');
+    expect(detail.note.participants).toEqual([{ name: 'Ada' }, { name: 'Boris' }]);
+
+    // One audit job and one enqueue, both of the audit type: a transcript create
+    // queues no transcription, so this row is the audit's own.
+    expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(h.prisma.noteJob.create.mock.calls[0]![0].data).toEqual({ noteId: 'n1', type: NOTE_AUDIT_JOB });
+    expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
+    expect(h.producer.enqueue).toHaveBeenCalledWith('job-1', 'n1', NOTE_AUDIT_JOB);
+  });
+
+  it('a delivery naming nobody reads participants null, and the list row has no such key', async () => {
+    const h = harness();
+
+    await deliver(h, transcriptBody());
+
+    const detail = await h.notes.get(session, 'n1');
+    expect(detail.note.participants).toBeNull();
+    const page = await h.notes.list(session, {});
+    expect(page.notes[0]).not.toHaveProperty('participants');
+  });
+
+  it('an empty participants list stores SQL NULL rather than an empty array', async () => {
+    const h = harness();
+
+    await deliver(h, transcriptBody({ participants: [] }));
+
+    // Absent from the insert's data is the column's NULL: `[]` is no list.
+    const data = h.prisma.note.create.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(data).not.toHaveProperty('participants');
+    const detail = await h.notes.get(session, 'n1');
+    expect(detail.note.participants).toBeNull();
+  });
+
+  it('auditScope none is stored as given, claims nothing, and a later re-audit is the shipped 409', async () => {
+    const h = harness();
+
+    await deliver(h, transcriptBody({ auditScope: { mode: 'none' } }));
+
+    const data = h.prisma.note.create.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(data.auditScope).toEqual({ mode: 'none' });
+    expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(h.producer.enqueue).not.toHaveBeenCalled();
+
+    // #1448's gate reads the same stored row: `none` is never audited, so the
+    // route that would spend is a 409 rather than a pass.
+    const error = await h.notes.reaudit(session, 'n1').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect(messageOf(error)).toBe('error.note.auditDisabled');
+  });
+
+  it('auditScope projects is stored normalized, and the one audit is claimed', async () => {
+    const h = harness();
+    h.prisma.project.findUnique.mockResolvedValue({ id: 'p9', workspaceId: 'w9', restricted: false });
+
+    await deliver(h, transcriptBody({ auditScope: { mode: 'projects', projectIds: ['p9', 'p9'] } }));
+
+    const data = h.prisma.note.create.mock.calls[0]![0].data as Record<string, unknown>;
+    // The same normalization the PATCH runs: duplicates collapse, the readable
+    // id survives.
+    expect(data.auditScope).toEqual({ mode: 'projects', projectIds: ['p9'] });
+    expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(h.producer.enqueue).toHaveBeenCalledWith('job-1', 'n1', NOTE_AUDIT_JOB);
+  });
+
+  it('a lost lease enqueues nothing: the note is already being audited', async () => {
+    const h = harness();
+    h.prisma.note.updateMany.mockResolvedValue({ count: 0 });
+
+    await deliver(h, transcriptBody());
+
+    // The claim was attempted and lost — never skipped: an early return before
+    // the lease would make the two assertions below pass for the wrong reason.
+    expect(h.prisma.note.updateMany).toHaveBeenCalledTimes(1);
+    expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(h.producer.enqueue).not.toHaveBeenCalled();
+    expect(h.prisma.__jobs).toHaveLength(0);
+  });
+
+  it('a failed enqueue is not swallowed: the queued row stays and the request fails', async () => {
+    const h = harness();
+    h.producer.enqueue.mockRejectedValueOnce(new Error('queue down'));
+
+    const error = await deliver(h, transcriptBody()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe('queue down');
+    // The lease and the job row committed before the enqueue, and nothing
+    // rolled them back: the outbox relay owns the work even though this
+    // request answered 500.
+    expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(h.prisma.__jobs).toHaveLength(1);
+    expect(h.prisma.__jobs[0]).toMatchObject({ noteId: 'n1', type: 'audit', status: 'queued' });
+  });
+
+  it('an audioUrl delivery claims nothing here: its transcription settle owns the audit', async () => {
+    const h = harness();
+
+    await deliver(h, { title: 'Call', source: 'zoom', externalId: 'zoom-rec-2', audioUrl: 'https://cdn.test/a.mp3' });
+
+    // The create's own job is the transcription, enqueued without a type (the
+    // producer's default); no audit is claimed by this route.
+    expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(h.prisma.noteJob.create.mock.calls[0]![0].data).toMatchObject({ type: 'transcribe' });
+    expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
+    expect(h.producer.enqueue).toHaveBeenCalledWith('job-1', 'n1');
+    expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a private or unresolvable recording link is refused before a row, as the guard always did', async () => {
+    // The mock's two other states, driven: the guard's own refusals still hold on
+    // this route, and no note, job or audit is written for either.
+    for (const [url, key] of [
+      ['https://internal.test/a.mp3', 'error.note.urlPrivate'],
+      ['https://nowhere.test/a.mp3', 'error.note.urlUnresolved'],
+    ] as const) {
+      const h = harness();
+      const error = await deliver(h, { title: 'Call', source: 'zoom', externalId: 'zoom-rec-3', audioUrl: url }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect(messageOf(error)).toBe(key);
+      expect(h.prisma.note.create).not.toHaveBeenCalled();
+      expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+      expect(h.producer.enqueue).not.toHaveBeenCalled();
+    }
+  });
+
+  it('the participants list is bounded at the door', async () => {
+    const errors = async (body: Record<string, unknown>) => (await validate(plainToInstance(NoteIngestDto, body))).length;
+
+    expect(await errors(transcriptBody({ participants: [{ name: 'Ada' }] }))).toBe(0);
+    // An empty list is a valid body; it stores NULL (the case above).
+    expect(await errors(transcriptBody({ participants: [] }))).toBe(0);
+    // The caps are boundaries, not approximations: 40 names of 200 characters
+    // are accepted, or a stricter cap would pass the refusals below unseen.
+    expect(await errors(transcriptBody({ participants: Array.from({ length: 40 }, (_, i) => ({ name: `P${i}` })) }))).toBe(0);
+    expect(await errors(transcriptBody({ participants: [{ name: 'x'.repeat(200) }] }))).toBe(0);
+    expect(await errors(transcriptBody({ participants: Array.from({ length: 41 }, (_, i) => ({ name: `P${i}` })) }))).toBeGreaterThan(0);
+    expect(await errors(transcriptBody({ participants: [{ name: 'x'.repeat(201) }] }))).toBeGreaterThan(0);
+    expect(await errors(transcriptBody({ participants: [{ name: '   ' }] }))).toBeGreaterThan(0);
+    // `@ValidateNested()` alone lets these through — it runs the child checks
+    // against no metadata — so `@IsObject({ each: true })` is what refuses them.
+    expect(await errors(transcriptBody({ participants: ['x'] }))).toBeGreaterThan(0);
+    expect(await errors(transcriptBody({ participants: [null] }))).toBeGreaterThan(0);
+    // A 400 from the global ValidationPipe answers before the handler runs, so
+    // there is no row to assert absent: this DTO is the only door, and the
+    // valid shapes above are the positive control for the write.
+  });
+
+  it('projectId files the note to the project’s workspace, and an unreadable one is 400 with no row', async () => {
+    const h = harness();
+    h.prisma.project.findUnique.mockResolvedValue({ id: 'p9', workspaceId: 'w9', restricted: false });
+
+    const { result } = await deliver(h, transcriptBody({ projectId: 'p9' }));
+
+    expect(result).toEqual({ noteId: 'n1' });
+    const data = h.prisma.note.create.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(data).toMatchObject({ projectId: 'p9', workspaceId: 'w9' });
+    expect(h.roles.requireRole).toHaveBeenCalledWith(expect.objectContaining({ userId: OWNER }), 'w9', 'viewer');
+
+    // A project that does not exist and one the owner cannot open answer the
+    // same 400, before a note or a job.
+    const missing = harness();
+    const missingError = await deliver(missing, transcriptBody({ projectId: 'p-missing' })).catch((e: unknown) => e);
+    expect(missingError).toBeInstanceOf(BadRequestException);
+    expect(messageOf(missingError)).toBe('error.project.notFound');
+    expect(missing.prisma.note.create).not.toHaveBeenCalled();
+    expect(missing.prisma.noteJob.create).not.toHaveBeenCalled();
+
+    const restricted = harness();
+    restricted.prisma.project.findUnique.mockResolvedValue({ id: 'p9', workspaceId: 'w9', restricted: true });
+    restricted.permissions.scopeFor.mockResolvedValue({ bypass: false, guest: false, denied: new Set(['p9']), granted: new Set() });
+    const restrictedError = await deliver(restricted, transcriptBody({ projectId: 'p9' })).catch((e: unknown) => e);
+    expect(restrictedError).toBeInstanceOf(BadRequestException);
+    expect(messageOf(restrictedError)).toBe('error.project.notFound');
+    // Nothing at all: a job enqueued before the scope check would be work on a
+    // note that was never written.
+    expect(restricted.prisma.note.create).not.toHaveBeenCalled();
+    expect(restricted.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(restricted.prisma.__jobs).toHaveLength(0);
+    expect(restricted.producer.enqueue).not.toHaveBeenCalled();
   });
 });

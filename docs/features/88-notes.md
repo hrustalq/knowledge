@@ -77,6 +77,9 @@ model Note {
   /// NoteSegment[] — masked before it is written (one masker per note).
   transcript     Json?
   language       String?
+  /// NoteParticipant[] — what the source system said about who was in the room;
+  /// detail only, null when none.
+  participants   Json?     @map("participants")
   summary        String?  // the recap, written by note-auditor
   errorAnalysis  Json?    // { wentWrong, cause, fix, findingIds }
   durationSeconds Int?    @map("duration_seconds")
@@ -370,7 +373,7 @@ No route carries a workspace id in its path. Each is `@Returns`-typed and its ha
 
 | route | verbs | what |
 | --- | --- | --- |
-| `POST /v1/notes` | write | create from a transcript, a reserved recording or an `https` recording link (`audioUrl`, fetched once by the worker, never stored on the note), phase 2: title, `source`, `externalId`, optional `workspaceId`/`projectId` |
+| `POST /v1/notes` | write | create from a transcript, a reserved recording or an `https` recording link (`audioUrl`, fetched once by the worker, never stored on the note), phase 2: title, `source`, `externalId`, optional `workspaceId`/`projectId`/`participants`/`auditScope` |
 | `GET /v1/notes` | read | the owner's library, cursor-paged; filters `workspaceId`, `projectId`, `status`, `unfiled` (filed nowhere; `unfiled` with a filing filter is a 400); never selects `transcript` (the list's `omit`) |
 | `GET /v1/notes/:id` | read | the note, `references[]` with absolute links, `findings[]` grouped by workspace, `summary`, `errorAnalysis`, `progress`, and `audioAvailable` — true when a player can fetch bytes now (a key set, not purged, not a `draft`) |
 | `GET /v1/notes/search` | read | the owner-scoped index; `?q&limit&workspaceId`; returns notes with the citing `segmentIndex` |
@@ -380,7 +383,7 @@ No route carries a workspace id in its path. Each is `@Returns`-typed and its ha
 | `POST /v1/notes/:id/re-audit` | write, unpinned | queue the audit again |
 | `PATCH /v1/me/notes` | session | `{ enabled }` — the person's own switch |
 | `POST /v1/notes/:id/audio`, `…/audio/finalize`, `GET …/audio` | write / write / read | phase 2; the memo reserve → presigned PUT → finalize shape, and a 302 to a presigned GET |
-| `POST /v1/notes/ingest` | `@Public` + HMAC, phase 6 | signed, idempotent external ingestion, signature verified inside the handler (the repo's webhook shape) — the one notes route outside the bearer model; the caller sends `X-Knowledge-Key-Id`, `X-Knowledge-Timestamp` and `X-Knowledge-Signature: sha256=<hex>` over `<timestamp>.<raw body>` |
+| `POST /v1/notes/ingest` | `@Public` + HMAC, phase 6 | signed, idempotent external ingestion, signature verified inside the handler (the repo's webhook shape) — the one notes route outside the bearer model; the caller sends `X-Knowledge-Key-Id`, `X-Knowledge-Timestamp` and `X-Knowledge-Signature: sha256=<hex>` over `<timestamp>.<raw body>`. Body: `title`, `source`, `externalId` required; `occurredAt`, `participants`, `projectId`, `auditScope` optional; exactly one of `transcript` / `audioUrl` |
 
 An unknown id, another person's id and an id outside a pinned key's scope all answer the **same bare 404** with no
 title — the memo rule, and for the same reason: confirming existence is a leak.

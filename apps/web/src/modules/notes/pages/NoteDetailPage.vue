@@ -168,6 +168,14 @@ function openFinding(findingId: string) {
 /** When the thing happened, not when the row was made; the template renders this only with a note. */
 const happenedAt = computed(() => note.value?.occurredAt ?? note.value?.createdAt ?? '')
 
+/**
+ * Who the source system said was in the room, joined for the meta line (#1474).
+ * Empty for a note the source named nobody in, and the span is then not
+ * rendered at all — an empty "Participants:" would be a label with nothing
+ * behind it.
+ */
+const participantNames = computed(() => (note.value?.participants ?? []).map((person) => person.name).join(', '))
+
 /** The note is gone: the actions already invalidated the library, so leaving is the whole move. */
 function onDeleted() {
   void router.push('/notes')
@@ -206,6 +214,9 @@ function onDeleted() {
       <p class="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <span>{{ formatDateTime(happenedAt) }}</span>
         <span>{{ t(NOTE_SOURCE_LABEL[note.source]) }}</span>
+        <!-- #1474: who the source system said was in the room, as it named them.
+             A note with none prints no line at all. -->
+        <span v-if="participantNames">{{ t('notes.detail.participants', { names: participantNames }) }}</span>
       </p>
     </template>
 

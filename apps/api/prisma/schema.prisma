@@ -5020,6 +5020,9 @@ model Note {
   /// NoteSegment[] — masked before it is written (one masker per note).
   transcript Json?
   language   String?
+  /// NoteParticipant[] — what the source system said about who was in the
+  /// room; detail only, null when none.
+  participants Json? @map("participants")
   summary    String?
   /// The auditor's error analysis: { wentWrong, cause, fix, findingIds }, the
   /// last successful pass's — `findingIds` are `note_findings` ids of that pass

@@ -556,6 +556,25 @@ test('a purged recording says so, and draws no player', async ({ page, request }
   await expect(page.getByRole('tab', { name: /^Summary/ })).toBeVisible()
 })
 
+test('a note with participants names them in the meta line, and a note with none prints no such line', async ({ page, request }) => {
+  // #1474: the source names the room, the detail's meta line reads it back.
+  const withPeople = await createNote(request, {
+    title: `Notes gate ${RUN} participants`,
+    transcript: PASTE,
+    participants: [{ name: 'Ada' }, { name: 'Boris' }],
+  })
+
+  await page.goto(`/notes/${withPeople.noteId}`)
+  await expect(page.getByText('Participants: Ada, Boris')).toBeVisible()
+
+  // A note the source named nobody in says nothing at all — no bare label.
+  await page.goto(`/notes/${seed.plain.noteId}`)
+  await expect(page.getByText(/^Participants:/)).toHaveCount(0)
+
+  // And the key itself never reaches a reader, in the text or in an attribute.
+  expect(await page.content()).not.toContain('notes.detail.participants')
+})
+
 test('delete confirms by title, returns to the library, and the row is gone', async ({ page, request }) => {
   const title = `Notes gate ${RUN} doomed`
   const doomed = await createNote(request, { title, transcript: PASTE })

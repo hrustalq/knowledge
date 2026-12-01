@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { NoteParticipant, NoteSegment } from '@knowledge/contracts';
+import type { NoteParticipant, NoteSegment, NoteUpload } from '@knowledge/contracts';
 import type { Principal } from '../../auth/principal.js';
 import { readCapped } from '../../common/read-capped.js';
 import { safeFetch } from '../../common/safe-fetch.js';
@@ -11,12 +11,14 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import type { CreateNoteDto } from '../dto/notes.dto.js';
 import { NoteSettingsService } from '../note-settings.service.js';
 import { NoteExternalIdTakenException, NotesService } from '../notes.service.js';
+import { DOWNLOAD_TIMEOUT_MS, download } from './zoom.client.js';
 import { ZoomOauthService } from './zoom-oauth.service.js';
 import {
   parseZoomTranscript,
   ZOOM_RECORDING_COMPLETED,
   ZOOM_URL_VALIDATION,
   ZOOM_WEBHOOK_HEADERS,
+  type ZoomRecordingFile,
   type ZoomRecordingObject,
   type ZoomWebhookEvent,
 } from './zoom-events.js';
@@ -50,23 +52,31 @@ import {
  * topic cut to the contract's 300 characters, `occurredAt` is `start_time`,
  * and the participant list carries the host only — Zoom names no attendee
  * roster in this event, and the full list is the paid report endpoint.
+ * A `TRANSCRIPT` file is parsed into the note's segments; a recording with no
+ * transcript is fetched as its `M4A` and reserved through the same `audio`
+ * create a person's upload uses — bounded by `MEMO_MAX_BYTES`, PUT to the
+ * presigned URL, finalized — so `NotesProcessor` transcribes it exactly as it
+ * does an upload.
  *
  * **Accepted and left alone (202 with nothing).** A host nobody here
  * connected, a grant holder whose account is disabled or whose notes switch is
- * off, a recording with no `TRANSCRIPT` file, and a transcript that will not
- * download or parses to no cues. None of these can become a note by Zoom
- * retrying, so a 4XX would only make Zoom retry a delivery that can never
- * succeed; 7.3 owns the audio half and a half-created draft is worse than an
- * accepted delivery nobody acted on.
+ * off, a recording with neither a transcript nor an `M4A`, a file over the cap,
+ * a download Zoom refuses, and a transcript that will not download or parses to
+ * no cues. None of these can become a note by Zoom retrying, so a 4XX would
+ * only make Zoom retry a delivery that can never succeed; and a half-created
+ * draft is worse than an accepted delivery nobody acted on.
  *
  * **Idempotency and the audit.** The shipped `(ownerId, source, externalId)`
- * unique key is the whole mechanism: a second delivery answers the first
- * note's id with `created: false`, writes no row and claims no audit. A first
- * delivery claims exactly one audit (`claimIngestAudit`), because nothing else
- * would ever read a note nobody claimed. Nothing secret is stored or logged:
- * the download bearer lives in memory for one fetch, and no token, download
- * URL, file password or signature reaches the note, a job payload, a response
- * or a log line.
+ * unique key is the whole mechanism: the owner-scoped read runs before any
+ * download, so a second delivery answers the first note's id with
+ * `created: false`, fetches no file, writes no row and claims no audit. A first
+ * transcript delivery claims exactly one audit (`claimIngestAudit`), because
+ * nothing else would ever read a note nobody claimed; an audio note claims
+ * none here — its transcription settle is what calls `claimAudit`, and a second
+ * claim could hand the auditor a note with no transcript. Nothing secret is
+ * stored or logged: the download bearer lives in memory for one fetch, and no
+ * token, download URL, file password or signature reaches the note, a job
+ * payload, a response or a log line.
  */
 @Injectable()
 export class ZoomWebhookService {
@@ -179,12 +189,10 @@ export class ZoomWebhookService {
     }
     if (!(await this.settings.availableFor(principal))) return this.accepted('the grant holder has notes switched off');
 
-    const file = (object.recording_files ?? []).find(
-      (candidate) => candidate?.file_type === 'TRANSCRIPT' && typeof candidate.download_url === 'string' && candidate.download_url,
-    );
-    if (!file) return this.accepted('the recording carries no transcript');
+    const transcriptFile = this.fileOf(object, 'TRANSCRIPT');
+    if (!transcriptFile) return this.audio(event, object, externalId, principal, ownerId);
 
-    const vtt = await this.transcript(file.download_url!, event.payload?.download_token, ownerId);
+    const vtt = await this.transcript(transcriptFile.download_url!, event.payload?.download_token, ownerId);
     if (vtt === null) return this.accepted('the transcript could not be downloaded');
     const parsed = parseZoomTranscript(vtt);
     if (!parsed.length) return this.accepted('the transcript holds no cues');
@@ -199,6 +207,104 @@ export class ZoomWebhookService {
     return { noteId, created };
   }
 
+  /**
+   * A recording with no transcript still becomes a note (#1492): the `M4A` is
+   * fetched and run through the **same** `audio` create a person's upload uses —
+   * the row is reserved, the bytes are PUT to the presigned URL, and
+   * `finalizeAudio` re-reads the size, moves the note to `transcribing` and
+   * queues its one `transcribe` job, so `NotesProcessor` transcribes it exactly
+   * as it does an upload. Nothing here claims an audit: the transcription
+   * settle does.
+   *
+   * **A replay fetches nothing.** The owner-scoped `(source, externalId)` read
+   * runs before the download and answers an existing note's id whether the
+   * transcript path or this one wrote it, so a delivery repeated after a failure
+   * does not download the file twice. The create's own conflict is still caught
+   * inside `createOrReplay` — the pre-read can race — and there the id is the
+   * answer and the bytes are discarded.
+   *
+   * **A refusal writes no row.** Over the cap, an empty body, a 401 that
+   * survives the refresh and an unreachable Zoom are the accepted-and-empty
+   * answer with one warning: `create` has no source-less refusal to give, and a
+   * `failed` row invented outside it would be a note nobody asked for.
+   */
+  private async audio(
+    event: ZoomWebhookEvent,
+    object: ZoomRecordingObject,
+    externalId: string,
+    principal: Principal,
+    ownerId: string,
+  ): Promise<ZoomWebhookAnswer> {
+    const existing = await this.notes.findByExternalId(principal, 'zoom', externalId);
+    if (existing) return { noteId: existing, created: false };
+
+    const file = this.fileOf(object, 'M4A');
+    if (!file) return this.accepted('the recording carries neither a transcript nor an M4A');
+
+    const maxBytes = this.config.get('MEMO_MAX_BYTES', { infer: true });
+    const issued = event.payload?.download_token?.trim() ?? '';
+    const stored = issued ? null : await this.oauth.tokenFor(ownerId);
+    const bearer = issued || stored;
+    if (!bearer) return this.accepted('the Zoom grant holds no usable access token');
+
+    let answer = await download(file.download_url!, bearer, maxBytes);
+    // One refresh, the shape the transcript path takes: a refused stored token
+    // is handed back as `rejected` (7.1's single-flight refresh), and a second
+    // 401 is the accepted-nothing answer. An issued `download_token` has no
+    // stored token to hand back, so it is never refreshed.
+    if (answer.status === 401 && stored) {
+      const refreshed = await this.oauth.tokenFor(ownerId, stored);
+      if (refreshed) answer = await download(file.download_url!, refreshed, maxBytes);
+    }
+    if (answer.overCap) return this.accepted(`the recording is larger than MEMO_MAX_BYTES (${maxBytes} bytes)`);
+    if (!answer.bytes) {
+      return this.accepted(answer.status === 401 ? 'Zoom refused the recording download token' : 'the recording could not be downloaded');
+    }
+
+    // The size handed to the create is the one the buffer just measured, never a
+    // claim: `uploadFor` signs it into the presigned PUT, so a buffer of another
+    // length would be refused by the store.
+    const reserved = await this.createOrReplay(principal, this.audioFor(object, externalId, answer.bytes.byteLength), externalId);
+    // A replay answers an earlier note's id and the bytes are discarded: the
+    // create reserves an upload only when it won the unique key.
+    if (!reserved.created || !reserved.upload) return { noteId: reserved.noteId, created: reserved.created };
+
+    try {
+      // Plain `fetch`, never `safeFetch`: the presigned URL is this
+      // deployment's own storage capability, and in dev it points at a private
+      // MinIO — `safeFetch` refuses private addresses by design, which would
+      // turn every local delivery into a silent 202. The headers are the
+      // reservation's, verbatim: the type and the length are already signed.
+      // The cast is only the buffer parameter: `readCapped` allocates a plain
+      // `Uint8Array`, and Node's `BodyInit` spells that as `Uint8Array<ArrayBuffer>`.
+      const put = await fetch(reserved.upload.url, {
+        method: reserved.upload.method,
+        headers: reserved.upload.headers,
+        body: answer.bytes as Uint8Array<ArrayBuffer>,
+      });
+      if (!put.ok) throw new Error('the upload was refused');
+      await put.body?.cancel().catch(() => undefined);
+      await this.notes.finalizeAudio(principal, reserved.noteId);
+      return { noteId: reserved.noteId, created: true };
+    } catch {
+      // The row is already written and its key is set: a person can finish the
+      // upload through the shipped `POST /v1/notes/:id/audio` and
+      // `/:id/audio/finalize`, and a 5XX here would only buy a Zoom retry that
+      // the replay branch answers without re-uploading.
+      this.logger.warn('zoom recording: the audio was reserved but not finalized — the note stays a draft and the audio routes can finish it');
+      return { noteId: reserved.noteId, created: true };
+    }
+  }
+
+  /** The first recording file of one `file_type` Zoom gave a download URL for, or null. */
+  private fileOf(object: ZoomRecordingObject, fileType: string): ZoomRecordingFile | null {
+    return (
+      (object.recording_files ?? []).find(
+        (candidate) => candidate?.file_type === fileType && typeof candidate.download_url === 'string' && candidate.download_url,
+      ) ?? null
+    );
+  }
+
   /** The person whose Zoom account completed the recording: one sealed `credentials` row, matched on Zoom's user id. */
   private async ownerOf(hostId: string): Promise<string | null> {
     const grant = await this.prisma.credential.findFirst({
@@ -209,8 +315,17 @@ export class ZoomWebhookService {
     return grant?.userId ?? null;
   }
 
-  /** The create's body: the host as the one participant, the topic as the title, the instance as the key. */
-  private noteFor(object: ZoomRecordingObject, externalId: string, transcript: NoteSegment[]): CreateNoteDto {
+  /**
+   * The fields both kinds of recording write — the topic (trimmed, cut to the
+   * contract's 300) as the title, the instance UUID as the ingestion key, the
+   * start time, and the host as the one participant. One builder, so a
+   * transcript note and an audio note cannot disagree about who the recording
+   * was or when it happened.
+   */
+  private noteFields(
+    object: ZoomRecordingObject,
+    externalId: string,
+  ): Pick<CreateNoteDto, 'title' | 'source' | 'externalId' | 'occurredAt' | 'participants'> {
     const title = (object.topic ?? '').trim().slice(0, TITLE_MAX) || ZOOM_FALLBACK_TITLE;
     // Zoom's event names the host and, when the account recorded itself, its own
     // participant record; a full attendee roster is the paid report endpoint.
@@ -220,9 +335,26 @@ export class ZoomWebhookService {
       title,
       source: 'zoom',
       externalId,
-      transcript,
       ...(object.start_time ? { occurredAt: object.start_time } : {}),
       ...(participants.length ? { participants } : {}),
+    };
+  }
+
+  /** The transcript path's body: the shared fields and the parsed cues, nothing that reserves a recording. */
+  private noteFor(object: ZoomRecordingObject, externalId: string, transcript: NoteSegment[]): CreateNoteDto {
+    return { ...this.noteFields(object, externalId), transcript };
+  }
+
+  /**
+   * The audio path's body: the shared fields and the reservation. No
+   * `durationSeconds` — nobody here knows the length, and the processor's own
+   * probe is what enforces `MEMO_MAX_MINUTES` — and `noteExtensionFor` picks
+   * `.m4a` from the name, so the stored type is the format's own.
+   */
+  private audioFor(object: ZoomRecordingObject, externalId: string, sizeBytes: number): CreateNoteDto {
+    return {
+      ...this.noteFields(object, externalId),
+      audio: { filename: 'recording.m4a', contentType: 'audio/mp4', sizeBytes },
     };
   }
 
@@ -281,20 +413,23 @@ export class ZoomWebhookService {
   // --- the write ---
 
   /**
-   * The first delivery's note and the replay's answer, exactly as
+   * The first delivery's create and the replay's answer, exactly as
    * `NoteIngestController.createOrReplay` does it: the create's own conflict
    * class is caught (never a pre-read that races the insert), and the read
    * that follows is owner-scoped, so a row that vanished between the conflict
-   * and the read rethrows the conflict instead of inventing an id.
+   * and the read rethrows the conflict instead of inventing an id. The create's
+   * own answer is handed back, upload included — the audio path needs it, the
+   * transcript path ignores it — and a replay carries none, because the row it
+   * answers already has, or will never have, its own.
    */
   private async createOrReplay(
     principal: Principal,
     dto: CreateNoteDto,
     externalId: string,
-  ): Promise<{ noteId: string; created: boolean }> {
+  ): Promise<{ noteId: string; created: boolean; upload?: NoteUpload }> {
     try {
-      const { note } = await this.notes.create(principal, dto);
-      return { noteId: note.noteId, created: true };
+      const { note, upload } = await this.notes.create(principal, dto);
+      return { noteId: note.noteId, created: true, ...(upload ? { upload } : {}) };
     } catch (error) {
       if (!(error instanceof NoteExternalIdTakenException)) throw error;
       const existing = await this.notes.findByExternalId(principal, 'zoom', externalId);
@@ -330,8 +465,6 @@ export interface ZoomWebhookReceipt {
 
 /** Zoom's stamp is signed into the string, so a replay is bounded by five minutes on each side. */
 const STAMP_TOLERANCE_SECONDS = 300;
-/** The token endpoint's own timeout; a transcript download is a file fetch, not a round trip. */
-const DOWNLOAD_TIMEOUT_MS = 30_000;
 /** `CreateNoteDto`'s limits, applied here because this path writes no HTTP body through the DTO. */
 const TITLE_MAX = 300;
 const SEGMENTS_MAX = 2_000;

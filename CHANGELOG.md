@@ -17,6 +17,21 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A Zoom recording with no transcript arrives as audio (#1492, phase 7.3 of voice notes).** A
+  `recording.completed` whose files carry no `TRANSCRIPT` file no longer stops at an accepted-and-empty delivery:
+  the adapter fetches the recording's `M4A` and runs it through the same `audio` create a person's upload uses —
+  the row is reserved, the bytes are PUT to the presigned URL and `finalizeAudio` re-reads the size from the
+  bucket, moves the note to `transcribing` and queues its one `transcribe` job, so `NotesProcessor` transcribes
+  it exactly as it does an upload. The download is bounded by `MEMO_MAX_BYTES` and read over the response body
+  rather than trusted from `Content-Length`, uses the payload's `download_token` when Zoom sent one and the
+  grant's access token otherwise with one refresh on a 401, and all of it lives in memory only. The
+  owner-scoped `(owner, source, externalId)` read runs before any HTTP, so a repeated delivery answers the first
+  note's id, downloads nothing and queues nothing; a recording with neither a transcript nor an `M4A`, a file over
+  the cap, an empty body and a download Zoom refuses are accepted with a 202 and one warning, and a failed PUT or
+  finalize leaves a `draft` the shipped `POST /v1/notes/:id/audio` and `/:id/audio/finalize` can finish. A
+  passcode-protected recording and a video-only (`MP4`) recording are left alone: neither password handling nor
+  transcoding is something this repo does.
+
 - **The Zoom event door and a transcript note (#1491, phase 7.2 of voice notes).** Zoom's app-level
   subscription reaches `POST /v1/zoom/webhook` — outside `/v1/notes`, `@Public` and absent from the
   OpenAPI document, with the app Secret Token's signature as the whole authentication:

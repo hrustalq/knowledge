@@ -137,6 +137,7 @@ const duplicate = () =>
 function fakePrisma() {
   const notes: Array<Record<string, unknown>> = [];
   const keys: Array<Record<string, unknown>> = [];
+  const jobs: Array<Record<string, unknown>> = [];
   let inserted: Record<string, unknown> | null = null;
   const prisma = {
     note: {
@@ -169,7 +170,13 @@ function fakePrisma() {
       delete: vi.fn().mockResolvedValue(undefined),
     },
     noteJob: {
-      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: 'job-1', ...data })),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        // The row lands in the table: "the job row stays after a failed
+        // enqueue" is a claim about the table, not about the call count.
+        const row = { id: `job-${jobs.length + 1}`, status: 'queued', ...data };
+        jobs.push(row);
+        return row;
+      }),
       findFirst: vi.fn().mockResolvedValue(null),
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
@@ -223,6 +230,7 @@ function fakePrisma() {
     $transaction: vi.fn(async (fn: (tx: typeof prisma) => unknown) => fn(prisma)),
     __notes: notes,
     __keys: keys,
+    __jobs: jobs,
   };
 }
 
@@ -688,8 +696,12 @@ describe('#1474 — the ingest payload and the one audit', () => {
 
     await deliver(h, transcriptBody());
 
+    // The claim was attempted and lost — never skipped: an early return before
+    // the lease would make the two assertions below pass for the wrong reason.
+    expect(h.prisma.note.updateMany).toHaveBeenCalledTimes(1);
     expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
     expect(h.producer.enqueue).not.toHaveBeenCalled();
+    expect(h.prisma.__jobs).toHaveLength(0);
   });
 
   it('a failed enqueue is not swallowed: the queued row stays and the request fails', async () => {
@@ -700,9 +712,12 @@ describe('#1474 — the ingest payload and the one audit', () => {
 
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toBe('queue down');
-    // The lease and the job row committed before the enqueue, so the outbox
-    // relay owns the work even though this request answered 500.
+    // The lease and the job row committed before the enqueue, and nothing
+    // rolled them back: the outbox relay owns the work even though this
+    // request answered 500.
     expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(h.prisma.__jobs).toHaveLength(1);
+    expect(h.prisma.__jobs[0]).toMatchObject({ noteId: 'n1', type: 'audit', status: 'queued' });
   });
 
   it('an audioUrl delivery claims nothing here: its transcription settle owns the audit', async () => {
@@ -742,6 +757,10 @@ describe('#1474 — the ingest payload and the one audit', () => {
     expect(await errors(transcriptBody({ participants: [{ name: 'Ada' }] }))).toBe(0);
     // An empty list is a valid body; it stores NULL (the case above).
     expect(await errors(transcriptBody({ participants: [] }))).toBe(0);
+    // The caps are boundaries, not approximations: 40 names of 200 characters
+    // are accepted, or a stricter cap would pass the refusals below unseen.
+    expect(await errors(transcriptBody({ participants: Array.from({ length: 40 }, (_, i) => ({ name: `P${i}` })) }))).toBe(0);
+    expect(await errors(transcriptBody({ participants: [{ name: 'x'.repeat(200) }] }))).toBe(0);
     expect(await errors(transcriptBody({ participants: Array.from({ length: 41 }, (_, i) => ({ name: `P${i}` })) }))).toBeGreaterThan(0);
     expect(await errors(transcriptBody({ participants: [{ name: 'x'.repeat(201) }] }))).toBeGreaterThan(0);
     expect(await errors(transcriptBody({ participants: [{ name: '   ' }] }))).toBeGreaterThan(0);
@@ -780,6 +799,11 @@ describe('#1474 — the ingest payload and the one audit', () => {
     const restrictedError = await deliver(restricted, transcriptBody({ projectId: 'p9' })).catch((e: unknown) => e);
     expect(restrictedError).toBeInstanceOf(BadRequestException);
     expect(messageOf(restrictedError)).toBe('error.project.notFound');
+    // Nothing at all: a job enqueued before the scope check would be work on a
+    // note that was never written.
     expect(restricted.prisma.note.create).not.toHaveBeenCalled();
+    expect(restricted.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(restricted.prisma.__jobs).toHaveLength(0);
+    expect(restricted.producer.enqueue).not.toHaveBeenCalled();
   });
 });

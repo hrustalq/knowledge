@@ -21,7 +21,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { NOTE_AUDIT_MODES, NOTE_STATUSES, type NoteAuditMode, type NoteStatus } from '@knowledge/contracts';
+import { NOTE_AUDIT_MODES, NOTE_SOURCES, NOTE_STATUSES, type NoteAuditMode, type NoteSource, type NoteStatus } from '@knowledge/contracts';
 import { vmsg } from '../../common/validation.js';
 
 /** One stretch of speech as the caller sends it. Masked before it is stored; `speaker` is a label, never a person id. */
@@ -91,8 +91,9 @@ export class ReserveNoteAudioDto extends NoteAudioDto {}
 
 /**
  * A create: a transcript-first one (`manual`, `ready`) or an audio reservation
- * (`audio`, `draft`). `source` and `externalId` are not fields here — they
- * arrive with ingestion (#1397).
+ * (`audio`, `draft`). `source` and `externalId` came with ingestion (#1473):
+ * they are optional, the doc's `POST /v1/notes` row already promised them, and
+ * an absent source is derived as it always was.
  */
 export class CreateNoteDto {
   @ApiProperty({ description: 'The note’s own title; trimmed, never a page’s title' })
@@ -101,6 +102,19 @@ export class CreateNoteDto {
   @IsNotEmpty()
   @MaxLength(300, { message: vmsg('maxLength') })
   title!: string;
+
+  @ApiPropertyOptional({ enum: NOTE_SOURCES, description: 'Where the note came from; absent derives it — transcript → manual, recording → audio' })
+  @IsOptional()
+  @IsIn(NOTE_SOURCES as readonly string[], { message: vmsg('isIn') })
+  source?: NoteSource;
+
+  @ApiPropertyOptional({ description: 'The source system’s record id; with the source it is the note’s ingestion key, so a duplicate is a 409' })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200, { message: vmsg('maxLength') })
+  externalId?: string;
 
   /**
    * Required for a transcript create, skipped when `audio` reserves the

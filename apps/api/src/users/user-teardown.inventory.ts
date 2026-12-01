@@ -47,6 +47,9 @@ export const USER_TEARDOWN = {
   ExternalIdentity: 'delete',
   // A preference of a person who no longer exists has nothing to keep.
   NoteSettings: 'delete',
+  // A credential, not the person's work (#1473): an ingestion key nobody can
+  // revoke is a way back into notes that no longer have a reader.
+  NoteIngestKey: 'delete',
   // Work for a note nobody can read again (#1393, transcription): it goes with the account.
   NoteJob: 'delete',
 

@@ -807,10 +807,23 @@ export const envSchema = z.object({
   /**
    * The notes ceiling (#1390, docs/features/88): a note is a person's own row,
    * outside every workspace, and this is the server-wide switch over it. Off,
-   * every `/v1/notes` route 404s and the `notes` toolset is never offered. No
-   * route mounts before #1408, so it ships off and changes nothing yet.
+   * every `/v1/notes` route 404s, the signed ingest route 404s for every key's
+   * owner, and the `notes` toolset is never offered.
    */
   NOTES_ENABLED: boolish(false),
+
+  /**
+   * The largest signed delivery `POST /v1/notes/ingest` accepts (#1473): the
+   * raw body is measured before any row is read, and over it is a 413. A
+   * transcript is small — 1 MiB is a long meeting's worth of segments.
+   */
+  NOTE_INGEST_MAX_BYTES: z.coerce.number().int().positive().default(1_048_576),
+  /**
+   * Signed deliveries one key — and one owner + source — may make a minute
+   * (#1473); over it is a 429 with `Retry-After`. Two counters, one budget: a
+   * single integration cannot spend another key's or another source's.
+   */
+  NOTE_INGEST_RATE_PER_MIN: z.coerce.number().int().positive().default(60),
 
   /**
    * Git remote (#636, docs/features/71). Commit emails are

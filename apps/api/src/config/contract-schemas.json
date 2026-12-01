@@ -17908,6 +17908,20 @@
       "mergeRequests"
     ]
   },
+  "ListNoteIngestKeysResponse": {
+    "type": "object",
+    "properties": {
+      "keys": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteIngestKeySummary"
+        }
+      }
+    },
+    "required": [
+      "keys"
+    ]
+  },
   "ListNotificationSubscriptionsResponse": {
     "type": "object",
     "properties": {
@@ -20950,6 +20964,90 @@
       "auditScope",
       "createdAt",
       "updatedAt"
+    ]
+  },
+  "NoteIngestKeyMintResponse": {
+    "type": "object",
+    "properties": {
+      "keyId": {
+        "type": "string"
+      },
+      "secret": {
+        "type": "string"
+      },
+      "prefix": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/NoteIngestSource"
+      },
+      "label": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "keyId",
+      "secret",
+      "prefix",
+      "source",
+      "label"
+    ]
+  },
+  "NoteIngestKeySummary": {
+    "type": "object",
+    "properties": {
+      "keyId": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/NoteIngestSource"
+      },
+      "label": {
+        "type": "string"
+      },
+      "prefix": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "lastUsedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "revokedAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "keyId",
+      "source",
+      "label",
+      "prefix",
+      "createdAt",
+      "lastUsedAt",
+      "revokedAt"
+    ]
+  },
+  "NoteIngestResponse": {
+    "type": "object",
+    "properties": {
+      "noteId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "noteId"
+    ]
+  },
+  "NoteIngestSource": {
+    "type": "string",
+    "enum": [
+      "plaud",
+      "zoom",
+      "slack",
+      "webhook"
     ]
   },
   "NoteListResponse": {

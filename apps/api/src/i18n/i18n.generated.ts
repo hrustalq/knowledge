@@ -1053,6 +1053,13 @@ export type I18nTranslations = {
             "auditRunning": string;
             "auditNoteMissing": string;
             "speaker": string;
+            "ingestUnauthorized": string;
+            "ingestSource": string;
+            "ingestTooLarge": string;
+            "ingestRateLimited": string;
+            "ingestKeyExists": string;
+            "ingestKeyRevoked": string;
+            "externalIdExists": string;
         };
         "ingestionJob": {
             "notFound": string;

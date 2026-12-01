@@ -36,6 +36,7 @@ import { formatBytes } from '../common/format-bytes.js';
 import { createMasker } from '../common/mask.js';
 import { assertSafeExternalUrl } from '../common/safe-url.js';
 import { t } from '../i18n/t.js';
+import { asLocale } from '../i18n/locale.js';
 import { canSeeProject } from '../permissions/access-scope.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -58,6 +59,18 @@ type NoteRow = Omit<Note, 'transcript'>;
 
 /** `<ISO createdAt>|<uuid>`, the list's opaque keyset cursor. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * `(owner, source, externalId)` already names a note (#1473). The REST create
+ * answers 409; the signed ingest route recognizes exactly this class and
+ * answers the replay with the note the first delivery wrote. Its own class, so
+ * a conflict another writer grows later is never mistaken for a replay.
+ */
+export class NoteExternalIdTakenException extends ConflictException {
+  constructor() {
+    super(t('error.note.externalIdExists'));
+  }
+}
 
 /**
  * Notes (#1390, docs/features/88), the controller-free half: the REST
@@ -107,10 +120,37 @@ export class NotesService {
   }
 
   /**
+   * The principal a signed delivery acts as (#1473): the key's owner, with the
+   * language their account stored — a webhook has no `Accept-Language` to ask,
+   * and the note's `locale` is frozen from the principal. `principalFor`
+   * refuses a disabled person; whether notes exist for them at all is still
+   * `assertEnabled`'s to answer, so a switched-off owner meets the same bare
+   * 404 a person does.
+   */
+  async ownerPrincipal(ownerId: string): Promise<Principal> {
+    const owner = await this.prisma.user.findUnique({ where: { id: ownerId }, select: { locale: true } });
+    return this.roles.principalFor(ownerId, asLocale(owner?.locale));
+  }
+
+  /**
+   * The note a replayed delivery already wrote (#1473), or null. Owner-scoped
+   * by the same predicate every read uses; a row deleted between the conflict
+   * and this read is an honest null, and the caller rethrows the conflict.
+   */
+  async findByExternalId(principal: Principal, source: string, externalId: string): Promise<string | null> {
+    const row = await this.prisma.note.findFirst({
+      where: { ...noteFilterFor(noteScopeFor(principal)), source, externalId },
+      select: { id: true },
+    });
+    return row?.id ?? null;
+  }
+
+  /**
    * Create a note in one write, from exactly one source.
    *
-   * A **transcript create** is `manual`, the caller's language frozen into
-   * `locale`, and it answers `ready` — but it is inserted `indexing`, and the
+   * A **transcript create** is `manual` (or the caller's own `source`, #1473),
+   * with the caller's language frozen into `locale`, and it answers `ready` —
+   * but it is inserted `indexing`, and the
    * flip follows the note's own index in the same call (#1395). The vectors are
    * an enhancement: the lexical leg needs nothing but the stored transcript, so
    * a failed embed is logged and the note still becomes `ready`. A row stranded
@@ -125,8 +165,9 @@ export class NotesService {
    * reference is a note whose mentions nobody wrote. It answers `{ note }` and
    * no `upload`.
    *
-   * An **audio create** reserves a recording instead: `source: 'audio'`,
-   * `status: 'draft'`, no transcript, and the answer carries the presigned PUT.
+   * An **audio create** reserves a recording instead: `source: 'audio'` (or
+   * the caller's own `source`, #1473), `status: 'draft'`, no transcript, and
+   * the answer carries the presigned PUT.
    * The format, the claimed size and the claimed length are refused up front —
    * a two-hour file told it is the wrong type once it has finished uploading is
    * the rudest thing a form can do. The row is written first and its key second,
@@ -160,6 +201,13 @@ export class NotesService {
    * 400 the PATCH answers, so a create cannot produce the incoherent
    * `(workspace_id, project_id)` pair either. Filing grants nothing: the row
    * belongs to `ownerId` alone.
+   *
+   * An ingestion caller may name its own `source` and `externalId` (#1473):
+   * both are written as given, and their unique index is the ingestion key —
+   * a second note for the same source record is a 409
+   * (`NoteExternalIdTakenException`), which the signed route turns into the
+   * replay answer. An absent source is derived exactly as before: a transcript
+   * is `manual`, a reservation or a link is `audio`.
    */
   async create(principal: Principal, dto: CreateNoteDto): Promise<CreateNoteResponse> {
     // Exactly one source, counted over three: `@ValidateIf` can skip a rule but
@@ -184,19 +232,18 @@ export class NotesService {
       throw new BadRequestException(t('error.project.notFound', { id: project.id }));
     }
     if (dto.audio && audioExt) {
-      const row = await this.prisma.note.create({
-        data: {
-          ownerId: principal.userId,
-          source: 'audio',
-          status: 'draft',
-          locale: principal.savedLocale ?? principal.locale,
-          title: dto.title.trim(),
-          // Placeholder: the key needs the id the insert just minted.
-          audioKey: '',
-          ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
-          ...(project ? { projectId: project.id } : {}),
-          workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
-        },
+      const row = await this.insertNote(this.prisma, {
+        ownerId: principal.userId,
+        source: dto.source ?? 'audio',
+        externalId: dto.externalId ?? null,
+        status: 'draft',
+        locale: principal.savedLocale ?? principal.locale,
+        title: dto.title.trim(),
+        // Placeholder: the key needs the id the insert just minted.
+        audioKey: '',
+        ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
+        ...(project ? { projectId: project.id } : {}),
+        workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
       });
       const audioKey = this.storage.noteObjectKey(principal.userId, row.id, `source${audioExt}`);
       const updated = await this.prisma.note.update({ where: { id: row.id }, data: { audioKey } });
@@ -211,17 +258,16 @@ export class NotesService {
       // the link must be there. The enqueue follows the commit (finalize's
       // shape); a lost one is the relay's problem.
       const { note, job } = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.note.create({
-          data: {
-            ownerId: principal.userId,
-            source: 'audio',
-            status: 'draft',
-            locale: principal.savedLocale ?? principal.locale,
-            title: dto.title.trim(),
-            ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
-            ...(project ? { projectId: project.id } : {}),
-            workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
-          },
+        const created = await this.insertNote(tx, {
+          ownerId: principal.userId,
+          source: dto.source ?? 'audio',
+          externalId: dto.externalId ?? null,
+          status: 'draft',
+          locale: principal.savedLocale ?? principal.locale,
+          title: dto.title.trim(),
+          ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
+          ...(project ? { projectId: project.id } : {}),
+          workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
         });
         const jobRow = await tx.noteJob.create({
           data: { noteId: created.id, type: 'transcribe', payload: { audioUrl } },
@@ -249,21 +295,20 @@ export class NotesService {
       extractMentionedReferences(transcript),
     );
     const row = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.note.create({
-        data: {
-          ownerId: principal.userId,
-          source: 'manual',
-          // #1395: the note is searchable once its chunks exist; the flip to
-          // `ready` follows the index attempt, whatever its outcome.
-          status: 'indexing',
-          locale: principal.savedLocale ?? principal.locale,
-          title: dto.title.trim(),
-          transcript: transcript as unknown as Prisma.InputJsonValue,
-          ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
-          ...(dto.language ? { language: dto.language } : {}),
-          ...(project ? { projectId: project.id } : {}),
-          workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
-        },
+      const created = await this.insertNote(tx, {
+        ownerId: principal.userId,
+        source: dto.source ?? 'manual',
+        externalId: dto.externalId ?? null,
+        // #1395: the note is searchable once its chunks exist; the flip to
+        // `ready` follows the index attempt, whatever its outcome.
+        status: 'indexing',
+        locale: principal.savedLocale ?? principal.locale,
+        title: dto.title.trim(),
+        transcript: transcript as unknown as Prisma.InputJsonValue,
+        ...(dto.occurredAt ? { occurredAt: new Date(dto.occurredAt) } : {}),
+        ...(dto.language ? { language: dto.language } : {}),
+        ...(project ? { projectId: project.id } : {}),
+        workspaceId: project?.workspaceId ?? filedWorkspace(pin, dto.workspaceId),
       });
       // The transcript and the mentions it names are one write set.
       await replaceMentionedReferences(tx, created.id, references);
@@ -671,6 +716,25 @@ export class NotesService {
       );
     }
     return { deleted: true };
+  }
+
+  /**
+   * The one insert every create branch makes, and the ingestion key's own
+   * refusal (#1473): `notes` has a single unique constraint,
+   * `(owner_id, source, external_id)`, so a P2002 from this insert is a second
+   * note for the same source record — a 409 `error.note.externalIdExists` on
+   * REST and MCP. A caller that is replaying a signed delivery catches exactly
+   * this class and answers the note the first delivery wrote.
+   */
+  private async insertNote(client: Prisma.TransactionClient, data: Prisma.NoteUncheckedCreateInput): Promise<Note> {
+    try {
+      return await client.note.create({ data });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new NoteExternalIdTakenException();
+      }
+      throw error;
+    }
   }
 
   /**

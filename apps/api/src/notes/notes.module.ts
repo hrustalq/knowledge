@@ -10,6 +10,10 @@ import { NoteIngestKeysController } from './note-ingest-keys.controller.js';
 import { NoteIngestKeysService } from './note-ingest-keys.service.js';
 import { NotesCoreModule } from './notes-core.module.js';
 import { NotesController } from './notes.controller.js';
+import { SlackController } from './slack/slack.controller.js';
+import { SlackEventsController } from './slack/slack-events.controller.js';
+import { SlackEventsService } from './slack/slack-events.service.js';
+import { SlackOauthService } from './slack/slack-oauth.service.js';
 import { ZoomController } from './zoom/zoom.controller.js';
 import { ZoomOauthService } from './zoom/zoom-oauth.service.js';
 import { ZoomWebhookController } from './zoom/zoom-webhook.controller.js';
@@ -41,16 +45,33 @@ import { ZoomWebhookService } from './zoom/zoom-webhook.service.js';
  * `NotesService.create` the signed ingest route calls, as the grant holder's
  * principal. No ingest key is minted for it, and no row is written for a
  * delivery no note can come from.
+ *
+ * The Slack pair (#1493) is the same shape with two callers on one route:
+ * `SlackController` is the person's grant (public at its callback, session-only
+ * elsewhere, also under `v1/slack`), and `SlackEventsController` is the app's
+ * request URL — `@Public`, `@ApiExcludeEndpoint`, the signing secret over the
+ * raw body — which takes the Events API's JSON and a `/note` command's
+ * urlencoded body and writes through that same create.
  */
 @Module({
   imports: [NotesCoreModule, AiModule, AuthCoreModule, PermissionsCoreModule, RedisModule],
-  controllers: [NotesController, NoteIngestKeysController, NoteIngestController, ZoomController, ZoomWebhookController],
+  controllers: [
+    NotesController,
+    NoteIngestKeysController,
+    NoteIngestController,
+    ZoomController,
+    ZoomWebhookController,
+    SlackController,
+    SlackEventsController,
+  ],
   providers: [
     NoteProposalSweeper,
     NoteIngestKeysService,
     PublicRateLimiter,
     ZoomOauthService,
     ZoomWebhookService,
+    SlackOauthService,
+    SlackEventsService,
   ],
 })
 export class NotesModule {}

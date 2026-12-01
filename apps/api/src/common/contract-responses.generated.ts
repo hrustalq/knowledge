@@ -287,6 +287,8 @@ import type {
   NoteListResponse,
   NoteSearchResponse,
   NoteSettingsResponse,
+  NoteSlackAuthorizeResponse,
+  NoteSlackLinkResponse,
   NoteZoomAuthorizeResponse,
   NoteZoomLinkResponse,
   NotificationPreferences,
@@ -697,6 +699,8 @@ export interface ContractResponses {
   NoteListResponse: NoteListResponse;
   NoteSearchResponse: NoteSearchResponse;
   NoteSettingsResponse: NoteSettingsResponse;
+  NoteSlackAuthorizeResponse: NoteSlackAuthorizeResponse;
+  NoteSlackLinkResponse: NoteSlackLinkResponse;
   NoteZoomAuthorizeResponse: NoteZoomAuthorizeResponse;
   NoteZoomLinkResponse: NoteZoomLinkResponse;
   NotificationPreferences: NotificationPreferences;

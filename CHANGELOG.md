@@ -17,6 +17,38 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The Slack app and a transcript delivery (#1493, phase 7.4 of voice notes).** A person can now
+  connect their own Slack account — a per-person OAuth v2 grant held as a sealed `credentials` row
+  (`provider: 'slack'`, `method: 'oauth'`, the account being Slack's `team:user` pair) with
+  `GET /v1/slack`, `GET /v1/slack/authorize`, `DELETE /v1/slack` and the public
+  `GET /v1/slack/callback` — and their transcripts arrive as notes through one app-level door,
+  `POST /v1/slack/events`. That route is `@Public` and absent from the OpenAPI document, and the
+  app's Signing Secret is its whole authentication: `X-Slack-Signature: v0=<hex>` over
+  `v0:<timestamp>:<raw body>`, constant-time, with a stamp more than 300 s off refused, checked over
+  the Events API's JSON *and* a slash command's urlencoded body (the same raw-body hook covers both
+  parsers). `url_verification` echoes `{ challenge }` and stores nothing.
+
+  A shared `.vtt` (through the WebVTT reader Zoom already uses, now `notes/notes-vtt.ts`) or a
+  `.txt`/`.md` file becomes one note with `source: 'slack'` as the sharer's principal and the file's
+  id as `externalId`, so Slack's retry and a re-share answer the first note with no second row, no
+  second fetch and no second audit claim. A `/note` command answers Slack's empty 200 within its
+  three seconds and creates the note after the acknowledgement; its text over 3 000 characters is
+  refused in the reply with the validation message and writes nothing, never truncated. A command has
+  no source record — `externalId: null`, deduped only by `X-Slack-Retry-Num` for a retry — so the
+  same text sent twice is two notes. The download is `files.info` → `url_private_download` with the
+  person's token, bounded by `FETCH_MAX_BYTES` and in memory only: no token, private URL or permalink
+  reaches a note, a job payload, a response or a log line. Anyone with no grant, a disabled account
+  or notes switched off is answered 200 with nothing, and a shared `mp4`/`pdf`/image is accepted and
+  ignored — Slack exposes no audio for a file share, so this path writes transcript notes only.
+
+  **Operations:** three new env vars, all default empty: `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`
+  (the app's OAuth credentials — an empty client id leaves connecting an account unoffered) and
+  `SLACK_SIGNING_SECRET` (the app's *Signing Secret*, which refuses every delivery, the handshake
+  included, while empty). Register `${API_PUBLIC_URL}/v1/slack/callback` as the redirect URL, the
+  user scopes `files:read` and `users:read`, `${API_PUBLIC_URL}/v1/slack/events` as the Event
+  Subscriptions Request URL (`file_shared`), and the same URL as the `/note` slash command's.
+  Without them nothing changes: no route is offered and no delivery is accepted.
+
 - **A Zoom recording with no transcript arrives as audio (#1492, phase 7.3 of voice notes).** A
   `recording.completed` whose files carry no `TRANSCRIPT` file no longer stops at an accepted-and-empty delivery:
   the adapter fetches the recording's `M4A` and runs it through the same `audio` create a person's upload uses —

@@ -467,7 +467,15 @@ token, parsed into segments with its `<v Name>` speakers, and the bearer lives i
 switched-off owner, a recording with neither a transcript nor an `M4A`, a file over the cap and a download Zoom refuses
 stay **202 with nothing**, never a 4XX: Zoom retries a failed delivery, and none of these can become a note by
 retrying. A replay answers the first note's id, writes no row and claims no audit. `ZOOM_EVENT_SECRET` empty refuses
-every delivery, the handshake included, and is the off switch.
+every delivery, the handshake included, and is the off switch. Slack's app-level Request URL delivers `file_shared`
+and `/note` to `POST /v1/slack/events` — outside `/v1/notes` as well, `@Public` and absent from the OpenAPI document —
+with the app Signing Secret's signature (`X-Slack-Signature: v0=<hex>` over `v0:<x-slack-request-timestamp>:<raw
+body>`, HMAC-SHA256 under `SLACK_SIGNING_SECRET`, constant-time, a stamp more than 300 s from now refused) as the
+whole authentication over the Events API's JSON and a command's urlencoded body alike, and `url_verification`
+answered with `{ challenge }` and nothing stored. A shared `.vtt` or `.txt`/`.md` file or a `/note` body becomes one
+note with `source: 'slack'` as the sharer's principal — `externalId` the file's id, so a re-share replays, while a
+command has none, and a command's text over 3 000 characters is refused in the reply, never truncated — and a share
+from a person with no grant is 200 with nothing.
 
 ### MCP
 

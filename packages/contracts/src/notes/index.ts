@@ -519,3 +519,33 @@ export interface NoteZoomLinkResponse {
 export interface NoteZoomAuthorizeResponse {
   url: string | null;
 }
+
+/**
+ * The state of a person's Slack grant (#1493): whether the deployment can
+ * connect one, whether this person has, and what the account is called. Never
+ * a token, a ciphertext or the signing secret — the grant is the API's to use
+ * and the person's to see the name of.
+ *
+ * The shape is `NoteZoomLinkResponse`'s so a settings card reads both grants
+ * the same way. `expiresAt` is **always null here**: a Slack user token lives
+ * until it is revoked unless the app turns token rotation on, and this repo's
+ * app does not — the field stays for the shared shape, not for a value.
+ */
+export interface NoteSlackLinkResponse {
+  /** False when `SLACK_CLIENT_ID`/`_SECRET` are unset: the feature is off, not broken. */
+  available: boolean;
+  connected: boolean;
+  /** Slack's own name for the person — `profile.real_name`, else its email, else the handle. */
+  accountLabel: string | null;
+  /** Always null: this grant stores no expiry (see above). */
+  expiresAt: string | null;
+}
+
+/**
+ * Where to send the browser to connect Slack (#1493). `url` is null when the
+ * deployment has no Slack app configured — the card renders that as "not
+ * offered" rather than as an error.
+ */
+export interface NoteSlackAuthorizeResponse {
+  url: string | null;
+}

@@ -8,7 +8,7 @@ import { NoteSettingsService } from '../src/notes/note-settings.service.js';
 import { NotesService } from '../src/notes/notes.service.js';
 import { StorageService } from '../src/storage/storage.service.js';
 import { NOTE_AUDIT_JOB } from '../src/notes/notes.constants.js';
-import { parseZoomTranscript, ZOOM_WEBHOOK_HEADERS } from '../src/notes/zoom/zoom-events.js';
+import { ZOOM_WEBHOOK_HEADERS } from '../src/notes/zoom/zoom-events.js';
 import { ZoomWebhookController } from '../src/notes/zoom/zoom-webhook.controller.js';
 import { ZoomWebhookService } from '../src/notes/zoom/zoom-webhook.service.js';
 
@@ -959,27 +959,5 @@ describe('a Zoom recording with no transcript (#1492)', () => {
     warn.mockRestore();
     log.mockRestore();
     error.mockRestore();
-  });
-});
-
-describe('parseZoomTranscript (#1491)', () => {
-  it('keeps cue boundaries in seconds and the voice, and drops headers, settings and empty cues', () => {
-    expect(parseZoomTranscript(VTT)).toEqual([
-      { i: 0, start: 0, end: 2.5, text: 'Welcome everyone.', speaker: 'Host' },
-      { i: 1, start: 3, end: 5.25, text: 'Second line continues here.' },
-    ]);
-  });
-
-  it('accepts the MM:SS clock and an empty cue leaves no hole in the indexes', () => {
-    const vtt = ['WEBVTT', '', '00:05.000 --> 00:07.000', 'first', '', '00:08.000 --> 00:09.000', '   ', '', '00:10.000 --> 00:12.000', 'third', ''].join('\n');
-    expect(parseZoomTranscript(vtt)).toEqual([
-      { i: 0, start: 5, end: 7, text: 'first' },
-      { i: 1, start: 10, end: 12, text: 'third' },
-    ]);
-  });
-
-  it('answers nothing for a file that is not a transcript', () => {
-    expect(parseZoomTranscript('WEBVTT\n\nNOTE no cues here\n')).toEqual([]);
-    expect(parseZoomTranscript('')).toEqual([]);
   });
 });

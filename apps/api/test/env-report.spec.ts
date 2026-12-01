@@ -56,6 +56,13 @@ describe('env report (#1237)', () => {
     // The Zoom grant is the notes feature's, not the connectors page's (#1490).
     expect(envGroupOf('ZOOM_OAUTH_CLIENT_ID')).toBe('notes');
     expect(envGroupOf('ZOOM_OAUTH_CLIENT_SECRET')).toBe('notes');
+    // The Slack grant and its event door are the same feature's (#1493): neither
+    // secret may fall under `other`, and neither is a connector's.
+    expect(envGroupOf('SLACK_CLIENT_ID')).toBe('notes');
+    expect(envGroupOf('SLACK_CLIENT_SECRET')).toBe('notes');
+    expect(envGroupOf('SLACK_SIGNING_SECRET')).toBe('notes');
+    expect(SECRET_ENV_KEYS.has('SLACK_CLIENT_SECRET')).toBe(true);
+    expect(SECRET_ENV_KEYS.has('SLACK_SIGNING_SECRET')).toBe(true);
     expect(KEYS.filter((k) => envGroupOf(k) === 'other')).toEqual([]);
   });
 });

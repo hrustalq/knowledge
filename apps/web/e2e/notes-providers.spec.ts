@@ -61,6 +61,13 @@ const deletes: string[] = []
  * answer itself cannot tell those apart from a click that refetched.
  */
 const reads: Record<'zoom' | 'slack', number> = { zoom: 0, slack: 0 }
+/**
+ * Every main-frame navigation the page made. A reload is a navigation, and it is
+ * the only way "the row flipped in place" can be told from a reload that re-read
+ * a stub which still answers `connected`: the read counter alone races a
+ * fire-and-forget refetch, a navigation lands or it does not.
+ */
+const navigations: string[] = []
 
 let switchWasEnabled: boolean | null = null
 let ownedWorkspace: { workspaceId: string; name: string } | null = null
@@ -143,6 +150,10 @@ test.beforeEach(async ({ context, page, baseURL }) => {
   deletes.length = 0
   reads.zoom = 0
   reads.slack = 0
+  navigations.length = 0
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) navigations.push(frame.url())
+  })
   page.on('request', (request) => {
     if (request.method() === 'DELETE') deletes.push(request.url())
   })
@@ -335,6 +346,7 @@ test('disconnect asks first, then answers 204 and flips the row — and deletes 
   // The copy says what the action does to notes, and nothing was sent yet.
   await expect(dialog).toContainText('this deletes no note')
   expect(deletes, 'the confirmation must come before the delete').toHaveLength(0)
+  const loads = navigations.length
 
   const sent = page.waitForResponse((res) => res.request().method() === 'DELETE' && res.url().includes('/v1/zoom'))
   await dialog.getByRole('button', { name: 'Disconnect' }).click()
@@ -342,10 +354,11 @@ test('disconnect asks first, then answers 204 and flips the row — and deletes 
 
   await expect(pill(page, 'zoom')).toHaveText(/Not connected/)
   await expect(row(page, 'zoom').getByRole('button', { name: 'Connect Zoom' })).toBeVisible()
-  // No reload happened: the row flipped in place. A reload would read the status
-  // again (and still answer the connected stub), so the count is the proof.
+  // No reload happened: the row flipped in place. The stub still answers
+  // `connected`, so a reload would show Connected again — and it would also be
+  // one more main-frame navigation.
   expect(deletes).toHaveLength(1)
-  expect(reads.zoom, 'a reload would read the status a second time').toBe(1)
+  expect(navigations.length, 'a reload would navigate the page again').toBe(loads)
 })
 
 test('test names the account on success, and shows the API’s sentence on a refused grant', async ({ page }) => {

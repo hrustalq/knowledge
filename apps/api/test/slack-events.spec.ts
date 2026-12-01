@@ -144,6 +144,8 @@ function fakePrisma() {
   const credentials: Cred[] = [];
   const notes: Row[] = [];
   const jobs: Row[] = [];
+  // One box the spec and the create share: a case stages a race by filling it.
+  const hooks: { raceBeforeCreate: null | (() => void) } = { raceBeforeCreate: null };
   const prisma = {
     credential: {
       findFirst: vi.fn(async ({ where, orderBy }: { where: Partial<Cred>; orderBy?: { createdAt?: 'asc' | 'desc' } }) => {
@@ -163,6 +165,10 @@ function fakePrisma() {
     },
     note: {
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        // A case can stage the other delivery's row landing between this create's
+        // pre-read and its insert — the only way to reach `createOrReplay`'s catch.
+        hooks.raceBeforeCreate?.();
+        hooks.raceBeforeCreate = null;
         // The table's one unique constraint, modelled rather than hand-mocked.
         const clash =
           data.externalId != null &&
@@ -212,7 +218,8 @@ function fakePrisma() {
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     noteSettings: { findUnique: vi.fn(async () => ({ enabled: true })) },
-    // No `users` row for a disabled account: `ownerPrincipal` refuses it.
+    // Every owner has a locale here; the disabled-account refusal is the
+    // `principalFor` seam below throwing, which is what `identityOf` catches.
     user: { findUnique: vi.fn(async () => ({ locale: 'en' })) },
     project: { findUnique: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
     document: { findMany: vi.fn().mockResolvedValue([]) },
@@ -226,6 +233,8 @@ function fakePrisma() {
     __credentials: credentials,
     __notes: notes,
     __jobs: jobs,
+    /** Fill `raceBeforeCreate` to stage a row landing at the next `note.create`. */
+    __hooks: hooks,
   };
 }
 
@@ -495,6 +504,28 @@ describe('the Slack event door (#1493)', () => {
     expect(h.prisma.note.updateMany).toHaveBeenCalledTimes(1);
     expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
     expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('a create that loses the race to a second delivery answers the winner’s id and writes no second row', async () => {
+    const h = harness();
+    connect(h);
+    fileAnswer();
+    // The staged race: this delivery's pre-read ran before the other copy's row
+    // landed, so the create itself meets the unique key and `createOrReplay` has
+    // to translate the P2002 into the first note's id.
+    h.prisma.__hooks.raceBeforeCreate = () => {
+      h.prisma.__notes.push({ id: 'n-race', ownerId: USER, source: 'slack', externalId: FILE_ID, workspaceId: null });
+    };
+
+    const answer = await receive(h, shared());
+
+    expect(answer).toEqual({ status: 200, body: { noteId: 'n-race', created: false } });
+    expect(h.prisma.__notes).toHaveLength(1);
+    expect(h.prisma.note.create).toHaveBeenCalledTimes(1);
+    // A replay claims nothing: the winner already owns the audit.
+    expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
+    expect(h.producer.enqueue).not.toHaveBeenCalled();
   });
 
   it('a .txt file splits into segments without timings, and a file that is not a transcript is ignored', async () => {

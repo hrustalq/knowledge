@@ -411,6 +411,13 @@ describe('SlackController', () => {
   it('answers the status and the authorize URL, and the URL is null when Slack is not configured', async () => {
     const { controller: ctrl } = controller();
     expect(await ctrl.status(principal)).toMatchObject({ available: true, connected: false, accountLabel: null, expiresAt: null });
+
+    // The status reads the caller's own row: one connected, one not, so a route
+    // that stopped passing `principal.userId` could not answer both.
+    const perCaller = controller();
+    await link(perCaller.oauth);
+    await expect(perCaller.controller.status(principal)).resolves.toMatchObject({ connected: true, accountLabel: 'Eldar G.' });
+    await expect(perCaller.controller.status({ userId: OTHER } as never)).resolves.toMatchObject({ connected: false, accountLabel: null });
     const { url } = await ctrl.authorize(principal, '/notes');
     expect(url).toContain('https://slack.com/oauth/v2/authorize?');
 

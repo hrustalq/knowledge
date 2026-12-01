@@ -836,10 +836,14 @@ describe('#1475 — the recording link’s guard at the signed door', () => {
     return messageOf(error);
   }
 
-  it('a non-https scheme is refused without a DNS lookup', async () => {
-    // A loopback literal as well as a public-shaped host: the scheme is judged
-    // first, so this case cannot pass on the address rule instead.
-    expect(await refusal('http://127.0.0.1/x.mp3')).toBe('error.note.urlNotHttps');
+  it('a non-https scheme is refused without a DNS lookup, whatever the host', async () => {
+    // A loopback literal and a name the mock would resolve private: the scheme
+    // is judged before any resolver is asked, so neither can pass on the
+    // address rule instead — `urlNotHttps` is a message the address rule cannot
+    // produce, which is what makes the ordering the proof rather than the 400.
+    for (const url of ['http://127.0.0.1/x.mp3', 'http://internal.test/x.mp3']) {
+      expect(await refusal(url)).toBe('error.note.urlNotHttps');
+    }
     expect(dns.lookups).toEqual([]);
   });
 
@@ -872,6 +876,10 @@ describe('#1475 — the recording link’s guard at the signed door', () => {
     const { result, res } = await deliver(h, linkBody('https://cdn.test/a.mp3'));
 
     expect(result).toEqual({ noteId: 'n1' });
+    // The door's own status, read from the handler this case drives: a unit
+    // spec calls the method directly, so the decorator is the only place a 202
+    // exists — and a 201/200 would otherwise pass with the Location alone.
+    expect(Reflect.getMetadata('__httpCode__', NoteIngestController.prototype.ingest)).toBe(202);
     expect(res.setHeader).toHaveBeenCalledWith('Location', '/v1/notes/n1');
     // The name was looked up once and the answer is public, so the delivery
     // proceeds; the link lives on the job alone, never on the note.

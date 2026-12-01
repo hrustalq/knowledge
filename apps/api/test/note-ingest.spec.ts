@@ -27,13 +27,22 @@ import type { Principal } from '../src/auth/principal.js';
 import { WORKSPACE_TEARDOWN } from '../src/workspaces/workspace-teardown.inventory.js';
 import { USER_TEARDOWN } from '../src/users/user-teardown.inventory.js';
 
-// The recording-link guard's own lookup: `cdn.test` is public, so a delivery
-// naming it reaches the create rather than being refused as unresolvable. Keyed
-// by name, so no spec touches the network.
+// The recording-link guard's own lookup, keyed by name in three states: a
+// public address, a private one and a name that does not resolve. A blanket
+// "public" answer would make the guard's private and unresolved refusals
+// unprovable from this file — and the spec drives all three below.
 vi.mock('node:dns/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:dns/promises')>();
-  const lookup = async (_host: string, opts?: { all?: boolean }) =>
-    opts?.all ? [{ address: '93.184.216.34', family: 4 }] : { address: '93.184.216.34', family: 4 };
+  const answers: Record<string, string | null> = {
+    'cdn.test': '93.184.216.34',
+    'internal.test': '10.0.0.5',
+    'nowhere.test': null,
+  };
+  const lookup = async (host: string, opts?: { all?: boolean }) => {
+    const answer: string | null = host in answers ? (answers[host] ?? null) : '93.184.216.34';
+    if (answer === null) throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
+    return opts?.all ? [{ address: answer, family: 4 }] : { address: answer, family: 4 };
+  };
   return { ...real, lookup, default: { ...real, lookup } };
 });
 
@@ -708,6 +717,23 @@ describe('#1474 — the ingest payload and the one audit', () => {
     expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
     expect(h.producer.enqueue).toHaveBeenCalledWith('job-1', 'n1');
     expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a private or unresolvable recording link is refused before a row, as the guard always did', async () => {
+    // The mock's two other states, driven: the guard's own refusals still hold on
+    // this route, and no note, job or audit is written for either.
+    for (const [url, key] of [
+      ['https://internal.test/a.mp3', 'error.note.urlPrivate'],
+      ['https://nowhere.test/a.mp3', 'error.note.urlUnresolved'],
+    ] as const) {
+      const h = harness();
+      const error = await deliver(h, { title: 'Call', source: 'zoom', externalId: 'zoom-rec-3', audioUrl: url }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect(messageOf(error)).toBe(key);
+      expect(h.prisma.note.create).not.toHaveBeenCalled();
+      expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+      expect(h.producer.enqueue).not.toHaveBeenCalled();
+    }
   });
 
   it('the participants list is bounded at the door', async () => {

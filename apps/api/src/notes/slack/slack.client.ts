@@ -47,13 +47,17 @@ export interface SlackTokenResponse {
   error?: string;
   access_token?: string;
   token_type?: string;
-  /** Only when the app turns token rotation on, which this repo does not. */
+  /**
+   * Only when the app turns token rotation on, which this repo does not. Slack
+   * puts it at the top level of the answer; a user-token answer may carry it
+   * under `authed_user`, so the grant reads both.
+   */
   refresh_token?: string;
   /** Seconds; absent unless rotation is on. */
   expires_in?: number;
   scope?: string;
   team?: { id?: string; name?: string };
-  authed_user?: { id?: string; access_token?: string; scope?: string; token_type?: string };
+  authed_user?: { id?: string; access_token?: string; refresh_token?: string; scope?: string; token_type?: string };
 }
 
 /** What `users.info` answers, as far as the grant reads it. */

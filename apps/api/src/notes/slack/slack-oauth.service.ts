@@ -260,10 +260,14 @@ export class SlackOauthService {
    * keeping a value the new grant cannot use.
    */
   private sealed(token: SlackTokenResponse, row: { id: string }) {
+    // Slack answers a rotation-enabled exchange with the refresh token at the
+    // top level; a user-token answer may name it under `authed_user`, so both
+    // shapes are read and either one is sealed.
+    const refreshToken = token.refresh_token ?? token.authed_user?.refresh_token;
     return {
       secret: encryptSecret(token.authed_user?.access_token ?? token.access_token!, this.key, slots.credential(row, 'secret')),
       expiresAt: null,
-      refreshSecret: token.refresh_token ? encryptSecret(token.refresh_token, this.key, slots.credential(row, 'refresh_secret')) : null,
+      refreshSecret: refreshToken ? encryptSecret(refreshToken, this.key, slots.credential(row, 'refresh_secret')) : null,
     };
   }
 

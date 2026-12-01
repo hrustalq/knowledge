@@ -416,8 +416,12 @@ describe('the Slack event door (#1493)', () => {
       connect(h);
       return h;
     })();
-    // An empty signing secret is the off switch: the handshake is refused too.
-    const unconfiguredAnswer = await unauthorized(() => receive(unconfigured, { type: 'url_verification', challenge: 'c1' }));
+    // An empty signing secret is the off switch: the handshake is refused too —
+    // and the delivery is signed with that empty secret, so only the guard can
+    // be what refuses it (a signature under '' would otherwise verify).
+    const unconfiguredAnswer = await unauthorized(() =>
+      receive(unconfigured, { type: 'url_verification', challenge: 'c1' }, { secret: '' }),
+    );
 
     expect(wrongAnswer.status).toBe(401);
     for (const answer of [missingAnswer, missingStampAnswer, staleAnswer, unconfiguredAnswer]) expect(answer).toEqual(wrongAnswer);
@@ -481,6 +485,9 @@ describe('the Slack event door (#1493)', () => {
     expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
     expect(h.prisma.noteJob.create.mock.calls[0]![0].data).toEqual({ noteId: 'n1', type: NOTE_AUDIT_JOB });
     expect(h.producer.enqueue).toHaveBeenCalledWith('job-1', 'n1', NOTE_AUDIT_JOB);
+    // The lease is the claim's own write, not just a call: a `updateMany` with no
+    // `auditClaimedAt` would leave the note claimable a second time.
+    expect(h.prisma.__notes[0]!.auditClaimedAt).toBeInstanceOf(Date);
   });
 
   it('the same file shared twice answers the first note’s id with created:false, one row and one claim, and fetches nothing again', async () => {
@@ -595,12 +602,15 @@ describe('the Slack event door (#1493)', () => {
     expect(await receive(unreadable, shared())).toEqual({ status: 200, body: null });
     expect(mockDownload).not.toHaveBeenCalled();
 
-    // (b) A download over FETCH_MAX_BYTES is not read: the measured size refuses it.
+    // (b) A download over FETCH_MAX_BYTES is refused even when it handed back its
+    // partial bytes: only the `overCap` check stands between them and a note.
     const overCap = harness({ FETCH_MAX_BYTES: 64 });
     connect(overCap);
     fileAnswer();
-    mockDownload.mockResolvedValue({ status: 200, bytes: null, overCap: true });
+    mockDownload.mockResolvedValue({ status: 200, bytes: new TextEncoder().encode(VTT), overCap: true });
     expect(await receive(overCap, shared())).toEqual({ status: 200, body: null });
+    // The ceiling the service read is the one it handed the fetch.
+    expect(mockDownload.mock.calls[0]![2]).toBe(64);
 
     // (c) A file that parses to no cues is the accepted-nothing answer.
     const empty = harness();
@@ -719,6 +729,8 @@ describe('the Slack slash command (#1493)', () => {
       response_type: 'ephemeral',
       text: 'validation.maxLength:{"property":"transcript","n":3000}',
     });
+    // A turn for the unawaited path: a refused text must schedule no create at all.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(h.prisma.note.create).not.toHaveBeenCalled();
     expect(h.prisma.__notes).toHaveLength(0);
     expect(h.prisma.noteJob.create).not.toHaveBeenCalled();

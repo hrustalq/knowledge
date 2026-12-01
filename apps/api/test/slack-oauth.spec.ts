@@ -117,11 +117,12 @@ function started(oauth: InstanceType<typeof SlackOauthService>, returnTo = '/not
 }
 
 /** The token answer Slack gives a user-scope flow: the token under `authed_user`, no top-level one. */
-const tokenAnswer = (token = 'slack-access-1', extra: Record<string, unknown> = {}) => ({
+/** A Slack token answer; `refresh` lands under `authed_user`, the user-token shape. */
+const tokenAnswer = (token = 'slack-access-1', extra: Record<string, unknown> = {}, refresh?: string) => ({
   ok: true,
   app_id: 'A1',
   team: { id: 'T1', name: 'Acme' },
-  authed_user: { id: 'U1', access_token: token, scope: 'files:read,users:read', token_type: 'user' },
+  authed_user: { id: 'U1', access_token: token, scope: 'files:read,users:read', token_type: 'user', ...(refresh ? { refresh_token: refresh } : {}) },
   ...extra,
 });
 
@@ -253,13 +254,20 @@ describe('SlackOauthService', () => {
 
   it('reads the token under authed_user, falls back to the top level, and stores a refresh token only when one arrives', async () => {
     // (a) Both shapes present: the user token under `authed_user` wins, which is
-    // the one Slack documents for a user-scope flow.
+    // the one Slack documents for a user-scope flow, and a rotation-enabled user
+    // answer carries the refresh token under `authed_user` too.
     const both = setup();
-    await link(both.oauth, tokenAnswer('slack-user-token', { access_token: 'slack-bot-token', refresh_token: 'slack-refresh-1' }));
+    await link(both.oauth, tokenAnswer('slack-user-token', { access_token: 'slack-bot-token' }, 'slack-refresh-1'));
     expect(decryptSecret(both.creds[0].secret, KEY, slots.credential(both.creds[0], 'secret'))).toBe('slack-user-token');
     // A rotation-enabled app's refresh token is stored sealed; the access token still has no expiry.
     expect(decryptSecret(both.creds[0].refreshSecret, KEY, slots.credential(both.creds[0], 'refresh_secret'))).toBe('slack-refresh-1');
     expect(both.creds[0].expiresAt).toBeNull();
+
+    // (a2) The same grant also reads a top-level refresh token, which is where
+    // Slack puts it on a bot-scope answer; either shape seals one.
+    const topLevel = setup();
+    await link(topLevel.oauth, tokenAnswer('slack-access-1', { refresh_token: 'slack-refresh-top' }));
+    expect(decryptSecret(topLevel.creds[0].refreshSecret, KEY, slots.credential(topLevel.creds[0], 'refresh_secret'))).toBe('slack-refresh-top');
 
     // (b) A bot-scope answer carries the pair at the top level and no `authed_user` token:
     // the fallback is what keeps that grant stored with its identity intact.
@@ -296,7 +304,7 @@ describe('SlackOauthService', () => {
     await link(oauth);
     const { verified } = started(oauth);
     mockFetch
-      .mockResolvedValueOnce(json(tokenAnswer('slack-access-2', { refresh_token: 'slack-refresh-2' })))
+      .mockResolvedValueOnce(json(tokenAnswer('slack-access-2', {}, 'slack-refresh-2')))
       .mockResolvedValueOnce(json(userAnswer({ profile: { real_name: 'Eldar G.', email: 'new@example.test' } })));
     expect(await oauth.completeAuthorization(verified, 'code-2')).toBe('connected');
     expect(creds).toHaveLength(1);
@@ -342,7 +350,7 @@ describe('SlackOauthService', () => {
 
   it('refreshes once for a refused token when Slack had issued a refresh token, and clears the lease', async () => {
     const { oauth, creds } = setup();
-    await link(oauth, tokenAnswer('slack-access-1', { refresh_token: 'slack-refresh-1' }));
+    await link(oauth, tokenAnswer('slack-access-1', {}, 'slack-refresh-1'));
     mockFetch.mockReset();
     mockFetch.mockResolvedValueOnce(json({ ok: true, access_token: 'slack-access-2', refresh_token: 'slack-refresh-2' }));
 

@@ -100,10 +100,13 @@ const LEAKS = [
   { what: 'a Slack user token', pattern: /xox[abp]-/ },
   { what: 'a Zoom bearer (a JWT)', pattern: /eyJ[\w-]{4,}\.[\w-]{4,}\./ },
   { what: 'a sealed ciphertext', pattern: /gcm2\$/ },
-  { what: 'a recording download token', pattern: /download_token/ },
-  { what: 'a private download URL field', pattern: /url_private_download/ },
-  { what: 'a permalink', pattern: /permalink/ },
-  { what: 'a vendor file URL', pattern: /https?:\/\/[^\s"']*(?:zoom\.us|slack\.com)/ },
+  // The stored refresh tokens are values this spec minted, so their own names
+  // are the shape: a grant written into a log line or a row would show them.
+  { what: 'a stored refresh token', pattern: /(?:zoom|slack)-refresh-token/ },
+  { what: 'a recording download token', pattern: /download_?token/i },
+  { what: 'a private download URL field', pattern: /url_private_download/i },
+  { what: 'a permalink', pattern: /permalink/i },
+  { what: 'a vendor file URL', pattern: /https?:\/\/[^\s"']*(?:zoom\.us|slack\.com)/i },
 ] as const;
 
 /** Every named shape, absent from one serialisation — the phase's criterion 3, per payload. */
@@ -115,7 +118,15 @@ function sweep(where: string, value: unknown): void {
 /* --------------------------------------------------------------- the fakes */
 
 type Row = Record<string, unknown>;
-type Cred = { id: string; userId: string; provider: string; method: string; accountId: string | null; createdAt: Date };
+type Cred = {
+  id: string;
+  userId: string;
+  provider: string;
+  method: string;
+  accountId: string | null;
+  createdAt: Date;
+  refreshingUntil: Date | null;
+};
 
 /** A `notes` row as Postgres would return it, built from a create's data. */
 function rowOf(data: Record<string, unknown>, id: string): Row {
@@ -196,7 +207,19 @@ function fakePrisma() {
         rows.sort((a, b) => direction * (a.createdAt.getTime() - b.createdAt.getTime()));
         return rows[0] ?? null;
       }),
-      updateMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => (where.id ? { count: 1 } : { count: 0 })),
+      updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Row }) => {
+        // Prisma applies the predicate and answers the count; the lease claim is
+        // a compare-and-swap on `secret`, so a fake that ignored it would let a
+        // second caller "win" a lease the row already holds.
+        const doomed = credentials.filter((row) =>
+          Object.entries(where).every(([key, value]) => {
+            if (key === 'OR') return row.refreshingUntil === null;
+            return row[key as keyof Cred] === value;
+          }),
+        );
+        for (const row of doomed) Object.assign(row, data);
+        return { count: doomed.length };
+      }),
       update: vi.fn(async () => ({})),
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
@@ -450,6 +473,8 @@ describe('a Zoom transcript delivery', () => {
     // The stored access token, from `tokenFor` — the path that would leak a JWT
     // if a producer ever logged its bearer.
     expect((mockFetch.mock.calls[0][1]!.headers as Record<string, string>).authorization).toBe(`Bearer ${ZOOM_BEARER}`);
+    // The row really carries the transcript, so the sweep below is over data.
+    expect(JSON.stringify(h.prisma.__notes[0])).toContain('Welcome everyone.');
     sweep('the answer', answer);
     sweep('the note row', h.prisma.__notes[0]);
     sweep('the job payloads', h.prisma.__jobs);
@@ -476,7 +501,10 @@ describe('a Zoom transcript delivery', () => {
     const answer = await deliverZoom(h, recording([VTT_FILE]));
 
     expect(answer).toEqual({ status: 202, body: {} });
-    expect(logged.length).toBeGreaterThan(0);
+    // The issued token went to Zoom's own fetch, and the one line this path
+    // writes names the reason instead of the delivery.
+    expect((mockFetch.mock.calls[0][1]!.headers as Record<string, string>).authorization).toBe(`Bearer ${DOWNLOAD_TOKEN}`);
+    expect(logged.join('\n')).toContain('the transcript could not be downloaded');
     sweep('the refusal log', logged.join('\n'));
   });
 });
@@ -501,11 +529,16 @@ describe('a Zoom audio delivery', () => {
     expect(h.prisma.__jobs[0]).toMatchObject({ noteId: 'n1', type: 'transcribe' });
 
     sweep('the answer', answer);
+    // The row and the bytes really exist — a swept row with no note under it
+    // would prove nothing about the code that wrote one.
+    expect(h.prisma.__notes).toHaveLength(1);
     sweep('the note row', h.prisma.__notes[0]);
     sweep('the job payloads', h.prisma.__jobs);
     sweep('the enqueue call', h.producer.enqueue.mock.calls);
-    // The bytes really arrived — a swept row with no upload would prove nothing.
+    // The bytes really arrived: the PUT carried them to the signed key.
     expect(h.uploads).toHaveLength(1);
+    expect([...h.uploads[0]!.body]).toEqual([...AUDIO]);
+    expect(h.bucket.get(h.uploads[0]!.key)).toEqual(AUDIO);
   });
 
   it('keeps a refused audio download out of the log', async () => {
@@ -609,7 +642,9 @@ describe('the reads the routes answer', () => {
     // `GET /v1/notes/:id` — the same `NotesService.get` the handler calls.
     const detail = await h.notes.get(session, 'n1');
 
+    // The answer really carries the transcript's words, not an empty segment list.
     expect(detail.note.transcript).toHaveLength(2);
+    expect(detail.note.transcript?.[0]?.text).toBe('Welcome everyone.');
     sweep('the note detail', detail);
     // The provider id is not on the wire either: `source` and the title are.
     expect(JSON.stringify(detail)).not.toContain(HOST);

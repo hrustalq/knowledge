@@ -18,8 +18,10 @@ import type { NoteProviderCheckResponse, NoteSlackLinkResponse, NoteZoomLinkResp
  * dispatching `focus` — which is exactly what the shipped `openOauthTab` listens
  * for, so the component adds no listener of its own. **Everything the API really
  * does is `apps/api/test/notes-providers.spec.ts`'s coverage, not this file's**,
- * and the DELETE below is the one call left to the real API: it answers 204 on
- * an account with no grant, which is the shipped route proving itself.
+ * and the one *provider* call left to the real API is `DELETE /v1/zoom`: it
+ * answers 204 on an account with no grant, which is the shipped route proving
+ * itself. (The switch, the workspace and its purpose step are the spec's own
+ * fixture work, through the routes every other notes spec uses.)
  *
  * The person's notes switch is the spec's own: it is turned on through
  * `PATCH /v1/me/notes` and restored to the state this run observed. A Playwright
@@ -206,11 +208,21 @@ test('both rows render in Russian', async ({ context, page, baseURL }) => {
   await expect(section).toBeVisible()
   await expect(row(page, 'zoom')).toContainText('Zoom')
   await expect(row(page, 'slack')).toContainText('Slack')
+  // Both pills, not just the first: a catalog that lost the Slack line would
+  // otherwise fall back to the English one unnoticed.
   await expect(pill(page, 'zoom')).toHaveText(/Не подключено/)
+  await expect(pill(page, 'slack')).toHaveText(/Не подключено/)
   await expect(row(page, 'zoom').getByRole('button', { name: 'Подключить Zoom' })).toBeEnabled()
   await expect(row(page, 'slack').getByRole('button', { name: 'Подключить Slack' })).toBeEnabled()
 
-  const readable = await page.evaluate(() => document.body.innerText)
+  // The same scan as the English case, attributes included: a key that failed
+  // to resolve hides in aria-label and title as readily as in the text.
+  const readable = await page.evaluate(() => {
+    const attrs = [...document.querySelectorAll('[aria-label], [title], [placeholder]')]
+      .map((el) => `${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('title') ?? ''} ${el.getAttribute('placeholder') ?? ''}`)
+      .join(' ')
+    return `${document.body.innerText} ${attrs}`
+  })
   expect(readable).not.toMatch(/notes\.providers\./)
 })
 

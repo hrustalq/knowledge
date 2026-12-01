@@ -2,13 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Credential } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import type { NoteZoomLinkResponse } from '@knowledge/contracts';
+import type { NoteProviderCheckResponse, NoteZoomLinkResponse } from '@knowledge/contracts';
 import { decryptSecret, encryptSecret, parseKey } from '../../ai/secret-box.js';
 import { slots } from '../../ai/secret-slots.js';
 import type { Env } from '../../config/env.js';
 import { signState, verifyState, type OauthState } from '../../connectors/github/github-jwt.js';
+import { t } from '../../i18n/t.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { authorizeUrl, exchange, me, refresh, type ZoomTokenResponse } from './zoom.client.js';
+import { authorizeUrl, exchange, me, refresh, type ZoomTokenResponse, type ZoomUser } from './zoom.client.js';
 
 /**
  * A person's own Zoom grant (#1490, docs/features/88 § Ingestion).
@@ -129,7 +130,7 @@ export class ZoomOauthService {
 
     const account = await me(token.access_token);
     if (!account?.id) return 'auth-failed';
-    const accountLabel = account.email || [account.first_name, account.last_name].filter(Boolean).join(' ');
+    const accountLabel = labelOf(account);
 
     await this.prisma.$transaction(async (tx) => {
       const held = await tx.credential.findFirst({ where: { ...ZOOM_GRANT, userId: state.userId }, orderBy: { createdAt: 'asc' } });
@@ -210,7 +211,43 @@ export class ZoomOauthService {
     await this.prisma.credential.deleteMany({ where: { ...ZOOM_GRANT, userId } });
   }
 
-  // --- internals ---
+  /**
+   * The card's *test* (#1494): read the account back through the stored grant,
+   * and answer a result rather than throw.
+   *
+   * `tokenFor` answers the stored token, or one refresh when Zoom refuses it —
+   * the same single-flight path a delivery takes, so a check never refreshes
+   * beside a download. A second refusal, a missing grant and an unreachable
+   * Zoom are all `ok: false` with one sentence: the person's grant is what is
+   * wrong, and a 5XX would say the app is.
+   */
+  async check(userId: string): Promise<NoteProviderCheckResponse> {
+    try {
+      const token = await this.tokenFor(userId);
+      if (!token) return this.checkFailed();
+      const account = await me(token);
+      if (account) return { ok: true, accountLabel: labelOf(account), message: null };
+
+      // Zoom refused that token: hand it back once so `tokenFor` refreshes it,
+      // and read the account again with the new one. `tokenFor` answering the
+      // same token would loop forever, so an unchanged answer is the refusal.
+      const refreshed = await this.tokenFor(userId, token);
+      if (!refreshed || refreshed === token) return this.checkFailed();
+      const second = await me(refreshed);
+      return second ? { ok: true, accountLabel: labelOf(second), message: null } : this.checkFailed();
+    } catch {
+      // An outage, a timeout, a malformed answer: the same result. The check's
+      // whole promise is that it answers, so nothing below it may escape.
+      return this.checkFailed();
+    }
+  }
+
+  // --- internals
+
+  /** The one refusal shape: no account, no id, one sentence naming the provider. */
+  private checkFailed(): NoteProviderCheckResponse {
+    return { ok: false, accountLabel: null, message: t('error.note.providerCheckFailed', { provider: 'Zoom' }) };
+  }
 
   private own(userId: string): Promise<Credential | null> {
     return this.prisma.credential.findFirst({ where: { ...ZOOM_GRANT, userId }, orderBy: { createdAt: 'asc' } });
@@ -251,4 +288,13 @@ export class ZoomOauthService {
  */
 function lapsed(row: Pick<Credential, 'refreshSecret'>): boolean {
   return !row.refreshSecret;
+}
+
+/**
+ * Zoom's own name for the account: the email, else the first and last name,
+ * else null. One rule for the row a connect stores and the label a check
+ * answers, so the card never reads two different names for one account.
+ */
+function labelOf(account: Pick<ZoomUser, 'email' | 'first_name' | 'last_name'>): string | null {
+  return (account.email || [account.first_name, account.last_name].filter(Boolean).join(' ')).trim() || null;
 }

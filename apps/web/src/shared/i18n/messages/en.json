@@ -8786,6 +8786,28 @@
           "artifact": "Artifact"
         }
       }
+    },
+    "providers": {
+      "title": "Recording apps",
+      "zoom": "Zoom",
+      "slack": "Slack",
+      "connected": "Connected",
+      "disconnected": "Not connected",
+      "connect": "Connect {provider}",
+      "reconnect": "Reconnect {provider}",
+      "test": "Test the connection",
+      "testing": "Testing…",
+      "testingHint": "Reading your {provider} account back…",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {provider}?",
+      "disconnectBody": "New recordings stop arriving. Notes already imported stay where they are — this deletes no note.",
+      "confirm": "Disconnect",
+      "cancel": "Cancel",
+      "failed": "The connection could not be started: {error}",
+      "notOffered": "This server no longer offers {provider}.",
+      "disconnectFailed": "The account could not be disconnected: {error}",
+      "testFailed": "The account could not be read: {error}",
+      "notConfigured": "This server has no Zoom or Slack app configured, so there is nothing to connect here."
     }
   },
   "purposeSetup": {

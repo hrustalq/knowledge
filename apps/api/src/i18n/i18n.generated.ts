@@ -1060,6 +1060,7 @@ export type I18nTranslations = {
             "ingestKeyExists": string;
             "ingestKeyRevoked": string;
             "externalIdExists": string;
+            "providerCheckFailed": string;
         };
         "ingestionJob": {
             "notFound": string;

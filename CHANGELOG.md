@@ -17,6 +17,19 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The provider card, its test, and the phase's token-leak sweep (#1494, phase 7.5 of voice notes).**
+  `/settings/notes` now shows one row per provider the deployment can connect — Zoom and Slack — with a
+  connected/disconnected pill, Connect (or Reconnect), Test and Disconnect, in English and Russian, stacked at
+  phone width and reachable by keyboard. Connect opens the provider's authorization page in a tab and re-reads
+  the status when that tab returns; Disconnect asks first, deletes the grant and flips the row without a reload,
+  touching no note; Test calls the two new session routes, `POST /v1/zoom/check` and `POST /v1/slack/check`,
+  which read the account back through the stored grant and answer `{ ok, accountLabel, message }` — a refused or
+  lapsed token is `ok: false` with one sentence, never a 5XX — so a person can prove the grant still works
+  without leaving the app. The card is the only user of the two grants' routes and renders no token, ciphertext,
+  account id or file URL. A new spec sweeps both adapters' doors — the answer, the stored note, the queued job
+  payload, every log line, the note detail and the check answers — for an `xoxp-`/`xoxb-`/`xoxa-` token, a Zoom
+  bearer, the `gcm2$` envelope, a `download_token`, a `url_private_download`, a `permalink` and a vendor file URL.
+
 - **The Slack app and a transcript delivery (#1493, phase 7.4 of voice notes).** A person can now
   connect their own Slack account — a per-person OAuth v2 grant held as a sealed `credentials` row
   (`provider: 'slack'`, `method: 'oauth'`, the account being Slack's `team:user` pair) with

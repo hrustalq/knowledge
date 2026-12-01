@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
+import { HTTP_CODE_METADATA } from '@nestjs/common/constants';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -74,7 +75,12 @@ function setup(env: Record<string, unknown> = {}) {
       creds.push({ ...data });
       return creds.at(-1);
     },
-    update: async ({ where, data }: { where: Where; data: Partial<Cred> }) => Object.assign(creds.find((c) => matches(c, where))!, data),
+    update: async ({ where, data }: { where: Where; data: Partial<Cred> }) => {
+      const row = creds.find((c) => matches(c, where));
+      // Prisma throws P2025 for a miss; a TypeError here would hide which call missed.
+      if (!row) throw Object.assign(new Error('P2025 record not found'), { code: 'P2025' });
+      return Object.assign(row, data);
+    },
     updateMany: async ({ where, data }: { where: Where; data: Partial<Cred> }) => {
       const row = creds.find((c) => matches(c, where));
       if (!row) return { count: 0 };
@@ -148,9 +154,17 @@ describe('the shared state codec after #1490', () => {
     expect(verifyState(signState(nullState, KEY), KEY)).toMatchObject({ workspaceId: null, userId: USER });
 
     // What a hand-built state without the field looks like: signed correctly, still refused.
-    const body = Buffer.from(JSON.stringify({ userId: USER, returnTo: '/notes', nonce: 'n', exp: 9_999_999_999 })).toString('base64url');
-    const mac = Buffer.from(createHmac('sha256', KEY).update(body).digest()).toString('base64url');
-    expect(verifyState(`${body}.${mac}`, KEY)).toBeNull();
+    // The control beside it uses the same hand-built signing path with the field present,
+    // so the refusal below is the absent field and not a mis-built signature.
+    const signedByHand = (payload: object) => {
+      const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+      const mac = Buffer.from(createHmac('sha256', KEY).update(body).digest()).toString('base64url');
+      return `${body}.${mac}`;
+    };
+    expect(verifyState(signedByHand({ workspaceId: null, userId: USER, returnTo: '/notes', nonce: 'n', exp: 9_999_999_999 }), KEY)).toMatchObject({
+      workspaceId: null,
+    });
+    expect(verifyState(signedByHand({ userId: USER, returnTo: '/notes', nonce: 'n', exp: 9_999_999_999 }), KEY)).toBeNull();
   });
 });
 
@@ -218,6 +232,8 @@ describe('ZoomOauthService', () => {
     expect(body.get('code')).toBe('code-1');
     expect(body.get('redirect_uri')).toBe('https://api.example.test/v1/zoom/callback');
     expect(body.has('code_verifier')).toBe(false);
+    // The client is named by the Basic header only; a second copy in the body is not Zoom's shape.
+    expect(body.has('client_id')).toBe(false);
     expect((init.headers as Record<string, string>).authorization).toBe(`Basic ${Buffer.from('zoom-client:zoom-secret').toString('base64')}`);
   });
 
@@ -229,6 +245,8 @@ describe('ZoomOauthService', () => {
     expect(await oauth.completeAuthorization(verified, 'code-2')).toBe('connected');
     expect(creds).toHaveLength(1);
     expect(decryptSecret(creds[0].secret, KEY, slots.credential(creds[0], 'secret'))).toBe('zoom-access-2');
+    // Both halves were replaced: a reconnect that kept the old refresh token would fail on the next rotation.
+    expect(decryptSecret(creds[0].refreshSecret, KEY, slots.credential(creds[0], 'refresh_secret'))).toBe('zoom-refresh-2');
     // No email: the label falls back to the name Zoom reported.
     expect(creds[0].accountLabel).toBe('Rec Owner');
   });
@@ -253,8 +271,9 @@ describe('ZoomOauthService', () => {
     expect(await oauth.tokenFor(USER)).toBe('zoom-access-1');
     expect(mockFetch).not.toHaveBeenCalled();
 
-    // Five minutes of margin: a token that close to expiry is refreshed, not handed out.
-    creds[0].expiresAt = new Date(Date.now() - 1_000);
+    // Two minutes left is inside the five-minute margin: with the margin removed
+    // the token would be handed out as fresh and this case would go red.
+    creds[0].expiresAt = new Date(Date.now() + 2 * 60_000);
     mockFetch.mockImplementation(async () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       return json({ access_token: 'zoom-access-2', refresh_token: 'zoom-refresh-2', expires_in: 3_600 });
@@ -357,6 +376,8 @@ describe('ZoomController', () => {
 
   it('deletes the grant and answers 204 — twice, without touching anyone else', async () => {
     const { controller: ctrl, oauth, creds } = controller();
+    // A method call cannot prove the decorator; the metadata is what Nest reads to answer 204.
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, ZoomController.prototype.unlink)).toBe(204);
     await link(oauth);
     creds.push({ ...creds[0], id: 'other-zoom', userId: OTHER });
     await expect(ctrl.unlink(principal)).resolves.toBeUndefined();
@@ -410,5 +431,7 @@ describe('ZoomController', () => {
     await ctrl.callback({ headers: { cookie: 'kn_token=starter' } } as never, res as never, state, undefined);
     expect(redirectOf(res)).toBe('https://web.example.test/oauth/zoom?outcome=auth-failed&returnTo=%2Fnotes');
     expect(creds).toHaveLength(0);
+    // Declined is not "exchange without a code": nothing may reach Zoom at all.
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });

@@ -113,3 +113,19 @@ export function verifyState<T extends OauthState = OauthState>(raw: string, key:
     return null;
   }
 }
+
+/**
+ * The codec for a flow that **does** have a workspace (#1490).
+ *
+ * `verifyState` admits `workspaceId: null` so a flow with no workspace can sign
+ * a state; every other flow is typed `workspaceId: string`, and that type alone
+ * is a cast at runtime. A state minted for the notes grant could otherwise be
+ * presented to the GitHub, Figma or Plaud callback and read as a workspace id
+ * that is not one, so this re-asserts what those flows always required: a
+ * non-empty string. Empty and null are both refused, exactly as the pre-#1490
+ * codec refused them.
+ */
+export function verifyWorkspaceState<T extends OauthState & { workspaceId: string }>(raw: string, key: Buffer, now = Date.now()): T | null {
+  const state = verifyState<T>(raw, key, now);
+  return state && typeof state.workspaceId === 'string' && state.workspaceId ? state : null;
+}

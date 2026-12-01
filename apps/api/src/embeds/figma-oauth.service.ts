@@ -9,7 +9,7 @@ import { safeFetch } from '../common/safe-fetch.js';
 import type { Env } from '../config/env.js';
 import { FIGMA_API } from '../connectors/adapters/figma.js';
 import { bindConnection } from '../connectors/connection-binding.js';
-import { signState, verifyState, type OauthState } from '../connectors/github/github-jwt.js';
+import { signState, verifyWorkspaceState, type OauthState } from '../connectors/github/github-jwt.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /**
@@ -106,7 +106,7 @@ export class FigmaOauthService {
   /** Null for a forged, malformed or expired state. The callback is public; this is the gate. */
   verify(raw: string): FigmaOauthState | null {
     if (!this.key) return null;
-    const state = verifyState<FigmaOauthState>(raw, this.key);
+    const state = verifyWorkspaceState<FigmaOauthState>(raw, this.key);
     return state?.pkce ? state : null;
   }
 

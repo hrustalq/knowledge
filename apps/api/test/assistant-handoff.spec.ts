@@ -261,7 +261,10 @@ describe('the chat call site decides the offer', () => {
     await readOnly.svc.postMessage('t-1', { content: 'Write a page' }, DEV_PRINCIPAL);
     expect(readOnly.offered()).toContain('request_agent_mode');
 
-    const writer = offeredFor(['search_knowledge', 'create_document']);
+    // The same allowlist plus one page write: the tool stays named, so the
+    // withholding can only come from the offer rule — a gate that always said
+    // `true` would hand this agent the switch and fail here.
+    const writer = offeredFor(['search_knowledge', 'request_agent_mode', 'create_document']);
     await writer.svc.postMessage('t-1', { content: 'Write a page' }, DEV_PRINCIPAL);
     expect(writer.offered()).not.toContain('request_agent_mode');
   });

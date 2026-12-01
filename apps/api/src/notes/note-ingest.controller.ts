@@ -53,6 +53,9 @@ const RETRY_AFTER_SECONDS = 60;
  *   5. the create is the REST one: the key owner's principal, the notes
  *      availability rule (a switched-off owner is the bare 404), then
  *      `NotesService.create`. Nothing is copied.
+ *   6. a transcript delivery that wrote a new note claims its one audit
+ *      (#1474) — an `audioUrl` delivery is claimed by its transcription settle,
+ *      `{ mode: 'none' }` claims nothing, and a replay claims nothing.
  *
  * `Location: /v1/notes/:id` and `{ noteId }` are the answer to the first
  * delivery and to every replay: the unique `(owner, source, externalId)`
@@ -129,7 +132,13 @@ export class NoteIngestController {
     // 5 · the same create the REST route runs, as the key's owner.
     const principal = await this.notes.ownerPrincipal(key.ownerId);
     await this.notes.assertEnabled(principal);
-    const noteId = await this.createOrReplay(principal, dto, key.source);
+    const { noteId, created } = await this.createOrReplay(principal, dto, key.source);
+
+    // 6 · the one audit (#1474): a transcript create lands `ready`, and nothing
+    // else would ever read it. An `audioUrl` create is claimed by its
+    // transcription settle, and `{ mode: 'none' }` says the owner wants this
+    // note never audited — both are the note's own state, not this route's.
+    if (created && !dto.audioUrl && dto.auditScope?.mode !== 'none') await this.notes.claimIngestAudit(noteId);
 
     res.setHeader('Location', `/v1/notes/${noteId}`);
     return { noteId };
@@ -137,21 +146,27 @@ export class NoteIngestController {
 
   /**
    * The one note a delivery writes, and the replay answer for the second
-   * delivery of the same `(source, externalId)`. The conflict is the create's
-   * own class, so any other 409 the service may grow later is not mistaken for
-   * a replay; the read is owner-scoped and a row that vanished between the
-   * conflict and the read rethrows the original conflict rather than inventing
-   * an id.
+   * delivery of the same `(source, externalId)`. `created` is the half the
+   * caller needs: only a first delivery owns the audit, and a replay that
+   * claimed one would queue a second pass over a note already audited (or being
+   * audited). The conflict is the create's own class, so any other 409 the
+   * service may grow later is not mistaken for a replay; the read is
+   * owner-scoped and a row that vanished between the conflict and the read
+   * rethrows the original conflict rather than inventing an id.
    */
-  private async createOrReplay(principal: Principal, dto: NoteIngestDto, source: string): Promise<string> {
+  private async createOrReplay(
+    principal: Principal,
+    dto: NoteIngestDto,
+    source: string,
+  ): Promise<{ noteId: string; created: boolean }> {
     try {
       const { note } = await this.notes.create(principal, dto);
-      return note.noteId;
+      return { noteId: note.noteId, created: true };
     } catch (error) {
       if (!(error instanceof NoteExternalIdTakenException)) throw error;
       const existing = await this.notes.findByExternalId(principal, source, dto.externalId);
       if (!existing) throw error;
-      return existing;
+      return { noteId: existing, created: false };
     }
   }
 }

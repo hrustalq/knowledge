@@ -159,9 +159,13 @@ function createsAndFlips(prisma: ReturnType<typeof fakePrisma>) {
     inserted = rowOf(data);
     return inserted;
   });
-  prisma.note.update.mockImplementation(async (args: { where: { id: string }; data: Record<string, unknown> }) =>
-    inserted && args.where.id === inserted.id ? { ...inserted, ...args.data } : null,
-  );
+  prisma.note.update.mockImplementation(async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+    if (!inserted || args.where.id !== inserted.id) return null;
+    inserted = { ...inserted, ...args.data };
+    return inserted;
+  });
+  /** The row the create wrote, as a later read would see it — after the flip. */
+  return { row: () => inserted };
 }
 
 /** A `notes` row as Postgres would return it, built from the create's data. */
@@ -181,10 +185,11 @@ function rowOf(data: Record<string, unknown>, id = 'n1') {
     error: null,
     transcript: data.transcript ?? null,
     language: data.language ?? null,
+    participants: data.participants ?? null,
     summary: null,
     // The auditor's error analysis (#1448) — filled only by the detail's read.
     errorAnalysis: data.errorAnalysis ?? null,
-    auditScope: null,
+    auditScope: data.auditScope ?? null,
     // The audit's lease and last successful pass (#1439) — the status derivation reads all three.
     auditClaimedAt: data.auditClaimedAt ?? null,
     auditedAt: data.auditedAt ?? null,
@@ -483,6 +488,132 @@ describe('NotesService.create', () => {
       notes.create(session, { title: 'x', transcript: segments('x'), workspaceId: 'w1', projectId: 'p9' }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.note.create).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #1474 (docs/features/88 § Model): the two fields the ingestion payload
+ * brought, written by the shared create so both doors store them the same way —
+ * the participants as the source named them, and the audit narrow through the
+ * PATCH's own normalization.
+ */
+describe('#1474 — participants and the audit scope on a create', () => {
+  it('writes the participants and the normalized scope into the transcript create, and answers them', async () => {
+    const { prisma, notes } = harness();
+    prisma.project.findUnique.mockResolvedValue({ id: 'p9', workspaceId: 'w9', restricted: false });
+    createsAndFlips(prisma);
+
+    const result = await notes.create(session, {
+      title: 'Call',
+      transcript: segments('x'),
+      participants: [{ name: 'Ada' }, { name: 'Boris' }],
+      // The same id twice: the shipped normalization collapses it, so this is
+      // the PATCH's parser rather than a second one.
+      auditScope: { mode: 'projects', projectIds: ['p9', 'p9'] },
+    });
+
+    const data = prisma.note.create.mock.calls[0]![0].data;
+    expect(data.participants).toEqual([{ name: 'Ada' }, { name: 'Boris' }]);
+    expect(data.auditScope).toEqual({ mode: 'projects', projectIds: ['p9'] });
+    expect(result.note.participants).toEqual([{ name: 'Ada' }, { name: 'Boris' }]);
+    expect(result.note.auditScope).toEqual({ mode: 'projects', projectIds: ['p9'] });
+  });
+
+  it('stores an empty list as no participants, and no scope as none — never an empty array or `{ mode }`', async () => {
+    const { prisma, notes } = harness();
+    createsAndFlips(prisma);
+
+    const result = await notes.create(session, { title: 'x', transcript: segments('x'), participants: [] });
+
+    const data = prisma.note.create.mock.calls[0]![0].data;
+    // Absent from the insert is the column's NULL; `[]` is no list.
+    expect(data).not.toHaveProperty('participants');
+    expect(data).not.toHaveProperty('auditScope');
+    expect(result.note.participants).toBeNull();
+  });
+
+  it('keeps `{ mode: none }` rather than clearing it, so the re-audit gate can refuse the note', async () => {
+    const { prisma, notes } = harness();
+    createsAndFlips(prisma);
+
+    await notes.create(session, { title: 'x', transcript: segments('x'), auditScope: { mode: 'none' } });
+
+    expect(prisma.note.create.mock.calls[0]![0].data.auditScope).toEqual({ mode: 'none' });
+  });
+
+  it('writes them on the audio reservation and on a recording link too, not only the transcript create', async () => {
+    const reserved = harness();
+    const draft = rowOf({ ownerId: 'u1', title: 'Walk', source: 'audio', status: 'draft', locale: 'ru', audioKey: '' });
+    reserved.prisma.note.create.mockResolvedValue(draft);
+    reserved.prisma.note.update.mockResolvedValue(draft);
+
+    await reserved.notes.create(session, {
+      title: 'Walk',
+      audio: { filename: 'a.mp3', contentType: 'audio/mpeg', sizeBytes: 10 },
+      participants: [{ name: 'Ada' }],
+      auditScope: { mode: 'none' },
+    });
+
+    const reservedData = reserved.prisma.note.create.mock.calls[0]![0].data;
+    expect(reservedData.participants).toEqual([{ name: 'Ada' }]);
+    expect(reservedData.auditScope).toEqual({ mode: 'none' });
+
+    const linked = harness();
+    linked.prisma.note.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => rowOf(data));
+
+    await linked.notes.create(session, {
+      title: 'Link',
+      audioUrl: 'https://cdn.test/a.mp3',
+      participants: [{ name: 'Boris' }],
+      auditScope: { mode: 'none' },
+    });
+
+    const linkedData = linked.prisma.note.create.mock.calls[0]![0].data;
+    expect(linkedData.participants).toEqual([{ name: 'Boris' }]);
+    expect(linkedData.auditScope).toEqual({ mode: 'none' });
+  });
+
+  it('a malformed stored value reads as no participants, never as a partial list', async () => {
+    const { prisma, notes } = harness();
+    const row = rowOf({ ownerId: 'u1', title: 't', source: 'manual', status: 'ready', locale: 'en', transcript: segments('x') });
+
+    // Every shape a hand-edited or older row could hold: not an array, an
+    // element that is not an object, an entry whose name is not a string, and
+    // one good entry beside a bad one — which must not survive as a prefix.
+    for (const malformed of ['Ada', { name: 'Ada' }, [{ name: 'Ada' }, 'Boris'], [['Ada']], [null], [{ name: 'Ada' }, { name: 42 }]]) {
+      prisma.note.findFirst.mockResolvedValue({ ...row, participants: malformed });
+      expect((await notes.get(session, 'n1')).note.participants).toBeNull();
+    }
+
+    // The positive control: the same read returns a well-formed list whole.
+    prisma.note.findFirst.mockResolvedValue({ ...row, participants: [{ name: 'Ada' }, { name: 'Boris' }] });
+    expect((await notes.get(session, 'n1')).note.participants).toEqual([{ name: 'Ada' }, { name: 'Boris' }]);
+  });
+
+  it('a note created with a projectId is listed with its project’s name, and the list row carries no participants', async () => {
+    const { prisma, notes } = harness();
+    prisma.project.findUnique.mockResolvedValue({ id: 'p9', workspaceId: 'w9', restricted: false });
+    const created = createsAndFlips(prisma);
+
+    await notes.create(session, {
+      title: 'Call',
+      transcript: segments('x'),
+      projectId: 'p9',
+      participants: [{ name: 'Ada' }],
+    });
+
+    // The list reads the row the create wrote: filing is a reference, and the
+    // name comes from the library's own batch, not from the create's answer.
+    prisma.note.findMany.mockResolvedValue([created.row()!]);
+    prisma.project.findMany = fakeProjects([{ id: 'p9', name: 'Platform', workspaceId: 'w9' }]);
+    prisma.workspaceMember.findMany = fakeMemberships([{ userId: 'u1', workspaceId: 'w9', role: 'viewer' }]);
+
+    const page = await notes.list(session, {});
+
+    expect(page.notes[0]!.projectName).toBe('Platform');
+    expect(page.notes[0]!.projectId).toBe('p9');
+    // `toInfo` stays free of it: the detail is the only read that parses the list.
+    expect(page.notes[0]).not.toHaveProperty('participants');
   });
 });
 

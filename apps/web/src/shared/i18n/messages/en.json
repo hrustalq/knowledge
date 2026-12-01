@@ -8726,6 +8726,7 @@
       "seek": "Play from {time}",
       "audioGone": "The recording is no longer available; the transcript is kept.",
       "audioNotStored": "This note's recording is not stored; the transcript is kept.",
+      "participants": "Participants: {names}",
       "tabs": "Note sections",
       "tab": {
         "summary": "Summary",

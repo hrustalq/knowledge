@@ -17,6 +17,19 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The ingest payload, the participants and the one audit (#1474, phase 6.2 of voice notes).** `POST /v1/notes/ingest`
+  now carries the full body: `participants` (`{ name }[]`, each trimmed to 1–200 characters, at most 40; an empty list
+  stores none), `projectId` (a project the key's owner can read — the note is filed to its workspace, and a missing or
+  unreadable one is the same 400 `error.project.notFound` before any row) and `auditScope` (absent reads as `all`,
+  `projects` is normalized exactly as `PATCH /v1/notes/:id` stores it, and `none` is kept so a later re-audit answers
+  the shipped 409 `error.note.auditDisabled`). A transcript-only delivery claims exactly one audit in the request that
+  created it — the lease and the job row committed together, the enqueue after — while an `audioUrl` delivery is left
+  to its transcription settle and a replay claims nothing; a failed enqueue is not swallowed, the outbox relay re-sends
+  the queued row. The detail returns `participants`; the library and search hits do not. Because the signed route hands
+  its DTO to the shared create, `POST /v1/notes` accepts `participants` and `auditScope` as well, and the note page's
+  meta line names the people the source sent, printing nothing when it named none. The migration is one additive
+  nullable column and reverses by dropping it.
+
 - **The editor's Markdown view (#1462).** A **Markdown** button in the editor bar swaps the rich editor for the page
   as the Markdown a revision stores — on a new page and on an existing one alike — and switching back re-reads the
   text through `@knowledge/editor-schema`, so a page round-trips through the schema it is written with. Save from

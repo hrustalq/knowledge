@@ -238,7 +238,14 @@ test('the keyboard opens the panel, tabs through its rows, and Escape returns to
 
   // A focused row opens its own provenance card over the panel. Escape
   // dismisses the innermost layer first, so the panel gets the next one.
+  //
+  // One card, not two: a Tab that moves focus opens the next row's card while
+  // the previous one is still inside its 120 ms close, so the page-wide locator
+  // answers 2 for that beat and strict mode would fail before the close lands.
+  // The count retries past the delay, and "exactly one card is open" is the
+  // stronger claim: a card that never closes fails it.
   const card = page.locator('[data-slot=hover-card-content]')
+  await expect(card).toHaveCount(1)
   await expect(card).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(card).toBeHidden()

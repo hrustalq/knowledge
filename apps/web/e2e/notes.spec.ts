@@ -511,6 +511,12 @@ test('a stored analysis renders its three fields, and a citation jumps to its fi
 test('a ready note offers Re-audit, File and Delete, and never Retry', async ({ page }) => {
   await page.goto(`/notes/${seed.plain.noteId}`)
 
+  // The page's own anchor: the head's h1 is rendered from the detail read, and
+  // every control below exists only once that read has resolved. On a cold
+  // stack it can outlast the 5 s default, so the wait is on the page, not on
+  // the clock — everything after it keeps the default timeout.
+  await expect(page.getByRole('heading', { name: seed.plain.title })).toBeVisible()
+
   const reaudit = page.getByRole('button', { name: 'Re-audit' })
   await expect(reaudit).toBeVisible()
   await expect(reaudit).toBeEnabled()

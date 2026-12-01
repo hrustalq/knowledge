@@ -173,8 +173,8 @@ export class ZoomWebhookService {
     try {
       principal = await this.notes.ownerPrincipal(ownerId);
     } catch {
-      // The grant holder's account was disabled or deleted: PrincipalFor refuses
-      // them, and no retry can change that.
+      // The grant holder's account was disabled or deleted: `principalFor`
+      // refuses them, and no retry can change that.
       return this.accepted('the grant holder is not an available account');
     }
     if (!(await this.settings.availableFor(principal))) return this.accepted('the grant holder has notes switched off');

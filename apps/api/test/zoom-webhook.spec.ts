@@ -125,7 +125,7 @@ function fakePrisma() {
   const jobs: Row[] = [];
   const prisma = {
     credential: {
-      findFirst: vi.fn(async ({ where }: { where: Partial<Cred> }) => {
+      findFirst: vi.fn(async ({ where, orderBy }: { where: Partial<Cred>; orderBy?: { createdAt?: 'asc' | 'desc' } }) => {
         const rows = credentials.filter(
           (row) =>
             (where.id === undefined || row.id === where.id) &&
@@ -134,7 +134,11 @@ function fakePrisma() {
             (where.method === undefined || row.method === where.method) &&
             (where.accountId === undefined || row.accountId === where.accountId),
         );
-        rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+        // The direction comes from the call, not from the fixture's order: a
+        // hard-coded `asc` would keep answering "earliest" after the
+        // production line asked for `desc`.
+        const direction = orderBy?.createdAt === 'desc' ? -1 : 1;
+        rows.sort((a, b) => direction * (a.createdAt.getTime() - b.createdAt.getTime()));
         return rows[0] ? { userId: rows[0].userId } : null;
       }),
     },
@@ -447,10 +451,12 @@ describe('the Zoom event door (#1491)', () => {
   });
 
   it('a host nobody connected, a disabled grant holder and a switched-off owner are 202 with nothing', async () => {
-    // (a) A grant exists, but for another Zoom account: the accountId predicate
-    // is what keeps this delivery from landing on someone else's note.
+    // (a) A grant exists, but for another Zoom account — and another provider's
+    // credential names this host's account. The accountId and provider
+    // predicates are what keep the delivery from landing on someone's note.
     const unconnected = harness();
     connect(unconnected, { accountId: 'zoom-host-2' });
+    connect(unconnected, { id: 'cred-plaud', provider: 'plaud', accountId: HOST });
     const nobody = await receive(unconnected, recording());
     expect(nobody).toEqual({ status: 202, body: {} });
     expect(unconnected.prisma.note.create).not.toHaveBeenCalled();

@@ -512,10 +512,14 @@ test('a ready note offers Re-audit, File and Delete, and never Retry', async ({ 
   await page.goto(`/notes/${seed.plain.noteId}`)
 
   // The page's own anchor: the head's h1 is rendered from the detail read, and
-  // every control below exists only once that read has resolved. On a cold
-  // stack it can outlast the 5 s default, so the wait is on the page, not on
-  // the clock — everything after it keeps the default timeout.
-  await expect(page.getByRole('heading', { name: seed.plain.title })).toBeVisible()
+  // every control below exists only once that read has resolved. That first
+  // render gets the navigation budget, not an assertion's — `waitFor` is given
+  // 30 s (its own default is none), and every assertion after it keeps the 5 s
+  // default. Measured on CI: this same anchor timed out at 5 s once and passed
+  // in 2.4 s on the retry, so the 5 s window is the flake, not the read.
+  const heading = page.getByRole('heading', { name: seed.plain.title })
+  await heading.waitFor({ state: 'visible', timeout: 30_000 })
+  await expect(heading).toBeVisible()
 
   const reaudit = page.getByRole('button', { name: 'Re-audit' })
   await expect(reaudit).toBeVisible()

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { BUILT_IN_AGENT_KEYS, type BuiltInAgentKey } from '@knowledge/contracts';
 import {
   AGENT_DOCUMENT_CAPABILITIES,
+  HANDOFF_TARGETS,
   PAGE_WRITE_TOOLS,
+  handoffTarget,
   pageWriteTools,
   type AgentDocumentCapability,
 } from '../src/agents/agent-capabilities.js';
@@ -133,5 +135,41 @@ describe('agent document capabilities', () => {
       'create_document',
       'propose_update',
     ]);
+  });
+
+  it('computes the handoff targets from the matrix — writers a person can reach, and nothing else', () => {
+    expect(HANDOFF_TARGETS).toEqual(['author']);
+    for (const key of HANDOFF_TARGETS) {
+      const row = capability(key);
+      expect({ key, writes: row.document !== 'none', surface: row.surface }).toEqual({
+        key,
+        writes: true,
+        surface: 'interactive',
+      });
+    }
+    // Every row left out is left out for one of the two reasons, never by
+    // omission: a target that cannot write dead-ends, and one nobody can
+    // reach has nobody to accept the switch.
+    for (const key of BUILT_IN_AGENT_KEYS) {
+      if (HANDOFF_TARGETS.includes(key)) continue;
+      const row = capability(key);
+      expect({ key, excluded: row.document === 'none' || row.surface === 'background' }).toEqual({
+        key,
+        excluded: true,
+      });
+    }
+  });
+
+  it("names the row's target, and the author for an agent the matrix has no row for", () => {
+    expect(handoffTarget({ key: 'researcher' })).toBe('author');
+    expect(handoffTarget({ key: 'linter' })).toBe('author');
+    // A workspace-authored agent is not a BuiltInAgentKey: it can be the source
+    // of a handoff, never its target — the matrix has no row to read.
+    expect(handoffTarget({ key: 'our-support-agent' })).toBe('author');
+    // Whatever the clause names must be a target the tool accepts, for every
+    // key the roster has and for one it cannot.
+    for (const key of [...BUILT_IN_AGENT_KEYS, 'our-support-agent']) {
+      expect(HANDOFF_TARGETS).toContain(handoffTarget({ key }));
+    }
   });
 });

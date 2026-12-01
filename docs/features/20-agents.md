@@ -185,8 +185,11 @@ merge request.
 `interactive` row whose document operation is `none` carries
 `handoff: 'author'` — the one interactive authoring agent — and a `background`
 row carries `null`, because there is nobody to offer a switch to. The switch
-itself is the next session's tool (#1478); this map is what it reads, so a new
-built-in cannot land without answering both questions.
+itself shipped in #1478 and reads this map: `handoffTarget(agent)` is the row's
+`handoff`, falling back to `author` for a custom agent the matrix has no row
+for, and `HANDOFF_TARGETS` — every row that both writes a page and is
+interactive — is the enum `request_agent_mode` validates a named target
+against. A new built-in cannot land without answering both questions.
 
 ## The curator reads, but only after the queries are answered
 

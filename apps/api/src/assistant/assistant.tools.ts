@@ -16,6 +16,7 @@ import type {
   AssistantChatMode,
   AssistantPrompt,
   AssistantPromptField,
+  BuiltInAgentKey,
   DocumentCategory,
   FlowKey,
 } from '@knowledge/contracts';
@@ -45,6 +46,7 @@ import {
 } from './assistant-tool-types.js';
 import type { AssistantToolContext, AssistantToolResult } from './assistant-tool-types.js';
 import { readPromptFields } from './prompt-fields.js';
+import { HANDOFF_TARGETS } from '../agents/agent-capabilities.js';
 import { UUID_RE } from '@knowledge/contracts';
 
 /** Tools that mutate the workspace — require 'editor', not just 'viewer'. Exported so
@@ -137,7 +139,10 @@ export class AssistantToolsService {
    * @param opts.code offer the repository tools; the caller decides from whether the workspace has
    * a repository connector to read — there is nothing to offer otherwise.
    * @param opts.draft offer `edit_draft`; the caller decides from whether the turn carries a draft
-   * and can stream the edit back to it. */
+   * and can stream the edit back to it.
+   * @param opts.handoff offer `request_agent_mode` in Agent mode too — only a turn whose agent
+   * cannot write pages itself has anything to hand off (#1478). Ask mode always carries the tool:
+   * there it is the plain switch back from a read-only mode. */
   /** Whether `search_chat` has anything to search in this workspace (#339). */
   chatAvailable(workspaceId: string): Promise<boolean> {
     return this.readTools.chatAvailable(workspaceId);
@@ -145,7 +150,15 @@ export class AssistantToolsService {
 
   definitions(
     mode: AssistantChatMode = 'ask',
-    opts: { ui?: boolean; web?: boolean; code?: boolean; tasks?: boolean; draft?: boolean; chat?: boolean } = {},
+    opts: {
+      ui?: boolean;
+      web?: boolean;
+      code?: boolean;
+      tasks?: boolean;
+      draft?: boolean;
+      chat?: boolean;
+      handoff?: boolean;
+    } = {},
   ): ChatCompletionFunctionTool[] {
     const ui = opts.ui ?? true;
     const all: ChatCompletionFunctionTool[] = [
@@ -279,7 +292,9 @@ export class AssistantToolsService {
             '`intent`; if they accept, that text is re-sent as an Agent turn. Call no more tools after ' +
             'this: your next message is the final answer. If the user also asked something you can answer ' +
             'from what you read, that message answers it in full, with citations — the button covers only ' +
-            'the change, never the question.',
+            'the change, never the question. ' +
+            'When you cannot write pages at all, name the agent that can in `agent`: the request goes to ' +
+            'that agent with what this conversation has already gathered.',
           parameters: {
             type: 'object',
             properties: {
@@ -287,6 +302,14 @@ export class AssistantToolsService {
                 type: 'string',
                 description: 'The write you would perform, phrased as the instruction to re-send, e.g. ' +
                   '"Create an onboarding page for new backend hires covering local setup and the deploy runbook"',
+              },
+              agent: {
+                type: 'string',
+                enum: [...HANDOFF_TARGETS],
+                description:
+                  'The agent that performs the write, when this one cannot — a handoff instead of a mode ' +
+                  'switch. Omit for the plain Ask → Agent switch; in Agent mode an agent that cannot write ' +
+                  'must name one.',
               },
             },
             required: ['intent'],
@@ -514,12 +537,15 @@ export class AssistantToolsService {
         },
       },
     ];
-    // request_agent_mode exists only to offer back what Ask mode withholds, so
-    // in Agent mode — where the write tools are already on the table — it is
-    // not merely useless but actively confusing to offer.
+    // request_agent_mode exists only to offer back what the turn cannot do
+    // itself. In Ask mode that is the Agent switch, offered to everyone; in
+    // Agent mode the write tools are already on the table, so the only switch
+    // left is the specialist handoff (#1478) — and only an agent whose own
+    // allowlist reaches no page write has anything to hand off. An agent that
+    // can write is never offered a switch away from its own work.
     const scoped =
       mode === 'agent'
-        ? all.filter((t) => t.function.name !== 'request_agent_mode')
+        ? all.filter((t) => t.function.name !== 'request_agent_mode' || opts.handoff === true)
         : all.filter((t) => !WRITE_TOOLS.has(t.function.name));
     const grounded = opts.web === true ? scoped : scoped.filter((t) => !WEB_TOOLS.has(t.function.name));
     const withCode = opts.code === true ? grounded : grounded.filter((t) => !CODE_TOOLS.has(t.function.name));
@@ -556,7 +582,7 @@ export class AssistantToolsService {
         case 'ask_user':
           return this.askUser(args);
         case 'request_agent_mode':
-          return this.requestAgentMode(args);
+          return this.requestAgentMode(args, ctx);
         case 'render_component':
           return await this.renderComponent(args, ctx);
         case 'create_document':
@@ -914,9 +940,40 @@ export class AssistantToolsService {
     return ctx.flow?.flow === flow ? ctx.flow.answers : null;
   }
 
-  private requestAgentMode(args: Record<string, unknown>): AssistantToolResult {
+  /**
+   * The confirmed switch a turn ends on (docs/features/20), in two shapes.
+   *
+   * `intent` alone is the plain Ask → Agent switch: the mode withholds the
+   * write tools, so the button hands the user the mode. With `agent` it is the
+   * specialist handoff (#1478): it must name a key from the matrix's handoff
+   * targets, because a switch offered to an agent that cannot write either
+   * dead-ends. In Agent mode the plain switch would flip a mode that is
+   * already on, so a write-less agent must name its target instead of
+   * offering a button that changes nothing.
+   */
+  private requestAgentMode(args: Record<string, unknown>, ctx: AssistantToolContext): AssistantToolResult {
     const intent = String(args.intent ?? '').trim().slice(0, 2_000);
     if (!intent) return this.fail('intent is required — say what you would do once you can write');
+    const target = typeof args.agent === 'string' ? args.agent : '';
+    if (target) {
+      if (!(HANDOFF_TARGETS as readonly string[]).includes(target)) {
+        return this.fail(`agent must be one of: ${HANDOFF_TARGETS.join(', ')} — that one cannot take a page write.`);
+      }
+      if (target === ctx.agentKey) return this.fail('That is this agent — name the agent that should take the request.');
+      return {
+        content: JSON.stringify({
+          shown: true,
+          handoffTo: target,
+          note: `The user has been offered the handoff to ${target}. End your turn — if they accept, the intent goes to that agent with what this conversation has gathered.`,
+        }),
+        ok: true,
+        sources: [],
+        prompt: { kind: 'mode-switch', intent, agent: target as BuiltInAgentKey },
+      };
+    }
+    if (ctx.mode === 'agent' && ctx.agentCanWrite === false) {
+      return this.fail('Name the agent to hand off to — this agent cannot write pages.');
+    }
     return {
       content: JSON.stringify({
         shown: true,

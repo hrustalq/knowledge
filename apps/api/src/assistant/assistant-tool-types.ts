@@ -81,6 +81,18 @@ export interface AssistantToolContext {
    * `web_fetch` sends any other URL without its query. Absent = none was.
    */
   seenUrl?: (url: string) => boolean;
+  /**
+   * The agent this turn runs as (docs/features/20), pinned by the harness.
+   * `request_agent_mode` reads it to refuse a handoff to the agent itself; it
+   * is never taken from tool arguments.
+   */
+  agentKey?: string;
+  /**
+   * Whether this agent's own allowlist reaches a page write (#1478), pinned by
+   * the harness. In Agent mode a write-less agent must name a handoff target:
+   * the plain switch would flip a mode that is already on.
+   */
+  agentCanWrite?: boolean;
 }
 
 export interface AssistantToolResult {

@@ -112,11 +112,19 @@ async function handlePromptAnswer(text: string, answer?: AssistantFlowAnswer) {
  * re-sends what the assistant said it would do. The user agreed to a specific
  * action, so making them retype it — or even press send again — would be
  * asking twice for one decision.
+ *
+ * A handoff (#1478) carries the target agent and the offering message's id:
+ * the server re-checks that offer against the thread before storing the turn,
+ * and rebuilds the gathered context from it. Declining is doing nothing — no
+ * request is made until this runs.
  */
-async function handleModeSwitch(intent: string) {
+async function handleModeSwitch(intent: string, agent?: string, messageId?: string) {
   assistantMode.value = 'agent'
   transcriptEl.value?.scrollToEnd()
-  await assistant.sendMessage(intent, props.documentId, { mode: 'agent' })
+  await assistant.sendMessage(intent, props.documentId, {
+    mode: 'agent',
+    ...(agent && messageId ? { agentKey: agent, handoffFrom: messageId } : {}),
+  })
   void nextTick(() => composerEl.value?.focus())
 }
 

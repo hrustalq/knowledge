@@ -218,3 +218,34 @@ export const AGENT_DOCUMENT_CAPABILITIES = {
   // Proposes schedules, triggers and settings; a person applies each change.
   configurator: { document: 'none', surface: 'interactive', handoff: 'author' },
 } as const satisfies Record<BuiltInAgentKey, AgentDocumentCapability>;
+
+/**
+ * The agents a handoff may name (#1478): every key whose row both writes a
+ * page and is reachable by a person. Computed from the matrix rather than
+ * listed, so a new interactive writer joins the targets by its own row — and
+ * a background agent can never be one, because there is nobody to accept the
+ * switch.
+ *
+ * A custom agent can be the *source* of a handoff (its clause falls back to
+ * {@link handoffTarget}), never the target: the matrix has no row for it.
+ */
+export const HANDOFF_TARGETS: BuiltInAgentKey[] = (
+  Object.keys(AGENT_DOCUMENT_CAPABILITIES) as BuiltInAgentKey[]
+).filter(
+  (key) =>
+    AGENT_DOCUMENT_CAPABILITIES[key].document !== 'none' &&
+    AGENT_DOCUMENT_CAPABILITIES[key].surface === 'interactive',
+);
+
+/**
+ * The agent a write-less turn names in `request_agent_mode` (#1478).
+ *
+ * The row's own `handoff`, and `author` for an agent with no row — a custom
+ * agent the workspace authored has no matrix entry, and the one interactive
+ * writer is the right default for it. The author never reaches this: its own
+ * allowlist reaches page writes, so no clause is appended to its prompt.
+ */
+export function handoffTarget(agent: { readonly key: string }): BuiltInAgentKey {
+  const row = AGENT_DOCUMENT_CAPABILITIES[agent.key as BuiltInAgentKey] as AgentDocumentCapability | undefined;
+  return row?.handoff ?? 'author';
+}

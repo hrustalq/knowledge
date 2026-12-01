@@ -178,7 +178,15 @@ function fakePrisma() {
         return row;
       }),
       findFirst: vi.fn().mockResolvedValue(null),
-      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      // A delete removes rows from the table, so a compensating delete on a
+      // failure path cannot pass the "the queued row stays" case.
+      deleteMany: vi.fn(async (args: { where?: { noteId?: string } } = {}) => {
+        const doomed = args.where?.noteId ? jobs.filter((job) => job.noteId === args.where!.noteId) : [...jobs];
+        const kept = jobs.filter((job) => !doomed.includes(job));
+        jobs.length = 0;
+        jobs.push(...kept);
+        return { count: doomed.length };
+      }),
     },
     noteFinding: { findMany: vi.fn().mockResolvedValue([]) },
     noteReference: {

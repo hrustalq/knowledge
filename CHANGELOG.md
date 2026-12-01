@@ -17,6 +17,33 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The Zoom event door and a transcript note (#1491, phase 7.2 of voice notes).** Zoom's app-level
+  subscription reaches `POST /v1/zoom/webhook` — outside `/v1/notes`, `@Public` and absent from the
+  OpenAPI document, with the app Secret Token's signature as the whole authentication:
+  `x-zm-signature: v0=<hex>` over `v0:<x-zm-request-timestamp>:<raw body>`, HMAC-SHA256 under
+  `ZOOM_EVENT_SECRET`, constant-time, and a stamp more than 300 s off refused. Every failure of the
+  credential — an empty secret, a missing header, a bad signature, a stale stamp — is the same 401
+  with the same message. `endpoint.url_validation` is answered with `{ plainToken, encryptedToken }`
+  and stores nothing. `recording.completed` finds the person by the event's `host_id` against their
+  sealed Zoom `credentials` row and writes one note through the same `NotesService.create` the signed
+  ingest route calls, as that owner: `source: 'zoom'`, `externalId` the meeting instance's UUID (a
+  recurring meeting's second instance is a second note), the topic cut to the contract's 300
+  characters as the title, `start_time` as `occurredAt`, the host as the one participant (Zoom names
+  no attendee roster in the event), and the VTT of the `TRANSCRIPT` recording file parsed into the
+  note's segments with its `<v Name>` speakers intact. The download uses the payload's
+  `download_token` when Zoom sends one and the grant's access token otherwise, in memory only:
+  nothing secret reaches the note, a job payload, a response or a log line. A replay answers the
+  first note's id without a second row or audit claim. A host nobody connected, a disabled or
+  switched-off owner and a recording without a transcript are accepted with a 202 and write nothing —
+  the audio half is 7.3's. No ingest key is minted for the adapter: the doc's sentence promising one
+  is corrected in this release, because a key's secret is shown once and can never re-sign a later
+  delivery.
+
+  **Operations:** one new env var, `ZOOM_EVENT_SECRET` (default empty). It is the Zoom Marketplace
+  app's *Secret Token*, not the OAuth client secret; the event route refuses every delivery while it
+  is empty, the `endpoint.url_validation` handshake included. Register
+  `${API_PUBLIC_URL}/v1/zoom/webhook` as the app's Event Subscriptions URL for `recording.completed`.
+
 - **The Zoom grant (#1490, phase 7.1 of voice notes).** A person can connect their own Zoom account to their notes:
   `GET /v1/zoom/authorize` mints a signed state and answers Zoom's authorization URL, the public callback
   (`GET /v1/zoom/callback`) exchanges the code and stores one sealed `credentials` row — `provider: 'zoom'`,

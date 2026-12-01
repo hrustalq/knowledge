@@ -1027,6 +1027,17 @@ export const envSchema = z.object({
   ZOOM_OAUTH_CLIENT_ID: z.string().optional().default(''),
   ZOOM_OAUTH_CLIENT_SECRET: z.string().optional().default(''),
 
+  /**
+   * The Zoom app's event Secret Token (#1491, docs/features/88 § Ingestion):
+   * the Marketplace app's *Secret Token*, which signs every delivery to
+   * `POST /v1/zoom/webhook` (`x-zm-signature` over
+   * `v0:<timestamp>:<raw body>`) and encrypts the `endpoint.url_validation`
+   * answer. Empty is the off switch: every delivery — the handshake included —
+   * is refused as unverifiable. It is not the OAuth client secret: one is the
+   * app's identity, the other is its webhook's proof.
+   */
+  ZOOM_EVENT_SECRET: z.string().optional().default(''),
+
   /** Auto mode imports nothing more for a person once this many of their Plaud recordings were imported in a day; a recording they confirm still goes through. */
   PLAUD_AUTO_IMPORT_MAX_PER_DAY: z.coerce.number().int().min(0).max(1_000).default(10),
   /**

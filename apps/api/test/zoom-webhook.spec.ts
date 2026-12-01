@@ -720,9 +720,11 @@ describe('a Zoom recording with no transcript (#1492)', () => {
     expect([...h.uploads[0]!.body]).toEqual([...AUDIO]);
 
     // finalizeAudio reads the size back from the bucket and moves the row: the
-    // table says so, not a spy on the call.
+    // table says so, not a spy on the call. The row still names the key the PUT
+    // stored, or the note's bytes would be unreachable.
     expect(h.prisma.__notes[0]).toMatchObject({
       status: 'transcribing',
+      audioKey: key,
       sizeBytes: AUDIO.byteLength,
       contentType: 'audio/mp4',
     });
@@ -767,8 +769,14 @@ describe('a Zoom recording with no transcript (#1492)', () => {
     expect(answer.body).toMatchObject({ noteId: 'n1', created: true });
     expect(h.fetched.map((call) => call.url)).toEqual([VTT_URL]);
     expect(h.uploads).toHaveLength(0);
-    // The transcript create, not a reservation: no key, no upload.
-    expect(h.prisma.note.create.mock.calls[0]![0].data).not.toHaveProperty('audioKey');
+    // The transcript create, not a reservation: the cues are stored and no key is
+    // written, so the note cannot be mistaken for an upload in progress.
+    const data = h.prisma.note.create.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(data.transcript).toEqual([
+      { i: 0, start: 0, end: 2.5, text: 'Welcome everyone.', speaker: 'Host' },
+      { i: 1, start: 3, end: 5.25, text: 'Second line continues here.' },
+    ]);
+    expect(data).not.toHaveProperty('audioKey');
   });
 
   it('a file over MEMO_MAX_BYTES writes nothing, whether the cap is measured or only claimed', async () => {
@@ -844,7 +852,7 @@ describe('a Zoom recording with no transcript (#1492)', () => {
     expect(stored.oauth.tokenFor.mock.calls).toEqual([[USER], [USER, 'zoom-access-1']]);
     expect(stored.fetched.map((call) => call.authorization)).toEqual(['Bearer zoom-access-1', 'Bearer zoom-access-2']);
 
-    // (b) A second 401 is the accepted-nothing answer: no note, no job.
+    // (b) A second 401 is the accepted-nothing answer: no note, no job, no upload.
     const refused = harness();
     connect(refused);
     refused.oauth.tokenFor.mockResolvedValueOnce('zoom-access-1').mockResolvedValueOnce('zoom-access-2');
@@ -852,6 +860,8 @@ describe('a Zoom recording with no transcript (#1492)', () => {
     expect(await receive(refused, audioOnly({ download_token: undefined }))).toEqual({ status: 202, body: {} });
     expect(refused.oauth.tokenFor).toHaveBeenCalledTimes(2);
     expect(refused.prisma.note.create).not.toHaveBeenCalled();
+    expect(refused.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(refused.uploads).toHaveLength(0);
 
     // (c) An issued download_token has no stored token to hand back, so its 401
     // is never refreshed.
@@ -861,6 +871,9 @@ describe('a Zoom recording with no transcript (#1492)', () => {
     expect(await receive(issued, audioOnly())).toEqual({ status: 202, body: {} });
     expect(issued.oauth.tokenFor).not.toHaveBeenCalled();
     expect(issued.fetched).toHaveLength(1);
+    expect(issued.prisma.note.create).not.toHaveBeenCalled();
+    expect(issued.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(issued.uploads).toHaveLength(0);
   });
 
   it('a failed PUT answers 202 with the note id and leaves the draft with its key', async () => {
@@ -890,12 +903,19 @@ describe('a Zoom recording with no transcript (#1492)', () => {
     expect(neither.prisma.note.create).not.toHaveBeenCalled();
 
     // An unreachable Zoom is the same answer: `download` reports status 0 and
-    // the door refuses to invent a note for bytes it never saw.
+    // the door refuses to invent a note for bytes it never saw. The fetch is
+    // recorded first, so the refusal cannot be passing because nothing ran.
     const unreachable = harness();
     connect(unreachable);
-    mockFetch.mockRejectedValueOnce(new Error('ENOTFOUND'));
+    mockFetch.mockImplementation(async (input: string | URL) => {
+      unreachable.fetched.push({ url: String(input), authorization: '' });
+      throw new Error('ENOTFOUND');
+    });
     expect(await receive(unreachable, audioOnly())).toEqual({ status: 202, body: {} });
+    expect(unreachable.fetched).toHaveLength(1);
     expect(unreachable.prisma.note.create).not.toHaveBeenCalled();
+    expect(unreachable.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(unreachable.uploads).toHaveLength(0);
   });
 
   it('no response, stored row, job or log line carries the token, the download URL or the file password', async () => {
@@ -914,6 +934,9 @@ describe('a Zoom recording with no transcript (#1492)', () => {
     // password Zoom never asked us to handle.
     await receive(h, recording({ recording_files: [] }));
     const answer = await receive(h, audioOnly({ download_token: undefined }, { password }));
+    // Exactly one row, so the sweep below reads the note the audio path wrote
+    // rather than the accepted-nothing delivery's absence of one.
+    expect(h.prisma.note.create).toHaveBeenCalledTimes(1);
     expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
     expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
 

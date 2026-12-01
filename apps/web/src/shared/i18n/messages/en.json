@@ -1041,6 +1041,9 @@
         "zoom": {
           "connected": "Your Zoom account is linked. Only you can turn its recordings into notes."
         },
+        "slack": {
+          "connected": "Your Slack account is linked. Only you can turn its transcripts into notes."
+        },
         "auth-failed": "{provider} did not complete the authorisation. Go back and try again.",
         "install-failed": "{provider} did not confirm the installation. Go back and try again.",
         "account-in-use": "Someone else has already connected this {provider} account, so nothing was saved. Paste a personal access token instead.",

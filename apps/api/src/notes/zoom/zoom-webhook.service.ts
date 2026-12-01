@@ -11,10 +11,10 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import type { CreateNoteDto } from '../dto/notes.dto.js';
 import { NoteSettingsService } from '../note-settings.service.js';
 import { NoteExternalIdTakenException, NotesService } from '../notes.service.js';
+import { parseVtt } from '../notes-vtt.js';
 import { DOWNLOAD_TIMEOUT_MS, download } from './zoom.client.js';
 import { ZoomOauthService } from './zoom-oauth.service.js';
 import {
-  parseZoomTranscript,
   ZOOM_RECORDING_COMPLETED,
   ZOOM_URL_VALIDATION,
   ZOOM_WEBHOOK_HEADERS,
@@ -194,7 +194,7 @@ export class ZoomWebhookService {
 
     const vtt = await this.transcript(transcriptFile.download_url!, event.payload?.download_token, ownerId);
     if (vtt === null) return this.accepted('the transcript could not be downloaded');
-    const parsed = parseZoomTranscript(vtt);
+    const parsed = parseVtt(vtt);
     if (!parsed.length) return this.accepted('the transcript holds no cues');
     const transcript = parsed.slice(0, SEGMENTS_MAX);
     if (parsed.length > transcript.length) this.logger.warn(`zoom transcript over ${SEGMENTS_MAX} cues: keeping the first ${SEGMENTS_MAX}`);

@@ -4902,6 +4902,46 @@
     },
     {
       "method": "GET",
+      "path": "/v1/me/notes/ingest-keys",
+      "tag": "notes",
+      "summary": "My ingestion keys — source, label, prefix and last use; never a secret",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/notes/ingest-keys",
+      "tag": "notes",
+      "summary": "Mint an ingestion key for one source; the secret is shown once",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/me/notes/ingest-keys/{id}",
+      "tag": "notes",
+      "summary": "Revoke an ingestion key; its next delivery is a 401",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/notes/ingest-keys/{id}/rotate",
+      "tag": "notes",
+      "summary": "Replace a live key’s secret; the old one stops verifying at once and the new one is shown once",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/notes",
       "tag": "notes",
       "summary": "My notes, newest first, cursor-paged; never the transcript",
@@ -4995,6 +5035,66 @@
       "path": "/v1/notes/search",
       "tag": "notes",
       "summary": "Search your own notes by their own words; every hit cites the transcript segment it matched",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/slack",
+      "tag": "notes",
+      "summary": "Disconnect my Slack account; the grant is deleted, no note is touched",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/slack",
+      "tag": "notes",
+      "summary": "Whether connecting Slack is offered and whether my Slack account is connected",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/slack/authorize",
+      "tag": "notes",
+      "summary": "The Slack authorization URL to connect (or reconnect) my account",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/zoom",
+      "tag": "notes",
+      "summary": "Disconnect my Zoom account; the grant is deleted, no note is touched",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/zoom",
+      "tag": "notes",
+      "summary": "Whether connecting Zoom is offered and whether my Zoom account is connected",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/zoom/authorize",
+      "tag": "notes",
+      "summary": "The Zoom authorization URL to connect (or reconnect) my account",
       "role": null,
       "source": null,
       "public": false,

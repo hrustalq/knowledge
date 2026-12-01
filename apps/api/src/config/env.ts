@@ -1038,6 +1038,28 @@ export const envSchema = z.object({
    */
   ZOOM_EVENT_SECRET: z.string().optional().default(''),
 
+  /**
+   * The Slack app backing the per-person notes grant (#1493,
+   * docs/features/88 § Ingestion). Empty client id is the off switch: `GET
+   * /v1/slack` answers `available: false` and no authorization URL is minted.
+   * The redirect URI to register on the app is `${API_PUBLIC_URL}/v1/slack/callback`,
+   * and the user scopes are `files:read` and `users:read` — passed in
+   * `user_scope`, because Slack reads `scope` as bot scopes and this app has no
+   * bot user. A confidential client, so both halves are required.
+   */
+  SLACK_CLIENT_ID: z.string().optional().default(''),
+  SLACK_CLIENT_SECRET: z.string().optional().default(''),
+
+  /**
+   * The Slack app's Signing Secret (#1493, docs/features/88 § Ingestion): it
+   * signs every delivery to `POST /v1/slack/events` (`X-Slack-Signature: v0=`
+   * over `v0:<timestamp>:<raw body>`) for both the Events API and a slash
+   * command. Empty is the off switch: every delivery — the `url_verification`
+   * challenge included — is refused as unverifiable. Not the OAuth client
+   * secret: one is the app's identity, the other is its requests' proof.
+   */
+  SLACK_SIGNING_SECRET: z.string().optional().default(''),
+
   /** Auto mode imports nothing more for a person once this many of their Plaud recordings were imported in a day; a recording they confirm still goes through. */
   PLAUD_AUTO_IMPORT_MAX_PER_DAY: z.coerce.number().int().min(0).max(1_000).default(10),
   /**

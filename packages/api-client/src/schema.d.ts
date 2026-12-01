@@ -5716,6 +5716,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/notes/ingest-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My ingestion keys — source, label, prefix and last use; never a secret */
+        get: operations["NoteIngestKeysController_list"];
+        put?: never;
+        /** Mint an ingestion key for one source; the secret is shown once */
+        post: operations["NoteIngestKeysController_mint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notes/ingest-keys/{id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace a live key’s secret; the old one stops verifying at once and the new one is shown once */
+        post: operations["NoteIngestKeysController_rotate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/notes/ingest-keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke an ingestion key; its next delivery is a 401 */
+        delete: operations["NoteIngestKeysController_revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/zoom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether connecting Zoom is offered and whether my Zoom account is connected */
+        get: operations["ZoomController_status"];
+        put?: never;
+        post?: never;
+        /** Disconnect my Zoom account; the grant is deleted, no note is touched */
+        delete: operations["ZoomController_unlink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/zoom/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Zoom authorization URL to connect (or reconnect) my account */
+        get: operations["ZoomController_authorize"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/slack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether connecting Slack is offered and whether my Slack account is connected */
+        get: operations["SlackController_status"];
+        put?: never;
+        post?: never;
+        /** Disconnect my Slack account; the grant is deleted, no note is touched */
+        delete: operations["SlackController_unlink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/slack/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Slack authorization URL to connect (or reconnect) my account */
+        get: operations["SlackController_authorize"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/plaud/link": {
         parameters: {
             query?: never;
@@ -10056,6 +10178,11 @@ export interface components {
             agentKey?: string;
             /** @description The methodology level to work at (#1121), a key GET /v1/projects/{id}/levels lists for the grounding page's project. Kept on the thread; null clears it, omitted keeps the thread's. Its agent is the default when `agentKey` names none, and its guidance joins the prompt. A key the grounding page's methodology does not declare, or no grounding page, is a 400. */
             level?: string | null;
+            /**
+             * Format: uuid
+             * @description The assistant message whose mode-switch prompt offered this handoff (#1478). With it (and `agentKey` naming that prompt's target, in Agent mode) the turn continues from what that agent gathered; anything else is a 400 `error.assistant.handoffStale` and nothing is stored.
+             */
+            handoffFrom?: string;
             /** @description Ephemeral file content for this turn only — not persisted verbatim into thread history */
             attachments?: components["schemas"]["ChatAttachmentDto"][];
             /** @description Existing workspace documents manually picked to ground this turn in ("Apply documents" widget) */
@@ -11238,9 +11365,29 @@ export interface components {
             /** @description The claimed length in seconds, when the browser knows it */
             durationSeconds?: number;
         };
+        NoteParticipantDto: {
+            /** @description The person’s name as the source wrote it; trimmed, 1–200 characters */
+            name: string;
+        };
+        NoteAuditScopeDto: {
+            /**
+             * @description Which memberships the auditor may read
+             * @enum {string}
+             */
+            mode: "all" | "projects" | "none";
+            /** @description Required with mode=projects; 1–100, only projects you can read now */
+            projectIds?: string[];
+        };
         CreateNoteDto: {
             /** @description The note’s own title; trimmed, never a page’s title */
             title: string;
+            /**
+             * @description Where the note came from; absent derives it — transcript → manual, recording → audio
+             * @enum {string}
+             */
+            source?: "manual" | "audio" | "plaud" | "zoom" | "slack" | "webhook";
+            /** @description The source system’s record id; with the source it is the note’s ingestion key, so a duplicate is a 409 */
+            externalId?: string;
             /** @description The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording or `audioUrl` names one */
             transcript?: components["schemas"]["NoteSegmentDto"][];
             /** @description Reserve the note’s audio instead of sending a transcript; the note starts at `draft` */
@@ -11261,6 +11408,10 @@ export interface components {
              * @description Optional filing; accepted only for a project you can read now, and it files the note to that project’s workspace
              */
             projectId?: string;
+            /** @description Who was in the room, as the caller knows it; up to 40 names, each 1–200 characters. Omitted or empty stores none */
+            participants?: components["schemas"]["NoteParticipantDto"][];
+            /** @description The audit narrow; absent or null reads as all */
+            auditScope?: components["schemas"]["NoteAuditScopeDto"] | null;
         };
         ReserveNoteAudioDto: {
             /** @description The recording’s file name; its extension picks the stored format */
@@ -11271,15 +11422,6 @@ export interface components {
             sizeBytes: number;
             /** @description The claimed length in seconds, when the browser knows it */
             durationSeconds?: number;
-        };
-        NoteAuditScopeDto: {
-            /**
-             * @description Which memberships the auditor may read
-             * @enum {string}
-             */
-            mode: "all" | "projects" | "none";
-            /** @description Required with mode=projects; 1–100, only projects you can read now */
-            projectIds?: string[];
         };
         UpdateNoteDto: {
             /** @description The note’s own title; trimmed, never a page’s title */
@@ -11296,6 +11438,15 @@ export interface components {
             projectId?: string | null;
             /** @description The audit narrow; null clears it, which reads as all */
             auditScope?: components["schemas"]["NoteAuditScopeDto"] | null;
+        };
+        CreateNoteIngestKeyDto: {
+            /**
+             * @description The system this key may push notes for; it cannot write another
+             * @enum {string}
+             */
+            source: "plaud" | "zoom" | "slack" | "webhook";
+            /** @description Your own name for the key, e.g. the integration it belongs to; trimmed */
+            label: string;
         };
         PlaudRulesDto: {
             /** @description Only recordings started on or after this day, YYYY-MM-DD. Unset = the day the settings were first saved */
@@ -12901,10 +13052,10 @@ export interface components {
         /** @enum {string} */
         AiModelSource: "fetched" | "manual";
         AiModelSummary: {
-            pricePromptPerMTok?: number | null;
-            priceCompletionPerMTok?: number | null;
-            priceCachedPerMTok?: number | null;
-            priceCurrency?: components["schemas"]["CostCurrency"] | null;
+            pricePromptPerMTok: number | null;
+            priceCompletionPerMTok: number | null;
+            priceCachedPerMTok: number | null;
+            priceCurrency: components["schemas"]["CostCurrency"] | null;
             id: string;
             workspaceId: string;
             providerId: string | null;
@@ -13783,6 +13934,7 @@ export interface components {
             /** @enum {string} */
             kind: "mode-switch";
             intent: string;
+            agent?: components["schemas"]["BuiltInAgentKey"];
         };
         AssistantPrompt: components["schemas"]["AssistantFormPrompt"] | components["schemas"]["AssistantModeSwitchPrompt"];
         AssistantPromptField: {
@@ -13995,6 +14147,8 @@ export interface components {
             restricted: boolean;
             createdAt: string;
         };
+        /** @enum {string} */
+        BuiltInAgentKey: "router" | "researcher" | "author" | "reviewer" | "drafter" | "planner" | "extractor" | "glossarist" | "transcriber" | "curator" | "architect" | "cartographer" | "archaeologist" | "sentinel" | "surveyor" | "digest" | "linter" | "auditor" | "arbiter" | "atlas" | "harvester" | "coach" | "scribe" | "tester" | "secretary" | "note-auditor" | "interpreter" | "scaffolder" | "memorist" | "reflector" | "consolidator" | "configurator";
         /** @enum {string} */
         BuiltInTemplateKey: "adr" | "rfc" | "runbook" | "postmortem" | "api-spec" | "use-case" | "entity" | "component" | "test-plan" | "test-case" | "test-data" | "bug-report" | "research-question" | "intent" | "rule" | "quality-scenario" | "work-unit";
         BulkRejectCapturesResponse: {
@@ -16360,6 +16514,9 @@ export interface components {
             documentId: string;
             mergeRequests: components["schemas"]["MergeRequestInfo"][];
         };
+        ListNoteIngestKeysResponse: {
+            keys: components["schemas"]["NoteIngestKeySummary"][];
+        };
         ListNotificationSubscriptionsResponse: {
             workspaceId: string;
             subscriptions: components["schemas"]["NotificationSubscriptionEntry"][];
@@ -16991,6 +17148,7 @@ export interface components {
             projectId: string | null;
             projectName?: string | null;
             audioAvailable?: boolean;
+            participants?: components["schemas"]["NoteParticipant"][] | null;
             auditScope: components["schemas"]["NoteAuditScope"] | null;
             createdAt: string;
             updatedAt: string;
@@ -17045,13 +17203,38 @@ export interface components {
             projectId: string | null;
             projectName?: string | null;
             audioAvailable?: boolean;
+            participants?: components["schemas"]["NoteParticipant"][] | null;
             auditScope: components["schemas"]["NoteAuditScope"] | null;
             createdAt: string;
             updatedAt: string;
         };
+        NoteIngestKeyMintResponse: {
+            keyId: string;
+            secret: string;
+            prefix: string;
+            source: components["schemas"]["NoteIngestSource"];
+            label: string;
+        };
+        NoteIngestKeySummary: {
+            keyId: string;
+            source: components["schemas"]["NoteIngestSource"];
+            label: string;
+            prefix: string;
+            createdAt: string;
+            lastUsedAt: string | null;
+            revokedAt: string | null;
+        };
+        NoteIngestResponse: {
+            noteId: string;
+        };
+        /** @enum {string} */
+        NoteIngestSource: "plaud" | "zoom" | "slack" | "webhook";
         NoteListResponse: {
             notes: components["schemas"]["NoteInfo"][];
             nextCursor: string | null;
+        };
+        NoteParticipant: {
+            name: string;
         };
         NoteReference: {
             referenceId: string;
@@ -17084,6 +17267,7 @@ export interface components {
             projectId: string | null;
             projectName?: string | null;
             audioAvailable?: boolean;
+            participants?: components["schemas"]["NoteParticipant"][] | null;
             auditScope: components["schemas"]["NoteAuditScope"] | null;
             createdAt: string;
             updatedAt: string;
@@ -17103,6 +17287,15 @@ export interface components {
         NoteSettingsResponse: {
             enabled: boolean;
         };
+        NoteSlackAuthorizeResponse: {
+            url: string | null;
+        };
+        NoteSlackLinkResponse: {
+            available: boolean;
+            connected: boolean;
+            accountLabel: string | null;
+            expiresAt: string | null;
+        };
         /** @enum {string} */
         NoteSource: "manual" | "audio" | "plaud" | "zoom" | "slack" | "webhook";
         /** @enum {string} */
@@ -17115,6 +17308,15 @@ export interface components {
                 [key: string]: string;
             };
             expiresAt: string;
+        };
+        NoteZoomAuthorizeResponse: {
+            url: string | null;
+        };
+        NoteZoomLinkResponse: {
+            available: boolean;
+            connected: boolean;
+            accountLabel: string | null;
+            expiresAt: string | null;
         };
         /** @enum {string} */
         NotificationCategory: "mention" | "review" | "comment" | "document" | "verification" | "access" | "job" | "source";
@@ -17262,9 +17464,9 @@ export interface components {
             projectId: string | null;
             rules: components["schemas"]["PlaudRules"];
             effective: {
-                since?: string;
-                minSeconds?: number;
-                confirm?: components["schemas"]["PlaudConfirmMode"];
+                since: string;
+                minSeconds: number;
+                confirm: components["schemas"]["PlaudConfirmMode"];
             };
             maxPerDay: number;
             transcribe: {
@@ -25079,8 +25281,7 @@ export interface operations {
     DocumentsController_createRevision: {
         parameters: {
             query?: never;
-            header: {
-                "if-match": string;
+            header?: {
                 /** @description Optimistic concurrency (plan.md §7): expected branch-head revision id; 409 + comparison link when the head advanced */
                 "If-Match"?: string;
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
@@ -38446,6 +38647,412 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteDetailResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NoteIngestKeysController_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListNoteIngestKeysResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NoteIngestKeysController_mint: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateNoteIngestKeyDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteIngestKeyMintResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NoteIngestKeysController_rotate: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteIngestKeyMintResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NoteIngestKeysController_revoke: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ZoomController_status: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteZoomLinkResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ZoomController_unlink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ZoomController_authorize: {
+        parameters: {
+            query?: {
+                returnTo?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteZoomAuthorizeResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SlackController_status: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSlackLinkResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SlackController_unlink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SlackController_authorize: {
+        parameters: {
+            query?: {
+                returnTo?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteSlackAuthorizeResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

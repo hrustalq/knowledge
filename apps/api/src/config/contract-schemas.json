@@ -2826,17 +2826,21 @@
       }
     },
     "required": [
+      "available",
+      "capabilities",
+      "code",
       "id",
-      "workspaceId",
+      "inChat",
+      "kind",
+      "priceCachedPerMTok",
+      "priceCompletionPerMTok",
+      "priceCurrency",
+      "pricePromptPerMTok",
       "providerId",
       "providerName",
-      "code",
       "source",
-      "inChat",
-      "available",
-      "kind",
-      "capabilities",
-      "tier"
+      "tier",
+      "workspaceId"
     ]
   },
   "AiMyUsageResponse": {
@@ -6641,6 +6645,9 @@
       },
       "intent": {
         "type": "string"
+      },
+      "agent": {
+        "$ref": "#/components/schemas/BuiltInAgentKey"
       }
     },
     "required": [
@@ -7491,6 +7498,43 @@
       "ownerId",
       "restricted",
       "createdAt"
+    ]
+  },
+  "BuiltInAgentKey": {
+    "type": "string",
+    "enum": [
+      "router",
+      "researcher",
+      "author",
+      "reviewer",
+      "drafter",
+      "planner",
+      "extractor",
+      "glossarist",
+      "transcriber",
+      "curator",
+      "architect",
+      "cartographer",
+      "archaeologist",
+      "sentinel",
+      "surveyor",
+      "digest",
+      "linter",
+      "auditor",
+      "arbiter",
+      "atlas",
+      "harvester",
+      "coach",
+      "scribe",
+      "tester",
+      "secretary",
+      "note-auditor",
+      "interpreter",
+      "scaffolder",
+      "memorist",
+      "reflector",
+      "consolidator",
+      "configurator"
     ]
   },
   "BuiltInTemplateKey": {
@@ -20680,6 +20724,17 @@
       "audioAvailable": {
         "type": "boolean"
       },
+      "participants": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteParticipant"
+            }
+          }
+        ],
+        "nullable": true
+      },
       "auditScope": {
         "anyOf": [
           {
@@ -20933,6 +20988,17 @@
       "audioAvailable": {
         "type": "boolean"
       },
+      "participants": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteParticipant"
+            }
+          }
+        ],
+        "nullable": true
+      },
       "auditScope": {
         "anyOf": [
           {
@@ -21069,6 +21135,17 @@
       "nextCursor"
     ]
   },
+  "NoteParticipant": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
   "NoteReference": {
     "type": "object",
     "properties": {
@@ -21190,6 +21267,17 @@
       "audioAvailable": {
         "type": "boolean"
       },
+      "participants": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteParticipant"
+            }
+          }
+        ],
+        "nullable": true
+      },
       "auditScope": {
         "anyOf": [
           {
@@ -21280,6 +21368,43 @@
     },
     "required": [
       "enabled"
+    ]
+  },
+  "NoteSlackAuthorizeResponse": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "url"
+    ]
+  },
+  "NoteSlackLinkResponse": {
+    "type": "object",
+    "properties": {
+      "available": {
+        "type": "boolean"
+      },
+      "connected": {
+        "type": "boolean"
+      },
+      "accountLabel": {
+        "type": "string",
+        "nullable": true
+      },
+      "expiresAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "available",
+      "connected",
+      "accountLabel",
+      "expiresAt"
     ]
   },
   "NoteSource": {
@@ -21988,7 +22113,12 @@
           "confirm": {
             "$ref": "#/components/schemas/PlaudConfirmMode"
           }
-        }
+        },
+        "required": [
+          "since",
+          "minSeconds",
+          "confirm"
+        ]
       },
       "maxPerDay": {
         "type": "number"

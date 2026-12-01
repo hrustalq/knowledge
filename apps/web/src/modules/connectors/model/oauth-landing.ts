@@ -1,10 +1,14 @@
 import { OAUTH_OUTCOMES, type OauthOutcome } from '@knowledge/contracts'
 
-/** Providers whose callback lands on /oauth/:provider (#564), by display name. `zoom` is the notes grant (#1490). */
-const PROVIDERS: Record<string, string> = { github: 'GitHub', figma: 'Figma', plaud: 'Plaud', zoom: 'Zoom' }
+/**
+ * Providers whose callback lands on /oauth/:provider (#564), by display name.
+ * `zoom` and `slack` are the notes grants (#1490, #1493): a person's own
+ * sign-in, never a workspace connection.
+ */
+const PROVIDERS: Record<string, string> = { github: 'GitHub', figma: 'Figma', plaud: 'Plaud', zoom: 'Zoom', slack: 'Slack' }
 
 export interface OauthLanding {
-  provider: 'github' | 'figma' | 'plaud' | 'zoom' | null
+  provider: 'github' | 'figma' | 'plaud' | 'zoom' | 'slack' | null
   /** The display name, for messages. */
   name: string
   outcome: OauthOutcome
@@ -19,7 +23,7 @@ export interface OauthLanding {
  * it, but the query is still text anyone can type.
  */
 export function readOauthLanding(provider: unknown, outcome: unknown, returnTo: unknown): OauthLanding {
-  const known = typeof provider === 'string' && provider in PROVIDERS ? (provider as 'github' | 'figma' | 'plaud' | 'zoom') : null
+  const known = typeof provider === 'string' && provider in PROVIDERS ? (provider as 'github' | 'figma' | 'plaud' | 'zoom' | 'slack') : null
   const said = (OAUTH_OUTCOMES as readonly unknown[]).includes(outcome) ? (outcome as OauthOutcome) : 'error'
   const result = known ? said : 'error'
   const safe = typeof returnTo === 'string' && /^\/(?![/\\])/.test(returnTo)

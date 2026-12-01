@@ -9,12 +9,14 @@
 // bubble would fight every block inside it, and a knowledge base's answers
 // deserve to look like the knowledge base.
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, Pencil, RotateCcw, Sparkles, X } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantMessageInfo, AssistantUiBlock } from '@knowledge/contracts'
 import { assistantSourceHref, assistantSourceKey, isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
+import { useHydratedMediaQuery } from '@knowledge/ui/use-hydrated'
+import { Popover, PopoverContent, PopoverTrigger } from '@knowledge/ui/popover'
 import { MarkdownView } from '@/entities/document'
 import { LazyGenerativeUiBlock as GenerativeUiBlock } from './lazy'
 import AssistantPrompt from './AssistantPrompt.vue'
@@ -22,6 +24,7 @@ import AnswerConfidence from './AnswerConfidence.vue'
 import AnswerFeedback from './AnswerFeedback.vue'
 import SourceChip from './SourceChip.vue'
 import { toolVocabulary } from '../model/tool-vocabulary'
+import { sourceOverflow } from '../model/source-overflow'
 import {
   citeOfEvent,
   decorateCitations,
@@ -125,6 +128,134 @@ function onRendered(root: HTMLElement) {
 }
 
 watch(activeCite, (label) => highlightCite(answerRoot, label))
+
+// The footer's receipts fit one row (#1460): three chips stay inline and the
+// rest sit behind a `+N` count, so a dozen citations cannot push the
+// conversation out of view.
+//
+// The panel is a Popover rather than the HoverCard `SourceChip` gives its own
+// card, and that is deliberate: reka's HoverCard sets every tabbable inside its
+// content to `tabindex="-1"`, so a row in one can never be reached from the
+// keyboard. A Popover keeps the rows in the tab order, closes on Escape and
+// hands focus back to the control. The hover surface is preserved by opening
+// this same panel on pointer rest, the way the card opens.
+const overflow = computed(() => sourceOverflow(props.message.sources))
+const moreOpen = ref(false)
+const morePanel = ref<HTMLElement | null>(null)
+const canHover = useHydratedMediaQuery('(hover: hover)')
+/** The control's accessible name and its visible `+N`, both from the same count. */
+const moreLabel = computed(() =>
+  t('assistant.moreSourcesLabel', { n: overflow.value.hiddenCount }, overflow.value.hiddenCount),
+)
+const moreShort = computed(() => t('assistant.moreSourcesShort', { n: overflow.value.hiddenCount }))
+
+/** The current open was the pointer resting on the control, not a press. */
+let openedByHover = false
+let hoverTimer: ReturnType<typeof setTimeout> | null = null
+/**
+ * The chip's own card waits this long before it opens; the panel follows it, so
+ * both surfaces of one footer feel like the same control. It is also what keeps
+ * a click's press from racing the hover: the pointer cannot rest here and press
+ * inside a quarter second.
+ */
+const HOVER_OPEN_MS = 260
+/** The rows' provenance cards are portalled away from the pointer path, so leave it a moment. */
+const HOVER_CLOSE_MS = 190
+
+function clearHoverTimer() {
+  if (hoverTimer) clearTimeout(hoverTimer)
+  hoverTimer = null
+}
+
+/** Pointer enters the control or the panel: cancel a pending close, open after a beat if closed. */
+function hoverEnter() {
+  if (!canHover.value) return
+  clearHoverTimer()
+  if (moreOpen.value) return
+  hoverTimer = setTimeout(() => {
+    hoverTimer = null
+    // A press opened it while the pointer rested: that open owns the panel,
+    // and a dismissal must not be mistaken for a hover one.
+    if (moreOpen.value) return
+    openedByHover = true
+    moreOpen.value = true
+  }, HOVER_OPEN_MS)
+}
+
+/** Pointer left the control, the panel or a card: close after the grace period. */
+function hoverLeave() {
+  if (!canHover.value) return
+  clearHoverTimer()
+  scheduleHoverClose()
+}
+
+function scheduleHoverClose() {
+  if (!moreOpen.value || hoverTimer) return
+  hoverTimer = setTimeout(() => {
+    hoverTimer = null
+    openedByHover = false
+    moreOpen.value = false
+  }, HOVER_CLOSE_MS)
+}
+
+/**
+ * Does this element belong to the open panel — the panel itself, the control
+ * that opened it, or a row's provenance card?
+ *
+ * The cards are portalled to the body, so the pointer leaves the panel to
+ * enter one and none of the panel's own handlers hear the arrival. Recognising
+ * them keeps a card from being torn down mid-read. The control is matched by
+ * `aria-controls`, because the popover, not this component, owns its trigger
+ * element — and the transcript can hold several of these controls at once.
+ */
+function keepsPanelOpen(target: Element): boolean {
+  if (morePanel.value?.contains(target)) return true
+  if (target.closest('[data-slot=hover-card-content]')) return true
+  const trigger = target.closest('[data-slot=popover-trigger]')
+  const contentId = morePanel.value?.closest('[data-slot=popover-content]')?.id
+  return !!trigger && !!contentId && trigger.getAttribute('aria-controls') === contentId
+}
+
+/**
+ * While the panel is open, a pointer over the panel, the control or any card
+ * keeps it up; anywhere else starts the close.
+ */
+function onDocumentPointerMove(event: PointerEvent) {
+  if (!moreOpen.value || !canHover.value) return
+  const target = event.target as Element | null
+  if (target && keepsPanelOpen(target)) clearHoverTimer()
+  else scheduleHoverClose()
+}
+
+watch(moreOpen, (open) => {
+  if (typeof document === 'undefined') return
+  document.removeEventListener('pointermove', onDocumentPointerMove)
+  if (open) document.addEventListener('pointermove', onDocumentPointerMove)
+  else clearHoverTimer()
+})
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') document.removeEventListener('pointermove', onDocumentPointerMove)
+  clearHoverTimer()
+})
+
+/**
+ * The panel's open state is ours, because the pointer can open it too. A press
+ * always toggles: the panel the pointer opened closes on a press, the same way
+ * the control's own card would have (#1066's split). Nothing here suppresses a
+ * close, so Escape and an outside press always dismiss.
+ */
+function onOpenChange(next: boolean) {
+  if (next) clearHoverTimer()
+  // Any open or close the popover reports belongs to a press or a dismissal,
+  // not to the pointer resting.
+  openedByHover = false
+  moreOpen.value = next
+}
+
+/** Hover opens the panel without moving focus; a press or Enter lets it in, so the rows are tabbable. */
+function onPanelAutoFocus(event: Event) {
+  if (openedByHover) event.preventDefault()
+}
 
 /**
  * Actions need a message the server knows about. The optimistic bubble carries
@@ -356,16 +487,67 @@ function saveEdit() {
           <X v-else class="size-2.5" />
         </span>
 
-        <div v-if="message.sources.length > 0" class="flex flex-wrap gap-1.5">
+        <!-- Three chips, one row; the rest wait behind a count (#1460). The
+             group is nowrap and `min-w-0`, so a long title truncates instead
+             of folding the receipts into a second row of the answer. -->
+        <div v-if="message.sources.length > 0" class="flex min-w-0 flex-nowrap items-center gap-1.5">
           <!-- Keyed by identity, not by document id: a web citation has none,
                and two of them would share one `undefined` key. -->
           <SourceChip
-            v-for="s in message.sources"
+            v-for="s in overflow.inline"
             :key="assistantSourceKey(s)"
+            class="min-w-0"
             :source="s"
             :active="!!s.cite && activeCite === s.cite"
             @hover="activeCite = $event ? s.cite ?? null : null"
           />
+
+          <!-- The hidden ones, in the same chip material so the footer keeps
+               its one row. Hover where hovering exists, tap elsewhere; the
+               panel is the full list, not a preview. -->
+          <Popover v-if="overflow.hiddenCount > 0" :open="moreOpen" @update:open="onOpenChange">
+            <PopoverTrigger as-child>
+              <button
+                type="button"
+                class="kn-source-more shrink-0"
+                :aria-label="moreLabel"
+                :title="moreLabel"
+                @pointerenter="hoverEnter"
+                @pointerleave="hoverLeave"
+              >
+                {{ moreShort }}
+              </button>
+            </PopoverTrigger>
+
+            <PopoverContent
+              side="top"
+              align="start"
+              :side-offset="6"
+              class="w-80 p-0"
+              :aria-label="moreLabel"
+              @open-auto-focus="onPanelAutoFocus"
+            >
+              <!-- Scrolls inside the panel, so a long list never grows past the
+                   viewport; rows keep their title, host, number, link and card. -->
+              <div
+                ref="morePanel"
+                class="max-h-[60vh] overflow-y-auto p-1"
+                @pointerenter="hoverEnter"
+                @pointerleave="hoverLeave"
+              >
+                <ul class="space-y-0.5">
+                  <li v-for="s in overflow.overflow" :key="assistantSourceKey(s)">
+                    <SourceChip
+                      :source="s"
+                      variant="row"
+                      :active="!!s.cite && activeCite === s.cite"
+                      @hover="activeCite = $event ? s.cite ?? null : null"
+                    />
+                  </li>
+                </ul>
+              </div>
+            </PopoverContent>
+          </Popover>
         </div>
       </footer>
 
@@ -417,6 +599,38 @@ function saveEdit() {
 <style src="@/assets/styles/citations.css"></style>
 
 <style scoped>
+/*
+ * The overflow control (#1460): the chip's own material, as a button — so the
+ * footer reads as one row of receipts rather than three citations and a
+ * counter hanging off them.
+ */
+.kn-source-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.125rem 0.5rem;
+  font-size: var(--kn-text-caption);
+  line-height: 1.375;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  transition:
+    color 120ms ease-out,
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
+}
+.kn-source-more:hover,
+.kn-source-more[data-state='open'] {
+  border-color: var(--primary);
+  background: color-mix(in oklab, var(--primary) 5%, transparent);
+  color: var(--primary);
+}
+.kn-source-more:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /*
  * Revealed on hover, but only where hovering is a thing. Tailwind's
  * `group-hover:` would leave these unreachable on a touch screen — and the

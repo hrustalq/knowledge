@@ -3966,6 +3966,13 @@
     "titleAndContentRequired": "Title and content are required",
     "pickProject": "Pick a project for this page",
     "draftSaved": "Draft saved — only you can open it until you publish it",
+    "draftBodyNotStored": "The page was created, but its text did not reach storage ({reason}). Save again to finish it — nothing you wrote is lost.",
+    "source": {
+      "toggle": "Markdown",
+      "toggleHint": "Edit this page as Markdown",
+      "label": "Markdown source",
+      "help": "The page as the revision stores it. Switching back re-reads it through the editor, so unsupported Markdown is dropped."
+    },
     "noContentChanges": "No content changes — metadata updated",
     "revisionPublished": "Revision published — indexing started",
     "headMoved": "The document head moved while you were editing — reload and compare before retrying",

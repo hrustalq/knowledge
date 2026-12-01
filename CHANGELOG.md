@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The editor's Markdown view (#1462).** A **Markdown** button in the editor bar swaps the rich editor for the page
+  as the Markdown a revision stores — on a new page and on an existing one alike — and switching back re-reads the
+  text through `@knowledge/editor-schema`, so a page round-trips through the schema it is written with. Save from
+  either view takes the same revision path, unsaved text survives the switch both ways, and the held title heading
+  is untouched. Labels and help text in English and Russian. No second dialect, no second storage.
 - **Signed external ingestion for notes (#1473, phase 6.1 of voice notes).** `POST /v1/notes/ingest` is the one
   notes route outside the bearer model: a caller signs the raw body with a per-owner, per-source key and the API
   verifies `X-Knowledge-Signature: sha256=<hex>` over `<X-Knowledge-Timestamp>.<body>` within ±300 s, then creates
@@ -235,6 +240,13 @@ in the pull request that introduces them — see
   were.
 
 ### Fixed
+
+- **A private draft whose body never reached storage no longer strands its author (#1462).** `POST /v1/documents`
+  creates the page before its body is uploaded, so a refused upload left a page that read 200 while its content
+  answered 404 — to its own author, because no revision on the default branch was finalized — and there was no way
+  back to the text. The editor now takes that page over instead of leaving it behind: the empty revision is claimed,
+  the address becomes the page's edit route, and the next **Save** finalizes the same revision with the text still on
+  screen.
 
 - **A research-heavy answer's source footer stays on one row (#1460).** The first three citations are drawn inline
   and the rest wait behind a `+N` control: hovering, pressing or reaching it from the keyboard opens the full list in

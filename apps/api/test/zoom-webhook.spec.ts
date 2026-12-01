@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Logger, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Principal } from '../src/auth/principal.js';
 import { NoteAccessService } from '../src/notes/note-access.service.js';
 import { NoteSettingsService } from '../src/notes/note-settings.service.js';
@@ -13,7 +13,7 @@ import { ZoomWebhookController } from '../src/notes/zoom/zoom-webhook.controller
 import { ZoomWebhookService } from '../src/notes/zoom/zoom-webhook.service.js';
 
 /**
- * #1491 (docs/features/88 § Ingestion): the Zoom event door.
+ * #1491 and #1492 (docs/features/88 § Ingestion): the Zoom event door.
  *
  * The trust path is what is pinned, not the plumbing. The signature is checked
  * over the raw bytes before anything is looked up, and every failure of the
@@ -22,20 +22,35 @@ import { ZoomWebhookService } from '../src/notes/zoom/zoom-webhook.service.js';
  * note through the shared `NotesService.create`, with the instance UUID as the
  * ingestion key, the host as its one participant, and the cues of the VTT as
  * its transcript; the second delivery is a replay answered with `created:
- * false`, one row and one audit claim. The cases that cannot become a note (no
- * grant, a disabled holder, notes off, no transcript, a transcript that will
- * not download or holds no cues) are all 202 with nothing.
+ * false`, one row and one audit claim.
+ *
+ * A recording with no `TRANSCRIPT` file takes the shipped `audio` create
+ * instead: the `M4A` is downloaded under `MEMO_MAX_BYTES`, PUT to the presigned
+ * URL and finalized, so the row ends `transcribing` with one `transcribe` job
+ * and the transcription settle owns the audit. The download is counted by the
+ * `safeFetch` fake and the PUT by the stubbed global `fetch` — two transports
+ * on purpose — so "a replay downloads nothing" and "the bytes went to the
+ * signed key" are counts the code cannot satisfy by accident.
+ *
+ * The cases that cannot become a note (no grant, a disabled holder, notes off,
+ * no transcript and no M4A, a file over the cap, a refused download, a
+ * transcript that holds no cues) are all 202 with nothing.
  *
  * The fake Prisma applies the predicates the code asks with — the grant's
- * provider/method/account, the note's owner/source/externalId and the audit
- * lease — and models the table's one unique constraint, so the replay case is
- * driven by the same P2002 the service translates rather than by a hand-mocked
- * rejection.
+ * provider/method/account, the note's owner/source/externalId, the audit lease
+ * and finalize's guarded draft move — and models the table's one unique
+ * constraint, so the replay case is driven by the same P2002 the service
+ * translates rather than by a hand-mocked rejection. Its bucket is a `Map`
+ * keyed by the presigned key, so `headObject` answers the length the PUT
+ * actually stored.
  */
 
 vi.mock('../src/common/safe-fetch.js', () => ({ safeFetch: vi.fn() }));
 const { safeFetch } = await import('../src/common/safe-fetch.js');
 const mockFetch = vi.mocked(safeFetch);
+
+/** The storage PUT's transport: the service must use plain `fetch` here, never `safeFetch`. */
+const putFetch = vi.fn();
 
 const SECRET = 'zoom-event-secret-0123456789abcdef';
 const USER = '22222222-2222-4222-8222-222222222222';
@@ -43,7 +58,11 @@ const OTHER = '33333333-3333-4333-8333-333333333333';
 const HOST = 'zoom-host-1';
 const UUID = 'recording-uuid-1';
 const VTT_URL = 'https://zoom.us/rec/download/vtt';
+const AUDIO_URL = 'https://zoom.us/rec/download/audio';
 const DOWNLOAD_TOKEN = 'download-bearer-1';
+
+/** The M4A's bytes: the exact buffer the reservation is signed for and the PUT must carry. */
+const AUDIO = new Uint8Array([0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
 
 const VTT = [
   'WEBVTT',
@@ -172,14 +191,17 @@ function fakePrisma() {
         return notes[at];
       }),
       updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
-        // The audit claim's guarded lease: only a row still free (or whose lease
-        // lapsed) is claimed, so a second claim on the same row answers zero.
-        // Only the predicates this flow asks with are modelled; the claim never
-        // filters by owner or status.
-        const supported = new Set(['id', 'OR']);
+        // The two guarded moves this flow makes: the audit claim's lease (`id` +
+        // `OR`) and finalize's draft-to-transcribing claim (`id` + `status`).
+        // Only the predicates these paths ask with are modelled; a predicate the
+        // fake does not understand must not silently match.
+        const supported = new Set(['id', 'status', 'OR']);
         for (const key of Object.keys(where)) if (!supported.has(key)) throw new Error(`updateMany does not model where.${key}`);
         const at = notes.findIndex((row) => {
           if (where.id !== undefined && row.id !== where.id) return false;
+          // A second finalize asks for `status: 'draft'` on a row already moved,
+          // so it must answer zero rather than re-claim it.
+          if (where.status !== undefined && row.status !== where.status) return false;
           const or = where.OR as Array<{ auditClaimedAt: null | { lt: Date } }> | undefined;
           if (!or) return true;
           return or.some((clause) =>
@@ -246,11 +268,20 @@ function harness(env: Record<string, unknown> = {}) {
     }),
   };
   const permissions = { scopeFor: vi.fn().mockResolvedValue({ bypass: true, guest: false, denied: new Set() }) };
+  // The bucket is a `Map` keyed by the key the presigned URL names, so a PUT
+  // stores the bytes and `headObject` answers the length the finalize reads
+  // back — the size is never the create's claim.
+  const bucket = new Map<string, Uint8Array>();
+  const uploads: Array<{ key: string; method: string; headers: Record<string, string>; body: Uint8Array }> = [];
+  const fetched: Array<{ url: string; authorization: string }> = [];
   const storage = {
     noteObjectKey: StorageService.prototype.noteObjectKey,
-    presignPut: vi.fn().mockResolvedValue('https://bucket.test/put'),
+    presignPut: vi.fn(async (key: string) => `https://bucket.test/put?key=${encodeURIComponent(key)}`),
     presignGet: vi.fn().mockResolvedValue('https://bucket.test/get'),
-    headObject: vi.fn().mockResolvedValue(null),
+    headObject: vi.fn(async (key: string) => {
+      const stored = bucket.get(key);
+      return stored ? { contentLength: stored.byteLength, versionId: 'version-1', contentType: 'audio/mp4' } : null;
+    }),
     deleteObject: vi.fn().mockResolvedValue(undefined),
     purgeObjectVersions: vi.fn().mockResolvedValue(undefined),
   };
@@ -270,7 +301,7 @@ function harness(env: Record<string, unknown> = {}) {
   const oauth = { tokenFor: vi.fn(async (_userId: string, _rejected?: string) => null as string | null) };
   const webhook = new ZoomWebhookService(config as never, prisma as never, notes, settings, oauth as never);
   const controller = new ZoomWebhookController(webhook);
-  return { prisma, notes, settings, roles, producer, indexer, oauth, webhook, controller };
+  return { prisma, notes, settings, roles, producer, indexer, oauth, webhook, controller, storage, bucket, uploads, fetched };
 }
 
 /** One delivery's headers, signed exactly as Zoom signs: `v0=<hex>` over `v0:<stamp>:<body>`. */
@@ -330,8 +361,48 @@ function connect(h: Harness, over: Partial<Cred> = {}) {
   h.prisma.__credentials.push({ id: 'cred-1', userId: USER, provider: 'zoom', method: 'oauth', accountId: HOST, createdAt: new Date('2026-11-01T00:00:00Z'), ...over });
 }
 
+/** A recording whose only file is its `M4A`: the no-transcript delivery every case here starts from. */
+function audioOnly(payload: Record<string, unknown> = {}, file: Record<string, unknown> = {}) {
+  return recording({ recording_files: [{ file_type: 'M4A', download_url: AUDIO_URL, ...file }] }, payload);
+}
+
+/**
+ * The Zoom download as `safeFetch` sees it. Every request is recorded in the
+ * harness, so "a replay downloads nothing" is a count of what the fake was
+ * asked for rather than an inference from a mock's history.
+ */
+function serveZoom(h: Harness, reply: (call: number) => Response) {
+  mockFetch.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+    h.fetched.push({ url: String(input), authorization: (init?.headers as Record<string, string> | undefined)?.authorization ?? '' });
+    return reply(h.fetched.length - 1);
+  });
+}
+
+/**
+ * The storage's presigned PUT. The bytes land in the fake bucket whatever the
+ * status, so a case that serves a refusal pins the service's status check
+ * rather than the missing object a real refusal would leave behind.
+ */
+function servePut(h: Harness, status = 200) {
+  putFetch.mockImplementation(async (url: string, init: { method?: string; headers?: Record<string, string>; body?: unknown }) => {
+    const key = new URL(url).searchParams.get('key') ?? '';
+    const body = init.body as Uint8Array;
+    h.uploads.push({ key, method: init.method ?? 'GET', headers: init.headers ?? {}, body });
+    h.bucket.set(key, body);
+    return new Response('', { status });
+  });
+}
+
 beforeEach(() => {
   mockFetch.mockReset();
+  putFetch.mockReset();
+  // The service must reach the store with plain `fetch`; `safeFetch` is the
+  // mocked module above and records nothing a PUT could hide in.
+  vi.stubGlobal('fetch', putFetch);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe('the Zoom event door (#1491)', () => {
@@ -506,20 +577,6 @@ describe('the Zoom event door (#1491)', () => {
     }
   });
 
-  it('a recording with no TRANSCRIPT file is 202 and writes nothing (7.3 owns the audio)', async () => {
-    const h = harness();
-    connect(h);
-
-    const answer = await receive(h, recording({ recording_files: [{ file_type: 'M4A', download_url: 'https://zoom.us/rec/download/audio' }] }));
-
-    expect(answer).toEqual({ status: 202, body: {} });
-    expect(mockFetch).not.toHaveBeenCalled();
-    expect(h.prisma.note.create).not.toHaveBeenCalled();
-    expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
-    expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
-    expect(h.producer.enqueue).not.toHaveBeenCalled();
-  });
-
   it('a transcript that will not download or holds no cues is 202 and writes nothing', async () => {
     const unreachable = harness();
     connect(unreachable);
@@ -615,6 +672,270 @@ describe('the Zoom event door (#1491)', () => {
 
     const noEvent = await receive(h, { payload: { object: {} } }).catch((e: unknown) => e);
     expect(noEvent).toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('a Zoom recording with no transcript (#1492)', () => {
+  it('an M4A with no TRANSCRIPT arrives as an audio note that ends transcribing with one job', async () => {
+    const h = harness();
+    connect(h);
+    serveZoom(h, () => new Response(AUDIO, { status: 200 }));
+    servePut(h, 200);
+
+    const answer = await receive(h, audioOnly());
+
+    expect(answer).toEqual({ status: 202, body: { noteId: 'n1', created: true } });
+
+    // The download: the M4A file, once, with the payload's own bearer.
+    expect(h.fetched).toEqual([{ url: AUDIO_URL, authorization: `Bearer ${DOWNLOAD_TOKEN}` }]);
+    expect(h.oauth.tokenFor).not.toHaveBeenCalled();
+
+    // The create is the shipped `audio` branch: a draft the row's key names,
+    // with the same source, instance key, title and participant a transcript
+    // note carries — and no transcript, because there is none to write.
+    const data = h.prisma.note.create.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(data).toMatchObject({
+      ownerId: USER,
+      source: 'zoom',
+      externalId: UUID,
+      title: 'Weekly sync',
+      status: 'draft',
+      participants: [{ name: 'Eldar G.' }],
+      audioKey: '',
+    });
+    expect(data).not.toHaveProperty('transcript');
+    expect((data.occurredAt as Date).toISOString()).toBe('2026-12-01T10:00:00.000Z');
+
+    // The reservation signs the measured length, and the PUT carries those bytes
+    // with the reserved type and nothing else.
+    const key = `users/${USER}/notes/n1/source.m4a`;
+    expect(h.storage.presignPut).toHaveBeenCalledWith(key, 'audio/mp4', 900, {
+      bindContentType: true,
+      contentLength: AUDIO.byteLength,
+    });
+    expect(h.uploads).toHaveLength(1);
+    expect(h.uploads[0]!.key).toBe(key);
+    expect(h.uploads[0]!.method).toBe('PUT');
+    expect(h.uploads[0]!.headers).toEqual({ 'Content-Type': 'audio/mp4' });
+    expect([...h.uploads[0]!.body]).toEqual([...AUDIO]);
+
+    // finalizeAudio reads the size back from the bucket and moves the row: the
+    // table says so, not a spy on the call.
+    expect(h.prisma.__notes[0]).toMatchObject({
+      status: 'transcribing',
+      sizeBytes: AUDIO.byteLength,
+      contentType: 'audio/mp4',
+    });
+    expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(h.prisma.noteJob.create.mock.calls[0]![0].data).toEqual({ noteId: 'n1', type: 'transcribe' });
+    expect(h.producer.enqueue).toHaveBeenCalledWith('job-1', 'n1');
+
+    // Exactly one guarded move — finalize's draft claim. Nothing here claims an
+    // ingest audit: the transcription settle is what audits an audio note.
+    expect(h.prisma.note.updateMany).toHaveBeenCalledTimes(1);
+    expect(h.prisma.note.updateMany.mock.calls[0]![0].where).toEqual({ id: 'n1', status: 'draft' });
+  });
+
+  it('the same delivery twice downloads once, keeps one note and queues one job', async () => {
+    const h = harness();
+    connect(h);
+    serveZoom(h, () => new Response(AUDIO, { status: 200 }));
+    servePut(h, 200);
+
+    const first = await receive(h, audioOnly());
+    const second = await receive(h, audioOnly());
+
+    expect(first.body).toEqual({ noteId: 'n1', created: true });
+    // The pre-read answers the replay before any HTTP: one download for two
+    // deliveries, which is the issue's step 4.
+    expect(second).toEqual({ status: 202, body: { noteId: 'n1', created: false } });
+    expect(h.fetched).toHaveLength(1);
+    expect(h.uploads).toHaveLength(1);
+    expect(h.prisma.__notes).toHaveLength(1);
+    expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('a TRANSCRIPT file still takes the transcript path and never downloads the audio', async () => {
+    const h = harness();
+    connect(h);
+    serveZoom(h, () => new Response(VTT, { status: 200 }));
+    servePut(h, 200);
+
+    const answer = await receive(h, recording());
+
+    expect(answer.body).toMatchObject({ noteId: 'n1', created: true });
+    expect(h.fetched.map((call) => call.url)).toEqual([VTT_URL]);
+    expect(h.uploads).toHaveLength(0);
+    // The transcript create, not a reservation: no key, no upload.
+    expect(h.prisma.note.create.mock.calls[0]![0].data).not.toHaveProperty('audioKey');
+  });
+
+  it('a file over MEMO_MAX_BYTES writes nothing, whether the cap is measured or only claimed', async () => {
+    const cap = 64;
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    // (a) A body four times the cap and no length header: the measured size is
+    // what refuses it.
+    const measured = harness({ MEMO_MAX_BYTES: cap });
+    connect(measured);
+    serveZoom(measured, () => new Response(new Uint8Array(cap * 4), { status: 200 }));
+    warn.mockClear();
+    expect(await receive(measured, audioOnly())).toEqual({ status: 202, body: {} });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(measured.prisma.note.create).not.toHaveBeenCalled();
+    expect(measured.uploads).toHaveLength(0);
+
+    // (b) A Content-Length over the cap with a body that is *under* it: only the
+    // header can refuse this one, so the case goes red for a download that
+    // reads first and checks afterwards.
+    const claimed = harness({ MEMO_MAX_BYTES: cap });
+    connect(claimed);
+    serveZoom(claimed, () => new Response(new Uint8Array(8), { status: 200, headers: { 'content-length': String(cap * 4) } }));
+    warn.mockClear();
+    expect(await receive(claimed, audioOnly())).toEqual({ status: 202, body: {} });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(claimed.prisma.note.create).not.toHaveBeenCalled();
+
+    // (c) A header under the cap with a body that grows past it: the header is a
+    // hint, and the reader is the check.
+    const grown = harness({ MEMO_MAX_BYTES: cap });
+    connect(grown);
+    serveZoom(grown, () => new Response(new Uint8Array(cap * 4), { status: 200, headers: { 'content-length': '8' } }));
+    warn.mockClear();
+    expect(await receive(grown, audioOnly())).toEqual({ status: 202, body: {} });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls.flat().join('\n')).toContain('MEMO_MAX_BYTES');
+    expect(grown.prisma.note.create).not.toHaveBeenCalled();
+
+    // (d) An empty body is the same refusal.
+    const empty = harness({ MEMO_MAX_BYTES: cap });
+    connect(empty);
+    serveZoom(empty, () => new Response(new Uint8Array(0), { status: 200 }));
+    warn.mockClear();
+    expect(await receive(empty, audioOnly())).toEqual({ status: 202, body: {} });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(empty.prisma.note.create).not.toHaveBeenCalled();
+
+    // The admissible twin: a file at the cap under the same harness does become
+    // a note, so the four refusals above cannot be passing by refusing
+    // everything.
+    const within = harness({ MEMO_MAX_BYTES: cap });
+    connect(within);
+    serveZoom(within, () => new Response(new Uint8Array(cap), { status: 200 }));
+    servePut(within, 200);
+    const answer = await receive(within, audioOnly());
+    expect(answer.body).toEqual({ noteId: 'n1', created: true });
+    expect(within.prisma.__notes).toHaveLength(1);
+
+    warn.mockRestore();
+  });
+
+  it('a 401 refreshes the grant’s token once, and neither a second 401 nor an issued token is retried', async () => {
+    // (a) The stored token is refused and handed back once: 7.1's refresh.
+    const stored = harness();
+    connect(stored);
+    stored.oauth.tokenFor.mockResolvedValueOnce('zoom-access-1').mockResolvedValueOnce('zoom-access-2');
+    serveZoom(stored, (call) => (call === 0 ? new Response('', { status: 401 }) : new Response(AUDIO, { status: 200 })));
+    servePut(stored, 200);
+
+    const refreshed = await receive(stored, audioOnly({ download_token: undefined }));
+    expect(refreshed.body).toEqual({ noteId: 'n1', created: true });
+    expect(stored.oauth.tokenFor.mock.calls).toEqual([[USER], [USER, 'zoom-access-1']]);
+    expect(stored.fetched.map((call) => call.authorization)).toEqual(['Bearer zoom-access-1', 'Bearer zoom-access-2']);
+
+    // (b) A second 401 is the accepted-nothing answer: no note, no job.
+    const refused = harness();
+    connect(refused);
+    refused.oauth.tokenFor.mockResolvedValueOnce('zoom-access-1').mockResolvedValueOnce('zoom-access-2');
+    serveZoom(refused, () => new Response('', { status: 401 }));
+    expect(await receive(refused, audioOnly({ download_token: undefined }))).toEqual({ status: 202, body: {} });
+    expect(refused.oauth.tokenFor).toHaveBeenCalledTimes(2);
+    expect(refused.prisma.note.create).not.toHaveBeenCalled();
+
+    // (c) An issued download_token has no stored token to hand back, so its 401
+    // is never refreshed.
+    const issued = harness();
+    connect(issued);
+    serveZoom(issued, () => new Response('', { status: 401 }));
+    expect(await receive(issued, audioOnly())).toEqual({ status: 202, body: {} });
+    expect(issued.oauth.tokenFor).not.toHaveBeenCalled();
+    expect(issued.fetched).toHaveLength(1);
+  });
+
+  it('a failed PUT answers 202 with the note id and leaves the draft with its key', async () => {
+    const h = harness();
+    connect(h);
+    serveZoom(h, () => new Response(AUDIO, { status: 200 }));
+    servePut(h, 500);
+
+    const answer = await receive(h, audioOnly());
+
+    // The accepted delivery is the honest answer: a 5XX would only buy a Zoom
+    // retry that the replay branch answers without re-uploading.
+    expect(answer).toEqual({ status: 202, body: { noteId: 'n1', created: true } });
+    expect(h.prisma.__notes[0]).toMatchObject({ status: 'draft', audioKey: `users/${USER}/notes/n1/source.m4a` });
+    expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(h.producer.enqueue).not.toHaveBeenCalled();
+  });
+
+  it('a recording with neither a transcript nor an M4A, and an unreachable download, write nothing', async () => {
+    // A video-only recording is accepted and left alone: transcoding is nothing
+    // this repo does.
+    const neither = harness();
+    connect(neither);
+    const answer = await receive(neither, recording({ recording_files: [{ file_type: 'MP4', download_url: 'https://zoom.us/rec/download/video' }] }));
+    expect(answer).toEqual({ status: 202, body: {} });
+    expect(neither.fetched).toHaveLength(0);
+    expect(neither.prisma.note.create).not.toHaveBeenCalled();
+
+    // An unreachable Zoom is the same answer: `download` reports status 0 and
+    // the door refuses to invent a note for bytes it never saw.
+    const unreachable = harness();
+    connect(unreachable);
+    mockFetch.mockRejectedValueOnce(new Error('ENOTFOUND'));
+    expect(await receive(unreachable, audioOnly())).toEqual({ status: 202, body: {} });
+    expect(unreachable.prisma.note.create).not.toHaveBeenCalled();
+  });
+
+  it('no response, stored row, job or log line carries the token, the download URL or the file password', async () => {
+    const h = harness();
+    connect(h);
+    h.oauth.tokenFor.mockResolvedValue('zoom-access-1');
+    serveZoom(h, () => new Response(AUDIO, { status: 200 }));
+    servePut(h, 200);
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+
+    const password = 'recording-pass-1';
+    // One accepted-nothing delivery first, so the log half is checked against a
+    // line the service actually wrote, then a recording whose file names a
+    // password Zoom never asked us to handle.
+    await receive(h, recording({ recording_files: [] }));
+    const answer = await receive(h, audioOnly({ download_token: undefined }, { password }));
+    expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
+
+    const leaks = ['zoom-access-1', DOWNLOAD_TOKEN, SECRET, AUDIO_URL, password];
+    const answerText = JSON.stringify(answer);
+    const storedText = JSON.stringify(h.prisma.note.create.mock.calls[0]![0].data);
+    const jobText = JSON.stringify([h.prisma.noteJob.create.mock.calls, h.producer.enqueue.mock.calls]);
+    const uploadText = JSON.stringify(h.uploads.map((put) => ({ key: put.key, headers: put.headers })));
+    const logText = [...warn.mock.calls, ...log.mock.calls, ...error.mock.calls].flat().join('\n');
+    for (const leak of leaks) {
+      expect(answerText).not.toContain(leak);
+      expect(storedText).not.toContain(leak);
+      expect(jobText).not.toContain(leak);
+      expect(uploadText).not.toContain(leak);
+      expect(logText).not.toContain(leak);
+    }
+    // Sanity: the log was actually observed, so an empty call list cannot make
+    // the sweep vacuous.
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+    log.mockRestore();
+    error.mockRestore();
   });
 });
 

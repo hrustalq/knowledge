@@ -461,11 +461,13 @@ the grant holder's principal: `source: 'zoom'`, `externalId` the meeting instanc
 instance is a second note), the topic cut to the contract's 300 characters as the title, `start_time` as
 `occurredAt`, and the host as the one participant — Zoom names no attendee roster in the event. A `TRANSCRIPT`
 recording file (VTT) is fetched with the payload's `download_token` when Zoom sends one, else with the grant's access
-token, parsed into segments with its `<v Name>` speakers, and the bearer lives in memory only. A host nobody
-connected, a switched-off owner and a recording without a transcript are **202 with nothing**, never a 4XX: Zoom
-retries a failed delivery, and none of these can become a note by retrying (the audio half is 7.3's). A replay answers
-the first note's id, writes no row and claims no audit. `ZOOM_EVENT_SECRET` empty refuses every delivery, the
-handshake included, and is the off switch.
+token, parsed into segments with its `<v Name>` speakers, and the bearer lives in memory only. A recording with no
+`TRANSCRIPT` file is fetched as its `M4A` through the same `audio` create a person's upload uses (bounded by
+`MEMO_MAX_BYTES`, reserved, PUT, finalized) and transcribed by `NotesProcessor`; a host nobody connected, a
+switched-off owner, a recording with neither a transcript nor an `M4A`, a file over the cap and a download Zoom refuses
+stay **202 with nothing**, never a 4XX: Zoom retries a failed delivery, and none of these can become a note by
+retrying. A replay answers the first note's id, writes no row and claims no audit. `ZOOM_EVENT_SECRET` empty refuses
+every delivery, the handshake included, and is the off switch.
 
 ### MCP
 

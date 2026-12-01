@@ -1,13 +1,16 @@
+import { readCapped } from '../../common/read-capped.js';
 import { safeFetch } from '../../common/safe-fetch.js';
 
 /**
- * Zoom's OAuth surface, and nothing else (#1490, docs/features/88 § Ingestion).
+ * Zoom's OAuth surface, plus the one recording fetch the event door needs
+ * (#1490, #1492, docs/features/88 § Ingestion).
  *
  * Fixed in code, so these are the operator's URLs and never a person's. The
  * client carries the four calls the grant needs — `authorizeUrl`, `exchange`,
- * `refresh`, `me` — and deliberately no recordings API: fetching a recording is
- * 7.3's, and a second place that knows Zoom's download shape is a second place
- * to get its pagination wrong.
+ * `refresh`, `me` — and `download`, which reads one recording file's bytes
+ * under a caller-supplied cap. It is deliberately **not** a recordings API: no
+ * listing, no pagination, no report. The delivery names the file and its URL,
+ * and this module only fetches it bounded.
  *
  * Two facts 7.2 must not re-derive:
  *
@@ -24,6 +27,8 @@ export const ZOOM_OAUTH_ORIGIN = 'https://zoom.us';
 export const ZOOM_API = 'https://api.zoom.us/v2';
 
 const TIMEOUT_MS = 30_000;
+/** A recording is a file fetch, not a round trip: one wait's ceiling, shared by the client's download and the door's transcript read. */
+export const DOWNLOAD_TIMEOUT_MS = 30_000;
 
 /** The pair the Marketplace app must be configured with; named here so the doc and the code agree. */
 export const ZOOM_OAUTH_SCOPES = ['recording:read', 'user:read'] as const;
@@ -78,6 +83,49 @@ export async function me(accessToken: string): Promise<ZoomUser | null> {
     return typeof body?.id === 'string' && body.id ? body : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * One recording file's bytes, fetched with `bearer` and bounded by `maxBytes`
+ * (#1492).
+ *
+ * `safeFetch`, because the URL comes from a delivery rather than from us: a
+ * delivery that named a private address must not turn this into a fetch of
+ * whatever answers there. A `Content-Length` over the cap is refused before the
+ * body is read, but only as a courtesy — the header is the sender's claim, and
+ * the real bound is `readCapped`, where a body that keeps growing past
+ * `maxBytes` is the same `overCap: true`.
+ *
+ * `bytes: null` for a non-2xx, an empty body or the cap; `status: 0` for an
+ * unreachable or refused fetch — the shape the event door's transcript read
+ * already answers with, so the caller tells a refused token (401) from an
+ * outage. The bearer never leaves this module.
+ */
+export async function download(
+  url: string,
+  bearer: string,
+  maxBytes: number,
+): Promise<{ status: number; bytes: Uint8Array | null; overCap: boolean }> {
+  try {
+    const res = await safeFetch(url, {
+      headers: { authorization: `Bearer ${bearer}` },
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      return { status: res.status, bytes: null, overCap: false };
+    }
+    if (Number(res.headers.get('content-length')) > maxBytes) {
+      await res.body?.cancel().catch(() => undefined);
+      return { status: res.status, bytes: null, overCap: true };
+    }
+    const { bytes, whole } = await readCapped(res, maxBytes);
+    if (!whole) return { status: res.status, bytes: null, overCap: true };
+    if (bytes.byteLength === 0) return { status: res.status, bytes: null, overCap: false };
+    return { status: res.status, bytes, overCap: false };
+  } catch {
+    return { status: 0, bytes: null, overCap: false };
   }
 }
 

@@ -100,11 +100,21 @@ function rowOf(data: Record<string, unknown>, id: string): Record<string, unknow
 
 /** The predicate a note read applies: the fixture is only returned when the `where` admits it. */
 function matchesNote(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
+  // Fail closed: a predicate this flow does not ask with must not silently
+  // match, or a future read could be handed a row it should never see.
+  const known = new Set(['id', 'ownerId', 'source', 'externalId', 'workspaceId']);
+  for (const key of Object.keys(where)) if (!known.has(key)) throw new Error(`matchesNote does not model where.${key}`);
   if (where.id !== undefined && row.id !== where.id) return false;
   if (where.ownerId !== undefined && row.ownerId !== where.ownerId) return false;
   if (where.source !== undefined && row.source !== where.source) return false;
   if (where.externalId !== undefined && row.externalId !== where.externalId) return false;
-  if (where.workspaceId === null && row.workspaceId !== null) return false;
+  const workspace = where.workspaceId;
+  if (workspace === null && row.workspaceId !== null) return false;
+  if (typeof workspace === 'string' && row.workspaceId !== workspace) return false;
+  if (workspace && typeof workspace === 'object') {
+    const inside = (workspace as { in?: string[] }).in ?? [];
+    if (!inside.includes(row.workspaceId as string)) return false;
+  }
   return true;
 }
 
@@ -164,6 +174,10 @@ function fakePrisma() {
       updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         // The audit claim's guarded lease: only a row still free (or whose lease
         // lapsed) is claimed, so a second claim on the same row answers zero.
+        // Only the predicates this flow asks with are modelled; the claim never
+        // filters by owner or status.
+        const supported = new Set(['id', 'OR']);
+        for (const key of Object.keys(where)) if (!supported.has(key)) throw new Error(`updateMany does not model where.${key}`);
         const at = notes.findIndex((row) => {
           if (where.id !== undefined && row.id !== where.id) return false;
           const or = where.OR as Array<{ auditClaimedAt: null | { lt: Date } }> | undefined;
@@ -329,9 +343,12 @@ describe('the Zoom event door (#1491)', () => {
       status: 200,
       body: { plainToken: 'plain-token-1', encryptedToken: createHmac('sha256', SECRET).update('plain-token-1').digest('hex') },
     });
-    // Nothing was dispatched: no grant read, no note, no fetch.
+    // Nothing was dispatched: no grant read, no note, no job, no fetch.
     expect(h.prisma.credential.findFirst).not.toHaveBeenCalled();
     expect(h.prisma.note.create).not.toHaveBeenCalled();
+    expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
+    expect(h.producer.enqueue).not.toHaveBeenCalled();
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
@@ -378,10 +395,13 @@ describe('the Zoom event door (#1491)', () => {
     const accepted = await receive(admissible, recording());
     expect(accepted.body).toMatchObject({ noteId: 'n1', created: true });
 
-    // And no refusal reached even the grant lookup, let alone the write.
+    // And no refusal reached even the grant lookup, let alone a write or a job.
     for (const h of [wrong, missingSignature, missingStamp, stale, future, unconfigured]) {
       expect(h.prisma.credential.findFirst).not.toHaveBeenCalled();
       expect(h.prisma.note.create).not.toHaveBeenCalled();
+      expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+      expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
+      expect(h.producer.enqueue).not.toHaveBeenCalled();
     }
   });
 
@@ -393,6 +413,8 @@ describe('the Zoom event door (#1491)', () => {
     const answer = await receive(h, recording());
 
     expect(answer).toEqual({ status: 202, body: { noteId: 'n1', created: true } });
+    // Exactly one write: a second row for the same instance would be a duplicate.
+    expect(h.prisma.note.create).toHaveBeenCalledTimes(1);
     // The download: the TRANSCRIPT file, the payload's bearer, never the audio file.
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockFetch.mock.calls[0]![0]).toBe(VTT_URL);
@@ -459,7 +481,6 @@ describe('the Zoom event door (#1491)', () => {
     connect(unconnected, { id: 'cred-plaud', provider: 'plaud', accountId: HOST });
     const nobody = await receive(unconnected, recording());
     expect(nobody).toEqual({ status: 202, body: {} });
-    expect(unconnected.prisma.note.create).not.toHaveBeenCalled();
     expect(mockFetch).not.toHaveBeenCalled();
 
     // (b) The grant's owner has no users row (deleted or disabled): the
@@ -467,15 +488,22 @@ describe('the Zoom event door (#1491)', () => {
     const disabled = harness();
     connect(disabled, { userId: '99999999-9999-4999-8999-999999999999' });
     expect(await receive(disabled, recording())).toEqual({ status: 202, body: {} });
-    expect(disabled.prisma.note.create).not.toHaveBeenCalled();
 
     // (c) The owner's own notes switch is off.
     const switchedOff = harness();
     connect(switchedOff);
     switchedOff.prisma.noteSettings.findUnique.mockResolvedValue({ enabled: false });
     expect(await receive(switchedOff, recording())).toEqual({ status: 202, body: {} });
-    expect(switchedOff.prisma.note.create).not.toHaveBeenCalled();
     expect(mockFetch).not.toHaveBeenCalled();
+
+    // Nothing at all was written on any of the three: no note, no job, no
+    // claim, no enqueue.
+    for (const h of [unconnected, disabled, switchedOff]) {
+      expect(h.prisma.note.create).not.toHaveBeenCalled();
+      expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+      expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
+      expect(h.producer.enqueue).not.toHaveBeenCalled();
+    }
   });
 
   it('a recording with no TRANSCRIPT file is 202 and writes nothing (7.3 owns the audio)', async () => {
@@ -487,6 +515,9 @@ describe('the Zoom event door (#1491)', () => {
     expect(answer).toEqual({ status: 202, body: {} });
     expect(mockFetch).not.toHaveBeenCalled();
     expect(h.prisma.note.create).not.toHaveBeenCalled();
+    expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
+    expect(h.producer.enqueue).not.toHaveBeenCalled();
   });
 
   it('a transcript that will not download or holds no cues is 202 and writes nothing', async () => {
@@ -494,13 +525,18 @@ describe('the Zoom event door (#1491)', () => {
     connect(unreachable);
     mockFetch.mockResolvedValueOnce(new Response('', { status: 500 }));
     expect(await receive(unreachable, recording())).toEqual({ status: 202, body: {} });
-    expect(unreachable.prisma.note.create).not.toHaveBeenCalled();
 
     const noCues = harness();
     connect(noCues);
     mockFetch.mockResolvedValueOnce(new Response('WEBVTT\n\nNOTE nothing to transcribe\n', { status: 200 }));
     expect(await receive(noCues, recording())).toEqual({ status: 202, body: {} });
-    expect(noCues.prisma.note.create).not.toHaveBeenCalled();
+
+    for (const h of [unreachable, noCues]) {
+      expect(h.prisma.note.create).not.toHaveBeenCalled();
+      expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+      expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
+      expect(h.producer.enqueue).not.toHaveBeenCalled();
+    }
   });
 
   it('without a download_token it uses the grant’s token, and a refused stored token refreshes exactly once', async () => {
@@ -532,6 +568,10 @@ describe('the Zoom event door (#1491)', () => {
     // line the service actually wrote, then the created note.
     await receive(h, recording({ recording_files: [] }));
     const answer = await receive(h, recording());
+    // The note and its audit job exist, so the job half of the sweep greps real
+    // rows rather than empty call arrays.
+    expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
 
     const leaks = [DOWNLOAD_TOKEN, SECRET, 'zoom-access-1', VTT_URL];
     const answerText = JSON.stringify(answer);

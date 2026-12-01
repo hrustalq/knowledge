@@ -379,6 +379,54 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     expect(audio.body.message).toBe(message('note', 'audioGone'));
   });
 
+  it('an audioUrl note whose fetch fails is visible at failed/fetching, not retryable, and a replay does not fetch again', async () => {
+    const noteCount = await prisma.note.count({ where: { ownerId: userId } });
+    const before = requests.requests;
+    const body = {
+      title: `Link ${nonce}`,
+      source: 'zoom',
+      externalId: `link-${nonce}`,
+      // `https://example.com/` passes the create-time guard (a public address),
+      // answers 200 `text/html` and has no extension in its path, so the worker
+      // refuses it as `unsupportedFormat` at `fetching`. The case does not
+      // assert that message: an offline runner fails at the same stage with a
+      // network error, and the stage is the criterion.
+      audioUrl: 'https://example.com/',
+    };
+
+    const created = await http().post('/v1/notes').set(auth()).send(body).expect(ok(201));
+    const { note } = created.body as CreateNoteResponse;
+    noteIds.push(note.noteId);
+    expect(note).toMatchObject({ status: 'draft', stage: null, source: 'zoom', externalId: `link-${nonce}`, transcript: null });
+
+    const failed = await waitFor(note.noteId, 'failed');
+    expect(failed).toMatchObject({ status: 'failed', stage: 'fetching', transcript: null });
+    expect(failed.error).toBeTruthy();
+    expect(failed.error!.length).toBeGreaterThan(0);
+
+    // Exactly one job, and it is the failed fetch's: the failure queues no
+    // second attempt, and the link it carried is gone with it.
+    const jobs = await prisma.noteJob.findMany({
+      where: { noteId: note.noteId },
+      select: { type: true, status: true, payload: true, error: true },
+    });
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ type: 'transcribe', status: 'failed', payload: null });
+    expect(jobs[0]!.error).toMatchObject({ message: failed.error });
+
+    // A `fetching` failure has no bytes to resume, so retry is the shipped 409.
+    const retried = await http().post(`/v1/notes/${note.noteId}/retry`).set(auth()).expect(ok(409));
+    expect(retried.body.message).toBe(message('note', 'notRetryable'));
+
+    // The same source record delivered again is the REST duplicate: one note and
+    // one failed job remain, and nothing fetched a second time.
+    const replay = await http().post('/v1/notes').set(auth()).send(body).expect(ok(409));
+    expect(replay.body.message).toBe(message('note', 'externalIdExists'));
+    expect(await prisma.note.count({ where: { ownerId: userId } })).toBe(noteCount + 1);
+    expect(await prisma.noteJob.count({ where: { noteId: note.noteId } })).toBe(1);
+    expect(requests.requests).toBe(before);
+  });
+
   it('refuses a private audioUrl with the guard’s own message, writing no row and calling no server', async () => {
     const notes = await prisma.note.count({ where: { ownerId: userId } });
     const before = requests.requests;

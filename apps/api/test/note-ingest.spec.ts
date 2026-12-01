@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BadRequestException,
   ConflictException,
@@ -31,6 +31,13 @@ import { USER_TEARDOWN } from '../src/users/user-teardown.inventory.js';
 // public address, a private one and a name that does not resolve. A blanket
 // "public" answer would make the guard's private and unresolved refusals
 // unprovable from this file — and the spec drives all three below.
+//
+// The counter is hoisted with the factory (`chat-mattermost.spec.ts`'s
+// pattern): `vi.mock` is lifted above this module's body, so a plain
+// module-level array would not be visible inside it, and every case would
+// read zero lookups whether or not the guard resolved the name.
+const dns = vi.hoisted(() => ({ lookups: [] as string[] }));
+
 vi.mock('node:dns/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:dns/promises')>();
   const answers: Record<string, string | null> = {
@@ -39,11 +46,18 @@ vi.mock('node:dns/promises', async (importOriginal) => {
     'nowhere.test': null,
   };
   const lookup = async (host: string, opts?: { all?: boolean }) => {
+    dns.lookups.push(host);
     const answer: string | null = host in answers ? (answers[host] ?? null) : '93.184.216.34';
     if (answer === null) throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
     return opts?.all ? [{ address: answer, family: 4 }] : { address: answer, family: 4 };
   };
   return { ...real, lookup, default: { ...real, lookup } };
+});
+
+// Each case counts its own delivery: a counter that survived between cases
+// would make "zero lookups" true only for whichever case ran first.
+beforeEach(() => {
+  dns.lookups.length = 0;
 });
 
 /**
@@ -728,37 +742,6 @@ describe('#1474 — the ingest payload and the one audit', () => {
     expect(h.prisma.__jobs[0]).toMatchObject({ noteId: 'n1', type: 'audit', status: 'queued' });
   });
 
-  it('an audioUrl delivery claims nothing here: its transcription settle owns the audit', async () => {
-    const h = harness();
-
-    await deliver(h, { title: 'Call', source: 'zoom', externalId: 'zoom-rec-2', audioUrl: 'https://cdn.test/a.mp3' });
-
-    // The create's own job is the transcription, enqueued without a type (the
-    // producer's default); no audit is claimed by this route.
-    expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
-    expect(h.prisma.noteJob.create.mock.calls[0]![0].data).toMatchObject({ type: 'transcribe' });
-    expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
-    expect(h.producer.enqueue).toHaveBeenCalledWith('job-1', 'n1');
-    expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
-  });
-
-  it('a private or unresolvable recording link is refused before a row, as the guard always did', async () => {
-    // The mock's two other states, driven: the guard's own refusals still hold on
-    // this route, and no note, job or audit is written for either.
-    for (const [url, key] of [
-      ['https://internal.test/a.mp3', 'error.note.urlPrivate'],
-      ['https://nowhere.test/a.mp3', 'error.note.urlUnresolved'],
-    ] as const) {
-      const h = harness();
-      const error = await deliver(h, { title: 'Call', source: 'zoom', externalId: 'zoom-rec-3', audioUrl: url }).catch((e: unknown) => e);
-      expect(error).toBeInstanceOf(BadRequestException);
-      expect(messageOf(error)).toBe(key);
-      expect(h.prisma.note.create).not.toHaveBeenCalled();
-      expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
-      expect(h.producer.enqueue).not.toHaveBeenCalled();
-    }
-  });
-
   it('the participants list is bounded at the door', async () => {
     const errors = async (body: Record<string, unknown>) => (await validate(plainToInstance(NoteIngestDto, body))).length;
 
@@ -813,5 +796,100 @@ describe('#1474 — the ingest payload and the one audit', () => {
     expect(restricted.prisma.noteJob.create).not.toHaveBeenCalled();
     expect(restricted.prisma.__jobs).toHaveLength(0);
     expect(restricted.producer.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #1475 (docs/features/88 § Model — the status paragraph): the recording link
+ * at the signed door, and what the guard costs before it refuses.
+ *
+ * The guard is the phase-2 one (`assertRecordingUrl` → `assertSafeExternalUrl`),
+ * called by the same `create` both doors run, so what is pinned here is its
+ * *ordering and its price*: the scheme is judged before any resolver is asked,
+ * an address literal never reaches one, a hostname costs exactly one lookup,
+ * and every refusal happens before a note, a job or a queue entry exists.
+ *
+ * "No HTTP call" is proven by those three absent writes, not by a fetch spy:
+ * the ingest route imports no HTTP client at all, so a spy over one would
+ * count calls to a function nothing on this path can reach.
+ */
+describe('#1475 — the recording link’s guard at the signed door', () => {
+  const linkBody = (audioUrl: string) => ({
+    title: 'Call',
+    source: 'zoom' as NoteIngestSource,
+    externalId: 'zoom-link-1',
+    audioUrl,
+  });
+
+  /** One delivery the guard must refuse: the message's own key, and nothing written. */
+  async function refusal(audioUrl: string): Promise<string> {
+    const h = harness();
+    const error = await deliver(h, linkBody(audioUrl)).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(h.prisma.note.create).not.toHaveBeenCalled();
+    expect(h.prisma.noteJob.create).not.toHaveBeenCalled();
+    expect(h.producer.enqueue).not.toHaveBeenCalled();
+    // The audit claim is the third write a delivery can cause; a refusal has
+    // no note id to claim.
+    expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
+    return messageOf(error);
+  }
+
+  it('a non-https scheme is refused without a DNS lookup', async () => {
+    // A loopback literal as well as a public-shaped host: the scheme is judged
+    // first, so this case cannot pass on the address rule instead.
+    expect(await refusal('http://127.0.0.1/x.mp3')).toBe('error.note.urlNotHttps');
+    expect(dns.lookups).toEqual([]);
+  });
+
+  it('a loopback literal and the cloud metadata address are refused as addresses, not resolved', async () => {
+    // `169.254.169.254` is link-local — the address cloud metadata lives on —
+    // and both are private by the guard's own table.
+    for (const url of ['https://127.0.0.1/x.mp3', 'https://169.254.169.254/latest/meta-data/x.mp3']) {
+      dns.lookups.length = 0;
+      expect(await refusal(url)).toBe('error.note.urlPrivate');
+      // An IP literal never reaches a resolver: the guard checks it in place.
+      expect(dns.lookups).toEqual([]);
+    }
+  });
+
+  it('a hostname costs exactly one lookup, whether it resolves private or not at all', async () => {
+    for (const [url, key] of [
+      ['https://internal.test/x.mp3', 'error.note.urlPrivate'],
+      ['https://nowhere.test/x.mp3', 'error.note.urlUnresolved'],
+    ] as const) {
+      dns.lookups.length = 0;
+      expect(await refusal(url)).toBe(key);
+      // One name, one lookup: the guard resolves before it decides, and the
+      // private answer is what refuses it rather than the name's shape.
+      expect(dns.lookups).toEqual([new URL(url).hostname]);
+    }
+  });
+
+  it('a public https delivery answers 202 + Location and queues one transcribe job with the link', async () => {
+    const h = harness();
+    const { result, res } = await deliver(h, linkBody('https://cdn.test/a.mp3'));
+
+    expect(result).toEqual({ noteId: 'n1' });
+    expect(res.setHeader).toHaveBeenCalledWith('Location', '/v1/notes/n1');
+    // The name was looked up once and the answer is public, so the delivery
+    // proceeds; the link lives on the job alone, never on the note.
+    expect(dns.lookups).toEqual(['cdn.test']);
+    const data = h.prisma.note.create.mock.calls[0]![0].data as Record<string, unknown>;
+    expect(data).toMatchObject({ status: 'draft', source: 'zoom', externalId: 'zoom-link-1' });
+    expect(data).not.toHaveProperty('audioUrl');
+
+    expect(h.prisma.noteJob.create).toHaveBeenCalledTimes(1);
+    expect(h.prisma.noteJob.create.mock.calls[0]![0].data).toEqual({
+      noteId: 'n1',
+      type: 'transcribe',
+      payload: { audioUrl: 'https://cdn.test/a.mp3' },
+    });
+    expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
+    expect(h.producer.enqueue).toHaveBeenCalledWith('job-1', 'n1');
+    // A link delivery claims no audit here: its transcription settle owns the
+    // note then (#1474), and a draft has no transcript to audit.
+    expect(h.prisma.note.updateMany).not.toHaveBeenCalled();
   });
 });

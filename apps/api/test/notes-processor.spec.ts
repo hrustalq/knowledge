@@ -382,6 +382,64 @@ describe('a recording link becomes a transcript (#1427)', () => {
     });
   });
 
+  it('a fetch that times out fails the note at fetching with the timeout’s own message, and queues nothing', async () => {
+    // The processor hands the fetch an abort signal — without one its
+    // ten-minute `AbortSignal.timeout` could never fire, so the timeout branch
+    // would be unreachable. Waiting for that timer is not an option in a unit
+    // spec, so the mock expires at once and rejects with the very reason such a
+    // signal produces: a `TimeoutError` carrying a message, not a hand-built
+    // Error and not an empty one that would fall back to `transcriptionFailed`.
+    let handed: AbortSignal | undefined;
+    let reason: unknown;
+    safeFetchMock.mockImplementationOnce(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          handed = init?.signal ?? undefined;
+          if (!handed) return reject(new Error('safeFetch was handed no abort signal'));
+          const expired = AbortSignal.timeout(0);
+          expired.addEventListener(
+            'abort',
+            () => {
+              reason = expired.reason;
+              reject(expired.reason);
+            },
+            { once: true },
+          );
+        }) as never,
+    );
+    const { processor, prisma, speech, usage } = withLink();
+
+    await processor.process(JOB as never);
+
+    expect(handed).toBeInstanceOf(AbortSignal);
+    expect((reason as DOMException).name).toBe('TimeoutError');
+    expect(speech.probeSeconds).not.toHaveBeenCalled();
+    expect(speech.transcribe).not.toHaveBeenCalled();
+    expect(usage.recordTranscription).not.toHaveBeenCalled();
+    // Nothing was queued by the failure: `fetching` is terminal, and the retry
+    // route refuses it (that 409 is the e2e's).
+    expect(prisma.noteJob.create).not.toHaveBeenCalled();
+
+    const failed = writes(prisma).filter((args) => args.data.status === 'failed');
+    expect(failed).toHaveLength(1);
+    // The guard `retry` reads, and the timeout's own words rather than the
+    // generic fallback: the detail shows what happened.
+    expect(failed[0]!.where).toEqual({ id: 'n1', status: { in: ['draft', 'transcribing'] } });
+    expect(failed[0]!.data).toEqual({ status: 'failed', stage: 'fetching', error: (reason as Error).message });
+    expect((reason as Error).message).not.toBe('');
+    expect(failed[0]!.data.error).not.toBe('error.note.transcriptionFailed');
+
+    // One job update, the same message, no link left for a second attempt.
+    const jobFailed = prisma.noteJob.update.mock.calls.map(([args]) => args).filter((args) => args.data.status === 'failed');
+    expect(jobFailed).toHaveLength(1);
+    expect(jobFailed[0]!.data).toEqual({
+      status: 'failed',
+      error: { message: (reason as Error).message },
+      completedAt: expect.any(Date),
+      payload: Prisma.DbNull,
+    });
+  });
+
   it('a non-2xx answer is audioUrlFailed', async () => {
     safeFetchMock.mockResolvedValueOnce(new Response('nope', { status: 404 }) as never);
     const { processor, prisma, speech } = withLink();

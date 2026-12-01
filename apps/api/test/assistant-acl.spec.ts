@@ -207,7 +207,7 @@ describe('applied documents (documentRefs)', () => {
       threads: { recentHistory: vi.fn(async () => []) },
     });
     const thread = { id: 't-1', workspaceId: WS, documentId: null };
-    const agent = { instructions: 'You help.', config: { webAccess: { effective: 'off' } }, skillIds: [], key: 'researcher' };
+    const agent = { instructions: 'You help.', config: { webAccess: { effective: 'off' } }, skillIds: [], key: 'researcher', tools: [], surfaces: ['interactive'] };
     const prepared = await (svc as unknown as { prepareTurn: (...a: unknown[]) => Promise<{ messages: Array<{ content: string }>; collected: Map<string, unknown> }> })
       .prepareTurn(thread, { content: 'What do we pay?', documentRefs }, 'm-1', agent, 'ask', DEV_PRINCIPAL);
     return {

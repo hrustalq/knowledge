@@ -50,7 +50,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   answer: [text: string, answer?: AssistantFlowAnswer]
-  switchMode: [string]
+  /** The switch was accepted: the intent, the handoff target (#1478) when it has one, and the offering message. */
+  switchMode: [intent: string, agent: string | undefined, messageId: string]
   reset: [AssistantMessageInfo]
   edit: [{ message: AssistantMessageInfo; content: string }]
   /** An example prompt was picked: the host puts it in the composer. */
@@ -442,7 +443,7 @@ defineExpose({ scrollToEnd })
                 :question="questionFor(item.index)"
                 :actionable="!live"
                 @answer="(text, answer) => emit('answer', text, answer)"
-                @switch-mode="emit('switchMode', $event)"
+                @switch-mode="(intent, agent, messageId) => emit('switchMode', intent, agent, messageId)"
                 @reset="emit('reset', $event)"
                 @edit="emit('edit', $event)"
               />

@@ -1166,6 +1166,7 @@ export type I18nTranslations = {
             "upstreamError": string;
             "flowAnswerStale": string;
             "levelUnavailable": string;
+            "handoffStale": string;
             "upstreamNoCredit": string;
             "upstreamAuth": string;
             "unreachable": string;

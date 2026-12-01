@@ -237,6 +237,17 @@ export class AssistantThreadsService {
     return thread;
   }
 
+  /**
+   * One message of this thread, or null — the read an accepted handoff
+   * validates its offer through (#1478). Scoped by `threadId` in the query, so
+   * a message id from another conversation reads as absent rather than as
+   * context this turn may carry across.
+   */
+  async messageInThread(threadId: string, messageId: string): Promise<AssistantMessageInfo | null> {
+    const row = await this.prisma.assistantMessage.findFirst({ where: { id: messageId, threadId } });
+    return row ? this.toMessageInfo(row) : null;
+  }
+
   /** Prior turns for the provider call, oldest first, most recent last. */
   async recentHistory(threadId: string, limit = 16): Promise<AssistantMessageInfo[]> {
     const rows = await this.prisma.assistantMessage.findMany({

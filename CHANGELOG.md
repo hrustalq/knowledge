@@ -17,6 +17,17 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The specialist handoff (#1478, part of #1461).** An interactive agent that cannot write pages no longer
+  dead-ends in prose: `request_agent_mode` gains an optional `agent` — the matrix's handoff target (`author` today) —
+  and the chat offers the switch as a button naming that agent. Accepting posts an ordinary Agent turn with
+  `agentKey` and the offering message's `handoffFrom`, validated in the thread before the user message is stored (a
+  stale or mismatched offer is a 400 `error.assistant.handoffStale`, reason `handoff-stale`). The accepted turn
+  carries what the previous agent gathered — the pages it cited, re-read under the caller's current ACL, and its
+  tool trace, filtered and capped — wrapped as untrusted DATA in the user turn, never as citations of this turn and
+  never in the system prompt. No write tool is added anywhere: the source agent keeps its allowlist, and the
+  target's own editor check still runs on its own turn. A write-less agent is offered the switch in Agent mode only;
+  the author is never offered a switch to itself. English and Russian copy name the target. No migration.
+
 - **The ingest payload, the participants and the one audit (#1474, phase 6.2 of voice notes).** `POST /v1/notes/ingest`
   now carries the full body: `participants` (`{ name }[]`, each trimmed to 1–200 characters, at most 40; an empty list
   stores none), `projectId` (a project the key's owner can read — the note is filed to its workspace, and a missing or

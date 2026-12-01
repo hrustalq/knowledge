@@ -163,11 +163,21 @@ export interface AssistantFormPrompt {
  * The assistant wanted to write something while the chat was in Ask mode.
  * Rather than telling the user to go and flip a toggle, it hands them the
  * toggle: switching re-sends `intent` as an Agent turn.
+ *
+ * With `agent` it is the specialist handoff instead (#1478): an interactive
+ * agent that cannot write offers the request to one that can, and accepting
+ * sends the intent to that agent with what the conversation has gathered.
  */
 export interface AssistantModeSwitchPrompt {
   kind: 'mode-switch';
   /** What it will do once it can write — shown before the user agrees to it. */
   intent: string;
+  /**
+   * Set only for an agent-to-agent handoff; absent is the plain Ask → Agent
+   * switch. The accepting turn names this agent and continues from the
+   * offering message.
+   */
+  agent?: BuiltInAgentKey;
 }
 
 export type AssistantPrompt = AssistantFormPrompt | AssistantModeSwitchPrompt;

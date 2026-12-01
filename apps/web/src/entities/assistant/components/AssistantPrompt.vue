@@ -31,6 +31,7 @@ import { Input } from '@knowledge/ui/input'
 import type { FlowStep } from '@/entities/assistant/model/flow-steps'
 import { blankValues, submitOnEnter, type PromptValues } from '@/entities/assistant/model/prompt-values'
 import PromptFields from '@/entities/assistant/components/PromptFields.vue'
+import { useAgentNames } from '@/entities/person'
 
 const { t } = useI18n()
 
@@ -47,11 +48,23 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** The composed answer, to send as the next user turn — structured too, for a flow step. */
   answer: [text: string, answer?: AssistantFlowAnswer]
-  /** Accepted the switch to Agent mode, with the intent to re-send. */
-  switchMode: [string]
+  /** Accepted the switch, with the intent to re-send — and the target agent, for a handoff (#1478). */
+  switchMode: [intent: string, agent?: string]
 }>()
 
 const form = computed(() => (props.prompt.kind === 'form' ? props.prompt : null))
+
+/**
+ * The agent a mode-switch hands the request to (#1478), with the name the
+ * workspace gives it — the roster read is cached, so naming the target costs
+ * nothing, and a key with no row yet falls back to the key itself.
+ */
+const { agentNames } = useAgentNames()
+const handoff = computed(() => {
+  const prompt = props.prompt
+  if (prompt.kind !== 'mode-switch' || !prompt.agent) return null
+  return { key: prompt.agent, name: agentNames.value.get(prompt.agent) ?? prompt.agent }
+})
 
 const blank = (suggest = true) => blankValues(form.value?.fields ?? [], suggest)
 const values = ref<PromptValues>(blank())
@@ -321,9 +334,11 @@ function cancelChange() {
         </span>
         <div class="min-w-0 flex-1 space-y-2.5">
           <div class="space-y-1">
-            <p class="text-sm font-medium">{{ t('chat.needsAgentMode') }}</p>
+            <p class="text-sm font-medium">
+              {{ handoff ? t('chat.handoffTitle', { agent: handoff.name }) : t('chat.needsAgentMode') }}
+            </p>
             <p class="text-ui leading-relaxed text-muted-foreground">
-              {{ t('chat.agentModeExplainer') }}
+              {{ handoff ? t('chat.handoffExplainer', { agent: handoff.name }) : t('chat.agentModeExplainer') }}
             </p>
           </div>
           <p class="rounded-lg border bg-background px-3 py-2 text-ui leading-relaxed">
@@ -331,11 +346,11 @@ function cancelChange() {
           </p>
           <p v-if="switched" class="inline-flex items-center gap-1.5 text-ui text-muted-foreground">
             <Check class="size-3.5 text-panel-tip" />
-            {{ t('chat.switchedToAgent') }}
+            {{ handoff ? t('chat.handoffDone', { agent: handoff.name }) : t('chat.switchedToAgent') }}
           </p>
-          <Button v-else size="sm" :disabled="!active" @click="emit('switchMode', prompt.intent)">
+          <Button v-else size="sm" :disabled="!active" @click="emit('switchMode', prompt.intent, handoff?.key)">
             <Sparkles class="size-3.5" />
-            {{ t('chat.switchAndContinue') }}
+            {{ handoff ? t('chat.handoffContinue', { agent: handoff.name }) : t('chat.switchAndContinue') }}
           </Button>
         </div>
       </div>

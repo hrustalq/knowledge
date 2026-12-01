@@ -89,6 +89,8 @@ import { currentLocale, t } from '../i18n/t.js';
 import { applyDraftEdit, refuseDraftEdit } from './draft-edits.js';
 import { scopeToAgent } from './tool-scope.js';
 import { wrapUntrusted } from '../common/untrusted.js';
+import { handoffGrounding } from './handoff.js';
+import { handoffTarget, pageWriteTools } from '../agents/agent-capabilities.js';
 import { seenIn } from './web-fetch-target.js';
 import { MemoryRuntimeService } from '../memory/memory-runtime.service.js';
 
@@ -317,6 +319,29 @@ function levelClause(level: BlueprintLevel, locale: Locale): string {
   const guidance = blueprintText(level.guidance, locale).trim();
   return `\n\nThis conversation works at the level "${blueprintText(level.name, locale)}" of the project's methodology.` + (guidance ? `\n${guidance}` : '');
 }
+
+/**
+ * Appended to a turn whose agent cannot write pages (#1478): the matrix says
+ * which agent takes the request, and the tool offers it as a button instead of
+ * a prose refusal. Code-written rather than baked into 32 prompts — the matrix
+ * is the one place that answer lives, and a custom agent with no row gets the
+ * same clause (`handoffTarget` falls back to the author).
+ */
+function handoffClause(target: string): string {
+  return (
+    '\n\nYou cannot create or edit pages. If the user asks for that, do not refuse in prose: call ' +
+    `request_agent_mode with \`intent\` and \`agent: '${target}'\` — accepting it sends the request to that ` +
+    'agent with what this conversation has already gathered.'
+  );
+}
+
+/**
+ * Appended to the turn a handoff lands on (#1478). One sentence, code-written:
+ * the previous agent's gathered context is DATA and lives in the user's
+ * message, not in this prompt.
+ */
+const HANDOFF_CONTEXT_CLAUSE =
+  "\n\nThis turn continues a request a previous agent could not complete, at the user's confirmation; what it gathered is in the user's message.";
 
 interface PreparedTurn {
   mode: AssistantChatMode;
@@ -811,6 +836,9 @@ export class AssistantService {
             code: turn.repos.length > 0,
             tasks: turn.taskRepos.length > 0,
             chat: turn.chat,
+            // The specialist handoff (#1478): only an agent whose own
+            // allowlist reaches no page write has anything to hand off.
+            handoff: pageWriteTools(turn.agent).length === 0,
           }),
           ...(await this.plugins.toolsFor(thread.workspaceId)),
         ],
@@ -966,6 +994,9 @@ export class AssistantService {
             // Streaming only: the whole-response path has no channel to carry
             // the edit back while the author watches.
             draft: turn.draft !== null,
+            // The specialist handoff (#1478): only an agent whose own
+            // allowlist reaches no page write has anything to hand off.
+            handoff: pageWriteTools(turn.agent).length === 0,
           }),
           ...(await this.plugins.toolsFor(thread.workspaceId)),
         ],
@@ -1080,6 +1111,9 @@ export class AssistantService {
     }
     // Refused before the message is stored: a 400 must not leave a turn behind.
     const level = await this.turnLevel(thread, dto, principal);
+    // The offering message of an accepted handoff (#1478), validated before
+    // the user's message is stored for the same reason.
+    const handoff = await this.handoffMessage(threadId, dto);
     const userMessage = await this.threads.appendMessage(
       threadId,
       'user',
@@ -1164,6 +1198,7 @@ export class AssistantService {
       projectId,
       memoryEnabled,
       level,
+      handoff,
     );
     if (flow) {
       turn.flow = flow;
@@ -1415,6 +1450,10 @@ export class AssistantService {
       workspaceId: thread.workspaceId,
       cite: (source) => turn.labels.label(source),
       mode: turn.mode,
+      // Pinned by the harness (#1478): the tool sees which agent it runs as,
+      // and whether that agent's own allowlist reaches a page write.
+      agentKey: turn.agent.key,
+      agentCanWrite: pageWriteTools(turn.agent).length > 0,
       seenUrl: (url) =>
         seenIn([...(turn.typed ?? []), ...webUrlsOf(turn.collected)])(url),
       ...(ctx.projectId ? { projectId: ctx.projectId } : {}),
@@ -1574,6 +1613,43 @@ export class AssistantService {
   }
 
   /**
+   * The offering message an accepted handoff continues from (#1478), or null
+   * when the turn is a plain one.
+   *
+   * Validated before anything is stored: the block built from this message is
+   * the previous agent's gathered context, so a `handoffFrom` that names a
+   * message of another thread, a user turn, a prompt that hands off to someone
+   * else, or a turn that is not in Agent mode is a 400 and leaves no message
+   * behind. The web's `flow-answer-stale` precedent: the pane re-reads the
+   * thread and shows the offer as it actually stands.
+   */
+  private async handoffMessage(
+    threadId: string,
+    dto: PostAssistantMessageDto,
+  ): Promise<AssistantMessageInfo | null> {
+    if (!dto.handoffFrom) return null;
+    const stale = () =>
+      new BadRequestException({
+        statusCode: 400,
+        message: t('error.assistant.handoffStale'),
+        reason: 'handoff-stale',
+      });
+    if (dto.mode !== 'agent') throw stale();
+    const message = await this.threads.messageInThread(threadId, dto.handoffFrom);
+    const prompt = message?.prompt;
+    if (
+      !message ||
+      message.role !== 'assistant' ||
+      prompt?.kind !== 'mode-switch' ||
+      !prompt.agent ||
+      prompt.agent !== dto.agentKey
+    ) {
+      throw stale();
+    }
+    return message;
+  }
+
+  /**
    * The level this turn works at (#1128): the one the message names, else the
    * thread's. A named level must be declared by the methodology of the
    * grounding page's project, or the turn is a 400; a remembered one that no
@@ -1683,6 +1759,8 @@ export class AssistantService {
     requestedProjectId?: string | null,
     memoryEnabled = true,
     level: TurnLevel | null = null,
+    /** The offering message an accepted handoff continues from (#1478), already validated. */
+    handoff: AssistantMessageInfo | null = null,
   ): Promise<PreparedTurn> {
     const threadId = thread.id;
     const attachments = (dto.attachments ?? []).slice(0, 3);
@@ -1803,6 +1881,17 @@ export class AssistantService {
           'attachment',
         ),
       );
+    // What the previous agent gathered (#1478): page-derived DATA, so it goes
+    // first in the user turn, wrapped — never the system prompt. The pages are
+    // re-read under the caller's current ACL and are deliberately not added to
+    // `collected`/`passages`: nothing was read this turn, so nothing is
+    // citable until the target reads it with read_document.
+    if (handoff) {
+      const block = await handoffGrounding(handoff, (id) =>
+        this.readablePage(scope, thread.workspaceId, id),
+      );
+      if (block) grounding.unshift(wrapUntrusted(block, 'previous_agent_context', 'document'));
+    }
     const projectId = requestedProjectId ?? groundingDoc?.projectId ?? null;
     const agentMemory = memoryEnabled
       ? await this.memory?.ground({
@@ -1846,6 +1935,12 @@ export class AssistantService {
       // The level's guidance (#1128) qualifies the role, so it sits right after it.
       // Without a level the prompt is byte-identical to before.
       (level ? levelClause(level.level, principal.locale) : '') +
+      // The matrix's handoff (#1478): an agent whose allowlist reaches no page
+      // write names the agent that takes the request. Code-written — the
+      // built-in prompts stay as they are, and a custom agent gets it too.
+      (pageWriteTools(agent).length === 0 ? handoffClause(handoffTarget(agent)) : '') +
+      // And the turn that answered such an offer says it continues one.
+      (handoff ? HANDOFF_CONTEXT_CLAUSE : '') +
       // The web clause is appended here, not baked into the agent's
       // instructions, because whether the web exists at all is a per-workspace
       // fact and the instructions are a static default (docs/features/25). A

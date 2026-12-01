@@ -65,7 +65,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   answer: [text: string, answer?: AssistantFlowAnswer]
-  switchMode: [string]
+  /** The switch was accepted: the intent to re-send, the target agent of a handoff (#1478), and this message's id. */
+  switchMode: [intent: string, agent: string | undefined, messageId: string]
   /** Rewind to just before this message. Confirmed by whoever owns the dialog. */
   reset: [AssistantMessageInfo]
   /** Rewind past this message and send it again, changed. */
@@ -455,7 +456,7 @@ function saveEdit() {
         :flow-step="flowStep"
         class="max-w-[42rem]"
         @answer="(text, answer) => emit('answer', text, answer)"
-        @switch-mode="emit('switchMode', $event)"
+        @switch-mode="(intent, agent) => emit('switchMode', intent, agent, message.id)"
       />
 
       <!-- What it used, and what it read: the receipts for the answer above. -->

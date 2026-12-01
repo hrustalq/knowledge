@@ -549,3 +549,24 @@ export interface NoteSlackLinkResponse {
 export interface NoteSlackAuthorizeResponse {
   url: string | null;
 }
+
+/**
+ * What a grant's *test* answers (#1494): whether the provider still accepts
+ * the stored token, and what it calls the account. Never a token, a ciphertext
+ * or the account id — the card renders the label, or the one sentence that
+ * says why the account could not be read.
+ *
+ * `ok: false` is a **result**, not an error: a refused or lapsed grant, a
+ * provider that cannot be reached and a person with no grant at all answer HTTP
+ * 200 with this shape. A 5XX would tell them the app is broken when only their
+ * connection is, and a browser retries a 5XX-shaped failure against machinery
+ * that cannot fix it.
+ */
+export interface NoteProviderCheckResponse {
+  /** True when the provider answered the identity call through the stored grant. */
+  ok: boolean;
+  /** The provider's own name for the account, when it answered; null otherwise. */
+  accountLabel: string | null;
+  /** The API's own sentence, in the caller's language, for `ok: false`; null on success. */
+  message: string | null;
+}

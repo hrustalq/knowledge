@@ -21146,6 +21146,27 @@
       "name"
     ]
   },
+  "NoteProviderCheckResponse": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "accountLabel": {
+        "type": "string",
+        "nullable": true
+      },
+      "message": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "ok",
+      "accountLabel",
+      "message"
+    ]
+  },
   "NoteReference": {
     "type": "object",
     "properties": {

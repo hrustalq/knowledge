@@ -2,13 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Credential } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import type { NoteSlackLinkResponse } from '@knowledge/contracts';
+import type { NoteProviderCheckResponse, NoteSlackLinkResponse } from '@knowledge/contracts';
 import { decryptSecret, encryptSecret, parseKey } from '../../ai/secret-box.js';
 import { slots } from '../../ai/secret-slots.js';
 import type { Env } from '../../config/env.js';
 import { signState, verifyState, type OauthState } from '../../connectors/github/github-jwt.js';
+import { t } from '../../i18n/t.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { authorizeUrl, exchange, refresh, userInfo, type SlackTokenResponse } from './slack.client.js';
+import { authorizeUrl, exchange, refresh, userInfo, type SlackTokenResponse, type SlackUser } from './slack.client.js';
 
 /**
  * A person's own Slack grant (#1493, docs/features/88 § Ingestion).
@@ -233,7 +234,50 @@ export class SlackOauthService {
     await this.prisma.credential.deleteMany({ where: { ...SLACK_GRANT, userId } });
   }
 
-  // --- internals ---
+  /**
+   * The card's *test* (#1494): read the account back through the stored grant,
+   * and answer a result rather than throw.
+   *
+   * The identity is the row's own `accountId` (`<team>:<person>`), because
+   * `users.info` names a person and the token alone does not — the same call
+   * the connect used for the label. A refused token goes back to `tokenFor`
+   * once; without a stored refresh token that answers null at once rather than
+   * waiting on a lease nothing can renew. A missing grant, a second refusal and
+   * an unreachable Slack are all `ok: false` with one sentence.
+   */
+  async check(userId: string): Promise<NoteProviderCheckResponse> {
+    try {
+      const row = this.configured ? await this.own(userId) : null;
+      const person = row ? personOf(row.accountId) : null;
+      if (!row || !person) return this.checkFailed();
+
+      const token = await this.tokenFor(userId);
+      if (!token) return this.checkFailed();
+      const account = await userInfo(token, person);
+      if (account) return { ok: true, accountLabel: this.labelFrom(account) ?? row.accountLabel, message: null };
+
+      // Slack refused that token: hand it back once so `tokenFor` refreshes it,
+      // and read the account again with the new one. An unchanged answer is the
+      // refusal — the row has no refresh token to spend.
+      const refreshed = await this.tokenFor(userId, token);
+      if (!refreshed || refreshed === token) return this.checkFailed();
+      const second = await userInfo(refreshed, person);
+      return second
+        ? { ok: true, accountLabel: this.labelFrom(second) ?? row.accountLabel, message: null }
+        : this.checkFailed();
+    } catch {
+      // An outage, a timeout, a malformed answer: the same result. The check's
+      // whole promise is that it answers, so nothing below it may escape.
+      return this.checkFailed();
+    }
+  }
+
+  // --- internals
+
+  /** The one refusal shape: no account, no id, one sentence naming the provider. */
+  private checkFailed(): NoteProviderCheckResponse {
+    return { ok: false, accountLabel: null, message: t('error.note.providerCheckFailed', { provider: 'Slack' }) };
+  }
 
   private own(userId: string): Promise<Credential | null> {
     return this.prisma.credential.findFirst({ where: { ...SLACK_GRANT, userId }, orderBy: { createdAt: 'asc' } });
@@ -273,7 +317,11 @@ export class SlackOauthService {
 
   /** `users.info` for the label only: `profile.real_name`, else `profile.email`, else `name`. */
   private async labelOf(accessToken: string, userId: string): Promise<string | null> {
-    const answer = await userInfo(accessToken, userId);
+    return this.labelFrom(await userInfo(accessToken, userId));
+  }
+
+  /** The label rule itself, so a check's answer and a stored row cannot disagree. */
+  private labelFrom(answer: SlackUser | null): string | null {
     const profile = answer?.user?.profile;
     const label = (profile?.real_name || profile?.email || answer?.user?.name || '').trim();
     return label ? label.slice(0, LABEL_MAX) : null;
@@ -287,4 +335,17 @@ export class SlackOauthService {
  */
 function lapsed(row: Pick<Credential, 'refreshSecret'>): boolean {
   return !row.refreshSecret;
+}
+
+/**
+ * The person half of the stored `<team>:<person>` account id, or null when
+ * either half is missing. A grant is only ever written with both, so a row that
+ * fails this is one nothing can identify — refused rather than guessed at, and
+ * never a `users.info` call for a person without a team.
+ */
+function personOf(accountId: string | null): string | null {
+  const at = accountId?.indexOf(':') ?? -1;
+  const team = at <= 0 ? '' : accountId!.slice(0, at).trim();
+  const person = at < 0 ? '' : accountId!.slice(at + 1).trim();
+  return team && person ? person : null;
 }

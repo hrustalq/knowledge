@@ -15,6 +15,7 @@
  */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { NotebookPen, ServerOff } from 'lucide-vue-next'
 import { api } from '@/shared/api/queries'
@@ -22,9 +23,12 @@ import { errorMessage } from '@/shared/api/errors'
 import { useAuthStore } from '@/stores/auth'
 import { Checkbox } from '@knowledge/ui/checkbox'
 import { PageHeader, PageState } from '@knowledge/ui/layout'
+import ProviderCard from '../components/ProviderCard.vue'
+import { providerAdapter, providerQuery, type ProviderAdapter, type ProviderSnapshot } from '../model/providers'
 
 const { t } = useI18n()
 const auth = useAuthStore()
+const queryClient = useQueryClient()
 
 const on = computed(() => auth.me?.notesEnabled === true)
 const saving = ref(false)
@@ -33,6 +37,30 @@ const saving = ref(false)
  * while the effective value stayed false. Cleared by a save that takes effect.
  */
 const ceiling = ref(false)
+
+/**
+ * The two provider rows (#1494). Each reads its own status route, and only while
+ * notes are on: with the switch off every notes route 404s, so a read here would
+ * be a console full of refusals for a card that cannot render anyway.
+ */
+const zoom = providerAdapter('zoom')
+const slack = providerAdapter('slack')
+const zoomStatus = useQuery(computed(() => ({ ...providerQuery(zoom), enabled: on.value })))
+const slackStatus = useQuery(computed(() => ({ ...providerQuery(slack), enabled: on.value })))
+/** A deployment with neither app configured shows the one-line hint instead of an empty section. */
+const off = computed(() => zoomStatus.data.value?.available !== true && slackStatus.data.value?.available !== true)
+const answered = computed(() => zoomStatus.isSuccess.value && slackStatus.isSuccess.value)
+
+/**
+ * A fresh read for a card's focus return: the same route, written into the same
+ * cache entry the page's query holds, so a reconnect cannot be followed by a page
+ * that still says "not connected".
+ */
+async function reload(provider: ProviderAdapter): Promise<ProviderSnapshot> {
+  const answer = await provider.status()
+  queryClient.setQueryData(providerQuery(provider).queryKey, answer)
+  return answer
+}
 
 async function toggle(next: boolean) {
   if (saving.value) return
@@ -83,5 +111,25 @@ async function toggle(next: boolean) {
         {{ t('notes.switchWhere') }}
       </p>
     </section>
+
+    <!-- One row per provider the deployment can connect. The card is the only
+         user of the two grants' routes: it reads, connects, tests and deletes,
+         and a deployment with no app shows the one-line hint below instead. -->
+    <section v-if="on && !off" aria-labelledby="notes-providers" class="space-y-3">
+      <h2 id="notes-providers" class="text-sm font-medium">{{ t('notes.providers.title') }}</h2>
+      <ProviderCard
+        v-if="zoomStatus.data.value?.available"
+        :provider="zoom"
+        :status="zoomStatus.data.value"
+        :reload="() => reload(zoom)"
+      />
+      <ProviderCard
+        v-if="slackStatus.data.value?.available"
+        :provider="slack"
+        :status="slackStatus.data.value"
+        :reload="() => reload(slack)"
+      />
+    </section>
+    <p v-else-if="on && answered" class="text-muted-foreground text-xs">{{ t('notes.providers.notConfigured') }}</p>
   </div>
 </template>

@@ -285,6 +285,7 @@ import type {
   NoteIngestKeyMintResponse,
   NoteIngestResponse,
   NoteListResponse,
+  NoteProviderCheckResponse,
   NoteSearchResponse,
   NoteSettingsResponse,
   NoteSlackAuthorizeResponse,
@@ -697,6 +698,7 @@ export interface ContractResponses {
   NoteIngestKeyMintResponse: NoteIngestKeyMintResponse;
   NoteIngestResponse: NoteIngestResponse;
   NoteListResponse: NoteListResponse;
+  NoteProviderCheckResponse: NoteProviderCheckResponse;
   NoteSearchResponse: NoteSearchResponse;
   NoteSettingsResponse: NoteSettingsResponse;
   NoteSlackAuthorizeResponse: NoteSlackAuthorizeResponse;

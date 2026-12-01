@@ -1,8 +1,8 @@
-import { Controller, Delete, Get, HttpCode, Query, Req, Res } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Post, Query, Req, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeEndpoint, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import type { NoteSlackAuthorizeResponse, NoteSlackLinkResponse } from '@knowledge/contracts';
+import type { NoteProviderCheckResponse, NoteSlackAuthorizeResponse, NoteSlackLinkResponse } from '@knowledge/contracts';
 import { oauthLandingPath } from '@knowledge/contracts';
 import { CurrentPrincipal, Public, SessionOnly } from '../../auth/access.decorator.js';
 import type { Principal } from '../../auth/principal.js';
@@ -69,6 +69,24 @@ export class SlackController {
   async unlink(@CurrentPrincipal() principal: Principal): Promise<void> {
     await this.notes.assertEnabled(principal);
     await this.oauth.unlink(principal.userId);
+  }
+
+  /**
+   * The card's *test* (#1494): read the account back through the stored grant.
+   *
+   * A session route that answers a **result**, never an error: a refused or
+   * lapsed grant is 200 with `ok: false` and one sentence, because a 5XX would
+   * tell the person the app is broken when only their grant is. No user id
+   * parameter — the grant is the caller's own.
+   */
+  @Post('check')
+  @HttpCode(200)
+  @Returns('NoteProviderCheckResponse')
+  @SessionOnly()
+  @ApiOperation({ summary: 'Test my Slack grant by reading the account back from Slack' })
+  async check(@CurrentPrincipal() principal: Principal): Promise<NoteProviderCheckResponse> {
+    await this.notes.assertEnabled(principal);
+    return this.oauth.check(principal.userId);
   }
 
   /**

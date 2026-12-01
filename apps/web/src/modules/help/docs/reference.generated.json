@@ -5071,6 +5071,16 @@
       "platformAdmin": false
     },
     {
+      "method": "POST",
+      "path": "/v1/slack/check",
+      "tag": "notes",
+      "summary": "Test my Slack grant by reading the account back from Slack",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "DELETE",
       "path": "/v1/zoom",
       "tag": "notes",
@@ -5095,6 +5105,16 @@
       "path": "/v1/zoom/authorize",
       "tag": "notes",
       "summary": "The Zoom authorization URL to connect (or reconnect) my account",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/zoom/check",
+      "tag": "notes",
+      "summary": "Test my Zoom grant by reading the account back from Zoom",
       "role": null,
       "source": null,
       "public": false,

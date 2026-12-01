@@ -8786,6 +8786,28 @@
           "artifact": "Артефакт"
         }
       }
+    },
+    "providers": {
+      "title": "Приложения для записей",
+      "zoom": "Zoom",
+      "slack": "Slack",
+      "connected": "Подключено",
+      "disconnected": "Не подключено",
+      "connect": "Подключить {provider}",
+      "reconnect": "Подключить {provider} заново",
+      "test": "Проверить подключение",
+      "testing": "Проверяю…",
+      "testingHint": "Запрашиваю аккаунт у {provider}…",
+      "disconnect": "Отключить",
+      "disconnectTitle": "Отключить {provider}?",
+      "disconnectBody": "Новые записи перестанут приходить. Уже импортированные заметки останутся на месте — ни одна заметка не удаляется.",
+      "confirm": "Отключить",
+      "cancel": "Отмена",
+      "failed": "Не удалось начать подключение: {error}",
+      "notOffered": "Этот сервер больше не предлагает {provider}.",
+      "disconnectFailed": "Не удалось отключить аккаунт: {error}",
+      "testFailed": "Не удалось прочитать аккаунт: {error}",
+      "notConfigured": "На этом сервере не настроены приложения Zoom и Slack, поэтому подключать здесь нечего."
     }
   },
   "purposeSetup": {

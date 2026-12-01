@@ -2023,7 +2023,7 @@ select.kn-api-method:focus-visible { outline: 2px solid var(--ring); outline-off
  * switching modes does not move the text sideways. The textarea spends whatever
  * height is left below the title and scrolls itself, as the editor surface does.
  */
-.kn-source {
+.kn-source-pane {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -2031,16 +2031,16 @@ select.kn-api-method:focus-visible { outline: 2px solid var(--ring); outline-off
   gap: 0.75rem;
   padding: 2rem clamp(1.75rem, 3.5vw, 3.5rem) 2rem;
 }
-.kn-source-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
-.kn-source-label {
+.kn-source-pane-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.kn-source-pane-label {
   font-size: 0.7rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--muted-foreground);
 }
-.kn-source-help { font-size: 0.75rem; color: var(--muted-foreground); }
-.kn-source-body {
+.kn-source-pane-help { font-size: 0.75rem; color: var(--muted-foreground); }
+.kn-source-pane-body {
   flex: 1;
   min-height: 0;
   width: 100%;

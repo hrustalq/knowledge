@@ -21,7 +21,7 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <div class="kn-source">
+  <div class="kn-source-pane">
     <textarea
       v-model="title"
       class="kn-title-input"
@@ -31,14 +31,14 @@ const { t } = useI18n()
       :readonly="readonly"
       spellcheck="false"
     />
-    <div class="kn-source-head">
-      <label class="kn-source-label" for="kn-source-body">{{ t('editor.source.label') }}</label>
-      <span class="kn-source-help">{{ t('editor.source.help') }}</span>
+    <div class="kn-source-pane-head">
+      <label class="kn-source-pane-label" for="kn-source-pane-body">{{ t('editor.source.label') }}</label>
+      <span class="kn-source-pane-help">{{ t('editor.source.help') }}</span>
     </div>
     <textarea
-      id="kn-source-body"
+      id="kn-source-pane-body"
       v-model="body"
-      class="kn-source-body"
+      class="kn-source-pane-body"
       :readonly="readonly"
       spellcheck="false"
       autocapitalize="off"

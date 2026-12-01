@@ -1015,6 +1015,18 @@ export const envSchema = z.object({
    * switch: linking a Plaud account is not offered.
    */
   PLAUD_OAUTH_CLIENT_ID: z.string().optional().default(''),
+  /**
+   * A private Zoom OAuth app for the notes grant (#1490, docs/features/88 §
+   * Ingestion). Empty client id is the off switch: `GET /v1/zoom` answers
+   * `available: false` and no authorization URL is minted. The redirect URI to
+   * register on the app is `${API_PUBLIC_URL}/v1/zoom/callback`, and the
+   * user-level scopes (`recording:read`, `user:read`) are configured on the app
+   * in the Marketplace — the authorize URL never carries a `scope`. This is a
+   * confidential client, so both halves are required.
+   */
+  ZOOM_OAUTH_CLIENT_ID: z.string().optional().default(''),
+  ZOOM_OAUTH_CLIENT_SECRET: z.string().optional().default(''),
+
   /** Auto mode imports nothing more for a person once this many of their Plaud recordings were imported in a day; a recording they confirm still goes through. */
   PLAUD_AUTO_IMPORT_MAX_PER_DAY: z.coerce.number().int().min(0).max(1_000).default(10),
   /**

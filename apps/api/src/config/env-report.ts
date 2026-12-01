@@ -30,6 +30,7 @@ export const SECRET_ENV_KEYS: ReadonlySet<string> = new Set([
   'GITHUB_APP_CLIENT_SECRET',
   'GITHUB_APP_PRIVATE_KEY',
   'GITHUB_APP_WEBHOOK_SECRET',
+  'ZOOM_OAUTH_CLIENT_SECRET',
 ]);
 
 /** Names that look like a credential and are not one: shown with their value. */
@@ -141,6 +142,9 @@ const GROUP_PREFIXES: Record<string, EnvGroup> = {
   GITHUB_: 'connectors',
   FIGMA_: 'connectors',
   PLAUD_: 'connectors',
+  // The Zoom grant is the notes feature's (#1490): `ZOOM_OAUTH_*` belongs with
+  // `NOTE_*`, not with the connectors page, which never shows this row.
+  ZOOM_: 'notes',
   WEB_SOURCE: 'connectors',
   WORK_ITEM_: 'connectors',
   CODE_: 'connectors',

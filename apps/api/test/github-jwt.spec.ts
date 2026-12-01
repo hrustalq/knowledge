@@ -114,8 +114,16 @@ describe('signState / verifyState', () => {
     }
   });
 
-  it('refuses a state missing the fields the callback relies on', () => {
-    const hollow = { ...base, workspaceId: '' };
-    expect(verifyState(signState(hollow, key), key)).toBeNull();
+  it('refuses a state that omits a field the callback relies on', () => {
+    // The field must be present, not merely falsy: a state without it never came
+    // from `signState`, so it is refused whatever its signature says.
+    const { workspaceId: _omitted, ...withoutWorkspace } = base;
+    expect(verifyState(signState(withoutWorkspace as OauthState, key), key)).toBeNull();
+    expect(verifyState(signState({ ...base, userId: '' }, key), key)).toBeNull();
+  });
+
+  it('accepts a state whose flow has no workspace — `null` is a value, not a missing field (#1490)', () => {
+    const personal = { ...base, workspaceId: null };
+    expect(verifyState(signState(personal, key), key)).toEqual(personal);
   });
 });

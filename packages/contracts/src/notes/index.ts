@@ -494,3 +494,28 @@ export interface NoteIngestKeyMintResponse {
   source: NoteIngestSource;
   label: string;
 }
+
+/**
+ * The state of a person's Zoom grant (#1490): whether the deployment can
+ * connect one, whether this person has, and what the account is called. Never
+ * a token, a ciphertext or the client secret — the grant is the API's to use
+ * and the person's to see the name of.
+ */
+export interface NoteZoomLinkResponse {
+  /** False when `ZOOM_OAUTH_CLIENT_ID`/`_SECRET` are unset: the feature is off, not broken. */
+  available: boolean;
+  connected: boolean;
+  /** Zoom's own name for the account — the email, else the first and last name. */
+  accountLabel: string | null;
+  /** ISO-8601, when the access token lapses; a refresh keeps the grant alive past it. */
+  expiresAt: string | null;
+}
+
+/**
+ * Where to send the browser to connect Zoom (#1490). `url` is null when the
+ * deployment has no Zoom app configured — the card renders that as "not
+ * offered" rather than as an error.
+ */
+export interface NoteZoomAuthorizeResponse {
+  url: string | null;
+}

@@ -287,6 +287,8 @@ import type {
   NoteListResponse,
   NoteSearchResponse,
   NoteSettingsResponse,
+  NoteZoomAuthorizeResponse,
+  NoteZoomLinkResponse,
   NotificationPreferences,
   NotificationUnreadCountResponse,
   OAuthDecisionResponse,
@@ -695,6 +697,8 @@ export interface ContractResponses {
   NoteListResponse: NoteListResponse;
   NoteSearchResponse: NoteSearchResponse;
   NoteSettingsResponse: NoteSettingsResponse;
+  NoteZoomAuthorizeResponse: NoteZoomAuthorizeResponse;
+  NoteZoomLinkResponse: NoteZoomLinkResponse;
   NotificationPreferences: NotificationPreferences;
   NotificationUnreadCountResponse: NotificationUnreadCountResponse;
   OAuthDecisionResponse: OAuthDecisionResponse;

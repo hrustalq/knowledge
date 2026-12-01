@@ -41,6 +41,8 @@ const WAIT_STEP_MS = 250;
 const STATE_TTL_SECONDS = 600;
 
 export interface FigmaOauthState extends OauthState {
+  /** The workspace the connection belongs to; every Figma flow has one. */
+  workspaceId: string;
   /** The connector to bind, when the flow started from one; null connects the workspace only (#564). */
   connectorId: string | null;
   /** The PKCE verifier, sealed: the state travels through figma.com in a URL. */

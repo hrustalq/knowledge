@@ -39,6 +39,8 @@ const STATE_TTL_SECONDS = 600;
 const DAY_MS = 86_400_000;
 
 export interface PlaudOauthState extends OauthState {
+  /** Plaud's link is made in a workspace, and the workspace is where its memos land. */
+  workspaceId: string;
   /** The PKCE verifier, sealed: the state travels through plaud.ai in a URL. */
   pkce: string;
 }

@@ -60,7 +60,13 @@ export function appJwt(appId: string, privateKeyPem: string, now = Date.now()): 
 
 /** What the OAuth/install round trip has to carry across a redirect we do not control. */
 export interface OauthState {
-  workspaceId: string;
+  /**
+   * The workspace the flow started in, or `null` when it has none (#1490): a
+   * note is its owner's alone, so a Zoom grant belongs to a person and not to a
+   * workspace. The field must be **present** — an absent one is a malformed
+   * state, never a personal one, and `verifyState` refuses it.
+   */
+  workspaceId: string | null;
   userId: string;
   /** Where in the web app to land afterwards, so the wizard resumes where it left off. */
   returnTo: string;
@@ -99,7 +105,9 @@ export function verifyState<T extends OauthState = OauthState>(raw: string, key:
   try {
     const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as T;
     if (typeof parsed.exp !== 'number' || parsed.exp * 1000 < now) return null;
-    if (!parsed.workspaceId || !parsed.userId) return null;
+    // Present, not truthy: `null` is a flow that genuinely has no workspace
+    // (#1490), while a state that omits the field never came from `signState`.
+    if (parsed.workspaceId === undefined || !parsed.userId) return null;
     return parsed;
   } catch {
     return null;

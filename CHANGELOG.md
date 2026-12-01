@@ -17,6 +17,21 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The Zoom grant (#1490, phase 7.1 of voice notes).** A person can connect their own Zoom account to their notes:
+  `GET /v1/zoom/authorize` mints a signed state and answers Zoom's authorization URL, the public callback
+  (`GET /v1/zoom/callback`) exchanges the code and stores one sealed `credentials` row — `provider: 'zoom'`,
+  `method: 'oauth'`, `site: null` — and `GET /v1/zoom` reports whether connecting is offered, whether this person has,
+  the account's name and when the access token lapses. `DELETE /v1/zoom` forgets it, idempotently, and never touches a
+  note. The grant is per person and never a workspace connection: a note has no workspace, so a shared token would hand
+  a personal note to a workspace, and the row stays out of *Connected accounts* exactly as Plaud's sign-in does. Zoom is
+  a confidential client, so the token call authenticates with HTTP Basic and there is no PKCE; the state is the CSRF
+  guard, bound to the browser that started the flow, and the scopes (`recording:read`, `user:read`) are read from the
+  Marketplace app — the authorize URL carries no `scope`. Refresh is single-flight: `tokenFor` hands out a token with
+  more than five minutes of life and otherwise takes a 30-second lease, refreshes once and rotates the refresh token.
+  `OauthState.workspaceId` in the shared state codec now admits `null` for a flow with no workspace, and `verifyState`
+  requires the field to be present rather than truthy; GitHub, Figma and Plaud narrow it back to `string`, so their
+  flows are unchanged. No webhook, no recording fetch and no note are part of this: 7.2, 7.3 and 7.5 own those.
+
 - **The specialist handoff (#1478, part of #1461).** An interactive agent that cannot write pages no longer
   dead-ends in prose: `request_agent_mode` gains an optional `agent` — the matrix's handoff target (`author` today) —
   and the chat offers the switch as a button naming that agent. Accepting posts an ordinary Agent turn with
@@ -288,6 +303,12 @@ in the pull request that introduces them — see
   warning to its upstream report.
 
 ### Operations
+
+- **#1490 Zoom grant.** Two env keys, both empty by default and documented in `.env.example`: `ZOOM_OAUTH_CLIENT_ID`
+  and `ZOOM_OAUTH_CLIENT_SECRET`. With either unset the feature is off — `GET /v1/zoom` answers `available: false` and
+  no authorization URL is minted. Register `${API_PUBLIC_URL}/v1/zoom/callback` on the Zoom Marketplace app and grant
+  it `recording:read` and `user:read`; `SETTINGS_ENCRYPTION_KEY` is required too, because the grant is sealed. No
+  migration and no table: the grant is a `credentials` row. The env report groups both keys under `notes`.
 
 - **#1407 notes scaffold.** One migration (`20270212100000_notes`): one new table, additive and expand-only — no
   backfill and no foreign keys, so it survives a rollback and the previous release never reads it. `NOTES_ENABLED`

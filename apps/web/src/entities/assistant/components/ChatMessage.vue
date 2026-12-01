@@ -203,14 +203,15 @@ function hoverEnter(event: PointerEvent) {
 }
 
 /**
- * A pointer that moves is not the one the dismissal left behind: it re-arms the
- * hover at its new point, and gets the same beat an entry would have had. A
- * point that never moves cannot re-open the panel, however it was reported.
+ * A move proves the pointer is live only if it goes somewhere else: one
+ * reported at the dismissed point itself is the same phantom as the entry, so
+ * the panel stays closed until the pointer actually travels. Then the hover is
+ * re-armed with the same beat an entry gets.
  */
 function hoverMove(event: PointerEvent) {
   pointerAt = { x: event.clientX, y: event.clientY }
   if (!dismissedAt) return
-  dismissedAt = null
+  if (dismissedAt.x === pointerAt.x && dismissedAt.y === pointerAt.y) return
   hoverEnter(event)
 }
 

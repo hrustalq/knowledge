@@ -369,8 +369,8 @@ in the pull request that introduces them — see
 
 - **A sources panel dismissed with Escape stays dismissed (#1501).** Closing the `+N` sources panel removes the layer
   that covered its control, and the browser reports the pointer as entering that control again at the very point it
-  was already at — so a hover re-opened, a quarter second later, the panel Escape had just closed. A hover now only
-  re-opens a panel the pointer has actually moved to.
+  was already at — so a hover re-opened, a quarter second later, the panel Escape had just closed. A hover open is now
+  ignored at the point the panel was dismissed from, and re-armed by a pointer that moves.
 
 - **A private draft whose body never reached storage no longer strands its author (#1462).** `POST /v1/documents`
   creates the page before its body is uploaded, so a refused upload left a page that read 200 while its content

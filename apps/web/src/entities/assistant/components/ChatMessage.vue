@@ -162,9 +162,8 @@ let pointerAt: { x: number; y: number } | null = null
  * that opened over it when the panel took focus — and the browser answers with
  * a `pointerleave` and a `pointerenter` on the button at the very same
  * coordinates. That pair is not a reader hovering back: acting on it re-opens,
- * a quarter second later, the panel Escape just closed. A real return comes
- * from somewhere else, so only a pointer at a different point may undo a
- * dismissal.
+ * a quarter second later, the panel Escape just closed. Only a pointer that
+ * has moved to another point may undo a dismissal.
  */
 let dismissedAt: { x: number; y: number } | null = null
 /**
@@ -203,9 +202,16 @@ function hoverEnter(event: PointerEvent) {
   }, HOVER_OPEN_MS)
 }
 
-/** Keeps the pointer's real position current, so a dismissal knows where it was pressed from. */
+/**
+ * A pointer that moves is not the one the dismissal left behind: it re-arms the
+ * hover at its new point, and gets the same beat an entry would have had. A
+ * point that never moves cannot re-open the panel, however it was reported.
+ */
 function hoverMove(event: PointerEvent) {
   pointerAt = { x: event.clientX, y: event.clientY }
+  if (!dismissedAt) return
+  dismissedAt = null
+  hoverEnter(event)
 }
 
 /** Pointer left the control, the panel or a card: close after the grace period. */
@@ -244,10 +250,13 @@ function keepsPanelOpen(target: Element): boolean {
 
 /**
  * While the panel is open, a pointer over the panel, the control or any card
- * keeps it up; anywhere else starts the close.
+ * keeps it up; anywhere else starts the close. Every move also records where
+ * the pointer is — the cards are portalled, so their moves reach no handler of
+ * ours, and a dismissal has to know the point the pointer actually occupied.
  */
 function onDocumentPointerMove(event: PointerEvent) {
   if (!moreOpen.value || !canHover.value) return
+  pointerAt = { x: event.clientX, y: event.clientY }
   const target = event.target as Element | null
   if (target && keepsPanelOpen(target)) clearHoverTimer()
   else scheduleHoverClose()

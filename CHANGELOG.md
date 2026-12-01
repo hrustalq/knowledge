@@ -236,6 +236,11 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **A research-heavy answer's source footer stays on one row (#1460).** The first three citations are drawn inline
+  and the rest wait behind a `+N` control: hovering, pressing or reaching it from the keyboard opens the full list in
+  a popover that keeps every title, link, citation number and provenance card, and hovering a row highlights its
+  marker in the answer. The sources rail is unchanged and still lists everything a thread cited.
+
 - **A memo or note recording longer than 19 minutes transcribes on the speaker path (#1433, phase 2.4/2.5 of voice
   notes).** gen-api's speaker-aware network refuses a request over 1200 s, so pieces are now cut at 1140 s — under the
   limit with the 30 s reach-back counted — and a recording of any length reaches `ready` with speaker labels across its

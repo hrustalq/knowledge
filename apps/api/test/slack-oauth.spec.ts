@@ -116,8 +116,7 @@ function started(oauth: InstanceType<typeof SlackOauthService>, returnTo = '/not
   return { url, state: url.searchParams.get('state')!, verified: oauth.verify(url.searchParams.get('state')!)! };
 }
 
-/** The token answer Slack gives a user-scope flow: the token under `authed_user`, no top-level one. */
-/** A Slack token answer; `refresh` lands under `authed_user`, the user-token shape. */
+/** The token answer Slack gives a user-scope flow: the token under `authed_user`, no top-level one. A rotation-enabled answer names its refresh token under `authed_user` too. */
 const tokenAnswer = (token = 'slack-access-1', extra: Record<string, unknown> = {}, refresh?: string) => ({
   ok: true,
   app_id: 'A1',
@@ -263,21 +262,17 @@ describe('SlackOauthService', () => {
     expect(decryptSecret(both.creds[0].refreshSecret, KEY, slots.credential(both.creds[0], 'refresh_secret'))).toBe('slack-refresh-1');
     expect(both.creds[0].expiresAt).toBeNull();
 
-    // (a2) The same grant also reads a top-level refresh token, which is where
-    // Slack puts it on a bot-scope answer; either shape seals one.
-    const topLevel = setup();
-    await link(topLevel.oauth, tokenAnswer('slack-access-1', { refresh_token: 'slack-refresh-top' }));
-    expect(decryptSecret(topLevel.creds[0].refreshSecret, KEY, slots.credential(topLevel.creds[0], 'refresh_secret'))).toBe('slack-refresh-top');
-
-    // (b) A bot-scope answer carries the pair at the top level and no `authed_user` token:
-    // the fallback is what keeps that grant stored with its identity intact.
+    // (b) A bot-scope answer carries both tokens at the top level, and no token
+    // under `authed_user`: the fallbacks are what keep that grant stored with its
+    // identity and its refresh token intact.
     const bot = setup();
     await link(
       bot.oauth,
-      { ok: true, access_token: 'slack-top-token', team: { id: 'T2' }, authed_user: { id: 'U2' } },
+      { ok: true, access_token: 'slack-top-token', refresh_token: 'slack-refresh-top', team: { id: 'T2' }, authed_user: { id: 'U2' } },
       userAnswer({ id: 'U2', name: 'other', real_name: 'Other P.', profile: {} }),
     );
     expect(decryptSecret(bot.creds[0].secret, KEY, slots.credential(bot.creds[0], 'secret'))).toBe('slack-top-token');
+    expect(decryptSecret(bot.creds[0].refreshSecret, KEY, slots.credential(bot.creds[0], 'refresh_secret'))).toBe('slack-refresh-top');
     expect(bot.creds[0]).toMatchObject({ accountId: 'T2:U2', accountLabel: 'other' });
   });
 

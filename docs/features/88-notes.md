@@ -401,7 +401,9 @@ route, and this section is its contract.
 copied envelope does not decrypt), `last_used_at` and `revoked_at`. The plaintext is 32 random bytes as base64url,
 shown exactly once in the mint and rotate answers; the list answers prefixes, never a secret or its envelope. Mint,
 rotate, revoke and list are **session** routes under `/v1/me/notes/ingest-keys` — a `kn_` key cannot mint one, or a
-key would outlive the revocation of the key that created it. Phase 7 mints one per provider connection.
+key would outlive the revocation of the key that created it. Phase 7 mints none: a key's secret is shown once and
+never returned, so an internal adapter has nothing to re-sign a later delivery with. The adapters call the same
+`NotesService.create` this route calls, as the owner's principal — one ingestion path, and no `note_ingest_keys` row.
 
 **The delivery.** Three headers, and one signed string:
 
@@ -448,6 +450,22 @@ worker fetches it, and a successful fetch moves the note to `transcribing`. A fa
 with `status: 'failed'` and a readable `error`, and it is **not** retryable — the link was never stored, so
 `POST /v1/notes/:id/retry` answers 409 `error.note.notRetryable`. A note that failed at `transcribing` is the one a
 retry resumes.
+
+**The adapter door (phase 7, #1491).** A provider adapter mints no key and posts nothing to this route: Zoom's
+app-level subscription delivers `recording.completed` to `POST /v1/zoom/webhook` — outside `/v1/notes`, `@Public` and
+`@ApiExcludeEndpoint`, with the app Secret Token's signature (`x-zm-signature: v0=<hex>` over
+`v0:<x-zm-request-timestamp>:<raw body>`, HMAC-SHA256 under `ZOOM_EVENT_SECRET`, constant-time, a stamp more than
+300 s from now refused) as the whole authentication, and `endpoint.url_validation` answered with
+`{ plainToken, encryptedToken }` and nothing stored. The recording becomes one note through `NotesService.create` as
+the grant holder's principal: `source: 'zoom'`, `externalId` the meeting instance's UUID (a recurring meeting's second
+instance is a second note), the topic cut to the contract's 300 characters as the title, `start_time` as
+`occurredAt`, and the host as the one participant — Zoom names no attendee roster in the event. A `TRANSCRIPT`
+recording file (VTT) is fetched with the payload's `download_token` when Zoom sends one, else with the grant's access
+token, parsed into segments with its `<v Name>` speakers, and the bearer lives in memory only. A host nobody
+connected, a switched-off owner and a recording without a transcript are **202 with nothing**, never a 4XX: Zoom
+retries a failed delivery, and none of these can become a note by retrying (the audio half is 7.3's). A replay answers
+the first note's id, writes no row and claims no audit. `ZOOM_EVENT_SECRET` empty refuses every delivery, the
+handshake included, and is the off switch.
 
 ### MCP
 

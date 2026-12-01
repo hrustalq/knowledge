@@ -31,6 +31,7 @@ export const SECRET_ENV_KEYS: ReadonlySet<string> = new Set([
   'GITHUB_APP_PRIVATE_KEY',
   'GITHUB_APP_WEBHOOK_SECRET',
   'ZOOM_OAUTH_CLIENT_SECRET',
+  'ZOOM_EVENT_SECRET',
 ]);
 
 /** Names that look like a credential and are not one: shown with their value. */

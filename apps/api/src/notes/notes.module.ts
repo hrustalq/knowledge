@@ -12,6 +12,8 @@ import { NotesCoreModule } from './notes-core.module.js';
 import { NotesController } from './notes.controller.js';
 import { ZoomController } from './zoom/zoom.controller.js';
 import { ZoomOauthService } from './zoom/zoom-oauth.service.js';
+import { ZoomWebhookController } from './zoom/zoom-webhook.controller.js';
+import { ZoomWebhookService } from './zoom/zoom-webhook.service.js';
 
 /**
  * Notes (#1390), API side. Controller-bearing, so never imported by the worker
@@ -32,10 +34,23 @@ import { ZoomOauthService } from './zoom/zoom-oauth.service.js';
  * credential with the API's key. It lives under `v1/zoom` rather than
  * `v1/notes/zoom` because `NotesController`'s `@Get(':id')` is declared first
  * and would claim the literal segment.
+ *
+ * The Zoom event door (#1491) is that subscription's other half:
+ * `ZoomWebhookController` is `@Public` with the app Secret Token's signature as
+ * its whole authentication, and `ZoomWebhookService` writes through the same
+ * `NotesService.create` the signed ingest route calls, as the grant holder's
+ * principal. No ingest key is minted for it, and no row is written for a
+ * delivery no note can come from.
  */
 @Module({
   imports: [NotesCoreModule, AiModule, AuthCoreModule, PermissionsCoreModule, RedisModule],
-  controllers: [NotesController, NoteIngestKeysController, NoteIngestController, ZoomController],
-  providers: [NoteProposalSweeper, NoteIngestKeysService, PublicRateLimiter, ZoomOauthService],
+  controllers: [NotesController, NoteIngestKeysController, NoteIngestController, ZoomController, ZoomWebhookController],
+  providers: [
+    NoteProposalSweeper,
+    NoteIngestKeysService,
+    PublicRateLimiter,
+    ZoomOauthService,
+    ZoomWebhookService,
+  ],
 })
 export class NotesModule {}

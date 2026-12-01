@@ -104,7 +104,7 @@ const LEAKS = [
   // are the shape: a grant written into a log line or a row would show them.
   { what: 'a stored refresh token', pattern: /(?:zoom|slack)-refresh-token/ },
   { what: 'a recording download token', pattern: /download_?token/i },
-  { what: 'a private download URL field', pattern: /url_private_download/i },
+  { what: 'a private download URL field', pattern: /url_?private_?download/i },
   { what: 'a permalink', pattern: /permalink/i },
   { what: 'a vendor file URL', pattern: /https?:\/\/[^\s"']*(?:zoom\.us|slack\.com)/i },
 ] as const;
@@ -208,12 +208,21 @@ function fakePrisma() {
         return rows[0] ?? null;
       }),
       updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Row }) => {
-        // Prisma applies the predicate and answers the count; the lease claim is
-        // a compare-and-swap on `secret`, so a fake that ignored it would let a
-        // second caller "win" a lease the row already holds.
+        // Prisma applies the predicate and answers the count. The lease claim is
+        // the one OR clause here — `refreshingUntil` null or expired — so a fake
+        // that answered `1` for any id would let a second caller "win" a lease
+        // the row already holds; every other key, `secret` included, is compared
+        // as written.
         const doomed = credentials.filter((row) =>
           Object.entries(where).every(([key, value]) => {
-            if (key === 'OR') return row.refreshingUntil === null;
+            if (key === 'OR') {
+              const clauses = value as Array<{ refreshingUntil: null | { lt: Date } }>;
+              return clauses.some((clause) =>
+                clause.refreshingUntil === null
+                  ? row.refreshingUntil === null
+                  : row.refreshingUntil instanceof Date && row.refreshingUntil < clause.refreshingUntil.lt,
+              );
+            }
             return row[key as keyof Cred] === value;
           }),
         );

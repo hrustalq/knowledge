@@ -40,7 +40,7 @@ type Status = NoteZoomLinkResponse | NoteSlackLinkResponse
 const DISCONNECTED: Status = { available: true, connected: false, accountLabel: null, expiresAt: null }
 const CONNECTED: Status = { available: true, connected: true, accountLabel: 'Zoom Owner', expiresAt: null }
 const SLACK_CONNECTED: Status = { available: true, connected: true, accountLabel: 'Slack Owner', expiresAt: null }
-const CHECK_OK: NoteProviderCheckResponse = { ok: true, accountLabel: 'Zoom Owner', message: null }
+const CHECK_OK: NoteProviderCheckResponse = { ok: true, accountLabel: 'Zoom Owner (checked)', message: null }
 const CHECK_REFUSED: NoteProviderCheckResponse = {
   ok: false,
   accountLabel: null,
@@ -55,6 +55,12 @@ let check: Record<'zoom' | 'slack', NoteProviderCheckResponse> = { zoom: CHECK_O
 const opened: string[] = []
 /** Every DELETE the page sent, so "asks first" can be proven by an empty list. */
 const deletes: string[] = []
+/**
+ * How many times each status route was read. It is how "the row only re-reads on
+ * the tab's return" and "the row flipped without a reload" are measured: the
+ * answer itself cannot tell those apart from a click that refetched.
+ */
+const reads: Record<'zoom' | 'slack', number> = { zoom: 0, slack: 0 }
 
 let switchWasEnabled: boolean | null = null
 let ownedWorkspace: { workspaceId: string; name: string } | null = null
@@ -82,6 +88,7 @@ async function stubProviders(page: Page, context: BrowserContext): Promise<void>
   for (const id of ['zoom', 'slack'] as const) {
     await page.route(`**/v1/${id}`, (route) => {
       if (route.request().method() !== 'GET') return route.continue()
+      reads[id] += 1
       return route.fulfill({ json: status[id] })
     })
     await page.route(`**/v1/${id}/authorize**`, (route) =>
@@ -134,6 +141,8 @@ test.beforeEach(async ({ context, page, baseURL }) => {
   check = { zoom: CHECK_OK, slack: CHECK_OK }
   opened.length = 0
   deletes.length = 0
+  reads.zoom = 0
+  reads.slack = 0
   page.on('request', (request) => {
     if (request.method() === 'DELETE') deletes.push(request.url())
   })
@@ -244,10 +253,12 @@ test('the rows stack at 390 px with no horizontal scroll, and sit side by side o
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.reload()
   await expect(row(page, 'zoom')).toBeVisible()
-  const wide = await rowLayout(page, 'zoom')
-  // One line from `sm`: the actions sit beside the name, not under it.
-  expect(wide.actions.top, 'the row does not lay out beside itself at 1280px').toBeLessThan(wide.name.bottom)
-  expect(wide.actions.left).toBeGreaterThanOrEqual(wide.name.right - 1)
+  for (const provider of ['zoom', 'slack'] as const) {
+    const wide = await rowLayout(page, provider)
+    // One line from `sm`: the actions sit beside the name, not under it.
+    expect(wide.actions.top, `the ${provider} row does not lay out beside itself at 1280px`).toBeLessThan(wide.name.bottom)
+    expect(wide.actions.left).toBeGreaterThanOrEqual(wide.name.right - 1)
+  }
 })
 
 test('the keyboard walks connect → test → disconnect, Enter asks and Space tests', async ({ page }) => {
@@ -274,11 +285,15 @@ test('the keyboard walks connect → test → disconnect, Enter asks and Space t
   await expect(dialog).toBeHidden()
   expect(deletes, 'Escape must send no DELETE').toHaveLength(0)
 
-  // Space on Test runs the check and the row names the account it read.
+  // Space on Test runs the check and the row takes the name **the check**
+  // answered — the status read's own label must be gone, or the press would
+  // prove nothing.
+  await expect(row(page, 'zoom')).toContainText('Zoom Owner')
+  await expect(row(page, 'zoom')).not.toContainText('Zoom Owner (checked)')
   const back = await tabUntil(page, 'Test the connection')
   expect(back, 'Tab never returned to Test').toBeGreaterThan(0)
   await page.keyboard.press(' ')
-  await expect(row(page, 'zoom')).toContainText('Zoom Owner')
+  await expect(row(page, 'zoom')).toContainText('Zoom Owner (checked)')
   await expect(pill(page, 'zoom')).toHaveText(/Connected/)
 })
 
@@ -294,14 +309,17 @@ test('connect opens the authorize tab, and the return reads connected without a 
   await expect.poll(() => opened.length).toBeGreaterThan(0)
   expect(opened[0]).toBe(ZOOM_AUTHORIZE)
 
-  // The click alone does not connect anything: the grant lands on the provider's
-  // side, and it is the tab's return that re-reads.
+  // The click alone connects nothing and reads nothing: the grant lands on the
+  // provider's side, and it is the tab's return that re-reads. The read counter
+  // is what separates that from a click that refetched and got the same answer.
   await expect(pill(page, 'zoom')).toHaveText(/Not connected/)
+  expect(reads.zoom, 'the click must not re-read the status').toBe(1)
   status = { ...status, zoom: CONNECTED }
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(pill(page, 'zoom')).toHaveText(/Connected/)
   await expect(row(page, 'zoom')).toContainText('Zoom Owner')
   await expect(row(page, 'zoom').getByRole('button', { name: 'Reconnect Zoom' })).toBeVisible()
+  expect(reads.zoom, 'the return reads the status exactly once').toBe(2)
 
   await popup.close()
 })
@@ -324,8 +342,10 @@ test('disconnect asks first, then answers 204 and flips the row — and deletes 
 
   await expect(pill(page, 'zoom')).toHaveText(/Not connected/)
   await expect(row(page, 'zoom').getByRole('button', { name: 'Connect Zoom' })).toBeVisible()
-  // No reload happened: the row flipped in place.
+  // No reload happened: the row flipped in place. A reload would read the status
+  // again (and still answer the connected stub), so the count is the proof.
   expect(deletes).toHaveLength(1)
+  expect(reads.zoom, 'a reload would read the status a second time').toBe(1)
 })
 
 test('test names the account on success, and shows the API’s sentence on a refused grant', async ({ page }) => {
@@ -334,7 +354,8 @@ test('test names the account on success, and shows the API’s sentence on a ref
   await expect(pill(page, 'zoom')).toHaveText(/Connected/)
 
   await row(page, 'zoom').getByRole('button', { name: 'Test the connection' }).click()
-  await expect(row(page, 'zoom')).toContainText('Zoom Owner')
+  // The label the *check* answered, not the one the status read already had.
+  await expect(row(page, 'zoom')).toContainText('Zoom Owner (checked)')
   await expect(pill(page, 'zoom')).toHaveText(/Connected/)
 
   // A grant the provider refuses is not a disconnect: the pill stays and the

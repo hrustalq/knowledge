@@ -160,18 +160,18 @@ export function beginTest(step: ProviderStep): ProviderStep {
  * The check's answer.
  *
  * A success takes the account's own name. A refusal is **not** a disconnect:
- * the grant row still exists, so the pill stays `connected` and the sentence
- * says why the read failed — deleting the row is what disconnect means, and
- * only the person asking for it may do that. A check run from a row that was
- * not `testing` (no grant behind it) falls to `error` instead of claiming one.
+ * whatever the state was doing, a row that holds a grant keeps `connected` and
+ * shows the sentence, because only the person's Disconnect deletes the row. A
+ * row with no grant behind it (a test nobody should have been offered) falls to
+ * `error` instead of claiming one.
  */
 export function applyCheck(step: ProviderStep, answer: NoteProviderCheckResponse): ProviderStep {
   if (answer.ok) {
     return { state: 'connected', granted: true, accountLabel: answer.accountLabel ?? step.accountLabel, message: null }
   }
   return {
-    state: step.state === 'testing' ? 'connected' : 'error',
-    granted: step.state === 'testing' || step.granted,
+    state: step.granted ? 'connected' : 'error',
+    granted: step.granted,
     accountLabel: step.accountLabel,
     message: answer.message,
   }

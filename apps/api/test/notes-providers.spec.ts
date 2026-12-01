@@ -100,10 +100,12 @@ function setup(env: Record<string, unknown> = {}) {
       return Object.assign(row, data);
     }),
     updateMany: vi.fn(async ({ where, data }: { where: Where; data: Partial<Cred> }) => {
-      const row = creds.find((c) => matches(c, where));
-      if (!row) return { count: 0 };
-      Object.assign(row, data);
-      return { count: 1 };
+      // Prisma updates **every** row the predicate admits and reports how many:
+      // taking the first match would hide a lost discriminator in the refresh's
+      // compare-and-swap and answer `1` for a statement that touched nothing else.
+      const doomed = creds.filter((c) => matches(c, where));
+      for (const row of doomed) Object.assign(row, data);
+      return { count: doomed.length };
     }),
     deleteMany: vi.fn(async ({ where }: { where: Where }) => {
       const doomed = creds.filter((c) => matches(c, where));
@@ -337,14 +339,18 @@ describe('POST /v1/slack/check', () => {
     });
 
     // A row that carries no `<team>:<person>` cannot name anyone: refused
-    // rather than guessed at, and still without a call.
-    const broken = setup();
-    grant(broken, 'slack', { access: SLACK_TOKEN }).accountId = null;
-    expect(await controller(broken).slack.check(principal)).toEqual({
-      ok: false,
-      accountLabel: null,
-      message: 'error.note.providerCheckFailed',
-    });
+    // rather than guessed at, and still without a call. Both a missing account
+    // id and one with an empty half are the same refusal — `users.info` needs a
+    // person *and* the team that grant was minted for.
+    for (const accountId of [null, 'U1', ':U1', 'T1:', 'T1']) {
+      const broken = setup();
+      grant(broken, 'slack', { access: SLACK_TOKEN }).accountId = accountId;
+      expect(await controller(broken).slack.check(principal), String(accountId)).toEqual({
+        ok: false,
+        accountLabel: null,
+        message: 'error.note.providerCheckFailed',
+      });
+    }
     expect(mockFetch).not.toHaveBeenCalled();
   });
 

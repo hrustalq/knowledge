@@ -338,12 +338,14 @@ function lapsed(row: Pick<Credential, 'refreshSecret'>): boolean {
 }
 
 /**
- * The person half of the stored `<team>:<person>` account id, or null when the
- * row carries neither. A grant is only written with both halves, so a row that
- * fails this is one nothing can identify — refused rather than guessed at.
+ * The person half of the stored `<team>:<person>` account id, or null when
+ * either half is missing. A grant is only ever written with both, so a row that
+ * fails this is one nothing can identify — refused rather than guessed at, and
+ * never a `users.info` call for a person without a team.
  */
 function personOf(accountId: string | null): string | null {
   const at = accountId?.indexOf(':') ?? -1;
+  const team = at <= 0 ? '' : accountId!.slice(0, at).trim();
   const person = at < 0 ? '' : accountId!.slice(at + 1).trim();
-  return person || null;
+  return team && person ? person : null;
 }

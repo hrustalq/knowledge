@@ -93,8 +93,11 @@ describe('the row’s state machine', () => {
       accountLabel: 'owner@example.test',
       message: null,
     })
-    // A deployment without the app reads as a plain unconnected row, not an error.
-    expect(stepFromStatus({ ...DISCONNECTED, available: false }).state).toBe('idle')
+    // A deployment with no app never reaches this function with a grant: the
+    // page and the card both check `available`, and the browser gate proves a
+    // non-configured provider renders nothing (`notes-providers.spec.ts`, the
+    // two cases at the end). Asserting it here would be a tautology — the row
+    // only reads `connected`, and `available: false` already means no row.
   })
 
   it('goes idle → connecting → connected on a connect, and keeps the grant the whole way', () => {
@@ -183,6 +186,10 @@ describe('the row’s state machine', () => {
       accountLabel: 'owner@example.test',
       message: 'The Zoom account could not be read. Reconnect it in Settings.',
     })
+
+    // The rule is the grant's, not the state's: a refusal on a connected row
+    // outside a test round keeps `connected` too, because the row still exists.
+    expect(applyCheck(stepFromStatus(CONNECTED), { ok: false, accountLabel: null, message: 'nope' }).state).toBe('connected')
   })
 
   it('a test on a row with no grant falls to error rather than claiming one', () => {
@@ -192,11 +199,11 @@ describe('the row’s state machine', () => {
     expect(failed.message).toBe('nope')
   })
 
-  it('disconnect flips the row to idle, with nothing left to show', () => {
+  it('disconnect flips the row to idle, and a later read that names a grant is honoured', () => {
     const after = applyDisconnect()
     expect(after).toEqual({ state: 'idle', granted: false, accountLabel: null, message: null })
-    // And a status read that still names the grant afterwards is a stale answer,
-    // not a resurrection: the row only moves on a read when it had no grant.
+    // A read that says the grant is back is not a resurrection to hide: the API
+    // answered it, and the row follows the API rather than its own memory.
     expect(applyStatus(after, CONNECTED).state).toBe('connected')
   })
 

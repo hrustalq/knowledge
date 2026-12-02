@@ -805,6 +805,19 @@ export const envSchema = z.object({
   NOTE_AUDIT_MAX_FINDINGS: z.coerce.number().int().min(1).default(20),
 
   /**
+   * What one person may spend through notes (#1504, docs/features/88 § Auth):
+   * creates per rolling day, recorded minutes summed over a rolling 30 days, and
+   * `note-auditor` runs per rolling day. Per owner, never per workspace — a note
+   * is the person's even when filed. Enforced before the work starts, so a
+   * refusal writes nothing; an automatic audit pass over the run cap is
+   * truncated rather than refused. `0` disables a bucket, as
+   * `NOTE_AUDIO_RETENTION_DAYS` does.
+   */
+  NOTE_QUOTA_NOTES_PER_DAY: z.coerce.number().int().min(0).default(50),
+  NOTE_QUOTA_AUDIO_MINUTES_PER_MONTH: z.coerce.number().int().min(0).default(600),
+  NOTE_QUOTA_AUDIT_RUNS_PER_DAY: z.coerce.number().int().min(0).default(300),
+
+  /**
    * The notes ceiling (#1390, docs/features/88): a note is a person's own row,
    * outside every workspace, and this is the server-wide switch over it. Off,
    * every `/v1/notes` route 404s, the signed ingest route 404s for every key's

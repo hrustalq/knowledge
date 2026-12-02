@@ -14,10 +14,10 @@ const LONG_QUERY =
   'session cookie lifetime and rotation policy across the platform, including the browser tab, ' +
   'the refresh window, the revocation path and every dependent service that reads the cookie'
 const TOOL_CALLS = [
-  { tool: 'search_knowledge', arguments: '{"query":"session expiry","limit":5}', ok: true },
+  { tool: 'search_knowledge', arguments: JSON.stringify({ query: LONG_QUERY, limit: 5 }), ok: true },
   { tool: 'read_document', arguments: '{"documentId":"11111111-1111-4111-8111-111111110001"}', ok: true },
   { tool: 'list_document_tree', arguments: '{"projectId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}', ok: true },
-  { tool: 'web_search', arguments: JSON.stringify({ query: LONG_QUERY }), ok: true },
+  { tool: 'web_search', arguments: '{"query":"session cookie lifetime"}', ok: true },
   { tool: 'mark_outdated', arguments: '{"documentId":"11111111-1111-4111-8111-111111110001","reason":"session lifetime changed"}', ok: false },
 ]
 

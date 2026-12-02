@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import type { AdminNotesResponse, CostAmount, CostCurrency, NoteStatus } from '@knowledge/contracts';
 import { NOTE_STATUSES } from '@knowledge/contracts';
+import type { Env } from '../config/env.js';
 import { readAuditDetails } from '../notes/note-audit.persist.js';
 import { NOTE_AUDITOR_AGENT_KEY } from '../notes/note-quota.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -32,12 +34,24 @@ function p95Of(durations: readonly number[]): number | null {
  * The five reads go as one `$transaction` batch, never as concurrent promises:
  * the report is one unit of work, and a read that fails must fail the report
  * instead of leaving four promises running behind it.
+ *
+ * Gated by the env ceiling alone (#1517, docs/features/88 § The admin read):
+ * with `NOTES_ENABLED` off it answers the same bare 404 every notes route
+ * gives. The caller's own `note_settings` row is deliberately never read — the
+ * report is an aggregate over other people's notes, so an admin with notes
+ * switched off still sees the feature's health while the ceiling is on, and
+ * `NoteSettingsService.availableFor` is the wrong predicate here.
  */
 @Injectable()
 export class AdminNotesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
 
   async read(hours: number): Promise<AdminNotesResponse> {
+    // Read on execution, like every permission here; the answer names nothing.
+    if (!this.config.get('NOTES_ENABLED', { infer: true })) throw new NotFoundException();
     const since = new Date(Date.now() - hours * 3_600_000);
     const [notesByStatus, runs, failedJobs, failedByStage, spendByCurrency] = await this.prisma.$transaction([
       this.prisma.note.groupBy({

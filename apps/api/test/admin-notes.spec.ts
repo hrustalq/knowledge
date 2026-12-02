@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import 'reflect-metadata';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import type { Principal } from '../src/auth/principal.js';
@@ -13,6 +13,9 @@ import { AdminNotesService } from '../src/admin/admin-notes.service.js';
  * The admin console's notes read (#1506, docs/features/88 § Operations). What is pinned:
  * - the route is platform-admin only: a member gets a 403 from the real
  *   controller prototype, a platform admin passes;
+ * - the env ceiling is its only switch (#1517): with `NOTES_ENABLED` off the
+ *   read is the bare 404 every notes route gives, before any query runs, and
+ *   the caller's own `note_settings` row is never consulted;
  * - a seeded window yields the exact `notes`, `audit`, `jobs` and `spend`
  *   objects, with the old rows each filter must exclude present and admissible;
  * - an empty window answers `null` for the two rates and `[]` for costs, never `0`;
@@ -95,6 +98,7 @@ function groupBy(
 
 function harness(
   data: { notes?: NoteRow[]; jobs?: JobRow[]; runs?: RunRow[]; usage?: UsageRow[] } = {},
+  opts: { ceiling?: boolean } = {},
 ): { prisma: Record<string, unknown>; service: AdminNotesService } {
   const prisma = {
     // The array form the service calls: resolve the batch it was handed.
@@ -105,8 +109,18 @@ function harness(
     aiUsage: {
       groupBy: vi.fn(async (args: { by: string[]; where?: Record<string, unknown> }) => groupBy(data.usage ?? [], args, 'costMicros')),
     },
+    // The caller's own row must never decide this report: any read of it fails every aggregate
+    // case, so a future "does this admin have notes on?" cannot slip in unnoticed (#1517).
+    noteSettings: {
+      findUnique: vi.fn(async () => {
+        throw new Error("the admin read must not consult the caller's note_settings row");
+      }),
+    },
   };
-  return { prisma, service: new AdminNotesService(prisma as never) };
+  // `NOTES_ENABLED` is the only key the service reads; its own default is on here, so every
+  // aggregate case drives the read path rather than the gate.
+  const config = { get: (key: string) => (key === 'NOTES_ENABLED' ? (opts.ceiling ?? true) : undefined) };
+  return { prisma, service: new AdminNotesService(prisma as never, config as never) };
 }
 
 const EMPTY = {
@@ -275,6 +289,31 @@ describe('AdminNotesService — one batch', () => {
 
     const source = readFileSync(join(import.meta.dirname, '..', 'src', 'admin', 'admin-notes.service.ts'), 'utf8');
     expect(source).not.toContain('Promise.all');
+  });
+});
+
+describe('AdminNotesService — the env ceiling', () => {
+  it('answers the notes routes’ bare 404 while NOTES_ENABLED is off, before it reads anything', async () => {
+    const { prisma, service } = harness({}, { ceiling: false });
+
+    const read = service.read(24);
+    await expect(read).rejects.toBeInstanceOf(NotFoundException);
+    const error = await read.catch((e: unknown) => e);
+
+    // Nest's bare default: no reason, no feature name, nothing to confirm the route exists.
+    expect((error as NotFoundException).getResponse()).toEqual({ message: 'Not Found', statusCode: 404 });
+    // The gate is the first statement, not a post-filter over an answer that already ran.
+    expect(prisma.$transaction as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
+  });
+
+  it("never reads the caller's own switch: an admin with notes off still gets the report while the ceiling is on", async () => {
+    const { prisma, service } = harness();
+
+    // The fake's `noteSettings.findUnique` throws, so this resolving at all is the proof the
+    // aggregate does not ask whether the caller has notes switched on (#1517).
+    await expect(service.read(24)).resolves.toMatchObject({ hours: 24 });
+    const settings = prisma.noteSettings as { findUnique: ReturnType<typeof vi.fn> };
+    expect(settings.findUnique).not.toHaveBeenCalled();
   });
 });
 

@@ -44,6 +44,7 @@ import { StorageService } from '../storage/storage.service.js';
 import { NoteAccessService } from './note-access.service.js';
 import { NoteSettingsService } from './note-settings.service.js';
 import { auditModeFor } from './note-audit.scope.js';
+import { assertAudioMinutes, assertAuditRuns, assertNotesPerDay, readNoteQuotaLimits, type NoteQuotaDeps } from './note-quota.js';
 import { attachProjectNames } from './note-project-names.js';
 import { auditInfoOf, readNoteReadings } from './note-readings.js';
 import { NoteIndexWriter } from './note-index.writer.js';
@@ -88,6 +89,8 @@ export class NotesService {
   private readonly logger = new Logger(NotesService.name);
   private readonly maxBytes: number;
   private readonly maxMinutes: number;
+  /** The owner's three buckets (#1504): the count is over the rows themselves. */
+  private readonly quota: NoteQuotaDeps;
   /** `WEB_BASE_URL` without its trailing slashes: a finding's link is joined to it. */
   private readonly webBaseUrl: string;
 
@@ -106,6 +109,7 @@ export class NotesService {
     // (docs/features/88 § Operations).
     this.maxBytes = config.get('MEMO_MAX_BYTES', { infer: true });
     this.maxMinutes = config.get('MEMO_MAX_MINUTES', { infer: true });
+    this.quota = { prisma, limits: readNoteQuotaLimits(config) };
     // Stored trimmed rather than trimmed per finding: one join, one shape.
     this.webBaseUrl = config.get('WEB_BASE_URL', { infer: true }).replace(/\/+$/, '');
   }
@@ -216,6 +220,13 @@ export class NotesService {
    * branches, before any row: an empty participant list stores SQL NULL, and the
    * scope goes through the PATCH's `normalizeAuditScope`, so `{ mode: 'none' }`
    * is kept and a later re-audit refuses the note.
+   *
+   * **The owner's quota is read before any branch writes** (#1504): every create
+   * counts against the rolling day's notes, and one that carries a recording
+   * against the rolling month's minutes as well. A refusal is a 429 that leaves
+   * no note row, no reserved object and no job — the one place all four create
+   * doors (REST, MCP, the signed ingest and the provider adapters) pass through,
+   * so no door can bill past a cap the others honour.
    */
   async create(principal: Principal, dto: CreateNoteDto): Promise<CreateNoteResponse> {
     // Exactly one source, counted over three: `@ValidateIf` can skip a rule but
@@ -248,6 +259,13 @@ export class NotesService {
       ...(participants ? { participants: participants as unknown as Prisma.InputJsonValue } : {}),
       ...(auditScope ? { auditScope: auditScope as unknown as Prisma.InputJsonValue } : {}),
     };
+    // #1504: the bucket comes after the request's own refusals — one refused on
+    // its shape must not read as a quota answer — and before any branch writes,
+    // so a 429 leaves no row, no object and no job. Notes/day counts every
+    // create; the audio month only one that carries a recording, and the length
+    // it declares is the projection its actual length will later replace.
+    await assertNotesPerDay(this.quota, principal.userId);
+    if (dto.audio || audioUrl) await assertAudioMinutes(this.quota, principal.userId, dto.audio?.durationSeconds ?? 0);
     if (dto.audio && audioExt) {
       const row = await this.insertNote(this.prisma, {
         ownerId: principal.userId,
@@ -362,6 +380,11 @@ export class NotesService {
     const row = await this.access.require(principal, id);
     if (row.status !== 'draft') throw new ConflictException(t('error.note.alreadyUploaded'));
     const ext = this.acceptedAudio(audio);
+    // #1504: re-reserving spends the same audio month as a create, and the
+    // declared length is the only projection there is until the worker probes
+    // the file. The refusals above cost nothing; this one still precedes the
+    // key rewrite and the presigned PUT.
+    await assertAudioMinutes(this.quota, principal.userId, audio.durationSeconds ?? 0);
     const audioKey = this.storage.noteObjectKey(principal.userId, row.id, `source${ext}`);
     if (row.audioKey !== audioKey) {
       const claimed = await this.prisma.note.updateMany({ where: { id: row.id, status: 'draft' }, data: { audioKey } });
@@ -482,6 +505,12 @@ export class NotesService {
    * retakeable on purpose: a worker that died mid-fan-out leaves one behind,
    * and nothing else would ever clear it.
    *
+   * **A spent audit budget is a 429** (#1504, `note-quota-audit`) with
+   * `retryAfterSec`: a re-audit is the one path that may not be truncated,
+   * because the person asked for it — a pass would run over fewer workspaces
+   * and report a partial answer as if it were the whole one. A create is not
+   * refused by this bucket; its automatic pass is truncated instead.
+   *
    * Nothing on the wire changes: the answer is the note as it was; the audit's
    * own state is `auditInfo`'s (#1448).
    */
@@ -491,6 +520,12 @@ export class NotesService {
     const row = await this.access.require(principal, id);
     if (row.status !== 'ready') throw new ConflictException(t('error.note.notAuditable'));
     if (auditModeFor(row.auditScope) === 'none') throw new ConflictException(t('error.note.auditDisabled'));
+    // #1504: the owner's rolling day of auditor runs. It sits after the note's
+    // own refusals (a stranger's id is still the bare 404) and before the lease,
+    // so a spent budget answers 429 and queues no job. Here, not in the
+    // controller: `knowledge_reaudit_note` calls this same method, and a check
+    // on the route would leave the tool unbounded.
+    await assertAuditRuns(this.quota, principal.userId);
     const now = new Date();
     const queued = await this.prisma.$transaction((tx) => claimAudit(tx, row.id, now));
     if (!queued.jobId) throw new ConflictException(t('error.note.auditRunning'));

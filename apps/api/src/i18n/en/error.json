@@ -341,7 +341,10 @@
     "ingestKeyExists": "You already have a {source} key named “{label}”.",
     "ingestKeyRevoked": "This ingestion key is revoked and cannot be rotated; mint a new one.",
     "externalIdExists": "A note for this source record already exists.",
-    "providerCheckFailed": "The {provider} account could not be read. Reconnect it in Settings."
+    "providerCheckFailed": "The {provider} account could not be read. Reconnect it in Settings.",
+    "quotaNotes": "You have created {limit} notes in the last day. Try again in {retryAfterSec} s.",
+    "quotaAudio": "You have recorded {limit} minutes in the last 30 days. Try again in {retryAfterSec} s.",
+    "quotaAudit": "The note auditor has run {limit} times in the last day. Try again in {retryAfterSec} s."
   },
   "ingestionJob": {
     "notFound": "Ingestion job {id} not found"

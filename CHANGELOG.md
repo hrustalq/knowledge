@@ -17,6 +17,15 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **Per-person note quotas (#1504, phase 8.1 of voice notes).** Notes now carry three budgets per owner —
+  `50` notes per rolling day, `600` recorded minutes per rolling 30 days and `300` `note-auditor` runs per
+  rolling day by default — and a call over one is answered `429` with `{ reason, limit, retryAfterSec }` in
+  English and Russian *before* anything happens: a refused create writes no note, reserves no recording and
+  queues no job, and a refused re-audit queues no pass. A limit belongs to the person, never to a workspace,
+  so filing a note neither spends nor refunds someone else's budget. A note's automatic audit is never
+  refused by the runs budget — the pass reads the workspaces that fit and records the rest on the note, so a
+  partial audit says it is partial. `0` turns a bucket off.
+
 - **The provider card, its test, and the phase's token-leak sweep (#1494, phase 7.5 of voice notes).**
   `/settings/notes` now shows one row per provider the deployment can connect — Zoom and Slack — with a
   connected/disconnected pill, Connect (or Reconnect), Test and Disconnect, in English and Russian, stacked at
@@ -395,6 +404,12 @@ in the pull request that introduces them — see
   warning to its upstream report.
 
 ### Operations
+
+- **#1504 note quotas.** `NOTE_QUOTA_NOTES_PER_DAY` (default `50`), `NOTE_QUOTA_AUDIO_MINUTES_PER_MONTH`
+  (default `600`) and `NOTE_QUOTA_AUDIT_RUNS_PER_DAY` (default `300`) are defaulted in
+  `apps/api/src/config/env.ts` and grouped under `notes` in the env report; `0` disables a bucket. No
+  migration and no settings surface — the windows are counts over `notes` and `agent_runs`, so there is
+  nothing to backfill and nothing to roll back.
 
 - **#1490 Zoom grant.** Two env keys, both empty by default and documented in `.env.example`: `ZOOM_OAUTH_CLIENT_ID`
   and `ZOOM_OAUTH_CLIENT_SECRET`. With either unset the feature is off — `GET /v1/zoom` answers `available: false` and

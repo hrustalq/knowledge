@@ -25,6 +25,13 @@ import { SpeechService } from '../speech/speech.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { planNoteAudit } from './note-audit.scope.js';
 import {
+  NOTE_AUDITOR_AGENT_KEY,
+  readNoteQuotaLimits,
+  remainingAuditRuns,
+  truncateAuditTargets,
+  type NoteQuotaDeps,
+} from './note-quota.js';
+import {
   extractMentionedReferences,
   resolveMentionedReferences,
   unresolvedMentionedReferences,
@@ -65,6 +72,8 @@ export class NotesProcessor extends WorkerHost {
   private readonly logger = new Logger(NotesProcessor.name);
   private readonly maxBytes: number;
   private readonly maxMinutes: number;
+  /** The owner's audit bucket (#1504): a pass over it is truncated, never refused. */
+  private readonly quota: NoteQuotaDeps;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -82,6 +91,7 @@ export class NotesProcessor extends WorkerHost {
     // The memo block's ceilings, reused: one speech pipeline, one ceiling pair.
     this.maxBytes = config.get('MEMO_MAX_BYTES', { infer: true });
     this.maxMinutes = config.get('MEMO_MAX_MINUTES', { infer: true });
+    this.quota = { prisma, limits: readNoteQuotaLimits(config) };
   }
 
   /**
@@ -157,6 +167,12 @@ export class NotesProcessor extends WorkerHost {
    * a person's speech lives on the note, once. The lease stays held — the runs
    * settle asynchronously and this processor has no completion hook — so
    * `NoteAuditSweeper` clears it once the last pass settles.
+   *
+   * **The owner's audit budget truncates the plan, never the note** (#1504): a
+   * create must not fail because the day's runs are spent, so the pass reads
+   * what fits and names the workspaces it did not in `audit_skipped`. Only a
+   * re-audit, which a person asked for, answers 429 instead
+   * (`NotesService.reaudit`).
    */
   private async audit(note: Note, jobId: string): Promise<void> {
     const principal = await this.access.principalFor(note.ownerId, asLocale(note.locale));
@@ -171,37 +187,36 @@ export class NotesProcessor extends WorkerHost {
         errorAnalysis: null,
       },
     );
-    if (!plan.query || plan.targets.length === 0) {
-      const now = new Date();
-      await this.prisma.$transaction(async (tx) => {
-        await tx.note.updateMany({
-          where: { id: note.id, auditClaimedAt: note.auditClaimedAt },
-          data: { auditClaimedAt: null },
-        });
-        await tx.noteJob.update({
-          where: { id: jobId },
-          data: { status: 'done', completedAt: now, payload: { planned: 0 } },
-        });
-      });
+    // #1504: the owner's rolling day of runs truncates the fan-out, never the
+    // create. The budget takes the plan's order (the filed workspace first) and
+    // the workspaces it did not cover join the plan's own skips, so a partial
+    // pass says which part it skipped. A plan that enumerated nothing reads no
+    // budget at all: there is nothing to spend it on.
+    const pass =
+      plan.query && plan.targets.length > 0
+        ? truncateAuditTargets(plan.targets, plan.skipped, await remainingAuditRuns(this.quota, note.ownerId))
+        : { targets: plan.targets, skipped: plan.skipped };
+    if (!plan.query || pass.targets.length === 0) {
+      await this.closeWithoutFanOut(jobId, note, pass.skipped);
       return;
     }
     // The override row is per workspace *and* key, as the secretary's is, so a
     // pass is configured by the workspace it reads and never by another's.
     const overrides = await Promise.all(
-      plan.targets.map((target) =>
+      pass.targets.map((target) =>
         this.prisma.aiAgent.findUnique({
-          where: { workspaceId_key: { workspaceId: target.workspaceId, key: 'note-auditor' } },
+          where: { workspaceId_key: { workspaceId: target.workspaceId, key: NOTE_AUDITOR_AGENT_KEY } },
           select: { id: true },
         }),
       ),
     );
     const created = await this.prisma.$transaction(async (tx) => {
       const ids: string[] = [];
-      for (const [at, target] of plan.targets.entries()) {
+      for (const [at, target] of pass.targets.entries()) {
         const run = await tx.agentRun.create({
           data: {
             workspaceId: target.workspaceId,
-            agentKey: 'note-auditor',
+            agentKey: NOTE_AUDITOR_AGENT_KEY,
             agentId: overrides[at]?.id ?? null,
             trigger: 'manual',
             subjectKey: `${NOTE_RUN_PREFIX}${note.id}`,
@@ -219,7 +234,7 @@ export class NotesProcessor extends WorkerHost {
         data: {
           status: 'done',
           completedAt: new Date(),
-          payload: { runs: ids.length, skipped: plan.skipped.length, skippedWorkspaces: plan.skipped, runIds: ids },
+          payload: { runs: ids.length, skipped: pass.skipped.length, skippedWorkspaces: pass.skipped, runIds: ids },
         },
       });
       return ids;
@@ -227,6 +242,41 @@ export class NotesProcessor extends WorkerHost {
     // After the commit, as every producer here does; a completed run whose job
     // was lost is relayed by `AgentScheduleSweeper`.
     for (const runId of created) await this.agents.enqueue(runId);
+  }
+
+  /**
+   * Closes an audit job that fans nothing out — no plan at all (an empty note,
+   * a `none` scope) or a budget that covered no workspace (#1504) — and clears
+   * the lease it holds, guarded on the value this pass saw: a re-audit that
+   * moved it meanwhile owns it.
+   *
+   * A pass the budget left with nothing to read still **records what it
+   * skipped** on the note: `notes.audit_skipped` is the column a partial pass
+   * reports itself through (#1439), and a pass that read no workspace at all is
+   * the most partial one there is. When nothing was skipped the note is
+   * untouched and the payload keeps the older `{ planned: 0 }` — “there was
+   * nothing to audit” is not “everything was skipped”.
+   */
+  private async closeWithoutFanOut(jobId: string, note: Note, skipped: string[]): Promise<void> {
+    const now = new Date();
+    const partial = skipped.length > 0;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.note.updateMany({
+        where: { id: note.id, auditClaimedAt: note.auditClaimedAt },
+        data: {
+          auditClaimedAt: null,
+          ...(partial ? { auditSkipped: skipped as unknown as Prisma.InputJsonValue } : {}),
+        },
+      });
+      await tx.noteJob.update({
+        where: { id: jobId },
+        data: {
+          status: 'done',
+          completedAt: now,
+          payload: partial ? { planned: 0, skipped: skipped.length, skippedWorkspaces: skipped } : { planned: 0 },
+        },
+      });
+    });
   }
 
   /**

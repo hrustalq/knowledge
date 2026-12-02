@@ -24,6 +24,12 @@ in the pull request that introduces them — see
   the right only when there is no room, never above or below — so the rows you are reading stay visible. The
   inline source footer is unchanged.
 
+- **A long agent turn's tool list stays on one row (#1534).** The first two calls are drawn inline and the rest wait
+  behind a `+N` control: hovering, pressing or reaching it from the keyboard opens every call in execution order —
+  its icon, its done-or-failed label, and the arguments the chip used to expose only as a tooltip. A failed call is
+  never hidden: it either stays inline or turns the count destructive with a cross, and the panel names it. Zero,
+  one and two calls look unchanged.
+
 ## [0.65.0] — 2026-12-02
 
 ### Added

@@ -2106,7 +2106,10 @@
     "unsupportedCite": "The cited page may not support this sentence",
     "unsupportedSentences": "{n} sentence may not be supported by its source | {n} sentences may not be supported by their sources",
     "moreSourcesShort": "+{n}",
-    "moreSourcesLabel": "{n} more source | {n} more sources"
+    "moreSourcesLabel": "{n} more source | {n} more sources",
+    "moreToolsShort": "+{n}",
+    "moreToolsLabel": "{n} more tool call | {n} more tool calls",
+    "moreToolsFailed": "Includes a failed call"
   },
   "review": {
     "noLineChanges": "No line changes.",

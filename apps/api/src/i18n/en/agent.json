@@ -279,6 +279,8 @@
   "testerDesc": "Writes the QA test requests for one API operation — positive and negative cases derived from the spec — with realistic values. Started by Generate test requests on the operation, for members allowed to generate.",
   "secretary": "Secretary",
   "secretaryDesc": "Reads a memo's transcript against the knowledge base and proposes the pages it changes, each as a merge request citing the moments it rests on. Started when a memo you uploaded is transcribed.",
+  "noteAuditor": "Note auditor",
+  "noteAuditorDesc": "Reads one of your notes against everything you can open in one workspace of your team, and reports what it agrees with, what it contradicts, what has moved on and what is missing — every finding citing a line of the note and, where a page is named, a verbatim quote from it. Started by the notes worker: when a recording is transcribed, or when you ask for a re-audit.",
   "interpreter": "Interpreter",
   "interpreterDesc": "Drafts the extraction recipe a linked web page is read with, when a new version of it no longer reads the way its recipe expects. A person approves every recipe against a preview.",
   "scaffolder": "Scaffolder",
@@ -313,6 +315,15 @@
     "noModel": "No model is configured for the secretary, so the memo was transcribed but not read.",
     "summary": "Proposed {count} of at most {max} changes.",
     "sourceLabel": "Memo · {time}"
+  },
+  "noteAudit": {
+    "noNote": "The note auditor was started without a note of yours to read; only the notes worker starts it.",
+    "noModel": "No model is configured for the note auditor, so the note was not read this time.",
+    "nothingToAudit": "This note has no transcript to audit yet, so nothing was read.",
+    "summary": "Reviewed {count} findings in {workspaces}.",
+    "proposalTitleContradiction": "A note contradicts {page}",
+    "proposalTitleStale": "A note finds {page} stale",
+    "proposalDetail": "The note's audit compared this page with the note. The page says:"
   },
   "charting": {
     "disabled": "Community summaries are off on this server (COMMUNITY_SUMMARIES_ENABLED).",

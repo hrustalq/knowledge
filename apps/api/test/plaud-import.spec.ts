@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { memoPrompt } from '../src/agents/memo.js';
 import type { Principal } from '../src/auth/principal.js';
 import { MemosService } from '../src/memos/memos.service.js';
-import { stitchTranscript } from '../src/memos/transcript.js';
+import { stitchTranscript } from '../src/speech/transcript.js';
 import { PlaudError } from '../src/plaud/plaud.client.js';
 import { PlaudService } from '../src/plaud/plaud.service.js';
 

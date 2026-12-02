@@ -126,6 +126,71 @@ Feature 17's rule stands: **the worker generates, the API publishes.**
 `AgentWorkerModule` provides `AssistantClient` directly and nothing that can
 write. A background agent proposes; a person acts.
 
+## Who writes a page, and who hands the request on
+
+#1477 made the roster's authoring intent explicit, because "which agent can
+create a page" was answerable only by reading a thousand lines of prompts and
+tool lists. `AGENT_DOCUMENT_CAPABILITIES`
+(`apps/api/src/agents/agent-capabilities.ts`) is that answer: one row per
+built-in, derived from each agent's own instructions and description — never from
+its allowlist, which is the thing the audit exists to check. Reading the list
+would have blessed whatever it happens to hold.
+
+| Agent | Document | Surface | Page tools in its allowlist | Hands off to |
+| --- | --- | --- | --- | --- |
+| `router` | none | background | — | — |
+| `researcher` | none | interactive | — | `author` |
+| `author` | create | interactive | `create_document`, `propose_update` | — |
+| `reviewer` | none | interactive | — | `author` |
+| `drafter` | none | interactive | — | `author` |
+| `planner` | none | background | — | — |
+| `extractor` | none | background | — | — |
+| `glossarist` | none | interactive | — | `author` |
+| `transcriber` | none | background | — | — |
+| `curator` | none | background | — | — |
+| `architect` | none | interactive | — | `author` |
+| `cartographer` | none | background | — | — |
+| `archaeologist` | none | background | — | — |
+| `sentinel` | none | background | — | — |
+| `surveyor` | none | background | — | — |
+| `digest` | none | background | — | — |
+| `linter` | none | interactive | — | `author` |
+| `auditor` | none | background | — | — |
+| `arbiter` | none | background | — | — |
+| `atlas` | none | background | — | — |
+| `harvester` | none | background | — | — |
+| `coach` | none | background | — | — |
+| `scribe` | none | background | — | — |
+| `tester` | none | background | — | — |
+| `secretary` | none | background | — | — |
+| `note-auditor` | none | background | — | — |
+| `interpreter` | none | background | — | — |
+| `scaffolder` | none | interactive | — | `author` |
+| `memorist` | none | background | — | — |
+| `reflector` | none | background | — | — |
+| `consolidator` | none | background | — | — |
+| `configurator` | none | interactive | — | `author` |
+
+Two rules hold across it, and `apps/api/test/agent-capabilities.spec.ts` checks
+each against the roster rather than against the map alone:
+
+**A page write follows the intent.** `create` means the agent's allowlist names
+`create_document` and `propose_update`; `none` means it names neither. An agent
+that drafts pages *onto a finding* — `archaeologist`, `sentinel`, `surveyor`,
+`digest`, `harvester`, `scribe`, `secretary` — is `none` as well: the worker
+cannot write (above), so the draft rides on the finding and the API opens the
+merge request.
+
+**A read-only agent a person can reach names the agent that writes.** Every
+`interactive` row whose document operation is `none` carries
+`handoff: 'author'` — the one interactive authoring agent — and a `background`
+row carries `null`, because there is nobody to offer a switch to. The switch
+itself shipped in #1478 and reads this map: `handoffTarget(agent)` is the row's
+`handoff`, falling back to `author` for a custom agent the matrix has no row
+for, and `HANDOFF_TARGETS` — every row that both writes a page and is
+interactive — is the enum `request_agent_mode` validates a named target
+against. A new built-in cannot land without answering both questions.
+
 ## The curator reads, but only after the queries are answered
 
 Which pages exist, which have no relations, when each last changed — those are

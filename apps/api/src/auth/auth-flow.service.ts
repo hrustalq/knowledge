@@ -28,6 +28,7 @@ import { passwordAllowedFor } from './password-policy.js';
 import { AuthPolicyService, type EnforcedDomain } from './auth-policy.service.js';
 import { AuditService } from './audit.service.js';
 import type { RequestMeta } from '../common/client-ip.js';
+import { NoteSettingsService } from '../notes/note-settings.service.js';
 import { hashToken, mintToken } from './auth-tokens.js';
 import { LoginBackoff } from './login-backoff.js';
 import { RateLimitedException } from '../public/public-rate-limit.js';
@@ -67,6 +68,8 @@ export class AuthFlowService {
     private readonly policy: AuthPolicyService,
     // Optional so a spec that builds the service by hand needs none.
     @Optional() private readonly backoff?: LoginBackoff,
+    // Optional for the same reason; the module provides it (docs/features/88 § Auth).
+    @Optional() private readonly noteSettings?: NoteSettingsService,
   ) {}
 
   /**
@@ -399,22 +402,26 @@ export class AuthFlowService {
       target: user.id,
     });
     const memberships = await this.prisma.workspaceMember.findMany({ where: { userId: user.id, workspace: { deletedAt: null } } });
+    const principal: Principal = {
+      userId: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      avatarUrl: userAvatarUrl(user),
+      mode: 'session',
+      isAdmin: user.isAdmin,
+      locale: asLocale(user.locale),
+      emailVerified: user.emailVerifiedAt !== null,
+      sessionId: session.id,
+      authMethod: opts.authMethod,
+    };
     const me = toMeResponse(
-      {
-        userId: user.id,
-        email: user.email,
-        displayName: user.displayName,
-        avatarUrl: userAvatarUrl(user),
-        mode: 'session',
-        isAdmin: user.isAdmin,
-        locale: asLocale(user.locale),
-        emailVerified: user.emailVerifiedAt !== null,
-        sessionId: session.id,
-        authMethod: opts.authMethod,
-      },
+      principal,
       memberships,
       this.config.get<boolean>('AUTH_REQUIRE_VERIFIED_EMAIL') === true,
       this.config.get<boolean>('AUTH_SIGNUP_ENABLED') === true,
+      // Both switches read on execution: a sign-in is the moment a client learns
+      // whether notes exist for it, so the answer cannot be cached on the session.
+      (await this.noteSettings?.availableFor(principal)) ?? false,
     );
     return { token, expiresAt: session.expiresAt.toISOString(), me };
   }

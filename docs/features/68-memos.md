@@ -303,16 +303,22 @@ OpenAI-compatible server we know of serves a diarized format that holds across r
 
 What was measured on one real call (17 s, two voices, 2026-11-11): the answer is synchronous,
 `response.words[]` carries `text`, `start`, `end`, `type` (`word` or `spacing`) and `speaker_id` (`speaker_0`,
-…), `response.language_code` is ISO 639-3 (`eng`), and `cost` is a number. Not documented and not measured: the
-network's size and duration limits, and what `cost` is per minute (that call was billed 2).
+…), `response.language_code` is ISO 639-3 (`eng`), and `cost` is a number. The network's **duration limit is
+1200 s per request**, measured on #1428 (2026-11-29): a 29 m 17 s recording — 7.36 MB of `.m4a`, one 7.03 MB mp3
+after the worker's normalisation — is refused with HTTP **200** whose `response` is a one-element array holding a
+plain string, `Длительность аудио превышает допустимый максимум (1200 сек.)`, and `cost` 0. Pieces are cut at
+`SPEAKER_CHUNK_SECONDS` (1140 s) and each later piece starts 30 s earlier, so the server never sees more than 1170 s
+and a recording of any length transcribes on this path. Still not measured: the network's size limit (a duration refusal
+answers first) and what `cost` is per minute (17 s was billed 2 and a refusal 0, which is not a rate).
 
 - `scribeSegments` (`transcript.ts`) turns words into segments: a new one when the voice changes, after a pause
   of two seconds, or at a sentence end once a segment has run twenty seconds. The client hands the stitcher
   Scribe's words, not segments, so the overlap below is cut word by word.
 - A voice id means something only inside one request, so the recording is sent whole up to
-  `SPEAKER_CHUNK_SECONDS` (one hour, about 14 MiB of 32 kbit/s mp3) and cut hourly beyond that. Each later
-  piece starts `SPEAKER_OVERLAP_SECONDS` (30 s) before its cut (#893), so those seconds are transcribed, and
-  billed, twice.
+  `SPEAKER_CHUNK_SECONDS` (1140 s, about 19 minutes and 4.4 MiB of 32 kbit/s mp3) and cut there beyond that. Each
+  later piece starts `SPEAKER_OVERLAP_SECONDS` (30 s) before its cut (#893), so the 30 s at every seam is
+  transcribed, and billed, twice; `ai_usage.audio_seconds` still records the recording's own length, and the doubled
+  seconds land in `cost`.
 - `stitchTranscript` numbers the voices (`Speaker 1`, in the memo's language) and masks the label like any
   text. Where two pieces overlap, `matchVoices` pairs the later piece's ids with the earlier one's by how long
   they speak at the same moment there (one-to-one, the longest agreement first), and a paired voice keeps its

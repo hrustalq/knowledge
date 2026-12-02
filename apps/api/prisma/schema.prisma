@@ -2001,7 +2001,11 @@ model AiPlugin {
 /// the table and duplicate user data.
 model AiUsage {
   id          String  @id @default(uuid()) @db.Uuid
-  workspaceId String  @map("workspace_id") @db.Uuid
+  /// Null for an unfiled note's transcription (#1426): a note is its owner's,
+  /// and one with no workspace records its spend with no workspace, so it
+  /// appears in no workspace's usage report. A filed note's row carries the
+  /// note's workspace. Every other call still writes its workspace.
+  workspaceId String? @map("workspace_id") @db.Uuid
   userId      String  @map("user_id") @db.Uuid
   /// 'ask' | 'chat' | 'chat-stream' | 'review' | 'suggest'
   operation   String
@@ -4982,6 +4986,208 @@ model PlaudImport {
   @@unique([linkId, externalId])
   @@index([workspaceId, userId, status])
   @@map("plaud_imports")
+}
+
+/// A person's note (#1390, docs/features/88): something they want to remember,
+/// created from a transcript or audio, readable from any workspace or none.
+/// `owner_id` is the ACL; the two refs are filing hints and carry no rights.
+/// Never a page: it has no `documents` row, no graph vertex and no `AccessScope`.
+model Note {
+  id          String  @id @default(uuid()) @db.Uuid
+  /// users.id. No FK (house policy) — the dev principal has no users row.
+  ownerId     String  @map("owner_id") @db.Uuid
+  /// Optional reference, never ownership: null = unfiled. No FK.
+  workspaceId String? @map("workspace_id") @db.Uuid
+  /// Optional reference, never ownership: where the audit starts. No FK — a
+  /// project move must re-point it, which a foreign key never sees.
+  projectId   String? @map("project_id") @db.Uuid
+
+  /// When the thing happened (a walk, a call), not when the row was made.
+  occurredAt DateTime? @map("occurred_at") @db.Timestamptz
+
+  title      String
+  /// NOTE_SOURCES: manual | audio | plaud | zoom | slack | webhook.
+  source     String  @default("manual")
+  /// The source system's id; (owner, source, external_id) is the ingestion key.
+  externalId String? @map("external_id")
+
+  /// NOTE_STATUSES: draft → transcribing → indexing → ready | failed.
+  status String  @default("draft")
+  /// The step a failed note failed in, so a failure is resumable and not a dead end.
+  stage  String?
+  error  String?
+
+  /// NoteSegment[] — masked before it is written (one masker per note).
+  transcript Json?
+  language   String?
+  /// NoteParticipant[] — what the source system said about who was in the
+  /// room; detail only, null when none.
+  participants Json? @map("participants")
+  summary    String?
+  /// The auditor's error analysis: { wentWrong, cause, fix, findingIds }, the
+  /// last successful pass's — `findingIds` are `note_findings` ids of that pass
+  /// (docs/features/88 § Cross-workspace audit).
+  errorAnalysis Json? @map("error_analysis")
+  /// NoteAuditScope — { mode: 'all' | 'projects' | 'none', projectIds? }.
+  /// Null reads as all. Fixed by the ADR; #1409 writes it.
+  auditScope Json?   @map("audit_scope")
+
+  /// The audit's lease and last successful pass (the note-auditor sweeper's shape).
+  auditClaimedAt DateTime? @map("audit_claimed_at") @db.Timestamptz
+  auditedAt      DateTime? @map("audited_at") @db.Timestamptz
+  /// The workspaces a capped pass did not read (string[]), so a partial audit reports itself partial.
+  /// Written by note-auditor (#1394) — nothing reads it here.
+  auditSkipped   Json?     @map("audit_skipped")
+
+  /// The person's language, frozen at create; the ADR's row carries it and the
+  /// web/ingestion phases read it. Nothing in this phase does.
+  locale     String  @default("en")
+
+  /// `users/{ownerId}/notes/{id}/source.<ext>`; kept after a purge so the
+  /// delete path never has to guess it.
+  audioKey       String?   @map("audio_key")
+  audioPurgedAt  DateTime? @map("audio_purged_at") @db.Timestamptz
+  /// The format's own, never the client's claim.
+  contentType    String?   @map("content_type")
+  sizeBytes      Int       @default(0) @map("size_bytes")
+  /// The recording's length; null until phase 2.3's probe measures it.
+  durationSeconds Int?     @map("duration_seconds")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  /// One note per source record per person. NULLs never collide in PostgreSQL,
+  /// so manual notes (no external id) are not constrained by this key.
+  @@unique([ownerId, source, externalId])
+  @@index([ownerId, createdAt])
+  @@index([ownerId, workspaceId])
+  @@index([status])
+  @@map("notes")
+}
+
+/// A page, URL, file or artifact a note names (#1390: references are
+/// first-class). No FK on `note_id`, `document_id` or `revision_id`: ids are
+/// references (house policy), so a deleted page or revision cannot take the
+/// mention with it — it reads `withheld` instead (docs/features/88 § Deletion).
+model NoteReference {
+  id     String @id @default(uuid()) @db.Uuid
+  /// notes.id. No FK: it lives and dies with the note, in the note's own delete
+  /// transaction, never by a cascade.
+  noteId String @map("note_id") @db.Uuid
+  /// NOTE_REFERENCE_ORIGINS: 'mentioned' (extracted from the transcript) | 'audit' (found by note-auditor).
+  origin String
+  /// NOTE_REFERENCE_KINDS: page | url | file | artifact.
+  kind   String
+  /// The note's own words for it — never the page's title.
+  label  String
+  /// The transcript segment the mention sits in; null for an audit find.
+  segmentIndex Int?     @map("segment_index")
+  documentId   String?  @map("document_id") @db.Uuid
+  /// The head the mention was read at; the page may have moved since.
+  revisionId   String?  @map("revision_id") @db.Uuid
+  url          String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([noteId])
+  @@index([documentId])
+  @@map("note_references")
+}
+
+/// One thing note-auditor found, always inside ONE workspace (#1390). No FK:
+/// the ids name a page the owner may lose access to, and the finding must
+/// survive that as a row worth re-authorizing (docs/features/88 § Read).
+model NoteFinding {
+  id     String @id @default(uuid()) @db.Uuid
+  /// notes.id. No FK: deleted with the note, in the note's own transaction.
+  noteId String @map("note_id") @db.Uuid
+  /// The workspace the pass ran in. Required: a finding with no workspace is a
+  /// finding nobody can re-check, and one workspace per finding is what keeps
+  /// two workspaces' text out of one row (docs/features/88 § Deletion 2).
+  workspaceId String  @map("workspace_id") @db.Uuid
+  projectId   String? @map("project_id") @db.Uuid
+  documentId  String? @map("document_id") @db.Uuid
+  /// The head the quote was taken from; the page may have moved since.
+  revisionId  String? @map("revision_id") @db.Uuid
+  /// NOTE_FINDING_KINDS: relevant | contradiction | stale-reference | gap | resource.
+  kind        String
+  /// Verbatim page text. It is the workspace's content, not the person's — see
+  /// Deletion: workspace teardown deletes the finding, quote included.
+  quote       String?
+  /// The note line the finding answers. Required, unlike a reference's: a
+  /// finding always cites one.
+  segmentIndex Int   @map("segment_index")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([noteId])
+  @@index([workspaceId])
+  @@index([documentId])
+  @@map("note_findings")
+}
+
+/// The note's work outbox (#1390, docs/features/88 § The row): written in the
+/// same transaction as the status move that gives it its work. Relayed by the
+/// worker in 2.3.
+model NoteJob {
+  id         String    @id @default(uuid()) @db.Uuid
+  noteId     String    @map("note_id") @db.Uuid
+  /// The step: `transcribe` today.
+  type       String
+  /// queued → running → done | failed.
+  status     String    @default("queued")
+  attempts   Int       @default(0)
+  payload    Json?
+  error      Json?
+  startedAt  DateTime? @map("started_at") @db.Timestamptz
+  completedAt DateTime? @map("completed_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([status, createdAt])
+  @@index([noteId])
+  @@map("note_jobs")
+}
+
+/// The person's own notes switch (#1390, docs/features/88 § Auth). `NOTES_ENABLED`
+/// is the server ceiling; this row is the product switch, default off, and an
+/// absent row reads as off. No FK (house policy): the dev principal has no users row.
+model NoteSettings {
+  /// users.id.
+  userId    String   @id @map("user_id") @db.Uuid
+  enabled   Boolean  @default(false)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("note_settings")
+}
+
+/// A signed-ingestion credential (#1473, docs/features/88 § Auth): a key names
+/// one owner, one source and one label, so the key that writes `zoom` notes
+/// cannot write `slack` ones and a person can revoke one integration without
+/// the others. The secret is 32 random bytes, shown once at mint and sealed
+/// with SETTINGS_ENCRYPTION_KEY in the slot naming this row; the row keeps only
+/// the envelope and an 8-character prefix.
+model NoteIngestKey {
+  id String @id @default(uuid()) @db.Uuid
+  /// users.id. No FK (house policy) — the dev principal has no users row.
+  ownerId String @map("owner_id") @db.Uuid
+  /// NOTE_INGEST_SOURCES: plaud | zoom | slack | webhook. The key writes one.
+  source String
+  /// The person's own name for it; (owner, source, label) is unique, so the
+  /// same name may exist under another source.
+  label String
+  /// gcm2 envelope of the secret, sealed for (`note_ingest_keys`,
+  /// `secret_cipher`, null, id). Never returned by any route.
+  secretCipher String @map("secret_cipher")
+  /// The first 8 characters of the secret, so two keys are tellable apart.
+  prefix String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  /// Best-effort, stamped on a verified delivery — never inside the note's
+  /// create transaction.
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz
+  /// Stamped by revoke. A revoked key is a 401 on ingest, never a 404.
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+
+  @@unique([ownerId, source, label])
+  @@index([ownerId, source])
+  @@map("note_ingest_keys")
 }
 
 /// A memory bank (#986): where an agent keeps what it learns for itself. One

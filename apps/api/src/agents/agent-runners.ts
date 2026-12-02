@@ -8,6 +8,7 @@ import { curatorRunner } from './runners/curator.js';
 import { digestRunner } from './runners/digest.js';
 import { glossaristRunner } from './runners/glossarist.js';
 import { linterRunner } from './runners/linter.js';
+import { noteAuditorRunner } from './runners/note-auditor.js';
 import { reviewerRunner } from './runners/reviewer.js';
 import { scribeRunner } from './runners/scribe.js';
 import { secretaryRunner } from './runners/secretary.js';
@@ -32,6 +33,7 @@ export const AGENT_RUNNERS: ReadonlyMap<string, AgentRunner> = new Map(
     digestRunner,
     glossaristRunner,
     linterRunner,
+    noteAuditorRunner,
     reviewerRunner,
     scribeRunner,
     secretaryRunner,

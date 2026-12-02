@@ -50,7 +50,7 @@ function harness() {
   ];
   const thread = { id: 't-1', workspaceId: WS };
   const turn = {
-    agent: { tools: [], config: { webAccess: { effective: 'off' }, maxToolCalls: 8 } },
+    agent: { key: 'researcher', tools: [], surfaces: ['interactive'], config: { webAccess: { effective: 'off' }, maxToolCalls: 8 } },
     repos: [],
     taskRepos: [],
     messages,

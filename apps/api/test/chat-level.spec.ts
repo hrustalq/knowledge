@@ -58,7 +58,7 @@ function service(opts: { blueprintId?: string | null; levels?: BlueprintLevel[] 
 }
 
 const thread = (over: Record<string, unknown> = {}) => ({ id: 't-1', workspaceId: WS, documentId: PAGE, level: null, modelId: null, ...over });
-const agent = { instructions: 'You help.', config: { webAccess: { effective: 'off' } }, skillIds: [], key: 'researcher' };
+const agent = { instructions: 'You help.', config: { webAccess: { effective: 'off' } }, skillIds: [], key: 'researcher', tools: [], surfaces: ['interactive'] };
 
 describe('the prompt with and without a level', () => {
   it('is unchanged without a level', async () => {

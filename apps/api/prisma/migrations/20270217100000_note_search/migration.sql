@@ -1,0 +1,13 @@
+-- The lexical leg of the note index (#1395, docs/features/88 § The index).
+-- One expression index over `notes.transcript`, created by hand: an expression
+-- index is not expressible in the Prisma datamodel, so `schema.prisma` is
+-- untouched (the `chat_chunks_search_tsv_gin` precedent).
+--
+-- Additive and reversible: it adds no column, row or constraint, and dropping
+-- it restores the previous behaviour exactly — the query still answers, by a
+-- sequential scan. `simple` on purpose: a note may switch language
+-- mid-recording, and the platform never translates.
+--
+-- Search must spell this expression out identically in its WHERE and its
+-- `ts_rank` for the planner to use it; `EXPLAIN` in #1447's PR is the proof.
+CREATE INDEX "notes_transcript_fts" ON "notes" USING GIN (to_tsvector('simple', "transcript"::text));

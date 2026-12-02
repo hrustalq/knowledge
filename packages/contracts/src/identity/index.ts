@@ -715,6 +715,18 @@ export interface MeResponse {
    * a platform admin or the dev principal, and no key pins them to one workspace.
    */
   canCreateWorkspace: boolean;
+  /**
+   * Notes are available to this caller **now** — `NOTES_ENABLED` (the server
+   * ceiling) AND their own switch (`PATCH /v1/me/notes`). False means every
+   * `/v1/notes` route answers 404 and no notes tool is offered, so a client
+   * must not show an entry point it would be refused at.
+   *
+   * The API always answers it; it is optional only because the typed client
+   * (`@knowledge/api-client/schema.d.ts`) is regenerated at release, and a
+   * feature PR does not carry that artifact. A client must read an absent value
+   * as false — never as "the question was not asked".
+   */
+  notesEnabled?: boolean;
   /** Empty in dev mode (the dev principal is admin+operator everywhere). */
   memberships: WorkspaceMembership[];
 }
@@ -1184,10 +1196,11 @@ export interface SkillStackResponse {
 
 /**
  * Why a whole toolset is missing from an offer: its section is off in every
- * workspace the caller reaches, or the key's own toolset list leaves it out.
+ * workspace the caller reaches, the key's own toolset list leaves it out, or
+ * the person's own settings withhold it (`notes`, #1410).
  * A key's scope hides single write tools, never a whole toolset.
  */
-export type McpToolsetOffReason = 'section-off' | 'key-toolsets';
+export type McpToolsetOffReason = 'section-off' | 'key-toolsets' | 'person-off';
 
 
 
@@ -2163,6 +2176,18 @@ export const MCP_TOOLSETS = {
   agents: { tools: ['knowledge_list_agents', 'knowledge_list_agent_learnings', 'knowledge_propose_agent_learning'] },
   insights: { feature: 'analytics', tools: ['knowledge_get_page_insights', 'knowledge_list_search_gaps'] },
   memos: { feature: 'memos', tools: ['knowledge_list_memos', 'knowledge_get_memo'] },
+  // #1410: no `feature` — no workspace owns a note (docs/features/88 § MCP). Its
+  // switch is the person's own row, so `offToolsets` withholds it, never `offSections`.
+  // #1447 adds the write door and the note's own search.
+  notes: {
+    tools: [
+      'knowledge_create_note',
+      'knowledge_list_notes',
+      'knowledge_get_note',
+      'knowledge_search_notes',
+      'knowledge_reaudit_note',
+    ],
+  },
   sharing: {
     tools: [
       'knowledge_share_page',

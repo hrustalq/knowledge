@@ -1,8 +1,8 @@
-// knowledge.hrustalq.dev -> an app edge reached through Tailscale Funnel ->
-// this app's caddy. Production is the Mac mini's Funnel
-// (eldars-mac-mini.tail92dbf3.ts.net -> caddy 127.0.0.1:8088); the homelab
-// cluster's Funnel (edge.tail92dbf3.ts.net -> Traefik -> caddy) stays the
-// default so an upload without EDGE_ORIGIN keeps the old path. A Cloudflare
+// knowledge.hrustalq.dev -> this Mac mini's Tailscale Funnel
+// (eldars-mac-mini.tail92dbf3.ts.net) -> Caddy on 127.0.0.1:8088 (the
+// docker-compose.prod.yml stack, Caddyfile in this repo). The k3s/Traefik path
+// is retained in hrustalq/homelab (k8s/apps/knowledge) as design and is
+// selectable through EDGE_ORIGIN, but it is not the serving edge. A Cloudflare
 // Tunnel cannot connect from this network (its *.cftunnel.com handshake is
 // filtered on every egress), so this Worker is the Cloudflare side and Funnel
 // is the way in.
@@ -11,13 +11,14 @@
 // Workers Routes:Edit token). The Caddyfile depends on the three
 // X-Knowledge-* headers below, which is why this file lives in the repo beside
 // it (#174).
-const DEFAULT_ORIGIN = 'https://edge.tail92dbf3.ts.net';
+const DEFAULT_ORIGIN = 'https://eldars-mac-mini.tail92dbf3.ts.net';
 
 /**
  * Picks the origin to proxy to: the EDGE_ORIGIN binding when it is a plain
- * https URL (trailing slashes trimmed), otherwise DEFAULT_ORIGIN. Anything
- * malformed — or a scheme other than https — is refused rather than fetched,
- * because the x-knowledge-* headers are only trustworthy over TLS.
+ * https URL (trailing slashes trimmed), otherwise DEFAULT_ORIGIN — the Mac
+ * mini's Funnel, the serving edge. Anything malformed — or a scheme other than
+ * https — is refused rather than fetched, because the x-knowledge-* headers are
+ * only trustworthy over TLS.
  */
 function resolveOrigin(env) {
   const configured = (env.EDGE_ORIGIN || '').trim().replace(/\/+$/, '');
@@ -45,10 +46,10 @@ export default {
       headers.set('X-Knowledge-Host', url.host);
     }
     headers.set('X-Forwarded-Proto', 'https');
-    // The cluster edge is shared by every app and Funnel rewrites Host to the
-    // ts.net name, so the cluster's router picked this app by X-Edge-Host.
-    // Routing only: nothing trusts it, so no secret is needed for it. The Mac
-    // mini's Funnel points straight at caddy, which ignores it.
+    // On the serving path (Mac mini Funnel -> Caddy on 127.0.0.1:8088) this
+    // header is not consumed. It is kept because the retained k3s Traefik
+    // route, selected via EDGE_ORIGIN, matches it. Routing only: nothing trusts
+    // it, so no secret is needed for it.
     headers.set('X-Edge-Host', url.host);
 
     // WebSocket upgrades (/api/v1/events/ws) pass straight through: fetch()

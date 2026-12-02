@@ -4,6 +4,7 @@ import { AiConfigService, type ResolvedAiConfig } from '../src/ai/ai-config.serv
 import { AiUsageService, type AiUsageTokens } from '../src/ai/ai-usage.service.js';
 import { fromUsage } from '../src/assistant/assistant.client.js';
 import { MemosProcessor } from '../src/memos/memos.processor.js';
+import { SpeechService } from '../src/speech/speech.service.js';
 import { AUTHOR_ID_STUB } from '../src/activity/actor.js';
 
 /**
@@ -11,13 +12,16 @@ import { AUTHOR_ID_STUB } from '../src/activity/actor.js';
  * gen-api and DeepSeek really return; gen-api's were recorded on the issue.
  */
 
-vi.mock('../src/memos/audio.js', () => ({
+vi.mock('../src/speech/audio.js', () => ({
   probeSeconds: vi.fn(async () => 2.39),
   detectPauses: vi.fn(async () => []),
   pauseCuts: vi.fn(() => []),
   fixedCuts: vi.fn(() => []),
   splitAudio: vi.fn(async () => [{ path: '/tmp/chunk.mp3', offset: 0, duration: 2.39 }]),
 }));
+
+/** The mocked ffmpeg helpers, so a spec can vary the pieces a job gets. */
+const { splitAudio } = await import('../src/speech/audio.js');
 
 const GEN_API_USAGE = {
   completion_tokens: 3,
@@ -133,19 +137,60 @@ describe('a cost states its currency', () => {
     const stt = {
       provider: 'gen-api',
       model: 'gen-stt',
+      speakers: false,
       transcribe: vi.fn(async () => ({ offset: 0, duration: 2.39, language: null, text: 'hello', segments: [], cost: 0.0179 })),
     };
     const processor = new MemosProcessor(
       prisma as never,
       { downloadToFile: vi.fn(async () => undefined) } as never,
-      stt as never,
+      new SpeechService(stt as never),
       { recordTranscription } as never,
       { enqueue: vi.fn(async () => undefined) } as never,
       { get: () => 120 } as never,
+      {} as never,
     );
     await processor.process({ data: { memoId: 'm' } } as never);
     expect(recordTranscription).toHaveBeenCalledWith(
       expect.objectContaining({ cost: { micros: 17_900, currency: 'RUB' }, audioSeconds: 2 }),
+    );
+  });
+
+  it('a memo whose later chunk fails still records what the server charged (#793)', async () => {
+    vi.mocked(splitAudio).mockResolvedValueOnce([
+      { path: '/tmp/chunk-0.mp3', offset: 0, duration: 600 },
+      { path: '/tmp/chunk-1.mp3', offset: 600, duration: 600 },
+    ]);
+    const recordTranscription = vi.fn(async () => undefined);
+    const prisma = {
+      memo: {
+        findUnique: vi.fn(async () => ({ id: 'm', workspaceId: 'ws', createdBy: 'u', audioKey: 'k', transcript: null, locale: 'en' })),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        update: vi.fn(async () => ({})),
+      },
+    };
+    let calls = 0;
+    const stt = {
+      provider: 'gen-api',
+      model: 'gen-stt',
+      speakers: false,
+      transcribe: vi.fn(async () => {
+        calls += 1;
+        if (calls === 2) throw new Error('speech server refused');
+        return { offset: 0, duration: 600, language: null, text: 'hello', segments: [], cost: 0.0179 };
+      }),
+    };
+    const processor = new MemosProcessor(
+      prisma as never,
+      { downloadToFile: vi.fn(async () => undefined) } as never,
+      new SpeechService(stt as never),
+      { recordTranscription } as never,
+      { enqueue: vi.fn(async () => undefined) } as never,
+      { get: () => 120 } as never,
+      {} as never,
+    );
+    await processor.process({ data: { memoId: 'm' } } as never);
+    expect(recordTranscription).toHaveBeenCalledWith(
+      expect.objectContaining({ ok: false, cost: { micros: 17_900, currency: 'RUB' }, audioSeconds: 2 }),
     );
   });
 });

@@ -23,7 +23,8 @@ import { relocateLines } from '@/core/anchor-match'
 import { usePageView } from '@/entities/insight'
 import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useDocumentVisibility } from '@vueuse/core'
+import { isCancelledError, useQuery, useQueryClient } from '@tanstack/vue-query'
 import {
   Activity as ActivityIcon,
   BadgeCheck,
@@ -81,6 +82,7 @@ import type {
 } from '@knowledge/contracts'
 import { getWorkspaceId, relativeTime, statusVariant } from '@/shared/api/api'
 import { whenIdle } from '@/shared/utils/hydration'
+import { singleFlight } from '@/shared/utils/single-flight'
 import { EXPORT_FORMATS, isOpenIssueStatus, type ExportFormat } from '@knowledge/contracts'
 import { api, apiQueryOptions, fetchApi, useApiMutation } from '@/shared/api/queries'
 import { CollabDraftBadge } from '@/entities/rich-editor'
@@ -371,7 +373,6 @@ const showAllRelations = ref(false)
 const visibleRelations = computed(() =>
   showAllRelations.value ? (relations.value ?? []) : (relations.value ?? []).slice(0, RELATION_PREVIEW),
 )
-let timer: ReturnType<typeof setInterval> | undefined
 
 /**
  * The rail's previews, and the comments the canvas decorates, start once the
@@ -397,53 +398,72 @@ const sourceBacked = computed(() => !!detail.value?.document.sourceBacked)
 const SETTLED = new Set(['indexed', 'failed', 'draft'])
 
 /**
- * Re-read the detail, and every two seconds while a revision is in flight.
- * Not when the cached copy is fresh and settled — the server rendered with it
- * (#643), or a hover just read it: the live rules re-read it on any event for
- * this page, which is what the poll stands in for.
+ * Whether the page already holds what it would read: a cached copy — the SSR
+ * prefetch, a hover prefetch or the last visit (#643, #628) — that is neither
+ * stale nor behind a revision still moving. A mount that answers yes reads
+ * nothing; a cold one reads once.
  */
-function follow() {
-  if (timer) clearInterval(timer)
-  timer = undefined
-  const cached = queryClient.getQueryCache().find({ queryKey: documentDetailQuery(documentId.value).queryKey, exact: true })
+function isFreshAndSettled(): boolean {
   const status = detail.value?.revision.status
-  if (status && SETTLED.has(status) && cached && !cached.isStaleByTime(documentDetailQuery(documentId.value).staleTime)) return
-  timer = setInterval(() => void load(), 2000)
-  void load()
+  if (!status || !SETTLED.has(status)) return false
+  const cached = queryClient.getQueryCache().find({ queryKey: documentDetailQuery(documentId.value).queryKey, exact: true })
+  return !!cached && !cached.isStaleByTime(documentDetailQuery(documentId.value).staleTime)
 }
 
+/**
+ * Re-read the detail. The page follows the live event stream, never a timer:
+ * a `document.*` / `revision.*` frame for this page, a stream that has just
+ * reconnected (the frames sent while it was down were never delivered), and a
+ * tab coming back from hidden are the moments something may have moved without
+ * the page hearing it. A revision in flight is covered by its own
+ * `revision.*` frame; there is nothing to poll for.
+ *
+ * Every trigger goes through one single-flight call, so two that land together
+ * — an event as the tab wakes — make one read. And because no second call is
+ * ever started while one is out, TanStack's `fetchQuery` has nothing to
+ * cancel: the read this page was waiting for is the read it gets, instead of
+ * the `CancelledError` the two-second poll reported as a page failure.
+ *
+ * One wrapper per document: a read for the page being left must not answer for
+ * the page just opened.
+ */
+let refresh = singleFlight(load)
+
 async function load() {
+  // A read belongs to the page it started on: one that lands after the route
+  // moved on must not write another document's detail or error here.
+  const id = documentId.value
   try {
-    // Always fresh: this is the two-second poll and the live-event re-read.
+    // Always fresh: this is the live re-read, not an answer the cache may keep.
     const next = await fetchApi(
       queryClient,
       '/v1/documents/{id}',
-      { path: { id: documentId.value } },
+      { path: { id } },
       { fresh: true },
     )
+    if (id !== documentId.value) return
     /*
-     * Only when something actually moved. This runs every two seconds while a
-     * revision is in flight, and again on every live event for this page — and
-     * `detail` feeds the title, both badges, the meta line and all eight rail
-     * previews. Assigning an equal-but-new object re-rendered that whole set on
-     * a timer. The response is a handful of scalars, so comparing it whole is
-     * cheaper than the render it avoids.
+     * Only when something actually moved. `detail` feeds the title, both badges,
+     * the meta line and all eight rail previews; assigning an equal-but-new
+     * object re-rendered that whole set on every re-read. The response is a
+     * handful of scalars, so comparing it whole is cheaper than the render it
+     * avoids.
      */
     if (JSON.stringify(detail.value) !== JSON.stringify(next)) detail.value = next
-    if (SETTLED.has(next.revision.status)) {
-      if (timer) clearInterval(timer)
-      timer = undefined
-    }
+    error.value = null
+    restrictedRefusal.value = false
   } catch (e) {
+    // A read cancelled out from under us is not a failure: nothing broke, so
+    // nothing is reported — and a read for a page we have left is not ours.
+    if (isCancelledError(e) || id !== documentId.value) return
     if (isRestrictedRefusal(e)) restrictedRefusal.value = true
     else error.value = (e as Error).message
-    if (timer) clearInterval(timer)
   }
 }
 
 /** A saved restriction changes the lock here and on every row of the tree. */
 function onAccessSaved() {
-  void load()
+  void refresh()
   void store.invalidate()
 }
 
@@ -899,13 +919,12 @@ usePageView(
 )
 
 onMounted(() => {
-  follow()
+  if (!isFreshAndSettled()) void refresh()
   armInsightsLater()
   void loadRelations()
   if (!store.treeLoaded) void store.fetchTree()
 })
 onUnmounted(() => {
-  if (timer) clearInterval(timer)
   clearTimeout(insightsFallback)
 })
 
@@ -917,7 +936,9 @@ watch(documentId, () => {
   restrictedRefusal.value = false
   renderedHeadings.value = null
   outdatedThreads.value = []
-  follow()
+  // The page has moved on, so the read that was out belongs to the old one.
+  refresh = singleFlight(load)
+  if (!isFreshAndSettled()) void refresh()
   armInsightsLater()
   void loadRelations()
 })
@@ -931,7 +952,7 @@ watch(
     // what the bar says and nothing else: the detail is re-read, the
     // content is not. Comments have their own query and are not re-read here.
     if (e.type.startsWith('document.')) {
-      if (!e.type.startsWith('document.comment.')) void load()
+      if (!e.type.startsWith('document.comment.')) void refresh()
       return
     }
     if (!e.type.startsWith('revision.')) return
@@ -940,9 +961,20 @@ watch(
     // leaves the head where it was answers the same bytes, and the editor —
     // its selection, scroll position and comment decorations — stays put.
     void loadRelations(true)
-    void load()
+    void refresh()
   },
 )
+
+// The stream dropped and came back: the frames sent while it was down were
+// never delivered, so this page catches up now.
+watch(() => events.reconnects, () => void refresh())
+
+// The tab was hidden: nothing is delivered to a sleeping tab, so returning to
+// it is the other moment something may have moved without the page hearing it.
+const visibility = useDocumentVisibility()
+watch(visibility, (now, before) => {
+  if (now === 'visible' && before === 'hidden') void refresh()
+})
 </script>
 
 <template>
@@ -1214,13 +1246,13 @@ watch(
               v-if="!viewingRevision"
               :detail="detail"
               @update:detail="detail = $event"
-              @reload="load()"
+              @reload="refresh()"
             />
             <p v-else class="text-xs text-muted-foreground">{{ t('verification.headOnly') }}</p>
           </template>
 
           <template #widget-source>
-            <SourceRail :document-id="documentId" :can-edit="mayEdit && !archived" @synced="load()" />
+            <SourceRail :document-id="documentId" :can-edit="mayEdit && !archived" @synced="refresh()" />
           </template>
 
           <!-- What this page *is*: the facts a reader checks before trusting it. -->
@@ -1298,7 +1330,7 @@ watch(
             <pre class="overflow-x-auto rounded bg-muted/40 p-2 text-xs">{{ JSON.stringify(content?.frontmatter, null, 2) }}</pre>
           </template>
 
-          <template #widget-revisions><RevisionsView :document-id="documentId" :source-backed="sourceBacked && mayEdit && !archived" @restored="load()" /></template>
+          <template #widget-revisions><RevisionsView :document-id="documentId" :source-backed="sourceBacked && mayEdit && !archived" @restored="refresh()" /></template>
           <template #widget-merge-requests><MergeRequestList :document-id="documentId" /></template>
           <template #widget-conflicts>
             <ConflictsRail :document-id="documentId" />
@@ -1462,7 +1494,7 @@ watch(
           <DialogTitle>{{ expandedWidget?.label }} — {{ detail.document.title }}</DialogTitle>
         </DialogHeader>
         <div class="max-h-[70vh] max-sm:max-h-none max-sm:min-h-0 overflow-auto pr-1">
-          <RevisionsView v-if="expanded === 'revisions'" :document-id="documentId" :source-backed="sourceBacked && mayEdit && !archived" @restored="load()" />
+          <RevisionsView v-if="expanded === 'revisions'" :document-id="documentId" :source-backed="sourceBacked && mayEdit && !archived" @restored="refresh()" />
           <MergeRequestList v-else-if="expanded === 'merge-requests'" :document-id="documentId" />
           <!-- Sized under the dialog's own 70vh so the feed keeps the scroll,
                for the same reason it does in the rail. -->

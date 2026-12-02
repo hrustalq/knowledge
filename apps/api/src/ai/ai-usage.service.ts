@@ -171,13 +171,17 @@ export class AiUsageService {
   }
 
   /**
-   * A memo's transcription (#551): env-configured, so the provider comes from
-   * env rather than a resolved config, and it is billed by audio length, not
-   * tokens. The cost is what the speech server reported (gen-api's `cost`, in
-   * rubles), else null. Fire-and-forget like `record`.
+   * A memo's or a note's transcription (#551, #1426): env-configured, so the
+   * provider comes from env rather than a resolved config, and it is billed by
+   * audio length, not tokens. The cost is what the speech server reported
+   * (gen-api's `cost`, in rubles), else null. Fire-and-forget like `record`.
+   *
+   * `workspaceId` is null for a note that is not filed (#1426): a note is its
+   * owner's, so its spend is written with the owner and no workspace and is
+   * absent from every workspace's usage report.
    */
   async recordTranscription(input: {
-    workspaceId: string;
+    workspaceId: string | null;
     userId: string;
     provider: string;
     model: string;

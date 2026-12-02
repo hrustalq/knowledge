@@ -26,6 +26,7 @@ import * as insights from '@/modules/insights/routes'
 import * as memos from '@/modules/memos/routes'
 import * as memory from '@/modules/memory/routes'
 import * as mergeRequests from '@/modules/merge-requests/routes'
+import * as notes from '@/modules/notes/routes'
 import * as notifications from '@/modules/notifications/routes'
 import * as projects from '@/modules/projects/routes'
 import * as publishing from '@/modules/publishing/routes'
@@ -49,6 +50,9 @@ export function createRouter() {
       ...insights.routes,
       ...captures.routes,
       ...memos.routes,
+      // The person's own library (#1452): a top-level route with no workspace,
+      // beside the workspace-scoped lists rather than inside one.
+      ...notes.routes,
       ...assistant.routes,
       // Settings: shell with its own right-hand nav; the sections are nested pages.
       {
@@ -76,6 +80,7 @@ export function createRouter() {
           { ...assistant.aiSettingsRoute, children: [...assistant.aiSectionRoutes, access.connectAiRoute] },
           ...connectors.settingsRoutes,
           ...memory.settingsRoutes,
+          ...notes.settingsRoutes,
           ...help.settingsRoutes,
         ],
       },

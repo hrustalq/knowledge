@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateKeyPairSync, createVerify, randomBytes } from 'node:crypto';
-import { appJwt, parsePrivateKey, signState, verifyState, type OauthState } from '../src/connectors/github/github-jwt.js';
+import { appJwt, parsePrivateKey, signState, verifyState, verifyWorkspaceState, type OauthState } from '../src/connectors/github/github-jwt.js';
 
 /**
  * The signing half of the GitHub App integration (docs/features/30).
@@ -114,8 +114,38 @@ describe('signState / verifyState', () => {
     }
   });
 
-  it('refuses a state missing the fields the callback relies on', () => {
-    const hollow = { ...base, workspaceId: '' };
-    expect(verifyState(signState(hollow, key), key)).toBeNull();
+  it('refuses a state that omits a field the callback relies on', () => {
+    // The field must be present, not merely falsy: a state without it never came
+    // from `signState`, so it is refused whatever its signature says.
+    const { workspaceId: _omitted, ...withoutWorkspace } = base;
+    expect(verifyState(signState(withoutWorkspace as OauthState, key), key)).toBeNull();
+    expect(verifyState(signState({ ...base, userId: '' }, key), key)).toBeNull();
+  });
+
+  it('accepts a state whose flow has no workspace — `null` is a value, not a missing field (#1490)', () => {
+    const personal = { ...base, workspaceId: null };
+    expect(verifyState(signState(personal, key), key)).toEqual(personal);
+  });
+});
+
+describe('verifyWorkspaceState — the codec for a flow that has a workspace (#1490)', () => {
+  const key = randomBytes(32);
+  const base: OauthState & { workspaceId: string } = {
+    workspaceId: '11111111-1111-4111-8111-111111111111',
+    userId: '22222222-2222-4222-8222-222222222222',
+    returnTo: '/settings/connectors',
+    nonce: 'abc',
+    exp: Math.floor(Date.now() / 1000) + 600,
+  };
+
+  it('accepts a state it signed with a real workspace id', () => {
+    expect(verifyWorkspaceState(signState(base, key), key)).toEqual(base);
+  });
+
+  it('refuses a state minted for a flow with no workspace, so a Zoom state cannot reach another callback typed as a workspace', () => {
+    // The shared codec admits `null`; this is the runtime re-assertion the
+    // three narrowed flows rely on — before #1490 it was the codec's truthiness check.
+    expect(verifyWorkspaceState(signState({ ...base, workspaceId: null }, key), key)).toBeNull();
+    expect(verifyWorkspaceState(signState({ ...base, workspaceId: '' }, key), key)).toBeNull();
   });
 });

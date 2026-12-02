@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { MemberCapability, WorkspaceRole } from '@knowledge/contracts';
 import { ConfigService } from '@nestjs/config';
+import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
@@ -41,6 +42,9 @@ import { ExportService } from '../export/export.service.js';
 import type { Principal } from '../auth/principal.js';
 import { FlowsService } from '../flows/flows.service.js';
 import { MemosService } from '../memos/memos.service.js';
+import { NotesService } from '../notes/notes.service.js';
+import { NoteSearchService } from '../notes/note-search.service.js';
+import { NoteSettingsService } from '../notes/note-settings.service.js';
 import { EmbedsService } from '../embeds/embeds.service.js';
 import { CaptureService } from '../captures/capture.service.js';
 import { ComponentUsagesService } from '../components/component-usages.service.js';
@@ -128,6 +132,9 @@ export class McpServices {
     readonly memos: MemosService,
     readonly blueprints: BlueprintsService,
     readonly scaffolds: ProjectScaffoldService,
+    readonly notes: NotesService,
+    readonly noteSettings: NoteSettingsService,
+    readonly noteSearch: NoteSearchService,
   ) {}
 
   webUrl(): string {
@@ -227,6 +234,25 @@ export class McpServices {
       exportJob: (id: string, role: WorkspaceRole) => check(() => this.access.workspaceOf('export', id), role),
       // The workspace only; whether the caller uploaded it is MemosService's 404 (#551).
       memo: (id: string, role: WorkspaceRole) => check(() => this.access.workspaceOf('memo', id), role),
+      /**
+       * The notes gate (#1390 § Auth, #1410, #1447): `assertEnabled` — the env
+       * ceiling and the person's own switch, read on execution — then, for a
+       * write, the key-scope refusal `AclGuard` makes on a REST write. A
+       * `capture` key is refused `apiKeyCaptureOnly` and a `read` key
+       * `apiKeyReadOnly`; a session and the dev principal carry no key scope and
+       * pass. The owner check of a named note stays `NoteAccessService.require`
+       * (a bare 404) inside the service.
+       */
+      notes: async (role: 'read' | 'write' = 'read') => {
+        await this.notes.assertEnabled(principal);
+        if (role !== 'write') return;
+        const scope = principal.apiKey?.scope;
+        if (scope && scope !== 'write') {
+          throw new ForbiddenException(
+            t(scope === 'capture' ? 'error.auth.apiKeyCaptureOnly' : 'error.auth.apiKeyReadOnly', { role: t('role.editor') }),
+          );
+        }
+      },
     };
   }
 }

@@ -14,6 +14,7 @@ import type { AiActionId } from '@knowledge/contracts/content';
 import type { ApiBreakingChangePolicy, ApiDriftSpec } from '@knowledge/contracts/api';
 import type { WorkItemConflictRule, WorkItemIssueRule, WorkItemVerificationRule } from '@knowledge/contracts/connectors';
 import type { FlowAnswer, FlowKey } from '@knowledge/contracts/flows';
+import type { NoteAuditDropReason, NoteAuditFinding } from '@knowledge/contracts/notes';
 import type { WorkspaceFeature, WorkspaceUse } from '@knowledge/contracts/identity';
 import type { LintPolicy, ReviewThreadAnchor } from '@knowledge/contracts/reviews';
 import type { WorkflowGraph, WorkflowTrigger } from '@knowledge/contracts/workflows';
@@ -162,11 +163,21 @@ export interface AssistantFormPrompt {
  * The assistant wanted to write something while the chat was in Ask mode.
  * Rather than telling the user to go and flip a toggle, it hands them the
  * toggle: switching re-sends `intent` as an Agent turn.
+ *
+ * With `agent` it is the specialist handoff instead (#1478): an interactive
+ * agent that cannot write offers the request to one that can, and accepting
+ * sends the intent to that agent with what the conversation has gathered.
  */
 export interface AssistantModeSwitchPrompt {
   kind: 'mode-switch';
   /** What it will do once it can write — shown before the user agrees to it. */
   intent: string;
+  /**
+   * Set only for an agent-to-agent handoff; absent is the plain Ask → Agent
+   * switch. The accepting turn names this agent and continues from the
+   * offering message.
+   */
+  agent?: BuiltInAgentKey;
 }
 
 export type AssistantPrompt = AssistantFormPrompt | AssistantModeSwitchPrompt;
@@ -1378,6 +1389,18 @@ export type AiUsageOperation =
   | 'lint'
   /** Scoring a page's clarity, completeness and style for the quality auditor (#74). */
   | 'audit'
+  /**
+   * One `note-auditor` pass's model calls (#1439, docs/features/88 §
+   * Cross-workspace audit): a note read against the pages **one** workspace can
+   * open. Distinct from `audit`, which scores a page's quality — this one
+   * compares a person's note to pages.
+   *
+   * One row per upstream model round (doc 41: every upstream call writes one
+   * usage row), each carrying the pass's `agent_runs` row and attributed to the
+   * workspace whose budget gated it, so a workspace's report shows exactly what
+   * its audit spent.
+   */
+  | 'note-audit'
   /** Judging whether two passages contradict each other, one call per pair (#81). */
   | 'contradiction'
   /** Summarising one community of pages for global questions (#81). */
@@ -1614,6 +1637,12 @@ export const BUILT_IN_AGENT_KEYS = [
   'tester',
   /** Proposes the pages a memo's transcript changes, as merge requests (#551). Started only by the memo worker. */
   'secretary',
+  /**
+   * Audits one note against one workspace its owner can read (#1394, phase 3.3).
+   * One run per workspace, started only by the notes worker — never from the
+   * Run button, because a pass with no note has nothing to read.
+   */
+  'note-auditor',
   /** Drafts a `web` source's extraction recipe when a version fails its checks (#674). Never from the Run button. */
   'interpreter',
   /** Drafts a project blueprint's styleguide and page guidance from a derived tree (#716). Never from the Run button. */
@@ -1737,6 +1766,14 @@ export interface AgentRunInput {
   apiFixtureRanking?: { documentId: string; entityKey: string; candidatesHash: string };
   /** The memo a `secretary` run reads (#551). Set only by the memo worker once the transcript is written. */
   memo?: { memoId: string };
+  /**
+   * The note a `note-auditor` run reads (#1394, phase 3.3), and the projects a
+   * `projects` audit narrows that pass to. Ids only: the note's words stay on
+   * the note, so nothing the model said reaches a run's `input`, and the pass
+   * re-reads the transcript under its own scope. The workspace is the run's
+   * own — one run per workspace, and `workspaceId` on the run is what binds it.
+   */
+  noteAudit?: { noteId: string; projectIds?: string[] | null };
   /**
    * How far back a surveyor run reads answer feedback (docs/features/38,
    * phase 4). Absent, the worker uses `COVERAGE_WINDOW_DAYS`.
@@ -3284,6 +3321,40 @@ export interface AgentRunDetails {
    * under. Ids only, never titles; the publisher flags each `requested`.
    */
   sourceUnchecked?: Array<{ documentId: string; reason: 'cap' | 'restricted' }>;
+  /**
+   * What one `note-auditor` pass found (#1394, phase 3.3): the findings the code
+   * kept and the ones it dropped, with the reason. A finding rides on the run
+   * rather than in a table because the generic {@link AgentFinding} shape
+   * (title/detail/documentIds/severity) cannot carry a segment index or a
+   * revision quote; 3.4 (#1439) reads `details.noteAudit.findings` and writes
+   * `note_findings` rows, one workspace at a time.
+   */
+  noteAudit?: {
+    findings: NoteAuditFinding[];
+    dropped: Array<{ reason: NoteAuditDropReason }>;
+    /**
+     * The note-level error analysis this pass answered (#1448), reduced to the
+     * note lines it may cite. A pass cannot know a `note_findings` id — the
+     * rows do not exist yet — so its citations are `segmentIndices`, and the
+     * sweeper that writes the rows maps them to the ids it just created. Null
+     * when the note reported no failure, or when no citation survived.
+     */
+    errorAnalysis?: { wentWrong: string; cause: string; fix: string; segmentIndices: number[] } | null;
+    /**
+     * The action proposals this pass's findings opened (#1440, phase 3.5), and
+     * the map from a projected finding's position in the run's `findings` to
+     * the audit entry it came from. Written once per settled run, as the
+     * pass's claim: a second sweep sees it and leaves the run alone.
+     * `entries` is what lets `draft` find the note line a suggestion answers
+     * without the line entering the run itself.
+     */
+    proposals?: {
+      at: string;
+      attempted: number;
+      opened: number;
+      entries: Array<{ index: number; findingIndex: number }>;
+    };
+  };
 }
 
 /**

@@ -59,6 +59,11 @@ See [48](48-page-permissions.md#private-drafts). The editor's button reads
 **Save draft**. The page header has **Draft · private**, which opens the Access
 dialog, and **Publish**.
 
+Both this editor and a published page's (below) switch to **Markdown** from the
+bar: it shows the page as the text a revision stores, saving from it takes the
+same revision path, and switching back re-reads the text through the editor's
+schema — one dialect, no second storage.
+
 ## An edit to a published page
 
 ### The working branch

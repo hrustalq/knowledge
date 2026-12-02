@@ -26,14 +26,14 @@ Production runs on the **Mac mini** (`/Users/hrustalq/Homelab/infra/knowledge`,
 compose project `knowledge`). Its Funnel is
 `https://eldars-mac-mini.tail92dbf3.ts.net`, which forwards to caddy on
 `127.0.0.1:8088`; there is no Traefik and no cluster in the path. The old
-homelab k3s route (`edge.tail92dbf3.ts.net` -> Traefik -> caddy) is unreachable
-and receives no public traffic.
+homelab k3s route (`edge.tail92dbf3.ts.net` -> Traefik -> caddy) is retained
+design, not serving, and receives no public traffic.
 
-`DEFAULT_ORIGIN` in `worker.js` and the `EDGE_ORIGIN` default in `deploy.sh`
-stay at `https://edge.tail92dbf3.ts.net` so an upload that does not set
-`EDGE_ORIGIN` keeps the previous behaviour. **The Mac mini must pass
-`EDGE_ORIGIN` explicitly** (see below), otherwise a deploy would point the
-Worker back at the dead cluster.
+`DEFAULT_ORIGIN` in `worker.js` and the `EDGE_ORIGIN` default in `deploy.sh` are
+the Mac mini's Funnel, so an upload that does not set `EDGE_ORIGIN` serves the
+production path. The retained k3s route is selectable only by passing
+`EDGE_ORIGIN=https://edge.tail92dbf3.ts.net` explicitly; that override is
+retained design, never the default and never what serves.
 
 ## Deployment
 
@@ -45,10 +45,13 @@ hostname must be deleted before the PUT succeeds.
 ```sh
 cd deploy/edge
 EDGE_SECRET=$(grep -E '^EDGE_SECRET=' /Users/hrustalq/Homelab/infra/knowledge/.env | cut -d= -f2-) \
-EDGE_ORIGIN=https://eldars-mac-mini.tail92dbf3.ts.net \
 CLOUDFLARE_API_TOKEN=$(cat /Users/hrustalq/Homelab/infra/cloudflare-api-token) \
   ./deploy.sh
 ```
+
+`EDGE_ORIGIN` is optional: with it unset the upload targets the Mac mini
+Funnel, which is what serves. Pass `EDGE_ORIGIN=https://edge.tail92dbf3.ts.net`
+only to select the retained k3s route deliberately.
 
 Expected output:
 
@@ -70,7 +73,7 @@ each time:
 | Binding       | Type       | Value                                          |
 | ------------- | ---------- | ---------------------------------------------- |
 | `EDGE_SECRET` | secret     | the production `EDGE_SECRET` (32+ lowercase hex) |
-| `EDGE_ORIGIN` | plain text | `https://…`, default `https://edge.tail92dbf3.ts.net` |
+| `EDGE_ORIGIN` | plain text | `https://…`, default `https://eldars-mac-mini.tail92dbf3.ts.net` |
 
 `worker.js` resolves the origin as `env.EDGE_ORIGIN` when it is an `https://`
 URL (trailing slashes trimmed), and falls back to `DEFAULT_ORIGIN` for anything

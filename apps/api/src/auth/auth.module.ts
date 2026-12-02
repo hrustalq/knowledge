@@ -16,6 +16,7 @@ import { AuthTokensModule } from './auth-tokens.module.js';
 import { PublicRateLimiter } from '../public/public-rate-limit.js';
 import { LoginBackoff } from './login-backoff.js';
 import { RedisModule } from '../redis/redis.module.js';
+import { NotesCoreModule } from '../notes/notes-core.module.js';
 
 /**
  * Phase 5 governance (plan.md §11). Global: AuthGuard resolves the caller on
@@ -26,7 +27,9 @@ import { RedisModule } from '../redis/redis.module.js';
 @Global()
 @Module({
   // PermissionsCoreModule: AclGuard asks it about the page behind a `:id` (#76).
-  imports: [PrismaModule, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, MailQueueModule, RedisModule],
+  // NotesCoreModule: the person's notes switch on `/v1/me` (#1408) — a feature,
+  // not a leaf, and it imports only PrismaModule, so this closes no cycle.
+  imports: [PrismaModule, AuthCoreModule, AuthTokensModule, PermissionsCoreModule, MailQueueModule, RedisModule, NotesCoreModule],
   controllers: [AuthController, AuthFlowController, MeController],
   providers: [
     ApiKeysService,

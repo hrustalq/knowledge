@@ -8,6 +8,10 @@ import type { Prisma } from '@prisma/client';
  * - `audit` — carries `workspace_id`; kept on purpose, so the record of what
  *   happened outlives the workspace it happened in.
  * - `page` — goes with its document in `ProjectCascadeService.cascadeDocuments`.
+ * - `reference` — carries a nullable `workspace_id` and is **kept** on purpose:
+ *   the sweep nulls `workspace_id` (and the `project_id` that filed it there)
+ *   and never deletes the row (docs/features/88, a note). A model filed here
+ *   must have both columns nullable.
  * - `parent` — no `workspace_id`; leaves with a workspace-owned parent row,
  *   through an `ON DELETE CASCADE` FK (`assistant_messages` is the one without
  *   one, and is deleted explicitly by thread).
@@ -15,8 +19,8 @@ import type { Prisma } from '@prisma/client';
  *
  * Every Prisma model is listed — `workspace-teardown.inventory.spec.ts` fails
  * when one is not, or when a `workspace_id` table is filed anywhere but
- * `workspace` / `audit` / `page` — so a new table cannot silently survive a
- * deletion.
+ * `workspace` / `audit` / `page` / `reference` — so a new table cannot silently
+ * survive a deletion.
  */
 export const WORKSPACE_TEARDOWN = {
   // Rows that hang off pages, swept by workspace in case a page was already
@@ -114,6 +118,28 @@ export const WORKSPACE_TEARDOWN = {
   ExportJob: 'workspace',
   ImportJob: 'workspace',
   Memo: 'workspace',
+  // A finding carries a verbatim quote of a page in this workspace (#1390,
+  // docs/features/88 § Deletion 2): teardown's promise is that a deleted
+  // workspace's content is gone, so the quote goes with it — a row that is not
+  // a page must not outlive the page it quotes.
+  NoteFinding: 'workspace',
+  // A person's note (docs/features/88): the row outlives the workspace, which
+  // the sweep nulls off it. Never deleted here — see `nullWorkspaceReferences`.
+  Note: 'reference',
+  // The person's notes switch (#1408): it carries no `workspace_id`, and one
+  // workspace's death has nothing to do with a preference. It goes with the person.
+  NoteSettings: 'platform',
+  // A signed-ingestion credential (#1473): no `workspace_id` — it is the
+  // person's, and a workspace's death must not revoke an integration that
+  // writes their notes elsewhere.
+  NoteIngestKey: 'platform',
+  // A note's work outbox (#1425, docs/features/88 § Deletion 1): it carries no
+  // `workspace_id`; it is the note's work, not the workspace's.
+  NoteJob: 'platform',
+  // A page, URL, file or artifact a note names (#1390, docs/features/88 §
+  // Deletion 1): no `workspace_id` and no quote — it lives and dies with the
+  // note, so a workspace's death must not touch it.
+  NoteReference: 'platform',
   // Memory banks (#986), leaves to root.
   MemoryTransferArchive: 'workspace',
   MemoryOperation: 'workspace',
@@ -197,9 +223,52 @@ export const WORKSPACE_TEARDOWN = {
   EmailVerificationToken: 'platform',
   // A person's sign-in (#857): the workspace's connections go, the credential stays with its owner.
   Credential: 'platform',
-} as const satisfies Record<Prisma.ModelName, 'workspace' | 'audit' | 'page' | 'parent' | 'platform'>;
+} as const satisfies Record<Prisma.ModelName, 'workspace' | 'audit' | 'page' | 'reference' | 'parent' | 'platform'>;
 
 /** The `workspace` models in deletion order. */
 export const WORKSPACE_ROWS = (Object.keys(WORKSPACE_TEARDOWN) as Prisma.ModelName[]).filter(
   (m) => WORKSPACE_TEARDOWN[m] === 'workspace',
 );
+
+/** The `reference` models: kept, unfiled from the workspace, never deleted by the sweep. */
+export const WORKSPACE_REFERENCE_ROWS = (Object.keys(WORKSPACE_TEARDOWN) as Prisma.ModelName[]).filter(
+  (m) => WORKSPACE_TEARDOWN[m] === 'reference',
+);
+
+type ReferenceDelegate = {
+  updateMany(args: {
+    where: { workspaceId: string };
+    data: { workspaceId: null; projectId: null };
+  }): Promise<unknown>;
+};
+
+/**
+ * Unfiles every `reference` row naming a workspace, before its projects go.
+ *
+ * `workspace_id` and `project_id` are filing hints, not ownership
+ * (docs/features/88): the row survives the workspace, and this sweep never
+ * deletes it. Both columns are nulled together because they are one filing —
+ * the ADR makes `workspace_id` follow a project's moves (§ Deletion 3), so a
+ * row naming this workspace will carry a `project_id` inside it or null. A
+ * future `reference` model must keep both columns nullable, or this UPDATE has
+ * nowhere to write.
+ *
+ * The match is `workspace_id`: a row filed only to a project of this workspace
+ * (no `workspace_id`) is not unfiled here. #1409's filing rule is what keeps the
+ * two columns in step; if it does not, this needs a second, project-scoped pass.
+ */
+export async function nullWorkspaceReferences(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+): Promise<void> {
+  for (const model of WORKSPACE_REFERENCE_ROWS) {
+    await referenceDelegateOf(tx, model).updateMany({
+      where: { workspaceId },
+      data: { workspaceId: null, projectId: null },
+    });
+  }
+}
+
+function referenceDelegateOf(tx: Prisma.TransactionClient, model: Prisma.ModelName): ReferenceDelegate {
+  return (tx as unknown as Record<string, ReferenceDelegate>)[model.charAt(0).toLowerCase() + model.slice(1)];
+}

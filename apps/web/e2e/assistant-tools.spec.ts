@@ -10,11 +10,14 @@ const THREAD_ID = '6a1f8e63-7c2b-4b9e-8d3f-1c7a2d4e5f60'
 const WORKSPACE = '11111111-1111-4111-8111-111111111111'
 
 /** Execution order: two calls the footer draws, three it hides, the last one failed. */
+const LONG_QUERY =
+  'session cookie lifetime and rotation policy across the platform, including the browser tab, ' +
+  'the refresh window, the revocation path and every dependent service that reads the cookie'
 const TOOL_CALLS = [
   { tool: 'search_knowledge', arguments: '{"query":"session expiry","limit":5}', ok: true },
   { tool: 'read_document', arguments: '{"documentId":"11111111-1111-4111-8111-111111110001"}', ok: true },
   { tool: 'list_document_tree', arguments: '{"projectId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}', ok: true },
-  { tool: 'web_search', arguments: '{"query":"session cookie lifetime"}', ok: true },
+  { tool: 'web_search', arguments: JSON.stringify({ query: LONG_QUERY }), ok: true },
   { tool: 'mark_outdated', arguments: '{"documentId":"11111111-1111-4111-8111-111111110001","reason":"session lifetime changed"}', ok: false },
 ]
 
@@ -129,9 +132,10 @@ test('the pointer opens the panel with every call in order, and leaving it close
     "Couldn't mark pages outdated",
   ])
 
-  // The arguments the inline chip exposes through `title` are readable here.
-  await expect(rows.nth(0)).toContainText('session expiry')
-  await expect(rows.nth(4)).toContainText('session lifetime changed')
+  // Every call's raw arguments, in order — not only the ends of the list, and
+  // one of them long enough that a row which failed to wrap would widen the
+  // panel the scrollWidth assertion below catches.
+  await expect(panel(page).locator('li span.font-mono')).toHaveText(TOOL_CALLS.map((c) => c.arguments))
 
   // The failed row says so in the destructive tone, not only in its word.
   await expect(rows.nth(4)).toHaveClass(/text-destructive/)

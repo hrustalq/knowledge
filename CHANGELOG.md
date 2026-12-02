@@ -22,6 +22,19 @@ in the pull request that introduces them — see
   cannot be panned sideways, and the row's rename/delete menu stays inside the panel. The `/assistant` page's own
   rail is unchanged. (#1535)
 
+- **The assistant's Источники rail no longer pans sideways, and a source's provenance card opens beside it
+  instead of over the list (#1536).** A long page title or web host used to widen a row past the rail's
+  column, giving the whole pane a horizontal scrollbar; titles and hosts now truncate inside the row, which
+  keeps its two-line shape. Hovering or focusing a row opens the card to the left of the rail — flipping to
+  the right only when there is no room, never above or below — so the rows you are reading stay visible. The
+  inline source footer is unchanged.
+
+- **A long agent turn's tool list stays on one row (#1534).** The first two calls are drawn inline and the rest wait
+  behind a `+N` control: hovering, pressing or reaching it from the keyboard opens every call in execution order —
+  its icon, its done-or-failed label, and the arguments the chip used to expose only as a tooltip. A failed call is
+  never hidden: it either stays inline or turns the count destructive with a cross, and the panel names it. Zero,
+  one and two calls look unchanged.
+
 ## [0.65.0] — 2026-12-02
 
 ### Added

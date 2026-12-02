@@ -31,7 +31,7 @@ const chat = computed(() => assistant.documentsTouched.filter(isChatSource))
 </script>
 
 <template>
-  <aside class="flex h-full w-72 shrink-0 flex-col border-l bg-background">
+  <aside data-rail="sources" class="flex h-full w-72 shrink-0 flex-col border-l bg-background">
     <!-- h-14 to land on the same divider line as the rail and the chat header. -->
     <header class="flex h-14 shrink-0 flex-col justify-center border-b px-4">
       <h2 class="text-sm font-semibold">{{ t('chat.sourcesTitle') }}</h2>
@@ -40,7 +40,10 @@ const chat = computed(() => assistant.documentsTouched.filter(isChatSource))
       </p>
     </header>
 
-    <div class="quiet-scroll min-h-0 flex-1 overflow-y-auto p-2">
+    <!-- `overflow-x-hidden` is the safety net, not the fix: every row must fit
+         on its own (SourceChip's host line). It keeps one long unbroken title
+         from turning the whole rail into a panning surface (#1536). -->
+    <div class="quiet-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-2">
       <p
         v-if="pages.length === 0 && web.length === 0 && chat.length === 0"
         class="px-2 py-1 text-xs leading-relaxed text-muted-foreground"
@@ -55,7 +58,7 @@ const chat = computed(() => assistant.documentsTouched.filter(isChatSource))
           <h3 v-if="web.length || chat.length" class="kn-src-heading">{{ t('chat.pagesInChat') }}</h3>
           <ul class="space-y-0.5">
             <li v-for="doc in pages" :key="assistantSourceKey(doc)">
-              <SourceChip :source="doc" variant="row" />
+              <SourceChip :source="doc" variant="row" card-side="left" />
             </li>
           </ul>
         </section>
@@ -64,7 +67,7 @@ const chat = computed(() => assistant.documentsTouched.filter(isChatSource))
           <h3 class="kn-src-heading">{{ t('chat.fromChat') }}</h3>
           <ul class="space-y-0.5">
             <li v-for="source in chat" :key="assistantSourceKey(source)">
-              <SourceChip :source="source" variant="row" />
+              <SourceChip :source="source" variant="row" card-side="left" />
             </li>
           </ul>
         </section>
@@ -73,7 +76,7 @@ const chat = computed(() => assistant.documentsTouched.filter(isChatSource))
           <h3 class="kn-src-heading">{{ t('chat.fromTheWeb') }}</h3>
           <ul class="space-y-0.5">
             <li v-for="source in web" :key="assistantSourceKey(source)">
-              <SourceChip :source="source" variant="row" />
+              <SourceChip :source="source" variant="row" card-side="left" />
             </li>
           </ul>
           <!-- Said once, at the foot of the group it applies to. The single

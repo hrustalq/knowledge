@@ -4,6 +4,10 @@ import { expect, test, type Page } from '@playwright/test'
 // `+N` control for the rest, and the hidden sources behind a popover that opens
 // on hover, on a press and from the keyboard.
 //
+// The right-hand Источники rail (#1536) is the other surface: its rows never
+// widen it (a long title or host truncates), and a row's provenance card opens
+// beside the rail rather than over the list it belongs to.
+//
 // The conversation is served from here — the thread read is route-mocked — so
 // the case needs no model, no provider and no seeded chat: the answer, its
 // citation markers and five sources of all three kinds are enough.
@@ -60,6 +64,32 @@ const SOURCES = [
   },
 ]
 
+/**
+ * The rail's own fixture: a long Russian page title and a web source whose host
+ * and path are long enough to overflow a 18rem rail. Both are rendered as rows
+ * in the Источники pane; the answer's markers follow the set it is served with.
+ */
+const RAIL_SOURCES = [
+  {
+    documentId: '11111111-1111-4111-8111-111111110011',
+    title: 'Регламент согласования изменений в архитектуре платформы и порядок их выкатки на продакшен-контур',
+    headingPath: ['Архитектура', 'Регламент согласования'],
+    cite: 'S1',
+    revisionNumber: 12,
+    changedAt: '2026-11-20T09:00:00.000Z',
+    verification: 'verified',
+  },
+  {
+    kind: 'web',
+    url: 'https://docs.engineering.example.com/handbook/security/sessions/expiry-and-refresh',
+    site: 'docs.engineering.example.com',
+    title: 'How long a session cookie lives, and what refreshes it while the tab is in the background',
+    cite: 'S2',
+    snippet: 'A session cookie outlives the tab that created it.',
+    fetchedAt: '2026-11-28T10:00:00.000Z',
+  },
+]
+
 const thread = {
   id: THREAD_ID,
   workspaceId: WORKSPACE,
@@ -105,11 +135,24 @@ const messages = [
 ]
 
 /** Serve the conversation and open it: the roster read so the rail is honest, the detail read for the messages. */
-async function openThread(page: Page): Promise<void> {
+async function openThread(page: Page, sources: unknown[] = SOURCES): Promise<void> {
+  // The answer's text cites the sources it is served with, so a fixture with a
+  // different set (the rail's long-title case) still settles every marker.
+  const served =
+    sources === SOURCES
+      ? messages
+      : [
+          messages[0],
+          {
+            ...messages[1],
+            content: sources.map((_, i) => `A point from source ${i + 1}. [S${i + 1}]`).join(' '),
+            sources,
+          },
+        ]
   await page.route('**/v1/assistant/threads**', (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     const url = new URL(route.request().url())
-    if (/\/threads\/[^/]+$/.test(url.pathname)) return route.fulfill({ json: { thread, messages } })
+    if (/\/threads\/[^/]+$/.test(url.pathname)) return route.fulfill({ json: { thread, messages: served } })
     return route.fulfill({ json: { threads: [thread], nextCursor: null } })
   })
   // `?thread=` is how a chat opens by id; the server render cannot see the mock,
@@ -119,6 +162,28 @@ async function openThread(page: Page): Promise<void> {
 
 const moreControl = (page: Page) => page.getByRole('button', { name: /more source/ })
 const panel = (page: Page) => page.locator('[data-slot=popover-content]')
+
+/**
+ * The rail row, the rail and the open provenance card, in one evaluate so the
+ * three boxes are read at the same moment. The card animates in (`zoom-in-95`);
+ * a rect taken mid-animation is 95% of its width, so settle it first.
+ */
+async function railCardBoxes(page: Page) {
+  const card = page.locator('[data-slot=hover-card-content]')
+  await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))))
+  return page.evaluate(() => {
+    const rail = document.querySelector('[data-rail=sources]')!.getBoundingClientRect()
+    const row = document.querySelector('[data-rail=sources] .kn-source-row')!.getBoundingClientRect()
+    const card = document.querySelector('[data-slot=hover-card-content]')!.getBoundingClientRect()
+    return {
+      railLeft: rail.left,
+      rowLeft: row.left,
+      rowRight: row.right,
+      card: { left: card.left, right: card.right, top: card.top, bottom: card.bottom, width: card.width },
+      viewport: { width: innerWidth, height: innerHeight },
+    }
+  })
+}
 
 test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
@@ -170,6 +235,10 @@ test('the pointer opens the panel, and leaving it closes the panel', async ({ pa
   await hiddenPage.hover()
   await expect(page.locator('.kn-cite[data-cite="S4"]')).toHaveClass(/kn-cite-active/)
   await expect(page.locator('[data-slot=hover-card-content]')).toContainText('Backup retention policy')
+  // The panel's rows belong to the footer, so their card keeps the default
+  // above/below placement (#1460) — the rail's sideways card (#1536) must not
+  // leak into it.
+  await expect(page.locator('[data-slot=hover-card-content]')).toHaveAttribute('data-side', /^(top|bottom)$/)
 
   // A long title truncates on its own line rather than widening or wrapping the panel.
   const title = hiddenPage.locator('.truncate').first()
@@ -271,5 +340,118 @@ test.describe('on a touch screen', () => {
 
     await moreControl(page).tap()
     await expect(panel(page)).toBeHidden()
+  })
+})
+
+// The Источники rail (#1536). It is `hidden xl:flex`, so both widths below are
+// ones at which it is actually on screen; a rail that fails to render would
+// otherwise pass every measurement by having nothing to measure.
+test.describe('the Источники rail', () => {
+  for (const width of [1280, 1440]) {
+    test(`a long title and host stay inside the rail, and the card opens beside it at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await openThread(page, RAIL_SOURCES)
+
+      const rail = page.locator('[data-rail=sources]')
+      const scroller = rail.locator('.quiet-scroll')
+      const rows = rail.locator('.kn-source-row')
+      await expect(rows).toHaveCount(2)
+
+      // No horizontal scrollbar and nothing to pan: neither the scroller nor a
+      // row has content wider than its own box, and the page does not grow.
+      const scrollerWidth = await scroller.evaluate((el) => ({
+        overflow: el.scrollWidth - el.clientWidth,
+        overflowX: getComputedStyle(el).overflowX,
+      }))
+      expect(scrollerWidth.overflowX).toBe('hidden')
+      expect(scrollerWidth.overflow).toBeLessThanOrEqual(1)
+      const rowWidths = await rows.evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth))
+      expect(Math.max(...rowWidths)).toBeLessThanOrEqual(1)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+
+      // The title truncates on the first line. A web row keeps its host — and
+      // the path after it — on a second line, indented under the title, and
+      // truncates that too instead of widening the row.
+      const shapes = await rows.evaluateAll((els) =>
+        els.map((el) => {
+          const box = el.getBoundingClientRect()
+          const title = el.querySelector('.kn-source-title')!
+          const host = el.querySelector<HTMLElement>('.kn-site-host')
+          const t = title.getBoundingClientRect()
+          const h = host?.getBoundingClientRect()
+          return {
+            titleClipped: title.scrollWidth > title.clientWidth,
+            titleInside: t.right <= box.right + 0.5,
+            host: host && h
+              ? {
+                  secondLine: h.top >= t.bottom - 1,
+                  inside: h.right <= box.right + 0.5,
+                  clipped: host.scrollWidth > host.clientWidth,
+                  indent: getComputedStyle(host).paddingLeft,
+                }
+              : null,
+          }
+        }),
+      )
+      expect(shapes.map((s) => s.titleClipped)).toEqual([true, true])
+      expect(shapes.every((s) => s.titleInside)).toBe(true)
+      expect(shapes.map((s) => !!s.host)).toEqual([false, true])
+      expect(shapes[1].host).toMatchObject({ secondLine: true, inside: true, clipped: true, indent: '26px' })
+
+      // The card opens beside the rail: left of it, its right edge at or before
+      // the rail's own left edge, and inside the viewport. It never lands above
+      // or below the row, where it would cover the rows underneath.
+      await rows.first().hover()
+      const card = page.locator('[data-slot=hover-card-content]')
+      await expect(card).toHaveCount(1)
+      await expect(card).toBeVisible()
+      await expect(card).toHaveAttribute('data-side', 'left')
+      const boxes = await railCardBoxes(page)
+      expect(boxes.card.right).toBeLessThanOrEqual(boxes.railLeft)
+      expect(boxes.rowLeft - boxes.card.right).toBeCloseTo(9, 0)
+      expect(boxes.card.left).toBeGreaterThanOrEqual(0)
+      expect(boxes.card.top).toBeGreaterThanOrEqual(0)
+      expect(boxes.card.bottom).toBeLessThanOrEqual(boxes.viewport.height)
+      expect(boxes.card.width).toBeCloseTo(320, 0)
+      // Everything the rail shows is still there, uncovered.
+      await expect(rows.nth(1)).toBeVisible()
+      await expect(rail.getByText('docs.engineering.example.com', { exact: false })).toBeVisible()
+
+      // The keyboard opens the same card on the same side: the pointer leaves,
+      // the card closes, and focus alone brings it back to the left.
+      await page.mouse.move(2, 2)
+      await expect(card).toBeHidden()
+      await rows.first().focus()
+      await expect(card).toHaveAttribute('data-side', 'left')
+      const focused = await railCardBoxes(page)
+      expect(focused.card.right).toBeLessThanOrEqual(focused.railLeft)
+      expect(focused.rowLeft - focused.card.right).toBeCloseTo(9, 0)
+    })
+  }
+
+  // No layout the product can reach puts this rail's left side out of room: it
+  // only renders from `xl`, where at least 976px sits to its left. Pin it just
+  // right of the shell's 256px sidebar (further left and the sidebar intercepts
+  // the pointer) so only 265px remain for a 320px card plus its 9px offset —
+  // the collision flip the component delegates to floating-ui is then actually
+  // exercised: the card must choose the right side, never turn above/below, and
+  // must not clip.
+  test('opens to the right when the left has no room, and stays inside the viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await openThread(page, RAIL_SOURCES)
+    const rows = page.locator('[data-rail=sources] .kn-source-row')
+    await expect(rows).toHaveCount(2)
+    await page.addStyleTag({ content: '[data-rail=sources] { position: fixed; left: 256px; top: 0; height: 100%; }' })
+
+    await rows.first().hover()
+    const card = page.locator('[data-slot=hover-card-content]')
+    await expect(card).toHaveCount(1)
+    await expect(card).toBeVisible()
+    await expect(card).toHaveAttribute('data-side', 'right')
+    const boxes = await railCardBoxes(page)
+    expect(boxes.card.left - boxes.rowRight).toBeCloseTo(9, 0)
+    expect(boxes.card.right).toBeLessThanOrEqual(boxes.viewport.width)
+    expect(boxes.card.top).toBeGreaterThanOrEqual(0)
+    expect(boxes.card.bottom).toBeLessThanOrEqual(boxes.viewport.height)
   })
 })

@@ -222,8 +222,26 @@ jobs:
           boot mcp '"serverInfo"' \
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
 
+      # The notes browser gate (#1508) re-owns one note in the database to prove
+      # owner isolation: `AUTH_MODE=none` answers the dev principal before any
+      # token is read, so no route can make the browser a second person. The URL
+      # is the job's own database, derived here rather than written by hand, and
+      # masked so it never reaches a log.
+      - name: E2E_DATABASE_URL for the notes browser gate
+        run: |
+          URL=$(sed -n 's/^DATABASE_URL=//p' apps/api/.env)
+          echo "::add-mask::$URL"
+          echo "E2E_DATABASE_URL=$URL" >> "$GITHUB_ENV"
+
+      # One worker, because three notes specs share the person's notes switch:
+      # `notes-providers.spec.ts` turns it off inside its own case, and the 5.4
+      # and 8.5 gates each restore the state they observed — which on a fresh
+      # database is off. In parallel files that is one spec switching the
+      # library out from under another: measured on this branch, `notes` at
+      # three workers failed one case, and the same 32 tests at one worker all
+      # passed in 1.1 min.
       - name: Playwright
-        run: pnpm --filter @knowledge/web run test:e2e
+        run: pnpm --filter @knowledge/web run test:e2e --workers=1
         env:
           CI: 'true'
 

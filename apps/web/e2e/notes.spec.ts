@@ -1,5 +1,29 @@
-import { expect, test, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
-import type { NoteDetail, NoteFindingGroup, NoteSegment } from '@knowledge/contracts'
+import { expect, test } from '@playwright/test'
+import type { NoteDetail } from '@knowledge/contracts'
+import {
+  API,
+  CAUSE,
+  FINDING_CURRENT,
+  FINDING_WITHHELD,
+  FIX,
+  PASTE,
+  QUOTE,
+  RUN,
+  TIMED,
+  WENT_WRONG,
+  auditedOverlay,
+  createNote,
+  expectOk,
+  openTab,
+  overflow,
+  railLayout,
+  seedProject,
+  seedWorkspace,
+  serveAudio,
+  serveDetail,
+  switchNotes,
+  tabUntil,
+} from './fixtures/notes'
 
 /*
  * The notes phase gate (#1455, docs/features/88): the personal library and the
@@ -23,6 +47,11 @@ import type { NoteDetail, NoteFindingGroup, NoteSegment } from '@knowledge/contr
  * withholding rule and the analysis resolution stay covered by #1439/#1448;
  * this spec proves what the page draws from them.
  *
+ * The helpers it seeds, serves and measures with live in
+ * `fixtures/notes.ts` (#1508) — moved out unchanged, because 8.5's milestone
+ * gate needs them and a spec file cannot be imported without registering its
+ * tests in the importer.
+ *
  * The spec observes the page. It re-derives no rule — no `isNoteInFlight`, no
  * `segmentAt`, no status map — and it seeds, cleans up and unroutes inside this
  * file, by the e2e convention (`a11y-gaps.spec.ts` is self-contained too).
@@ -33,113 +62,6 @@ import type { NoteDetail, NoteFindingGroup, NoteSegment } from '@knowledge/contr
  * projects) would switch the library out from under each other. A Playwright
  * file runs in one worker, so every gate and CI run is a single copy.
  */
-
-const API = process.env.E2E_API_URL ?? 'http://localhost:3000'
-const RUN = Date.now().toString(36)
-
-/* ------------------------------------------------------------- the fixtures */
-
-const WENT_WRONG = 'The nightly gate failed after the notes phase landed.'
-const CAUSE = 'The pages name a check that still reads the old tab strip.'
-const FIX = 'Re-run the gate against the rebuilt web bundle.'
-const QUOTE = 'The page agrees with the note, line and verse.'
-
-const FINDING_CURRENT = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa'
-const FINDING_WITHHELD = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb'
-const DOCUMENT_ID = 'cccccccc-3333-4333-8333-cccccccccccc'
-const REVISION_ID = 'dddddddd-4444-4444-8444-dddddddddddd'
-const AUDITED_AT = new Date(Date.now() - 60_000).toISOString()
-
-/** The transcript the gate seeds — a paste may carry timings (`start`/`end` in seconds), so the player has somewhere to seek. */
-const TIMED: NoteSegment[] = [
-  { i: 0, start: 0, end: 3, text: 'The gate opens on the library.' },
-  { i: 1, start: 3, end: 6, text: 'A finding answers this line.' },
-  { i: 2, start: 6, end: 9, text: 'The last line seeks the player.' },
-]
-
-/** A pasted transcript: no timings, as the create dialog builds one. */
-const PASTE: NoteSegment[] = [
-  { i: 0, start: 0, end: 0, text: 'A pasted line about the gate.' },
-  { i: 1, start: 0, end: 0, text: 'And a second line the search can find.' },
-]
-
-/**
- * The audit-only blocks, overlayable on a real detail body: a ready audit, one
- * findable page finding, one `withheld` finding (the API strips title, quote and
- * link, and the page must not fill them back in) and a stored error analysis
- * citing both. Nothing a route can write is overlaid — the note, its transcript
- * and its status are the seeded row's own — and `workspaceId` is the workspace
- * this run created, which the caller's roster returns: a finding is always one
- * workspace's, and a name the reader cannot resolve is the one thing this
- * fixture must not invent.
- */
-function auditedOverlay(note: NoteDetail, workspaceId: string): NoteDetail {
-  const findings: NoteFindingGroup = {
-    workspaceId,
-    findings: [
-      {
-        findingId: FINDING_CURRENT,
-        workspaceId,
-        projectId: null,
-        documentId: DOCUMENT_ID,
-        revisionId: REVISION_ID,
-        kind: 'relevant',
-        segmentIndex: 1,
-        state: 'current',
-        title: 'Notes phase gate page',
-        url: `https://example.test/documents/${DOCUMENT_ID}`,
-        quote: QUOTE,
-      },
-      {
-        findingId: FINDING_WITHHELD,
-        workspaceId,
-        projectId: null,
-        documentId: null,
-        revisionId: null,
-        kind: 'contradiction',
-        segmentIndex: 0,
-        state: 'withheld',
-        title: null,
-        url: null,
-        quote: null,
-      },
-    ],
-  }
-  return {
-    ...note,
-    findings: [findings],
-    audit: { status: 'ready', auditedAt: AUDITED_AT, skipped: [] },
-    errorAnalysis: {
-      wentWrong: WENT_WRONG,
-      cause: CAUSE,
-      fix: FIX,
-      findingIds: [FINDING_CURRENT, FINDING_WITHHELD],
-    },
-    audioAvailable: true,
-  }
-}
-
-/** Ten seconds of 8-bit mono silence, so the seek has a real, seekable media element. */
-function silentWav(seconds: number): Buffer {
-  const rate = 8_000
-  const data = Buffer.alloc(rate * seconds)
-  data.fill(0x80)
-  const header = Buffer.alloc(44)
-  header.write('RIFF', 0)
-  header.writeUInt32LE(36 + data.length, 4)
-  header.write('WAVE', 8)
-  header.write('fmt ', 12)
-  header.writeUInt32LE(16, 16)
-  header.writeUInt16LE(1, 20) // PCM
-  header.writeUInt16LE(1, 22) // mono
-  header.writeUInt32LE(rate, 24)
-  header.writeUInt32LE(rate, 28) // byte rate
-  header.writeUInt16LE(1, 32) // block align
-  header.writeUInt16LE(8, 34) // bits per sample
-  header.write('data', 36)
-  header.writeUInt32LE(data.length, 40)
-  return Buffer.concat([header, data])
-}
 
 /* ---------------------------------------------------------------- the state */
 
@@ -160,119 +82,6 @@ const createdNotes: string[] = []
 /** The switch as this run found it — null while unknown; the teardown restores only an observed state. */
 let switchWasEnabled: boolean | null = null
 
-/* ---------------------------------------------------------------- the API */
-
-async function expectOk(res: APIResponse, what: string): Promise<APIResponse> {
-  if (!res.ok()) throw new Error(`${what} answered ${res.status()}: ${await res.text()}`)
-  return res
-}
-
-async function switchNotes(request: APIRequestContext, enabled: boolean): Promise<void> {
-  await expectOk(await request.patch(`${API}/v1/me/notes`, { data: { enabled } }), 'PATCH /v1/me/notes')
-}
-
-/** Create a note through the route the page reads, and record it for the teardown before anything can fail. */
-async function createNote(request: APIRequestContext, data: Record<string, unknown>): Promise<NoteDetail> {
-  const res = await expectOk(await request.post(`${API}/v1/notes`, { data }), 'POST /v1/notes')
-  const note = ((await res.json()) as { note: NoteDetail }).note
-  createdNotes.push(note.noteId)
-  return note
-}
-
-async function detailFrom(request: APIRequestContext, noteId: string): Promise<NoteDetail> {
-  const res = await expectOk(await request.get(`${API}/v1/notes/${noteId}`), 'GET /v1/notes/:id')
-  return ((await res.json()) as { note: NoteDetail }).note
-}
-
-/** Serve a contract-shaped overlay for one note's detail read; the real body is taken once. */
-async function serveDetail(page: Page, request: APIRequestContext, note: NoteDetail, overlay: (note: NoteDetail) => NoteDetail): Promise<void> {
-  const body = overlay(await detailFrom(request, note.noteId))
-  await page.route(new RegExp(`/v1/notes/${note.noteId}$`), (route) =>
-    route.request().method() === 'GET' ? route.fulfill({ json: { note: body } }) : route.continue(),
-  )
-}
-
-/**
- * Serve a 10-second silent recording on the audio route, so the player is real.
- * Ranges are answered because a media element only lets the page seek inside
- * what the server says it can serve — a plain 200 leaves `seekable` empty until
- * the whole body has been buffered, and the page's chip then seeks to nothing.
- */
-async function serveAudio(page: Page, noteId: string): Promise<void> {
-  const body = silentWav(10)
-  await page.route(new RegExp(`/v1/notes/${noteId}/audio$`), (route) => {
-    const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '')
-    if (!range) {
-      return route.fulfill({
-        status: 200,
-        contentType: 'audio/wav',
-        headers: { 'accept-ranges': 'bytes', 'content-length': String(body.length) },
-        body,
-      })
-    }
-    const start = Number(range[1])
-    const end = range[2] ? Number(range[2]) : body.length - 1
-    return route.fulfill({
-      status: 206,
-      contentType: 'audio/wav',
-      headers: {
-        'accept-ranges': 'bytes',
-        'content-range': `bytes ${start}-${end}/${body.length}`,
-        'content-length': String(end - start + 1),
-      },
-      body: body.subarray(start, end + 1),
-    })
-  })
-}
-
-/* -------------------------------------------------------------- the helpers */
-
-/** The document's and the viewport's widths, the brief's own overflow measurement. */
-async function overflow(page: Page): Promise<{ document: number; viewport: number }> {
-  return page.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: window.innerWidth }))
-}
-
-/**
- * The transcript column and the rail as the grid lays them out: `PageLayout`'s
- * rail grid is `xl:grid-cols-[minmax(0,1fr)_28rem]`, so from `xl` the rail sits
- * beside the transcript and below it the two share one column.
- */
-async function railLayout(page: Page): Promise<{ rail: DOMRect; column: DOMRect } | null> {
-  return page.evaluate(() => {
-    const rail = document.querySelector('main aside')
-    const column = rail?.parentElement?.firstElementChild
-    if (!rail || !column) return null
-    return { rail: rail.getBoundingClientRect().toJSON(), column: column.getBoundingClientRect().toJSON() }
-  })
-}
-
-type FocusTarget = { kind: 'link'; href: string } | { kind: 'tab' }
-
-/** Press Tab until the target holds focus, and answer how many presses it took (0 = never). */
-async function tabUntil(page: Page, target: FocusTarget, cap = 60): Promise<number> {
-  for (let presses = 1; presses <= cap; presses += 1) {
-    await page.keyboard.press('Tab')
-    const hit = await page.evaluate((t) => {
-      const focused = document.activeElement
-      if (!focused) return false
-      if (t.kind === 'link') return focused instanceof HTMLAnchorElement && focused.getAttribute('href') === t.href
-      return focused.getAttribute('role') === 'tab'
-    }, target)
-    if (hit) return presses
-  }
-  return 0
-}
-
-/** Open a rail tab, retrying the click only while the strip still reports it unselected (a click can land before hydration). */
-async function openTab(page: Page, name: RegExp): Promise<void> {
-  const tab = page.getByRole('tab', { name })
-  await expect(tab).toBeVisible()
-  await expect(async () => {
-    if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click()
-    await expect(tab).toHaveAttribute('aria-selected', 'true', { timeout: 1_000 })
-  }).toPass()
-}
-
 /* --------------------------------------------------------------- the setup */
 
 test.beforeEach(async ({ context, baseURL }) => {
@@ -287,7 +96,11 @@ test.afterEach(async ({ page }) => {
 
 test.beforeAll(async ({ request }) => {
   const me = await expectOk(await request.get(`${API}/v1/me`), 'GET /v1/me')
-  switchWasEnabled = ((await me.json()) as { notesEnabled?: boolean }).notesEnabled === true
+  // Observed, never assumed: an answer without the field leaves the state
+  // unknown, and the teardown then writes nothing — the switch is the person's,
+  // and a `false` invented here would be written over a stored `true`.
+  const notesEnabled = ((await me.json()) as { notesEnabled?: boolean }).notesEnabled
+  switchWasEnabled = typeof notesEnabled === 'boolean' ? notesEnabled : null
   await switchNotes(request, true)
 
   // The workspace this gate owns. It creates one rather than borrowing the
@@ -295,31 +108,31 @@ test.beforeAll(async ({ request }) => {
   // note to — a borrowed workspace's project is not the run's to delete — and
   // because a fresh workspace's admin is sent to /setup/purpose on every route
   // until the interview is answered, which is a step this gate is not about.
-  const name = `Notes gate ${RUN}`
-  const created = await expectOk(await request.post(`${API}/v1/workspaces`, { data: { name } }), 'POST /v1/workspaces')
-  const workspaceId = ((await created.json()) as { workspaceId: string }).workspaceId
-  ownedWorkspace = { workspaceId, name }
-  await expectOk(
-    await request.put(`${API}/v1/workspaces/${workspaceId}/purpose`, { data: { uses: [], disabled: [] } }),
-    'PUT /v1/workspaces/:id/purpose',
-  )
+  const workspace = await seedWorkspace(request, `Notes gate ${RUN}`, (created) => {
+    ownedWorkspace = created
+  })
+  const project = await seedProject(request, workspace.workspaceId, `Notes gate ${RUN} project`)
 
-  const projectName = `Notes gate ${RUN} project`
-  const projectRes = await expectOk(
-    await request.post(`${API}/v1/projects`, { data: { workspaceId, name: projectName } }),
-    'POST /v1/projects',
+  const plain = await createNote(request, { title: `Notes gate ${RUN} plain`, transcript: TIMED }, createdNotes)
+  const filed = await createNote(
+    request,
+    { title: `Notes gate ${RUN} filed`, projectId: project.projectId, transcript: PASTE },
+    createdNotes,
   )
-  const projectId = ((await projectRes.json()) as { project: { projectId: string } }).project.projectId
-
-  const plain = await createNote(request, { title: `Notes gate ${RUN} plain`, transcript: TIMED })
-  const filed = await createNote(request, { title: `Notes gate ${RUN} filed`, projectId, transcript: PASTE })
-  const noAudit = await createNote(request, { title: `Notes gate ${RUN} un-audited`, transcript: PASTE })
+  const noAudit = await createNote(request, { title: `Notes gate ${RUN} un-audited`, transcript: PASTE }, createdNotes)
   await expectOk(
     await request.patch(`${API}/v1/notes/${noAudit.noteId}`, { data: { auditScope: { mode: 'none' } } }),
     'PATCH /v1/notes/:id (auditScope)',
   )
 
-  seed = { workspaceId, projectId, projectName, plain, filed, noAudit }
+  seed = {
+    workspaceId: workspace.workspaceId,
+    projectId: project.projectId,
+    projectName: project.name,
+    plain,
+    filed,
+    noAudit,
+  }
 })
 
 test.afterAll(async ({ request }) => {
@@ -568,11 +381,15 @@ test('a purged recording says so, and draws no player', async ({ page, request }
 
 test('a note with participants names them in the meta line, and a note with none prints no such line', async ({ page, request }) => {
   // #1474: the source names the room, the detail's meta line reads it back.
-  const withPeople = await createNote(request, {
-    title: `Notes gate ${RUN} participants`,
-    transcript: PASTE,
-    participants: [{ name: 'Ada' }, { name: 'Boris' }],
-  })
+  const withPeople = await createNote(
+    request,
+    {
+      title: `Notes gate ${RUN} participants`,
+      transcript: PASTE,
+      participants: [{ name: 'Ada' }, { name: 'Boris' }],
+    },
+    createdNotes,
+  )
 
   await page.goto(`/notes/${withPeople.noteId}`)
   await expect(page.getByText('Participants: Ada, Boris')).toBeVisible()
@@ -587,7 +404,7 @@ test('a note with participants names them in the meta line, and a note with none
 
 test('delete confirms by title, returns to the library, and the row is gone', async ({ page, request }) => {
   const title = `Notes gate ${RUN} doomed`
-  const doomed = await createNote(request, { title, transcript: PASTE })
+  const doomed = await createNote(request, { title, transcript: PASTE }, createdNotes)
 
   // Listed first, so the absence after the delete is a change, not a page that never rendered.
   await page.goto('/notes')

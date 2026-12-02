@@ -25,6 +25,7 @@ import AnswerFeedback from './AnswerFeedback.vue'
 import SourceChip from './SourceChip.vue'
 import { toolVocabulary } from '../model/tool-vocabulary'
 import { sourceOverflow } from '../model/source-overflow'
+import { toolOverflow } from '../model/tool-overflow'
 import {
   citeOfEvent,
   decorateCitations,
@@ -130,9 +131,9 @@ function onRendered(root: HTMLElement) {
 
 watch(activeCite, (label) => highlightCite(answerRoot, label))
 
-// The footer's receipts fit one row (#1460): three chips stay inline and the
-// rest sit behind a `+N` count, so a dozen citations cannot push the
-// conversation out of view.
+// The footer's receipts fit one row each (#1460, #1534): a fixed number of
+// chips stay inline and the rest sit behind a `+N` count, so a dozen citations
+// or a long agent turn cannot push the conversation out of view.
 //
 // The panel is a Popover rather than the HoverCard `SourceChip` gives its own
 // card, and that is deliberate: reka's HoverCard sets every tabbable inside its
@@ -140,160 +141,212 @@ watch(activeCite, (label) => highlightCite(answerRoot, label))
 // keyboard. A Popover keeps the rows in the tab order, closes on Escape and
 // hands focus back to the control. The hover surface is preserved by opening
 // this same panel on pointer rest, the way the card opens.
+/**
+ * One `+N` control's panel: open state, hover-to-open, press toggle and Escape
+ * dismissal.
+ *
+ * The two footers (sources #1460, tools #1534) share the interaction but not
+ * its state: a pointer can rest on one control while the other is still
+ * closing, and the phantom-enter guard below is only meaningful per panel.
+ */
+function useOverflowPanel() {
+  const canHover = useHydratedMediaQuery('(hover: hover)')
+  const open = ref(false)
+  const panel = ref<HTMLElement | null>(null)
+  /**
+   * The panel element, bound by the template's function ref: the state lives
+   * here, and a name string would only populate a setup ref of that exact name.
+   */
+  function setPanel(el: unknown) {
+    panel.value = el instanceof HTMLElement ? el : null
+  }
+
+  /** The current open was the pointer resting on the control, not a press. */
+  let openedByHover = false
+  let hoverTimer: ReturnType<typeof setTimeout> | null = null
+  /** Where the pointer last was, and where it was when the panel was dismissed. */
+  let pointerAt: { x: number; y: number } | null = null
+  /**
+   * The point at which the panel was dismissed while the pointer has not moved.
+   *
+   * Closing removes whatever covered the control — the panel, or a row's card
+   * that opened over it when the panel took focus — and the browser answers with
+   * a `pointerleave` and a `pointerenter` on the button at the very same
+   * coordinates. That pair is not a reader hovering back: acting on it re-opens,
+   * a quarter second later, the panel Escape just closed. Only a pointer that
+   * has moved to another point may undo a dismissal.
+   */
+  let dismissedAt: { x: number; y: number } | null = null
+  /**
+   * The chip's own card waits this long before it opens; the panel follows it, so
+   * both surfaces of one footer feel like the same control. It is also what keeps
+   * a click's press from racing the hover: the pointer cannot rest here and press
+   * inside a quarter second.
+   */
+  const HOVER_OPEN_MS = 260
+  /** The rows' provenance cards are portalled away from the pointer path, so leave it a moment. */
+  const HOVER_CLOSE_MS = 190
+
+  function clearHoverTimer() {
+    if (hoverTimer) clearTimeout(hoverTimer)
+    hoverTimer = null
+  }
+
+  /**
+   * Pointer enters the control or the panel: cancel a pending close, open after a
+   * beat if closed — unless it is the same pointer at the point it dismissed from.
+   */
+  function hoverEnter(event: PointerEvent) {
+    if (!canHover.value) return
+    pointerAt = { x: event.clientX, y: event.clientY }
+    if (dismissedAt && dismissedAt.x === pointerAt.x && dismissedAt.y === pointerAt.y) return
+    dismissedAt = null
+    clearHoverTimer()
+    if (open.value) return
+    hoverTimer = setTimeout(() => {
+      hoverTimer = null
+      // A press opened it while the pointer rested: that open owns the panel,
+      // and a dismissal must not be mistaken for a hover one.
+      if (open.value) return
+      openedByHover = true
+      open.value = true
+    }, HOVER_OPEN_MS)
+  }
+
+  /**
+   * A move proves the pointer is live only if it goes somewhere else: one
+   * reported at the dismissed point itself is the same phantom as the entry, so
+   * the panel stays closed until the pointer actually travels. Then the hover is
+   * re-armed with the same beat an entry gets.
+   */
+  function hoverMove(event: PointerEvent) {
+    pointerAt = { x: event.clientX, y: event.clientY }
+    if (!dismissedAt) return
+    if (dismissedAt.x === pointerAt.x && dismissedAt.y === pointerAt.y) return
+    hoverEnter(event)
+  }
+
+  /** Pointer left the control, the panel or a card: close after the grace period. */
+  function hoverLeave() {
+    if (!canHover.value) return
+    clearHoverTimer()
+    scheduleHoverClose()
+  }
+
+  function scheduleHoverClose() {
+    if (!open.value || hoverTimer) return
+    hoverTimer = setTimeout(() => {
+      hoverTimer = null
+      openedByHover = false
+      open.value = false
+    }, HOVER_CLOSE_MS)
+  }
+
+  /**
+   * Does this element belong to the open panel — the panel itself, the control
+   * that opened it, or a row's provenance card?
+   *
+   * The cards are portalled to the body, so the pointer leaves the panel to
+   * enter one and none of the panel's own handlers hear the arrival. Recognising
+   * them keeps a card from being torn down mid-read. The control is matched by
+   * `aria-controls`, because the popover, not this component, owns its trigger
+   * element — and the transcript can hold several of these controls at once.
+   */
+  function keepsPanelOpen(target: Element): boolean {
+    if (panel.value?.contains(target)) return true
+    if (target.closest('[data-slot=hover-card-content]')) return true
+    const trigger = target.closest('[data-slot=popover-trigger]')
+    const contentId = panel.value?.closest('[data-slot=popover-content]')?.id
+    return !!trigger && !!contentId && trigger.getAttribute('aria-controls') === contentId
+  }
+
+  /**
+   * While the panel is open, a pointer over the panel, the control or any card
+   * keeps it up; anywhere else starts the close. Every move also records where
+   * the pointer is — the cards are portalled, so their moves reach no handler of
+   * ours, and a dismissal has to know the point the pointer actually occupied.
+   */
+  function onDocumentPointerMove(event: PointerEvent) {
+    if (!open.value || !canHover.value) return
+    pointerAt = { x: event.clientX, y: event.clientY }
+    const target = event.target as Element | null
+    if (target && keepsPanelOpen(target)) clearHoverTimer()
+    else scheduleHoverClose()
+  }
+
+  watch(open, (isOpen) => {
+    if (typeof document === 'undefined') return
+    document.removeEventListener('pointermove', onDocumentPointerMove)
+    if (isOpen) document.addEventListener('pointermove', onDocumentPointerMove)
+    else clearHoverTimer()
+  })
+  onBeforeUnmount(() => {
+    if (typeof document !== 'undefined') document.removeEventListener('pointermove', onDocumentPointerMove)
+    clearHoverTimer()
+  })
+
+  /**
+   * The panel's open state is ours, because the pointer can open it too. A press
+   * always toggles: the panel the pointer opened closes on a press, the same way
+   * the control's own card would have (#1066's split). Nothing here suppresses a
+   * close, so Escape and an outside press always dismiss.
+   */
+  function onOpenChange(next: boolean) {
+    if (next) clearHoverTimer()
+    // Any open or close the popover reports belongs to a press or a dismissal,
+    // not to the pointer resting. A close while the pointer has not moved is the
+    // one a phantom enter must not undo, so remember where it was.
+    else dismissedAt = pointerAt
+    openedByHover = false
+    open.value = next
+  }
+
+  /** Hover opens the panel without moving focus; a press or Enter lets it in, so the rows are tabbable. */
+  function onPanelAutoFocus(event: Event) {
+    if (openedByHover) event.preventDefault()
+  }
+
+  return { open, setPanel, hoverEnter, hoverMove, hoverLeave, onOpenChange, onPanelAutoFocus }
+}
+
+// The source footer (#1460): three chips stay inline and the rest wait behind
+// the same count control the tools use below.
 const overflow = computed(() => sourceOverflow(props.message.sources))
-const moreOpen = ref(false)
-const morePanel = ref<HTMLElement | null>(null)
-const canHover = useHydratedMediaQuery('(hover: hover)')
+const {
+  open: moreOpen,
+  setPanel: setMorePanel,
+  hoverEnter,
+  hoverMove,
+  hoverLeave,
+  onOpenChange,
+  onPanelAutoFocus,
+} = useOverflowPanel()
 /** The control's accessible name and its visible `+N`, both from the same count. */
 const moreLabel = computed(() =>
   t('assistant.moreSourcesLabel', { n: overflow.value.hiddenCount }, overflow.value.hiddenCount),
 )
 const moreShort = computed(() => t('assistant.moreSourcesShort', { n: overflow.value.hiddenCount }))
 
-/** The current open was the pointer resting on the control, not a press. */
-let openedByHover = false
-let hoverTimer: ReturnType<typeof setTimeout> | null = null
-/** Where the pointer last was, and where it was when the panel was dismissed. */
-let pointerAt: { x: number; y: number } | null = null
-/**
- * The point at which the panel was dismissed while the pointer has not moved.
- *
- * Closing removes whatever covered the control — the panel, or a row's card
- * that opened over it when the panel took focus — and the browser answers with
- * a `pointerleave` and a `pointerenter` on the button at the very same
- * coordinates. That pair is not a reader hovering back: acting on it re-opens,
- * a quarter second later, the panel Escape just closed. Only a pointer that
- * has moved to another point may undo a dismissal.
- */
-let dismissedAt: { x: number; y: number } | null = null
-/**
- * The chip's own card waits this long before it opens; the panel follows it, so
- * both surfaces of one footer feel like the same control. It is also what keeps
- * a click's press from racing the hover: the pointer cannot rest here and press
- * inside a quarter second.
- */
-const HOVER_OPEN_MS = 260
-/** The rows' provenance cards are portalled away from the pointer path, so leave it a moment. */
-const HOVER_CLOSE_MS = 190
-
-function clearHoverTimer() {
-  if (hoverTimer) clearTimeout(hoverTimer)
-  hoverTimer = null
-}
-
-/**
- * Pointer enters the control or the panel: cancel a pending close, open after a
- * beat if closed — unless it is the same pointer at the point it dismissed from.
- */
-function hoverEnter(event: PointerEvent) {
-  if (!canHover.value) return
-  pointerAt = { x: event.clientX, y: event.clientY }
-  if (dismissedAt && dismissedAt.x === pointerAt.x && dismissedAt.y === pointerAt.y) return
-  dismissedAt = null
-  clearHoverTimer()
-  if (moreOpen.value) return
-  hoverTimer = setTimeout(() => {
-    hoverTimer = null
-    // A press opened it while the pointer rested: that open owns the panel,
-    // and a dismissal must not be mistaken for a hover one.
-    if (moreOpen.value) return
-    openedByHover = true
-    moreOpen.value = true
-  }, HOVER_OPEN_MS)
-}
-
-/**
- * A move proves the pointer is live only if it goes somewhere else: one
- * reported at the dismissed point itself is the same phantom as the entry, so
- * the panel stays closed until the pointer actually travels. Then the hover is
- * re-armed with the same beat an entry gets.
- */
-function hoverMove(event: PointerEvent) {
-  pointerAt = { x: event.clientX, y: event.clientY }
-  if (!dismissedAt) return
-  if (dismissedAt.x === pointerAt.x && dismissedAt.y === pointerAt.y) return
-  hoverEnter(event)
-}
-
-/** Pointer left the control, the panel or a card: close after the grace period. */
-function hoverLeave() {
-  if (!canHover.value) return
-  clearHoverTimer()
-  scheduleHoverClose()
-}
-
-function scheduleHoverClose() {
-  if (!moreOpen.value || hoverTimer) return
-  hoverTimer = setTimeout(() => {
-    hoverTimer = null
-    openedByHover = false
-    moreOpen.value = false
-  }, HOVER_CLOSE_MS)
-}
-
-/**
- * Does this element belong to the open panel — the panel itself, the control
- * that opened it, or a row's provenance card?
- *
- * The cards are portalled to the body, so the pointer leaves the panel to
- * enter one and none of the panel's own handlers hear the arrival. Recognising
- * them keeps a card from being torn down mid-read. The control is matched by
- * `aria-controls`, because the popover, not this component, owns its trigger
- * element — and the transcript can hold several of these controls at once.
- */
-function keepsPanelOpen(target: Element): boolean {
-  if (morePanel.value?.contains(target)) return true
-  if (target.closest('[data-slot=hover-card-content]')) return true
-  const trigger = target.closest('[data-slot=popover-trigger]')
-  const contentId = morePanel.value?.closest('[data-slot=popover-content]')?.id
-  return !!trigger && !!contentId && trigger.getAttribute('aria-controls') === contentId
-}
-
-/**
- * While the panel is open, a pointer over the panel, the control or any card
- * keeps it up; anywhere else starts the close. Every move also records where
- * the pointer is — the cards are portalled, so their moves reach no handler of
- * ours, and a dismissal has to know the point the pointer actually occupied.
- */
-function onDocumentPointerMove(event: PointerEvent) {
-  if (!moreOpen.value || !canHover.value) return
-  pointerAt = { x: event.clientX, y: event.clientY }
-  const target = event.target as Element | null
-  if (target && keepsPanelOpen(target)) clearHoverTimer()
-  else scheduleHoverClose()
-}
-
-watch(moreOpen, (open) => {
-  if (typeof document === 'undefined') return
-  document.removeEventListener('pointermove', onDocumentPointerMove)
-  if (open) document.addEventListener('pointermove', onDocumentPointerMove)
-  else clearHoverTimer()
+// The tool footer (#1534): the first two calls stay inline, the rest behind the
+// same control. A failed call the control hides turns it destructive and adds
+// the cross, so the failure is visible without opening the panel.
+const toolSplit = computed(() => toolOverflow(props.message.toolCalls))
+const {
+  open: toolsOpen,
+  setPanel: setToolsPanel,
+  hoverEnter: toolsHoverEnter,
+  hoverMove: toolsHoverMove,
+  hoverLeave: toolsHoverLeave,
+  onOpenChange: onToolsOpenChange,
+  onPanelAutoFocus: onToolsPanelAutoFocus,
+} = useOverflowPanel()
+/** The control's accessible name and its visible `+N`, both from the same count. */
+const toolsLabel = computed(() => {
+  const count = toolSplit.value.hiddenCount
+  const label = t('assistant.moreToolsLabel', { n: count }, count)
+  return toolSplit.value.hiddenFailed ? `${label}. ${t('assistant.moreToolsFailed')}` : label
 })
-onBeforeUnmount(() => {
-  if (typeof document !== 'undefined') document.removeEventListener('pointermove', onDocumentPointerMove)
-  clearHoverTimer()
-})
-
-/**
- * The panel's open state is ours, because the pointer can open it too. A press
- * always toggles: the panel the pointer opened closes on a press, the same way
- * the control's own card would have (#1066's split). Nothing here suppresses a
- * close, so Escape and an outside press always dismiss.
- */
-function onOpenChange(next: boolean) {
-  if (next) clearHoverTimer()
-  // Any open or close the popover reports belongs to a press or a dismissal,
-  // not to the pointer resting. A close while the pointer has not moved is the
-  // one a phantom enter must not undo, so remember where it was.
-  else dismissedAt = pointerAt
-  openedByHover = false
-  moreOpen.value = next
-}
-
-/** Hover opens the panel without moving focus; a press or Enter lets it in, so the rows are tabbable. */
-function onPanelAutoFocus(event: Event) {
-  if (openedByHover) event.preventDefault()
-}
+const toolsShort = computed(() => t('assistant.moreToolsShort', { n: toolSplit.value.hiddenCount }))
 
 /**
  * Actions need a message the server knows about. The optimistic bubble carries
@@ -512,18 +565,90 @@ function saveEdit() {
           <CircleHelp class="size-3" aria-hidden="true" />
           {{ t('assistant.unsupportedSentences', { n: unsupportedSentences }, unsupportedSentences) }}
         </span>
-        <span
-          v-for="(tc, i) in message.toolCalls"
-          :key="`t-${i}`"
-          :title="tc.arguments"
-          class="inline-flex items-center gap-1 text-caption"
-          :class="tc.ok ? 'text-muted-foreground' : 'text-destructive'"
-        >
-          <component :is="toolVocabulary(tc.tool).icon" class="size-3" />
-          {{ toolDone(tc.tool, tc.ok) }}
-          <Check v-if="tc.ok" class="size-2.5" />
-          <X v-else class="size-2.5" />
-        </span>
+        <!-- What it did, then what it read (#1534): two calls stay inline, so a
+             ten-call agent turn reads as two receipts and a count instead of a
+             wall of rows; the count opens the whole list in execution order. -->
+        <div v-if="message.toolCalls.length > 0" class="flex min-w-0 flex-nowrap items-center gap-x-3">
+          <span
+            v-for="(tc, i) in toolSplit.inline"
+            :key="`t-${i}`"
+            :title="tc.arguments"
+            class="kn-tool-chip inline-flex min-w-0 items-center gap-1 text-caption"
+            :class="tc.ok ? 'text-muted-foreground' : 'text-destructive'"
+          >
+            <component :is="toolVocabulary(tc.tool).icon" class="size-3 shrink-0" />
+            <span class="truncate">{{ toolDone(tc.tool, tc.ok) }}</span>
+            <Check v-if="tc.ok" class="size-2.5 shrink-0" />
+            <X v-else class="size-2.5 shrink-0" />
+          </span>
+
+          <!-- The rest, behind one count. A failed call the count hides is
+               carried by the control itself: the cross and the destructive
+               tone are visible without opening it, and the panel rows name
+               the call that failed. -->
+          <Popover v-if="toolSplit.hiddenCount > 0" :open="toolsOpen" @update:open="onToolsOpenChange">
+            <PopoverTrigger as-child>
+              <button
+                type="button"
+                class="kn-tool-more shrink-0"
+                :class="toolSplit.hiddenFailed && 'kn-tool-more-failed'"
+                :aria-label="toolsLabel"
+                :title="toolsLabel"
+                @pointerenter="toolsHoverEnter"
+                @pointermove="toolsHoverMove"
+                @pointerleave="toolsHoverLeave"
+              >
+                <X v-if="toolSplit.hiddenFailed" class="size-2.5" aria-hidden="true" />
+                {{ toolsShort }}
+              </button>
+            </PopoverTrigger>
+
+            <PopoverContent
+              side="top"
+              align="start"
+              :side-offset="6"
+              class="w-80 p-0"
+              :aria-label="toolsLabel"
+              @open-auto-focus="onToolsPanelAutoFocus"
+            >
+              <!-- Every call in the order the turn made them: icon, the done or
+                   failed label the inline chip uses, and the raw arguments that
+                   chip exposes through `title`. Scrolls inside the panel, so a
+                   long turn never grows past the viewport. -->
+              <div
+                :ref="setToolsPanel"
+                class="max-h-[60vh] overflow-y-auto p-1"
+                @pointerenter="toolsHoverEnter"
+                @pointermove="toolsHoverMove"
+                @pointerleave="toolsHoverLeave"
+              >
+                <ul class="space-y-0.5">
+                  <li
+                    v-for="(tc, i) in message.toolCalls"
+                    :key="`t-all-${i}`"
+                    class="flex items-start gap-2 rounded-md px-2 py-1.5 text-caption"
+                    :class="tc.ok ? 'text-muted-foreground' : 'text-destructive'"
+                    :title="tc.arguments"
+                  >
+                    <component :is="toolVocabulary(tc.tool).icon" class="mt-0.5 size-3.5 shrink-0" />
+                    <span class="min-w-0 flex-1">
+                      <span class="flex items-center gap-1">
+                        <span class="truncate">{{ toolDone(tc.tool, tc.ok) }}</span>
+                        <Check v-if="tc.ok" class="size-2.5 shrink-0" />
+                        <X v-else class="size-2.5 shrink-0" />
+                      </span>
+                      <span
+                        v-if="tc.arguments"
+                        class="mt-0.5 line-clamp-2 break-all font-mono text-[0.6875rem] leading-snug text-muted-foreground"
+                        >{{ tc.arguments }}</span
+                      >
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
 
         <!-- Three chips, one row; the rest wait behind a count (#1460). The
              group is nowrap and `min-w-0`, so a long title truncates instead
@@ -569,7 +694,7 @@ function saveEdit() {
               <!-- Scrolls inside the panel, so a long list never grows past the
                    viewport; rows keep their title, host, number, link and card. -->
               <div
-                ref="morePanel"
+                :ref="setMorePanel"
                 class="max-h-[60vh] overflow-y-auto p-1"
                 @pointerenter="hoverEnter"
                 @pointermove="hoverMove"
@@ -640,14 +765,17 @@ function saveEdit() {
 
 <style scoped>
 /*
- * The overflow control (#1460): the chip's own material, as a button — so the
- * footer reads as one row of receipts rather than three citations and a
- * counter hanging off them.
+ * The overflow control (#1460, #1534): the chip's own material, as a button —
+ * so the footer reads as one row of receipts rather than three citations and a
+ * counter hanging off them. Both footers share it: sources count citations,
+ * tools count calls, and a reader should not have to learn two controls.
  */
-.kn-source-more {
+.kn-source-more,
+.kn-tool-more {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.25rem;
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 0.125rem 0.5rem;
@@ -661,14 +789,33 @@ function saveEdit() {
     border-color 120ms ease-out;
 }
 .kn-source-more:hover,
-.kn-source-more[data-state='open'] {
+.kn-source-more[data-state='open'],
+.kn-tool-more:hover,
+.kn-tool-more[data-state='open'] {
   border-color: var(--primary);
   background: color-mix(in oklab, var(--primary) 5%, transparent);
   color: var(--primary);
 }
-.kn-source-more:focus-visible {
+.kn-source-more:focus-visible,
+.kn-tool-more:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+/*
+ * A hidden call failed (#1534): the count itself carries the failure state, so
+ * a reader sees it without opening the panel — and the cross replaces the
+ * neutral count's tone rather than sitting beside it.
+ */
+.kn-tool-more-failed {
+  border-color: color-mix(in oklab, var(--destructive) 45%, var(--border));
+  color: var(--destructive);
+}
+.kn-tool-more-failed:hover,
+.kn-tool-more-failed[data-state='open'] {
+  border-color: var(--destructive);
+  background: color-mix(in oklab, var(--destructive) 6%, transparent);
+  color: var(--destructive);
 }
 
 /*

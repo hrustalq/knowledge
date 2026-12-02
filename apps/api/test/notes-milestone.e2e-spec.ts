@@ -215,31 +215,22 @@ describe('the two-workspace notes audit, end to end (e2e, #1507)', () => {
     process.env.ASSISTANT_MODEL = 'stub-model';
     process.env.ASSISTANT_API_KEY = 'stub';
 
-    const [
-      { createE2eApp },
-      { PrismaService },
-      { GraphService },
-      { IngestionWorkerModule },
-      { AgentWorkerModule },
-      { NotesWorkerModule },
-      { SessionsService },
-      { NoteSettingsService },
-      { PermissionService },
-      { NoteAuditSweeper },
-      { EMBEDDING_PROVIDER },
-    ] = await Promise.all([
-      import('./e2e-app.js'),
-      import('../src/prisma/prisma.service.js'),
-      import('../src/graph/graph.service.js'),
-      import('../src/ingestion/ingestion-worker.module.js'),
-      import('../src/agents/agent-worker.module.js'),
-      import('../src/notes/notes-worker.module.js'),
-      import('../src/auth/sessions.service.js'),
-      import('../src/notes/note-settings.service.js'),
-      import('../src/permissions/permission.service.js'),
-      import('../src/notes/note-audit.sweeper.js'),
-      import('../src/embedding/embedding.provider.js'),
-    ]);
+    // Loaded one at a time, never in one `Promise.all` (#1516): `NotesWorkerModule` pulls
+    // `@nestjs/bullmq` → `@nestjs/bull-shared`, whose CJS `require('@nestjs/core')` ran while
+    // `./e2e-app.js` was still loading `@nestjs/core` as ESM — on the CI runner that answers
+    // "Cannot require() ES Module … because it is not yet fully loaded". Sequential awaits are
+    // that error's own remedy.
+    const { createE2eApp } = await import('./e2e-app.js');
+    const { PrismaService } = await import('../src/prisma/prisma.service.js');
+    const { GraphService } = await import('../src/graph/graph.service.js');
+    const { IngestionWorkerModule } = await import('../src/ingestion/ingestion-worker.module.js');
+    const { AgentWorkerModule } = await import('../src/agents/agent-worker.module.js');
+    const { NotesWorkerModule } = await import('../src/notes/notes-worker.module.js');
+    const { SessionsService } = await import('../src/auth/sessions.service.js');
+    const { NoteSettingsService } = await import('../src/notes/note-settings.service.js');
+    const { PermissionService } = await import('../src/permissions/permission.service.js');
+    const { NoteAuditSweeper } = await import('../src/notes/note-audit.sweeper.js');
+    const { EMBEDDING_PROVIDER } = await import('../src/embedding/embedding.provider.js');
     app = await createE2eApp([IngestionWorkerModule, AgentWorkerModule, NotesWorkerModule]);
     prisma = app.get(PrismaService);
     graph = app.get(GraphService);

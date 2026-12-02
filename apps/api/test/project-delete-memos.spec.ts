@@ -105,6 +105,25 @@ describe('deleting a project with memos (#901, #1505)', () => {
     });
   });
 
+  it('a cross-workspace move would carry the note’s filing: the destination row decides both columns', async () => {
+    const { prisma, made } = fakePrisma(memos);
+    const projects = service(prisma);
+    // The gate refuses a destination in another workspace today, so this stubs
+    // it to the destination the helper is written for: a future cross-workspace
+    // move must take `workspace_id` from that row, never from the old project
+    // (the two are equal on every reachable input, which is what the case above
+    // cannot distinguish).
+    vi.spyOn(projects, 'requireProjectInWorkspace').mockResolvedValue({
+      id: 'p2',
+      workspaceId: 'ws-2',
+    } as never);
+    await projects.remove('p1', 'u1', { moveContentsTo: 'p2' });
+    expect(made('note', 'updateMany')).toContainEqual({
+      where: { projectId: 'p1' },
+      data: { projectId: 'p2', workspaceId: 'ws-2' },
+    });
+  });
+
   it('a cascade destroys the memos and purges their audio, and nulls the memo settings', async () => {
     const { prisma, made } = fakePrisma(memos);
     const storage = { purgeObjectVersions: vi.fn(async () => undefined) };

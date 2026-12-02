@@ -211,27 +211,39 @@ every account and every model is optional, and each one is off by default.
 
 ### 4.1 The current target
 
-Production is the homelab k3s cluster, deployed by Argo CD from
+The **serving** deployment is the Mac mini Docker stack — `docker-compose.prod.yml`
+and this repo's `Caddyfile` — reached through the Tailscale Funnel name
+`eldars-mac-mini.tail92dbf3.ts.net` (Funnel → Caddy on `127.0.0.1:8088`). The k3s
+shape below is **retained design**, not what is serving.
+
+> **2026-12-02 — serving shape corrected.** Cloudflare answered **Error 1016**
+> (origin DNS error) for `knowledge.hrustalq.dev` on 2026-11-30 because the
+> Funnel origin did not resolve. The deployed Worker already targeted the Mac
+> mini, but this document and `deploy/edge/worker.js` still named the retired
+> k3s edge. The serving deployment is the Mac mini compose stack behind the
+> Funnel; the k3s shape below is retained design, not serving.
+
+The retained k3s shape, deployed by Argo CD from
 `hrustalq/homelab`, `k8s/apps/knowledge/`. That directory is a **lift-and-shift
 of [`docker-compose.prod.yml`](../../docker-compose.prod.yml)**: service names,
 images and JVM flags are the same, so the app's config
 (`DATABASE_URL=…@postgres:5432`, `REDIS_URL=…@redis:6379`, …) is unchanged.
 
-| Requirement | How the current deployment satisfies it |
+| Requirement | How the retained k3s deployment satisfies it |
 | --- | --- |
 | Kubernetes | k3s v1.37.2+k3s1, Traefik and ServiceLB disabled in favour of GitOps-installed platform components |
 | GitOps controller | Argo CD 3.6, polling `main` every ~2 minutes; `k8s/apps/*` are Applications in the `apps` project (namespaced resources + `Namespace` only) |
 | Namespace | `knowledge`, created by the kustomization itself |
 | Gateway API | `traefik/traefik-gateway` (HTTP :80, routes from all namespaces), behind MetalLB L2 `192.168.20.200` |
-| Routes | `knowledge.apps.lan` (LAN) and `edge.tail92dbf3.ts.net` with `X-Edge-Host: knowledge.hrustalq.dev` (public), both → `caddy:80` |
+| Routes | `knowledge.apps.lan` (LAN) and `edge.tail92dbf3.ts.net` with `X-Edge-Host: knowledge.hrustalq.dev` (public, retained), both → `caddy:80` |
 | Storage class | `local-path`, 66 GiB over 7 claims, all pinned to `k3s-server` |
 | Secret controller | sealed-secrets 0.41 in `kube-system`; the deploy seals config with `k8s/platform/sealed-secrets/pub-cert.pem` |
 | Network policy enforcement | k3s's embedded kube-router; `networkpolicy.yaml` is default-deny on **ingress**, egress open |
 | Image registry | `ghcr.io/hrustalq/knowledge-{api,api-git,web,admin}`, pulled with a read-only PAT configured cluster-wide |
-| Public edge | Cloudflare Worker (`knowledge.hrustalq.dev`) → Tailscale Funnel `edge.tail92dbf3.ts.net` → Traefik → Caddy. A Cloudflare Tunnel cannot connect from this network (its handshake is filtered on every egress), which is why Funnel is in the path |
+| Public edge | Cloudflare Worker (`knowledge.hrustalq.dev`) → Mac mini Tailscale Funnel `eldars-mac-mini.tail92dbf3.ts.net` → Caddy `127.0.0.1:8088`. A Cloudflare Tunnel cannot connect from this network (its handshake is filtered on every egress), which is why Funnel is in the path |
 | Replicas | exactly **1** for every workload; `apps/*` ignore `replicas` drift so `kubectl scale` survives a sync |
 
-**Consequences of that shape**, which an operator must plan around rather than
+**Consequences of the retained k3s shape**, which an operator must plan around rather than
 discover:
 
 - **No high availability.** One replica per process, one node with the volumes,
@@ -631,7 +643,7 @@ private key — those are the four things to put in a backup today.
 | [`Dockerfile.web`](../../Dockerfile.web) | Node 24 SSR runtime, `PORT=5173`, no Prisma/openssl, healthcheck on `/favicon.svg`. |
 | [`Dockerfile.admin`](../../Dockerfile.admin) | Static SPA served by Caddy on `:8080`, `/healthz`, built with the same pnpm pin. |
 | [`deploy/postgres-roles.sh`](../../deploy/postgres-roles.sh) | The owner/app/superuser split, idempotency, and why an `initdb` script would not do. |
-| [`deploy/edge/worker.js`](../../deploy/edge/worker.js) | The public edge: Funnel origin, the three `X-Knowledge-*` headers, `X-Edge-Host` routing, WebSocket pass-through, `redirect: 'manual'`. |
+| [`deploy/edge/worker.js`](../../deploy/edge/worker.js) | The public edge: the Mac mini Funnel origin (`eldars-mac-mini.tail92dbf3.ts.net`), the three `X-Knowledge-*` headers, `X-Edge-Host` as retained-k3s routing, WebSocket pass-through, `redirect: 'manual'`. |
 | [`.github/workflows/images.yml`](../../.github/workflows/images.yml) | Four `linux/amd64` images, GHCR tags by ref and SHA, the api-git build sharing the api's layers, registry-based build cache. |
 | [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml) | Tag shape and `main` ancestry checks, environment rendering, the `CHANGE_ME`/missing-key gate, sealing into two Secrets at wave `-2`, files synced to `k8s/apps/knowledge/files/`, the homelab commit, the 10-minute public-endpoint check, `concurrency: deploy-production`. |
 | [`docs/versioning.md`](../versioning.md) | Rollback is a retag; migrations are forward-only; the expand/contract rule and Prisma's extra release for a column drop. |

@@ -13,6 +13,17 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- **The assistant's Источники rail no longer pans sideways, and a source's provenance card opens beside it
+  instead of over the list (#1536).** A long page title or web host used to widen a row past the rail's
+  column, giving the whole pane a horizontal scrollbar; titles and hosts now truncate inside the row, which
+  keeps its two-line shape. Hovering or focusing a row opens the card to the left of the rail — flipping to
+  the right only when there is no room, never above or below — so the rows you are reading stay visible. The
+  inline source footer is unchanged.
+
 ## [0.65.0] — 2026-12-02
 
 ### Added

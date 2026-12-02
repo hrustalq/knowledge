@@ -43,6 +43,14 @@ const props = defineProps<{
   variant?: 'chip' | 'row'
   /** A marker in the answer naming this source is hovered or focused. */
   active?: boolean
+  /**
+   * Which side the provenance card opens on. Unset keeps the floating-ui
+   * default (above/below). The sources rail passes `left`, because the card
+   * would otherwise cover the rows underneath it (#1536); collision handling
+   * still flips it to `right` when the left side has no room, and never turns
+   * that flip into an above/below card.
+   */
+  cardSide?: 'left' | 'right'
 }>()
 
 const emit = defineEmits<{
@@ -139,7 +147,19 @@ function onTap(event: MouseEvent) {
       </component>
     </component>
 
-    <component v-if="hasCard" :is="canHover ? HoverCardContent : PopoverContent" class="w-80 p-3 text-sm" :side-offset="8">
+    <!-- The card's side is the caller's: the sources rail opens it to the left
+         (`cardSide`), where it clears the list instead of covering neighbouring
+         rows. One pixel further than the default offset, because a rail row
+         sits 9px inside the rail (a 1px border plus the scroller's padding) and
+         the card must not reach past the rail's own left edge. The chip footer
+         and its `+N` popover pass nothing and keep the default placement. -->
+    <component
+      v-if="hasCard"
+      :is="canHover ? HoverCardContent : PopoverContent"
+      class="w-80 p-3 text-sm"
+      :side-offset="cardSide ? 9 : 8"
+      v-bind="cardSide ? { side: cardSide } : {}"
+    >
       <!-- Page: the receipt for one citation. -->
       <template v-if="page">
         <p class="flex items-start gap-2">
@@ -258,6 +278,9 @@ function onTap(event: MouseEvent) {
   padding: 0.375rem 0.5rem;
   font-size: var(--kn-text-sm);
   flex-wrap: wrap;
+  /* A row is as wide as the rail and no wider: without this, a long title's
+     min-content width propagates up and the scroller pans sideways (#1536). */
+  min-width: 0;
 }
 .kn-source-row:hover,
 .kn-source-row.kn-source-active {
@@ -275,6 +298,7 @@ function onTap(event: MouseEvent) {
    the squeeze and the title vanished. */
 .kn-source-title {
   flex: 1 1 0%;
+  min-width: 0;
 }
 .kn-source-chip .kn-source-title {
   flex: 1 1 auto;
@@ -387,9 +411,14 @@ function onTap(event: MouseEvent) {
   opacity: 0.75;
 }
 .kn-source-row .kn-site-host {
+  /* The second line spans the row at 100%, and the indent under the title is
+     padding rather than a left margin: a margin is added *outside* that 100%
+     basis, so the box came out 26px wider than the rail's content column and
+     gave the whole Источники pane a horizontal scrollbar (#1536). Padding keeps
+     the same indent inside the basis — box-sizing is border-box. */
   flex-basis: 100%;
+  padding-left: 1.625rem;
   min-width: 0;
-  margin-left: 1.625rem;
   font-size: var(--kn-text-caption);
   /* One line. A wrapped URL in a 18rem rail turns every web citation into a
      three-line block and the titles stop being the thing you read. */

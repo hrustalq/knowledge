@@ -832,6 +832,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notes by status, audit runs with the empty-audit rate and p95, failed jobs by stage and model spend over a window (platform admin) */
+        get: operations["AdminNotesController_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces": {
         parameters: {
             query?: never;
@@ -12642,6 +12659,37 @@ export interface components {
             processes: components["schemas"]["AdminProcess"][] | null;
             ticks: components["schemas"]["AdminTick"][] | null;
         };
+        AdminNotesResponse: {
+            hours: number;
+            notes: {
+                total: number;
+                byStatus: {
+                    draft: number;
+                    transcribing: number;
+                    indexing: number;
+                    ready: number;
+                    failed: number;
+                };
+            };
+            audit: {
+                runs: number;
+                succeeded: number;
+                failed: number;
+                running: number;
+                emptyRate: number | null;
+                p95DurationMs: number | null;
+            };
+            jobs: {
+                failed: number;
+                byStage: {
+                    [key: string]: number;
+                };
+            };
+            spend: {
+                calls: number;
+                costs: components["schemas"]["CostAmount"][];
+            };
+        };
         AdminProcess: {
             kind: components["schemas"]["OpsProcessKind"];
             expected: boolean;
@@ -22028,6 +22076,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AdminNotesController_read: {
+        parameters: {
+            query?: {
+                /** @description Hours back from now, 1–720. Omitted: 24 */
+                hours?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNotesResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

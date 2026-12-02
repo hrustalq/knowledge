@@ -839,6 +839,129 @@
       "ticks"
     ]
   },
+  "AdminNotesResponse": {
+    "type": "object",
+    "properties": {
+      "hours": {
+        "type": "number"
+      },
+      "notes": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "byStatus": {
+            "type": "object",
+            "properties": {
+              "draft": {
+                "type": "number"
+              },
+              "transcribing": {
+                "type": "number"
+              },
+              "indexing": {
+                "type": "number"
+              },
+              "ready": {
+                "type": "number"
+              },
+              "failed": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "draft",
+              "transcribing",
+              "indexing",
+              "ready",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "total",
+          "byStatus"
+        ]
+      },
+      "audit": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "number"
+          },
+          "succeeded": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "running": {
+            "type": "number"
+          },
+          "emptyRate": {
+            "type": "number",
+            "nullable": true
+          },
+          "p95DurationMs": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "runs",
+          "succeeded",
+          "failed",
+          "running",
+          "emptyRate",
+          "p95DurationMs"
+        ]
+      },
+      "jobs": {
+        "type": "object",
+        "properties": {
+          "failed": {
+            "type": "number"
+          },
+          "byStage": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "failed",
+          "byStage"
+        ]
+      },
+      "spend": {
+        "type": "object",
+        "properties": {
+          "calls": {
+            "type": "number"
+          },
+          "costs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostAmount"
+            }
+          }
+        },
+        "required": [
+          "calls",
+          "costs"
+        ]
+      }
+    },
+    "required": [
+      "hours",
+      "notes",
+      "audit",
+      "jobs",
+      "spend"
+    ]
+  },
   "AdminProcess": {
     "type": "object",
     "properties": {

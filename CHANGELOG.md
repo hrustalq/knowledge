@@ -17,6 +17,13 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The admin's notes read (#1506, phase 8.3 of voice notes).** `GET /v1/admin/notes` answers how the feature is
+  behaving over a window of `hours` (1–720, default 24, echoed back), platform-admin only and never cached: notes
+  by `NOTE_STATUSES`, `note-auditor` runs with the empty-audit rate and the nearest-rank p95 duration, failed
+  `note_jobs` plus the stage each failed note stopped at, and `note-audit` spend as one `{ micros, currency }` per
+  currency — never one sum across them. It reads the tables the feature already writes and carries no note id,
+  title, transcript or quote: an aggregate that could identify a note would be the admin bypass *The rule* forbids.
+
 - **Per-person note quotas (#1504, phase 8.1 of voice notes).** Notes now carry three budgets per owner —
   `50` notes per rolling day, `600` recorded minutes per rolling 30 days and `300` `note-auditor` runs per
   rolling day by default — and a call over one is answered `429` with `{ reason, limit, retryAfterSec }` in

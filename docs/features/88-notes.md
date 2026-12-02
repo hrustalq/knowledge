@@ -633,9 +633,9 @@ workspace's finding set, which is how an archived page's finding leaves without 
 
 ## Operations
 
-No code ships with this document. When phase 1 lands it introduces:
+The feature ships as env constants, additive migrations, three per-owner quotas and one platform-admin read:
 
-- **Env, all defaulted and off**: `NOTES_ENABLED` (false), `NOTE_AUDIO_RETENTION_DAYS` (90),
+- **Env, all defaulted; the feature switch off**: `NOTES_ENABLED` (false), `NOTE_AUDIO_RETENTION_DAYS` (90),
   `NOTE_AUDIT_MAX_WORKSPACES` (10). Audio format and length ceilings reuse the memo block
   (`MEMO_MAX_BYTES`, `MEMO_MAX_MINUTES`) — one speech pipeline, one ceiling — while retention is personal and gets its
   own name. `TRANSCRIPTION_*` is read unchanged.
@@ -648,10 +648,44 @@ No code ships with this document. When phase 1 lands it introduces:
   `ai_usage.workspace_id` is nullable since #1426, and a note's row carries the note's workspace when it is filed,
   NULL when it is not — so an unfiled note's spend appears in no workspace's usage report. `assertWithinBudget`
   runs against a filed note's workspace before its transcription; an unfiled note has no workspace budget and is
-  ungated until phase 8's personal quota. The re-audit's budget scope is #1394's to settle.
+  gated by the owner's personal quota below. The re-audit spends the same per-owner run bucket.
 - **Teardown**: `Note` joins `WORKSPACE_TEARDOWN` as the new `reference` disposition (with the spec change), and all
   four note models join `USER_TEARDOWN` (new, spec-enforced, each with the disposition the table in *Deletion 1*
   names) whether or not the account-deletion route exists yet.
+
+### Quotas
+
+Three budgets per owner, each env-defaulted and enforced before anything is written:
+
+| env | default | window | counts |
+| --- | --- | --- | --- |
+| `NOTE_QUOTA_NOTES_PER_DAY` | 50 | rolling 24 h | notes created |
+| `NOTE_QUOTA_AUDIO_MINUTES_PER_MONTH` | 600 | rolling 30 days | recorded minutes |
+| `NOTE_QUOTA_AUDIT_RUNS_PER_DAY` | 300 | rolling 24 h | `note-auditor` runs started |
+
+`0` turns a bucket off. A call over one is refused **before** the work starts — `429` with
+`{ statusCode, message, reason, limit, retryAfterSec }`, `reason` one of `note-quota-notes`,
+`note-quota-audio`, `note-quota-audit` — so a refused create writes no note, reserves no recording and queues no
+job, and a refused re-audit queues no pass; the refusal bills nothing. An automatic audit is never refused by the
+runs bucket: the pass reads the workspaces that fit and the rest are recorded on the note as
+`notes.audit_skipped`, so a partial audit says it is partial. The limits are per person, never per workspace, so
+filing a note neither spends nor refunds anyone else's budget.
+
+### Retention
+
+`NOTE_AUDIO_RETENTION_DAYS` (90) is the operator's ceiling and the only retention knob: audio older than it is
+purged (every version) and `audio_purged_at` stamped, while the note, its transcript and its audits are kept until
+the note is deleted. This milestone ships no per-person override — one would sit in `note_settings` beside
+`enabled`, never replace the ceiling. The deletion matrix above is the full answer for every other case.
+
+### The admin read
+
+`GET /v1/admin/notes` (`@PlatformAdmin()`, `no-store`) answers how the feature is behaving over a window of `hours`
+(1–720, default 24), aggregates only: notes by `NOTE_STATUSES`, `note-auditor` runs with the empty-audit rate and the
+nearest-rank p95 duration, failed `note_jobs` and the stage each failed note stopped at, and `note-audit` spend as
+one `{ micros, currency }` per currency. It reads the tables above and carries no note id, title, transcript or
+quote — *The rule*'s "no admin bypass" holds for a count as much as for a page. A note's own progress is already in
+the library list (`status`/`stage`), so there is no second web surface.
 
 ## Open questions
 

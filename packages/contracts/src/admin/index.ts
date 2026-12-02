@@ -1,6 +1,9 @@
 // The platform admin console (#1235): what its routes answer. Every route is
 // `@PlatformAdmin()`; nothing here is shown to a workspace member.
 
+import type { CostAmount } from '@knowledge/contracts/ai';
+import type { NoteStatus } from '@knowledge/contracts/notes';
+
 // --- configuration (#1237) -------------------------------------------------
 
 /**
@@ -206,4 +209,48 @@ export interface AdminErrorResponse {
   group: { fingerprint: string; count: number; firstSeenAt: string; lastSeenAt: string };
   /** The group's newest occurrences, this one among them when recent. */
   recent: AdminErrorOccurrence[];
+}
+
+// --- notes (#1506) ----------------------------------------------------------
+
+/**
+ * How the notes feature is behaving (#1506, docs/features/88 § Operations),
+ * read over the tables that already exist — never what a note says.
+ *
+ * Every field is an aggregate: no note id, title, transcript or quote appears
+ * at any depth. § *The rule* has no admin bypass, so a count is the only thing
+ * this route may know about a note.
+ */
+export interface AdminNotesResponse {
+  /** The window the counts cover, echoed from the query. */
+  hours: number;
+  /** Notes created in the window, and the same rows by lifecycle state. */
+  notes: {
+    total: number;
+    /** Zero-filled over `NOTE_STATUSES`, so a reader never has to know which states exist. */
+    byStatus: Record<NoteStatus, number>;
+  };
+  /** `note-auditor` runs started in the window, whatever settled or is still going. */
+  audit: {
+    runs: number;
+    succeeded: number;
+    failed: number;
+    running: number;
+    /** Succeeded passes that carried no findings ÷ succeeded; null when none succeeded. */
+    emptyRate: number | null;
+    /** Nearest-rank p95 of `finishedAt - startedAt` over succeeded runs; null when none. */
+    p95DurationMs: number | null;
+  };
+  /** Pipeline work that failed in the window, and what it can attribute. */
+  jobs: {
+    failed: number;
+    /** Failed notes by the stage they stopped at; a breakdown, not a partition (a failed note may name no stage). */
+    byStage: Record<string, number>;
+  };
+  /** Model spend in the window; `calls` includes an unpriced call, the cost does not. */
+  spend: {
+    calls: number;
+    /** One entry per currency, never one sum across them; `[]` when no call was priced. */
+    costs: CostAmount[];
+  };
 }

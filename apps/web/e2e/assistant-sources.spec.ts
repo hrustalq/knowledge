@@ -163,6 +163,28 @@ async function openThread(page: Page, sources: unknown[] = SOURCES): Promise<voi
 const moreControl = (page: Page) => page.getByRole('button', { name: /more source/ })
 const panel = (page: Page) => page.locator('[data-slot=popover-content]')
 
+/**
+ * The rail row, the rail and the open provenance card, in one evaluate so the
+ * three boxes are read at the same moment. The card animates in (`zoom-in-95`);
+ * a rect taken mid-animation is 95% of its width, so settle it first.
+ */
+async function railCardBoxes(page: Page) {
+  const card = page.locator('[data-slot=hover-card-content]')
+  await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))))
+  return page.evaluate(() => {
+    const rail = document.querySelector('[data-rail=sources]')!.getBoundingClientRect()
+    const row = document.querySelector('[data-rail=sources] .kn-source-row')!.getBoundingClientRect()
+    const card = document.querySelector('[data-slot=hover-card-content]')!.getBoundingClientRect()
+    return {
+      railLeft: rail.left,
+      rowLeft: row.left,
+      rowRight: row.right,
+      card: { left: card.left, right: card.right, top: card.top, bottom: card.bottom, width: card.width },
+      viewport: { width: innerWidth, height: innerHeight },
+    }
+  })
+}
+
 test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
 })
@@ -384,21 +406,7 @@ test.describe('the Источники rail', () => {
       await expect(card).toHaveCount(1)
       await expect(card).toBeVisible()
       await expect(card).toHaveAttribute('data-side', 'left')
-      // The card animates in (`zoom-in-95`), and a mid-animation rect is 95% of
-      // its width — settle it before measuring, or the width is a flake.
-      await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))))
-
-      const boxes = await page.evaluate(() => {
-        const rail = document.querySelector('[data-rail=sources]')!.getBoundingClientRect()
-        const row = document.querySelector('[data-rail=sources] .kn-source-row')!.getBoundingClientRect()
-        const card = document.querySelector('[data-slot=hover-card-content]')!.getBoundingClientRect()
-        return {
-          railLeft: rail.left,
-          rowLeft: row.left,
-          card: { left: card.left, right: card.right, top: card.top, bottom: card.bottom, width: card.width },
-          viewport: { width: innerWidth, height: innerHeight },
-        }
-      })
+      const boxes = await railCardBoxes(page)
       expect(boxes.card.right).toBeLessThanOrEqual(boxes.railLeft)
       expect(boxes.rowLeft - boxes.card.right).toBeCloseTo(9, 0)
       expect(boxes.card.left).toBeGreaterThanOrEqual(0)
@@ -408,6 +416,42 @@ test.describe('the Источники rail', () => {
       // Everything the rail shows is still there, uncovered.
       await expect(rows.nth(1)).toBeVisible()
       await expect(rail.getByText('docs.engineering.example.com', { exact: false })).toBeVisible()
+
+      // The keyboard opens the same card on the same side: the pointer leaves,
+      // the card closes, and focus alone brings it back to the left.
+      await page.mouse.move(2, 2)
+      await expect(card).toBeHidden()
+      await rows.first().focus()
+      await expect(card).toHaveAttribute('data-side', 'left')
+      const focused = await railCardBoxes(page)
+      expect(focused.card.right).toBeLessThanOrEqual(focused.railLeft)
+      expect(focused.rowLeft - focused.card.right).toBeCloseTo(9, 0)
     })
   }
+
+  // No layout the product can reach puts this rail's left side out of room: it
+  // only renders from `xl`, where at least 976px sits to its left. Pin it just
+  // right of the shell's 256px sidebar (further left and the sidebar intercepts
+  // the pointer) so only 265px remain for a 320px card plus its 9px offset —
+  // the collision flip the component delegates to floating-ui is then actually
+  // exercised: the card must choose the right side, never turn above/below, and
+  // must not clip.
+  test('opens to the right when the left has no room, and stays inside the viewport', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await openThread(page, RAIL_SOURCES)
+    const rows = page.locator('[data-rail=sources] .kn-source-row')
+    await expect(rows).toHaveCount(2)
+    await page.addStyleTag({ content: '[data-rail=sources] { position: fixed; left: 256px; top: 0; height: 100%; }' })
+
+    await rows.first().hover()
+    const card = page.locator('[data-slot=hover-card-content]')
+    await expect(card).toHaveCount(1)
+    await expect(card).toBeVisible()
+    await expect(card).toHaveAttribute('data-side', 'right')
+    const boxes = await railCardBoxes(page)
+    expect(boxes.card.left - boxes.rowRight).toBeCloseTo(9, 0)
+    expect(boxes.card.right).toBeLessThanOrEqual(boxes.viewport.width)
+    expect(boxes.card.top).toBeGreaterThanOrEqual(0)
+    expect(boxes.card.bottom).toBeLessThanOrEqual(boxes.viewport.height)
+  })
 })

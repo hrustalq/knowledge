@@ -1246,13 +1246,13 @@ watch(visibility, (now, before) => {
               v-if="!viewingRevision"
               :detail="detail"
               @update:detail="detail = $event"
-              @reload="load()"
+              @reload="refresh()"
             />
             <p v-else class="text-xs text-muted-foreground">{{ t('verification.headOnly') }}</p>
           </template>
 
           <template #widget-source>
-            <SourceRail :document-id="documentId" :can-edit="mayEdit && !archived" @synced="load()" />
+            <SourceRail :document-id="documentId" :can-edit="mayEdit && !archived" @synced="refresh()" />
           </template>
 
           <!-- What this page *is*: the facts a reader checks before trusting it. -->
@@ -1330,7 +1330,7 @@ watch(visibility, (now, before) => {
             <pre class="overflow-x-auto rounded bg-muted/40 p-2 text-xs">{{ JSON.stringify(content?.frontmatter, null, 2) }}</pre>
           </template>
 
-          <template #widget-revisions><RevisionsView :document-id="documentId" :source-backed="sourceBacked && mayEdit && !archived" @restored="load()" /></template>
+          <template #widget-revisions><RevisionsView :document-id="documentId" :source-backed="sourceBacked && mayEdit && !archived" @restored="refresh()" /></template>
           <template #widget-merge-requests><MergeRequestList :document-id="documentId" /></template>
           <template #widget-conflicts>
             <ConflictsRail :document-id="documentId" />
@@ -1494,7 +1494,7 @@ watch(visibility, (now, before) => {
           <DialogTitle>{{ expandedWidget?.label }} — {{ detail.document.title }}</DialogTitle>
         </DialogHeader>
         <div class="max-h-[70vh] max-sm:max-h-none max-sm:min-h-0 overflow-auto pr-1">
-          <RevisionsView v-if="expanded === 'revisions'" :document-id="documentId" :source-backed="sourceBacked && mayEdit && !archived" @restored="load()" />
+          <RevisionsView v-if="expanded === 'revisions'" :document-id="documentId" :source-backed="sourceBacked && mayEdit && !archived" @restored="refresh()" />
           <MergeRequestList v-else-if="expanded === 'merge-requests'" :document-id="documentId" />
           <!-- Sized under the dialog's own 70vh so the feed keeps the scroll,
                for the same reason it does in the rail. -->

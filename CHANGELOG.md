@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **The editor assistant's chat list stays inside its panel.** The list in the `Ctrl/⌘ J` panel now fills the
+  panel's width instead of sitting in a fixed 16rem column with a divider beside it; long titles truncate, the list
+  cannot be panned sideways, and the row's rename/delete menu stays inside the panel. The `/assistant` page's own
+  rail is unchanged. (#1535)
+
 - **The assistant's Источники rail no longer pans sideways, and a source's provenance card opens beside it
   instead of over the list (#1536).** A long page title or web host used to widen a row past the rail's
   column, giving the whole pane a horizontal scrollbar; titles and hosts now truncate inside the row, which

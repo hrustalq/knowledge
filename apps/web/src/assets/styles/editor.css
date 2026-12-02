@@ -2834,7 +2834,10 @@ select.kn-api-method:focus-visible { outline: 2px solid var(--ring); outline-off
   background: color-mix(in oklch, var(--kn-ai) 12%, transparent);
 }
 
-.kn-ai-threads { min-height: 0; flex: 1; }
+/* The rail's host, not its width: `embedded` makes it fill the panel, and
+   `min-width: 0` lets the flex item shrink with a narrow drawer instead of
+   holding the roster's min-content width (#1535). */
+.kn-ai-threads { min-width: 0; min-height: 0; flex: 1; }
 
 .kn-ai-kbd {
   margin-left: 0.3rem;

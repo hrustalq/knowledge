@@ -55,6 +55,8 @@ async function rereadStanding(): Promise<void> {
 
 let source: EventSource | null = null
 let retryMs = RETRY_MIN_MS
+/** Whether any `onopen` has fired yet, so the next one is a re-open and not the first connect. */
+let opened = false
 
 export const useEventsStore = defineStore('events', {
   state: () => ({
@@ -62,6 +64,12 @@ export const useEventsStore = defineStore('events', {
     lastEvent: null as KnowledgeEvent | null,
     /** Bumped on every event — pages can watch it to refresh themselves. */
     revision: 0,
+    /**
+     * Bumped when a dropped stream comes back, so a page can catch up on the
+     * frames that were sent while it was down. The session's first open is a
+     * connect, not a reconnect, and does not bump it.
+     */
+    reconnects: 0,
   }),
   actions: {
     connect(t: ComposerTranslation) {
@@ -91,6 +99,10 @@ export const useEventsStore = defineStore('events', {
       source = new EventSource(url)
       source.onopen = () => {
         retryMs = RETRY_MIN_MS
+        // The first open is the connect; every later one is a stream that dropped
+        // and came back, which is when the frames sent meanwhile were skipped.
+        if (opened) this.reconnects++
+        else opened = true
       }
       source.onmessage = (msg) => {
         let event: KnowledgeEvent

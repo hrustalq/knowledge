@@ -383,6 +383,12 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **Deploying the edge Worker no longer points production at a dead origin (#1459).** `deploy/edge/worker.js`
+  named the retired k3s edge (`edge.tail92dbf3.ts.net`, which no longer resolves), so a deploy from this tree
+  would have replaced the working Worker and taken `knowledge.hrustalq.dev` back to Cloudflare Error 1016. It now
+  targets `eldars-mac-mini.tail92dbf3.ts.net`, the Mac mini Funnel → Caddy `127.0.0.1:8088` path the deployed
+  Worker already uses; the infrastructure doc states that path and marks the k3s shape as retained design.
+
 - **The admin's notes read now honours the feature's off switch (#1517).** With `NOTES_ENABLED`
   off, `GET /v1/admin/notes` answers the same bare 404 every notes route gives instead of a `200`
   full of zeros; with it on, a platform admin whose own notes are switched off still reads the

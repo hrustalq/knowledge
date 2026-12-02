@@ -57,8 +57,14 @@ function startNewThread() {
 // header offers the same two actions on the open thread — one implementation,
 // one set of wording, whichever control you reached for. `opened` lets the
 // small-screen sheet close itself once a chat has been picked.
-/** In a sheet, whose close sits at the header's right end: leave it room (#1066). */
-defineProps<{ inSheet?: boolean }>()
+/**
+ * `embedded` is for a host that already owns the divider — the editor's AI
+ * panel, the assistant's mobile sheet. It drops the rail's fixed 16rem width
+ * and its right border and takes the host's width instead, so a long title
+ * truncates inside the host rather than widening the roster. `inSheet` only
+ * leaves room for the sheet's own close control (#1066).
+ */
+defineProps<{ inSheet?: boolean; embedded?: boolean }>()
 
 const emit = defineEmits<{
   rename: [AssistantThreadSummary]
@@ -73,7 +79,10 @@ function open(threadId: string) {
 </script>
 
 <template>
-  <div class="flex h-full w-64 shrink-0 flex-col border-r bg-background">
+  <div
+    class="flex h-full flex-col bg-background"
+    :class="embedded ? 'w-full min-w-0' : 'w-64 shrink-0 border-r'"
+  >
     <!-- h-14 so this divider lands on the same line as the chat header's and
          the documents pane's. Three panes, one horizontal rule across them. -->
     <div class="relative flex h-14 shrink-0 items-center border-b px-2" :class="inSheet && 'pr-12'">
@@ -104,15 +113,18 @@ function open(threadId: string) {
       {{ query ? t('chat.noChatsMatch', { query }) : t('chat.noChatsYet') }}
     </p>
 
-    <!-- Virtualized roster: the only part of the rail that scrolls. -->
-    <div v-else v-bind="containerProps" class="quiet-scroll min-h-0 flex-1">
+    <!-- Virtualized roster: the only part of the rail that scrolls. x is clipped
+         because the virtualizer's container only names overflow-y, and a
+         container with one scrolling axis computes the other as auto — a row
+         one pixel too wide would then pan the list sideways (#1535). -->
+    <div v-else v-bind="containerProps" class="quiet-scroll min-h-0 flex-1 overflow-x-hidden">
       <ul v-bind="wrapperProps">
         <li v-for="{ data: thread } in list" :key="thread.id">
           <!-- Square and full-bleed, like the settings and projects rails:
                a rounded card inside a rail reads as a floating object in a
                list of them, and 16rem is too narrow to spend on the inset. -->
           <div
-            class="group/row relative flex items-center border-l-2 transition-colors"
+            class="group/row relative flex min-w-0 items-center border-l-2 transition-colors"
             :class="
               thread.id === assistant.activeThread?.id
                 ? 'border-primary bg-primary/10'

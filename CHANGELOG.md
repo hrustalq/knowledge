@@ -13,6 +13,15 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- **The editor assistant's chat list stays inside its panel.** The list in the `Ctrl/⌘ J` panel now fills the
+  panel's width instead of sitting in a fixed 16rem column with a divider beside it; long titles truncate, the list
+  cannot be panned sideways, and the row's rename/delete menu stays inside the panel. The `/assistant` page's own
+  rail is unchanged. (#1535)
+
 ## [0.65.0] — 2026-12-02
 
 ### Added

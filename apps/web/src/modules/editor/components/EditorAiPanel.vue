@@ -150,6 +150,7 @@ defineExpose({ focus: () => pane.value?.focus(), fill })
 
     <ChatRail
       v-if="view === 'threads'"
+      embedded
       class="kn-ai-threads"
       @rename="dialogs?.rename($event)"
       @delete="dialogs?.remove($event)"

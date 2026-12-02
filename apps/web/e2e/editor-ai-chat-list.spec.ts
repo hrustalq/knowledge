@@ -9,10 +9,18 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 // at the widths the panel appears at: a drawer below 1280, inline from there.
 const API = process.env.E2E_API_URL ?? 'http://localhost:3000'
 const WORKSPACE = '11111111-1111-4111-8111-111111111111'
-/** Wider than the rail can ever be: truncation, not overflow, is what must happen. */
+/**
+ * Wider than the rail can ever be: truncation, not overflow, is what must happen.
+ * Seeded last, so it is the newest row — the virtualizer's first window renders
+ * the top of the roster, and a row below it is not in the DOM at all.
+ */
 const LONG_TITLE = 'The ingestion worker and the revision DAG when one page is reindexed twice in the same day'
 /** No spaces and no hyphens — a single long word truncates just as well. */
 const UNBROKEN_TITLE = 'Supercalifragilisticexpialidocious'.repeat(3)
+/** Oldest of the seeded rows: below the virtualizer's first window, so it only exists once the list scrolls. */
+const SHORT_TITLE = 'A short chat'
+/** Enough rows that the roster is taller than the panel — what makes the scroll real. */
+const FILLERS = 28
 
 let projectId: string
 const threadIds: string[] = []
@@ -23,7 +31,15 @@ test.beforeAll(async ({ request }) => {
   })
   expect(project.ok()).toBe(true)
   ;({ project: { projectId } } = await project.json())
-  for (const title of [LONG_TITLE, UNBROKEN_TITLE, 'A short chat']) {
+  // Oldest first: the panel's roster is newest-first, so the two long rows land
+  // in the virtualizer's first window and SHORT_TITLE stays below it.
+  const titles = [
+    SHORT_TITLE,
+    ...Array.from({ length: FILLERS }, (_, i) => `Roster row ${i + 1} for the scrolling case`),
+    UNBROKEN_TITLE,
+    LONG_TITLE,
+  ]
+  for (const title of titles) {
     const created = await request.post(`${API}/v1/assistant/threads`, { data: { workspaceId: WORKSPACE, title } })
     expect(created.ok()).toBe(true)
     threadIds.push((await created.json()).thread.id)
@@ -69,13 +85,17 @@ function measureRoster(rail: Locator, title: string) {
       return { left: r.left, right: r.right, width: r.width }
     }
     const panel = el.closest('.kn-ai-panel') as HTMLElement | null
+    const editor = el.closest('.kn-page-editor') as HTMLElement | null
     const scroller = el.querySelector('.quiet-scroll') as HTMLElement
     const row = Array.from(el.querySelectorAll('li')).find((li) => (li.textContent ?? '').includes(titleText))
     const label = row?.querySelector('span.truncate') as HTMLElement | null | undefined
+    const labelStyle = label ? getComputedStyle(label) : null
     return {
       viewport: window.innerWidth,
       pageScroll: document.documentElement.scrollWidth,
       panel: panel ? { ...rect(panel)!, clientWidth: panel.clientWidth } : null,
+      /** The panel's declared width, which the slot and the drawer both read. */
+      widthVar: editor ? getComputedStyle(editor).getPropertyValue('--kn-ai-w').trim() : null,
       rail: { ...rect(el)!, borderRight: parseFloat(getComputedStyle(el).borderRightWidth) },
       scroller: {
         ...rect(scroller)!,
@@ -83,7 +103,16 @@ function measureRoster(rail: Locator, title: string) {
         scrollWidth: scroller.scrollWidth,
         overflowX: getComputedStyle(scroller).overflowX,
       },
-      label: label ? { ...rect(label)!, scrollWidth: label.scrollWidth, clientWidth: label.clientWidth } : null,
+      label: label
+        ? {
+            ...rect(label)!,
+            scrollWidth: label.scrollWidth,
+            clientWidth: label.clientWidth,
+            overflow: labelStyle!.overflow,
+            whiteSpace: labelStyle!.whiteSpace,
+            textOverflow: labelStyle!.textOverflow,
+          }
+        : null,
       action: rect(row?.querySelector('button[aria-label^="Actions for"]') ?? null),
     }
   }, title)
@@ -107,9 +136,18 @@ for (const width of [360, 768, 1280, 1440]) {
     // The roster itself cannot be panned and has nothing to pan to.
     expect(m.scroller.overflowX).toBe('hidden')
     expect(m.scroller.scrollWidth).toBeLessThanOrEqual(m.scroller.clientWidth + 1)
+    // The panel keeps its 24rem contract: inline there, and below it the drawer's
+    // own min(24rem, 92vw) — the slot was not widened to make the rail fit.
+    expect(m.widthVar).toBe('24rem')
+    const expected = Math.min(384, m.viewport * 0.92)
+    expect(m.panel!.width).toBeGreaterThanOrEqual(expected - 1)
+    expect(m.panel!.width).toBeLessThanOrEqual(expected + 1)
     // A long title truncates inside the rail rather than widening the row.
     expect(m.label).not.toBeNull()
     expect(m.label!.scrollWidth).toBeGreaterThan(m.label!.clientWidth)
+    expect(m.label!.textOverflow).toBe('ellipsis')
+    expect(m.label!.whiteSpace).toBe('nowrap')
+    expect(m.label!.overflow).toBe('hidden')
     expect(m.label!.right).toBeLessThanOrEqual(m.rail.right + 0.5)
     // The row's hover action stays inside the rail too.
     expect(m.action).not.toBeNull()
@@ -142,6 +180,26 @@ test('the long row still opens, renames and deletes from inside the panel', asyn
   await row.locator('button').first().click()
   await expect(page.locator('.kn-ai-panel .kn-ai-threads')).toHaveCount(0)
   await expect(page.locator('.kn-ai-panel textarea').first()).toBeVisible()
+})
+
+test('the roster still scrolls vertically through the virtualized rows', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(`/create?project=${projectId}`)
+  await hydrated(page)
+  const rail = await openRoster(page, 1280)
+  const scroller = rail.locator('.quiet-scroll')
+
+  const before = await scroller.evaluate((el) => ({ top: el.scrollTop, client: el.clientHeight, total: el.scrollHeight }))
+  expect(before.total).toBeGreaterThan(before.client)
+  expect(before.top).toBe(0)
+  // The last page of rows is only in the DOM once the virtualizer has scrolled to it.
+  await expect(rail.getByText(SHORT_TITLE)).toHaveCount(0)
+
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  await expect.poll(async () => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await expect(rail.getByText(SHORT_TITLE)).toHaveCount(1)
 })
 
 test('the /assistant rail keeps its own 16rem column', async ({ page }) => {

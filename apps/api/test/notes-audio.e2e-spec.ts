@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { CreateNoteResponse, NoteDetail, NoteDetailResponse, NoteStatus } from '@knowledge/contracts';
+import type { CreateNoteResponse, NoteDetail, NoteDetailResponse, NoteSearchResponse, NoteStatus } from '@knowledge/contracts';
 import request from 'supertest';
 import type { NoteRetentionSweeper } from '../src/notes/note-retention.sweeper.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
@@ -128,6 +128,8 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
   let speechPort: number;
   let fixtureDir: string;
   let audio: Buffer;
+  /** The 30-minute recording the milestone case reserves: 1800 s at 32 kbps mono is ~7 MB, and the worker cuts it in three. */
+  let longAudio: Buffer;
 
   const http = () => request(app.getHttpServer());
   const auth = () => ({ Authorization: `Bearer ${session}` });
@@ -142,22 +144,28 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     if (res.status !== 200) throw new Error(`PUT ${res.status}: ${await res.text()}`);
   }
 
-  /** Create an audio note and put its bytes up: the two steps every recording case starts with. */
-  async function reserve(): Promise<string> {
+  /**
+   * Create an audio note and put its bytes up: the two steps every recording case starts with.
+   * `durationSeconds` is the claim the create checks against `MEMO_MAX_MINUTES`; the probe later
+   * replaces it with the file's own length.
+   */
+  async function reserveRecording(bytes: Buffer, durationSeconds: number, filename = 'walk.mp3', title = `Walk ${nonce}`): Promise<string> {
     const created = await http()
       .post('/v1/notes')
       .set(auth())
-      .send({
-        title: `Walk ${nonce}`,
-        audio: { filename: 'walk.mp3', contentType: 'audio/mpeg', sizeBytes: audio.length, durationSeconds: 3 },
-      })
+      .send({ title, audio: { filename, contentType: 'audio/mpeg', sizeBytes: bytes.length, durationSeconds } })
       .expect(ok(201));
     const { note, upload: ticket } = created.body as CreateNoteResponse;
     noteIds.push(note.noteId);
     expect(note).toMatchObject({ source: 'audio', status: 'draft', transcript: null });
     expect(ticket).toMatchObject({ method: 'PUT', headers: { 'Content-Type': 'audio/mpeg' } });
-    await upload(ticket!.url, ticket!.headers, audio);
+    await upload(ticket!.url, ticket!.headers, bytes);
     return note.noteId;
+  }
+
+  /** The three-second case's reservation, kept by name so the earlier cases read as they always did. */
+  async function reserve(): Promise<string> {
+    return reserveRecording(audio, 3);
   }
 
   /** Confirm the bytes landed: the answer is `transcribing`, and the `NoteJob` that will do the work is queued. */
@@ -199,6 +207,11 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     // A real recording, because the worker's ffprobe/ffmpeg are the pipeline under test; three seconds of silence is one chunk.
     await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '3', '-c:a', 'libmp3lame', '-b:a', '32k', source]);
     audio = await readFile(source);
+    // The milestone's 30-minute recording (#1507): same recipe, 1800 seconds, so the 600 s chunking is the
+    // real one — and its size stays inside MEMO_MAX_BYTES, which a two-hour WAV would not.
+    const longSource = join(fixtureDir, 'long.mp3');
+    await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono', '-t', '1800', '-c:a', 'libmp3lame', '-b:a', '32k', longSource]);
+    longAudio = await readFile(longSource);
 
     // The fake server first: its port is the env the app validates once, below.
     speech = createServer(speechHandler(requests));
@@ -444,4 +457,98 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     expect(await prisma.note.count({ where: { ownerId: userId } })).toBe(notes);
     expect(requests.requests).toBe(before);
   });
+
+  /**
+   * The milestone's long recording (#1507, phase 8.4): thirty minutes through the same fake speech server,
+   * the same chunking and the same retention sweep — at the real clock, on this case's own aged row.
+   */
+  it('takes a 30-minute recording through the speech path, bills it once and purges it on retention', async () => {
+    const started = Date.now();
+    const before = requests.requests;
+    // The create checks the *claim* against `MEMO_MAX_MINUTES`, and the worker's probe replaces it with the
+    // file's real length. Claiming 3 s for a 1800 s file is what makes the stored value prove the probe ran:
+    // a create that echoed the claim back would store 3.
+    const id = await reserveRecording(longAudio, 3, 'long.mp3', `Long walk ${nonce}`);
+    await finalize(id);
+
+    const note = await waitFor(id, 'ready', 240_000);
+    expect(note).toMatchObject({ status: 'ready', stage: null, error: null, language: 'ru', source: 'audio' });
+    // 1800 s is cut every 600 s: three chunks, each answered with the same two lines, each shifted by its own offset.
+    const segments = note.transcript!;
+    expect(segments).toHaveLength(6);
+    expect(segments.map((segment) => segment.text)).toEqual([...MASKED, ...MASKED, ...MASKED]);
+    expect(segments.map((segment) => [segment.start, segment.end])).toEqual([
+      [0, 1.5],
+      [1.5, 3],
+      [600, 601.5],
+      [601.5, 603],
+      [1200, 1201.5],
+      [1201.5, 1203],
+    ]);
+    // One call per ten-minute chunk, never one for the whole file: the split is what keeps a provider's cap out of reach.
+    expect(requests.requests).toBe(before + 3);
+
+    const stored = await prisma.note.findUniqueOrThrow({ where: { id }, select: { durationSeconds: true, audioKey: true } });
+    // The probe's rounded seconds, not the 1800 the create claimed.
+    expect(stored.durationSeconds).toBeGreaterThanOrEqual(1799);
+    expect(stored.durationSeconds).toBeLessThanOrEqual(1801);
+    // One usage row for the whole recording, billed at the probed length — not one per chunk.
+    const rows = await until(
+      async () => {
+        const found = await usageRows(started);
+        return found.length ? found : undefined;
+      },
+      'the long transcription’s usage row',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ provider: 'openai-compatible', model: 'whisper-1', ok: true, costMicros: null });
+    expect(rows[0]!.audioSeconds).toBe(stored.durationSeconds);
+
+    // A fresh recording beside the aged one: the sweep must purge the aged row and nothing else. Its own
+    // create and settle happen before the aging below, so it is not due and its audio has to survive the
+    // very same call — an over-eager sweep fails here rather than passing on a single-row database.
+    const survivor = await reserve();
+    await finalize(survivor);
+    await waitFor(survivor, 'ready');
+    const survivorKey = (await prisma.note.findUniqueOrThrow({ where: { id: survivor }, select: { audioKey: true } })).audioKey;
+    expect(survivorKey).toBeTruthy();
+
+    // Retention, in the shipped case's shape: this run ages its own row, refuses a database where anything
+    // else is already due (that audio would be purged for good), and sweeps at the real `now`.
+    const head = await storage.headObject(stored.audioKey!);
+    expect(head?.versionId).toBeTruthy();
+    const days = config.get('NOTE_AUDIO_RETENTION_DAYS', { infer: true });
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - days * 86_400_000);
+    await prisma.note.update({ where: { id }, data: { createdAt: new Date(cutoff.getTime() - 86_400_000) } });
+    const due = await prisma.note.findMany({
+      where: { status: { in: ['ready', 'failed'] }, audioPurgedAt: null, audioKey: { not: null }, createdAt: { lt: cutoff } },
+      select: { id: true },
+    });
+    expect(
+      due.map((row) => row.id),
+      'the retention case needs a database where its own note is the only one past the window — run it against a migrated throwaway database',
+    ).toEqual([id]);
+    await sweeper.sweep(now);
+
+    const stamped = await prisma.note.findUniqueOrThrow({ where: { id }, select: { audioPurgedAt: true } });
+    expect(stamped.audioPurgedAt).toBeInstanceOf(Date);
+    // Only the aged row: the fresh note still resolves its audio, so a sweep that purged every recording
+    // would fail right here.
+    expect(await storage.headObject(survivorKey!)).not.toBeNull();
+    const kept = await prisma.note.findUniqueOrThrow({ where: { id: survivor }, select: { audioPurgedAt: true, status: true } });
+    expect(kept).toMatchObject({ audioPurgedAt: null, status: 'ready' });
+    // Every version: the key stops resolving and the version the upload wrote is unreadable by its own id.
+    expect(await storage.headObject(stored.audioKey!)).toBeNull();
+    await expect(storage.getObjectBytes(stored.audioKey!, head!.versionId)).rejects.toThrow();
+
+    // A note without its recording is still a note: the transcript, the findings and the index survive.
+    const after = (await http().get(`/v1/notes/${id}`).set(auth()).expect(ok(200))).body as NoteDetailResponse;
+    expect(after.note.transcript!.map((segment) => segment.text)).toEqual([...MASKED, ...MASKED, ...MASKED]);
+    expect(after.note.findings).toEqual([]);
+    const found = (await http().get('/v1/notes/search').query({ q: 'Позвони' }).set(auth()).expect(ok(200))).body as NoteSearchResponse;
+    expect(found.hits.map((hit) => hit.noteId)).toContain(id);
+    const gone = await http().get(`/v1/notes/${id}/audio`).set(auth()).expect(ok(410));
+    expect(gone.body.message).toBe(message('note', 'audioGone'));
+  }, 300_000);
 });

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import 'reflect-metadata';
 import { ForbiddenException } from '@nestjs/common';
@@ -95,6 +97,8 @@ function harness(
   data: { notes?: NoteRow[]; jobs?: JobRow[]; runs?: RunRow[]; usage?: UsageRow[] } = {},
 ): { prisma: Record<string, unknown>; service: AdminNotesService } {
   const prisma = {
+    // The array form the service calls: resolve the batch it was handed.
+    $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
     note: { groupBy: vi.fn(async (args: { by: string[]; where?: Record<string, unknown> }) => groupBy(data.notes ?? [], args)) },
     noteJob: { count: vi.fn(async (args: { where?: Record<string, unknown> }) => (data.jobs ?? []).filter((r) => matches(r, args.where)).length) },
     agentRun: { findMany: vi.fn(async (args: { where?: Record<string, unknown> }) => (data.runs ?? []).filter((r) => matches(r, args.where))) },
@@ -245,6 +249,32 @@ describe('AdminNotesService — spend', () => {
       usage: [{ operation: 'note-audit', costCurrency: 'USD', costMicros: null, createdAt: ago(minutes(5)) }],
     });
     expect((await service.read(24)).spend).toEqual({ calls: 1, costs: [] });
+  });
+});
+
+describe('AdminNotesService — one batch', () => {
+  it('issues one $transaction of the five reads and keeps no Promise.all', async () => {
+    const { prisma, service } = seeded();
+    await service.read(24);
+
+    const tx = prisma.$transaction as ReturnType<typeof vi.fn>;
+    expect(tx).toHaveBeenCalledTimes(1);
+    expect(tx.mock.calls[0]![0]).toHaveLength(5);
+
+    // The five reads inside that one batch: two groups over notes, the runs, the failed jobs, the spend.
+    const note = prisma.note as { groupBy: ReturnType<typeof vi.fn> };
+    const jobs = prisma.noteJob as { count: ReturnType<typeof vi.fn> };
+    const runs = prisma.agentRun as { findMany: ReturnType<typeof vi.fn> };
+    const usage = prisma.aiUsage as { groupBy: ReturnType<typeof vi.fn> };
+    expect([
+      note.groupBy.mock.calls.length,
+      runs.findMany.mock.calls.length,
+      jobs.count.mock.calls.length,
+      usage.groupBy.mock.calls.length,
+    ]).toEqual([2, 1, 1, 1]);
+
+    const source = readFileSync(join(import.meta.dirname, '..', 'src', 'admin', 'admin-notes.service.ts'), 'utf8');
+    expect(source).not.toContain('Promise.all');
   });
 });
 

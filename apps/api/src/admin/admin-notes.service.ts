@@ -28,6 +28,10 @@ function p95Of(durations: readonly number[]): number | null {
  * failure stamp (`note_jobs.completedAt`, `notes.updatedAt`), because a note
  * created days ago that failed an hour ago is the failure an operator is
  * looking for.
+ *
+ * The five reads go as one `$transaction` batch, never as concurrent promises:
+ * the report is one unit of work, and a read that fails must fail the report
+ * instead of leaving four promises running behind it.
  */
 @Injectable()
 export class AdminNotesService {
@@ -35,7 +39,7 @@ export class AdminNotesService {
 
   async read(hours: number): Promise<AdminNotesResponse> {
     const since = new Date(Date.now() - hours * 3_600_000);
-    const [notesByStatus, runs, failedJobs, failedByStage, spendByCurrency] = await Promise.all([
+    const [notesByStatus, runs, failedJobs, failedByStage, spendByCurrency] = await this.prisma.$transaction([
       this.prisma.note.groupBy({
         by: ['status'],
         where: { createdAt: { gte: since } },

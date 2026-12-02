@@ -132,12 +132,16 @@ test('a long English title is readable in full on hover, keyboard focus and Esca
   await expect(tip).toBeHidden()
   await expect(subtitle).toBeFocused()
 
+  // Blur dismissal: the tooltip is open when the line has focus, and Tab away
+  // closes it. Re-focus first, because Escape above already closed it.
   await page.keyboard.press('Tab')
   await expect(history).toBeFocused()
-  await expect(tip).toBeHidden()
   await page.keyboard.press('Shift+Tab')
   await expect(subtitle).toBeFocused()
   await expect(tip).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(history).toBeFocused()
+  await expect(tip).toBeHidden()
 })
 
 test('a Russian title truncates and the tooltip carries the whole name', async ({ page }) => {

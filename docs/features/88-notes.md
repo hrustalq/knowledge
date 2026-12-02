@@ -685,7 +685,9 @@ the note is deleted. This milestone ships no per-person override — one would s
 nearest-rank p95 duration, failed `note_jobs` and the stage each failed note stopped at, and `note-audit` spend as
 one `{ micros, currency }` per currency. It reads the tables above and carries no note id, title, transcript or
 quote — *The rule*'s "no admin bypass" holds for a count as much as for a page. A note's own progress is already in
-the library list (`status`/`stage`), so there is no second web surface.
+the library list (`status`/`stage`), so there is no second web surface. While `NOTES_ENABLED` is off the route answers
+the same bare 404 every notes route gives, and the ceiling is the only switch it reads: the caller's own
+`note_settings` row decides a library, not the feature's health.
 
 ## Open questions
 

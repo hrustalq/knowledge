@@ -10,7 +10,9 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
  * whose own switch is ON — the env wins, and the answer is "this route does not
  * exist", never a 403 that would confirm the feature — the MCP tool list carries
  * no notes tool, and memos, which have their own section and no notes ceiling,
- * keep working for the same session.
+ * keep working for the same session. The admin read (#1517) answers the same
+ * bare 404: it reads the ceiling only, so a platform admin whose own switch is
+ * on still meets a route that does not exist.
  *
  * Its own file because `NOTES_ENABLED` is read once, when `env.ts` validates at
  * import: one process cannot be on and off. It is set in `beforeAll` before the
@@ -44,6 +46,9 @@ describe('notes switched off at the ceiling (e2e, #1507)', () => {
   let session: string;
   let sessionId: string;
   let userId: string;
+  let adminUserId: string;
+  let adminSession: string;
+  let adminSessionId: string;
   let apiKey: string;
   let workspaceId: string;
   let projectId: string;
@@ -54,6 +59,8 @@ describe('notes switched off at the ceiling (e2e, #1507)', () => {
   const ok = (code: number) => (res: request.Response) => {
     if (res.status !== code) throw new Error(`${res.status} (wanted ${code}): ${JSON.stringify(res.body)}`);
   };
+  /** The platform admin's own session: the admin read is gated by the ceiling, not by this person. */
+  const adminAuth = () => ({ Authorization: `Bearer ${adminSession}` });
 
   /** One JSON-RPC call over `POST /v1/mcp` with a real key: the stateless door has to answer a bare POST. */
   async function rpc(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -112,6 +119,17 @@ describe('notes switched off at the ceiling (e2e, #1507)', () => {
     session = created.token;
     sessionId = created.session.id;
 
+    // A platform admin of the run's own, with their own switch ON: the ceiling alone is what
+    // turns the admin read off, so a 404 cannot be this person's settings answering (#1517).
+    const admin = await prisma.user.create({
+      data: { email: `notes-off-admin-${nonce}@example.test`, displayName: 'Notes off admin', isAdmin: true, emailVerifiedAt: new Date() },
+    });
+    adminUserId = admin.id;
+    await app.get(NoteSettingsService).setEnabled(adminUserId, true);
+    const adminCreated = await app.get(SessionsService).create(adminUserId);
+    adminSession = adminCreated.token;
+    adminSessionId = adminCreated.session.id;
+
     const minted = (await http().post('/v1/me/api-keys').set(auth()).send({ name: `notes off e2e ${nonce}` }).expect(ok(201))).body as CreateApiKeyResponse;
     apiKey = minted.apiKey;
 
@@ -144,6 +162,11 @@ describe('notes switched off at the ceiling (e2e, #1507)', () => {
         await prisma.workspaceSettings.deleteMany({ where: { workspaceId } });
         await prisma.workspace.deleteMany({ where: { id: workspaceId } });
         await prisma.user.deleteMany({ where: { id: userId } });
+        if (adminUserId) {
+          await prisma.noteSettings.deleteMany({ where: { userId: adminUserId } });
+          if (adminSessionId) await prisma.session.deleteMany({ where: { id: adminSessionId } });
+          await prisma.user.deleteMany({ where: { id: adminUserId } });
+        }
       }
       await app.close();
     }
@@ -174,6 +197,14 @@ describe('notes switched off at the ceiling (e2e, #1507)', () => {
       transcript: [{ i: 0, start: 0, end: 1, text: 'x' }],
     }).expect(ok(404));
     expect((delivery.body as { message: string }).message).toBe('Not Found');
+  }, 30_000);
+
+  it('answers the admin read with a bare 404 for a platform admin whose own switch is on', async () => {
+    // A platform admin whose own switch is on: a 403 would mean "not allowed" and a 200 would
+    // confirm the feature, so the only honest answer is the route not existing (#1517).
+    const res = await http().get('/v1/admin/notes').set(adminAuth()).expect(ok(404));
+    expect((res.body as { message: string }).message).toBe('Not Found');
+    expect(res.body).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
   }, 30_000);
 
   it('offers no notes tool over MCP, while the core tool the key still has is offered', async () => {

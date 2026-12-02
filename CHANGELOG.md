@@ -383,6 +383,11 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **The admin's notes read now honours the feature's off switch (#1517).** With `NOTES_ENABLED`
+  off, `GET /v1/admin/notes` answers the same bare 404 every notes route gives instead of a `200`
+  full of zeros; with it on, a platform admin whose own notes are switched off still reads the
+  aggregate — the report is about the feature's health, not about the caller's library.
+
 - **Deleting a project no longer leaves notes and findings pointing at it (#1505).** A note filed to a project
   carries `project_id` and `workspace_id` as filing hints, and a finding keeps a copy of where its page lived
   when the audit found it; deleting the project left both naming an id that no longer resolves, and moving it

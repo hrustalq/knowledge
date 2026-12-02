@@ -1,4 +1,5 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
+import { API, createChat, createEditorProject, hydrated, openEditorRoster } from './fixtures/editor-ai-panel'
 
 // The editor's AI panel shows the chat roster in place of the chat (#1535).
 // The rail is the one the /assistant page owns — 16rem wide with its own
@@ -7,8 +8,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 // scroller (the virtualizer names only overflow-y, so x computes to auto) could
 // pan sideways the moment a row outgrew it. This gate measures both placements
 // at the widths the panel appears at: a drawer below 1280, inline from there.
-const API = process.env.E2E_API_URL ?? 'http://localhost:3000'
-const WORKSPACE = '11111111-1111-4111-8111-111111111111'
+// Seeding and opening live in `fixtures/editor-ai-panel.ts`, shared with the
+// title tooltip's gate (#1537) rather than copied into it.
+
 /**
  * Wider than the rail can ever be: truncation, not overflow, is what must happen.
  * Seeded last, so it is the newest row — the virtualizer's first window renders
@@ -26,11 +28,7 @@ let projectId: string
 const threadIds: string[] = []
 
 test.beforeAll(async ({ request }) => {
-  const project = await request.post(`${API}/v1/projects`, {
-    data: { workspaceId: WORKSPACE, name: `AI panel ${Date.now()}` },
-  })
-  expect(project.ok()).toBe(true)
-  ;({ project: { projectId } } = await project.json())
+  projectId = await createEditorProject(request)
   // Oldest first: the panel's roster is newest-first, so the two long rows land
   // in the virtualizer's first window and SHORT_TITLE stays below it.
   const titles = [
@@ -39,11 +37,7 @@ test.beforeAll(async ({ request }) => {
     UNBROKEN_TITLE,
     LONG_TITLE,
   ]
-  for (const title of titles) {
-    const created = await request.post(`${API}/v1/assistant/threads`, { data: { workspaceId: WORKSPACE, title } })
-    expect(created.ok()).toBe(true)
-    threadIds.push((await created.json()).thread.id)
-  }
+  for (const title of titles) threadIds.push(await createChat(request, title))
 })
 
 // The roster is per person, so a run that leaves its rows behind fills the
@@ -51,30 +45,6 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => {
   for (const id of threadIds) await request.delete(`${API}/v1/assistant/threads/${id}`)
 })
-
-/** The app is mounted: Vue stamps its app on the container it mounted into, so this is hydration, not SSR. */
-async function hydrated(page: Page) {
-  await page.waitForFunction(() =>
-    Boolean((document.querySelector('#app') as unknown as { __vue_app__?: unknown } | null)?.__vue_app__),
-  )
-}
-
-/** Opens the AI panel on the roster and returns the rail. */
-async function openRoster(page: Page, width: number): Promise<Locator> {
-  if (width >= 768) {
-    await page.locator('.kn-ai-toggle').click()
-  } else {
-    // The toolbar folds the AI button into More on a phone-width bar (#681).
-    await page.getByRole('button', { name: 'More actions' }).click()
-    await page.getByRole('menuitem', { name: 'Assistant' }).click()
-  }
-  const panel = page.locator('.kn-ai-panel')
-  await expect(panel).toBeVisible()
-  await panel.getByRole('button', { name: 'Chats', exact: true }).click()
-  const rail = panel.locator('.kn-ai-threads')
-  await expect(rail.locator('li').filter({ hasText: LONG_TITLE })).toHaveCount(1)
-  return rail
-}
 
 /** One read over the rail, its scroller, the long row's label and its action. */
 function measureRoster(rail: Locator, title: string) {
@@ -123,7 +93,7 @@ for (const width of [360, 768, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto(`/create?project=${projectId}`)
     await hydrated(page)
-    const rail = await openRoster(page, width)
+    const rail = await openEditorRoster(page, width, LONG_TITLE)
     const m = await measureRoster(rail, LONG_TITLE)
 
     // Nothing on the page pans horizontally: the panel is part of the column.
@@ -161,7 +131,7 @@ test('the long row still opens, renames and deletes from inside the panel', asyn
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto(`/create?project=${projectId}`)
   await hydrated(page)
-  const rail = await openRoster(page, 1280)
+  const rail = await openEditorRoster(page, 1280, LONG_TITLE)
   const row = rail.locator('li').filter({ hasText: LONG_TITLE }).first()
 
   await row.hover()
@@ -186,7 +156,7 @@ test('the roster still scrolls vertically through the virtualized rows', async (
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto(`/create?project=${projectId}`)
   await hydrated(page)
-  const rail = await openRoster(page, 1280)
+  const rail = await openEditorRoster(page, 1280, LONG_TITLE)
   const scroller = rail.locator('.quiet-scroll')
 
   const before = await scroller.evaluate((el) => ({ top: el.scrollTop, client: el.clientHeight, total: el.scrollHeight }))

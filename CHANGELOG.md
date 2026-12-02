@@ -17,6 +17,12 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still
+  truncates, but hovering or tabbing to it opens a tooltip with the whole chat title, so a long name — Russian ones
+  especially — no longer leaves its tail unreachable. The tooltip appears only when the line is actually cut off,
+  follows the panel as it resizes, closes on pointer leave, blur and Escape, and stays clear of the panel's own
+  buttons; a title that fits adds no tab stop.
+
 - **The editor assistant's chat list stays inside its panel.** The list in the `Ctrl/⌘ J` panel now fills the
   panel's width instead of sitting in a fixed 16rem column with a divider beside it; long titles truncate, the list
   cannot be panned sideways, and the row's rename/delete menu stays inside the panel. The `/assistant` page's own

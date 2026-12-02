@@ -180,15 +180,15 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
     // so the run hands the app its own fixed 32 bytes — no real secret, and the mint/verify path is the one under test.
     process.env.SETTINGS_ENCRYPTION_KEY = Buffer.alloc(32, 3).toString('base64');
 
-    const [{ createE2eApp }, { NotesWorkerModule }, { PrismaService }, { SessionsService }, { NoteSettingsService }, { StorageService }] =
-      await Promise.all([
-        import('./e2e-app.js'),
-        import('../src/notes/notes-worker.module.js'),
-        import('../src/prisma/prisma.service.js'),
-        import('../src/auth/sessions.service.js'),
-        import('../src/notes/note-settings.service.js'),
-        import('../src/storage/storage.service.js'),
-      ]);
+    // Sequential, never one `Promise.all` (#1516): `NotesWorkerModule` pulls `@nestjs/bullmq` →
+    // `@nestjs/bull-shared`, whose CJS `require('@nestjs/core')` raced `./e2e-app.js`'s ESM load of
+    // the same module — "Cannot require() ES Module … because it is not yet fully loaded".
+    const { createE2eApp } = await import('./e2e-app.js');
+    const { NotesWorkerModule } = await import('../src/notes/notes-worker.module.js');
+    const { PrismaService } = await import('../src/prisma/prisma.service.js');
+    const { SessionsService } = await import('../src/auth/sessions.service.js');
+    const { NoteSettingsService } = await import('../src/notes/note-settings.service.js');
+    const { StorageService } = await import('../src/storage/storage.service.js');
     app = await createE2eApp([NotesWorkerModule]);
     prisma = app.get(PrismaService);
     config = app.get(ConfigService);

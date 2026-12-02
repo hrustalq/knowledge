@@ -225,16 +225,16 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     process.env.TRANSCRIPTION_BASE_URL = `http://127.0.0.1:${speechPort}`;
     process.env.TRANSCRIPTION_SPEAKERS = 'false';
 
-    const [{ createE2eApp }, { NotesWorkerModule }, { PrismaService }, { SessionsService }, { NoteSettingsService }, { NoteRetentionSweeper }, { StorageService }] =
-      await Promise.all([
-        import('./e2e-app.js'),
-        import('../src/notes/notes-worker.module.js'),
-        import('../src/prisma/prisma.service.js'),
-        import('../src/auth/sessions.service.js'),
-        import('../src/notes/note-settings.service.js'),
-        import('../src/notes/note-retention.sweeper.js'),
-        import('../src/storage/storage.service.js'),
-      ]);
+    // Sequential, never one `Promise.all` (#1516): `NotesWorkerModule` pulls `@nestjs/bullmq` →
+    // `@nestjs/bull-shared`, whose CJS `require('@nestjs/core')` raced `./e2e-app.js`'s ESM load of
+    // the same module — "Cannot require() ES Module … because it is not yet fully loaded".
+    const { createE2eApp } = await import('./e2e-app.js');
+    const { NotesWorkerModule } = await import('../src/notes/notes-worker.module.js');
+    const { PrismaService } = await import('../src/prisma/prisma.service.js');
+    const { SessionsService } = await import('../src/auth/sessions.service.js');
+    const { NoteSettingsService } = await import('../src/notes/note-settings.service.js');
+    const { NoteRetentionSweeper } = await import('../src/notes/note-retention.sweeper.js');
+    const { StorageService } = await import('../src/storage/storage.service.js');
     app = await createE2eApp([NotesWorkerModule]);
     prisma = app.get(PrismaService);
     config = app.get(ConfigService);

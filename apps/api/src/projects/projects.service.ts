@@ -68,17 +68,44 @@ const ZERO_COUNTS: ProjectDeletionCounts = {
 };
 
 /**
- * The memo settings that name a project but are not its contents (#901):
- * where a Plaud link imports to, where one picked recording goes, where a memo
- * type files its memos. Each is nullable, and null already means something
- * sensible (auto-import off / the link's project / stays where it arrived), so
- * a deleted project's pointers follow its contents on a move and are nulled
- * otherwise — never left naming an id that no longer resolves.
+ * The rows that name a project but are not its contents (#901, docs/features/88
+ * § Deletion 3): where a Plaud link imports to, where one picked recording
+ * goes, where a memo type files its memos — and a note's filing, with the copy
+ * of it on its findings.
+ *
+ * Each memo setting is nullable, and null already means something sensible
+ * (auto-import off / the link's project / stays where it arrived), so a deleted
+ * project's pointers follow its contents on a move and are nulled otherwise —
+ * never left naming an id that no longer resolves.
+ *
+ * A note is the person's, not the project's: `project_id` and `workspace_id` are
+ * filing hints that carry no rights (§ *The row*), so on a delete both go null
+ * and its audit starts from `all` like any unfiled note's; on a move both follow
+ * the destination. The destination is a row, not an id, because a project moved
+ * across workspaces must carry the note's `workspace_id` with it — today a move
+ * is same-workspace (`requireProjectInWorkspace`), and that day needs only the
+ * destination's row.
+ *
+ * `note_findings.project_id` is a copy of where the page lived when the finding
+ * was written (`note-audit.persist.ts`) and reaches the client even on a
+ * withheld finding, so it takes the same rule. Its `workspace_id` is not a
+ * pointer but the fact of which pass wrote the quote, and a project delete
+ * leaves that workspace alive, so it stays.
  */
-async function repointMemoSettings(tx: Prisma.TransactionClient, projectId: string, to: string | null): Promise<void> {
-  await tx.plaudLink.updateMany({ where: { projectId }, data: { projectId: to } });
-  await tx.plaudImport.updateMany({ where: { projectId }, data: { projectId: to } });
-  await tx.memoType.updateMany({ where: { projectId }, data: { projectId: to } });
+async function repointProjectPointers(
+  tx: Prisma.TransactionClient,
+  project: { id: string; workspaceId: string },
+  to: { id: string; workspaceId: string } | null,
+): Promise<void> {
+  const projectId = to?.id ?? null;
+  await tx.plaudLink.updateMany({ where: { projectId: project.id }, data: { projectId } });
+  await tx.plaudImport.updateMany({ where: { projectId: project.id }, data: { projectId } });
+  await tx.memoType.updateMany({ where: { projectId: project.id }, data: { projectId } });
+  await tx.note.updateMany({
+    where: { projectId: project.id },
+    data: to ? { projectId: to.id, workspaceId: to.workspaceId } : { projectId: null, workspaceId: null },
+  });
+  await tx.noteFinding.updateMany({ where: { projectId: project.id }, data: { projectId } });
 }
 
 /**
@@ -319,7 +346,7 @@ export class ProjectsService {
         await tx.publishedSite.deleteMany({ where: { projectId } });
         // Grants on the project go with it (no FK, house policy).
         await tx.accessGrant.deleteMany({ where: { resourceType: 'project', resourceId: projectId } });
-        await repointMemoSettings(tx, projectId, null);
+        await repointProjectPointers(tx, project, null);
         await tx.project.delete({ where: { id: projectId } });
       });
       await this.recordDeletion(project, actorId, null, counts, []);
@@ -362,7 +389,7 @@ export class ProjectsService {
         });
         await tx.publishedSite.deleteMany({ where: { projectId } });
         await tx.accessGrant.deleteMany({ where: { resourceType: 'project', resourceId: projectId } });
-        await repointMemoSettings(tx, projectId, null);
+        await repointProjectPointers(tx, project, null);
         await tx.project.delete({ where: { id: projectId } });
       });
       await this.recordDeletion(project, actorId, null, counts, [], destroyed);
@@ -382,7 +409,7 @@ export class ProjectsService {
     if (moveContentsTo === projectId) {
       throw new BadRequestException(t('error.project.moveToSelf'));
     }
-    await this.requireProjectInWorkspace(moveContentsTo, project.workspaceId);
+    const destination = await this.requireProjectInWorkspace(moveContentsTo, project.workspaceId);
 
     const droppedGlossaryTerms = await this.glossaryConflicts(projectId, moveContentsTo);
 
@@ -420,7 +447,7 @@ export class ProjectsService {
       await tx.importJob.updateMany({ where: { projectId }, data: { projectId: moveContentsTo } });
       // Memos carry no FK either (#901), and a memo left behind is listed by no screen.
       await tx.memo.updateMany({ where: { projectId }, data: { projectId: moveContentsTo } });
-      await repointMemoSettings(tx, projectId, moveContentsTo);
+      await repointProjectPointers(tx, project, destination);
 
       // The subject is going away, so its watches go with it. Watches on the
       // *documents* are untouched: those pages survive, in a new project.

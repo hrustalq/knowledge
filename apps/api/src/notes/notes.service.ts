@@ -754,26 +754,30 @@ export class NotesService {
   }
 
   /**
-   * Delete the note, its jobs and every audio version (#1427, docs/features/88
-   * § Deletion 4). The row goes first, in one transaction with its `NoteJob`
-   * rows — they carry no FK, so nothing else deletes them with it — and the
-   * purge follows the commit. A purge that ran first and then failed would
-   * leave a live row pointing at bytes nobody can read; a delete first can at
-   * worst leave versions no row names, and those are logged. A failed purge is
-   * therefore not thrown: the caller's delete did happen.
+   * Delete the note and everything the row owns (#1427, docs/features/88
+   * § Deletion 4): its `NoteJob` rows, the `NoteFinding`s whose quotes its audit
+   * copied and the `NoteReference`s its transcript named, then the row —
+   * children before the parent, in one transaction. None of them carries an FK
+   * (house policy), so nothing else would ever delete them with it, and a
+   * deleted note would leave its findings' verbatim quotes of pages behind for
+   * good. The purge follows the commit. A purge that ran first and then failed
+   * would leave a live row pointing at bytes nobody can read; a delete first
+   * can at worst leave versions no row names, and those are logged. A failed
+   * purge is therefore not thrown: the caller's delete did happen.
    *
    * `purgeObjectVersions`, never `deleteObject`: on the versioned bucket a
    * plain delete is a marker, and the recording would stay readable to anyone
    * holding an old version id.
    *
-   * `note_findings` / `note_references` arrive with #1394 and are deleted there
-   * with their FKs' note; the note's vectors are removed here, after the row
-   * (#1395) — an orphan is unreachable through PG's final say, so the delete
-   * must not fail over the store.
+   * The note's vectors are removed here, after the row (#1395) — an orphan is
+   * unreachable through PG's final say, so the delete must not fail over the
+   * store.
    */
   async remove(principal: Principal, id: string): Promise<{ deleted: true }> {
     const row = await this.access.require(principal, id);
     await this.prisma.$transaction(async (tx) => {
+      await tx.noteFinding.deleteMany({ where: { noteId: row.id } });
+      await tx.noteReference.deleteMany({ where: { noteId: row.id } });
       await tx.noteJob.deleteMany({ where: { noteId: row.id } });
       await tx.note.delete({ where: { id: row.id } });
     });

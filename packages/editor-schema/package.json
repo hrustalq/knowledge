@@ -35,6 +35,7 @@
   "devDependencies": {
     "@knowledge/tsconfig": "workspace:*",
     "@types/turndown": "^5.0.6",
-    "typescript": "^5.7.0"
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript7": "npm:typescript@^7.0.2"
   }
 }

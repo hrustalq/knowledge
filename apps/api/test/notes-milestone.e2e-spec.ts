@@ -446,10 +446,11 @@ describe('the two-workspace notes audit, end to end (e2e, #1507)', () => {
     expect(await prisma.agentRun.count({ where: { subjectKey: `note:${id}` } })).toBe(runsBefore);
 
     // Nothing in the answer names B's page any more: the stored finding survives (a pass that never ran
-    // replaces nothing) and reads `withheld`, which strips the page's id, title, link and quote.
-    for (const entry of findingsOf(second).filter((view) => view.workspaceId === wsB)) {
-      expect(entry).toMatchObject({ state: 'withheld', documentId: null, revisionId: null, title: null, url: null, quote: null });
-    }
+    // replaces nothing) and reads `withheld`, which strips the page's id, title, link and quote. The row
+    // set is asserted first — a dropped row would make the loop below vacuous.
+    const withheld = findingsOf(second).filter((view) => view.workspaceId === wsB);
+    expect(withheld).toHaveLength(1);
+    expect(withheld[0]).toMatchObject({ state: 'withheld', documentId: null, revisionId: null, title: null, url: null, quote: null });
     expect(JSON.stringify(second.findings)).not.toContain(pageB);
     expect(JSON.stringify(second.findings)).not.toContain(QUOTE);
 
@@ -467,14 +468,15 @@ describe('the two-workspace notes audit, end to end (e2e, #1507)', () => {
       const { requestId: _requestId, timestamp: _timestamp, path: _path, ...rest } = body;
       return rest;
     };
-    const cases: Array<[string, string, (url: string) => request.Test]> = [
-      ['get', `/v1/notes/${id}`, () => http().get(`/v1/notes/${id}`)],
-      ['audio', `/v1/notes/${id}/audio`, () => http().get(`/v1/notes/${id}/audio`)],
-      ['re-audit', `/v1/notes/${id}/re-audit`, () => http().post(`/v1/notes/${id}/re-audit`)],
+    const cases: Array<[string, (noteId: string) => request.Test]> = [
+      ['get', (noteId) => http().get(`/v1/notes/${noteId}`)],
+      ['audio', (noteId) => http().get(`/v1/notes/${noteId}/audio`)],
+      ['re-audit', (noteId) => http().post(`/v1/notes/${noteId}/re-audit`)],
     ];
-    for (const [name, url, call] of cases) {
-      const stranger = await call(url).set(as(sessionC)).expect(ok(404));
-      const missing = await call(url.replace(id, missingId)).set(as(sessionC)).expect(ok(404));
+    for (const [name, call] of cases) {
+      const stranger = await call(id).set(as(sessionC)).expect(ok(404));
+      // A different id each time: the missing-note answer is compared as a body, not assumed.
+      const missing = await call(missingId).set(as(sessionC)).expect(ok(404));
       // Never a 403 that confirms the id, and the same body a missing note answers.
       expect(comparable(stranger.body as Record<string, unknown>), name).toEqual(comparable(missing.body as Record<string, unknown>));
       expect((stranger.body as { message: string }).message, name).toBe('Not Found');

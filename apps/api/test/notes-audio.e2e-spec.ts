@@ -465,7 +465,10 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
   it('takes a 30-minute recording through the speech path, bills it once and purges it on retention', async () => {
     const started = Date.now();
     const before = requests.requests;
-    const id = await reserveRecording(longAudio, 1800, 'long.mp3', `Long walk ${nonce}`);
+    // The create checks the *claim* against `MEMO_MAX_MINUTES`, and the worker's probe replaces it with the
+    // file's real length. Claiming 3 s for a 1800 s file is what makes the stored value prove the probe ran:
+    // a create that echoed the claim back would store 3.
+    const id = await reserveRecording(longAudio, 3, 'long.mp3', `Long walk ${nonce}`);
     await finalize(id);
 
     const note = await waitFor(id, 'ready', 240_000);
@@ -501,6 +504,15 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
     expect(rows[0]).toMatchObject({ provider: 'openai-compatible', model: 'whisper-1', ok: true, costMicros: null });
     expect(rows[0]!.audioSeconds).toBe(stored.durationSeconds);
 
+    // A fresh recording beside the aged one: the sweep must purge the aged row and nothing else. Its own
+    // create and settle happen before the aging below, so it is not due and its audio has to survive the
+    // very same call — an over-eager sweep fails here rather than passing on a single-row database.
+    const survivor = await reserve();
+    await finalize(survivor);
+    await waitFor(survivor, 'ready');
+    const survivorKey = (await prisma.note.findUniqueOrThrow({ where: { id: survivor }, select: { audioKey: true } })).audioKey;
+    expect(survivorKey).toBeTruthy();
+
     // Retention, in the shipped case's shape: this run ages its own row, refuses a database where anything
     // else is already due (that audio would be purged for good), and sweeps at the real `now`.
     const head = await storage.headObject(stored.audioKey!);
@@ -521,6 +533,11 @@ describe('a recorded note, end to end (e2e, #1428)', () => {
 
     const stamped = await prisma.note.findUniqueOrThrow({ where: { id }, select: { audioPurgedAt: true } });
     expect(stamped.audioPurgedAt).toBeInstanceOf(Date);
+    // Only the aged row: the fresh note still resolves its audio, so a sweep that purged every recording
+    // would fail right here.
+    expect(await storage.headObject(survivorKey!)).not.toBeNull();
+    const kept = await prisma.note.findUniqueOrThrow({ where: { id: survivor }, select: { audioPurgedAt: true, status: true } });
+    expect(kept).toMatchObject({ audioPurgedAt: null, status: 'ready' });
     // Every version: the key stops resolving and the version the upload wrote is unreadable by its own id.
     expect(await storage.headObject(stored.audioKey!)).toBeNull();
     await expect(storage.getObjectBytes(stored.audioKey!, head!.versionId)).rejects.toThrow();

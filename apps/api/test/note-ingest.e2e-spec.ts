@@ -428,9 +428,10 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
    *
    * The link is the shipped case's public URL, not a local server: `NotesService.create` refuses any address
    * that is not the public internet (`safe-url.ts`, `urlNotHttps`/`urlPrivate`), so a `node:http` server on
-   * 127.0.0.1 could never reach this route. The fetch itself is not what this case asserts — the rows are
-   * written by the create, before any byte moves — so a link that settles `failed` at `fetching` proves the
-   * same idempotency a fetchable one would.
+   * 127.0.0.1 could never reach this route. What this case asserts is the rows, and they are written by the
+   * create before any byte moves; the link answers 200 `text/html` with no extension notes take, so the
+   * worker refuses it at `fetching` and the note never settles `ready` — the same idempotency holds either
+   * way, and the case waits for that failure before it asserts an absence.
    */
   it('queues one transcribe job for an audio-shaped delivery, and the replay duplicates neither note nor job', async () => {
     const externalId = `audio-replay-${nonce}`;
@@ -456,8 +457,20 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
     expect(second.body).toEqual(first.body);
 
     expect(await prisma.note.count({ where: { ownerId: userId, source: 'zoom', externalId } })).toBe(1);
+    // The attempt settles before the absence checks: a 200 `text/html` answer with no extension notes take is
+    // refused at `fetching`, so the worker is done and a late audit claim or object write cannot hide.
+    const settled = await until(
+      async () => {
+        const note = await detail(noteId);
+        return note.status === 'failed' ? note : undefined;
+      },
+      `note ${noteId} to settle its refused fetch`,
+    );
+    expect(settled).toMatchObject({ status: 'failed', stage: 'fetching' });
     // Still exactly one job, of either status: the replay queued no second transcription.
     expect(await prisma.noteJob.count({ where: { noteId } })).toBe(1);
+    // And no audit was claimed when the attempt ended, because it never transcribed.
+    expect(await prisma.noteJob.count({ where: { noteId, type: 'audit' } })).toBe(0);
     // No second audio object either: the note names none, and the key a fetched recording would land on is empty.
     const row = await prisma.note.findUniqueOrThrow({ where: { id: noteId }, select: { audioKey: true } });
     expect(row.audioKey).toBeNull();

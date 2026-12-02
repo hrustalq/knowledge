@@ -133,8 +133,13 @@ jobs:
       # whose name the `notes-` filter does not match. Both run before the worker/API/web processes
       # start, like Hindsight above, so nothing else is consuming the queues they use. Not part of
       # `make verify`: e2e needs infra, and these are the specs that need it.
+      #
+      # Serial files: notes-audio and notes-milestone each boot their own `note` queue consumer, and both
+      # sit on this job's one Redis — in parallel, either process can claim the other's job and fail it
+      # with its own env (a transcribe job needs the fake speech server the other file owns). Measured:
+      # the pair overlapped and three audio cases went red; serial, they are deterministic.
       - name: Notes e2e
-        run: pnpm --filter @knowledge/api run test:e2e notes-
+        run: pnpm --filter @knowledge/api run test:e2e notes- --no-file-parallelism
 
       - name: Note ingest e2e
         run: pnpm --filter @knowledge/api run test:e2e note-ingest

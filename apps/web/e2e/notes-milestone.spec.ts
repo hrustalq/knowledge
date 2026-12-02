@@ -137,7 +137,11 @@ test.afterEach(async ({ page }) => {
 
 test.beforeAll(async ({ request }) => {
   const me = await expectOk(await request.get(`${API}/v1/me`), 'GET /v1/me')
-  switchWasEnabled = ((await me.json()) as { notesEnabled?: boolean }).notesEnabled === true
+  // Observed, never assumed: an answer without the field leaves the state
+  // unknown, and the teardown then writes nothing — the switch is the person's,
+  // and a `false` invented here would be written over a stored `true`.
+  const notesEnabled = ((await me.json()) as { notesEnabled?: boolean }).notesEnabled
+  switchWasEnabled = typeof notesEnabled === 'boolean' ? notesEnabled : null
   await switchNotes(request, true)
 
   const workspace = await seedWorkspace(request, `Notes milestone ${RUN}`, (created) => {

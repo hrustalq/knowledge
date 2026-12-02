@@ -153,6 +153,19 @@ const moreShort = computed(() => t('assistant.moreSourcesShort', { n: overflow.v
 /** The current open was the pointer resting on the control, not a press. */
 let openedByHover = false
 let hoverTimer: ReturnType<typeof setTimeout> | null = null
+/** Where the pointer last was, and where it was when the panel was dismissed. */
+let pointerAt: { x: number; y: number } | null = null
+/**
+ * The point at which the panel was dismissed while the pointer has not moved.
+ *
+ * Closing removes whatever covered the control — the panel, or a row's card
+ * that opened over it when the panel took focus — and the browser answers with
+ * a `pointerleave` and a `pointerenter` on the button at the very same
+ * coordinates. That pair is not a reader hovering back: acting on it re-opens,
+ * a quarter second later, the panel Escape just closed. Only a pointer that
+ * has moved to another point may undo a dismissal.
+ */
+let dismissedAt: { x: number; y: number } | null = null
 /**
  * The chip's own card waits this long before it opens; the panel follows it, so
  * both surfaces of one footer feel like the same control. It is also what keeps
@@ -168,9 +181,15 @@ function clearHoverTimer() {
   hoverTimer = null
 }
 
-/** Pointer enters the control or the panel: cancel a pending close, open after a beat if closed. */
-function hoverEnter() {
+/**
+ * Pointer enters the control or the panel: cancel a pending close, open after a
+ * beat if closed — unless it is the same pointer at the point it dismissed from.
+ */
+function hoverEnter(event: PointerEvent) {
   if (!canHover.value) return
+  pointerAt = { x: event.clientX, y: event.clientY }
+  if (dismissedAt && dismissedAt.x === pointerAt.x && dismissedAt.y === pointerAt.y) return
+  dismissedAt = null
   clearHoverTimer()
   if (moreOpen.value) return
   hoverTimer = setTimeout(() => {
@@ -181,6 +200,19 @@ function hoverEnter() {
     openedByHover = true
     moreOpen.value = true
   }, HOVER_OPEN_MS)
+}
+
+/**
+ * A move proves the pointer is live only if it goes somewhere else: one
+ * reported at the dismissed point itself is the same phantom as the entry, so
+ * the panel stays closed until the pointer actually travels. Then the hover is
+ * re-armed with the same beat an entry gets.
+ */
+function hoverMove(event: PointerEvent) {
+  pointerAt = { x: event.clientX, y: event.clientY }
+  if (!dismissedAt) return
+  if (dismissedAt.x === pointerAt.x && dismissedAt.y === pointerAt.y) return
+  hoverEnter(event)
 }
 
 /** Pointer left the control, the panel or a card: close after the grace period. */
@@ -219,10 +251,13 @@ function keepsPanelOpen(target: Element): boolean {
 
 /**
  * While the panel is open, a pointer over the panel, the control or any card
- * keeps it up; anywhere else starts the close.
+ * keeps it up; anywhere else starts the close. Every move also records where
+ * the pointer is — the cards are portalled, so their moves reach no handler of
+ * ours, and a dismissal has to know the point the pointer actually occupied.
  */
 function onDocumentPointerMove(event: PointerEvent) {
   if (!moreOpen.value || !canHover.value) return
+  pointerAt = { x: event.clientX, y: event.clientY }
   const target = event.target as Element | null
   if (target && keepsPanelOpen(target)) clearHoverTimer()
   else scheduleHoverClose()
@@ -248,7 +283,9 @@ onBeforeUnmount(() => {
 function onOpenChange(next: boolean) {
   if (next) clearHoverTimer()
   // Any open or close the popover reports belongs to a press or a dismissal,
-  // not to the pointer resting.
+  // not to the pointer resting. A close while the pointer has not moved is the
+  // one a phantom enter must not undo, so remember where it was.
+  else dismissedAt = pointerAt
   openedByHover = false
   moreOpen.value = next
 }
@@ -514,6 +551,7 @@ function saveEdit() {
                 :aria-label="moreLabel"
                 :title="moreLabel"
                 @pointerenter="hoverEnter"
+                @pointermove="hoverMove"
                 @pointerleave="hoverLeave"
               >
                 {{ moreShort }}
@@ -534,6 +572,7 @@ function saveEdit() {
                 ref="morePanel"
                 class="max-h-[60vh] overflow-y-auto p-1"
                 @pointerenter="hoverEnter"
+                @pointermove="hoverMove"
                 @pointerleave="hoverLeave"
               >
                 <ul class="space-y-0.5">

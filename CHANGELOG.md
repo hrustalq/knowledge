@@ -383,6 +383,16 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **Deploying the edge Worker no longer hard-codes its origin (#1383).** `deploy/edge/worker.js` carried one `ORIGIN`
+  constant, so moving the Worker between the Mac mini Funnel and the retained k3s route took a code edit, and the
+  one constant could not describe both. The Worker now reads an `EDGE_ORIGIN` plain-text binding (an `https://` URL
+  with trailing slashes trimmed; anything malformed falls back) and `deploy.sh` uploads and validates it, with the
+  Mac mini Funnel as the default. New `docs/edge-worker.md` documents both paths. Refs #1383 / #1459.
+
+- **A chat call on gen-api's default model no longer fails (#1384).** gen-api retired `gpt-4-1`, so a provider left
+  on the shipped default failed before answering. The default is now `gpt-6-2-sol`, priced against gen-api's own
+  billing (636/2282 ₽ per 1M prompt/completion tokens), and the capability rule and tests follow it. Refs #1384.
+
 - **Deploying the edge Worker no longer points production at a dead origin (#1459).** `deploy/edge/worker.js`
   named the retired k3s edge (`edge.tail92dbf3.ts.net`, which no longer resolves), so a deploy from this tree
   would have replaced the working Worker and taken `knowledge.hrustalq.dev` back to Cloudflare Error 1016. It now

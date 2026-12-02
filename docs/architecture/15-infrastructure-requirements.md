@@ -221,7 +221,8 @@ shape below is **retained design**, not what is serving.
 > Funnel origin did not resolve. The deployed Worker already targeted the Mac
 > mini, but this document and `deploy/edge/worker.js` still named the retired
 > k3s edge. The serving deployment is the Mac mini compose stack behind the
-> Funnel; the k3s shape below is retained design, not serving.
+> Funnel; `worker.js` now defaults there, and the k3s shape below is retained
+> design, not serving — reachable only through an explicit `EDGE_ORIGIN`.
 
 The retained k3s shape, deployed by Argo CD from
 `hrustalq/homelab`, `k8s/apps/knowledge/`. That directory is a **lift-and-shift

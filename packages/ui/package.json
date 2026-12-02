@@ -19,8 +19,8 @@
   },
   "dependencies": {
     "@floating-ui/vue": "^1.1.11",
-    "@lucide/vue": "^1.82.0",
-    "@tanstack/vue-virtual": "^3.13.54",
+    "@lucide/vue": "^1.84.0",
+    "@tanstack/vue-virtual": "^3.13.55",
     "@vueuse/core": "^14.4.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

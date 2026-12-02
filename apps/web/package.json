@@ -31,7 +31,7 @@
     "@knowledge/ui": "workspace:*",
     "@knowledge/workflow": "workspace:*",
     "@tanstack/vue-query": "^5.108.4",
-    "@tanstack/vue-virtual": "^3.13.54",
+    "@tanstack/vue-virtual": "^3.13.55",
     "@tiptap/core": "^3.35.1",
     "@tiptap/extension-code-block-lowlight": "^3.35.1",
     "@tiptap/extension-collaboration": "3.35.1",

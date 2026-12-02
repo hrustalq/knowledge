@@ -63,7 +63,7 @@
     "class-validator": "^0.15.1",
     "defuddle": "^0.19.13",
     "diff": "^9.0.0",
-    "docx": "^9.16.1",
+    "docx": "^9.16.2",
     "exceljs": "4.4.0",
     "fflate": "^0.8.3",
     "gray-matter": "^4.0.3",

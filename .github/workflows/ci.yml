@@ -222,6 +222,17 @@ jobs:
           boot mcp '"serverInfo"' \
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
 
+      # The notes browser gate (#1508) re-owns one note in the database to prove
+      # owner isolation: `AUTH_MODE=none` answers the dev principal before any
+      # token is read, so no route can make the browser a second person. The URL
+      # is the job's own database, derived here rather than written by hand, and
+      # masked so it never reaches a log.
+      - name: E2E_DATABASE_URL for the notes browser gate
+        run: |
+          URL=$(sed -n 's/^DATABASE_URL=//p' apps/api/.env)
+          echo "::add-mask::$URL"
+          echo "E2E_DATABASE_URL=$URL" >> "$GITHUB_ENV"
+
       - name: Playwright
         run: pnpm --filter @knowledge/web run test:e2e
         env:

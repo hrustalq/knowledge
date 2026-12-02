@@ -27,7 +27,7 @@ import { whenIdle } from '@/shared/utils/hydration'
 import { useAuthStore } from '@/stores/auth'
 import { useFeaturesStore } from '@/stores/features'
 import { usePermissionsStore } from '@/stores/permissions'
-import { HOME_NAV, KNOWLEDGE_NAV, PRIMARY_NAV, SETTINGS_NAV } from '@/app/shell/nav'
+import { HOME_NAV, KNOWLEDGE_NAV, NOTES_NAV, PRIMARY_NAV, SETTINGS_NAV } from '@/app/shell/nav'
 import { refusal } from './index'
 
 /** Long enough that a warm navigation never flashes a bar or a spinner. */
@@ -42,7 +42,7 @@ const MAX_PAGE_PREFETCH = 2
 /** Every tree row first, then the rail top to bottom (the knowledge group opens closed). */
 const SEED = [
   '/documents/:id',
-  ...[HOME_NAV, ...PRIMARY_NAV, ...KNOWLEDGE_NAV, SETTINGS_NAV].map((l) => l.to),
+  ...[HOME_NAV, NOTES_NAV, ...PRIMARY_NAV, ...KNOWLEDGE_NAV, SETTINGS_NAV].map((l) => l.to),
 ]
 
 /** The navigation that has been waiting longer than SLOW_MS, or null. */

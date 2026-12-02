@@ -296,6 +296,8 @@ export type I18nTranslations = {
         "testerDesc": string;
         "secretary": string;
         "secretaryDesc": string;
+        "noteAuditor": string;
+        "noteAuditorDesc": string;
         "interpreter": string;
         "interpreterDesc": string;
         "scaffolder": string;
@@ -330,6 +332,15 @@ export type I18nTranslations = {
             "noModel": string;
             "summary": string;
             "sourceLabel": string;
+        };
+        "noteAudit": {
+            "noNote": string;
+            "noModel": string;
+            "nothingToAudit": string;
+            "summary": string;
+            "proposalTitleContradiction": string;
+            "proposalTitleStale": string;
+            "proposalDetail": string;
         };
         "charting": {
             "disabled": string;
@@ -1020,6 +1031,37 @@ export type I18nTranslations = {
             "analysisFailed": string;
             "notRetryable": string;
         };
+        "note": {
+            "unsupportedFormat": string;
+            "tooLarge": string;
+            "tooLong": string;
+            "uploadMissing": string;
+            "alreadyUploaded": string;
+            "audioGone": string;
+            "oneSource": string;
+            "unfiledConflict": string;
+            "transcriptionFailed": string;
+            "audioMissing": string;
+            "notRetryable": string;
+            "audioUrlFailed": string;
+            "urlInvalid": string;
+            "urlNotHttps": string;
+            "urlUnresolved": string;
+            "urlPrivate": string;
+            "notAuditable": string;
+            "auditDisabled": string;
+            "auditRunning": string;
+            "auditNoteMissing": string;
+            "speaker": string;
+            "ingestUnauthorized": string;
+            "ingestSource": string;
+            "ingestTooLarge": string;
+            "ingestRateLimited": string;
+            "ingestKeyExists": string;
+            "ingestKeyRevoked": string;
+            "externalIdExists": string;
+            "providerCheckFailed": string;
+        };
         "ingestionJob": {
             "notFound": string;
         };
@@ -1125,6 +1167,7 @@ export type I18nTranslations = {
             "upstreamError": string;
             "flowAnswerStale": string;
             "levelUnavailable": string;
+            "handoffStale": string;
             "upstreamNoCredit": string;
             "upstreamAuth": string;
             "unreachable": string;

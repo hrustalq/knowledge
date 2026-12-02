@@ -95,6 +95,10 @@ jobs:
           cp .env.example .env
           cp .env.example apps/api/.env
           echo "COLLAB_ENABLED=true" >> apps/api/.env
+          # Notes (#1455): .env.example ships the ceiling off, and every
+          # /v1/notes route answers 404 while it is off — the browser gate
+          # seeds through those routes, so this job lifts it.
+          echo "NOTES_ENABLED=true" >> apps/api/.env
 
       - name: Infra
         run: docker compose up -d postgres minio minio-init redis arcadedb
@@ -121,6 +125,31 @@ jobs:
         run: |
           for i in $(seq 1 30); do curl -sf http://localhost:2480/api/v1/ready && break; sleep 2; done
           pnpm --filter @knowledge/api run test:e2e hindsight-compat
+
+      # Notes (#1507, phase 8.4). Two steps, because the filter is a substring of the file name:
+      # `notes-` collects notes-audio (the 30-minute recording and its retention), notes-milestone (the
+      # two-workspace audit and owner isolation), notes-mcp (the external key) and notes-off (the ceiling,
+      # set before the import so it is its own process); `note-ingest` collects the signed-ingest spec,
+      # whose name the `notes-` filter does not match. Both run before the worker/API/web processes
+      # start, like Hindsight above, so nothing else is consuming the queues they use. Not part of
+      # `make verify`: e2e needs infra, and these are the specs that need it.
+      #
+      # Serial files: notes-audio and notes-milestone each boot their own `note` queue consumer, and both
+      # sit on this job's one Redis — in parallel, either process can claim the other's job and fail it
+      # with its own env (a transcribe job needs the fake speech server the other file owns). Measured:
+      # the pair overlapped and three audio cases went red; serial, they are deterministic.
+      #
+      # ffmpeg: notes-audio generates real recordings (3 s and 1800 s) because the worker's own ffprobe and
+      # chunking are the pipeline under test. The ubuntu runner image does not ship it, and this is the
+      # first time those specs run in CI — without the install the suite dies at spawn ENOENT.
+      - name: ffmpeg for the notes audio fixtures
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Notes e2e
+        run: pnpm --filter @knowledge/api run test:e2e notes- --no-file-parallelism
+
+      - name: Note ingest e2e
+        run: pnpm --filter @knowledge/api run test:e2e note-ingest
 
       # From each app's own directory: the API writes its i18n types relative to cwd.
       # The worker goes first: it creates the graph schema, and the SSR pass
@@ -193,8 +222,26 @@ jobs:
           boot mcp '"serverInfo"' \
             '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
 
+      # The notes browser gate (#1508) re-owns one note in the database to prove
+      # owner isolation: `AUTH_MODE=none` answers the dev principal before any
+      # token is read, so no route can make the browser a second person. The URL
+      # is the job's own database, derived here rather than written by hand, and
+      # masked so it never reaches a log.
+      - name: E2E_DATABASE_URL for the notes browser gate
+        run: |
+          URL=$(sed -n 's/^DATABASE_URL=//p' apps/api/.env)
+          echo "::add-mask::$URL"
+          echo "E2E_DATABASE_URL=$URL" >> "$GITHUB_ENV"
+
+      # One worker, because three notes specs share the person's notes switch:
+      # `notes-providers.spec.ts` turns it off inside its own case, and the 5.4
+      # and 8.5 gates each restore the state they observed — which on a fresh
+      # database is off. In parallel files that is one spec switching the
+      # library out from under another: measured on this branch, `notes` at
+      # three workers failed one case, and the same 32 tests at one worker all
+      # passed in 1.1 min.
       - name: Playwright
-        run: pnpm --filter @knowledge/web run test:e2e
+        run: pnpm --filter @knowledge/web run test:e2e --workers=1
         env:
           CI: 'true'
 

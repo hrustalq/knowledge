@@ -8,17 +8,21 @@ import { BookMarked, ChevronRight, Inbox, Library } from 'lucide-vue-next'
 import { SwitcherCreateDialog } from '@/modules/projects'
 import { Collapse } from '@knowledge/ui/collapse'
 import { usePermission } from '@/stores/permissions'
+import { useAuthStore } from '@/stores/auth'
 import { useFeaturesStore } from '@/stores/features'
 import { useLayoutStore } from '@/stores/layout'
 import ScopeSwitcher from './ScopeSwitcher.vue'
 import SidebarPanes from './SidebarPanes.vue'
 import SidebarResizeHandle from './SidebarResizeHandle.vue'
 import SidebarNavLink from './SidebarNavLink.vue'
-import { HOME_NAV, KNOWLEDGE_NAV, NAV_CURRENT, NAV_IDLE, PRIMARY_NAV, SETTINGS_NAV, type NavItem } from './nav'
+import { HOME_NAV, KNOWLEDGE_NAV, NAV_CURRENT, NAV_IDLE, NOTES_NAV, PRIMARY_NAV, SETTINGS_NAV, type NavItem } from './nav'
 
 const { t } = useI18n()
 const isWorkspaceAdmin = usePermission('workspace:admin')
 const features = useFeaturesStore()
+// The notes row is the person's, not the workspace's: `/me` decides, never a
+// feature switch (docs/features/88 § Auth).
+const auth = useAuthStore()
 
 const route = useRoute()
 const router = useRouter()
@@ -85,6 +89,9 @@ watch(inKnowledge, (inside) => {
 
     <nav class="space-y-px px-2" :aria-label="t('nav.primary')">
       <SidebarNavLink :item="HOME_NAV" />
+      <!-- The person's own library: drawn only when `/me` says notes are on,
+           because every notes route answers 404 otherwise. -->
+      <SidebarNavLink v-if="auth.me?.notesEnabled === true" :item="NOTES_NAV" />
 
       <template v-if="knowledgeLinks.length">
         <button

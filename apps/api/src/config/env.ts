@@ -785,6 +785,58 @@ export const envSchema = z.object({
   MEMO_MAX_PROPOSALS: z.coerce.number().int().min(0).default(3),
   /** Days a memo's audio is kept; the transcript stays. 0 keeps audio until the memo is deleted. */
   MEMO_AUDIO_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
+  /**
+   * Days a note's audio is kept (#1390, docs/features/88 § Deletion row 5). The
+   * transcript survives either way, and 0 keeps audio until the note is
+   * deleted. Longer than a memo's 30 on purpose: a memo is a meeting someone
+   * writes up this month, a note is a recording its owner may want to hear
+   * again. Phase 2.4's sweeper reads it; nothing else does yet.
+   */
+  NOTE_AUDIO_RETENTION_DAYS: z.coerce.number().int().min(0).default(90),
+
+  /**
+   * Workspaces one audit pass reads; the rest are recorded on the note as skipped,
+   * so a partial audit says it is partial (docs/features/88 § Cross-workspace audit).
+   */
+  NOTE_AUDIT_MAX_WORKSPACES: z.coerce.number().int().min(0).default(10),
+  /** Pages a pass may read across its searches; a cost knob, not a contract. */
+  NOTE_AUDIT_MAX_PAGES: z.coerce.number().int().min(1).default(60),
+  /** Findings one pass may keep; a cost knob, not a contract. */
+  NOTE_AUDIT_MAX_FINDINGS: z.coerce.number().int().min(1).default(20),
+
+  /**
+   * What one person may spend through notes (#1504, docs/features/88 § Auth):
+   * creates per rolling day, recorded minutes summed over a rolling 30 days, and
+   * `note-auditor` runs per rolling day. Per owner, never per workspace — a note
+   * is the person's even when filed. Enforced before the work starts, so a
+   * refusal writes nothing; an automatic audit pass over the run cap is
+   * truncated rather than refused. `0` disables a bucket, as
+   * `NOTE_AUDIO_RETENTION_DAYS` does.
+   */
+  NOTE_QUOTA_NOTES_PER_DAY: z.coerce.number().int().min(0).default(50),
+  NOTE_QUOTA_AUDIO_MINUTES_PER_MONTH: z.coerce.number().int().min(0).default(600),
+  NOTE_QUOTA_AUDIT_RUNS_PER_DAY: z.coerce.number().int().min(0).default(300),
+
+  /**
+   * The notes ceiling (#1390, docs/features/88): a note is a person's own row,
+   * outside every workspace, and this is the server-wide switch over it. Off,
+   * every `/v1/notes` route 404s, the signed ingest route 404s for every key's
+   * owner, and the `notes` toolset is never offered.
+   */
+  NOTES_ENABLED: boolish(false),
+
+  /**
+   * The largest signed delivery `POST /v1/notes/ingest` accepts (#1473): the
+   * raw body is measured before any row is read, and over it is a 413. A
+   * transcript is small — 1 MiB is a long meeting's worth of segments.
+   */
+  NOTE_INGEST_MAX_BYTES: z.coerce.number().int().positive().default(1_048_576),
+  /**
+   * Signed deliveries one key — and one owner + source — may make a minute
+   * (#1473); over it is a 429 with `Retry-After`. Two counters, one budget: a
+   * single integration cannot spend another key's or another source's.
+   */
+  NOTE_INGEST_RATE_PER_MIN: z.coerce.number().int().positive().default(60),
 
   /**
    * Git remote (#636, docs/features/71). Commit emails are
@@ -976,6 +1028,51 @@ export const envSchema = z.object({
    * switch: linking a Plaud account is not offered.
    */
   PLAUD_OAUTH_CLIENT_ID: z.string().optional().default(''),
+  /**
+   * A private Zoom OAuth app for the notes grant (#1490, docs/features/88 §
+   * Ingestion). Empty client id is the off switch: `GET /v1/zoom` answers
+   * `available: false` and no authorization URL is minted. The redirect URI to
+   * register on the app is `${API_PUBLIC_URL}/v1/zoom/callback`, and the
+   * user-level scopes (`recording:read`, `user:read`) are configured on the app
+   * in the Marketplace — the authorize URL never carries a `scope`. This is a
+   * confidential client, so both halves are required.
+   */
+  ZOOM_OAUTH_CLIENT_ID: z.string().optional().default(''),
+  ZOOM_OAUTH_CLIENT_SECRET: z.string().optional().default(''),
+
+  /**
+   * The Zoom app's event Secret Token (#1491, docs/features/88 § Ingestion):
+   * the Marketplace app's *Secret Token*, which signs every delivery to
+   * `POST /v1/zoom/webhook` (`x-zm-signature` over
+   * `v0:<timestamp>:<raw body>`) and encrypts the `endpoint.url_validation`
+   * answer. Empty is the off switch: every delivery — the handshake included —
+   * is refused as unverifiable. It is not the OAuth client secret: one is the
+   * app's identity, the other is its webhook's proof.
+   */
+  ZOOM_EVENT_SECRET: z.string().optional().default(''),
+
+  /**
+   * The Slack app backing the per-person notes grant (#1493,
+   * docs/features/88 § Ingestion). Empty client id is the off switch: `GET
+   * /v1/slack` answers `available: false` and no authorization URL is minted.
+   * The redirect URI to register on the app is `${API_PUBLIC_URL}/v1/slack/callback`,
+   * and the user scopes are `files:read` and `users:read` — passed in
+   * `user_scope`, because Slack reads `scope` as bot scopes and this app has no
+   * bot user. A confidential client, so both halves are required.
+   */
+  SLACK_CLIENT_ID: z.string().optional().default(''),
+  SLACK_CLIENT_SECRET: z.string().optional().default(''),
+
+  /**
+   * The Slack app's Signing Secret (#1493, docs/features/88 § Ingestion): it
+   * signs every delivery to `POST /v1/slack/events` (`X-Slack-Signature: v0=`
+   * over `v0:<timestamp>:<raw body>`) for both the Events API and a slash
+   * command. Empty is the off switch: every delivery — the `url_verification`
+   * challenge included — is refused as unverifiable. Not the OAuth client
+   * secret: one is the app's identity, the other is its requests' proof.
+   */
+  SLACK_SIGNING_SECRET: z.string().optional().default(''),
+
   /** Auto mode imports nothing more for a person once this many of their Plaud recordings were imported in a day; a recording they confirm still goes through. */
   PLAUD_AUTO_IMPORT_MAX_PER_DAY: z.coerce.number().int().min(0).max(1_000).default(10),
   /**

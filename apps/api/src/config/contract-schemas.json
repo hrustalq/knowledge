@@ -839,6 +839,129 @@
       "ticks"
     ]
   },
+  "AdminNotesResponse": {
+    "type": "object",
+    "properties": {
+      "hours": {
+        "type": "number"
+      },
+      "notes": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "byStatus": {
+            "type": "object",
+            "properties": {
+              "draft": {
+                "type": "number"
+              },
+              "transcribing": {
+                "type": "number"
+              },
+              "indexing": {
+                "type": "number"
+              },
+              "ready": {
+                "type": "number"
+              },
+              "failed": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "draft",
+              "transcribing",
+              "indexing",
+              "ready",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "total",
+          "byStatus"
+        ]
+      },
+      "audit": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "number"
+          },
+          "succeeded": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "running": {
+            "type": "number"
+          },
+          "emptyRate": {
+            "type": "number",
+            "nullable": true
+          },
+          "p95DurationMs": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "runs",
+          "succeeded",
+          "failed",
+          "running",
+          "emptyRate",
+          "p95DurationMs"
+        ]
+      },
+      "jobs": {
+        "type": "object",
+        "properties": {
+          "failed": {
+            "type": "number"
+          },
+          "byStage": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "failed",
+          "byStage"
+        ]
+      },
+      "spend": {
+        "type": "object",
+        "properties": {
+          "calls": {
+            "type": "number"
+          },
+          "costs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostAmount"
+            }
+          }
+        },
+        "required": [
+          "calls",
+          "costs"
+        ]
+      }
+    },
+    "required": [
+      "hours",
+      "notes",
+      "audit",
+      "jobs",
+      "spend"
+    ]
+  },
   "AdminProcess": {
     "type": "object",
     "properties": {
@@ -1844,6 +1967,28 @@
           "memoId"
         ]
       },
+      "noteAudit": {
+        "type": "object",
+        "properties": {
+          "noteId": {
+            "type": "string"
+          },
+          "projectIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "noteId"
+        ]
+      },
       "coverage": {
         "type": "object",
         "properties": {
@@ -2804,17 +2949,21 @@
       }
     },
     "required": [
+      "available",
+      "capabilities",
+      "code",
       "id",
-      "workspaceId",
+      "inChat",
+      "kind",
+      "priceCachedPerMTok",
+      "priceCompletionPerMTok",
+      "priceCurrency",
+      "pricePromptPerMTok",
       "providerId",
       "providerName",
-      "code",
       "source",
-      "inChat",
-      "available",
-      "kind",
-      "capabilities",
-      "tier"
+      "tier",
+      "workspaceId"
     ]
   },
   "AiMyUsageResponse": {
@@ -3599,6 +3748,7 @@
       "component-draft",
       "lint",
       "audit",
+      "note-audit",
       "contradiction",
       "community",
       "harvest",
@@ -6618,6 +6768,9 @@
       },
       "intent": {
         "type": "string"
+      },
+      "agent": {
+        "$ref": "#/components/schemas/BuiltInAgentKey"
       }
     },
     "required": [
@@ -7468,6 +7621,43 @@
       "ownerId",
       "restricted",
       "createdAt"
+    ]
+  },
+  "BuiltInAgentKey": {
+    "type": "string",
+    "enum": [
+      "router",
+      "researcher",
+      "author",
+      "reviewer",
+      "drafter",
+      "planner",
+      "extractor",
+      "glossarist",
+      "transcriber",
+      "curator",
+      "architect",
+      "cartographer",
+      "archaeologist",
+      "sentinel",
+      "surveyor",
+      "digest",
+      "linter",
+      "auditor",
+      "arbiter",
+      "atlas",
+      "harvester",
+      "coach",
+      "scribe",
+      "tester",
+      "secretary",
+      "note-auditor",
+      "interpreter",
+      "scaffolder",
+      "memorist",
+      "reflector",
+      "consolidator",
+      "configurator"
     ]
   },
   "BuiltInTemplateKey": {
@@ -11194,6 +11384,20 @@
       "thread"
     ]
   },
+  "CreateNoteResponse": {
+    "type": "object",
+    "properties": {
+      "note": {
+        "$ref": "#/components/schemas/NoteDetail"
+      },
+      "upload": {
+        "$ref": "#/components/schemas/NoteUpload"
+      }
+    },
+    "required": [
+      "note"
+    ]
+  },
   "CreatePageFromFindingResponse": {
     "type": "object",
     "properties": {
@@ -13402,6 +13606,7 @@
       "connectors",
       "chat",
       "memos",
+      "notes",
       "live",
       "other"
     ]
@@ -17870,6 +18075,20 @@
       "mergeRequests"
     ]
   },
+  "ListNoteIngestKeysResponse": {
+    "type": "object",
+    "properties": {
+      "keys": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteIngestKeySummary"
+        }
+      }
+    },
+    "required": [
+      "keys"
+    ]
+  },
   "ListNotificationSubscriptionsResponse": {
     "type": "object",
     "properties": {
@@ -18576,6 +18795,7 @@
       "agents",
       "insights",
       "memos",
+      "notes",
       "sharing",
       "embeds",
       "chat",
@@ -18587,7 +18807,8 @@
     "type": "string",
     "enum": [
       "section-off",
-      "key-toolsets"
+      "key-toolsets",
+      "person-off"
     ]
   },
   "MePermissionsResponse": {
@@ -18677,6 +18898,9 @@
         "type": "boolean"
       },
       "canCreateWorkspace": {
+        "type": "boolean"
+      },
+      "notesEnabled": {
         "type": "boolean"
       },
       "memberships": {
@@ -20480,6 +20704,78 @@
       "pages"
     ]
   },
+  "NoteAudioResponse": {
+    "type": "object",
+    "properties": {
+      "note": {
+        "$ref": "#/components/schemas/NoteDetail"
+      },
+      "upload": {
+        "$ref": "#/components/schemas/NoteUpload"
+      }
+    },
+    "required": [
+      "note",
+      "upload"
+    ]
+  },
+  "NoteAuditInfo": {
+    "type": "object",
+    "properties": {
+      "status": {
+        "$ref": "#/components/schemas/NoteAuditStatus"
+      },
+      "auditedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "skipped": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "status",
+      "auditedAt",
+      "skipped"
+    ]
+  },
+  "NoteAuditMode": {
+    "type": "string",
+    "enum": [
+      "all",
+      "projects",
+      "none"
+    ]
+  },
+  "NoteAuditScope": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/NoteAuditMode"
+      },
+      "projectIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "mode"
+    ]
+  },
+  "NoteAuditStatus": {
+    "type": "string",
+    "enum": [
+      "none",
+      "running",
+      "ready",
+      "failed"
+    ]
+  },
   "NoteCapturePayload": {
     "type": "object",
     "properties": {
@@ -20495,6 +20791,851 @@
     },
     "required": [
       "body"
+    ]
+  },
+  "NoteDetail": {
+    "type": "object",
+    "properties": {
+      "noteId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/NoteSource"
+      },
+      "externalId": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "$ref": "#/components/schemas/NoteStatus"
+      },
+      "stage": {
+        "type": "string",
+        "nullable": true
+      },
+      "error": {
+        "type": "string",
+        "nullable": true
+      },
+      "occurredAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "language": {
+        "type": "string",
+        "nullable": true
+      },
+      "summary": {
+        "type": "string",
+        "nullable": true
+      },
+      "workspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectName": {
+        "type": "string",
+        "nullable": true
+      },
+      "audioAvailable": {
+        "type": "boolean"
+      },
+      "participants": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteParticipant"
+            }
+          }
+        ],
+        "nullable": true
+      },
+      "auditScope": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/NoteAuditScope"
+          }
+        ],
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      },
+      "transcript": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteSegment"
+            }
+          }
+        ],
+        "nullable": true
+      },
+      "references": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteReference"
+        }
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteFindingGroup"
+        }
+      },
+      "audit": {
+        "$ref": "#/components/schemas/NoteAuditInfo"
+      },
+      "errorAnalysis": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/NoteErrorAnalysis"
+          }
+        ],
+        "nullable": true
+      }
+    },
+    "required": [
+      "auditScope",
+      "createdAt",
+      "error",
+      "externalId",
+      "language",
+      "noteId",
+      "occurredAt",
+      "projectId",
+      "source",
+      "stage",
+      "status",
+      "summary",
+      "title",
+      "transcript",
+      "updatedAt",
+      "workspaceId"
+    ]
+  },
+  "NoteDetailResponse": {
+    "type": "object",
+    "properties": {
+      "note": {
+        "$ref": "#/components/schemas/NoteDetail"
+      }
+    },
+    "required": [
+      "note"
+    ]
+  },
+  "NoteErrorAnalysis": {
+    "type": "object",
+    "properties": {
+      "wentWrong": {
+        "type": "string"
+      },
+      "cause": {
+        "type": "string"
+      },
+      "fix": {
+        "type": "string"
+      },
+      "findingIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "wentWrong",
+      "cause",
+      "fix",
+      "findingIds"
+    ]
+  },
+  "NoteFindingGroup": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteFindingView"
+        }
+      }
+    },
+    "required": [
+      "workspaceId",
+      "findings"
+    ]
+  },
+  "NoteFindingKind": {
+    "type": "string",
+    "enum": [
+      "relevant",
+      "contradiction",
+      "stale-reference",
+      "gap",
+      "resource"
+    ]
+  },
+  "NoteFindingState": {
+    "type": "string",
+    "enum": [
+      "current",
+      "outdated",
+      "archived",
+      "withheld"
+    ]
+  },
+  "NoteFindingView": {
+    "type": "object",
+    "properties": {
+      "findingId": {
+        "type": "string"
+      },
+      "workspaceId": {
+        "type": "string"
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "documentId": {
+        "type": "string",
+        "nullable": true
+      },
+      "revisionId": {
+        "type": "string",
+        "nullable": true
+      },
+      "kind": {
+        "$ref": "#/components/schemas/NoteFindingKind"
+      },
+      "segmentIndex": {
+        "type": "number"
+      },
+      "state": {
+        "$ref": "#/components/schemas/NoteFindingState"
+      },
+      "title": {
+        "type": "string",
+        "nullable": true
+      },
+      "url": {
+        "type": "string",
+        "nullable": true
+      },
+      "quote": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "findingId",
+      "workspaceId",
+      "projectId",
+      "documentId",
+      "revisionId",
+      "kind",
+      "segmentIndex",
+      "state",
+      "title",
+      "url",
+      "quote"
+    ]
+  },
+  "NoteInfo": {
+    "type": "object",
+    "properties": {
+      "noteId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/NoteSource"
+      },
+      "externalId": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "$ref": "#/components/schemas/NoteStatus"
+      },
+      "stage": {
+        "type": "string",
+        "nullable": true
+      },
+      "error": {
+        "type": "string",
+        "nullable": true
+      },
+      "occurredAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "language": {
+        "type": "string",
+        "nullable": true
+      },
+      "summary": {
+        "type": "string",
+        "nullable": true
+      },
+      "workspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectName": {
+        "type": "string",
+        "nullable": true
+      },
+      "audioAvailable": {
+        "type": "boolean"
+      },
+      "participants": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteParticipant"
+            }
+          }
+        ],
+        "nullable": true
+      },
+      "auditScope": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/NoteAuditScope"
+          }
+        ],
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "noteId",
+      "title",
+      "source",
+      "externalId",
+      "status",
+      "stage",
+      "error",
+      "occurredAt",
+      "language",
+      "summary",
+      "workspaceId",
+      "projectId",
+      "auditScope",
+      "createdAt",
+      "updatedAt"
+    ]
+  },
+  "NoteIngestKeyMintResponse": {
+    "type": "object",
+    "properties": {
+      "keyId": {
+        "type": "string"
+      },
+      "secret": {
+        "type": "string"
+      },
+      "prefix": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/NoteIngestSource"
+      },
+      "label": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "keyId",
+      "secret",
+      "prefix",
+      "source",
+      "label"
+    ]
+  },
+  "NoteIngestKeySummary": {
+    "type": "object",
+    "properties": {
+      "keyId": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/NoteIngestSource"
+      },
+      "label": {
+        "type": "string"
+      },
+      "prefix": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "lastUsedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "revokedAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "keyId",
+      "source",
+      "label",
+      "prefix",
+      "createdAt",
+      "lastUsedAt",
+      "revokedAt"
+    ]
+  },
+  "NoteIngestResponse": {
+    "type": "object",
+    "properties": {
+      "noteId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "noteId"
+    ]
+  },
+  "NoteIngestSource": {
+    "type": "string",
+    "enum": [
+      "plaud",
+      "zoom",
+      "slack",
+      "webhook"
+    ]
+  },
+  "NoteListResponse": {
+    "type": "object",
+    "properties": {
+      "notes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteInfo"
+        }
+      },
+      "nextCursor": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "notes",
+      "nextCursor"
+    ]
+  },
+  "NoteParticipant": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "NoteProviderCheckResponse": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "accountLabel": {
+        "type": "string",
+        "nullable": true
+      },
+      "message": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "ok",
+      "accountLabel",
+      "message"
+    ]
+  },
+  "NoteReference": {
+    "type": "object",
+    "properties": {
+      "referenceId": {
+        "type": "string"
+      },
+      "noteId": {
+        "type": "string"
+      },
+      "origin": {
+        "$ref": "#/components/schemas/NoteReferenceOrigin"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/NoteReferenceKind"
+      },
+      "label": {
+        "type": "string"
+      },
+      "segmentIndex": {
+        "type": "number",
+        "nullable": true
+      },
+      "documentId": {
+        "type": "string",
+        "nullable": true
+      },
+      "revisionId": {
+        "type": "string",
+        "nullable": true
+      },
+      "url": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "referenceId",
+      "noteId",
+      "origin",
+      "kind",
+      "label",
+      "segmentIndex",
+      "documentId",
+      "revisionId",
+      "url",
+      "createdAt"
+    ]
+  },
+  "NoteReferenceKind": {
+    "type": "string",
+    "enum": [
+      "page",
+      "url",
+      "file",
+      "artifact"
+    ]
+  },
+  "NoteReferenceOrigin": {
+    "type": "string",
+    "enum": [
+      "mentioned",
+      "audit"
+    ]
+  },
+  "NoteSearchHit": {
+    "type": "object",
+    "properties": {
+      "noteId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/NoteSource"
+      },
+      "externalId": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "$ref": "#/components/schemas/NoteStatus"
+      },
+      "stage": {
+        "type": "string",
+        "nullable": true
+      },
+      "error": {
+        "type": "string",
+        "nullable": true
+      },
+      "occurredAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "language": {
+        "type": "string",
+        "nullable": true
+      },
+      "summary": {
+        "type": "string",
+        "nullable": true
+      },
+      "workspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectName": {
+        "type": "string",
+        "nullable": true
+      },
+      "audioAvailable": {
+        "type": "boolean"
+      },
+      "participants": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteParticipant"
+            }
+          }
+        ],
+        "nullable": true
+      },
+      "auditScope": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/NoteAuditScope"
+          }
+        ],
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      },
+      "segmentIndex": {
+        "type": "number"
+      },
+      "snippet": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "auditScope",
+      "createdAt",
+      "error",
+      "externalId",
+      "language",
+      "noteId",
+      "occurredAt",
+      "projectId",
+      "segmentIndex",
+      "snippet",
+      "source",
+      "stage",
+      "status",
+      "summary",
+      "title",
+      "updatedAt",
+      "workspaceId"
+    ]
+  },
+  "NoteSearchResponse": {
+    "type": "object",
+    "properties": {
+      "hits": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/NoteSearchHit"
+        }
+      }
+    },
+    "required": [
+      "hits"
+    ]
+  },
+  "NoteSegment": {
+    "type": "object",
+    "properties": {
+      "i": {
+        "type": "number"
+      },
+      "start": {
+        "type": "number"
+      },
+      "end": {
+        "type": "number"
+      },
+      "text": {
+        "type": "string"
+      },
+      "speaker": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "i",
+      "start",
+      "end",
+      "text"
+    ]
+  },
+  "NoteSettingsResponse": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "enabled"
+    ]
+  },
+  "NoteSlackAuthorizeResponse": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "url"
+    ]
+  },
+  "NoteSlackLinkResponse": {
+    "type": "object",
+    "properties": {
+      "available": {
+        "type": "boolean"
+      },
+      "connected": {
+        "type": "boolean"
+      },
+      "accountLabel": {
+        "type": "string",
+        "nullable": true
+      },
+      "expiresAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "available",
+      "connected",
+      "accountLabel",
+      "expiresAt"
+    ]
+  },
+  "NoteSource": {
+    "type": "string",
+    "enum": [
+      "manual",
+      "audio",
+      "plaud",
+      "zoom",
+      "slack",
+      "webhook"
+    ]
+  },
+  "NoteStatus": {
+    "type": "string",
+    "enum": [
+      "draft",
+      "transcribing",
+      "indexing",
+      "ready",
+      "failed"
+    ]
+  },
+  "NoteUpload": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "PUT"
+        ]
+      },
+      "headers": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "url",
+      "method",
+      "headers",
+      "expiresAt"
+    ]
+  },
+  "NoteZoomAuthorizeResponse": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "url"
+    ]
+  },
+  "NoteZoomLinkResponse": {
+    "type": "object",
+    "properties": {
+      "available": {
+        "type": "boolean"
+      },
+      "connected": {
+        "type": "boolean"
+      },
+      "accountLabel": {
+        "type": "string",
+        "nullable": true
+      },
+      "expiresAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "available",
+      "connected",
+      "accountLabel",
+      "expiresAt"
     ]
   },
   "NotificationCategory": {
@@ -21116,7 +22257,12 @@
           "confirm": {
             "$ref": "#/components/schemas/PlaudConfirmMode"
           }
-        }
+        },
+        "required": [
+          "since",
+          "minSeconds",
+          "confirm"
+        ]
       },
       "maxPerDay": {
         "type": "number"

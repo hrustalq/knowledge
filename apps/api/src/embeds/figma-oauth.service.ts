@@ -9,7 +9,7 @@ import { safeFetch } from '../common/safe-fetch.js';
 import type { Env } from '../config/env.js';
 import { FIGMA_API } from '../connectors/adapters/figma.js';
 import { bindConnection } from '../connectors/connection-binding.js';
-import { signState, verifyState, type OauthState } from '../connectors/github/github-jwt.js';
+import { signState, verifyWorkspaceState, type OauthState } from '../connectors/github/github-jwt.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /**
@@ -41,6 +41,8 @@ const WAIT_STEP_MS = 250;
 const STATE_TTL_SECONDS = 600;
 
 export interface FigmaOauthState extends OauthState {
+  /** The workspace the connection belongs to; every Figma flow has one. */
+  workspaceId: string;
   /** The connector to bind, when the flow started from one; null connects the workspace only (#564). */
   connectorId: string | null;
   /** The PKCE verifier, sealed: the state travels through figma.com in a URL. */
@@ -104,7 +106,7 @@ export class FigmaOauthService {
   /** Null for a forged, malformed or expired state. The callback is public; this is the gate. */
   verify(raw: string): FigmaOauthState | null {
     if (!this.key) return null;
-    const state = verifyState<FigmaOauthState>(raw, this.key);
+    const state = verifyWorkspaceState<FigmaOauthState>(raw, this.key);
     return state?.pkce ? state : null;
   }
 

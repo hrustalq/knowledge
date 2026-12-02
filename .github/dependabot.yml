@@ -22,6 +22,14 @@ updates:
       development:
         dependency-type: development
         update-types: [minor, patch]
+    # vue-tsc 3.3.x is held at 3.2.6: 3.3.12+ rewrites dot bindings and reports
+    # TS2339 on valid `reactive()`/ref access (vuejs/language-tools#6352, #6267).
+    # That is a false positive in the tool, not a defect here — the runtime code
+    # is right, and dropping `.value` would break `:disabled` at runtime.
+    # Re-check when 3.4 ships.
+    ignore:
+      - dependency-name: "vue-tsc"
+        versions: ["3.3.x"]
 
   # Every action is pinned to a commit SHA with its version in a comment
   # (#1113); Dependabot moves both together.

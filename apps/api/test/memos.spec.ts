@@ -3,8 +3,8 @@ import { ConflictException, NotFoundException, PayloadTooLargeException, Service
 import { memoExtensionFor, memoProgressFor } from '@knowledge/contracts';
 import { MemosService, transcriptionState } from '../src/memos/memos.service.js';
 import type { Principal } from '../src/auth/principal.js';
-import { scribeSegments, stitchTranscript } from '../src/memos/transcript.js';
-import { fixedCuts, parsePauses, pauseCuts } from '../src/memos/audio.js';
+import { scribeSegments, stitchTranscript } from '../src/speech/transcript.js';
+import { fixedCuts, parsePauses, pauseCuts } from '../src/speech/audio.js';
 import { MemoRetentionSweeper } from '../src/memos/memo-retention.sweeper.js';
 
 /**

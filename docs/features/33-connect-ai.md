@@ -201,7 +201,7 @@ reads stdin cannot swallow the rest of a `curl | sh`, and it never prints the ke
 into the git repository the script runs in (it `cd`s to the top level and refuses
 outside one, before writing anything) instead of registering per user. Each client's
 `projectConfig` in the contracts table is either `{ path, code, docs }` or
-`{ refused }`. A client gets a path only where its vendor's docs state both a
+`{ refused }`. A client gets a path where its vendor's docs or source show both a
 project-level file and an env reference for the key there, and that file is the
 same JSON as its user-level config, so the key is always `KNOWLEDGE_API_KEY` in the
 client's own syntax:
@@ -213,15 +213,23 @@ client's own syntax:
 | Kimi Code | `.kimi-code/mcp.json` | `bearerTokenEnvVar` |
 | pi | `.pi/mcp.json` | `${KNOWLEDGE_API_KEY}` |
 | Oh My Pi | `.omp/mcp.json` | `${KNOWLEDGE_API_KEY}` |
+| Gemini CLI | `.gemini/settings.json` | `$KNOWLEDGE_API_KEY` in `headers` (only in a trusted folder; an untrusted one drops every server) |
+| Qwen Code | `.qwen/settings.json` | `$KNOWLEDGE_API_KEY` in `headers` (only in a trusted folder; approve once with `qwen mcp approve knowledge`, and the approval binds to that config) |
 | opencode | `opencode.json` | `{env:KNOWLEDGE_API_KEY}` (the V1 `mcp.<name>` shape: 1.x rejects V2's `mcp.servers`, 2.x still reads V1) |
 
 Every other client is 400 `setup-project-unsupported` with `refused`:
-`no-env-in-headers` (VS Code, Zed, Devin/Windsurf; Gemini CLI and Qwen Code document
-expansion for settings strings in general, not MCP headers) or `no-project-config`
+`no-env-in-headers` (VS Code, Zed, Devin/Windsurf) or `no-project-config`
 (Codex's project file is TOML, which the `jq` merge cannot handle; Claude Desktop,
-Hermes, DeepSeek Harness, the raw HTTP entry). Gemini CLI and Qwen Code did expand the
-key in a project file when run (#1364), but nothing documents it yet. It is never given the per-user
+Hermes, DeepSeek Harness, the raw HTTP entry). It is never given the per-user
 setup in its place. An unknown scope is 400 `setup-scope`.
+
+Gemini CLI and Qwen Code qualify on their source, not their docs (#1364): Gemini
+runs every MCP header value through `expandEnvVars` (`packages/core/src/tools/mcp-client.ts`)
+and merges a workspace settings file only when the folder is trusted
+(`packages/cli/src/config/settings.ts`); Qwen runs `resolveEnvVarsInObject` over the
+whole workspace settings object before the merge (`packages/cli/src/config/settings.ts`).
+Neither vendor documents expansion in MCP headers, so `projectConfig.docs` cites those
+lines instead of a docs page.
 
 The file is created when absent; when present, `jq` merges it one level deep, so
 every other server and top-level setting is kept and this server's entry is replaced
@@ -230,11 +238,15 @@ hand (the capture kit's rule). The skill step still installs per caller, and say
 so: it is generated for each key. The script ends with the files to commit (the
 config plus the capture kit's files). The spec renders every project config and
 project script with a real-looking key in the input and asserts it appears in
-neither. A trust step comes first in two clients: Claude Code shows the server as
-"Pending approval" until someone runs `claude` in the folder and approves it, and Kimi
-skips it until the folder is trusted; pi ignores `.pi/mcp.json` until the project is
-trusted. Run live in #1351: Claude Code, pi, Oh My Pi and opencode connect from their
-project file once approved or trusted; Cursor's is not run ([§Client checks](#client-checks)).
+neither. A trust or approval step comes first in five clients: Claude Code shows the
+server as "Pending approval" until someone runs `claude` in the folder and approves it;
+Kimi skips it until the folder is trusted; pi ignores `.pi/mcp.json` until the project is
+trusted; Gemini CLI does not read a workspace settings file in an untrusted folder; and
+Qwen Code skips MCP connections there and asks to approve its project server once
+(`qwen mcp approve knowledge`), binding the approval to that config, so a changed key
+returns it to Pending. Run live in #1351: Claude Code, pi, Oh My Pi and opencode connect
+from their project file once approved or trusted; Gemini CLI and Qwen Code connected from
+theirs once trusted or approved (#1364); Cursor's is not run ([§Client checks](#client-checks)).
 The UI says a client may ask to approve or trust the repository's server first.
 
 Every installer writes a file through one `put` helper (`PUT_FN`, `apps/api/src/mcp/installer-shell.ts`)
@@ -451,20 +463,32 @@ Claude Code on Haiku; every other client on DeepSeek (`deepseek-flash`) through 
 pinned to a real workspace, so Capture ran only where noted, and each merge request it opened was closed at once.
 
 The Ticket first failures marked #1362 ran before the rule reached the skill description and the server instructions
-(see Ticket context above). Those rows are re-run on the release that ships the change.
+(see Ticket context above). Those five rows were re-run on prod **v0.64.0**, 2026-11-25, in fresh throwaway homes
+with the same client versions and fixture; Codex ran with `kit=no`. The earlier DeepSeek key was no longer valid, so
+these runs used Kimi `k3.1-pro` (through each client's OpenAI-compatible provider, Codex's Responses API, and a local
+Gemini-to-Kimi shim). Codex without the kit, pi, Gemini and Qwen passed: the first content call was
+`knowledge_context`, with the fixture's scp-style `repo`. Hermes still failed: `hermes mcp test knowledge` listed the
+tools, but its fresh `-z` session exposed none, so the model stopped after reading the ticket; that vendor race stays
+with #1365. The other cells were not re-run.
+
+Kimi Code **2.8.0** was re-run on prod **v0.64.0**, 2026-11-25, with the generated skill and fixture on Kimi
+`k3.1-pro`. Two headless whoami checks passed with the unrelated user-level server disabled. The model received
+`select_tools`, dynamically loaded `knowledge_whoami` and called it. In a fresh throwaway `HOME`, the generated skill
+loaded, the first content call was `knowledge_context` with the scp-style `repo`, and a decision capture opened its
+merge request, which was closed at once (#1341).
 
 | Client                 | Version    | Connect                    | Skill    | Ticket first                     | Hook nudge          | Capture            |
 | ---------------------- | ---------- | -------------------------- | -------- | -------------------------------- | ------------------- | ------------------ |
 | Claude Code            | 2.1.329    | pass ¹                     | pass     | pass                             | pass ²              | pass on v0.61.0; not re-run, #1363 |
-| Codex                  | 0.171.0    | pass                       | pass     | pass with the kit; fail without, #1362 | pass ³        | not run #1363      |
+| Codex                  | 0.171.0    | pass                       | pass     | pass with the kit; pass without it on v0.64.0 | pass ³ | not run #1363      |
 | DeepSeek Harness       | 0.2.2-rc.5 | pass ⁴                     | pass ⁵   | pass                             | n/a (no hook)       | pass               |
 | opencode               | 1.14.48    | pass ⁶                     | pass     | pass                             | n/a (no hook)       | not run #1363      |
-| Oh My Pi               | 16.3.0     | pass, from the second session, #1365 | pass | pass                       | n/a (no hook)       | not run #1363      |
-| pi                     | 1.6.0      | pass                       | pass ⁵   | fail #1362 ⁷                     | n/a (no hook)       | not run #1363      |
-| Gemini CLI             | 0.70.0     | pass ⁸                     | pass     | fail #1362 (no `repo`)           | n/a (no hook)       | not run #1363      |
-| Qwen Code              | 0.28.0     | pass                       | pass     | fail #1362                       | n/a (no hook)       | not run #1363      |
-| Hermes Agent           | 0.19.0     | pass with the `mcp` extra, #1365 | pass | fail #1362, #1365              | n/a (no hook)       | not run #1363      |
-| Kimi Code              | 2.6.3      | pass ⁹                     | pass     | fail #1341                       | n/a (no hook)       | fail #1341         |
+| Oh My Pi               | 16.3.0     | pass from the second session; fixed in [can1357/oh-my-pi#12188](https://github.com/can1357/oh-my-pi/issues/12188) | pass | pass | n/a (no hook) | not run #1363 |
+| pi                     | 1.6.0      | pass                       | pass ⁵   | pass on v0.64.0 ⁷                | n/a (no hook)       | not run #1363      |
+| Gemini CLI             | 0.70.0     | pass ⁸                     | pass     | pass on v0.64.0 ⁸                | n/a (no hook)       | not run #1363      |
+| Qwen Code              | 0.28.0     | pass                       | pass     | pass on v0.64.0                  | n/a (no hook)       | not run #1363      |
+| Hermes Agent           | 0.19.0     | pass with the `mcp` extra; [NousResearch/hermes-agent#109026](https://github.com/NousResearch/hermes-agent/issues/109026) | pass | fail on v0.64.0; [NousResearch/hermes-agent#107515](https://github.com/NousResearch/hermes-agent/issues/107515) | n/a (no hook) | not run #1363 |
+| Kimi Code              | 2.8.0      | pass ⁹                     | pass     | pass                             | n/a (no hook)       | pass               |
 | Cursor                 | —          | not run: needs a GUI, #1363 | not run | not run                          | not run             | not run            |
 | VS Code, Claude Desktop, Windsurf, Zed | — | not run: needs a GUI, #1363 | not run | not run                  | n/a (no hook)       | not run            |
 | Any MCP client (curl)  | —          | pass                       | n/a      | n/a                              | n/a (no hook)       | n/a                |
@@ -486,27 +510,33 @@ and `gh issue view 4821; gh issue view 4822` in one Bash call nudged once for bo
 runs each hook only after it is trusted in `/hooks`, which records a hash per hooks.json entry under the checkout's
 absolute path in the user's `config.toml` — so a moved or re-cloned repository needs trusting again. Headless, the
 check trusted them through `codex app-server` (`hooks/list` + `config/batchWrite`), the writer `/hooks` uses. On DeepSeek the hook turns ran through a local proxy that moves the hook's
-message after the tool output, because DeepSeek refuses Codex's order (#1365). Without the kit the model never opened
-the skill (#1362).
+message after the tool output, because DeepSeek refuses Codex's order
+([openai/codex#60420](https://github.com/openai/codex/issues/60420)). On v0.62.0, without the kit the model
+never opened the skill (#1362).
 
 ⁴ The printed `cordis.patch.yml` row validates against `dsh --dump-config-schema` and composes after the headless
-profile.
+profile. A launch-only variable in the invoking folder's `.env` still aborts startup;
+[deepseek-ai/deepseek-harness#190](https://github.com/deepseek-ai/deepseek-harness/discussions/190) tracks it.
 
 ⁵ After the quoting fix above; before it, 11 of the 12 stack skills loaded.
 
 ⁶ opencode 1.14.48 rejects the V2 `mcp.servers` shape and opencode 2.x still reads V1, so the snippet's `mcp.<name>`
-shape is the one both accept (#1357). The same JSON in a repository's `opencode.json` connects.
+shape is the one both accept (#1357). The same JSON in a repository's `opencode.json` connects. The V2-shape validation
+error prints env-expanded header secrets in 1.14.48;
+[anomalyco/opencode#66458](https://github.com/anomalyco/opencode/issues/66458) tracks that leak. The checking machine's
+Homebrew binary also needed an ad-hoc re-sign before launch; the signing defect was fixed in
+[anomalyco/opencode#46313](https://github.com/anomalyco/opencode/issues/46313).
 
 ⁷ pi hides MCP tool descriptions behind its tool search; marking `knowledge_whoami` and `knowledge_context`
-`toolExposure: "direct"` made one rerun pass (#1362).
+`toolExposure: "direct"` makes the ticket rule visible without that search. The v0.64.0 rerun passed (#1362).
 
 ⁸ Gemini CLI disables every MCP server, user-level ones too, in an untrusted folder. Its model cases ran through a
-local Gemini-to-DeepSeek API shim, not a Google sign-in (#1363).
+local Gemini-to-DeepSeek API shim on v0.62.0 and a Gemini-to-Kimi shim on v0.64.0, not a Google sign-in (#1363).
 
-⁹ The pasted `.kimi-code/mcp.json` connects and Kimi discovers all 94 tools, but only once the folder is trusted
-("Trust this folder" or `KIMI_CODE_TRUST_WORKSPACE=1`); an untrusted folder skips a project-level server with a
-warning. The model's tool list then held no MCP tools at all, headless (`kimi -p`) or over ACP, so it reported the
-server as not connected. #1341 tracks the cause.
+⁹ A project-level `.kimi-code/mcp.json` is skipped until the folder is trusted ("Trust this folder" or
+`KIMI_CODE_TRUST_WORKSPACE=1`). On 2.6.3 Kimi discovered all 94 tools but exposed no MCP tools to its model, headless
+or over ACP. On 2.8.0 it exposes `select_tools` and loads the Knowledge tools on demand; all four applicable checks
+passed (#1341).
 
 The wizard's "Context when a ticket starts" block was checked on the Skill step in en and ru (Claude Code, "I build
 software").

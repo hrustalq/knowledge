@@ -5,11 +5,13 @@
 # record, so any other record for that name must be deleted first).
 #
 #   EDGE_SECRET=<the production environment's EDGE_SECRET> ./deploy.sh
-#   EDGE_ORIGIN=https://eldars-mac-mini.tail92dbf3.ts.net ./deploy.sh
+#   EDGE_ORIGIN=https://edge.tail92dbf3.ts.net ./deploy.sh   # retained k3s path
 #
-# EDGE_ORIGIN defaults to https://edge.tail92dbf3.ts.net (the homelab cluster's
-# Funnel). Production currently runs on the Mac mini, whose Funnel fronts caddy
-# on 127.0.0.1:8088, so pass that URL explicitly there.
+# EDGE_ORIGIN defaults to https://eldars-mac-mini.tail92dbf3.ts.net, the Mac
+# mini's Funnel -> caddy on 127.0.0.1:8088: that is the serving edge. The
+# homelab cluster's Funnel (edge.tail92dbf3.ts.net -> Traefik -> caddy) is
+# retained design and must be selected explicitly; an upload without
+# EDGE_ORIGIN never points at it.
 #
 # The token comes from CLOUDFLARE_API_TOKEN, else ~/Homelab/infra/cloudflare-api-token
 # (Workers Scripts:Edit + Workers Routes:Edit + DNS edit). Every upload replaces
@@ -17,7 +19,7 @@
 set -eu
 cd "$(dirname "$0")"
 
-DEFAULT_EDGE_ORIGIN=https://edge.tail92dbf3.ts.net
+DEFAULT_EDGE_ORIGIN=https://eldars-mac-mini.tail92dbf3.ts.net
 EDGE_ORIGIN=${EDGE_ORIGIN:-$DEFAULT_EDGE_ORIGIN}
 # A trailing slash would double up when worker.js appends the path.
 EDGE_ORIGIN=$(printf '%s' "$EDGE_ORIGIN" | sed 's:/*$::')

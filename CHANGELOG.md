@@ -13,6 +13,456 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.65.0] — 2026-12-02
+
+### Added
+
+- **The admin's notes read (#1506, phase 8.3 of voice notes).** `GET /v1/admin/notes` answers how the feature is
+  behaving over a window of `hours` (1–720, default 24, echoed back), platform-admin only and never cached: notes
+  by `NOTE_STATUSES`, `note-auditor` runs with the empty-audit rate and the nearest-rank p95 duration, failed
+  `note_jobs` plus the stage each failed note stopped at, and `note-audit` spend as one `{ micros, currency }` per
+  currency — never one sum across them. It reads the tables the feature already writes and carries no note id,
+  title, transcript or quote: an aggregate that could identify a note would be the admin bypass *The rule* forbids.
+
+- **Per-person note quotas (#1504, phase 8.1 of voice notes).** Notes now carry three budgets per owner —
+  `50` notes per rolling day, `600` recorded minutes per rolling 30 days and `300` `note-auditor` runs per
+  rolling day by default — and a call over one is answered `429` with `{ reason, limit, retryAfterSec }` in
+  English and Russian *before* anything happens: a refused create writes no note, reserves no recording and
+  queues no job, and a refused re-audit queues no pass. A limit belongs to the person, never to a workspace,
+  so filing a note neither spends nor refunds someone else's budget. A note's automatic audit is never
+  refused by the runs budget — the pass reads the workspaces that fit and records the rest on the note, so a
+  partial audit says it is partial. `0` turns a bucket off.
+
+- **The provider card, its test, and the phase's token-leak sweep (#1494, phase 7.5 of voice notes).**
+  `/settings/notes` now shows one row per provider the deployment can connect — Zoom and Slack — with a
+  connected/disconnected pill, Connect (or Reconnect), Test and Disconnect, in English and Russian, stacked at
+  phone width and reachable by keyboard. Connect opens the provider's authorization page in a tab and re-reads
+  the status when that tab returns; Disconnect asks first, deletes the grant and flips the row without a reload,
+  touching no note; Test calls the two new session routes, `POST /v1/zoom/check` and `POST /v1/slack/check`,
+  which read the account back through the stored grant and answer `{ ok, accountLabel, message }` — a refused or
+  lapsed token is `ok: false` with one sentence, never a 5XX — so a person can prove the grant still works
+  without leaving the app. The card is the only user of the two grants' routes and renders no token, ciphertext,
+  account id or file URL. A new spec sweeps both adapters' doors — the answer, the stored note, the queued job
+  payload, every log line, the note detail and the check answers — for an `xoxp-`/`xoxb-`/`xoxa-` token, a Zoom
+  bearer, the `gcm2$` envelope, a `download_token`, a `url_private_download`, a `permalink` and a vendor file URL.
+
+- **The Slack app and a transcript delivery (#1493, phase 7.4 of voice notes).** A person can now
+  connect their own Slack account — a per-person OAuth v2 grant held as a sealed `credentials` row
+  (`provider: 'slack'`, `method: 'oauth'`, the account being Slack's `team:user` pair) with
+  `GET /v1/slack`, `GET /v1/slack/authorize`, `DELETE /v1/slack` and the public
+  `GET /v1/slack/callback` — and their transcripts arrive as notes through one app-level door,
+  `POST /v1/slack/events`. That route is `@Public` and absent from the OpenAPI document, and the
+  app's Signing Secret is its whole authentication: `X-Slack-Signature: v0=<hex>` over
+  `v0:<timestamp>:<raw body>`, constant-time, with a stamp more than 300 s off refused, checked over
+  the Events API's JSON *and* a slash command's urlencoded body (the same raw-body hook covers both
+  parsers). `url_verification` echoes `{ challenge }` and stores nothing.
+
+  A shared `.vtt` (through the WebVTT reader Zoom already uses, now `notes/notes-vtt.ts`) or a
+  `.txt`/`.md` file becomes one note with `source: 'slack'` as the sharer's principal and the file's
+  id as `externalId`, so Slack's retry and a re-share answer the first note with no second row, no
+  second fetch and no second audit claim. A `/note` command answers Slack's empty 200 within its
+  three seconds and creates the note after the acknowledgement; its text over 3 000 characters is
+  refused in the reply with the validation message and writes nothing, never truncated. A command has
+  no source record — `externalId: null`, deduped only by `X-Slack-Retry-Num` for a retry — so the
+  same text sent twice is two notes. The download is `files.info` → `url_private_download` with the
+  person's token, bounded by `FETCH_MAX_BYTES` and in memory only: no token, private URL or permalink
+  reaches a note, a job payload, a response or a log line. Anyone with no grant, a disabled account
+  or notes switched off is answered 200 with nothing, and a shared `mp4`/`pdf`/image is accepted and
+  ignored — Slack exposes no audio for a file share, so this path writes transcript notes only.
+
+  **Operations:** three new env vars, all default empty: `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`
+  (the app's OAuth credentials — an empty client id leaves connecting an account unoffered) and
+  `SLACK_SIGNING_SECRET` (the app's *Signing Secret*, which refuses every delivery, the handshake
+  included, while empty). Register `${API_PUBLIC_URL}/v1/slack/callback` as the redirect URL, the
+  user scopes `files:read` and `users:read`, `${API_PUBLIC_URL}/v1/slack/events` as the Event
+  Subscriptions Request URL (`file_shared`), and the same URL as the `/note` slash command's.
+  Without them nothing changes: no route is offered and no delivery is accepted.
+
+- **A Zoom recording with no transcript arrives as audio (#1492, phase 7.3 of voice notes).** A
+  `recording.completed` whose files carry no `TRANSCRIPT` file no longer stops at an accepted-and-empty delivery:
+  the adapter fetches the recording's `M4A` and runs it through the same `audio` create a person's upload uses —
+  the row is reserved, the bytes are PUT to the presigned URL and `finalizeAudio` re-reads the size from the
+  bucket, moves the note to `transcribing` and queues its one `transcribe` job, so `NotesProcessor` transcribes
+  it exactly as it does an upload. The download is bounded by `MEMO_MAX_BYTES` and read over the response body
+  rather than trusted from `Content-Length`, uses the payload's `download_token` when Zoom sent one and the
+  grant's access token otherwise with one refresh on a 401, and all of it lives in memory only. The
+  owner-scoped `(owner, source, externalId)` read runs before any HTTP, so a repeated delivery answers the first
+  note's id, downloads nothing and queues nothing; a recording with neither a transcript nor an `M4A`, a file over
+  the cap, an empty body and a download Zoom refuses are accepted with a 202 and one warning, and a failed PUT or
+  finalize leaves a `draft` the shipped `POST /v1/notes/:id/audio` and `/:id/audio/finalize` can finish. A
+  passcode-protected recording and a video-only (`MP4`) recording are left alone: neither password handling nor
+  transcoding is something this repo does.
+
+- **The Zoom event door and a transcript note (#1491, phase 7.2 of voice notes).** Zoom's app-level
+  subscription reaches `POST /v1/zoom/webhook` — outside `/v1/notes`, `@Public` and absent from the
+  OpenAPI document, with the app Secret Token's signature as the whole authentication:
+  `x-zm-signature: v0=<hex>` over `v0:<x-zm-request-timestamp>:<raw body>`, HMAC-SHA256 under
+  `ZOOM_EVENT_SECRET`, constant-time, and a stamp more than 300 s off refused. Every failure of the
+  credential — an empty secret, a missing header, a bad signature, a stale stamp — is the same 401
+  with the same message. `endpoint.url_validation` is answered with `{ plainToken, encryptedToken }`
+  and stores nothing. `recording.completed` finds the person by the event's `host_id` against their
+  sealed Zoom `credentials` row and writes one note through the same `NotesService.create` the signed
+  ingest route calls, as that owner: `source: 'zoom'`, `externalId` the meeting instance's UUID (a
+  recurring meeting's second instance is a second note), the topic cut to the contract's 300
+  characters as the title, `start_time` as `occurredAt`, the host as the one participant (Zoom names
+  no attendee roster in the event), and the VTT of the `TRANSCRIPT` recording file parsed into the
+  note's segments with its `<v Name>` speakers intact. The download uses the payload's
+  `download_token` when Zoom sends one and the grant's access token otherwise, in memory only:
+  nothing secret reaches the note, a job payload, a response or a log line. A replay answers the
+  first note's id without a second row or audit claim. A host nobody connected, a disabled or
+  switched-off owner and a recording without a transcript are accepted with a 202 and write nothing —
+  the audio half is 7.3's. No ingest key is minted for the adapter: the doc's sentence promising one
+  is corrected in this release, because a key's secret is shown once and can never re-sign a later
+  delivery.
+
+  **Operations:** one new env var, `ZOOM_EVENT_SECRET` (default empty). It is the Zoom Marketplace
+  app's *Secret Token*, not the OAuth client secret; the event route refuses every delivery while it
+  is empty, the `endpoint.url_validation` handshake included. Register
+  `${API_PUBLIC_URL}/v1/zoom/webhook` as the app's Event Subscriptions URL for `recording.completed`.
+
+- **The Zoom grant (#1490, phase 7.1 of voice notes).** A person can connect their own Zoom account to their notes:
+  `GET /v1/zoom/authorize` mints a signed state and answers Zoom's authorization URL, the public callback
+  (`GET /v1/zoom/callback`) exchanges the code and stores one sealed `credentials` row — `provider: 'zoom'`,
+  `method: 'oauth'`, `site: null` — and `GET /v1/zoom` reports whether connecting is offered, whether this person has,
+  the account's name and when the access token lapses. `DELETE /v1/zoom` forgets it, idempotently, and never touches a
+  note. The grant is per person and never a workspace connection: a note has no workspace, so a shared token would hand
+  a personal note to a workspace, and the row stays out of *Connected accounts* exactly as Plaud's sign-in does. Zoom is
+  a confidential client, so the token call authenticates with HTTP Basic and there is no PKCE; the state is the CSRF
+  guard, bound to the browser that started the flow, and the scopes (`recording:read`, `user:read`) are read from the
+  Marketplace app — the authorize URL carries no `scope`. Refresh is single-flight: `tokenFor` hands out a token with
+  more than five minutes of life and otherwise takes a 30-second lease, refreshes once and rotates the refresh token.
+  `OauthState.workspaceId` in the shared state codec now admits `null` for a flow with no workspace, and `verifyState`
+  requires the field to be present rather than truthy; GitHub, Figma and Plaud narrow it back to `string`, so their
+  flows are unchanged. No webhook, no recording fetch and no note are part of this: 7.2, 7.3 and 7.5 own those.
+
+- **The specialist handoff (#1478, part of #1461).** An interactive agent that cannot write pages no longer
+  dead-ends in prose: `request_agent_mode` gains an optional `agent` — the matrix's handoff target (`author` today) —
+  and the chat offers the switch as a button naming that agent. Accepting posts an ordinary Agent turn with
+  `agentKey` and the offering message's `handoffFrom`, validated in the thread before the user message is stored (a
+  stale or mismatched offer is a 400 `error.assistant.handoffStale`, reason `handoff-stale`). The accepted turn
+  carries what the previous agent gathered — the pages it cited, re-read under the caller's current ACL, and its
+  tool trace, filtered and capped — wrapped as untrusted DATA in the user turn, never as citations of this turn and
+  never in the system prompt. No write tool is added anywhere: the source agent keeps its allowlist, and the
+  target's own editor check still runs on its own turn. A write-less agent is offered the switch in Agent mode only;
+  the author is never offered a switch to itself. English and Russian copy name the target. No migration.
+
+- **The ingest payload, the participants and the one audit (#1474, phase 6.2 of voice notes).** `POST /v1/notes/ingest`
+  now carries the full body: `participants` (`{ name }[]`, each trimmed to 1–200 characters, at most 40; an empty list
+  stores none), `projectId` (a project the key's owner can read — the note is filed to its workspace, and a missing or
+  unreadable one is the same 400 `error.project.notFound` before any row) and `auditScope` (absent reads as `all`,
+  `projects` is normalized exactly as `PATCH /v1/notes/:id` stores it, and `none` is kept so a later re-audit answers
+  the shipped 409 `error.note.auditDisabled`). A transcript-only delivery claims exactly one audit in the request that
+  created it — the lease and the job row committed together, the enqueue after — while an `audioUrl` delivery is left
+  to its transcription settle and a replay claims nothing; a failed enqueue is not swallowed, the outbox relay re-sends
+  the queued row. The detail returns `participants`; the library and search hits do not. Because the signed route hands
+  its DTO to the shared create, `POST /v1/notes` accepts `participants` and `auditScope` as well, and the note page's
+  meta line names the people the source sent, printing nothing when it named none. The migration is one additive
+  nullable column and reverses by dropping it.
+
+- **The editor's Markdown view (#1462).** A **Markdown** button in the editor bar swaps the rich editor for the page
+  as the Markdown a revision stores — on a new page and on an existing one alike — and switching back re-reads the
+  text through `@knowledge/editor-schema`, so a page round-trips through the schema it is written with. Save from
+  either view takes the same revision path, unsaved text survives the switch both ways, and the held title heading
+  is untouched. Labels and help text in English and Russian. No second dialect, no second storage.
+- **Signed external ingestion for notes (#1473, phase 6.1 of voice notes).** `POST /v1/notes/ingest` is the one
+  notes route outside the bearer model: a caller signs the raw body with a per-owner, per-source key and the API
+  verifies `X-Knowledge-Signature: sha256=<hex>` over `<X-Knowledge-Timestamp>.<body>` within ±300 s, then creates
+  the note through the same service path the REST route uses. A `zoom` key cannot write `slack` notes, a body over
+  `NOTE_INGEST_MAX_BYTES` is a 413 before any read, and over `NOTE_INGEST_RATE_PER_MIN` deliveries a minute is a 429
+  with `Retry-After`. `(owner, source, externalId)` is the idempotency key: a replay answers the same `202` and the
+  same `Location: /v1/notes/:id`, writes no second row and queues nothing, while the REST create answers the same
+  duplicate with a 409. Keys are minted, rotated and revoked under `/v1/me/notes/ingest-keys` (session only); the
+  secret is 32 random bytes shown once and sealed with `SETTINGS_ENCRYPTION_KEY`, and the list carries prefixes and
+  last use. `POST /v1/notes` gains the optional `source`/`externalId` its doc row already promised — the shipped
+  contract omitted them. The migration is one additive table and reverses by dropping it.
+
+  **Operations:** two new env vars, both with defaults: `NOTE_INGEST_MAX_BYTES` (1048576) and
+  `NOTE_INGEST_RATE_PER_MIN` (60). The routes exist only while `NOTES_ENABLED` and the person's own notes switch are
+  on; minting needs `SETTINGS_ENCRYPTION_KEY` and fails loudly without it.
+
+- **Notes become writable: create, file, re-audit, retry and delete (#1454, phase 5.3 of voice notes).** `/notes`
+  creates a note from a pasted transcript — one segment per non-empty trimmed line, untimed, because a paste has no
+  recording to seek — or from an uploaded recording, which runs the memo's reserve → presigned PUT with real
+  progress → finalize shape and then lands on the new note, whose page polls while it transcribes. One dialog holds
+  both doors, with the title, the optional date and the filing shared between them, and exactly one source reaches
+  the API: the body builder refuses both and neither. The detail's actions re-run the audit (disabled only while a
+  pass holds its lease; the route's `notAuditable`, `auditDisabled` and `auditRunning` come back as its own
+  message), retry a transcription that failed at `transcribing`, file or unfile the note through one workspace →
+  project picker shared with the create dialog, and delete it after a confirmation that names it. A filing writes
+  `projectId` alone for a project, `workspaceId` + `projectId: null` for a workspace without one, `projectId: null`
+  to clear it, and `workspaceId: null` to unfile. `readDurationSeconds` moved to `shared/utils/audio-duration.ts`
+  and the memo uploader imports it from there, so both uploaders read a file's length through one implementation.
+  No new endpoint, no migration, no env var.
+
+- **The note's own page (#1453, phase 5.2 of voice notes).** `/notes/:id` is the reading surface of one note: the
+  transcript on the left with a player while the recording is stored, and a rail of Summary, Audit, Error analysis and
+  References beside it from `xl`. A transcript line's time chip seeks the player and the line under the playhead is
+  marked; `NoteInfo.audioAvailable` (computed on the read — a key set, not purged, not a `draft`) decides whether the
+  player and its chips exist at all, so a pasted note shows no invented timestamps and a purged recording says the
+  bytes are gone while the transcript stays readable. The audit block is honest about its four states — no pass has
+  read it, a pass is running, the last one failed, or `auditedAt` names the last read — and names the workspaces a
+  capped pass skipped. Findings are grouped by workspace (a workspace the reader has left is named as that, never
+  invented), each is a claim about one line and links to its page in a new tab, and a `withheld` finding shows only
+  its kind and state: the API strips its title, quote and link, and the audit block never fills them in. The stored
+  analysis renders its three fields, and each citation jumps to the finding row it rests on; a note with no analysis
+  says so instead of drawing an empty card. References render all four kinds with the note's own label, linked only
+  when a URL was sent. `segmentAt` and a `useTranscriptPlayback` composable moved to `shared/` and the memo detail
+  adopts them, so both pages seek a transcript through one implementation without notes importing the memo module.
+  No new endpoint, no migration, no env var.
+- **The personal notes library, and the switch that turns it on (#1452, phase 5.1 of voice notes).** `/notes` is a
+  top-level route in the shell, outside the workspace tree: it lists every note the caller owns across all filings,
+  cursor-paged, with a state filter, an `unfiled` chip (`GET /v1/notes` gains `unfiled`; naming a workspace or a
+  project with it is a 400) and search over the owner's own words. A row carries its source, its status — a `failed`
+  note names its stage, a `draft` says the upload never finished — and its project's name when the reader can still
+  open it, or a neutral “Filed” chip when the name is withheld. The rail row and the pages are the person's, not a
+  workspace section: neither route carries `meta.feature`, the rail draws the row only when `GET /v1/me` reports
+  `notesEnabled`, and `/settings/notes` writes the per-person `PATCH /v1/me/notes` that decides it. A library that is
+  off for this person says so and links to the switch rather than showing a refusal.
+- **A note's audit stores its error analysis, and the notes surface is re-runnable over MCP (#1448, phase 4.3 of
+  voice notes).** The `note-auditor` now answers `{ wentWrong, cause, fix, segmentIndices }` for a note that reports
+  a failure, and the write turns its cited note lines into `{ wentWrong, cause, fix, findingIds }` — the ids of that
+  pass's own `note_findings` rows — so an analysis that cites a finding the pass did not store is dropped rather than
+  invented, and one left with no citation is absent. Findings stay per workspace; only the analysis is note-level,
+  written by the pass in the note's filed workspace (the same one that supplies the summary, else the first pass in
+  plan order), and a later pass that answers none clears it. `GET /v1/notes/:id` and `knowledge_get_note` return it,
+  re-authorized like a finding: a citation withheld from the reader drops out, and an analysis left with none reads
+  `null`. `knowledge_reaudit_note` queues the auditor again for a write key and never for a pinned one (a pass reads
+  every workspace its owner can open), and the generated skill names all five note tools. The re-audit route also
+  refuses a note whose audit scope is `none` instead of queueing a pass that reads nothing. The migration is one
+  additive nullable jsonb column and reverses by dropping it.
+- **A note is found by its own words (#1447, phase 4.2 of voice notes).** `GET /v1/notes/search` and
+  `knowledge_search_notes` search the owner's notes over the transcript alone — PostgreSQL full-text with the
+  `simple` configuration (a note may switch language mid-recording) and `NoteChunk` vectors in the graph, fused with
+  RRF — and every hit cites a `segmentIndex` the transcript has plus a snippet of that line: a match made only by the
+  transcript's JSON keys, or a vertex naming a line an edit removed, is dropped rather than cited. The pin narrows a
+  search exactly as it narrows the list, and `ready` is the only state a reader searches. A transcript create and a
+  transcription settle now write the note's chunks (`indexing` in between, never blocking the note on the vector
+  store) and a delete removes them. `knowledge_create_note` adds the write door over MCP — from a transcript or an
+  `https` recording link, never an `audio` reservation — and the notes guard learns `read`/`write`, so a `read` or
+  `capture` key is refused a note the same way `AclGuard` refuses it over REST. Page search and `search_queries`
+  still never see a note. The migration is one additive GIN index on `notes.transcript` and reverses by dropping it.
+- **A note's mentions become references (#1446, phase 4.1 of voice notes).** A stored transcript is read by code —
+  never a model call — for the URLs it says and the file and repo paths it names, and those become `note_references`
+  rows: a path is promoted to a page only when exactly one page its owner can open carries it today, so a path two
+  readable workspaces both hold stays a `file` and no page is guessed; a link is the note's own text. Mentions are
+  deduped by kind and label, capped at 50, and replaced — never appended — inside the note's own create or settle
+  transaction, so a retried transcription rewrites its set. A disabled owner does not fail a transcription: the note
+  settles and its mentions are written unresolved. `GET /v1/notes/:id` re-checks every page reference against a
+  fresh scope on each read — a page the owner can no longer open reads `withheld` with the label kept and no id,
+  revision or link — while URL, file and artifact rows read as stored. No env var, migration or contract change.
+- **A filed note's audit proposes the pages it disagrees with (#1440, phase 3.5 of voice notes).** A settled
+  `note-auditor` pass on a note filed to a workspace and a project opens one merge request per page finding that
+  claims the page's text is wrong — a contradiction or a stale reference, and nothing else: `relevant` is agreement,
+  a `resource` is a link and a `gap` has no page to rewrite. The request names the kind and quotes the page, never a
+  line of the note, because a merge request is readable by everyone who may view the page; the note's own line reaches
+  only the model that drafts the rewrite. It opens once per settled set — the latest succeeded pass in each
+  workspace, claimed on the run the way a memo's publish is — so a re-audit opens nothing twice, an unfiled note
+  opens nothing at all, and a failed re-audit does not shadow the set the last succeeded pass left. A page its owner
+  can no longer edit is refused before the drafter is paid for, and a refused proposal leaves the run's Propose
+  button usable.
+
+- **A note’s audit becomes something its owner reads (#1439, phase 3.4 of voice notes).** A settled audit cycle now
+  writes what its passes found: each workspace’s set is replaced in one transaction — so a re-audit never doubles a
+  finding, and a workspace the owner has left loses its set on the next pass — and the note’s recap, `audited_at`
+  and the workspaces a capped pass skipped are stamped together, guarded on the lease. `GET /v1/notes/:id` returns
+  the references as stored, the findings grouped by workspace and an audit block whose status is derived on every
+  read (`none | running | ready | failed`). Every finding is re-authorized against a fresh scope: a page the owner can
+  no longer open reads `withheld` with no id, title, quote or link, a page that moved reads `outdated`, and an
+  archived one keeps its link. A failed pass writes nothing and the previous set survives; the pass’s model calls
+  bill as their own `note-audit` operation, one row per upstream round on the workspace whose budget gated it. A
+  `note:` run is owner-or-dev only — a platform admin is refused a note’s audit history, as they are refused the note.
+
+- **A note is audited against its owner’s workspaces (#1438, phase 3.3 of voice notes).** A new read-only built-in
+  agent, `note-auditor`, runs one pass per workspace its owner can read — one `agent_runs` row per workspace, each
+  under that workspace’s own scope, so no prompt carries text from two of them — and answers findings that code
+  validates: a page the pass did not read cannot be cited, a quote must be that page’s text modulo whitespace, and a
+  note line outside the query cannot be cited at all; a refused finding is dropped with its reason. The agent is never
+  offered as a runnable agent. `POST /v1/notes/:id/re-audit` runs it again — refused for a workspace-pinned API key,
+  which would otherwise read another workspace’s pages through the job, and a 409 while a pass is live — and a note
+  that finishes transcribing is audited once, automatically. Findings stay on the run for now: persistence, the note’s
+  summary and the audit on the read path are phase 3.4 (#1439).
+
+- **A note's recording can fail and age out (#1427, phase 2.4 of voice notes).** `POST /v1/notes/:id/retry` re-runs a
+  note that failed at `transcribing` (any other state is a 409, and the old transcript is never touched);
+  `POST /v1/notes` takes an `https` `audioUrl` that the worker fetches once through the guarded fetcher into the note's
+  own object, under the same byte ceiling and with the link held only by the job that used it; `DELETE` now removes the
+  note's jobs and every audio version; and `NoteRetentionSweeper` purges a settled note's audio after
+  `NOTE_AUDIO_RETENTION_DAYS` (90 by default, `0` keeps it), leaving the transcript, and drops a reservation that was
+  never finalized after a day.
+
+- **A recording becomes a note (#1426, phase 2.3 of voice notes).** A finalized note is transcribed in the worker: one
+  guarded claim of the `NoteJob` and the note, one transaction writing the masked transcript, its language and length
+  with `ready`, and one `transcription` usage row per attempt that reached the speech server's input — billed to the
+  note's owner and, for a filed note, to its workspace. A lost enqueue is relayed by the note outbox; a failure leaves
+  the note `failed` at `transcribing` with the server's message and no partial transcript.
+
+  **Operations:** the additive `note_usage` migration makes `ai_usage.workspace_id` nullable — a note with no workspace
+  records its spend with no workspace, so it appears in no workspace's usage report. No backfill; survives a rollback.
+
+- **A note can be a recording (#1425, phase 2.2 of voice notes).** `POST /v1/notes` takes an `audio` object instead of
+  a `transcript` and answers the `draft` note with a presigned upload URL; `POST /v1/notes/:id/audio` reserves again
+  for a note still in draft (a corrected file may even change the format, and the old object is dropped),
+  `POST /v1/notes/:id/audio/finalize` confirms the bytes and the note becomes `transcribing`, and
+  `GET /v1/notes/:id/audio` redirects to a short-lived read URL — or answers 410 once the audio is purged. The stored
+  size is re-read from the bucket, the stored content type is the format's own and never the client's claim, and the
+  audio lives under `users/{ownerId}/notes/{id}/`, outside every workspace prefix. A finalize writes the note's
+  `NoteJob` row in the same transaction as its status move and enqueues it after the commit; the transcription that
+  reads it lands in phase 2.3, so a finalized note stays `transcribing` until then. A body carrying both a transcript
+  and an `audio` is refused. Audio over the memo ceiling is deleted and the note stays `draft`, so a smaller file can
+  be reserved.
+
+  **Operations:** `NOTE_AUDIO_RETENTION_DAYS` (default 90; `0` keeps audio) is the note's own retention, read by the
+  sweeper in phase 2.4. The release adds the additive `note_audio` migration — five nullable/defaulted columns on
+  `notes` and the new `note_jobs` table, no backfill — and it survives a rollback.
+
+- **A person's notes are readable over MCP (#1410, phase 1.4 of voice notes).** The `notes` toolset adds
+  `knowledge_list_notes` (the owner's library, newest first, cursor-paged) and `knowledge_get_note` (one note with its
+  masked transcript as timed segments, wrapped untrusted). Both are reads, offered to a read key too, and offered only
+  when `NOTES_ENABLED` and the person's own switch are on: the toolset has no workspace section, so a new `offToolsets`
+  filter withholds it and the connection page explains the absence as `person-off`. `knowledge_whoami` now reports the
+  toolsets a connection is offered, and the generated skill has a "Your notes" section and a `knowledge-notes` stack skill.
+
+- **A note can be filed to a project and its audit narrowed (#1409, phase 1.3 of voice notes).**
+  `PATCH /v1/notes/:id` renames a note, files it to a workspace or to a project the owner can read right now, unfiles
+  it (`workspaceId: null`) or clears the project alone (`projectId: null`), and stores its `auditScope` — every
+  membership (`all`, which a null scope reads as), only the listed projects, or none. Filing a project files the note
+  where the project lives; moving or removing the workspace drops a project that no longer belongs, so the two refs
+  never disagree, and a create that names a project applies the same check and files the note there too. A project that
+  is missing or restricted away answers one 400 that never confirms it exists; one outside the key's pin or outside the
+  owner's memberships is refused with the same 403 any workspace route gives. `auditScope` is stored and read back, and
+  used by nobody until the auditor lands in phase 3.
+
+- **A person can keep notes of their own, and nobody else can read them (#1408, phase 1.2 of voice notes).**
+  `POST /v1/notes` creates a note from a transcript, `GET /v1/notes` lists the owner's library newest-first with
+  cursor paging, `GET /v1/notes/:id` returns one with its transcript, and `DELETE /v1/notes/:id` removes it. The
+  transcript is masked before the single write — a spoken password, an email or a phone number is stored as a
+  placeholder, and one value said twice keeps one placeholder — so the row and the response never carry raw text.
+  A note belongs to its owner: another person's id, an unknown id and a platform admin all get the same bare 404,
+  and an API key pinned to a workspace sees only the notes filed there.
+
+  The second opt-in is the person's: `PATCH /v1/me/notes` turns their own notes on or off, and `GET /v1/me` now
+  reports `notesEnabled` as the effective answer — the server's `NOTES_ENABLED` **and** their switch. A client reads
+  it before offering a notes entry point.
+
+  **Operations:** the release adds the additive `note_settings` migration (one new table, no backfill; it survives a
+  rollback). `NOTES_ENABLED` still defaults to off, and every person's switch starts off, so both must be turned on
+  for a notes route to exist — with either off, every `/v1/notes` route answers 404.
+
+- **The note row exists — the first slice of voice notes (#1407).** A `notes` table that belongs to a person, not to
+  a workspace: `owner_id` is the access rule, and the optional `workspace_id`/`project_id` are filing hints that
+  grant nothing, so deleting a workspace or leaving it will not take a note with it. Alongside it, the shared
+  `@knowledge/contracts/notes` types the API and MCP phases will speak. Nothing is mounted yet: no route, no service,
+  no tool, and `NOTES_ENABLED` defaults to off, so there is nothing to open.
+
+- **A `plantuml` fence draws UML and C4 diagrams (#1388).** Use case, component, class, sequence and the rest of
+  PlantUML, plus C4-PlantUML (`!include <C4/C4_Context>`), now render in the read view, the editor, share links and
+  both export formats instead of showing as a code block. The official `@plantuml/core` engine (PlantUML compiled to
+  JavaScript, MIT since 1.2026.6) is vendored under `apps/web/public/plantuml/` and loaded only by a page that has
+  such a fence, so nothing changes for a page without one: no Java, no render server, no request to another origin.
+  Creole links in a label stay links, and a diagram with a syntax error leaves its source in place, flagged, as a
+  broken mermaid block does. A page torn between mermaid and PlantUML is fine: both draw, and an export waits for
+  both before printing.
+
+  Two things an author may notice: the engine is ~3 MB, fetched once per browser on the first diagram (cached
+  afterwards like any other asset), and a diagram that needs a bundled library fetches that bundle from this
+  deployment — `c4.min.js` is the bundled one, while a sprite library (AWS, Kubernetes…) or a `!theme` outside the
+  shipped catalogue draws an error.
+
+- **Gemini CLI and Qwen Code get a committed project file (#1364).** The Connect wizard's `scope=project` now
+  writes `.gemini/settings.json` or `.qwen/settings.json` with the key read from `$KNOWLEDGE_API_KEY`, never
+  stored. Gemini reads the file only in a trusted folder; Qwen skips MCP in an untrusted one and asks for
+  `qwen mcp approve knowledge` once, binding the approval to that config — changing the key returns it to
+  Pending. Neither vendor documents header expansion, so the client table cites the loader that resolves it.
+
+### Changed
+
+- **The speech steps behind memos moved into one shared service (#1424).** Cutting, transcribing and stitching a local
+  file now live behind `SpeechService`, which the notes phase will call too, so the two features cannot drift apart.
+  Internal refactor, no behaviour change: memo transcripts, statuses, error messages and recorded spend stay as they
+  were.
+
+### Fixed
+
+- **Deploying the edge Worker no longer hard-codes its origin (#1383).** `deploy/edge/worker.js` carried one `ORIGIN`
+  constant, so moving the Worker between the Mac mini Funnel and the retained k3s route took a code edit, and the
+  one constant could not describe both. The Worker now reads an `EDGE_ORIGIN` plain-text binding (an `https://` URL
+  with trailing slashes trimmed; anything malformed falls back) and `deploy.sh` uploads and validates it, with the
+  Mac mini Funnel as the default. New `docs/edge-worker.md` documents both paths. Refs #1383 / #1459.
+
+- **A chat call on gen-api's default model no longer fails (#1384).** gen-api retired `gpt-4-1`, so a provider left
+  on the shipped default failed before answering. The default is now `gpt-6-2-sol`, priced against gen-api's own
+  billing (636/2282 ₽ per 1M prompt/completion tokens), and the capability rule and tests follow it. Refs #1384.
+
+- **Deploying the edge Worker no longer points production at a dead origin (#1459).** `deploy/edge/worker.js`
+  named the retired k3s edge (`edge.tail92dbf3.ts.net`, which no longer resolves), so a deploy from this tree
+  would have replaced the working Worker and taken `knowledge.hrustalq.dev` back to Cloudflare Error 1016. It now
+  targets `eldars-mac-mini.tail92dbf3.ts.net`, the Mac mini Funnel → Caddy `127.0.0.1:8088` path the deployed
+  Worker already uses; the infrastructure doc states that path and marks the k3s shape as retained design.
+
+- **The admin's notes read now honours the feature's off switch (#1517).** With `NOTES_ENABLED`
+  off, `GET /v1/admin/notes` answers the same bare 404 every notes route gives instead of a `200`
+  full of zeros; with it on, a platform admin whose own notes are switched off still reads the
+  aggregate — the report is about the feature's health, not about the caller's library.
+
+- **Deleting a project no longer leaves notes and findings pointing at it (#1505).** A note filed to a project
+  carries `project_id` and `workspace_id` as filing hints, and a finding keeps a copy of where its page lived
+  when the audit found it; deleting the project left both naming an id that no longer resolves, and moving it
+  left them on the old project. A delete now unfiles the notes it held, a move re-files them under the
+  destination, and a cascade deletes the findings that quoted the pages it destroyed. A deleted note now
+  deletes its own references and findings in the same transaction as the row, instead of leaving them — and
+  their quotes — behind for good.
+
+- **A sources panel dismissed with Escape stays dismissed (#1501).** Closing the `+N` sources panel removes the layer
+  that covered its control, and the browser reports the pointer as entering that control again at the very point it
+  was already at — so a hover re-opened, a quarter second later, the panel Escape had just closed. A hover open is now
+  ignored at the point the panel was dismissed from, and re-armed by a pointer that moves.
+
+- **A private draft whose body never reached storage no longer strands its author (#1462).** `POST /v1/documents`
+  creates the page before its body is uploaded, so a refused upload left a page that read 200 while its content
+  answered 404 — to its own author, because no revision on the default branch was finalized — and there was no way
+  back to the text. The editor now takes that page over instead of leaving it behind: the empty revision is claimed,
+  the address becomes the page's edit route, and the next **Save** finalizes the same revision with the text still on
+  screen.
+
+- **A research-heavy answer's source footer stays on one row (#1460).** The first three citations are drawn inline
+  and the rest wait behind a `+N` control: hovering, pressing or reaching it from the keyboard opens the full list in
+  a popover that keeps every title, link, citation number and provenance card, and hovering a row highlights its
+  marker in the answer. The sources rail is unchanged and still lists everything a thread cited.
+
+- **A memo or note recording longer than 19 minutes transcribes on the speaker path (#1433, phase 2.4/2.5 of voice
+  notes).** gen-api's speaker-aware network refuses a request over 1200 s, so pieces are now cut at 1140 s — under the
+  limit with the 30 s reach-back counted — and a recording of any length reaches `ready` with speaker labels across its
+  seams. Each seam's 30 s overlap is transcribed, and billed, twice, so it lands in the spend: `ai_usage.audio_seconds`
+  still records the recording's own length, and the doubled seconds are inside `cost`.
+
+- **The Oh My Pi setup note no longer prescribes a new session (#1365).** Upstream now waits for configured MCP
+  servers before headless turns; the workaround applied to 16.3.0 and earlier. Doc 33 links each remaining vendor
+  warning to its upstream report.
+
+### Operations
+
+- **#1504 note quotas.** `NOTE_QUOTA_NOTES_PER_DAY` (default `50`), `NOTE_QUOTA_AUDIO_MINUTES_PER_MONTH`
+  (default `600`) and `NOTE_QUOTA_AUDIT_RUNS_PER_DAY` (default `300`) are defaulted in
+  `apps/api/src/config/env.ts` and grouped under `notes` in the env report; `0` disables a bucket. No
+  migration and no settings surface — the windows are counts over `notes` and `agent_runs`, so there is
+  nothing to backfill and nothing to roll back.
+
+- **#1490 Zoom grant.** Two env keys, both empty by default and documented in `.env.example`: `ZOOM_OAUTH_CLIENT_ID`
+  and `ZOOM_OAUTH_CLIENT_SECRET`. With either unset the feature is off — `GET /v1/zoom` answers `available: false` and
+  no authorization URL is minted. Register `${API_PUBLIC_URL}/v1/zoom/callback` on the Zoom Marketplace app and grant
+  it `recording:read` and `user:read`; `SETTINGS_ENCRYPTION_KEY` is required too, because the grant is sealed. No
+  migration and no table: the grant is a `credentials` row. The env report groups both keys under `notes`.
+
+- **#1407 notes scaffold.** One migration (`20270212100000_notes`): one new table, additive and expand-only — no
+  backfill and no foreign keys, so it survives a rollback and the previous release never reads it. `NOTES_ENABLED`
+  (default `false`) is the notes ceiling and is documented in `.env.example`; no `/v1/notes` route is mounted yet, so
+  turning it on changes nothing.
+
+- **#1437 note audit caps.** `NOTE_AUDIT_MAX_WORKSPACES` (default `10`; `0` audits no workspace), `NOTE_AUDIT_MAX_PAGES`
+  (default `60`) and `NOTE_AUDIT_MAX_FINDINGS` (default `20`) are documented in `.env.example` and group under `notes`
+  in the env report. Nothing calls the audit planner yet — it arrives with phase 3.3 — and the two cost caps are not
+  read at all until then, so the defaults ship off the traffic path.
+
 ## [0.64.0] — 2026-11-21
 
 ### Added
@@ -8207,7 +8657,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.64.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.65.0...HEAD
+[0.65.0]: https://github.com/hrustalq/knowledge/compare/v0.64.0...v0.65.0
 [0.64.0]: https://github.com/hrustalq/knowledge/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/hrustalq/knowledge/compare/v0.62.0...v0.63.0
 [0.62.0]: https://github.com/hrustalq/knowledge/compare/v0.61.0...v0.62.0

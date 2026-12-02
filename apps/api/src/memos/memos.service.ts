@@ -41,7 +41,7 @@ import { PlaudService } from '../plaud/plaud.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { MemosProducer } from './memos.producer.js';
-import { stitchTranscript } from './transcript.js';
+import { stitchTranscript } from '../speech/transcript.js';
 import { formatBytes } from '../common/format-bytes.js';
 import { currentLocale, t } from '../i18n/t.js';
 

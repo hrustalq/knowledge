@@ -219,6 +219,7 @@
     "chatBots": "Chat bots",
     "captures": "Captures",
     "memos": "Memos",
+    "notes": "Notes",
     "newApiSpec": "API spec",
     "newTestFixture": "Test fixture",
     "apiReference": "API reference",
@@ -439,7 +440,8 @@
     "featuresHint": "Sections this workspace shows",
     "blueprintsHint": "Page trees a new project starts from",
     "editingHint": "How an edit reaches a page",
-    "memoryHint": "What agents remember between sessions, and how to connect one."
+    "memoryHint": "What agents remember between sessions, and how to connect one.",
+    "notesHint": "Your own notes library"
   },
   "connectors": {
     "pageSubtitle": "Keep pages in step with Confluence, Jira, Notion and markdown in git — in both directions.",
@@ -1035,6 +1037,12 @@
         },
         "plaud": {
           "connected": "Your Plaud account is linked. Only you can import its recordings."
+        },
+        "zoom": {
+          "connected": "Your Zoom account is linked. Only you can turn its recordings into notes."
+        },
+        "slack": {
+          "connected": "Your Slack account is linked. Only you can turn its transcripts into notes."
         },
         "auth-failed": "{provider} did not complete the authorisation. Go back and try again.",
         "install-failed": "{provider} did not confirm the installation. Go back and try again.",
@@ -2096,7 +2104,9 @@
       "openMergeRequest": "Open merge request"
     },
     "unsupportedCite": "The cited page may not support this sentence",
-    "unsupportedSentences": "{n} sentence may not be supported by its source | {n} sentences may not be supported by their sources"
+    "unsupportedSentences": "{n} sentence may not be supported by its source | {n} sentences may not be supported by their sources",
+    "moreSourcesShort": "+{n}",
+    "moreSourcesLabel": "{n} more source | {n} more sources"
   },
   "review": {
     "noLineChanges": "No line changes.",
@@ -2319,6 +2329,10 @@
     "agentModeExplainer": "Ask mode only reads. Switching lets the assistant write — a new page goes live immediately, a change to an existing page opens a merge request for you to review.",
     "switchedToAgent": "Switched to Agent mode",
     "switchAndContinue": "Switch to Agent and continue",
+    "handoffTitle": "Switch to {agent}",
+    "handoffExplainer": "{agent} can create and edit pages. The request goes over with what this conversation has already gathered.",
+    "handoffContinue": "Switch to {agent} and continue",
+    "handoffDone": "Switched to {agent}",
     "answered": "Answered",
     "sendAnswer": "Send answer",
     "answerStarred": "Answer the starred fields to continue.",
@@ -3962,6 +3976,13 @@
     "titleAndContentRequired": "Title and content are required",
     "pickProject": "Pick a project for this page",
     "draftSaved": "Draft saved — only you can open it until you publish it",
+    "draftBodyNotStored": "The page was created, but its text did not reach storage ({reason}). Save again to finish it — nothing you wrote is lost.",
+    "source": {
+      "toggle": "Markdown",
+      "toggleHint": "Edit this page as Markdown",
+      "label": "Markdown source",
+      "help": "The page as the revision stores it. Switching back re-reads it through the editor, so unsupported Markdown is dropped."
+    },
     "noContentChanges": "No content changes — metadata updated",
     "revisionPublished": "Revision published — indexing started",
     "headMoved": "The document head moved while you were editing — reload and compare before retrying",
@@ -3998,6 +4019,10 @@
     "mermaidErrorAt": "Line {line}: {message}",
     "mermaidValid": "Valid · {type}",
     "mermaidInvalid": "The diagram could not be parsed",
+    "plantumlSource": "PlantUML diagram source",
+    "plantumlErrorAt": "Line {line}: {message}",
+    "plantumlValid": "Valid · PlantUML",
+    "plantumlInvalid": "The diagram could not be parsed",
     "done": "Done",
     "collapsePreview": "Collapse preview",
     "expandPreview": "Expand preview",
@@ -4331,6 +4356,7 @@
     "tableOfContents": "Table of contents",
     "apiContract": "API contract",
     "mermaid": "Mermaid diagram",
+    "plantuml": "PlantUML diagram",
     "c4": "C4 diagram",
     "whiteboard": "Whiteboard",
     "figmaEmbed": "Figma frames",
@@ -5442,7 +5468,7 @@
       "notes": {
         "claudeCode": "Use single quotes so the ${'{'}KNOWLEDGE_API_KEY{'}'} placeholder is stored, not the key itself. Check with `claude mcp list`, then `/mcp` inside a session. A repository's .mcp.json server waits until you approve it in `claude`; a server of the same name registered for yourself hides it until then (`claude mcp remove knowledge -s user`).",
         "codex": "Codex reads the key from the variable named in bearer_token_env_var — no interpolation syntax. Verify with `codex mcp list`. The capture kit's hooks run only once the project is trusted and each hook is trusted in /hooks. Trust is per checkout: trust again after moving or re-cloning the repository.",
-        "gemini": "Streamable HTTP needs httpUrl; plain url means SSE. The CLI defaults to project scope, hence --scope user. Check with `/mcp` in a session. An untrusted folder disables every MCP server, user-level ones too: trust the folder first.",
+        "gemini": "Streamable HTTP needs httpUrl; plain url means SSE. The CLI defaults to project scope, hence --scope user. Check with `/mcp` in a session. In an untrusted folder every MCP server is off, user-level ones too, and a project-level `.gemini/settings.json` is not read: trust the folder first.",
         "cursor": "Cursor expands ${'{'}env:VAR{'}'} in headers. Restart Cursor after exporting the variable so it inherits it, then enable the server under Settings → MCP.",
         "vscode": "VS Code asks for the key once and stores it encrypted. ${'{'}env:…{'}'} in headers is currently sent literally by VS Code, so this uses a prompted input instead.",
         "claudeDesktopOauth": "Paste this URL as a custom connector in Claude Desktop (Settings → Connectors). Claude opens your browser to sign you in here, where you choose what it may do — no key, no mcp-remote.",
@@ -5450,11 +5476,11 @@
         "windsurf": "Newer builds read ~/.config/devin/mcp_config.json; older Windsurf builds ~/.codeium/windsurf/mcp_config.json. Refresh the MCP list in Cascade after saving.",
         "opencode": "oauth: false stops opencode trying OAuth against a key-authenticated server. Place it in opencode.json at the project root, or globally. If opencode reports the config invalid, its error prints the key with the variable filled in: do not paste that error anywhere.",
         "zed": "Zed has no environment-variable expansion in headers, so the key is written into settings.json. Or add it from Settings → AI → MCP Servers.",
-        "qwen": "Streamable HTTP needs httpUrl, as in Gemini CLI, which Qwen Code is built on. --scope user writes ~/.qwen/settings.json instead of the project's file. Check with `qwen mcp list`.",
-        "kimi": "Kimi reads the key from the variable named in bearerTokenEnvVar, so the file holds no secret. Use ~/.kimi-code/mcp.json, or .kimi-code/mcp.json for one repository. Check with `kimi mcp list`, then `/mcp` in a session.",
+        "qwen": "Streamable HTTP needs httpUrl, as in Gemini CLI, which Qwen Code is built on. The wizard passes --scope user; a committed project file is `.qwen/settings.json`. Check with `qwen mcp list`. In an untrusted folder MCP connections are skipped, and the project server shows Pending approval until `qwen mcp approve knowledge`; the approval is bound to that config, so changing the key returns it to Pending.",
+        "kimi": "Kimi reads the key from the variable named in bearerTokenEnvVar, so the file holds no secret. Use ~/.kimi-code/mcp.json, or .kimi-code/mcp.json for one repository. For a repository file, trust the folder when Kimi asks (or set `KIMI_CODE_TRUST_WORKSPACE=1`); otherwise Kimi skips the server. Use Kimi Code 2.8.0 or later: 2.6.3 discovered MCP tools without exposing them to the model. Check with `/mcp` in a session.",
         "deepseek": "Merge this row into your existing patch file rather than replacing it, or save it as its own file and start with `dsh web --patch <file>`. The !!js header reads the key from the environment the harness starts in. Start dsh from a folder whose .env sets no launch-only variable such as NODE_TLS_REJECT_UNAUTHORIZED, or it refuses to start.",
         "pi": "pi reads the key from the variable named by --bearer-token-env-var; the file form expands the variable in the header. Check with `pi mcp list`. A repository's .pi/mcp.json is ignored until the project is trusted: start pi there once, or pass --approve. The file form keeps knowledge_whoami and knowledge_context out of pi's tool search (toolExposure \"direct\"), so a ticket starts with them; `pi mcp add` cannot set that, so add the toolExposure block to the file after it.",
-        "omp": "Oh My Pi expands environment variables in headers. Use ~/.omp/agent/mcp.json, not the older ~/.omp/mcp.json, then run `/mcp reload` and `/mcp list` in a session. The first session after you add the server may see none of its tools; start a new one.",
+        "omp": "Oh My Pi expands environment variables in headers. Use ~/.omp/agent/mcp.json, not the older ~/.omp/mcp.json, then run `/mcp reload` and `/mcp list` in a session.",
         "hermes": "Hermes expands the variable from your environment or ~/.hermes/.env. Run `/reload-mcp` in a chat after editing. Install Hermes with its MCP extra (`pipx install 'hermes-agent[mcp]'`): without it the server fails with “mcp.client.streamable_http is not available”.",
         "http": "Any MCP client that speaks Streamable HTTP works: POST JSON-RPC with the bearer header. This call answers who the key acts as — a quick way to test a key."
       },
@@ -5463,7 +5489,7 @@
         "codex": "Codex signs in with `codex mcp login knowledge` (add --no-browser on a machine without one). Verify with `codex mcp list`. The capture kit's hooks still run only once the project and each hook are trusted in /hooks.",
         "gemini": "Gemini CLI starts the sign-in on its first connection and opens your browser; `/mcp auth knowledge` starts it again. It needs a local browser, so it fails over SSH. Trust the folder first: an untrusted folder disables every MCP server.",
         "qwen": "Qwen Code signs in from the `/mcp` dialog. Its callback listens on localhost:7777, so that port must be free. Check with `qwen mcp list`.",
-        "kimi": "Run `/mcp-config login knowledge` in a session to sign in through the browser. Use ~/.kimi-code/mcp.json, or .kimi-code/mcp.json for one repository.",
+        "kimi": "Run `/mcp-config login knowledge` in a session to sign in through the browser. Use ~/.kimi-code/mcp.json, or .kimi-code/mcp.json for one repository. For a repository file, trust the folder when Kimi asks (or set `KIMI_CODE_TRUST_WORKSPACE=1`); otherwise Kimi skips the server. Use Kimi Code 2.8.0 or later: 2.6.3 discovered MCP tools without exposing them to the model.",
         "pi": "Run `/mcp`, choose knowledge and Sign in, or `pi mcp login knowledge`. Over SSH, paste the address the browser lands on back into the sign-in screen. A repository's .pi/mcp.json is ignored until the project is trusted.",
         "omp": "Run `/mcp reauth knowledge` to sign in. Its callback listens on port 3000, so that port must be free. Use ~/.omp/agent/mcp.json, then `/mcp reload`.",
         "hermes": "auth: oauth makes Hermes sign in on its first connection; `hermes mcp login knowledge` signs in again. Install Hermes with its MCP extra (`pipx install 'hermes-agent[mcp]'`).",
@@ -5533,7 +5559,8 @@
       "offHere": "Off in this workspace",
       "offReason": {
         "section-off": "Not offered: this section is switched off.",
-        "key-toolsets": "Not offered: outside this key's toolsets."
+        "key-toolsets": "Not offered: outside this key's toolsets.",
+        "person-off": "Not offered: this is turned off for you."
       },
       "offHereHint": "Switched off in this workspace; offered because another workspace you reach has it on. Calls here are refused.",
       "features": "Features settings",
@@ -5600,6 +5627,10 @@
       "memos": {
         "label": "Memos",
         "description": "Your recordings: transcripts, summaries and proposals."
+      },
+      "notes": {
+        "label": "Notes",
+        "description": "Your own notes: transcripts, their status and what they are filed to."
       },
       "sharing": {
         "label": "Sharing and access",
@@ -8576,6 +8607,207 @@
         },
         "save": "Save rules"
       }
+    }
+  },
+  "notes": {
+    "title": "Notes",
+    "subtitle": "Everything you recorded or pasted, across every workspace.",
+    "search": "Search your notes",
+    "searchPlaceholder": "Search your own words…",
+    "searchClear": "Clear search",
+    "searchEmptyTitle": "Nothing matches",
+    "searchEmpty": "No note of yours says that.",
+    "firstRunTitle": "No notes yet",
+    "firstRun": "A note arrives two ways: paste a transcript, or upload a recording. Wherever you filed it, it lands here.",
+    "filteredEmptyTitle": "Nothing matches",
+    "filteredEmpty": "No note of yours is in that state or that filing.",
+    "clearFilters": "Clear filters",
+    "filters": {
+      "status": "Filter by state",
+      "every": "Every state",
+      "unfiled": "Unfiled"
+    },
+    "stage": "while {stage}",
+    "draftHint": "the upload never finished",
+    "status": {
+      "draft": "Draft",
+      "transcribing": "Transcribing",
+      "indexing": "Indexing",
+      "ready": "Ready",
+      "failed": "Failed"
+    },
+    "source": {
+      "manual": "Pasted",
+      "audio": "Recording",
+      "plaud": "Plaud",
+      "zoom": "Zoom",
+      "slack": "Slack",
+      "webhook": "Webhook"
+    },
+    "list": {
+      "filed": "Filed",
+      "loadMore": "Load more",
+      "loadingMore": "Loading…"
+    },
+    "create": {
+      "cta": "New note",
+      "title": "New note",
+      "description": "Paste a transcript or upload a recording. Wherever you file it, it is yours alone.",
+      "titleLabel": "Title",
+      "titlePlaceholder": "What is this about?",
+      "occurred": "When it happened",
+      "occurredHint": "Optional. The day of the walk or the call, not the day you made the note.",
+      "source": "Note source",
+      "tab": {
+        "transcript": "Transcript",
+        "recording": "Recording"
+      },
+      "pasteLabel": "Transcript",
+      "pastePlaceholder": "Paste a transcript — one line per turn",
+      "pasteHint": "Each non-empty line becomes one segment. A pasted transcript has no timings, so the note has no player.",
+      "submit": "Create note",
+      "submitting": "Creating…",
+      "noUpload": "The server did not answer an upload address. Try again."
+    },
+    "filing": {
+      "workspace": "Workspace",
+      "project": "Project",
+      "none": "Not filed",
+      "noProject": "No project",
+      "unlistedWorkspace": "A workspace you no longer belong to",
+      "unlistedProject": "Another project",
+      "hint": "Optional. Filing says where the note belongs; only you can read it.",
+      "projectsFailed": "The project list could not be read: {error}"
+    },
+    "upload": {
+      "cta": "Choose a recording",
+      "drop": "or drop it here",
+      "hint": "Accepted: {formats}. The server checks the size and length when the upload starts.",
+      "unsupported": "{name} is not a format notes take. Accepted: {accepted}.",
+      "reading": "Reading the length…",
+      "uploading": "Uploading {name}…",
+      "clear": "Remove the recording"
+    },
+    "actions": {
+      "for": "Actions for {title}",
+      "reaudit": "Re-audit",
+      "retry": "Retry",
+      "file": "File…",
+      "save": "Save",
+      "filingTitle": "File “{title}”",
+      "filingBody": "A note is yours wherever it is filed; this only says where it belongs.",
+      "deleteTitle": "Delete this note?",
+      "deleteBody": "“{title}” and its transcript, findings and recording are deleted. This cannot be undone.",
+      "delete": "Delete"
+    },
+    "offTitle": "Notes are off for you",
+    "off": "Your notes library is a personal switch, and it is off. Turn it on to keep transcripts and recordings here.",
+    "offAction": "Open the notes setting",
+    "settingsSubtitle": "A personal library only you can read.",
+    "switch": "Notes",
+    "switchHint": "Keep your own transcripts and recordings in one place, across every workspace. Only you can read them, and this switch is the only thing that decides it for you.",
+    "switchWhere": "Your notes are in the sidebar, under Notes.",
+    "serverOffTitle": "This server does not offer notes",
+    "serverOff": "Your choice is stored, but this server has notes turned off, so nothing changes yet. Ask whoever runs this instance.",
+    "switchedOn": "Notes are on.",
+    "switchedOff": "Notes are off.",
+    "auditStatus": {
+      "none": "Not audited",
+      "running": "Auditing",
+      "ready": "Audited",
+      "failed": "The last pass failed"
+    },
+    "findingKind": {
+      "relevant": "Relevant",
+      "contradiction": "Contradicts",
+      "staleReference": "Page changed",
+      "gap": "Gap",
+      "resource": "Resource"
+    },
+    "findingState": {
+      "current": "Current",
+      "outdated": "Outdated",
+      "archived": "Archived",
+      "withheld": "Withheld"
+    },
+    "detail": {
+      "transcript": "Transcript",
+      "noTranscript": "The transcript appears here once the recording is transcribed.",
+      "seek": "Play from {time}",
+      "audioGone": "The recording is no longer available; the transcript is kept.",
+      "audioNotStored": "This note's recording is not stored; the transcript is kept.",
+      "participants": "Participants: {names}",
+      "tabs": "Note sections",
+      "tab": {
+        "summary": "Summary",
+        "audit": "Audit",
+        "analysis": "Error analysis",
+        "references": "References"
+      },
+      "summaryNone": "The auditor has not written a summary of this note yet.",
+      "state": {
+        "title": "This note is not ready yet",
+        "draft": "The upload never finished, so there are no bytes to transcribe.",
+        "transcribing": "A worker is transcribing the recording. This page refreshes itself while it runs.",
+        "indexing": "The transcript is written; its place in search is being built. This page refreshes itself while it runs.",
+        "failed": "The last attempt failed. Retry it from the note’s actions.",
+        "stage": "Stage: {stage}",
+        "error": "Error: {error}"
+      },
+      "audit": {
+        "noneOff": "Auditing is switched off for this note, so no pass reads it.",
+        "noneNever": "No audit pass has read this note yet.",
+        "running": "A pass is reading this note against the workspaces you can open. This page refreshes itself while it runs.",
+        "failed": "The last pass failed, so these findings may be out of date. Run it again from the note’s actions.",
+        "ready": "Last read {when}.",
+        "skipped": "Not read: {workspaces}.",
+        "unknownWorkspace": "a workspace you no longer belong to",
+        "empty": "The pass read this note and found nothing to say.",
+        "openPage": "Open the page",
+        "withheld": "You can no longer open this page, so its text is withheld."
+      },
+      "analysis": {
+        "wentWrong": "What went wrong",
+        "cause": "Why",
+        "fix": "What to do",
+        "none": "The last pass produced no analysis of this note.",
+        "noneEver": "No audit pass has produced an analysis of this note yet.",
+        "lastRead": "Last read {when}.",
+        "cites": "Cites",
+        "cite": "Show finding {n} in the audit",
+        "unresolved": "Citations with no row on this read: {count}."
+      },
+      "references": {
+        "none": "This note names nothing yet.",
+        "kind": {
+          "page": "Page",
+          "url": "Link",
+          "file": "File",
+          "artifact": "Artifact"
+        }
+      }
+    },
+    "providers": {
+      "title": "Recording apps",
+      "zoom": "Zoom",
+      "slack": "Slack",
+      "connected": "Connected",
+      "disconnected": "Not connected",
+      "connect": "Connect {provider}",
+      "reconnect": "Reconnect {provider}",
+      "test": "Test the connection",
+      "testing": "Testing…",
+      "testingHint": "Reading your {provider} account back…",
+      "disconnect": "Disconnect",
+      "disconnectTitle": "Disconnect {provider}?",
+      "disconnectBody": "New recordings stop arriving. Notes already imported stay where they are — this deletes no note.",
+      "confirm": "Disconnect",
+      "cancel": "Cancel",
+      "failed": "The connection could not be started: {error}",
+      "notOffered": "This server no longer offers {provider}.",
+      "disconnectFailed": "The account could not be disconnected: {error}",
+      "testFailed": "The account could not be read: {error}",
+      "notConfigured": "This server has no Zoom or Slack app configured, so there is nothing to connect here."
     }
   },
   "purposeSetup": {

@@ -429,6 +429,8 @@ export const useAssistantStore = defineStore('assistant', {
         level?: string | null
         /** Set when the message answers a step of a question flow (#425). */
         answer?: AssistantFlowAnswer
+        /** The assistant message whose mode-switch offered this handoff (#1478); sent only with `agentKey`. */
+        handoffFrom?: string
       } = {},
     ) {
       this.resuming = false
@@ -467,6 +469,9 @@ export const useAssistantStore = defineStore('assistant', {
         ...(opts.agentKey ? { agentKey: opts.agentKey } : {}),
         ...(opts.level !== undefined ? { level: opts.level } : {}),
         ...(opts.answer ? { answer: opts.answer } : {}),
+        // An accepted handoff (#1478): the offering message the server rebuilds
+        // the gathered context from. Never sent without its target agent.
+        ...(opts.agentKey && opts.handoffFrom ? { handoffFrom: opts.handoffFrom } : {}),
       }
       // The server keeps it on the thread; mirror that so a thread switch reopens on it.
       if (opts.level !== undefined) thread.level = opts.level

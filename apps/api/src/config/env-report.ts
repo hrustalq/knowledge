@@ -30,6 +30,10 @@ export const SECRET_ENV_KEYS: ReadonlySet<string> = new Set([
   'GITHUB_APP_CLIENT_SECRET',
   'GITHUB_APP_PRIVATE_KEY',
   'GITHUB_APP_WEBHOOK_SECRET',
+  'ZOOM_OAUTH_CLIENT_SECRET',
+  'ZOOM_EVENT_SECRET',
+  'SLACK_CLIENT_SECRET',
+  'SLACK_SIGNING_SECRET',
 ]);
 
 /** Names that look like a credential and are not one: shown with their value. */
@@ -141,6 +145,12 @@ const GROUP_PREFIXES: Record<string, EnvGroup> = {
   GITHUB_: 'connectors',
   FIGMA_: 'connectors',
   PLAUD_: 'connectors',
+  // The Zoom grant is the notes feature's (#1490): `ZOOM_OAUTH_*` belongs with
+  // `NOTE_*`, not with the connectors page, which never shows this row.
+  ZOOM_: 'notes',
+  // The Slack grant and its event door are the same feature's (#1493); the
+  // keys are `SLACK_CLIENT_*` and `SLACK_SIGNING_SECRET`, not a connector's.
+  SLACK_: 'notes',
   WEB_SOURCE: 'connectors',
   WORK_ITEM_: 'connectors',
   CODE_: 'connectors',
@@ -153,6 +163,10 @@ const GROUP_PREFIXES: Record<string, EnvGroup> = {
   HARVEST_: 'chat',
 
   MEMO_: 'memos',
+  // `NOTES_ENABLED`, `NOTE_AUDIO_RETENTION_DAYS` and phase 3.2's
+  // `NOTE_AUDIT_MAX_*` caps: both spellings, because a prefix is matched literally.
+  NOTES_: 'notes',
+  NOTE_: 'notes',
 
   LIVE_: 'live',
   COLLAB_: 'live',

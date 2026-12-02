@@ -3,6 +3,7 @@ import type { AgentRun } from '@prisma/client';
 import type {
   AddFindingTermResponse,
   AgentFinding,
+  AgentRunDetails,
   AgentRunInput,
   CreatePageFromFindingResponse,
   DismissAgentFindingResponse,
@@ -32,6 +33,7 @@ import type { Principal } from '../auth/principal.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { lockSubject } from '../common/subject-lock.js';
+import { transcriptOf } from '../notes/notes.service.js';
 
 /** How much of a cited page the drafter is shown. The workflow executor's cap. */
 const MAX_DOC_CHARS = 24_000;
@@ -183,7 +185,10 @@ export class AgentFindingsService {
     // next read rather than opening a second merge request. `jsonb_set` is
     // guarded on the claim still being absent, so exactly one caller proceeds.
     return this.underClaim(runId, index, 'proposal', async () => {
-      const markdown = await this.replacementFor(finding, document, workspaceId, principal, run.locale as Locale);
+      const markdown = await this.replacementFor(finding, document, workspaceId, principal, run.locale as Locale, {
+        run,
+        index,
+      });
       const title = `${finding.title.slice(0, 200)}`;
       const branch = `agent/${run.agentKey}-${Date.now()}`;
 
@@ -582,6 +587,7 @@ export class AgentFindingsService {
     workspaceId: string,
     principal: Principal,
     locale: Locale,
+    origin?: { run: AgentRun; index: number },
   ): Promise<string> {
     const current = await this.documents.getContent(document.id).catch(() => null);
     let body = finding.draft?.markdown?.trim() ?? '';
@@ -607,7 +613,7 @@ export class AgentFindingsService {
         throw new BadRequestException(t('error.ai.drafterCannot', { capabilities: drafter.missing.join(', ') }));
       }
       await this.usage.assertWithinBudget(workspaceId, principal.userId);
-      body = await this.draft(finding, document, drafter, principal, locale);
+      body = await this.draft(finding, document, drafter, principal, locale, origin);
     }
     return composeFrontmatter(body, frontmatter);
   }
@@ -619,6 +625,7 @@ export class AgentFindingsService {
     drafter: ResolvedAgent,
     principal: Principal,
     locale: Locale,
+    origin?: { run: AgentRun; index: number },
   ): Promise<string> {
     const current = await this.documents.getContent(document.id).catch(() => null);
     if (!current) {
@@ -659,6 +666,12 @@ export class AgentFindingsService {
       .map((s) => `- ${s.title} — ${s.url}${s.snippet ? `\n  ${s.snippet}` : ''}`)
       .join('\n');
 
+    // A note pass's one extra fact (#1440): the note line this finding answers.
+    // It never enters the merge request — the proposal's description carries
+    // only the kind and the page — so the drafter is where the claim is read,
+    // and only for a run of that key.
+    const claim = origin ? await this.noteClaim(origin.run, origin.index) : null;
+
     const raw = await this.client.chat(
       {
         config: drafter.config,
@@ -684,7 +697,8 @@ export class AgentFindingsService {
             `The finding:\n${wrapUntrusted(`(${finding.kind}) ${finding.title}\n${finding.detail}`, 'finding', 'findings')}\n\n` +
             `The page to rewrite:\n${wrapUntrusted(`Title: ${document.title}\n\n${current.markdown.slice(0, MAX_DOC_CHARS)}`, 'page_to_rewrite', 'document')}` +
             (others.length ? `\n\nOther cited pages, context only — do not edit them:\n${wrapUntrusted(others.join('\n\n'), 'cited_pages', 'document')}` : '') +
-            (web ? `\n\nWeb sources this finding cites:\n${wrapUntrusted(web, 'finding_sources', 'web')}` : ''),
+            (web ? `\n\nWeb sources this finding cites:\n${wrapUntrusted(web, 'finding_sources', 'web')}` : '') +
+            (claim ? `\n\nThe note line this finding answers:\n${wrapUntrusted(claim, 'note', 'note')}` : ''),
         },
       ],
     );
@@ -696,6 +710,48 @@ export class AgentFindingsService {
       .trim();
     if (!markdown) throw new BadRequestException(t('error.ai.emptyPage'));
     return markdown;
+  }
+
+  /**
+   * The note line a `note-auditor` finding answers (#1440, decision 6), read
+   * only when the run's own key is the auditor's — so no memo, curator or
+   * sentinel spec's fake prisma is ever asked for a `note` member.
+   *
+   * The merge request this proposal opens is readable by everyone who may view
+   * the page, and a note appears in no workspace surface, so the request
+   * carries no line of the note (the finding's title and detail quote the page
+   * instead). The claim travels here: the run's marker maps the finding's
+   * index to the audit entry, the entry names the note line, and the note is
+   * read back as the person the run acted as. Anything missing or malformed —
+   * no marker, an entry outside the map, a note that is not the run's owner's
+   * — yields no evidence block, and the draft proceeds as it does for every
+   * other agent. A row whose `ownerId` is not the run's `createdBy` is a bug,
+   * not an authorisation.
+   */
+  private async noteClaim(run: AgentRun, index: number): Promise<string | null> {
+    if (run.agentKey !== 'note-auditor') return null;
+    const details = (run.details ?? {}) as AgentRunDetails;
+    const audit = details.noteAudit;
+    const entries: unknown = audit?.proposals?.entries;
+    const findings: unknown = audit?.findings;
+    if (!Array.isArray(entries) || !Array.isArray(findings)) return null;
+    const entry = entries.find((candidate) => (candidate as { index?: unknown } | null)?.index === index);
+    if (!entry) return null;
+    const finding: unknown = findings[(entry as { findingIndex: number }).findingIndex];
+    if (!finding || typeof finding !== 'object') return null;
+    const segmentIndex = (finding as { segmentIndex?: unknown }).segmentIndex;
+    if (typeof segmentIndex !== 'number' || !Number.isInteger(segmentIndex)) return null;
+    const input = (run.input ?? {}) as AgentRunInput;
+    const noteId: unknown = input.noteAudit?.noteId;
+    if (typeof noteId !== 'string' || !noteId) return null;
+    const note = await this.prisma.note.findUnique({
+      where: { id: noteId },
+      select: { ownerId: true, transcript: true },
+    });
+    if (!note || note.ownerId !== run.createdBy) return null;
+    const segment = (transcriptOf(note.transcript) ?? []).find((candidate) => candidate.i === segmentIndex);
+    const claim = segment?.text.trim();
+    return claim ? claim : null;
   }
 
   /**

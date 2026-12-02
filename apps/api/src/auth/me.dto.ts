@@ -1,6 +1,6 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { SUPPORTED_LOCALES, type Locale } from '@knowledge/contracts';
 import { vmsg } from '../common/validation.js';
 
@@ -20,4 +20,11 @@ export class UpdateMeDto {
   @IsNotEmpty()
   @MaxLength(120, { message: vmsg('maxLength') })
   displayName?: string;
+}
+
+/** `PATCH /v1/me/notes`: the person's own switch, default off (docs/features/88 § Auth). */
+export class SetNoteEnabledDto {
+  @ApiProperty({ description: 'False means every /v1/notes route answers 404 for this caller' })
+  @IsBoolean()
+  enabled!: boolean;
 }

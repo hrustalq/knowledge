@@ -1984,6 +1984,72 @@
         ]
       }
     },
+    "/v1/me/notes": {
+      "patch": {
+        "operationId": "MeController_setNotes",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetNoteEnabledDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteSettingsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Turn my own notes on or off; every /v1/notes route follows it",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/me/api-key": {
       "post": {
         "deprecated": true,
@@ -4595,6 +4661,73 @@
           }
         },
         "summary": "One error event with its trace id, context and stack, plus its group (platform admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/notes": {
+      "get": {
+        "operationId": "AdminNotesController_read",
+        "parameters": [
+          {
+            "name": "hours",
+            "required": false,
+            "in": "query",
+            "description": "Hours back from now, 1–720. Omitted: 24",
+            "schema": {
+              "minimum": 1,
+              "maximum": 720,
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminNotesResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Notes by status, audit runs with the empty-audit rate and p95, failed jobs by stage and model spend over a window (platform admin)",
         "tags": [
           "admin"
         ]
@@ -9938,18 +10071,10 @@
             }
           },
           {
-            "name": "if-match",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "If-Match",
+            "required": false,
             "in": "header",
             "description": "Optimistic concurrency (plan.md §7): expected branch-head revision id; 409 + comparison link when the head advanced",
-            "required": false,
             "schema": {
               "type": "string"
             }
@@ -30652,6 +30777,1417 @@
         ]
       }
     },
+    "/v1/notes": {
+      "post": {
+        "operationId": "NotesController_create",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateNoteResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create a note from a transcript, or reserve a recording and get its presigned upload URL",
+        "tags": [
+          "notes"
+        ]
+      },
+      "get": {
+        "operationId": "NotesController_list",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": false,
+            "in": "query",
+            "description": "Only notes filed to this workspace",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "description": "Only notes filed to this project",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Only notes in this state",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "transcribing",
+                "indexing",
+                "ready",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "unfiled",
+            "required": false,
+            "in": "query",
+            "description": "Only notes filed nowhere; naming `workspaceId` or `projectId` with it is a 400 — the two contradict",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The previous page’s nextCursor; malformed is a 400, never a restart",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Page size, 1–100; 50 when omitted",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteListResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "My notes, newest first, cursor-paged; never the transcript",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/search": {
+      "get": {
+        "operationId": "NotesController_search",
+        "parameters": [
+          {
+            "name": "q",
+            "required": true,
+            "in": "query",
+            "description": "What to look for, in your own words",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Hits to return, 1–50; 20 when omitted",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": false,
+            "in": "query",
+            "description": "Only notes filed to this workspace",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteSearchResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Search your own notes by their own words; every hit cites the transcript segment it matched",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/{id}": {
+      "get": {
+        "operationId": "NotesController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetailResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A note with its transcript, references, findings and audit; another person’s id is a bare 404",
+        "tags": [
+          "notes"
+        ]
+      },
+      "patch": {
+        "operationId": "NotesController_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetailResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Rename, file or unfile a note, and narrow its audit; another person’s id is a bare 404",
+        "tags": [
+          "notes"
+        ]
+      },
+      "delete": {
+        "operationId": "NotesController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a note; a second delete is a 404",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/{id}/audio": {
+      "post": {
+        "operationId": "NotesController_reserveAudio",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveNoteAudioDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteAudioResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reserve a recording again for a note still in draft, and get its presigned upload URL",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/{id}/audio/finalize": {
+      "post": {
+        "operationId": "NotesController_finalizeAudio",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetailResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Confirm the recording landed: the note becomes transcribing and its transcription is queued",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/{id}/retry": {
+      "post": {
+        "operationId": "NotesController_retry",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetailResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retry a note whose transcription failed; any other state is a 409",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/{id}/re-audit": {
+      "post": {
+        "operationId": "NotesController_reaudit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetailResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Queue the note-auditor again; a pinned key is a 403 and a live audit a 409",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/me/notes/ingest-keys": {
+      "get": {
+        "operationId": "NoteIngestKeysController_list",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListNoteIngestKeysResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "My ingestion keys — source, label, prefix and last use; never a secret",
+        "tags": [
+          "notes"
+        ]
+      },
+      "post": {
+        "operationId": "NoteIngestKeysController_mint",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNoteIngestKeyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteIngestKeyMintResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Mint an ingestion key for one source; the secret is shown once",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/me/notes/ingest-keys/{id}/rotate": {
+      "post": {
+        "operationId": "NoteIngestKeysController_rotate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteIngestKeyMintResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Replace a live key’s secret; the old one stops verifying at once and the new one is shown once",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/me/notes/ingest-keys/{id}": {
+      "delete": {
+        "operationId": "NoteIngestKeysController_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Revoke an ingestion key; its next delivery is a 401",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/zoom": {
+      "get": {
+        "operationId": "ZoomController_status",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteZoomLinkResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Whether connecting Zoom is offered and whether my Zoom account is connected",
+        "tags": [
+          "notes"
+        ]
+      },
+      "delete": {
+        "operationId": "ZoomController_unlink",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Disconnect my Zoom account; the grant is deleted, no note is touched",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/zoom/authorize": {
+      "get": {
+        "operationId": "ZoomController_authorize",
+        "parameters": [
+          {
+            "name": "returnTo",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteZoomAuthorizeResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The Zoom authorization URL to connect (or reconnect) my account",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/zoom/check": {
+      "post": {
+        "operationId": "ZoomController_check",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteProviderCheckResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Test my Zoom grant by reading the account back from Zoom",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/slack": {
+      "get": {
+        "operationId": "SlackController_status",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteSlackLinkResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Whether connecting Slack is offered and whether my Slack account is connected",
+        "tags": [
+          "notes"
+        ]
+      },
+      "delete": {
+        "operationId": "SlackController_unlink",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Disconnect my Slack account; the grant is deleted, no note is touched",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/slack/authorize": {
+      "get": {
+        "operationId": "SlackController_authorize",
+        "parameters": [
+          {
+            "name": "returnTo",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteSlackAuthorizeResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The Slack authorization URL to connect (or reconnect) my account",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/slack/check": {
+      "post": {
+        "operationId": "SlackController_check",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteProviderCheckResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Test my Slack grant by reading the account back from Slack",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
     "/v1/plaud/link": {
       "get": {
         "operationId": "PlaudController_status",
@@ -47341,7 +48877,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.63.0",
+    "version": "0.64.0",
     "contact": {}
   },
   "tags": [],
@@ -47468,6 +49004,18 @@
           }
         }
       },
+      "SetNoteEnabledDto": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "False means every /v1/notes route answers 404 for this caller"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
       "CreateApiKeyDto": {
         "type": "object",
         "properties": {
@@ -47518,6 +49066,7 @@
                 "agents",
                 "insights",
                 "memos",
+                "notes",
                 "sharing",
                 "embeds",
                 "chat",
@@ -50497,6 +52046,11 @@
             "nullable": true,
             "description": "The methodology level to work at (#1121), a key GET /v1/projects/{id}/levels lists for the grounding page's project. Kept on the thread; null clears it, omitted keeps the thread's. Its agent is the default when `agentKey` names none, and its guidance joins the prompt. A key the grounding page's methodology does not declare, or no grounding page, is a 400."
           },
+          "handoffFrom": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The assistant message whose mode-switch prompt offered this handoff (#1478). With it (and `agentKey` naming that prompt's target, in Agent mode) the turn continues from what that agent gathered; anything else is a 400 `error.assistant.handoffStale` and nothing is stored."
+          },
           "attachments": {
             "description": "Ephemeral file content for this turn only — not persisted verbatim into thread history",
             "type": "array",
@@ -53368,6 +54922,262 @@
           "userId"
         ]
       },
+      "NoteSegmentDto": {
+        "type": "object",
+        "properties": {
+          "i": {
+            "type": "number",
+            "description": "Position in the transcript, from 0"
+          },
+          "start": {
+            "type": "number",
+            "description": "Seconds from the start of the recording"
+          },
+          "end": {
+            "type": "number",
+            "description": "Seconds from the start of the recording"
+          },
+          "text": {
+            "type": "string",
+            "description": "What was said; secrets, emails and phones become placeholders before the write"
+          },
+          "speaker": {
+            "type": "string",
+            "description": "A speaker label as the transcript has it; left as written"
+          }
+        },
+        "required": [
+          "i",
+          "start",
+          "end",
+          "text"
+        ]
+      },
+      "NoteAudioDto": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "description": "The recording’s file name; its extension picks the stored format"
+          },
+          "contentType": {
+            "type": "string",
+            "description": "The browser’s content type — a fallback only, the extension decides"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "description": "The claimed size in bytes; the stored size is re-read from the bucket"
+          },
+          "durationSeconds": {
+            "type": "number",
+            "description": "The claimed length in seconds, when the browser knows it"
+          }
+        },
+        "required": [
+          "filename",
+          "contentType",
+          "sizeBytes"
+        ]
+      },
+      "NoteParticipantDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The person’s name as the source wrote it; trimmed, 1–200 characters"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "NoteAuditScopeDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "all",
+              "projects",
+              "none"
+            ],
+            "description": "Which memberships the auditor may read"
+          },
+          "projectIds": {
+            "description": "Required with mode=projects; 1–100, only projects you can read now",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "CreateNoteDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The note’s own title; trimmed, never a page’s title"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "audio",
+              "plaud",
+              "zoom",
+              "slack",
+              "webhook"
+            ],
+            "description": "Where the note came from; absent derives it — transcript → manual, recording → audio"
+          },
+          "externalId": {
+            "type": "string",
+            "description": "The source system’s record id; with the source it is the note’s ingestion key, so a duplicate is a 409"
+          },
+          "transcript": {
+            "description": "The transcript in order; 1–2000 segments. Omit only when `audio` reserves a recording or `audioUrl` names one",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteSegmentDto"
+            }
+          },
+          "audio": {
+            "description": "Reserve the note’s audio instead of sending a transcript; the note starts at `draft`",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NoteAudioDto"
+              }
+            ]
+          },
+          "audioUrl": {
+            "type": "string",
+            "description": "An https URL of the recording; the worker fetches it once through safeFetch and the link is never stored on the note"
+          },
+          "occurredAt": {
+            "type": "string",
+            "description": "When the thing happened (ISO 8601), not when the row was made"
+          },
+          "language": {
+            "type": "string",
+            "description": "The transcript’s language, as the caller read it; an audio create leaves it for the transcription to decide"
+          },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional filing; a pinned key files to its own workspace"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Optional filing; accepted only for a project you can read now, and it files the note to that project’s workspace"
+          },
+          "participants": {
+            "description": "Who was in the room, as the caller knows it; up to 40 names, each 1–200 characters. Omitted or empty stores none",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteParticipantDto"
+            }
+          },
+          "auditScope": {
+            "nullable": true,
+            "description": "The audit narrow; absent or null reads as all",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NoteAuditScopeDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "ReserveNoteAudioDto": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "description": "The recording’s file name; its extension picks the stored format"
+          },
+          "contentType": {
+            "type": "string",
+            "description": "The browser’s content type — a fallback only, the extension decides"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "description": "The claimed size in bytes; the stored size is re-read from the bucket"
+          },
+          "durationSeconds": {
+            "type": "number",
+            "description": "The claimed length in seconds, when the browser knows it"
+          }
+        },
+        "required": [
+          "filename",
+          "contentType",
+          "sizeBytes"
+        ]
+      },
+      "UpdateNoteDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "The note’s own title; trimmed, never a page’s title"
+          },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "File the note to a workspace you can read; null unfiles it and its project"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "File the note to a readable project (its workspace too); null clears the project only"
+          },
+          "auditScope": {
+            "nullable": true,
+            "description": "The audit narrow; null clears it, which reads as all",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NoteAuditScopeDto"
+              }
+            ]
+          }
+        }
+      },
+      "CreateNoteIngestKeyDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "plaud",
+              "zoom",
+              "slack",
+              "webhook"
+            ],
+            "description": "The system this key may push notes for; it cannot write another"
+          },
+          "label": {
+            "type": "string",
+            "description": "Your own name for the key, e.g. the integration it belongs to; trimmed"
+          }
+        },
+        "required": [
+          "source",
+          "label"
+        ]
+      },
       "PlaudRulesDto": {
         "type": "object",
         "properties": {
@@ -55707,6 +57517,7 @@
                 "agents",
                 "insights",
                 "memos",
+                "notes",
                 "sharing",
                 "embeds",
                 "chat",
@@ -56746,6 +58557,129 @@
           "ticks"
         ]
       },
+      "AdminNotesResponse": {
+        "type": "object",
+        "properties": {
+          "hours": {
+            "type": "number"
+          },
+          "notes": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "byStatus": {
+                "type": "object",
+                "properties": {
+                  "draft": {
+                    "type": "number"
+                  },
+                  "transcribing": {
+                    "type": "number"
+                  },
+                  "indexing": {
+                    "type": "number"
+                  },
+                  "ready": {
+                    "type": "number"
+                  },
+                  "failed": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "draft",
+                  "transcribing",
+                  "indexing",
+                  "ready",
+                  "failed"
+                ]
+              }
+            },
+            "required": [
+              "total",
+              "byStatus"
+            ]
+          },
+          "audit": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "number"
+              },
+              "succeeded": {
+                "type": "number"
+              },
+              "failed": {
+                "type": "number"
+              },
+              "running": {
+                "type": "number"
+              },
+              "emptyRate": {
+                "type": "number",
+                "nullable": true
+              },
+              "p95DurationMs": {
+                "type": "number",
+                "nullable": true
+              }
+            },
+            "required": [
+              "runs",
+              "succeeded",
+              "failed",
+              "running",
+              "emptyRate",
+              "p95DurationMs"
+            ]
+          },
+          "jobs": {
+            "type": "object",
+            "properties": {
+              "failed": {
+                "type": "number"
+              },
+              "byStage": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "failed",
+              "byStage"
+            ]
+          },
+          "spend": {
+            "type": "object",
+            "properties": {
+              "calls": {
+                "type": "number"
+              },
+              "costs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CostAmount"
+                }
+              }
+            },
+            "required": [
+              "calls",
+              "costs"
+            ]
+          }
+        },
+        "required": [
+          "hours",
+          "notes",
+          "audit",
+          "jobs",
+          "spend"
+        ]
+      },
       "AdminProcess": {
         "type": "object",
         "properties": {
@@ -57751,6 +59685,28 @@
               "memoId"
             ]
           },
+          "noteAudit": {
+            "type": "object",
+            "properties": {
+              "noteId": {
+                "type": "string"
+              },
+              "projectIds": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "nullable": true
+              }
+            },
+            "required": [
+              "noteId"
+            ]
+          },
           "coverage": {
             "type": "object",
             "properties": {
@@ -58711,17 +60667,21 @@
           }
         },
         "required": [
+          "available",
+          "capabilities",
+          "code",
           "id",
-          "workspaceId",
+          "inChat",
+          "kind",
+          "priceCachedPerMTok",
+          "priceCompletionPerMTok",
+          "priceCurrency",
+          "pricePromptPerMTok",
           "providerId",
           "providerName",
-          "code",
           "source",
-          "inChat",
-          "available",
-          "kind",
-          "capabilities",
-          "tier"
+          "tier",
+          "workspaceId"
         ]
       },
       "AiMyUsageResponse": {
@@ -59506,6 +61466,7 @@
           "component-draft",
           "lint",
           "audit",
+          "note-audit",
           "contradiction",
           "community",
           "harvest",
@@ -62525,6 +64486,9 @@
           },
           "intent": {
             "type": "string"
+          },
+          "agent": {
+            "$ref": "#/components/schemas/BuiltInAgentKey"
           }
         },
         "required": [
@@ -63375,6 +65339,43 @@
           "ownerId",
           "restricted",
           "createdAt"
+        ]
+      },
+      "BuiltInAgentKey": {
+        "type": "string",
+        "enum": [
+          "router",
+          "researcher",
+          "author",
+          "reviewer",
+          "drafter",
+          "planner",
+          "extractor",
+          "glossarist",
+          "transcriber",
+          "curator",
+          "architect",
+          "cartographer",
+          "archaeologist",
+          "sentinel",
+          "surveyor",
+          "digest",
+          "linter",
+          "auditor",
+          "arbiter",
+          "atlas",
+          "harvester",
+          "coach",
+          "scribe",
+          "tester",
+          "secretary",
+          "note-auditor",
+          "interpreter",
+          "scaffolder",
+          "memorist",
+          "reflector",
+          "consolidator",
+          "configurator"
         ]
       },
       "BuiltInTemplateKey": {
@@ -67101,6 +69102,20 @@
           "thread"
         ]
       },
+      "CreateNoteResponse": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "$ref": "#/components/schemas/NoteDetail"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/NoteUpload"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
       "CreatePageFromFindingResponse": {
         "type": "object",
         "properties": {
@@ -69309,6 +71324,7 @@
           "connectors",
           "chat",
           "memos",
+          "notes",
           "live",
           "other"
         ]
@@ -73777,6 +75793,20 @@
           "mergeRequests"
         ]
       },
+      "ListNoteIngestKeysResponse": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteIngestKeySummary"
+            }
+          }
+        },
+        "required": [
+          "keys"
+        ]
+      },
       "ListNotificationSubscriptionsResponse": {
         "type": "object",
         "properties": {
@@ -74483,6 +76513,7 @@
           "agents",
           "insights",
           "memos",
+          "notes",
           "sharing",
           "embeds",
           "chat",
@@ -74494,7 +76525,8 @@
         "type": "string",
         "enum": [
           "section-off",
-          "key-toolsets"
+          "key-toolsets",
+          "person-off"
         ]
       },
       "MePermissionsResponse": {
@@ -74584,6 +76616,9 @@
             "type": "boolean"
           },
           "canCreateWorkspace": {
+            "type": "boolean"
+          },
+          "notesEnabled": {
             "type": "boolean"
           },
           "memberships": {
@@ -76387,6 +78422,78 @@
           "pages"
         ]
       },
+      "NoteAudioResponse": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "$ref": "#/components/schemas/NoteDetail"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/NoteUpload"
+          }
+        },
+        "required": [
+          "note",
+          "upload"
+        ]
+      },
+      "NoteAuditInfo": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/NoteAuditStatus"
+          },
+          "auditedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "auditedAt",
+          "skipped"
+        ]
+      },
+      "NoteAuditMode": {
+        "type": "string",
+        "enum": [
+          "all",
+          "projects",
+          "none"
+        ]
+      },
+      "NoteAuditScope": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/NoteAuditMode"
+          },
+          "projectIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "NoteAuditStatus": {
+        "type": "string",
+        "enum": [
+          "none",
+          "running",
+          "ready",
+          "failed"
+        ]
+      },
       "NoteCapturePayload": {
         "type": "object",
         "properties": {
@@ -76402,6 +78509,851 @@
         },
         "required": [
           "body"
+        ]
+      },
+      "NoteDetail": {
+        "type": "object",
+        "properties": {
+          "noteId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NoteSource"
+          },
+          "externalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/NoteStatus"
+          },
+          "stage": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "language": {
+            "type": "string",
+            "nullable": true
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "workspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectName": {
+            "type": "string",
+            "nullable": true
+          },
+          "audioAvailable": {
+            "type": "boolean"
+          },
+          "participants": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NoteParticipant"
+                }
+              }
+            ],
+            "nullable": true
+          },
+          "auditScope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteAuditScope"
+              }
+            ],
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "transcript": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NoteSegment"
+                }
+              }
+            ],
+            "nullable": true
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteReference"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteFindingGroup"
+            }
+          },
+          "audit": {
+            "$ref": "#/components/schemas/NoteAuditInfo"
+          },
+          "errorAnalysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteErrorAnalysis"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "auditScope",
+          "createdAt",
+          "error",
+          "externalId",
+          "language",
+          "noteId",
+          "occurredAt",
+          "projectId",
+          "source",
+          "stage",
+          "status",
+          "summary",
+          "title",
+          "transcript",
+          "updatedAt",
+          "workspaceId"
+        ]
+      },
+      "NoteDetailResponse": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "$ref": "#/components/schemas/NoteDetail"
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "NoteErrorAnalysis": {
+        "type": "object",
+        "properties": {
+          "wentWrong": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "findingIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "wentWrong",
+          "cause",
+          "fix",
+          "findingIds"
+        ]
+      },
+      "NoteFindingGroup": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteFindingView"
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "findings"
+        ]
+      },
+      "NoteFindingKind": {
+        "type": "string",
+        "enum": [
+          "relevant",
+          "contradiction",
+          "stale-reference",
+          "gap",
+          "resource"
+        ]
+      },
+      "NoteFindingState": {
+        "type": "string",
+        "enum": [
+          "current",
+          "outdated",
+          "archived",
+          "withheld"
+        ]
+      },
+      "NoteFindingView": {
+        "type": "object",
+        "properties": {
+          "findingId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "documentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "revisionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NoteFindingKind"
+          },
+          "segmentIndex": {
+            "type": "number"
+          },
+          "state": {
+            "$ref": "#/components/schemas/NoteFindingState"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          },
+          "quote": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "findingId",
+          "workspaceId",
+          "projectId",
+          "documentId",
+          "revisionId",
+          "kind",
+          "segmentIndex",
+          "state",
+          "title",
+          "url",
+          "quote"
+        ]
+      },
+      "NoteInfo": {
+        "type": "object",
+        "properties": {
+          "noteId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NoteSource"
+          },
+          "externalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/NoteStatus"
+          },
+          "stage": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "language": {
+            "type": "string",
+            "nullable": true
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "workspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectName": {
+            "type": "string",
+            "nullable": true
+          },
+          "audioAvailable": {
+            "type": "boolean"
+          },
+          "participants": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NoteParticipant"
+                }
+              }
+            ],
+            "nullable": true
+          },
+          "auditScope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteAuditScope"
+              }
+            ],
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "noteId",
+          "title",
+          "source",
+          "externalId",
+          "status",
+          "stage",
+          "error",
+          "occurredAt",
+          "language",
+          "summary",
+          "workspaceId",
+          "projectId",
+          "auditScope",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "NoteIngestKeyMintResponse": {
+        "type": "object",
+        "properties": {
+          "keyId": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NoteIngestSource"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyId",
+          "secret",
+          "prefix",
+          "source",
+          "label"
+        ]
+      },
+      "NoteIngestKeySummary": {
+        "type": "object",
+        "properties": {
+          "keyId": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NoteIngestSource"
+          },
+          "label": {
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "keyId",
+          "source",
+          "label",
+          "prefix",
+          "createdAt",
+          "lastUsedAt",
+          "revokedAt"
+        ]
+      },
+      "NoteIngestResponse": {
+        "type": "object",
+        "properties": {
+          "noteId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "noteId"
+        ]
+      },
+      "NoteIngestSource": {
+        "type": "string",
+        "enum": [
+          "plaud",
+          "zoom",
+          "slack",
+          "webhook"
+        ]
+      },
+      "NoteListResponse": {
+        "type": "object",
+        "properties": {
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteInfo"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "notes",
+          "nextCursor"
+        ]
+      },
+      "NoteParticipant": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "NoteProviderCheckResponse": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "accountLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "ok",
+          "accountLabel",
+          "message"
+        ]
+      },
+      "NoteReference": {
+        "type": "object",
+        "properties": {
+          "referenceId": {
+            "type": "string"
+          },
+          "noteId": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/NoteReferenceOrigin"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NoteReferenceKind"
+          },
+          "label": {
+            "type": "string"
+          },
+          "segmentIndex": {
+            "type": "number",
+            "nullable": true
+          },
+          "documentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "revisionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "referenceId",
+          "noteId",
+          "origin",
+          "kind",
+          "label",
+          "segmentIndex",
+          "documentId",
+          "revisionId",
+          "url",
+          "createdAt"
+        ]
+      },
+      "NoteReferenceKind": {
+        "type": "string",
+        "enum": [
+          "page",
+          "url",
+          "file",
+          "artifact"
+        ]
+      },
+      "NoteReferenceOrigin": {
+        "type": "string",
+        "enum": [
+          "mentioned",
+          "audit"
+        ]
+      },
+      "NoteSearchHit": {
+        "type": "object",
+        "properties": {
+          "noteId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NoteSource"
+          },
+          "externalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "$ref": "#/components/schemas/NoteStatus"
+          },
+          "stage": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "language": {
+            "type": "string",
+            "nullable": true
+          },
+          "summary": {
+            "type": "string",
+            "nullable": true
+          },
+          "workspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectName": {
+            "type": "string",
+            "nullable": true
+          },
+          "audioAvailable": {
+            "type": "boolean"
+          },
+          "participants": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/NoteParticipant"
+                }
+              }
+            ],
+            "nullable": true
+          },
+          "auditScope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoteAuditScope"
+              }
+            ],
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "segmentIndex": {
+            "type": "number"
+          },
+          "snippet": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "auditScope",
+          "createdAt",
+          "error",
+          "externalId",
+          "language",
+          "noteId",
+          "occurredAt",
+          "projectId",
+          "segmentIndex",
+          "snippet",
+          "source",
+          "stage",
+          "status",
+          "summary",
+          "title",
+          "updatedAt",
+          "workspaceId"
+        ]
+      },
+      "NoteSearchResponse": {
+        "type": "object",
+        "properties": {
+          "hits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NoteSearchHit"
+            }
+          }
+        },
+        "required": [
+          "hits"
+        ]
+      },
+      "NoteSegment": {
+        "type": "object",
+        "properties": {
+          "i": {
+            "type": "number"
+          },
+          "start": {
+            "type": "number"
+          },
+          "end": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          },
+          "speaker": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "i",
+          "start",
+          "end",
+          "text"
+        ]
+      },
+      "NoteSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "NoteSlackAuthorizeResponse": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "NoteSlackLinkResponse": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "accountLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "available",
+          "connected",
+          "accountLabel",
+          "expiresAt"
+        ]
+      },
+      "NoteSource": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "audio",
+          "plaud",
+          "zoom",
+          "slack",
+          "webhook"
+        ]
+      },
+      "NoteStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "transcribing",
+          "indexing",
+          "ready",
+          "failed"
+        ]
+      },
+      "NoteUpload": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PUT"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "method",
+          "headers",
+          "expiresAt"
+        ]
+      },
+      "NoteZoomAuthorizeResponse": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "NoteZoomLinkResponse": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "connected": {
+            "type": "boolean"
+          },
+          "accountLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "available",
+          "connected",
+          "accountLabel",
+          "expiresAt"
         ]
       },
       "NotificationCategory": {
@@ -77023,7 +79975,12 @@
               "confirm": {
                 "$ref": "#/components/schemas/PlaudConfirmMode"
               }
-            }
+            },
+            "required": [
+              "since",
+              "minSeconds",
+              "confirm"
+            ]
           },
           "maxPerDay": {
             "type": "number"

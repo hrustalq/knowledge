@@ -53,8 +53,12 @@ export interface StoredChunk {
  * `EMBEDDINGS_DIM` changes (see `ensureVectorIndex`).
  */
 const VECTOR_INDEX = 'Chunk[embedding]';
-/** The vertex types with a vector index: pages' chunks (#304) and chat windows (#339). Code constants, never input. */
-type VectorType = 'Chunk' | 'ChatChunk' | 'MemoryUnit';
+/**
+ * The vertex types with a vector index: pages' chunks (#304), chat windows
+ * (#339), retained memories (#986) and a note's segments (#1395). Code
+ * constants, never input.
+ */
+type VectorType = 'Chunk' | 'ChatChunk' | 'MemoryUnit' | 'NoteChunk';
 /**
  * The HNSW search beam (`efSearch`), never below `k`. Measured on the demo
  * corpus (5,936 eligible bge-m3 chunks, 120 title queries, docs/architecture/
@@ -287,12 +291,39 @@ export interface WorkspaceRelationGraph {
 /** Every vertex type that carries `workspaceId` — what a workspace's teardown removes (#479). */
 export const WORKSPACE_VERTEX_TYPES = ['Chunk', 'DocumentRevision', 'Document', 'Entity', 'Community', 'ChatChunk', 'MemoryUnit'] as const;
 
+/**
+ * The `NoteChunk` type and its plain indexes (#1395, docs/features/88 § The
+ * index): one vertex per transcript segment, stamped `ownerId` and `noteId` and
+ * **never** a `workspaceId`. A note is filed to a workspace, not owned by one,
+ * and a PATCH may re-file it — a stamp would go stale and a vector prefilter on
+ * it would hide the note the person just filed there. It therefore joins
+ * neither `WORKSPACE_VERTEX_TYPES` nor the teardown: the workspace is a filing
+ * hint, and PG re-reads every hit as the final say.
+ *
+ * Shared by `ensureSchema` (the worker's boot path) and `ensureNoteChunks`
+ * (the writer's own, before a note's first write), so the two can never drift.
+ */
+const NOTE_CHUNK_DDL = [
+  'CREATE VERTEX TYPE NoteChunk IF NOT EXISTS',
+  'CREATE PROPERTY NoteChunk.noteId IF NOT EXISTS STRING',
+  'CREATE PROPERTY NoteChunk.ownerId IF NOT EXISTS STRING',
+  'CREATE PROPERTY NoteChunk.segmentIndex IF NOT EXISTS INTEGER',
+  'CREATE PROPERTY NoteChunk.text IF NOT EXISTS STRING',
+  'CREATE PROPERTY NoteChunk.embedding IF NOT EXISTS ARRAY_OF_FLOATS',
+  'CREATE PROPERTY NoteChunk.writtenAt IF NOT EXISTS LONG',
+  'CREATE INDEX IF NOT EXISTS ON NoteChunk (ownerId) NOTUNIQUE',
+  'CREATE INDEX IF NOT EXISTS ON NoteChunk (noteId) NOTUNIQUE',
+] as const;
+
 @Injectable()
 export class GraphService {
   private readonly logger = new Logger(GraphService.name);
 
   /** What a reader last learned about each type's vector index: its dimension, or null for none (#304, #339). */
   private readonly vectorIndex = new Map<VectorType, { dimension: number | null; checkedAt: number }>();
+
+  /** The note-chunk bootstrap per dimension (#1395): in flight or done, so the DDL runs once. */
+  private readonly noteChunks = new Map<number, Promise<void>>();
 
   constructor(
     private readonly arcade: ArcadeClient,
@@ -358,6 +389,7 @@ export class GraphService {
       'CREATE PROPERTY MemoryUnit.embedding IF NOT EXISTS ARRAY_OF_FLOATS',
       'CREATE INDEX IF NOT EXISTS ON MemoryUnit (unitId) UNIQUE',
       'CREATE INDEX IF NOT EXISTS ON MemoryUnit (workspaceId) NOTUNIQUE',
+      ...NOTE_CHUNK_DDL,
     ];
     for (const s of statements) {
       try {
@@ -395,6 +427,53 @@ export class GraphService {
     await this.ensureVectorIndex('Chunk', vectorDimension);
     await this.ensureVectorIndex('ChatChunk', vectorDimension);
     await this.ensureVectorIndex('MemoryUnit', vectorDimension);
+    await this.ensureVectorIndex('NoteChunk', vectorDimension);
+  }
+
+  /**
+   * The `NoteChunk` type, its indexes and its vector index, before a note's
+   * first write (#1395, docs/features/88 § The index).
+   *
+   * `ensureSchema` runs only when an **ingestion** job processes — the worker's
+   * boot path — so a fresh install whose first work is a note would index
+   * against a type nobody created. This is the note side's own bootstrap:
+   * public, idempotent and memoized per dimension, so the writer may ask before
+   * every note and only the first call runs the DDL. A failed attempt is not
+   * memoized — the next call retries, and the caller's failure is the note's
+   * vectors being absent, which its lexical leg does not need.
+   *
+   * Throws when the type still does not exist: an insert against a missing
+   * type fails with a message that no longer names the cause.
+   */
+  async ensureNoteChunks(dimension: number): Promise<void> {
+    let pending = this.noteChunks.get(dimension);
+    if (!pending) {
+      pending = this.createNoteChunks(dimension);
+      this.noteChunks.set(dimension, pending);
+      // A rejected promise stays rejected for every later caller; dropping it
+      // from the map is what makes the next call a retry.
+      void pending.catch(() => this.noteChunks.delete(dimension));
+    }
+    return pending;
+  }
+
+  private async createNoteChunks(dimension: number): Promise<void> {
+    for (const statement of NOTE_CHUNK_DDL) {
+      try {
+        await this.arcade.command('sql', statement);
+      } catch (e) {
+        // The same tolerance `ensureSchema` has for older ArcadeDB versions.
+        this.logger.warn(`DDL skipped ("${statement}"): ${(e as Error).message}`);
+      }
+    }
+    const [row] = await this.arcade.query<{ name?: string }>('sql', "SELECT name FROM schema:types WHERE name = 'NoteChunk'");
+    if (row?.name !== 'NoteChunk') {
+      throw new Error(
+        'ArcadeDB schema bootstrap failed: missing NoteChunk. Every CREATE above was rejected — the usual cause is ' +
+          'permissions, not the DDL (see the ensureSchema note on ARCADE_USER).',
+      );
+    }
+    await this.ensureVectorIndex('NoteChunk', dimension);
   }
 
   /**
@@ -858,6 +937,81 @@ export class GraphService {
   async deleteMemoryUnits(workspaceId: string, unitIds: string[]): Promise<void> {
     if (unitIds.length === 0) return;
     await this.arcade.command('sql', 'DELETE FROM MemoryUnit WHERE workspaceId = :workspaceId AND unitId IN :unitIds', { workspaceId, unitIds });
+  }
+
+  /**
+   * A note's chunks, as one write set (#1395). The caller deletes the note's
+   * previous chunks first (`NoteIndexWriter` is the only writer and deleter),
+   * so this is a plain create; the transaction is what keeps a reader from
+   * seeing the note's chunks half-written. Nothing here carries a workspace:
+   * `ownerId` is the prefilter and PG re-reads every hit.
+   */
+  async writeNoteChunks(
+    ownerId: string,
+    noteId: string,
+    chunks: ReadonlyArray<{ segmentIndex: number; text: string; embedding: number[] }>,
+    writtenAt: number,
+  ): Promise<void> {
+    if (chunks.length === 0) return;
+    const params: Record<string, unknown> = { ownerId, noteId, writtenAt };
+    const statements = ['BEGIN'];
+    chunks.forEach((chunk, at) => {
+      // One binding per column per row, as `upsertRevisionChunks` does: nothing
+      // is inlined.
+      Object.assign(params, {
+        [`segment${at}`]: chunk.segmentIndex,
+        [`text${at}`]: chunk.text,
+        [`embedding${at}`]: chunk.embedding,
+      });
+      statements.push(
+        `CREATE VERTEX NoteChunk SET noteId = :noteId, ownerId = :ownerId, segmentIndex = :segment${at}, text = :text${at}, ` +
+          `embedding = :embedding${at}, writtenAt = :writtenAt`,
+      );
+    });
+    statements.push('COMMIT');
+    await this.arcade.command('sqlscript', statements.join(';\n'), params);
+  }
+
+  /** Every chunk of one note, gone (#1395). A note id is all it takes: the type has no second tenant. */
+  async deleteNoteChunks(noteId: string): Promise<void> {
+    await this.arcade.command('sql', 'DELETE FROM NoteChunk WHERE noteId = :noteId', { noteId });
+  }
+
+  /**
+   * A note's segments nearest a query, among the owner's notes only (#1395).
+   *
+   * `ownerId` is a **prefilter, never the decision**: it leads the HNSW walk
+   * and is repeated outside, and no workspace is applied — a note is filed to a
+   * workspace, not owned by one, and a filing that moved would be hidden by a
+   * stale stamp. Every hit is re-read in PG through `noteFilterFor` by the
+   * caller, which is the final say.
+   *
+   * Empty when there is no index of the query's dimension or the query fails:
+   * the lexical leg still answers, exactly as the page search drops a failing
+   * BM25 leg. `segmentIndex` is returned as stored; whether the transcript has
+   * that line is the caller's check, after the re-read.
+   */
+  async nearestNoteChunks(
+    ownerId: string,
+    queryEmbedding: number[],
+    k: number,
+  ): Promise<Array<{ noteId: string; segmentIndex: number; score: number }>> {
+    if (k <= 0 || !(await this.vectorIndexFits(queryEmbedding.length, 'NoteChunk'))) return [];
+    try {
+      const rows = await this.arcade.query<{ noteId: string; segmentIndex: number; ownerId: string; distance: number }>(
+        'sql',
+        `SELECT noteId, segmentIndex, ownerId, distance FROM (SELECT expand(vector.neighbors('NoteChunk[embedding]', :queryVector, :k, { efSearch: ${Math.max(VECTOR_EF_SEARCH, Math.floor(k))}, filter: (SELECT @rid FROM NoteChunk WHERE ownerId = :ownerId) }))) WHERE ownerId = :ownerId`,
+        { ownerId, queryVector: queryEmbedding, k: Math.floor(k) },
+      );
+      return rows
+        .filter((r) => r.ownerId === ownerId && typeof r.noteId === 'string' && Number.isInteger(r.segmentIndex))
+        .map((r) => ({ noteId: r.noteId, segmentIndex: r.segmentIndex, score: 1 - r.distance }))
+        .sort((a, b) => b.score - a.score);
+    } catch (e) {
+      this.logger.warn(`Note vector query failed, lexical only: ${(e as Error).message}`);
+      this.vectorIndex.delete('NoteChunk');
+      return [];
+    }
   }
 
   async deleteDocumentGraph(workspaceId: string, documentId: string): Promise<void> {

@@ -269,6 +269,17 @@ export class PostAssistantMessageDto {
   level?: string | null;
 
   @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'The assistant message whose mode-switch prompt offered this handoff (#1478). With it (and `agentKey` naming ' +
+      'that prompt\'s target, in Agent mode) the turn continues from what that agent gathered; anything else is a ' +
+      '400 `error.assistant.handoffStale` and nothing is stored.',
+  })
+  @IsOptional()
+  @IsUUID()
+  handoffFrom?: string;
+
+  @ApiPropertyOptional({
     type: [ChatAttachmentDto],
     description: 'Ephemeral file content for this turn only — not persisted verbatim into thread history',
   })

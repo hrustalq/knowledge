@@ -1,4 +1,5 @@
-import { createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Injectable } from '@nestjs/common';
@@ -131,6 +132,15 @@ export class StorageService {
   }
 
   /**
+   * A note's audio (#1390): outside the `workspaces/` tree on purpose — a note
+   * belongs to a person, so workspace teardown and `purgePrefix` must never take
+   * it. The one key builder; the phase that purges a user prefix reads it too.
+   */
+  noteObjectKey(ownerId: string, noteId: string, name: string): string {
+    return `users/${ownerId}/notes/${noteId}/${safeSegment(name)}`;
+  }
+
+  /**
    * Avatars (docs/features/23). Deliberately outside the `workspaces/` tree
    * that every other key sits under: a user belongs to several workspaces and a
    * face does not change between them, so filing it under one would make the
@@ -219,6 +229,26 @@ export class StorageService {
   async putObjectBytes(objectKey: string, body: Uint8Array, contentType: string): Promise<void> {
     await this.s3.send(
       new PutObjectCommand({ Bucket: this.bucket, Key: objectKey, Body: body, ContentType: contentType }),
+    );
+  }
+
+  /**
+   * Streams a file the worker has already capped and written to disk — a
+   * fetched recording (#1427). Never a client's bytes: those go through a
+   * presigned PUT, which is the only path that can be size-checked at HEAD.
+   * `ContentLength` is passed so the SDK does not fall back to chunked
+   * encoding on a body whose length it cannot see.
+   */
+  async putObjectFile(objectKey: string, path: string, contentType: string): Promise<void> {
+    const { size } = await stat(path);
+    await this.s3.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: objectKey,
+        Body: createReadStream(path),
+        ContentLength: size,
+        ContentType: contentType,
+      }),
     );
   }
 

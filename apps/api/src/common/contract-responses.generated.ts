@@ -7,6 +7,7 @@ import type {
   AdminErrorResponse,
   AdminErrorsResponse,
   AdminHealthResponse,
+  AdminNotesResponse,
   AgentLearningSummary,
   AgentOutcomesResponse,
   AgentRouteDecision,
@@ -101,6 +102,7 @@ import type {
   CreateMemoResponse,
   CreateMergeRequestResponse,
   CreateMergeRequestThreadResponse,
+  CreateNoteResponse,
   CreatePageFromFindingResponse,
   CreateProjectResponse,
   CreateShareLinkResponse,
@@ -228,6 +230,7 @@ import type {
   ListMergeRequestChecksResponse,
   ListMergeRequestThreadsResponse,
   ListMergeRequestsResponse,
+  ListNoteIngestKeysResponse,
   ListNotificationSubscriptionsResponse,
   ListNotificationsResponse,
   ListPlatformAuditLogsResponse,
@@ -278,6 +281,18 @@ import type {
   MethodologyPreviewResponse,
   MyDraftBranchResponse,
   MyLiveDraftResponse,
+  NoteAudioResponse,
+  NoteDetailResponse,
+  NoteIngestKeyMintResponse,
+  NoteIngestResponse,
+  NoteListResponse,
+  NoteProviderCheckResponse,
+  NoteSearchResponse,
+  NoteSettingsResponse,
+  NoteSlackAuthorizeResponse,
+  NoteSlackLinkResponse,
+  NoteZoomAuthorizeResponse,
+  NoteZoomLinkResponse,
   NotificationPreferences,
   NotificationUnreadCountResponse,
   OAuthDecisionResponse,
@@ -406,6 +421,7 @@ export interface ContractResponses {
   AdminErrorResponse: AdminErrorResponse;
   AdminErrorsResponse: AdminErrorsResponse;
   AdminHealthResponse: AdminHealthResponse;
+  AdminNotesResponse: AdminNotesResponse;
   AgentLearningSummary: AgentLearningSummary;
   AgentOutcomesResponse: AgentOutcomesResponse;
   AgentRouteDecision: AgentRouteDecision;
@@ -500,6 +516,7 @@ export interface ContractResponses {
   CreateMemoResponse: CreateMemoResponse;
   CreateMergeRequestResponse: CreateMergeRequestResponse;
   CreateMergeRequestThreadResponse: CreateMergeRequestThreadResponse;
+  CreateNoteResponse: CreateNoteResponse;
   CreatePageFromFindingResponse: CreatePageFromFindingResponse;
   CreateProjectResponse: CreateProjectResponse;
   CreateShareLinkResponse: CreateShareLinkResponse;
@@ -627,6 +644,7 @@ export interface ContractResponses {
   ListMergeRequestChecksResponse: ListMergeRequestChecksResponse;
   ListMergeRequestThreadsResponse: ListMergeRequestThreadsResponse;
   ListMergeRequestsResponse: ListMergeRequestsResponse;
+  ListNoteIngestKeysResponse: ListNoteIngestKeysResponse;
   ListNotificationSubscriptionsResponse: ListNotificationSubscriptionsResponse;
   ListNotificationsResponse: ListNotificationsResponse;
   ListPlatformAuditLogsResponse: ListPlatformAuditLogsResponse;
@@ -677,6 +695,18 @@ export interface ContractResponses {
   MethodologyPreviewResponse: MethodologyPreviewResponse;
   MyDraftBranchResponse: MyDraftBranchResponse;
   MyLiveDraftResponse: MyLiveDraftResponse;
+  NoteAudioResponse: NoteAudioResponse;
+  NoteDetailResponse: NoteDetailResponse;
+  NoteIngestKeyMintResponse: NoteIngestKeyMintResponse;
+  NoteIngestResponse: NoteIngestResponse;
+  NoteListResponse: NoteListResponse;
+  NoteProviderCheckResponse: NoteProviderCheckResponse;
+  NoteSearchResponse: NoteSearchResponse;
+  NoteSettingsResponse: NoteSettingsResponse;
+  NoteSlackAuthorizeResponse: NoteSlackAuthorizeResponse;
+  NoteSlackLinkResponse: NoteSlackLinkResponse;
+  NoteZoomAuthorizeResponse: NoteZoomAuthorizeResponse;
+  NoteZoomLinkResponse: NoteZoomLinkResponse;
   NotificationPreferences: NotificationPreferences;
   NotificationUnreadCountResponse: NotificationUnreadCountResponse;
   OAuthDecisionResponse: OAuthDecisionResponse;

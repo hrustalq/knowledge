@@ -193,6 +193,10 @@ ${
 `
     : ''
 }
+Keys reach notes by scope: a \`read\` key lists, reads and searches, while a create and a re-audit need a
+\`write\` key — a \`capture\` key is refused a note write. A key pinned to a workspace sees exactly the notes
+filed to it.
+
 \`summary\` and \`errorAnalysis\` are the auditor's own stored fields: read them from the note, whose detail
 returns both; no separate tool returns them.
 

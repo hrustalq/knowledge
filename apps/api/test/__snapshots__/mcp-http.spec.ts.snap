@@ -312,6 +312,10 @@ one else can read one, platform admin included.
   secret, email or phone was spoken.
 - \`knowledge_search_notes\` — your own words over the transcripts; every hit cites the line it matched.
 
+Keys reach notes by scope: a \`read\` key lists, reads and searches, while a create and a re-audit need a
+\`write\` key — a \`capture\` key is refused a note write. A key pinned to a workspace sees exactly the notes
+filed to it.
+
 \`summary\` and \`errorAnalysis\` are the auditor's own stored fields: read them from the note, whose detail
 returns both; no separate tool returns them.
 
@@ -484,7 +488,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`904df16a6f42\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`2539d0d356d4\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -644,6 +648,10 @@ one else can read one, platform admin included.
   secret, email or phone was spoken.
 - \`knowledge_search_notes\` — your own words over the transcripts; every hit cites the line it matched.
 
+Keys reach notes by scope: a \`read\` key lists, reads and searches, while a create and a re-audit need a
+\`write\` key — a \`capture\` key is refused a note write. A key pinned to a workspace sees exactly the notes
+filed to it.
+
 \`summary\` and \`errorAnalysis\` are the auditor's own stored fields: read them from the note, whose detail
 returns both; no separate tool returns them.
 
@@ -755,7 +763,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`10a99e79dc55\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`550ef13140c5\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -919,6 +927,10 @@ one else can read one, platform admin included.
 - \`knowledge_search_notes\` — your own words over the transcripts; every hit cites the line it matched.
 - \`knowledge_reaudit_note\` — queue the auditor again for one note: it re-reads what you can
   open and spends your model budget, and a workspace-pinned key is refused.
+
+Keys reach notes by scope: a \`read\` key lists, reads and searches, while a create and a re-audit need a
+\`write\` key — a \`capture\` key is refused a note write. A key pinned to a workspace sees exactly the notes
+filed to it.
 
 \`summary\` and \`errorAnalysis\` are the auditor's own stored fields: read them from the note, whose detail
 returns both; no separate tool returns them.
@@ -1158,7 +1170,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`2bb3d6b813e3\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`788a65920f6d\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -1364,6 +1376,10 @@ one else can read one, platform admin included.
   secret, email or phone was spoken.
 - \`knowledge_search_notes\` — your own words over the transcripts; every hit cites the line it matched.
 
+Keys reach notes by scope: a \`read\` key lists, reads and searches, while a create and a re-audit need a
+\`write\` key — a \`capture\` key is refused a note write. A key pinned to a workspace sees exactly the notes
+filed to it.
+
 \`summary\` and \`errorAnalysis\` are the auditor's own stored fields: read them from the note, whose detail
 returns both; no separate tool returns them.
 
@@ -1536,7 +1552,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`b8d8c0270a9c\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`75f938982029\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -1710,6 +1726,10 @@ one else can read one, platform admin included.
   secret, email or phone was spoken.
 - \`knowledge_search_notes\` — your own words over the transcripts; every hit cites the line it matched.
 
+Keys reach notes by scope: a \`read\` key lists, reads and searches, while a create and a re-audit need a
+\`write\` key — a \`capture\` key is refused a note write. A key pinned to a workspace sees exactly the notes
+filed to it.
+
 \`summary\` and \`errorAnalysis\` are the auditor's own stored fields: read them from the note, whose detail
 returns both; no separate tool returns them.
 
@@ -1821,7 +1841,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`2e288ad21f2a\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`d2ff4af6a488\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:
@@ -1999,6 +2019,10 @@ one else can read one, platform admin included.
 - \`knowledge_search_notes\` — your own words over the transcripts; every hit cites the line it matched.
 - \`knowledge_reaudit_note\` — queue the auditor again for one note: it re-reads what you can
   open and spends your model budget, and a workspace-pinned key is refused.
+
+Keys reach notes by scope: a \`read\` key lists, reads and searches, while a create and a re-audit need a
+\`write\` key — a \`capture\` key is refused a note write. A key pinned to a workspace sees exactly the notes
+filed to it.
 
 \`summary\` and \`errorAnalysis\` are the auditor's own stored fields: read them from the note, whose detail
 returns both; no separate tool returns them.
@@ -2238,7 +2262,7 @@ Over MCP the same text is the resources \`knowledge://documents/<documentId>.md\
 
 ## Keeping this skill current
 
-This skill was generated with stamp \`1eb4d96fe63e\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
+This skill was generated with stamp \`3cf7112d110b\`. \`knowledge_whoami\` returns \`skill.stamp\`, the stamp the server
 would generate for you now. If the two differ, something changed since it was installed: a workspace you joined or
 left, a section or tool switched off, a playbook rewritten. Tell the person once, then carry on with this file. Do not
 fetch it yourself. The command that refreshes it:

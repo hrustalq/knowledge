@@ -192,6 +192,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/admin/notes",
+      "tag": "admin",
+      "summary": "Notes by status, audit runs with the empty-audit rate and p95, failed jobs by stage and model spend over a window (platform admin)",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": true
+    },
+    {
+      "method": "GET",
       "path": "/v1/agent-outcomes",
       "tag": "ai",
       "summary": "Per agent, how many findings were accepted, dismissed or are pending, and how answers were voted; optionally split by prompt hash or model. Derived on read from runs, merge requests and votes",

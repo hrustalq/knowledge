@@ -7,6 +7,7 @@ import type {
   AdminErrorResponse,
   AdminErrorsResponse,
   AdminHealthResponse,
+  AdminNotesResponse,
   AgentLearningSummary,
   AgentOutcomesResponse,
   AgentRouteDecision,
@@ -420,6 +421,7 @@ export interface ContractResponses {
   AdminErrorResponse: AdminErrorResponse;
   AdminErrorsResponse: AdminErrorsResponse;
   AdminHealthResponse: AdminHealthResponse;
+  AdminNotesResponse: AdminNotesResponse;
   AgentLearningSummary: AgentLearningSummary;
   AgentOutcomesResponse: AgentOutcomesResponse;
   AgentRouteDecision: AgentRouteDecision;

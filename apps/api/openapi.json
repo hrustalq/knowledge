@@ -4666,6 +4666,73 @@
         ]
       }
     },
+    "/v1/admin/notes": {
+      "get": {
+        "operationId": "AdminNotesController_read",
+        "parameters": [
+          {
+            "name": "hours",
+            "required": false,
+            "in": "query",
+            "description": "Hours back from now, 1–720. Omitted: 24",
+            "schema": {
+              "minimum": 1,
+              "maximum": 720,
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminNotesResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Notes by status, audit runs with the empty-audit rate and p95, failed jobs by stage and model spend over a window (platform admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/v1/workspaces": {
       "get": {
         "operationId": "WorkspacesController_list",
@@ -58488,6 +58555,129 @@
           "queues",
           "processes",
           "ticks"
+        ]
+      },
+      "AdminNotesResponse": {
+        "type": "object",
+        "properties": {
+          "hours": {
+            "type": "number"
+          },
+          "notes": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "byStatus": {
+                "type": "object",
+                "properties": {
+                  "draft": {
+                    "type": "number"
+                  },
+                  "transcribing": {
+                    "type": "number"
+                  },
+                  "indexing": {
+                    "type": "number"
+                  },
+                  "ready": {
+                    "type": "number"
+                  },
+                  "failed": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "draft",
+                  "transcribing",
+                  "indexing",
+                  "ready",
+                  "failed"
+                ]
+              }
+            },
+            "required": [
+              "total",
+              "byStatus"
+            ]
+          },
+          "audit": {
+            "type": "object",
+            "properties": {
+              "runs": {
+                "type": "number"
+              },
+              "succeeded": {
+                "type": "number"
+              },
+              "failed": {
+                "type": "number"
+              },
+              "running": {
+                "type": "number"
+              },
+              "emptyRate": {
+                "type": "number",
+                "nullable": true
+              },
+              "p95DurationMs": {
+                "type": "number",
+                "nullable": true
+              }
+            },
+            "required": [
+              "runs",
+              "succeeded",
+              "failed",
+              "running",
+              "emptyRate",
+              "p95DurationMs"
+            ]
+          },
+          "jobs": {
+            "type": "object",
+            "properties": {
+              "failed": {
+                "type": "number"
+              },
+              "byStage": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "failed",
+              "byStage"
+            ]
+          },
+          "spend": {
+            "type": "object",
+            "properties": {
+              "calls": {
+                "type": "number"
+              },
+              "costs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CostAmount"
+                }
+              }
+            },
+            "required": [
+              "calls",
+              "costs"
+            ]
+          }
+        },
+        "required": [
+          "hours",
+          "notes",
+          "audit",
+          "jobs",
+          "spend"
         ]
       },
       "AdminProcess": {

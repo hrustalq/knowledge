@@ -419,4 +419,48 @@ describe('signed note ingestion, end to end (e2e, #1476)', () => {
     expect(retried.body.message).toBe(message('notRetryable'));
     // The fetch runs in the worker and the poll above allows 30 s, so the case may not be judged by 5 s.
   }, 60_000);
+
+  /**
+   * #1507 — the idempotent audio-shaped delivery (docs/features/88 § Ingestion, "Idempotency"): a delivery the
+   * worker has to transcribe owns exactly one `note_jobs` row, and the replay answers the first note without
+   * writing a second note, a second job or a second object. The transcript-shaped replay is the case above;
+   * this one is the shape that queues work.
+   *
+   * The link is the shipped case's public URL, not a local server: `NotesService.create` refuses any address
+   * that is not the public internet (`safe-url.ts`, `urlNotHttps`/`urlPrivate`), so a `node:http` server on
+   * 127.0.0.1 could never reach this route. The fetch itself is not what this case asserts — the rows are
+   * written by the create, before any byte moves — so a link that settles `failed` at `fetching` proves the
+   * same idempotency a fetchable one would.
+   */
+  it('queues one transcribe job for an audio-shaped delivery, and the replay duplicates neither note nor job', async () => {
+    const externalId = `audio-replay-${nonce}`;
+    const body = { title: `Audio ${nonce}`, source: 'zoom', externalId, audioUrl: 'https://example.com/' };
+
+    const first = await deliver(body).expect(ok(202));
+    const noteId = (first.body as NoteIngestResponse).noteId;
+    expect(first.headers.location).toBe(`/v1/notes/${noteId}`);
+    expect(first.body).toEqual({ noteId });
+
+    // The create wrote one note and one `transcribe` job, and the signed route claimed no audit: an
+    // `audioUrl` note is audited by its transcription settle, which this link never reaches.
+    const notes = await prisma.note.findMany({ where: { ownerId: userId, source: 'zoom', externalId }, select: { id: true, audioKey: true } });
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.id).toBe(noteId);
+    const jobsAfterFirst = await prisma.noteJob.findMany({ where: { noteId }, select: { type: true } });
+    expect(jobsAfterFirst.map((job) => job.type)).toEqual(['transcribe']);
+    expect(await prisma.noteJob.count({ where: { noteId, type: 'audit' } })).toBe(0);
+
+    // The replay: the same source record again, answered with the first delivery's note and writing nothing.
+    const second = await deliver(body).expect(ok(202));
+    expect(second.headers.location).toBe(first.headers.location);
+    expect(second.body).toEqual(first.body);
+
+    expect(await prisma.note.count({ where: { ownerId: userId, source: 'zoom', externalId } })).toBe(1);
+    // Still exactly one job, of either status: the replay queued no second transcription.
+    expect(await prisma.noteJob.count({ where: { noteId } })).toBe(1);
+    // No second audio object either: the note names none, and the key a fetched recording would land on is empty.
+    const row = await prisma.note.findUniqueOrThrow({ where: { id: noteId }, select: { audioKey: true } });
+    expect(row.audioKey).toBeNull();
+    expect(await storage.headObject(storage.noteObjectKey(userId, noteId, 'source.mp3'))).toBeNull();
+  }, 60_000);
 });

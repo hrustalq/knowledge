@@ -126,6 +126,19 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://localhost:2480/api/v1/ready && break; sleep 2; done
           pnpm --filter @knowledge/api run test:e2e hindsight-compat
 
+      # Notes (#1507, phase 8.4). Two steps, because the filter is a substring of the file name:
+      # `notes-` collects notes-audio (the 30-minute recording and its retention), notes-milestone (the
+      # two-workspace audit and owner isolation), notes-mcp (the external key) and notes-off (the ceiling,
+      # set before the import so it is its own process); `note-ingest` collects the signed-ingest spec,
+      # whose name the `notes-` filter does not match. Both run before the worker/API/web processes
+      # start, like Hindsight above, so nothing else is consuming the queues they use. Not part of
+      # `make verify`: e2e needs infra, and these are the specs that need it.
+      - name: Notes e2e
+        run: pnpm --filter @knowledge/api run test:e2e notes-
+
+      - name: Note ingest e2e
+        run: pnpm --filter @knowledge/api run test:e2e note-ingest
+
       # From each app's own directory: the API writes its i18n types relative to cwd.
       # The worker goes first: it creates the graph schema, and the SSR pass
       # reads the graph, so the web cannot render before the schema exists.

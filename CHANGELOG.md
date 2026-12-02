@@ -376,6 +376,14 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **Deleting a project no longer leaves notes and findings pointing at it (#1505).** A note filed to a project
+  carries `project_id` and `workspace_id` as filing hints, and a finding keeps a copy of where its page lived
+  when the audit found it; deleting the project left both naming an id that no longer resolves, and moving it
+  left them on the old project. A delete now unfiles the notes it held, a move re-files them under the
+  destination, and a cascade deletes the findings that quoted the pages it destroyed. A deleted note now
+  deletes its own references and findings in the same transaction as the row, instead of leaving them — and
+  their quotes — behind for good.
+
 - **A sources panel dismissed with Escape stays dismissed (#1501).** Closing the `+N` sources panel removes the layer
   that covered its control, and the browser reports the pointer as entering that control again at the very point it
   was already at — so a hover re-opened, a quarter second later, the panel Escape had just closed. A hover open is now

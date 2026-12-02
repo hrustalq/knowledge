@@ -73,8 +73,9 @@ function fakePrisma() {
     },
     // The read-only extras of `GET /v1/notes/:id` (#1439): the stored findings,
     // the references, and the pages they point at. The writers are #1446's —
-    // every transcript create replaces its mention set, empty or not.
-    noteFinding: { findMany: vi.fn().mockResolvedValue([]) },
+    // every transcript create replaces its mention set, empty or not — and
+    // `deleteMany` is the note delete's (#1505).
+    noteFinding: { findMany: vi.fn().mockResolvedValue([]), deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     noteReference: {
       findMany: vi.fn().mockResolvedValue([]),
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -1616,13 +1617,15 @@ describe('NotesService.remove — jobs and audio', () => {
     ...overrides,
   });
 
-  it('deletes the jobs and the row in one transaction, then purges every audio version', async () => {
+  it('deletes the children and the row in one transaction, then purges every audio version', async () => {
     const { prisma, notes, storage, indexer } = harness();
     prisma.note.findFirst.mockResolvedValue(stored());
 
     await expect(notes.remove(session, 'n1')).resolves.toEqual({ deleted: true });
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.noteFinding.deleteMany).toHaveBeenCalledWith({ where: { noteId: 'n1' } });
+    expect(prisma.noteReference.deleteMany).toHaveBeenCalledWith({ where: { noteId: 'n1' } });
     expect(prisma.noteJob.deleteMany).toHaveBeenCalledWith({ where: { noteId: 'n1' } });
     expect(prisma.note.delete).toHaveBeenCalledWith({ where: { id: 'n1' } });
     // The row goes first (the ADR's order): a purge that ran before it would
@@ -1638,6 +1641,53 @@ describe('NotesService.remove — jobs and audio', () => {
     // A `DeleteObject` on the versioned bucket is a marker, not a deletion.
     expect(storage.purgeObjectVersions).toHaveBeenCalledWith('users/u1/notes/n1/source.mp3');
     expect(storage.deleteObject).not.toHaveBeenCalled();
+  });
+
+  it('issues every delete on the transaction’s own client, children before the row', async () => {
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(stored());
+    // Only writes issued on the client the callback was handed record a
+    // marker: a delete that escaped the transaction still reaches the shared
+    // fakes, so the sequence is what proves they ran together.
+    const written: string[] = [];
+    prisma.$transaction.mockImplementationOnce((async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        ...prisma,
+        noteFinding: {
+          ...prisma.noteFinding,
+          deleteMany: vi.fn(async (args: never) => {
+            written.push('findings@tx');
+            return prisma.noteFinding.deleteMany(args);
+          }),
+        },
+        noteReference: {
+          ...prisma.noteReference,
+          deleteMany: vi.fn(async (args: never) => {
+            written.push('references@tx');
+            return prisma.noteReference.deleteMany(args);
+          }),
+        },
+        noteJob: {
+          ...prisma.noteJob,
+          deleteMany: vi.fn(async (args: never) => {
+            written.push('jobs@tx');
+            return prisma.noteJob.deleteMany(args);
+          }),
+        },
+        note: {
+          ...prisma.note,
+          delete: vi.fn(async (args: never) => {
+            written.push('row@tx');
+            return prisma.note.delete(args);
+          }),
+        },
+      })) as never);
+
+    await notes.remove(session, 'n1');
+
+    // The findings and references are the row's own children with no FK: none
+    // of them is deleted by a cascade, so all four writes are one transaction.
+    expect(written).toEqual(['findings@tx', 'references@tx', 'jobs@tx', 'row@tx']);
   });
 
   it('a note without audio purges nothing, and a failed purge does not fail the delete', async () => {

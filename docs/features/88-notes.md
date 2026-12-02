@@ -657,7 +657,9 @@ No code ships with this document. When phase 1 lands it introduces:
 
 None that reopen the model. These are phase-level knobs and are listed so nobody mistakes them for gaps:
 
-- the retention default (90) and whether a person may set their own below the ceiling — phase 8, `note_settings`;
+- **The retention default (90) and a per-person override below the ceiling — answered by phase 8: no.** No
+  settings control ships in this milestone: `NOTE_AUDIO_RETENTION_DAYS` (90) is the operator's ceiling, and a
+  later override would sit in `note_settings` beside `enabled`, not replace the ceiling;
 - whether delete is ever offered over MCP — today: no;
 - the exact chunk size and RRF weights — phase 1, tuned against the note corpus, not decided blind;
 - sharing a note with another person, comments, mentions — explicitly out of scope for the milestone.

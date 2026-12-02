@@ -224,6 +224,12 @@ export class ProjectCascadeService {
     await tx.pageLink.deleteMany({ where: { sourceDocumentId: { in: documentIds } } });
     await tx.connectorLink.deleteMany({ where: docs });
     await tx.connectorConflict.deleteMany({ where: docs });
+    // A finding carries a **verbatim quote of the page it rests on**
+    // (docs/features/88 § Deletion 3, the workspace-teardown reasoning one level
+    // narrower): the page's content leaves with the page, so a quote of it must
+    // not outlive it. A reference holds only the note's own words, so it stays
+    // and reads `withheld` (the read derives that from the page being gone).
+    await tx.noteFinding.deleteMany({ where: { documentId: { in: documentIds } } });
     await tx.notification.deleteMany({ where: docs });
     await tx.accessGrant.deleteMany({ where: { resourceType: 'document', resourceId: { in: documentIds } } });
     await tx.notificationSubscription.deleteMany({

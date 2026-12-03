@@ -22,7 +22,7 @@
     "lint:i18n-baseline": "eslint src --prune-suppressions"
   },
   "dependencies": {
-    "@floating-ui/vue": "^1.1.11",
+    "@floating-ui/vue": "^2.0.1",
     "@hocuspocus/provider": "4.9.0",
     "@knowledge/api-client": "workspace:*",
     "@knowledge/contracts": "workspace:*",

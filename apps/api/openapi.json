@@ -309,7 +309,9 @@
                 "template.reset",
                 "glossary.term.created",
                 "glossary.term.updated",
-                "glossary.term.deleted"
+                "glossary.term.deleted",
+                "voice.consent",
+                "voice.revoked"
               ]
             }
           },
@@ -604,7 +606,9 @@
                 "template.reset",
                 "glossary.term.created",
                 "glossary.term.updated",
-                "glossary.term.deleted"
+                "glossary.term.deleted",
+                "voice.consent",
+                "voice.revoked"
               ]
             }
           },
@@ -883,7 +887,9 @@
                 "template.reset",
                 "glossary.term.created",
                 "glossary.term.updated",
-                "glossary.term.deleted"
+                "glossary.term.deleted",
+                "voice.consent",
+                "voice.revoked"
               ]
             }
           },
@@ -1169,7 +1175,9 @@
                 "template.reset",
                 "glossary.term.created",
                 "glossary.term.updated",
-                "glossary.term.deleted"
+                "glossary.term.deleted",
+                "voice.consent",
+                "voice.revoked"
               ]
             }
           },
@@ -7248,6 +7256,215 @@
         "summary": "Delete a saved blueprint, or reset a built-in by deleting its override",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/me/voice-profile": {
+      "get": {
+        "operationId": "VoiceController_get",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "description": "The workspace whose profile this is; never a body field",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "My own voice profile in a workspace: enrolled or not, never the embedding",
+        "tags": [
+          "voice"
+        ]
+      },
+      "post": {
+        "operationId": "VoiceController_enroll",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "description": "The workspace whose profile this is; never a body field",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollVoiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Enroll (or re-enroll) my voice: one 30–60 s sample, refused with a reason if it fails a check",
+        "tags": [
+          "voice"
+        ]
+      },
+      "delete": {
+        "operationId": "VoiceController_remove",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "description": "The workspace whose profile this is; never a body field",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "required": false,
+            "in": "query",
+            "description": "Keep the revoked row as the consent record; omit to delete it",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "withdraw"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Withdraw consent (?mode=withdraw, the row stays) or delete my profile and its sample",
+        "tags": [
+          "voice"
         ]
       }
     },
@@ -50179,6 +50396,19 @@
           }
         }
       },
+      "EnrollVoiceDto": {
+        "type": "object",
+        "properties": {
+          "consentVersion": {
+            "type": "string",
+            "description": "The consent text's version the person agreed to; must equal the deployed VOICE_CONSENT_VERSION",
+            "example": "v1"
+          }
+        },
+        "required": [
+          "consentVersion"
+        ]
+      },
       "PurposeInterviewDto": {
         "type": "object",
         "properties": {
@@ -87567,6 +87797,46 @@
         "required": [
           "domain",
           "error"
+        ]
+      },
+      "VoiceProfileResponse": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/VoiceProfileState"
+          }
+        },
+        "required": [
+          "profile"
+        ]
+      },
+      "VoiceProfileState": {
+        "type": "object",
+        "properties": {
+          "enrolled": {
+            "type": "boolean"
+          },
+          "consentVersion": {
+            "type": "string"
+          },
+          "sampleCount": {
+            "type": "number"
+          },
+          "consentedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "enrolled",
+          "consentVersion",
+          "sampleCount",
+          "consentedAt",
+          "revokedAt"
         ]
       },
       "WebAccessDenial": {

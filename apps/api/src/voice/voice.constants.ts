@@ -4,3 +4,11 @@ export const VOICE_EMBEDDING_MODEL = 'speechbrain/spkrec-ecapa-voxceleb';
 export const VOICE_EMBEDDING_DIM = 192;
 /** The consent text's version (#1403 § Consent); a row with another value is not consented. */
 export const VOICE_CONSENT_VERSION = 'v1';
+/**
+ * The hand-off from an enrollment to the embedding (#1403, docs/features/89 §
+ * Vector store): one job per profile, `{ profileId }`. Enqueued by the
+ * enrollment route here and consumed by #1557's processor — a queue with no
+ * consumer yet, which the health inventory names anyway so it cannot ship
+ * unnamed.
+ */
+export const VOICE_QUEUE = 'voice';

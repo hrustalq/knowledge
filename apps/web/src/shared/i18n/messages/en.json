@@ -7757,7 +7757,9 @@
         "template_reset": "Template reset to built-in",
         "glossary_term_created": "Glossary term added",
         "glossary_term_updated": "Glossary term changed",
-        "glossary_term_deleted": "Glossary term removed"
+        "glossary_term_deleted": "Glossary term removed",
+        "voice_consent": "Voice profile enrolled",
+        "voice_revoked": "Voice profile withdrawn or deleted"
       },
       "categories": {
         "sign-in": "Sign-in & SSO",

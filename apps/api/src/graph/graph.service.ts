@@ -889,6 +889,22 @@ export class GraphService {
   }
 
   /**
+   * One profile's vector (#1403, docs/features/89 § Voice profiles): vector
+   * first, then the PG row, so a crash between the two leaves a profile that can
+   * never match — never a vector nobody owns. Both predicates are mandatory: a
+   * delete is the last place to start trusting an id, and `DELETE VERTEX` does
+   * not parse on the pinned ArcadeDB. Nothing writes a vertex until #1557, so
+   * this is a no-op today and must still be called, because the two die
+   * together.
+   */
+  async deleteVoiceProfile(profileId: string, workspaceId: string): Promise<void> {
+    await this.arcade.command('sql', 'DELETE FROM VoiceProfile WHERE profileId = :profileId AND workspaceId = :workspaceId', {
+      profileId,
+      workspaceId,
+    });
+  }
+
+  /**
    * Whether a memory's vector can be stored and found (#986): the `MemoryUnit`
    * index exists for this dimension. Only the worker builds it, on boot — an
    * install that never started one has none, and retain says so rather than

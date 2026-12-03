@@ -7757,7 +7757,9 @@
         "template_reset": "Шаблон сброшен к встроенному",
         "glossary_term_created": "Термин глоссария добавлен",
         "glossary_term_updated": "Термин глоссария изменён",
-        "glossary_term_deleted": "Термин глоссария удалён"
+        "glossary_term_deleted": "Термин глоссария удалён",
+        "voice_consent": "Голосовой профиль записан",
+        "voice_revoked": "Согласие на голосовой профиль отозвано или профиль удалён"
       },
       "categories": {
         "sign-in": "Вход и SSO",

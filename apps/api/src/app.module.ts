@@ -39,6 +39,7 @@ import { GlossaryModule } from './glossary/glossary.module.js';
 import { ImportModule } from './import/import.module.js';
 import { MemosModule } from './memos/memos.module.js';
 import { NotesModule } from './notes/notes.module.js';
+import { VoiceModule } from './voice/voice.module.js';
 import { PlaudModule } from './plaud/plaud.module.js';
 import { WorkflowsModule } from './workflows/workflows.module.js';
 import { WorkflowMaterializeModule } from './workflows/workflow-materialize.module.js';
@@ -109,6 +110,9 @@ import { MemoryModule } from './memory/memory.module.js';
     ImportModule,
     MemosModule,
     NotesModule,
+    // Voice enrollment (#1403, 2.2). API-only: the controller; the vector and the
+    // sample are written here, the embedding is the worker's (#1557).
+    VoiceModule,
     PlaudModule,
     WorkflowsModule,
     // API-only: materialisation writes pages, so it runs here and not in the

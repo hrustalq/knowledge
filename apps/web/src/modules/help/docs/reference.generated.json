@@ -6402,6 +6402,36 @@
     },
     {
       "method": "DELETE",
+      "path": "/v1/me/voice-profile",
+      "tag": "voice",
+      "summary": "Withdraw consent (?mode=withdraw, the row stays) or delete my profile and its sample",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/me/voice-profile",
+      "tag": "voice",
+      "summary": "My own voice profile in a workspace: enrolled or not, never the embedding",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/me/voice-profile",
+      "tag": "voice",
+      "summary": "Enroll (or re-enroll) my voice: one 30–60 s sample, refused with a reason if it fails a check",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
       "path": "/v1/projects/{id}/tracker-route",
       "tag": "work-items",
       "summary": "Remove the route; existing tickets keep syncing",

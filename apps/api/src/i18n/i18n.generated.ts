@@ -1064,6 +1064,16 @@ export type I18nTranslations = {
             "externalIdExists": string;
             "providerCheckFailed": string;
         };
+        "voice": {
+            "consentVersion": string;
+            "sampleMissing": string;
+            "sampleTooShort": string;
+            "sampleTooLong": string;
+            "sampleSilent": string;
+            "sampleClipped": string;
+            "sampleUnreadable": string;
+            "unavailable": string;
+        };
         "ingestionJob": {
             "notFound": string;
         };

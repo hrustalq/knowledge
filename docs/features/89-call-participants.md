@@ -446,7 +446,8 @@ model VoiceProfile {
 - **The pair is pinned.** `model` is `speechbrain/spkrec-ecapa-voxceleb` and `dimension` is 192 (§ Chosen model). A
   row whose pair differs from the deployed constants is stale: matching skips it rather than comparing two embedding
   spaces, and its owner re-enrolls — the embedding is the only copy of a voice, so a model change is a re-enrollment,
-  not a migration.
+  not a migration. Enrollment is an upsert on the unique `(workspaceId, userId)` pair, so a stale or revoked row is
+  updated in place rather than colliding with its own key.
 - **PG is the truth, the vector follows it.** Matching reads the consent and the membership in PG before any
   suggestion, and a vector whose row is gone is never served. Deletion is vector first, then the row:
   `DELETE FROM VoiceProfile WHERE profileId = :profileId AND workspaceId = :workspaceId` — the statement

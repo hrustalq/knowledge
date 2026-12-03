@@ -612,7 +612,7 @@ Nothing below is shipped by this record: each line names the phase that lands it
 | `memos.participants` | column | #1413 / 1.1 | JSONB, default `[]`; the memo read returns it, the list does not |
 | `memos.tracks` | column | #1415 / 1.3 | JSONB manifest, so a retry resumes |
 | `SPEAKER_MIN_SECONDS` | env | #1404 / 3.1 | phase 3's sampling floor; not a decision line |
-| `memos.speaker_matches`, `notes.speaker_matches` | columns | #1416 / 1.4 | JSONB `SpeakerMatch[]`; the `track` and `metadata` rows are phase 1's |
+| `memos.speaker_matches`, `notes.speaker_matches` | columns | #1416 / 1.4 | JSONB `SpeakerMatch[]`; 1.4 adds the columns and writes the `track` and `metadata` rows, #1404 / 3.2 writes `voice` into the same array |
 | the `voice` evidence and its `confidence` / `margin` / `model` | writer | #1404 / 3.2 | replaces the whole machine array; never touches `memos.speakers` |
 | `SPEAKER_AUTO_THRESHOLD`, `SPEAKER_AUTO_MARGIN` | env | #1404 / 3.2 | `1.0` / `1.0` — auto off until phase 5 sets them |
 | `notes.participants` | contract widening | phase 1 | additive; no migration |

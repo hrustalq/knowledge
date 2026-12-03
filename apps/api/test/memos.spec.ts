@@ -4,7 +4,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { memoExtensionFor, memoProgressFor } from '@knowledge/contracts';
 import { MemosService, transcriptionState } from '../src/memos/memos.service.js';
-import { SaveMemoParticipantsDto } from '../src/memos/dto/memos.dto.js';
+import { SaveMemoParticipantDto, SaveMemoParticipantsDto } from '../src/memos/dto/memos.dto.js';
 import type { Principal } from '../src/auth/principal.js';
 import { scribeSegments, stitchTranscript } from '../src/speech/transcript.js';
 import { fixedCuts, parsePauses, pauseCuts } from '../src/speech/audio.js';
@@ -117,10 +117,10 @@ describe('MemosService', () => {
   ];
 
   /**
-   * The write's mapping (#1414) reads `users`. Two of these rows pass every
-   * predicate and two each fail one — u2 is unverified, u9 is verified but a
-   * member of another workspace — so a `findMany` that dropped a predicate
-   * would hand the mapping a link the rule forbids.
+   * The write's mapping (#1414) reads `users`. One row passes every predicate
+   * and two each fail one — u2 is unverified, u9 is verified but a member of
+   * another workspace — so a `findMany` that dropped a predicate would hand the
+   * mapping a link the rule forbids.
    */
   const userRows = [
     { id: 'u1', email: 'ada@example.com', emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'), memberships: ['w1'] },
@@ -429,13 +429,18 @@ describe('MemosService', () => {
 
   it('dedupes by address, then by folded name, keeping the first occurrence in input order (#1414)', async () => {
     const { prisma, memos } = reader();
-    // Same address in different case and whitespace: one row, the first name.
+    // Same address in different case and whitespace: one row, the first name;
+    // the guest after it proves the survivors keep input order.
     expect(
       await memos.saveParticipants(member, 'm1', [
         { name: 'Ada', email: 'ada@example.com' },
         { name: 'ADA LOVELACE', email: ' ADA@EXAMPLE.COM ' },
+        { name: 'Guest', email: 'guest@example.com' },
       ]),
-    ).toEqual([{ name: 'Ada', email: 'ada@example.com', userId: 'u1', external: false, source: 'manual', trackKey: null }]);
+    ).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: 'u1', external: false, source: 'manual', trackKey: null },
+      { name: 'Guest', email: 'guest@example.com', userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
 
     // The name pass over survivors: one 'Ada Lovelace', the first spelling, trimmed.
     expect(
@@ -466,6 +471,8 @@ describe('MemosService', () => {
     // A blank address means none, not a malformed one; a bare string is not an
     // object and must not slip through `@ValidateNested` alone.
     expect(await errors({ participants: [{ name: 'Ada', email: '   ' }] })).toBe(0);
+    // The nested transform is what turns it into none, not a blank string.
+    expect(plainToInstance(SaveMemoParticipantDto, { name: 'Ada', email: '   ' }).email).toBeNull();
     expect(await errors({ participants: ['x'] })).toBeGreaterThan(0);
     expect(await errors({ participants: [{ name: '   ' }] })).toBeGreaterThan(0);
   });

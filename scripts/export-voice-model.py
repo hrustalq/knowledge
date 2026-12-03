@@ -24,6 +24,13 @@ import tempfile
 import torch
 import torch.nn as nn
 from speechbrain.inference.speaker import EncoderClassifier
+from speechbrain.utils.fetching import FetchConfig
+
+# The commit the probe measured (docs/features/89 § Appendix), not `main`:
+# a moving branch would let a rebuild silently change the weights behind a
+# stored vector, which is exactly what the pinned model/dimension pair exists
+# to prevent.
+CHECKPOINT_REVISION = "0f99f2d0ebe89ac095bcc5903c4dd8f72b367286"
 
 
 class Wrapper(nn.Module):
@@ -50,6 +57,7 @@ def main() -> int:
             source="speechbrain/spkrec-ecapa-voxceleb",
             savedir=savedir,
             run_opts={"device": "cpu"},
+            fetch_config=FetchConfig(revision=CHECKPOINT_REVISION),
         )
         classifier.eval()
         wrapper = Wrapper(classifier).eval()

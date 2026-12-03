@@ -8,8 +8,11 @@ import {
   measureVolume,
   parseVolume,
   sampleExtension,
+  VOICE_CLIPPED_PEAK_DB,
   VOICE_MAX_SECONDS,
   VOICE_MIN_SECONDS,
+  VOICE_SAMPLE_MAX_BYTES,
+  VOICE_SILENT_MEAN_DB,
   type VoiceMeasures,
 } from '../src/voice/voice-quality.js';
 
@@ -50,11 +53,19 @@ describe('parseVolume', () => {
 });
 
 describe('durationRefusal', () => {
+  it('pins the band and the levels the doc fixes, so a changed constant cannot carry its cases with it', () => {
+    expect(VOICE_MIN_SECONDS).toBe(30);
+    expect(VOICE_MAX_SECONDS).toBe(60);
+    expect(VOICE_SAMPLE_MAX_BYTES).toBe(25 * 1024 * 1024);
+    expect(VOICE_SILENT_MEAN_DB).toBe(-45);
+    expect(VOICE_CLIPPED_PEAK_DB).toBe(-0.1);
+  });
+
   it.each([
     [29.9, 'sample-too-short'],
-    [VOICE_MIN_SECONDS, null],
+    [30, null],
     [45, null],
-    [VOICE_MAX_SECONDS, null],
+    [60, null],
     [60.001, 'sample-too-long'],
   ])('%s s → %s', (seconds, reason) => {
     expect(durationRefusal(seconds)).toBe(reason);
@@ -112,22 +123,32 @@ describe('inspectSample', () => {
   const sample = { buffer: new Uint8Array([1, 2, 3]), filename: 'take.wav' };
   const seen: string[] = [];
 
-  it('short-circuits before the level pass when the length is refused', async () => {
+  it('short-circuits before the level pass when the length is refused, and leaves no copy', async () => {
     const volume = vi.fn(async () => ({ mean: -20, max: -3 }));
+    let path: string | undefined;
     const reason = await inspectSample(sample, {
-      duration: async () => ({ seconds: 5, reason: 'sample-too-short' }),
+      duration: async (p) => {
+        path = p;
+        return { seconds: 5, reason: 'sample-too-short' };
+      },
       volume,
     });
     expect(reason).toBe('sample-too-short');
     expect(volume).not.toHaveBeenCalled();
+    await expect(stat(path!)).rejects.toThrow(/ENOENT/);
   });
 
-  it('refuses a silent file it measured and passed', async () => {
+  it('refuses a silent file it measured and passed, and leaves no copy', async () => {
+    let path: string | undefined;
     const reason = await inspectSample(sample, {
-      duration: async () => ({ seconds: 40, reason: null }),
+      duration: async (p) => {
+        path = p;
+        return { seconds: 40, reason: null };
+      },
       volume: async () => ({ mean: -60, max: -20 }),
     });
     expect(reason).toBe('sample-silent');
+    await expect(stat(path!)).rejects.toThrow(/ENOENT/);
   });
 
   it('accepts a good sample and removes the temp copy it wrote', async () => {

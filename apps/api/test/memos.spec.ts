@@ -257,8 +257,11 @@ describe('MemosService', () => {
     expect((await memos.get(member, 'm1')).participants).toEqual([
       { name: 'Gone', email: null, userId: null, external: true, source: 'manual', trackKey: null },
     ]);
-    // The read dropped the link; the row it read is untouched.
-    expect(row.participants).toEqual(stored);
+    // The read dropped the link; the row it read is untouched. The expected
+    // value is written out rather than reusing the fixture array, so an
+    // in-place mutation of the stored entry fails here instead of matching
+    // through a shared reference.
+    expect(row.participants).toEqual([{ name: 'Gone', userId: 'u9', source: 'manual' }]);
   });
 
   it('keeps a member’s link on a memo that has no transcript yet (#1413)', async () => {

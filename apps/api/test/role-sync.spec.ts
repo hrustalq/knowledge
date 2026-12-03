@@ -232,7 +232,7 @@ function service(source: string) {
   const listMembers = vi.fn(async () => ({ workspaceId: HOME, members: [] }));
   const audit = { record: vi.fn(async () => undefined) };
   const events = { permissionsChanged: vi.fn() };
-  const workspaces = new WorkspacesService(prisma as never, audit as never, {} as never, {} as never, {} as never, events as never);
+  const workspaces = new WorkspacesService(prisma as never, audit as never, {} as never, {} as never, {} as never, events as never, { removeForMember: async () => false } as never);
   Object.assign(workspaces, { listMembers });
   return { db, workspaces, audit, events };
 }

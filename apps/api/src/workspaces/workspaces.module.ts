@@ -11,6 +11,7 @@ import { StorageModule } from '../storage/storage.module.js';
 import { GraphModule } from '../graph/graph.module.js';
 import { FulltextModule } from '../fulltext/fulltext.module.js';
 import { ReadCacheCoreModule } from '../cache/read-cache.module.js';
+import { VoiceModule } from '../voice/voice.module.js';
 
 /**
  * Access-control management (workspaces + members) and workspace deletion
@@ -19,7 +20,7 @@ import { ReadCacheCoreModule } from '../cache/read-cache.module.js';
  * the graph and BM25 may be deleted from.
  */
 @Module({
-  imports: [PrismaModule, AuthCoreModule, PermissionsCoreModule, ProjectsModule, StorageModule, GraphModule, FulltextModule, ReadCacheCoreModule],
+  imports: [PrismaModule, AuthCoreModule, PermissionsCoreModule, ProjectsModule, StorageModule, GraphModule, FulltextModule, ReadCacheCoreModule, VoiceModule],
   controllers: [WorkspacesController],
   providers: [WorkspacesService, WorkspaceTeardownService, WorkspaceTeardownSweeper],
 })

@@ -251,6 +251,14 @@ export const AUDIT_ACTIONS = [
   'glossary.term.created',
   'glossary.term.updated',
   'glossary.term.deleted',
+  /**
+   * A member's voice profile (#1403, docs/features/89 § Consent): `voice.consent` when the opt-in row is written, with
+   * the consent version it echoed, and `voice.revoked` when it is withdrawn or deleted — `params.mode` says which.
+   * `voice.enrolled` (the embedding was written) arrives with #1557. Never the embedding, the vector, the sample, the
+   * file name or the consent text.
+   */
+  'voice.consent',
+  'voice.revoked',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

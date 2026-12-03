@@ -36,6 +36,7 @@
     "./embeds": "./src/embeds/index.ts",
     "./memos": "./src/memos/index.ts",
     "./notes": "./src/notes/index.ts",
+    "./voice": "./src/voice/index.ts",
     "./memory": "./src/memory/index.ts",
     "./blueprints": "./src/blueprints/index.ts",
     "./admin": "./src/admin/index.ts",

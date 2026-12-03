@@ -4389,6 +4389,9 @@ model WorkspaceSettings {
   requiredApprovals       Int?     @map("required_approvals")
   /// #1243 workspace home: the shown HOME_WIDGETS keys, in order; null is the built-in layout (`homeLayoutOf`).
   homeWidgets             Json?    @map("home_widgets")
+  /// #1403 call participants: voice enrollment for this workspace — `null` off, `allow` on.
+  /// Written by the admin settings PATCH in 2.3; read by the gate here.
+  voiceProfiles           String?  @map("voice_profiles")
   updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz
   updatedBy               String?  @map("updated_by") @db.Uuid
 

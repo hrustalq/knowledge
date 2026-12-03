@@ -29605,6 +29605,46 @@
       "error"
     ]
   },
+  "VoiceProfileResponse": {
+    "type": "object",
+    "properties": {
+      "profile": {
+        "$ref": "#/components/schemas/VoiceProfileState"
+      }
+    },
+    "required": [
+      "profile"
+    ]
+  },
+  "VoiceProfileState": {
+    "type": "object",
+    "properties": {
+      "enrolled": {
+        "type": "boolean"
+      },
+      "consentVersion": {
+        "type": "string"
+      },
+      "sampleCount": {
+        "type": "number"
+      },
+      "consentedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "revokedAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "enrolled",
+      "consentVersion",
+      "sampleCount",
+      "consentedAt",
+      "revokedAt"
+    ]
+  },
   "WebAccessDenial": {
     "type": "string",
     "enum": [

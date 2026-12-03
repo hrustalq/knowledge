@@ -71,6 +71,23 @@ in the pull request that introduces them — see
   is the platform ceiling for voice profiles; nothing reads it until phase 2.2 mounts the enrollment route, so leave
   it off.
 
+- **A member enrolls a voice profile, and the row is the consent record (#1554).** `GET | POST | DELETE
+  /v1/me/voice-profile` is the person's own surface in one workspace — no id in the path, so no request can name
+  somebody else. `POST` takes one `file` part (30–60 s of speech, 25 MiB cap) and the consent version it echoes;
+  duration and signal level are checked before anything is written, and a bad sample is refused with a stable reason
+  (`sample-too-short`, `sample-too-long`, `sample-silent`, `sample-clipped`, `sample-unreadable`), as are a stale
+  consent version (`409 consent-version`) and a missing file (`400 sample-missing`). A good one upserts the
+  `voice_profiles` row on `(workspace, user)` — the pinned model and dimension, the consent version, `consented_at`
+  and `sample_count: 1` — stores the sample under `workspaces/{ws}/voice/{user}/{profile}.{ext}` and enqueues
+  `{ profileId }` on a `voice` queue; if the object write or the job fails the row is removed again, because a
+  profile nobody will embed must not read as enrolled. `DELETE ?mode=withdraw` keeps the revoked row as the record
+  and the bare form deletes it; both purge the `VoiceProfile` vector and every version of the sample first. Leaving a
+  workspace takes that workspace's profile with it, and both acts are audited (`voice.consent`, `voice.revoked`)
+  with never the embedding, the sample or the consent text. Three gates are read on execution —
+  `VOICE_PROFILES_ENABLED`, `workspace_settings.voice_profiles` (`'allow'`; it has no writer until 2.3) and the
+  person's own opt-in — and either of the first two closes all three routes with a 404. The embedding, the vector
+  write and the sample purge after embedding are #1557, and the feature stays off by default.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

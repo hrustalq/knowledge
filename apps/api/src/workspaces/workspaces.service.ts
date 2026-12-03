@@ -24,6 +24,7 @@ import { t } from '../i18n/t.js';
 import { removeMemberGuarded, setRoleGuarded } from './membership-guards.js';
 import { WorkspaceTeardownService } from './workspace-teardown.service.js';
 import { WorkspaceTeardownSweeper } from './workspace-teardown.sweeper.js';
+import { VoiceProfileService } from '../voice/voice.service.js';
 
 /** A whole address, the only thing a non-platform-admin's picker matches (#1091). */
 const EXACT_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -43,6 +44,7 @@ export class WorkspacesService {
     private readonly sweeper: WorkspaceTeardownSweeper,
     private readonly config: ConfigService,
     private readonly aclEvents: AclEventsService,
+    private readonly voice: VoiceProfileService,
   ) {}
 
   async list(principal: Principal): Promise<ListWorkspacesResponse> {
@@ -358,12 +360,21 @@ export class WorkspacesService {
    * Removing an IdP-managed member is allowed: it is the one hand edit sync
    * cannot fight over, though the next sign-in through that IdP may add them
    * back if a mapping or the default role still says so.
+   *
+   * The person's voice profile in this workspace goes with them
+   * (docs/features/89 § Deletion matrix, "leaving a workspace") — after the
+   * guarded removal, never before: the guard refuses a last admin, and a
+   * profile deleted ahead of a refused removal would be a bigger loss than the
+   * window the doc already accepts ("matching skips a profile whose owner is no
+   * longer a member even before that delete runs"). Only this workspace's row is
+   * in scope; the same person's profile elsewhere is untouched.
    */
   async removeMember(workspaceId: string, userId: string, actorId: string): Promise<ListWorkspaceMembersResponse> {
     const member = await this.requireMember(workspaceId, userId);
     if (!(await removeMemberGuarded(this.prisma, workspaceId, userId))) {
       throw new BadRequestException(t('error.workspace.lastAdminRemove'));
     }
+    await this.voice.removeForMember(workspaceId, userId);
     void this.audit.record({
       workspaceId,
       actor: actorId,

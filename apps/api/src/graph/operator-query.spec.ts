@@ -32,6 +32,10 @@ describe('scopeOperatorQuery', () => {
     'SELECT FROM V LIMIT 2',
     'SELECT name FROM schema:types',
     'SELECT FROM HAS_CHUNK',
+    // A voice profile's embedding is biometric: the type is swept with its
+    // workspace but an operator may not name it (#1403, #1553).
+    'SELECT FROM VoiceProfile',
+    'SELECT profileId, embedding FROM VoiceProfile',
     'SELECT FROM Entity,Chunk',
     'SELECT FROM Entity:x',
     'SELECT FROM [Entity]',

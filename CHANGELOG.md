@@ -59,6 +59,18 @@ in the pull request that introduces them — see
   `source` is the note's own. The write touches no `speaker_matches`, transcript or `source` — phase 3 owns the note's
   voice rung.
 
+- **A member's voice profile has its table and its vertex, dark (#1553).** `voice_profiles` holds one row per
+  (workspace, user) — the pinned `model`/`dimension` pair (`speechbrain/spkrec-ecapa-voxceleb`, 192), the
+  `sample_count` of the opt-in, its `consent_version` and `consented_at`, and the `revoked_at` a withdrawal sets —
+  and deliberately no `embedding`: the vector is the `VoiceProfile` vertex in ArcadeDB, one per row, whose
+  `LSM_VECTOR` index is built at 192 beside the text types' `EMBEDDINGS_DIM` and rebuilt only when that 192 changes.
+  Nothing writes or reads either yet: enrollment, the embedding and the purge are phase 2.2 (#1554). The row is
+  filed to go with its workspace (`WORKSPACE_TEARDOWN` `workspace`, and its vertices with the workspace graph) and
+  with its person (`USER_TEARDOWN` `delete`), and the trusted-operator query cannot name the type — an embedding is
+  biometric and an operator SQL read must not expose it. **Operations:** `VOICE_PROFILES_ENABLED` (default `false`)
+  is the platform ceiling for voice profiles; nothing reads it until phase 2.2 mounts the enrollment route, so leave
+  it off.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

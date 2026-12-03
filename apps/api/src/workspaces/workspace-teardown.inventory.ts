@@ -175,6 +175,11 @@ export const WORKSPACE_TEARDOWN = {
   SearchQuery: 'workspace',
   SourcePolicy: 'workspace',
   WorkspaceSettings: 'workspace',
+  // A member's voice profile (#1403, docs/features/89 § Deletion matrix): the
+  // row carries `workspace_id` and goes with it; `deleteWorkspaceGraph` sweeps
+  // its `VoiceProfile` vertex (the type is in WORKSPACE_VERTEX_TYPES). Above
+  // WorkspaceMember, which RESTRICTs the workspace row and stays last.
+  VoiceProfile: 'workspace',
   // RESTRICTs the workspaces row, which goes last of all.
   WorkspaceMember: 'workspace',
 

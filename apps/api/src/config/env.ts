@@ -786,6 +786,13 @@ export const envSchema = z.object({
   /** Days a memo's audio is kept; the transcript stays. 0 keeps audio until the memo is deleted. */
   MEMO_AUDIO_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
   /**
+   * Voice profiles for call participants (#1403, docs/features/89 § Consent):
+   * the platform ceiling. Off = no enrollment route, no `voice_profiles` row and
+   * no vector; a workspace cannot turn on what this left off. Phase 2.2 mounts
+   * the route and is its first reader.
+   */
+  VOICE_PROFILES_ENABLED: boolish(false),
+  /**
    * Days a note's audio is kept (#1390, docs/features/88 § Deletion row 5). The
    * transcript survives either way, and 0 keeps audio until the note is
    * deleted. Longer than a memo's 30 on purpose: a memo is a meeting someone

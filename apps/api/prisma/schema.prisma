@@ -4395,6 +4395,30 @@ model WorkspaceSettings {
   @@map("workspace_settings")
 }
 
+/// A member's voice signature in one workspace (#1403). The vector is the
+/// `VoiceProfile` vertex in ArcadeDB (#1412 § Vector store); this row is the
+/// consent record and the ACL, and PG is the truth.
+model VoiceProfile {
+  id             String    @id @default(uuid()) @db.Uuid
+  workspaceId    String    @map("workspace_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// The embedding model and its dimension, pinned to #1412's choice. A row
+  /// whose pair differs from the deployed constants is stale and skipped.
+  model          String
+  dimension      Int
+  sampleCount    Int       @map("sample_count")
+  /// VOICE_CONSENT_VERSION at the time of the opt-in; a mismatch is no consent.
+  consentVersion String    @map("consent_version")
+  consentedAt    DateTime  @map("consented_at") @db.Timestamptz
+  /// Set by a withdrawal; the row stays as the consent record and is never matched.
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([workspaceId, userId])
+  @@map("voice_profiles")
+}
+
 // ---------------------------------------------------------------------------
 // #75 enterprise auth: SSO (OIDC, SAML, LDAP), SCIM provisioning, group → role
 // mapping. Every table is new, so a code rollback leaves them unread.

@@ -47,12 +47,31 @@ function matcher(where: string): (r: Row, p: Record<string, unknown>) => boolean
   return (r, p) => used.every((fn) => fn(r, p));
 }
 
-function fakeArcade(rows: Row[], opts: { indexDim: number | null; rejectIndex?: boolean }) {
-  const state = { indexDim: opts.indexDim, ddl: [] as string[], efSearch: [] as number[], rounds: [] as string[], scans: 0 };
+/**
+ * A fake store with one vector index per type (#304, #1553). Only `Chunk` and
+ * `VoiceProfile` are modelled: `Chunk` keeps the behaviour `searchChunks` reads,
+ * and `VoiceProfile` gets its own dimension so a text re-embed cannot rebuild
+ * the voice index. The other text types are not answered, so their
+ * `ensureVectorIndex` call fails and is swallowed exactly as an older store's
+ * would be — none of the cases here reads them.
+ */
+function fakeArcade(rows: Row[], opts: { indexDim: number | null; voiceDim?: number | null; rejectIndex?: boolean }) {
+  const state = {
+    ddl: [] as string[],
+    efSearch: [] as number[],
+    rounds: [] as string[],
+    scans: 0,
+    /** Each modelled type's `LSM_VECTOR` dimension; a type absent here is not modelled. */
+    indexDims: { Chunk: opts.indexDim, VoiceProfile: opts.voiceDim ?? null } as Record<string, number | null>,
+  };
   rows.forEach((r, i) => (r['@rid'] = `#1:${i}`));
   const query = vi.fn(async (_lang: string, sql: string, params: Record<string, unknown> = {}) => {
-    if (sql === "SELECT indexes FROM schema:types WHERE name = 'Chunk'") {
-      return [{ indexes: state.indexDim === null ? [] : [{ name: 'Chunk[embedding]', dimensions: state.indexDim }] }];
+    const indexes = /^SELECT indexes FROM schema:types WHERE name = '(\w+)'$/.exec(sql);
+    if (indexes) {
+      const type = indexes[1];
+      if (!(type in state.indexDims)) throw new Error(`fake ArcadeDB: unexpected query ${sql}`);
+      const dimension = state.indexDims[type];
+      return [{ indexes: dimension === null ? [] : [{ name: `${type}[embedding]`, dimensions: dimension }] }];
     }
     if (sql === 'select from schema:types') {
       return ['Document', 'DocumentRevision', 'Chunk', 'Entity', 'HAS_REVISION', 'HAS_CHUNK'].map((name) => ({ name }));
@@ -66,12 +85,12 @@ function fakeArcade(rows: Row[], opts: { indexDim: number | null; rejectIndex?: 
       state.efSearch.push(Number(ann[1]));
       state.rounds.push(ann[2] ? 'filtered' : 'overfetch');
       const q = params.queryVector as number[];
-      if (q.length !== state.indexDim) throw new Error(`Query vector dimension ${q.length} does not match index dimension ${state.indexDim}`);
+      if (q.length !== state.indexDims.Chunk) throw new Error(`Query vector dimension ${q.length} does not match index dimension ${state.indexDims.Chunk}`);
       const inside = ann[2] ? matcher(ann[2]) : () => true;
       const outer = ann[3] ? matcher(ann[3]) : (r: Row, p: Record<string, unknown>) => r.workspaceId === p.workspaceId;
       // The index holds only vectors of its own dimension.
       return rows
-        .filter((r) => r.embedding?.length === state.indexDim && inside(r, params))
+        .filter((r) => r.embedding?.length === state.indexDims.Chunk && inside(r, params))
         .map((r) => ({ ...r, distance: 1 - cosine(q, r.embedding!) }))
         .sort((a, b) => a.distance - b.distance)
         .slice(0, params.k as number)
@@ -99,12 +118,13 @@ function fakeArcade(rows: Row[], opts: { indexDim: number | null; rejectIndex?: 
   });
   const command = vi.fn(async (_lang: string, sql: string) => {
     state.ddl.push(sql);
-    const create = /LSM_VECTOR METADATA \{ dimensions: (\d+)/.exec(sql);
+    const create = /CREATE INDEX IF NOT EXISTS ON (\w+) \(embedding\) LSM_VECTOR METADATA \{ dimensions: (\d+)/.exec(sql);
     if (create) {
       if (opts.rejectIndex) throw new Error('ArcadeDB command failed with 400: unknown index type');
-      state.indexDim = Number(create[1]);
+      state.indexDims[create[1]] = Number(create[2]);
     }
-    if (sql.startsWith('DROP INDEX')) state.indexDim = null;
+    const drop = /^DROP INDEX `(\w+)\[embedding\]`$/.exec(sql);
+    if (drop) state.indexDims[drop[1]] = null;
     return [];
   });
   const graph = new GraphService({ query, command } as unknown as ArcadeClient, {} as EntityAliasService);
@@ -230,30 +250,45 @@ describe('readers that need every vector are paged, not capped (#304)', () => {
   });
 });
 
-describe('ensureSchema builds the index for EMBEDDINGS_DIM (#304)', () => {
-  it('creates the index and declares the vector property', async () => {
+describe('ensureSchema builds each vector index at its own dimension (#304, #1553)', () => {
+  it('creates the Chunk index at EMBEDDINGS_DIM and the VoiceProfile one at 192', async () => {
     const { graph, state } = fakeArcade([], { indexDim: null });
     await graph.ensureSchema(1024);
     expect(state.ddl).toContain('CREATE PROPERTY Chunk.embedding IF NOT EXISTS ARRAY_OF_FLOATS');
+    expect(state.ddl).toContain('CREATE VERTEX TYPE VoiceProfile IF NOT EXISTS');
     expect(state.ddl.filter((s) => s.includes('LSM_VECTOR'))).toEqual([
       "CREATE INDEX IF NOT EXISTS ON Chunk (embedding) LSM_VECTOR METADATA { dimensions: 1024, similarity: 'COSINE' }",
+      "CREATE INDEX IF NOT EXISTS ON VoiceProfile (embedding) LSM_VECTOR METADATA { dimensions: 192, similarity: 'COSINE' }",
     ]);
-    expect(state.indexDim).toBe(1024);
+    expect(state.indexDims).toEqual({ Chunk: 1024, VoiceProfile: 192 });
   });
 
-  it('leaves an index of the right dimension alone', async () => {
-    const { graph, state } = fakeArcade([], { indexDim: 1024 });
+  it('leaves both indexes alone when their dimensions already match', async () => {
+    const { graph, state } = fakeArcade([], { indexDim: 1024, voiceDim: 192 });
     await graph.ensureSchema(1024);
     expect(state.ddl.some((s) => s.startsWith('DROP INDEX') || s.includes('LSM_VECTOR'))).toBe(false);
   });
 
-  it('drops and rebuilds it when the dimension changed, and the next search uses the new one', async () => {
+  it('a second ensureSchema with the same dimensions re-issues no LSM_VECTOR', async () => {
+    const { graph, state } = fakeArcade([], { indexDim: null });
+    await graph.ensureSchema(1024);
+    expect(state.ddl.filter((s) => s.includes('LSM_VECTOR'))).toHaveLength(2);
+    await graph.ensureSchema(1024);
+    expect(state.ddl.filter((s) => s.includes('LSM_VECTOR'))).toHaveLength(2);
+  });
+
+  it('rebuilds Chunk only when the text dimension changed, leaving the 192 voice index alone', async () => {
     const rows = [chunk('old', { embedding: [1, 0, 0] }), chunk('new', { embedding: [1, 0] })];
-    const { graph, state } = fakeArcade(rows, { indexDim: 3 });
+    const { graph, state } = fakeArcade(rows, { indexDim: 3, voiceDim: 192 });
     expect((await graph.searchChunks(WS, [1, 0, 0], 5, UNFILTERED)).map((h) => h.chunkId)).toEqual(['old']);
     await graph.ensureSchema(2);
     expect(state.ddl).toContain('DROP INDEX `Chunk[embedding]`');
-    expect(state.indexDim).toBe(2);
+    expect(state.ddl).not.toContain('DROP INDEX `VoiceProfile[embedding]`');
+    expect(state.ddl.filter((s) => s.includes('LSM_VECTOR'))).toEqual([
+      "CREATE INDEX IF NOT EXISTS ON Chunk (embedding) LSM_VECTOR METADATA { dimensions: 2, similarity: 'COSINE' }",
+    ]);
+    expect(state.indexDims).toEqual({ Chunk: 2, VoiceProfile: 192 });
+    // The next search uses the new text index.
     expect((await graph.searchChunks(WS, [1, 0], 5, UNFILTERED)).map((h) => h.chunkId)).toEqual(['new']);
   });
 

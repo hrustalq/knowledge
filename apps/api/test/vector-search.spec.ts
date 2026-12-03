@@ -269,6 +269,18 @@ describe('ensureSchema builds each vector index at its own dimension (#304, #155
     expect(state.ddl.some((s) => s.startsWith('DROP INDEX') || s.includes('LSM_VECTOR'))).toBe(false);
   });
 
+  it('builds the voice index on an existing store without touching the text one (#1553)', async () => {
+    // The upgrade path: a deployed store already has Chunk at EMBEDDINGS_DIM and
+    // no VoiceProfile index at all. Only the voice index is built.
+    const { graph, state } = fakeArcade([], { indexDim: 1024 });
+    await graph.ensureSchema(1024);
+    expect(state.ddl.some((s) => s.startsWith('DROP INDEX'))).toBe(false);
+    expect(state.ddl.filter((s) => s.includes('LSM_VECTOR'))).toEqual([
+      "CREATE INDEX IF NOT EXISTS ON VoiceProfile (embedding) LSM_VECTOR METADATA { dimensions: 192, similarity: 'COSINE' }",
+    ]);
+    expect(state.indexDims).toEqual({ Chunk: 1024, VoiceProfile: 192 });
+  });
+
   it('a second ensureSchema with the same dimensions re-issues no LSM_VECTOR', async () => {
     const { graph, state } = fakeArcade([], { indexDim: null });
     await graph.ensureSchema(1024);

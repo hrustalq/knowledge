@@ -32,8 +32,11 @@ const STORAGE_CONFIG: Record<string, unknown> = {
 
 /** One voice: every sample points the same way, so the halves agree. */
 const oneVoice = (length = 4000) => new Float32Array(length).fill(3);
-/** Two voices: the second half points elsewhere, which is what a spliced sample looks like. */
-const twoVoices = (length = 4000) => Float32Array.from({ length }, (_, i) => (i < length / 2 ? 3 : 0));
+/**
+ * Two voices: the second half points the other way — a live disagreement, not
+ * signal against silence, which is the shape a spliced sample has.
+ */
+const twoVoices = (length = 4000) => Float32Array.from({ length }, (_, i) => (i < length / 2 ? 3 : -3));
 
 const ROW: Row = { workspaceId: 'w1', userId: 'u1', consentVersion: 'v1', revokedAt: null };
 
@@ -194,7 +197,7 @@ describe('a sample whose halves disagree is refused (#1557)', () => {
   it('deletes the row and the sample, writes no vector and audits no enrollment', async () => {
     const h = harness({ pcm: twoVoices() });
     await expect(h.processor.process(JOB)).resolves.toBeUndefined();
-    // The two halves' vectors are orthogonal, far below VOICE_SINGLE_VOICE_MIN.
+    // The halves point in opposite directions (cosine -1), far below the floor.
     expect(h.calls).toEqual(['get', 'embed', 'embed', 'vector', 'purge', 'row']);
     expect(h.state.rows.size).toBe(0);
     expect(h.graph.writeVoiceProfile).not.toHaveBeenCalled();
@@ -225,8 +228,9 @@ describe('the one successful path', () => {
     expect(h.audit.record).toHaveBeenCalledTimes(1);
     const entry = h.audit.record.mock.calls[0]![0] as Record<string, unknown>;
     expect(entry).toMatchObject({ workspaceId: 'w1', actor: 'u1', action: 'voice.enrolled', target: 'u1', ok: true });
-    // The version and nothing a reader could compare voices with.
+    // The version and nothing a reader could compare voices with — the whole
+    // row is checked, not only `params`, so a vector in another field fails too.
     expect(entry.params).toEqual({ consentVersion: 'v1' });
-    expect(JSON.stringify(entry.params)).not.toMatch(/embedding|vector|sample|p1\.|wav/i);
+    expect(JSON.stringify(entry)).not.toMatch(/embedding|vector|sample|p1\.|wav/i);
   });
 });

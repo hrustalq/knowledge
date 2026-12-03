@@ -5031,6 +5031,16 @@
       "platformAdmin": false
     },
     {
+      "method": "PUT",
+      "path": "/v1/notes/{id}/participants",
+      "tag": "notes",
+      "summary": "Set who was in the room on this note; replaces the whole list, `[]` clears it, and the answer is the detail with the checked list",
+      "role": null,
+      "source": null,
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/notes/{id}/re-audit",
       "tag": "notes",

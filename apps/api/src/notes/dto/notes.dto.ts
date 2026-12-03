@@ -6,6 +6,7 @@ import {
   ArrayNotEmpty,
   IsArray,
   IsBoolean,
+  IsEmail,
   IsIn,
   IsInt,
   IsISO8601,
@@ -67,6 +68,46 @@ export class NoteParticipantDto {
   @IsNotEmpty()
   @MaxLength(200, { message: vmsg('maxLength') })
   name!: string;
+}
+
+/**
+ * One person on a note's manual roster (#1551, docs/features/89 § Participants).
+ * Only what a list can state: `userId`, `external`, `source` and `trackKey` are
+ * server-owned, so a body that carries them is stripped rather than trusted.
+ */
+export class SaveNoteParticipantDto {
+  @ApiProperty({ description: 'As the list or the recording has it; trimmed, 1–200 characters' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200, { message: vmsg('maxLength') })
+  name!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'The address the list gave; trimmed, a blank value means none. A verified member of this note’s workspace becomes `userId`',
+  })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsOptional()
+  @IsEmail()
+  email?: string | null;
+}
+
+/**
+ * The whole list, not a delta: `PUT` replaces it, and `[]` clears it (#1551).
+ * `@IsObject({ each: true })` is load-bearing — `@ValidateNested` alone runs
+ * its child checks against no metadata for a non-object element, so `['x']`
+ * would pass.
+ */
+export class SaveNoteParticipantsDto {
+  @ApiProperty({ type: [SaveNoteParticipantDto], description: 'The whole list, up to 40 people; an empty list clears it' })
+  @IsArray()
+  @ArrayMaxSize(40, { message: vmsg('arrayMaxSize') })
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => SaveNoteParticipantDto)
+  participants!: SaveNoteParticipantDto[];
 }
 
 /**

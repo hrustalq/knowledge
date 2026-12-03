@@ -39,13 +39,9 @@ import { PlaudError } from '../plaud/plaud.client.js';
 import { effectiveMemoTypes, shippedMemoType } from './memo-types.js';
 import { cleanTags } from './triage.js';
 import { loadSpeakers, memberNames, readChoices, speakerLabels } from './speakers.js';
-import {
-  readSpeakerMatches,
-  speakerMatches,
-  storedParticipants,
-  type ParticipantInput,
-  type StoredParticipant,
-} from './participants.js';
+import { readSpeakerMatches, speakerMatches } from './participants.js';
+import type { StoredParticipant } from './participants.js';
+import { storedParticipants, type ParticipantInput } from '../common/participants.js';
 import { PlaudService } from '../plaud/plaud.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';

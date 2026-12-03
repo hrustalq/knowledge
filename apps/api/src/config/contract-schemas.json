@@ -21358,6 +21358,28 @@
     "properties": {
       "name": {
         "type": "string"
+      },
+      "email": {
+        "type": "string",
+        "nullable": true
+      },
+      "userId": {
+        "type": "string",
+        "nullable": true
+      },
+      "external": {
+        "type": "boolean"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "metadata"
+        ]
+      },
+      "trackKey": {
+        "type": "string",
+        "nullable": true
       }
     },
     "required": [

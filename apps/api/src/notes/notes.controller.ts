@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Redirect } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Redirect } from '@nestjs/common';
 import { ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { CreateNoteResponse, NoteAudioResponse, NoteDetailResponse, NoteListResponse, NoteSearchResponse } from '@knowledge/contracts';
 import { CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
-import { CreateNoteDto, ListNotesQueryDto, ReserveNoteAudioDto, SearchNotesQueryDto, UpdateNoteDto } from './dto/notes.dto.js';
+import { CreateNoteDto, ListNotesQueryDto, ReserveNoteAudioDto, SaveNoteParticipantsDto, SearchNotesQueryDto, UpdateNoteDto } from './dto/notes.dto.js';
 import { NoteSearchService } from './note-search.service.js';
 import { NotesService } from './notes.service.js';
 
@@ -126,6 +126,18 @@ export class NotesController {
   ): Promise<NoteDetailResponse> {
     await this.notes.assertEnabled(principal);
     return this.notes.patch(principal, id, dto);
+  }
+
+  @Put(':id/participants')
+  @Returns('NoteDetailResponse')
+  @ApiOperation({ summary: 'Set who was in the room on this note; replaces the whole list, `[]` clears it, and the answer is the detail with the checked list' })
+  async saveParticipants(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SaveNoteParticipantsDto,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<NoteDetailResponse> {
+    await this.notes.assertEnabled(principal);
+    return this.notes.saveParticipants(principal, id, dto.participants);
   }
 
   @Delete(':id')

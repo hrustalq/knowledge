@@ -230,12 +230,30 @@ export interface NoteSegment {
 }
 
 /**
- * A person who was in the room, as the source system named them (#1474): a
- * label, never a `users` row. The transcript's per-segment `speaker` is the
- * attribution; this is the list the source sent.
+ * A person who was in the room (#1474, docs/features/89 § Participants). The
+ * memo shape widened onto the note (#1551): the transcript's per-segment
+ * `speaker` is the attribution, and this is the list a person or the source
+ * sent. Only `name` is ever an *input*; the other fields are optional on the
+ * interface because it is also the create/ingest body's type, and the DTOs
+ * there stay name-only.
  */
 export interface NoteParticipant {
+  /** A label the source gave; nothing is resolved from it. */
   name: string;
+  /** As the source gave it, never validated as deliverable. */
+  email?: string | null;
+  /**
+   * A workspace member resolved from a **verified** email at write time, never
+   * from a display name. The detail read re-checks membership and drops the
+   * link when the person has left.
+   */
+  userId?: string | null;
+  /** Derived on read as `userId === null`; never stored. */
+  external?: boolean;
+  /** How the person arrived; a provider name is not a value here. */
+  source?: 'manual' | 'metadata';
+  /** Only when this person's audio arrived as its own track. */
+  trackKey?: string | null;
 }
 
 /** A list row: never the transcript (the list's `omit`). */
@@ -270,10 +288,12 @@ export interface NoteInfo {
    */
   audioAvailable?: boolean;
   /**
-   * Who the source system said was in the room (#1474), or null when it named
-   * nobody. Filled by every detail-shaped answer (`GET /v1/notes/:id`,
-   * `knowledge_get_note`, a create, a patch, a re-audit); the list and a search
-   * hit omit it, and an absent value reads as null.
+   * Who was in the room (#1474), or null when nobody is named. Every
+   * detail-shaped answer (`GET /v1/notes/:id`, `knowledge_get_note`, a create,
+   * a patch, a re-audit and the participants PUT) fills all five fields —
+   * `email`, `userId`, `external`, `source` and `trackKey` — with the live
+   * membership check; the list and a search hit omit it, and an absent value
+   * reads as null.
    */
   participants?: NoteParticipant[] | null;
   auditScope: NoteAuditScope | null;

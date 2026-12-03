@@ -184,12 +184,19 @@ function release() {
 async function startRecording() {
   if (!agree.value || busy.value || recording.value) return
   refusal.value = null
+  let opened: MediaStream
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    opened = await navigator.mediaDevices.getUserMedia({ audio: true })
   } catch (e) {
     refusal.value = t('profileSettings.voice.failed', { error: (e as Error).message })
     return
   }
+  // The person can leave while the permission prompt is up: stop what arrived rather than record a page nobody sees.
+  if (disposed) {
+    opened.getTracks().forEach((track) => track.stop())
+    return
+  }
+  stream = opened
   const chunks: BlobPart[] = []
   try {
     // The browser's supported type, never a hard-coded one: Safari records mp4.

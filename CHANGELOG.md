@@ -103,6 +103,16 @@ in the pull request that introduces them — see
   image grows by about 84 MB; the new build stage downloads torch, speechbrain and the pinned weights, so an image
   build now needs network access to `download.pytorch.org` and `huggingface.co` — the runtime needs neither.
 
+- **A member's consent screen and the workspace's voice switch (#1555).** Settings → Profile gains the voice card: the
+  versioned consent text (`VOICE_CONSENT_VERSION = 'v1'`, en and ru), one 30–60 s recording or upload, the enrolled
+  date and sample count, and withdraw-or-delete — re-enrolling shows the text again and asks for a fresh checkbox,
+  and a refused sample renders its reason inline. Recording stops every track in its cleanup path and keeps no copy;
+  the sample is one multipart request. Settings → Features gains the admin's switch and the enrolled **count**
+  (active consents, never who), saved on change, with the notice naming `VOICE_PROFILES_ENABLED` when the server's
+  ceiling is off. The pair behind it is admin-only, `GET | PUT /v1/workspaces/:id/voice-settings`: the read answers
+  with the ceiling off so the screen can say why the switch is unavailable, and the write refuses `409 ceiling-off`,
+  auditing `workspace.voice_profiles_updated` only when the value moved.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

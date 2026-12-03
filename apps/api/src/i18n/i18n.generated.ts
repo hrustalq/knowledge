@@ -1063,6 +1063,9 @@ export type I18nTranslations = {
             "ingestKeyRevoked": string;
             "externalIdExists": string;
             "providerCheckFailed": string;
+            "quotaNotes": string;
+            "quotaAudio": string;
+            "quotaAudit": string;
         };
         "voice": {
             "consentVersion": string;
@@ -1073,6 +1076,7 @@ export type I18nTranslations = {
             "sampleClipped": string;
             "sampleUnreadable": string;
             "unavailable": string;
+            "ceilingOff": string;
         };
         "ingestionJob": {
             "notFound": string;

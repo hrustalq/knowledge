@@ -199,6 +199,8 @@ export const AUDIT_ACTIONS = [
   /** `params.disabled` / `params.enabled`: the sections switched off and on by this write. */
   'workspace.features_updated',
   'workspace.purpose_updated',
+  /** The workspace's voice policy (`voice_profiles`) moved: `params` is `{ from, to }`, `null` off / `'allow'` on; a no-op writes nothing. */
+  'workspace.voice_profiles_updated',
   /** `params` per key that moved, `{ from, to }`; null = back to the default. */
   'publishing.settings_updated',
   /** A personal key, filed under the workspace it is pinned to (else a platform event). `params` never holds the secret. */

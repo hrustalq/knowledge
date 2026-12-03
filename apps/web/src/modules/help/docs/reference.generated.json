@@ -6431,6 +6431,26 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/workspaces/{id}/voice-settings",
+      "tag": "voice",
+      "summary": "The workspace's voice switch, the deployment's ceiling and the enrolled count",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/{id}/voice-settings",
+      "tag": "voice",
+      "summary": "Turn voice enrollment on or off for the workspace; refused while the env ceiling is off",
+      "role": "admin",
+      "source": "workspace",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "DELETE",
       "path": "/v1/projects/{id}/tracker-route",
       "tag": "work-items",

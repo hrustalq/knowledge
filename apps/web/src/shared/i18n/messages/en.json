@@ -4810,6 +4810,53 @@
       "disconnected": "Account disconnected",
       "inUse": "Still used in {workspaces}. Move those connections to another account first.",
       "none": "No connected accounts yet. Connect one from a workspace's Connectors settings."
+    },
+    "voice": {
+      "title": "Voice recognition",
+      "hint": "Let this workspace suggest that a voice in a recording is you. Off until you enroll; you can withdraw or delete at any time.",
+      "consent": {
+        "title": "Consent",
+        "text": "**Voice recognition.** You can let this workspace recognise your voice in its recordings. Enrolling stores one numeric signature of your voice — 192 numbers, computed by the `speechbrain/spkrec-ecapa-voxceleb` model — and nothing else: the recording you make is deleted as soon as the signature is written. Members of this workspace, and nobody outside it, can use the signature to suggest that a voice in a recording is you; a suggestion grants you no access to that recording and notifies nobody. You can withdraw at any time, which deletes the signature immediately, or delete the profile, which removes the signature and the record. A workspace admin can turn recognition on or off for this workspace, but cannot enroll you, read your signature or withdraw on your behalf.",
+        "version": "Consent text {version}",
+        "agree": "I have read this and agree to enroll my voice."
+      },
+      "enroll": "Record a sample",
+      "record": {
+        "start": "Start recording",
+        "stop": "Stop",
+        "elapsed": "{seconds} s of 30–60 s",
+        "hint": "30–60 seconds of continuous speech. The recording is sent once and deleted after the signature is written."
+      },
+      "upload": "Upload a recording",
+      "uploadHint": "A 30–60 second audio file.",
+      "enrolled": "Enrolled since {date}",
+      "samples": "{count} sample | {count} samples",
+      "reEnroll": "Record again",
+      "withdraw": "Withdraw consent",
+      "delete": "Delete profile",
+      "withdrawn": "Consent withdrawn on {date}",
+      "notEnrolled": "Not enrolled",
+      "saved": "Voice profile saved.",
+      "deleted": "Voice profile deleted.",
+      "withdrawnToast": "Consent withdrawn.",
+      "failed": "That did not work: {error}",
+      "loadFailed": "The voice profile could not be loaded.",
+      "retry": "Try again",
+      "deleteTitle": "Delete your voice profile?",
+      "deleteBody": "The signature and the profile record are removed. This cannot be undone.",
+      "withdrawTitle": "Withdraw consent?",
+      "withdrawBody": "The signature is deleted now. The consent record stays until you delete the profile.",
+      "reason": {
+        "sampleTooShort": "That recording is shorter than 30 seconds.",
+        "sampleTooLong": "That recording is longer than 60 seconds.",
+        "sampleSilent": "That recording has no audible speech.",
+        "sampleClipped": "That recording is distorted — the level is too high.",
+        "sampleUnreadable": "That file could not be read as audio.",
+        "sampleMissing": "Choose a recording of 30 to 60 seconds.",
+        "consentVersion": "The consent text changed. Read the current version and agree again.",
+        "modelUnavailable": "This server cannot compute a voice signature right now. Nothing was stored.",
+        "unknown": "That did not work. Try again."
+      }
     }
   },
   "mention": {
@@ -7760,7 +7807,8 @@
         "glossary_term_deleted": "Glossary term removed",
         "voice_consent": "Voice profile enrolled",
         "voice_enrolled": "Voice signature written",
-        "voice_revoked": "Voice profile withdrawn or deleted"
+        "voice_revoked": "Voice profile withdrawn or deleted",
+        "workspace_voice_profiles_updated": "Voice recognition switched"
       },
       "categories": {
         "sign-in": "Sign-in & SSO",
@@ -8904,6 +8952,16 @@
           "description": "Documentation published for readers outside the team."
         }
       }
+    },
+    "voice": {
+      "title": "Voice recognition",
+      "hint": "Members can enroll their voice in Settings → Profile. Recognition only suggests a name; it grants no access to a recording.",
+      "toggle": "Allow voice enrollment in this workspace",
+      "count": "No one is enrolled yet. | {count} member is enrolled. | {count} members are enrolled.",
+      "ceilingOff": "Unavailable on this server: {env} is off. Nothing can be enrolled until an operator turns it on.",
+      "saved": "Voice recognition updated.",
+      "failed": "The setting could not be saved: {error}",
+      "loadFailed": "The voice settings could not be loaded."
     }
   },
   "git": {

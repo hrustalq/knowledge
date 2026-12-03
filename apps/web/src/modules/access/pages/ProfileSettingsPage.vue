@@ -42,6 +42,7 @@ import { AvatarPicker } from '@/entities/person'
 import ConnectedAccounts from '@/modules/access/components/ConnectedAccounts.vue'
 import LinkedChatAccounts from '@/modules/access/components/LinkedChatAccounts.vue'
 import ActiveSessions from '@/modules/access/components/ActiveSessions.vue'
+import VoiceProfileSection from '@/modules/access/components/VoiceProfileSection.vue'
 
 const i18n = useI18n()
 const { t, locale } = i18n
@@ -369,5 +370,10 @@ async function savePassword() {
         </ul>
       </section>
     </div>
+
+    <!-- A third consequence, below both groups and full width: a biometric
+         consent belongs to neither "Profile" nor "Signing in", and the card
+         hides itself when the workspace or the server does not offer it. -->
+    <VoiceProfileSection />
   </div>
 </template>

@@ -38,6 +38,7 @@ import { PlaudError } from '../plaud/plaud.client.js';
 import { effectiveMemoTypes, shippedMemoType } from './memo-types.js';
 import { cleanTags } from './triage.js';
 import { loadSpeakers, readChoices, speakerLabels } from './speakers.js';
+import { storedParticipants, type ParticipantInput, type StoredParticipant } from './participants.js';
 import { PlaudService } from '../plaud/plaud.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -56,12 +57,6 @@ export interface CreateMemoInput {
   /** What the browser read from the file's metadata; the worker's ffprobe has the last word. */
   durationSeconds?: number;
 }
-
-/**
- * What `memos.participants` stores: `MemoParticipant` without `external`, which
- * is derived on read and never written (#1413).
- */
-type StoredParticipant = Omit<MemoParticipant, 'external'>;
 
 /**
  * Memos (#551, docs/features/68), the controller-free half: the REST
@@ -440,6 +435,23 @@ export class MemosService {
     const speakers = { ...readChoices(row.speakers), [label]: userId };
     await this.prisma.memo.update({ where: { id: row.id }, data: { speakers } });
     return (await loadSpeakers(this.prisma, { ...row, speakers })).speakers;
+  }
+
+  /**
+   * The uploader states the memo's whole roster (#1414, docs/features/89 §
+   * Participants). PUT replaces the list — `[]` clears it — so a future
+   * metadata adapter merges in its own session rather than making this route
+   * read-modify-write. An address that is a verified `users.email` of a member
+   * of this memo's workspace becomes `userId`; anything else stays external.
+   * The answer is the read, not the request: `external` is derived there and a
+   * link this workspace no longer holds is dropped, so the write cannot make a
+   * stale link true.
+   */
+  async saveParticipants(principal: Principal, memoId: string, list: readonly ParticipantInput[]): Promise<MemoParticipant[]> {
+    const row = await this.require(principal, memoId);
+    const stored = await storedParticipants(this.prisma, { workspaceId: row.workspaceId, list, source: 'manual' });
+    await this.prisma.memo.update({ where: { id: row.id }, data: { participants: stored as unknown as Prisma.InputJsonValue } });
+    return this.readParticipants({ workspaceId: row.workspaceId, participants: stored as unknown as Prisma.JsonValue });
   }
 
   /**

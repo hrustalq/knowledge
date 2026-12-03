@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConflictException, NotFoundException, PayloadTooLargeException, ServiceUnavailableException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { memoExtensionFor, memoProgressFor } from '@knowledge/contracts';
 import { MemosService, transcriptionState } from '../src/memos/memos.service.js';
+import { SaveMemoParticipantsDto } from '../src/memos/dto/memos.dto.js';
 import type { Principal } from '../src/auth/principal.js';
 import { scribeSegments, stitchTranscript } from '../src/speech/transcript.js';
 import { fixedCuts, parsePauses, pauseCuts } from '../src/speech/audio.js';
@@ -113,6 +116,18 @@ describe('MemosService', () => {
     { workspaceId: 'w2', userId: 'u9' },
   ];
 
+  /**
+   * The write's mapping (#1414) reads `users`. Two of these rows pass every
+   * predicate and two each fail one — u2 is unverified, u9 is verified but a
+   * member of another workspace — so a `findMany` that dropped a predicate
+   * would hand the mapping a link the rule forbids.
+   */
+  const userRows = [
+    { id: 'u1', email: 'ada@example.com', emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'), memberships: ['w1'] },
+    { id: 'u2', email: 'bob@example.com', emailVerifiedAt: null, memberships: ['w1'] },
+    { id: 'u9', email: 'gone@example.com', emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'), memberships: ['w2'] },
+  ];
+
   const storedMemo = (over: Record<string, unknown> = {}) => ({
     id: 'm1',
     workspaceId: 'w1',
@@ -148,13 +163,44 @@ describe('MemosService', () => {
     ...over,
   });
 
-  function reader(over: Record<string, unknown> = {}) {
+  function reader(over: Record<string, unknown> = {}, memberships = memberRows) {
     const row = storedMemo(over);
     const prisma = {
-      memo: { findFirst: vi.fn().mockResolvedValue(row) },
+      memo: {
+        // Both predicates `require` asks for: the id, and the uploader unless
+        // the caller is a platform admin. A fake that returned the row for any
+        // caller would make "another user is refused" unfalsifiable.
+        findFirst: vi.fn(async ({ where }: { where: { id: string; createdBy?: string } }) =>
+          where.id === row.id && (!where.createdBy || where.createdBy === row.createdBy) ? row : null,
+        ),
+        update: vi.fn(async ({ data }: { where: { id: string }; data: { participants?: unknown } }) => {
+          (row as Record<string, unknown>).participants = data.participants;
+          return row;
+        }),
+      },
+      user: {
+        // Every predicate the production line sends: the folded addresses, a
+        // proven address, and membership of this memo's workspace.
+        findMany: vi.fn(
+          async ({
+            where,
+          }: {
+            where: {
+              email: { in: string[] };
+              emailVerifiedAt: { not: null };
+              memberships: { some: { workspaceId: string } };
+            };
+          }) =>
+            userRows
+              .filter((user) => where.email?.in.includes(user.email) ?? true)
+              .filter((user) => (where.emailVerifiedAt?.not === null ? user.emailVerifiedAt !== null : true))
+              .filter((user) => (where.memberships ? user.memberships.includes(where.memberships.some.workspaceId) : true))
+              .map(({ id, email }) => ({ id, email })),
+        ),
+      },
       workspaceMember: {
         findMany: vi.fn(async ({ where }: { where: { workspaceId: string; userId: { in: string[] } } }) =>
-          memberRows
+          memberships
             .filter((m) => m.workspaceId === where.workspaceId && where.userId.in.includes(m.userId))
             .map(({ userId }) => ({ userId })),
         ),
@@ -314,6 +360,129 @@ describe('MemosService', () => {
     // `workspaceId` would keep u9, dropping `userId in` would add u2. Either
     // wrong read changes the rows above.
     expect(await prisma.workspaceMember.findMany.mock.results[0]!.value).toEqual([{ userId: 'u1' }]);
+  });
+
+  it('maps a verified member by address on the write, keeps a guest external, and stores every field (#1414)', async () => {
+    const { prisma, row, memos } = reader();
+    const answer = await memos.saveParticipants(member, 'm1', [
+      { name: ' Ada ', email: ' Ada@EXAMPLE.COM ' },
+      { name: 'Guest', email: 'guest@example.com' },
+    ]);
+    expect(answer).toEqual([
+      { name: 'Ada', email: 'Ada@EXAMPLE.COM', userId: 'u1', external: false, source: 'manual', trackKey: null },
+      { name: 'Guest', email: 'guest@example.com', userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
+    // The address is folded only for the lookup; the stored row keeps it as
+    // the caller wrote it (trimmed), and `external` is never stored.
+    const stored = [
+      { name: 'Ada', email: 'Ada@EXAMPLE.COM', userId: 'u1', source: 'manual', trackKey: null },
+      { name: 'Guest', email: 'guest@example.com', userId: null, source: 'manual', trackKey: null },
+    ];
+    expect(prisma.memo.update).toHaveBeenCalledTimes(1);
+    expect(prisma.memo.update).toHaveBeenCalledWith({ where: { id: 'm1' }, data: { participants: stored } });
+    expect(row.participants).toEqual(stored);
+    // One read for the whole list, on the folded keys and the memo's workspace.
+    expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: {
+        email: { in: ['ada@example.com', 'guest@example.com'] },
+        emailVerifiedAt: { not: null },
+        memberships: { some: { workspaceId: 'w1' } },
+      },
+      select: { id: true, email: true },
+    });
+    // The membership re-check the answer carries, for the one id assigned.
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({
+      where: { workspaceId: 'w1', userId: { in: ['u1'] } },
+      select: { userId: true },
+    });
+  });
+
+  it('leaves an unverified address external: an unproven address never resolves an id (#1414)', async () => {
+    const { prisma, memos } = reader();
+    expect(await memos.saveParticipants(member, 'm1', [{ name: 'Bob', email: 'bob@example.com' }])).toEqual([
+      { name: 'Bob', email: 'bob@example.com', userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
+    expect(prisma.memo.update.mock.calls[0]![0].data).toEqual({
+      participants: [{ name: 'Bob', email: 'bob@example.com', userId: null, source: 'manual', trackKey: null }],
+    });
+  });
+
+  it('keeps a verified member of another workspace external (#1414)', async () => {
+    const { prisma, memos } = reader();
+    expect(await memos.saveParticipants(member, 'm1', [{ name: 'Gone', email: 'gone@example.com' }])).toEqual([
+      { name: 'Gone', email: 'gone@example.com', userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
+    expect(prisma.memo.update.mock.calls[0]![0].data).toEqual({
+      participants: [{ name: 'Gone', email: 'gone@example.com', userId: null, source: 'manual', trackKey: null }],
+    });
+  });
+
+  it('refuses another user and writes nothing (#1414)', async () => {
+    const { prisma, memos } = reader();
+    await expect(
+      memos.saveParticipants({ userId: 'someone-else', isAdmin: false } as Principal, 'm1', [{ name: 'Ada', email: 'ada@example.com' }]),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.memo.update).not.toHaveBeenCalled();
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+
+  it('dedupes by address, then by folded name, keeping the first occurrence in input order (#1414)', async () => {
+    const { prisma, memos } = reader();
+    // Same address in different case and whitespace: one row, the first name.
+    expect(
+      await memos.saveParticipants(member, 'm1', [
+        { name: 'Ada', email: 'ada@example.com' },
+        { name: 'ADA LOVELACE', email: ' ADA@EXAMPLE.COM ' },
+      ]),
+    ).toEqual([{ name: 'Ada', email: 'ada@example.com', userId: 'u1', external: false, source: 'manual', trackKey: null }]);
+
+    // The name pass over survivors: one 'Ada Lovelace', the first spelling, trimmed.
+    expect(
+      await memos.saveParticipants(member, 'm1', [{ name: ' Ada  Lovelace ' }, { name: 'ada lovelace' }]),
+    ).toEqual([{ name: 'Ada  Lovelace', email: null, userId: null, external: true, source: 'manual', trackKey: null }]);
+    expect(prisma.memo.update).toHaveBeenCalledTimes(2);
+    expect(prisma.memo.update.mock.calls[1]![0].data).toEqual({
+      participants: [{ name: 'Ada  Lovelace', email: null, userId: null, source: 'manual', trackKey: null }],
+    });
+  });
+
+  it('clears the roster with an empty list (#1414)', async () => {
+    const { row, prisma, memos } = reader({ participants: [{ name: 'Ada', email: 'ada@example.com', userId: 'u1', source: 'manual' }] });
+    expect(await memos.saveParticipants(member, 'm1', [])).toEqual([]);
+    expect(prisma.memo.update).toHaveBeenCalledWith({ where: { id: 'm1' }, data: { participants: [] } });
+    expect(row.participants).toEqual([]);
+    // Nobody was named: no address to resolve and no link to re-check.
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it('caps the list at 100 and refuses a malformed address at the DTO (#1414)', async () => {
+    const errors = async (body: Record<string, unknown>) => (await validate(plainToInstance(SaveMemoParticipantsDto, body))).length;
+
+    expect(await errors({ participants: [{ name: 'Ada', email: 'ada@example.com' }] })).toBe(0);
+    expect(await errors({ participants: Array.from({ length: 101 }, (_, i) => ({ name: `Person ${i}` })) })).toBeGreaterThan(0);
+    expect(await errors({ participants: [{ name: 'Ada', email: 'nope' }] })).toBeGreaterThan(0);
+    // A blank address means none, not a malformed one; a bare string is not an
+    // object and must not slip through `@ValidateNested` alone.
+    expect(await errors({ participants: [{ name: 'Ada', email: '   ' }] })).toBe(0);
+    expect(await errors({ participants: ['x'] })).toBeGreaterThan(0);
+    expect(await errors({ participants: [{ name: '   ' }] })).toBeGreaterThan(0);
+  });
+
+  it('drops a link the workspace lost from the PUT’s own answer, leaving the stored row as written (#1414)', async () => {
+    // u1 is a verified member of w1 when the mapping asks (`userRows`), and the
+    // membership row is gone by the answer's re-check — the deletion between the
+    // two reads that the read-back exists to catch.
+    const { prisma, memos } = reader({}, []);
+    expect(await memos.saveParticipants(member, 'm1', [{ name: 'Ada', email: 'ada@example.com' }])).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
+    // The row keeps the id the mapping proved at write time; only the derived
+    // answer withheld it.
+    expect(prisma.memo.update.mock.calls[0]![0].data).toEqual({
+      participants: [{ name: 'Ada', email: 'ada@example.com', userId: 'u1', source: 'manual', trackKey: null }],
+    });
   });
 });
 

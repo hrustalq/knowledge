@@ -68,15 +68,20 @@ export function resolveSpeakers(input: SpeakerInput): MemoSpeaker[] {
 
 /** One member whose name is the label, or whose first name is and nobody else's: an ambiguous name suggests nobody. */
 function byName(label: string, members: ReadonlyMap<string, string>): string | null {
-  const wanted = fold(label);
+  const wanted = foldName(label);
   if (!wanted) return null;
-  const hits = (test: (name: string) => boolean) => [...members].filter(([, name]) => test(fold(name))).map(([id]) => id);
+  const hits = (test: (name: string) => boolean) => [...members].filter(([, name]) => test(foldName(name))).map(([id]) => id);
   const exact = hits((name) => name === wanted);
   if (exact.length === 1) return exact[0]!;
   const first = hits((name) => name.split(' ')[0] === wanted);
   return first.length === 1 ? first[0]! : null;
 }
-const fold = (text: string) => text.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+/**
+ * A name as a comparison key: NFC, trimmed, lower-cased, inner whitespace
+ * collapsed. Two names that fold to the same string are the same label, and a
+ * display name never resolves an id on its own.
+ */
+export const foldName = (text: string): string => text.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
 
 /** What the secretary is told: only matches that hold, as names. */
 export function identifiedSpeakers(speakers: readonly MemoSpeaker[], members: ReadonlyMap<string, string>): Array<{ label: string; name: string }> {

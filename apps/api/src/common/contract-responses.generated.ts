@@ -263,6 +263,7 @@ import type {
   MeResponse,
   MemoDetailResponse,
   MemoListResponse,
+  MemoParticipantsResponse,
   MemoResponse,
   MemoSpeakersResponse,
   MemoTypesResponse,
@@ -677,6 +678,7 @@ export interface ContractResponses {
   MeResponse: MeResponse;
   MemoDetailResponse: MemoDetailResponse;
   MemoListResponse: MemoListResponse;
+  MemoParticipantsResponse: MemoParticipantsResponse;
   MemoResponse: MemoResponse;
   MemoSpeakersResponse: MemoSpeakersResponse;
   MemoTypesResponse: MemoTypesResponse;

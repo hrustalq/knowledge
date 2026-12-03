@@ -219,6 +219,11 @@ export interface MemoSpeakersResponse {
   speakers: MemoSpeaker[];
 }
 
+// PUT /v1/memos/:id/participants
+export interface MemoParticipantsResponse {
+  participants: MemoParticipant[];
+}
+
 /**
  * A person the recording says was in the room (#1413, docs/features/89 §
  * Participants). Detail only: a participant never grants access to the memo,

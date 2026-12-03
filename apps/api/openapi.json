@@ -54867,6 +54867,33 @@
           "workspaceId"
         ]
       },
+      "MemoTrackDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Unique within the memo; the speaker label when no participant matches"
+          },
+          "participantExternalId": {
+            "type": "string",
+            "description": "The participant this track belongs to, as the source names them; 1–200 characters"
+          },
+          "filename": {
+            "type": "string",
+            "description": "The track file’s name — its extension decides the format, as the memo’s own filename does"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "description": "Claimed size; re-checked against the bucket at finalize"
+          }
+        },
+        "required": [
+          "key",
+          "participantExternalId",
+          "filename",
+          "sizeBytes"
+        ]
+      },
       "CreateMemoDto": {
         "type": "object",
         "properties": {
@@ -54878,6 +54905,13 @@
             "type": "string",
             "format": "uuid",
             "description": "The project the memo belongs to; its proposals are filed there"
+          },
+          "tracks": {
+            "description": "Per-speaker tracks, an alternative to the single file: a memo is one or the other, never both. Up to 50",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoTrackDto"
+            }
           },
           "filename": {
             "type": "string",
@@ -69172,6 +69206,12 @@
               "headers",
               "expiresAt"
             ]
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoTrackUpload"
+            }
           }
         },
         "required": [
@@ -77206,6 +77246,39 @@
           "transcribe",
           "analyse",
           "publish"
+        ]
+      },
+      "MemoTrackUpload": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PUT"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "url",
+          "method",
+          "headers",
+          "expiresAt"
         ]
       },
       "MemoTranscriptionState": {

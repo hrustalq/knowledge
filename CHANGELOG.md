@@ -29,6 +29,15 @@ in the pull request that introduces them — see
   an unverified address stays `external`, a deleted member loses the link on the next read, and a duplicate address
   or folded name collapses to its first entry. A malformed address is refused, never dropped.
 
+- **A memo can arrive as one track per speaker, and its transcript names them (#1415).** `POST /v1/memos` accepts a
+  `tracks` manifest — up to 50 entries of `{ key, participantExternalId, filename, sizeBytes }` — as an
+  alternative to the single file, never both, and answers with one presigned PUT per track beside the existing
+  `upload`. The server derives every object key under the memo's own prefix (`track-<i><ext>`), stores the manifest
+  in `memos.tracks` so a retry resumes, and the worker transcribes each track on its own before merging them into
+  one chronological transcript whose segments carry the participant's name or, when nobody matches the track's id,
+  the track's key. A tracks memo has no single stream: `audioAvailable` is false and `GET /v1/memos/:id/audio`
+  answers 410. A mixed recording keeps today's diarization path, and delete and retention purge every track object.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

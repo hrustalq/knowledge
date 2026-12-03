@@ -4885,6 +4885,10 @@ model Memo {
   /// Detail only: the list route omits it, the detail read returns it. An empty
   /// list means nobody was named, never "unknown".
   participants Json @default("[]") @map("participants")
+  /// MemoTrack[] — the per-speaker manifest of a recording that arrived as
+  /// separate tracks (#1415). Null = no manifest: the mixed file takes today's
+  /// path. Stored so a retry resumes what it already transcribed.
+  tracks       Json? @map("tracks")
   summary      String?
   /// MemoDropped[] — proposals the analysis made and the code refused, with why.
   dropped      Json?

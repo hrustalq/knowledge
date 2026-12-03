@@ -132,9 +132,31 @@ export interface MemoListResponse {
   limits: { maxBytes: number; maxMinutes: number };
 }
 
+/**
+ * One track of a recording that arrived per speaker (#1415, docs/features/89 §
+ * Separate tracks). `key` is the label used when no participant matches; the
+ * object key is the server's, under the memo's own prefix.
+ */
+export interface MemoTrack {
+  key: string;
+  participantExternalId: string;
+  audioKey: string;
+}
+
+/** One presigned PUT for a track, in `CreateMemoResponse.tracks` (#1415). */
+export interface MemoTrackUpload {
+  key: string;
+  url: string;
+  method: 'PUT';
+  headers: Record<string, string>;
+  expiresAt: string;
+}
+
 export interface CreateMemoResponse {
   memo: MemoInfo;
   upload: { url: string; method: 'PUT'; headers: Record<string, string>; expiresAt: string };
+  /** One presigned PUT per track, in manifest order. Absent for the single-file path. */
+  tracks?: MemoTrackUpload[];
 }
 
 export interface MemoResponse {

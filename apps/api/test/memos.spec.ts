@@ -1425,17 +1425,22 @@ describe('MemosService speaker matches (#1416)', () => {
   }
 
   it('re-runs the exact rung when the roster arrives after the transcript, writing both columns', async () => {
-    const { prisma, updates, memos } = matchesService();
+    // Bob is a member and a stored transcript label but is NOT in this PUT:
+    // his row can only come from re-running the rung over the stored labels
+    // and the member map, which is what makes the recomputation load-bearing.
+    const stored = [...transcript, { i: 2, start: 4, end: 6, text: 'third', speaker: 'Bob Stone' }];
+    const { prisma, updates, memos } = matchesService({ row: { transcript: stored } });
     await memos.saveParticipants(uploader, 'm1', [{ name: 'Ada Lovelace', email: 'ada@example.com' }]);
 
     const data = updates.at(-1)!;
     expect(data.participants).toEqual([
       { name: 'Ada Lovelace', email: 'ada@example.com', userId: 'u1', source: 'manual', trackKey: null },
     ]);
-    // The label was in the transcript before the roster named her; the guest's
+    // The labels were in the transcript before the roster named her; the guest's
     // label matches nobody and produces nothing.
     expect(data.speakerMatches).toEqual([
       { label: 'Ada Lovelace', userId: 'u1', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: expect.any(String) },
+      { label: 'Bob Stone', userId: 'u2', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: expect.any(String) },
     ]);
     // The shared member read: one capped membership query, exactly `memberNames`.
     expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({ where: { workspaceId: 'w1' }, select: { userId: true }, take: 2000 });
@@ -1448,6 +1453,11 @@ describe('MemosService speaker matches (#1416)', () => {
     const { updates, memos } = matchesService({ row: { speakerMatches: [voice] } });
 
     await memos.saveParticipants(uploader, 'm1', [{ name: 'Ada Lovelace', email: 'ada@example.com' }]);
+    const first = updates.at(-1)!.speakerMatches as Array<Record<string, unknown>>;
+    expect(first.map((match) => [match.label, match.evidence])).toEqual([
+      ['Guest Person', 'voice'],
+      ['Ada Lovelace', 'metadata'],
+    ]);
     await memos.saveParticipants(uploader, 'm1', [{ name: 'Ada Lovelace', email: 'ada@example.com' }]);
 
     const rows = updates.at(-1)!.speakerMatches as Array<Record<string, unknown>>;

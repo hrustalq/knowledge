@@ -42,8 +42,8 @@ export const MONITORED_QUEUES = [
   EXPORT_QUEUE,
   IMPORT_QUEUE,
   API_TEST_RUN_QUEUE,
-  // Registered by `VoiceQueueModule`; its processor is #1557. Named here anyway:
-  // a queue with no consumer must be visible, not hidden.
+  // The voice queue's producer is `VoiceQueueModule` and its consumer
+  // `VoiceWorkerModule` (#1557); named here so an empty queue still reads.
   VOICE_QUEUE,
 ] as const;
 

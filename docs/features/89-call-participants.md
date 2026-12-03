@@ -609,7 +609,7 @@ Nothing below is shipped by this record: each line names the phase that lands it
 | `voice_profiles` | table | #1403 / 2.1 | `@@unique([workspaceId, userId])`; `WORKSPACE_TEARDOWN` `workspace`, `USER_TEARDOWN` `delete` |
 | `VoiceProfile` | ArcadeDB vertex + `LSM_VECTOR` index at 192 | #1403 / 2.1 | one per profile; `DELETE FROM VoiceProfile WHERE …`, never `DELETE VERTEX` |
 | `VOICE_CONSENT_VERSION` | code constant | #1403 / 2.1 | `'v1'`; a row with another value is not consented |
-| `voice.consent`, `voice.revoked` | `AUDIT_ACTIONS` | #1403 / 2.2 | one row each, with the version and the mode; no embedding, no sample, no consent text. `voice.enrolled` arrives with the embedding (#1557) |
+| `voice.consent`, `voice.enrolled`, `voice.revoked` | `AUDIT_ACTIONS` | #1403 / 2.2 | one row each, with the version (and the mode, for a revoke); no embedding, no sample, no consent text. `voice.enrolled` is the worker's, written when the embedding is (#1557) |
 | `workspace_settings.voice_profiles` | column | #1403 / 2.2 | `null` = off, `'allow'` = on; the column and the gate that reads it land in 2.2, the writer (the existing settings PATCH) in 2.3 |
 | `memos.participants` | column | #1413 / 1.1 | JSONB, default `[]`; the memo read returns it, the list does not |
 | `memos.tracks` | column | #1415 / 1.3 | JSONB manifest, so a retry resumes |

@@ -55,7 +55,7 @@ function matcher(where: string): (r: Row, p: Record<string, unknown>) => boolean
  * `ensureVectorIndex` call fails and is swallowed exactly as an older store's
  * would be — none of the cases here reads them.
  */
-function fakeArcade(rows: Row[], opts: { indexDim: number | null; voiceDim?: number | null; rejectIndex?: boolean }) {
+function fakeArcade(rows: Row[], opts: { indexDim: number | null; voiceDim?: number | null; rejectIndex?: boolean; rejectBootstrapOnce?: boolean; dropVoiceDdl?: boolean }) {
   const state = {
     ddl: [] as string[],
     efSearch: [] as number[],
@@ -63,9 +63,23 @@ function fakeArcade(rows: Row[], opts: { indexDim: number | null; voiceDim?: num
     scans: 0,
     /** Each modelled type's `LSM_VECTOR` dimension; a type absent here is not modelled. */
     indexDims: { Chunk: opts.indexDim, VoiceProfile: opts.voiceDim ?? null } as Record<string, number | null>,
+    /** The types the DDL has created — what the bootstrap's `schema:types` assertion reads (#1557). */
+    types: new Set<string>(),
+    /** Each DDL statement's bound parameters, in order, for the raw-statement assertions. */
+    commandParams: [] as Array<Record<string, unknown> | undefined>,
+    /** Fail the next N `schema:types` lookups, to prove a rejected bootstrap is retried. */
+    bootstrapFailures: opts.rejectBootstrapOnce ? 1 : 0,
   };
   rows.forEach((r, i) => (r['@rid'] = `#1:${i}`));
   const query = vi.fn(async (_lang: string, sql: string, params: Record<string, unknown> = {}) => {
+    const named = /^SELECT name FROM schema:types WHERE name = '(\w+)'$/.exec(sql);
+    if (named) {
+      if (state.bootstrapFailures > 0) {
+        state.bootstrapFailures--;
+        throw new Error('ArcadeDB query failed with 500');
+      }
+      return state.types.has(named[1]) ? [{ name: named[1] }] : [];
+    }
     const indexes = /^SELECT indexes FROM schema:types WHERE name = '(\w+)'$/.exec(sql);
     if (indexes) {
       const type = indexes[1];
@@ -116,8 +130,11 @@ function fakeArcade(rows: Row[], opts: { indexDim: number | null; voiceDim?: num
     }
     throw new Error(`fake ArcadeDB: unexpected query ${sql}`);
   });
-  const command = vi.fn(async (_lang: string, sql: string) => {
+  const command = vi.fn(async (_lang: string, sql: string, params?: Record<string, unknown>) => {
     state.ddl.push(sql);
+    state.commandParams.push(params);
+    const type = /^CREATE VERTEX TYPE (\w+) IF NOT EXISTS$/.exec(sql);
+    if (type && !(opts.dropVoiceDdl && type[1] === 'VoiceProfile')) state.types.add(type[1]);
     const create = /CREATE INDEX IF NOT EXISTS ON (\w+) \(embedding\) LSM_VECTOR METADATA \{ dimensions: (\d+)/.exec(sql);
     if (create) {
       if (opts.rejectIndex) throw new Error('ArcadeDB command failed with 400: unknown index type');
@@ -310,5 +327,71 @@ describe('ensureSchema builds each vector index at its own dimension (#304, #155
     await expect(graph.ensureSchema(3)).resolves.toBeUndefined();
     expect((await graph.searchChunks(WS, query, 5, UNFILTERED)).map((h) => h.chunkId)).toEqual(['a']);
     expect(state.scans).toBe(1);
+  });
+});
+
+describe("ensureVoiceProfiles, the writer's own bootstrap (#1557)", () => {
+  it('creates the type, its plain indexes and the 192-d vector index once, then stays silent', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { graph, state } = fakeArcade([], { indexDim: null });
+    await graph.ensureVoiceProfiles();
+
+    expect(state.ddl).toContain('CREATE VERTEX TYPE VoiceProfile IF NOT EXISTS');
+    expect(state.ddl).toContain('CREATE PROPERTY VoiceProfile.embedding IF NOT EXISTS ARRAY_OF_FLOATS');
+    expect(state.ddl).toContain('CREATE INDEX IF NOT EXISTS ON VoiceProfile (profileId) UNIQUE');
+    expect(state.ddl.filter((s) => s.includes('LSM_VECTOR'))).toEqual([
+      "CREATE INDEX IF NOT EXISTS ON VoiceProfile (embedding) LSM_VECTOR METADATA { dimensions: 192, similarity: 'COSINE' }",
+    ]);
+    expect(state.indexDims.VoiceProfile).toBe(192);
+
+    // Memoized: the second enrollment in the same process issues no DDL at all.
+    const issued = state.ddl.length;
+    await graph.ensureVoiceProfiles();
+    expect(state.ddl).toHaveLength(issued);
+  });
+
+  it('retries a rejected attempt instead of caching the failure', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { graph, state } = fakeArcade([], { indexDim: null, rejectBootstrapOnce: true });
+    await expect(graph.ensureVoiceProfiles()).rejects.toThrow(/500/);
+    // The first attempt never reached the index; the second one does.
+    await expect(graph.ensureVoiceProfiles()).resolves.toBeUndefined();
+    expect(state.indexDims.VoiceProfile).toBe(192);
+  });
+
+  it('throws when the type still does not exist, naming the permission hint', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { graph } = fakeArcade([], { indexDim: null, dropVoiceDdl: true });
+    await expect(graph.ensureVoiceProfiles()).rejects.toThrow(/missing VoiceProfile[\s\S]*permissions/);
+    // Not memoized either: the next enrollment asks the store again.
+    await expect(graph.ensureVoiceProfiles()).rejects.toThrow(/missing VoiceProfile/);
+  });
+});
+
+describe('writeVoiceProfile replaces the one vector (#1557)', () => {
+  const embedding = Array.from({ length: 192 }, (_, i) => i / 192);
+
+  it('deletes this profile and creates it, with the embedding bound as an array', async () => {
+    const { graph, state } = fakeArcade([], { indexDim: 192, voiceDim: 192 });
+    await graph.writeVoiceProfile('w1', 'p1', 'u1', embedding);
+
+    expect(state.ddl).toEqual([
+      'DELETE FROM VoiceProfile WHERE profileId = :profileId AND workspaceId = :workspaceId',
+      'CREATE VERTEX VoiceProfile SET profileId = :profileId, workspaceId = :workspaceId, userId = :userId, embedding = :embedding',
+    ]);
+    expect(state.commandParams).toEqual([
+      { profileId: 'p1', workspaceId: 'w1' },
+      { profileId: 'p1', workspaceId: 'w1', userId: 'u1', embedding },
+    ]);
+  });
+
+  it('never emits an upsert: the replace is a delete followed by a create, in that order', async () => {
+    const { graph, state } = fakeArcade([], { indexDim: 192, voiceDim: 192 });
+    // A second write — a re-enroll — runs the same pair again, not an UPDATE.
+    await graph.writeVoiceProfile('w1', 'p1', 'u1', embedding);
+    await graph.writeVoiceProfile('w1', 'p1', 'u1', embedding);
+    expect(state.ddl.filter((s) => s.startsWith('DELETE FROM VoiceProfile'))).toHaveLength(2);
+    expect(state.ddl.filter((s) => s.startsWith('CREATE VERTEX VoiceProfile'))).toHaveLength(2);
+    expect(state.ddl.some((s) => /UPSERT/i.test(s))).toBe(false);
   });
 });

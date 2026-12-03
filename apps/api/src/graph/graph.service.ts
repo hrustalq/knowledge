@@ -346,6 +346,9 @@ export class GraphService {
   /** The note-chunk bootstrap per dimension (#1395): in flight or done, so the DDL runs once. */
   private readonly noteChunks = new Map<number, Promise<void>>();
 
+  /** The voice-profile bootstrap (#1557): in flight or done, so the DDL runs once per process. */
+  private voiceProfiles: Promise<void> | null = null;
+
   constructor(
     private readonly arcade: ArcadeClient,
     private readonly aliases: EntityAliasService,
@@ -893,15 +896,86 @@ export class GraphService {
    * first, then the PG row, so a crash between the two leaves a profile that can
    * never match — never a vector nobody owns. Both predicates are mandatory: a
    * delete is the last place to start trusting an id, and `DELETE VERTEX` does
-   * not parse on the pinned ArcadeDB. Nothing writes a vertex until #1557, so
-   * this is a no-op today and must still be called, because the two die
-   * together.
+   * not parse on the pinned ArcadeDB.
+   *
+   * Called by `VoiceProfileService` on every delete shape and by
+   * `writeVoiceProfile` before a write, so a re-enroll replaces instead of
+   * doubling.
    */
   async deleteVoiceProfile(profileId: string, workspaceId: string): Promise<void> {
     await this.arcade.command('sql', 'DELETE FROM VoiceProfile WHERE profileId = :profileId AND workspaceId = :workspaceId', {
       profileId,
       workspaceId,
     });
+  }
+
+  /**
+   * The one vector a profile has (#1557, docs/features/89 § Vector store):
+   * delete this `profileId`'s vertex, then create it with the new embedding.
+   *
+   * **Delete, then create — never an upsert on `profileId`.** The form
+   * `upsertRevisionChunks` uses leans on `Document[documentId]`, a unique index
+   * whose key is the whole predicate; the `VoiceProfile` unique index is on
+   * `profileId` alone while the delete carries both predicates, and
+   * delete-then-create is what provably replaces a re-enroll with one vertex.
+   * A crash in between leaves a profile with no vector — never matchable and
+   * re-enrollable, which the doc accepts.
+   *
+   * `embedding` is bound as an array parameter, as `upsertRevisionChunks` binds
+   * each chunk's: nothing is inlined into the statement.
+   */
+  async writeVoiceProfile(workspaceId: string, profileId: string, userId: string, embedding: number[]): Promise<void> {
+    await this.deleteVoiceProfile(profileId, workspaceId);
+    await this.arcade.command(
+      'sql',
+      'CREATE VERTEX VoiceProfile SET profileId = :profileId, workspaceId = :workspaceId, userId = :userId, embedding = :embedding',
+      { profileId, workspaceId, userId, embedding },
+    );
+  }
+
+  /**
+   * The `VoiceProfile` type, its indexes and its 192-d vector index, before a
+   * profile's first write (#1557, docs/features/89 § Vector store).
+   *
+   * `ensureSchema` runs on the worker's boot, but an enrollment can land before
+   * any ingestion job created the type — and the first write would fail against
+   * a type nobody built. This is the voice side's own bootstrap, the
+   * `ensureNoteChunks` shape: public, idempotent and memoized, the DDL and the
+   * index once per process. A failed attempt is dropped from the memo so the
+   * next call retries.
+   *
+   * Throws when the type still does not exist: an insert against a missing type
+   * fails with a message that no longer names the cause.
+   */
+  async ensureVoiceProfiles(): Promise<void> {
+    if (!this.voiceProfiles) {
+      this.voiceProfiles = this.createVoiceProfiles();
+      // A rejected promise stays rejected for every later caller; dropping it
+      // is what makes the next enrollment a retry.
+      void this.voiceProfiles.catch(() => {
+        this.voiceProfiles = null;
+      });
+    }
+    return this.voiceProfiles;
+  }
+
+  private async createVoiceProfiles(): Promise<void> {
+    for (const statement of VOICE_PROFILE_DDL) {
+      try {
+        await this.arcade.command('sql', statement);
+      } catch (e) {
+        // The same tolerance `ensureSchema` has for older ArcadeDB versions.
+        this.logger.warn(`DDL skipped ("${statement}"): ${(e as Error).message}`);
+      }
+    }
+    const [row] = await this.arcade.query<{ name?: string }>('sql', "SELECT name FROM schema:types WHERE name = 'VoiceProfile'");
+    if (row?.name !== 'VoiceProfile') {
+      throw new Error(
+        'ArcadeDB schema bootstrap failed: missing VoiceProfile. Every CREATE above was rejected — the usual cause is ' +
+          'permissions, not the DDL (see the ensureSchema note on ARCADE_USER).',
+      );
+    }
+    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM);
   }
 
   /**

@@ -1,6 +1,6 @@
 import { RequestMethod } from '@nestjs/common';
 import { HTTP_CODE_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
-import { BadRequestException, ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { ACCESS_META, SESSION_ONLY_META } from '../src/auth/access.decorator.js';
 import type { Principal } from '../src/auth/principal.js';
@@ -65,12 +65,15 @@ const STORAGE_CONFIG: Record<string, unknown> = {
   S3_SECRET_KEY: 'secret',
 };
 
-function harness(options: { enabled?: boolean; settings?: { voiceProfiles: string | null } | null; rows?: ProfileRow[] } = {}) {
+function harness(
+  options: { enabled?: boolean; settings?: { voiceProfiles: string | null } | null; rows?: ProfileRow[]; model?: boolean } = {},
+) {
   const calls: string[] = [];
   const state = {
     enabled: options.enabled ?? true,
     settings: options.settings === undefined ? { voiceProfiles: 'allow' as string | null } : options.settings,
     rows: [...(options.rows ?? [])],
+    model: options.model ?? true,
   };
 
   const prisma = {
@@ -135,6 +138,8 @@ function harness(options: { enabled?: boolean; settings?: { voiceProfiles: strin
   };
   const quality = { inspect: vi.fn(async () => null as string | null) };
   const audit = { record: vi.fn() };
+  // The 503 is a file check; nothing here loads the native runtime.
+  const embedding = { available: vi.fn(() => state.model) };
 
   // Real StorageService for the key layout; its two I/O methods are what a spec replaces.
   const storage = new StorageService({ get: (key: string) => STORAGE_CONFIG[key] } as never);
@@ -153,8 +158,23 @@ function harness(options: { enabled?: boolean; settings?: { voiceProfiles: strin
     producer as never,
     quality as never,
     audit as never,
+    embedding as never,
   );
-  return { service, controller: new VoiceController(service), prisma, state, calls, put, purge, graph, producer, quality, audit, storage };
+  return {
+    service,
+    controller: new VoiceController(service),
+    prisma,
+    state,
+    calls,
+    put,
+    purge,
+    graph,
+    producer,
+    quality,
+    audit,
+    embedding,
+    storage,
+  };
 }
 
 describe('the voice profile routes', () => {
@@ -331,7 +351,7 @@ describe('POST', () => {
     expect(h.put).toHaveBeenCalledTimes(1);
     expect(h.put).toHaveBeenCalledWith('workspaces/w1/voice/u1/profile-1.wav', sample.buffer, 'audio/wav');
     expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
-    expect(h.producer.enqueue).toHaveBeenCalledWith('profile-1');
+    expect(h.producer.enqueue).toHaveBeenCalledWith('profile-1', 'workspaces/w1/voice/u1/profile-1.wav');
     expect(h.audit.record).toHaveBeenCalledTimes(1);
     expect(answer.profile).toMatchObject({ enrolled: true, sampleCount: 1, revokedAt: null });
 
@@ -366,6 +386,49 @@ describe('POST', () => {
     const h = harness();
     await h.controller.enroll(session, { workspaceId: 'w1' }, { consentVersion: 'v1' }, { ...sample, originalname: 'TAKE.M4A', mimetype: 'audio/mp4' });
     expect(h.put).toHaveBeenCalledWith('workspaces/w1/voice/u1/profile-1.m4a', sample.buffer, 'audio/mp4');
+    // The job names the object the route actually wrote, so the worker never has
+    // to guess the extension the row deliberately does not carry.
+    expect(h.producer.enqueue).toHaveBeenCalledWith('profile-1', 'workspaces/w1/voice/u1/profile-1.m4a');
+  });
+});
+
+describe('POST: the model gate (#1557)', () => {
+  it('refuses with 503 model-unavailable when the artifact is absent, writing nothing and probing no audio', async () => {
+    const h = harness({ model: false });
+    const error = await h.controller
+      .enroll(session, { workspaceId: 'w1' }, { consentVersion: 'v1' }, sample)
+      .catch((e: unknown) => e);
+    expect((error as ServiceUnavailableException).getStatus()).toBe(503);
+    expect((error as ServiceUnavailableException).getResponse()).toMatchObject({ statusCode: 503, reason: 'model-unavailable' });
+    expect(h.embedding.available).toHaveBeenCalledTimes(1);
+    // A refusal writes nothing — no row, no object, no job, no audit…
+    expect(h.prisma.voiceProfile.upsert).not.toHaveBeenCalled();
+    expect(h.put).not.toHaveBeenCalled();
+    expect(h.producer.enqueue).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
+    // …and there is no point probing 30 s of audio for a model that cannot run.
+    expect(h.quality.inspect).not.toHaveBeenCalled();
+  });
+
+  it('answers the consent version first, so a stale opt-in is still a 409 and never a 503', async () => {
+    const h = harness({ model: false });
+    const error = await h.controller.enroll(session, { workspaceId: 'w1' }, { consentVersion: 'v0' }, sample).catch((e: unknown) => e);
+    expect((error as ConflictException).getStatus()).toBe(409);
+    expect(h.embedding.available).not.toHaveBeenCalled();
+  });
+
+  it('answers the model before the missing file: 503, not 400, when both would fail', async () => {
+    const h = harness({ model: false });
+    const error = await h.controller.enroll(session, { workspaceId: 'w1' }, { consentVersion: 'v1' }, undefined).catch((e: unknown) => e);
+    expect((error as ServiceUnavailableException).getStatus()).toBe(503);
+    expect((error as ServiceUnavailableException).getResponse()).toMatchObject({ reason: 'model-unavailable' });
+  });
+
+  it('answers a closed gate before the model, so the feature stays invisible when it is off', async () => {
+    const h = harness({ enabled: false, model: false });
+    const error = await h.controller.enroll(session, { workspaceId: 'w1' }, { consentVersion: 'v1' }, sample).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect(h.embedding.available).not.toHaveBeenCalled();
   });
 });
 

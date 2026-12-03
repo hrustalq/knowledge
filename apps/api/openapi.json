@@ -311,6 +311,7 @@
                 "glossary.term.updated",
                 "glossary.term.deleted",
                 "voice.consent",
+                "voice.enrolled",
                 "voice.revoked"
               ]
             }
@@ -608,6 +609,7 @@
                 "glossary.term.updated",
                 "glossary.term.deleted",
                 "voice.consent",
+                "voice.enrolled",
                 "voice.revoked"
               ]
             }
@@ -889,6 +891,7 @@
                 "glossary.term.updated",
                 "glossary.term.deleted",
                 "voice.consent",
+                "voice.enrolled",
                 "voice.revoked"
               ]
             }
@@ -1177,6 +1180,7 @@
                 "glossary.term.updated",
                 "glossary.term.deleted",
                 "voice.consent",
+                "voice.enrolled",
                 "voice.revoked"
               ]
             }

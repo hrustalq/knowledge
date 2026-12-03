@@ -90,6 +90,26 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 COPY apps/api/prisma/ apps/api/prisma/
 RUN pnpm --filter @knowledge/api exec prisma generate
 
+# ------------------------------------------------------------- voice-model
+# The voice embedding graph (#1557, docs/features/89 § Chosen model): built
+# here, never committed — 84 MB of weights in git is a permanent cost for every
+# clone. The CPU wheel index is the point: the default index pulls the CUDA
+# build (gigabytes) into a stage that needs only the CPU. torchaudio 2.11.1 is
+# not on that index; 2.11.0 is the nearest release it carries.
+FROM python:3.12-slim AS voice-model
+ARG TORCH_VERSION=2.15.0
+ARG TORCHAUDIO_VERSION=2.11.0
+ARG SPEECHBRAIN_VERSION=1.1.2
+ARG ONNX_VERSION=1.23.2
+ARG ONNXSCRIPT_VERSION=0.7.2
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+      "torch==${TORCH_VERSION}" "torchaudio==${TORCHAUDIO_VERSION}" \
+ && pip install --no-cache-dir \
+      "speechbrain==${SPEECHBRAIN_VERSION}" "onnx==${ONNX_VERSION}" "onnxscript==${ONNXSCRIPT_VERSION}"
+COPY scripts/export-voice-model.py /tmp/
+RUN mkdir -p /out && cd /tmp && python export-voice-model.py /out/ecapa.onnx \
+ && sha256sum /out/ecapa.onnx /out/ecapa.onnx.data && ls -l /out
+
 # --------------------------------------------------------------- runtime-os
 # Every runtime OS package, BELOW the app layers (#995). An apt layer is not
 # byte-reproducible, so a RUN apt-get after a COPY of dist re-shipped 170 MB of
@@ -134,6 +154,10 @@ COPY --chown=node:node apps/api/package.json ./apps/api/
 COPY --chown=node:node apps/api/prisma/ ./apps/api/prisma/
 
 COPY --from=builder --chown=node:node /app/apps/api/dist ./apps/api/dist
+# The voice embedding graph (#1557), beside the app it serves: `VOICE_MODEL_DIR`
+# empty resolves to `apps/api/models` from `dist/voice/`, and the two files must
+# sit together — ORT resolves `ecapa.onnx.data` by the model's own path.
+COPY --from=voice-model --chown=node:node /out/ecapa.onnx /out/ecapa.onnx.data ./apps/api/models/
 
 USER node
 WORKDIR /app/apps/api

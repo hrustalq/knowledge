@@ -427,6 +427,14 @@ describe('MemosService', () => {
     expect(prisma.user.findMany).not.toHaveBeenCalled();
   });
 
+  it('a participant never grants access: another member named in the roster still gets the 404 (#1414)', async () => {
+    // u2 is a member of w1 and stored in the roster; the memo is still its
+    // uploader's alone, because nothing between `require` and the row reads
+    // `participants`.
+    const { memos } = reader({ participants: [{ name: 'Bob', email: 'bob@example.com', userId: 'u2', source: 'manual' }] });
+    await expect(memos.get({ userId: 'u2', isAdmin: false } as Principal, 'm1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('dedupes by address, then by folded name, keeping the first occurrence in input order (#1414)', async () => {
     const { prisma, memos } = reader();
     // Same address in different case and whitespace: one row, the first name;

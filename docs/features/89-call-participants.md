@@ -1,6 +1,7 @@
 # 89 — Call participants: who spoke in a recording
 
-Issue [#1412](https://github.com/hrustalq/knowledge/issues/1412), phase 0 of
+Issues [#1412](https://github.com/hrustalq/knowledge/issues/1412) and
+[#1411](https://github.com/hrustalq/knowledge/issues/1411), phase 0 of
 [#1401](https://github.com/hrustalq/knowledge/issues/1401) (milestone
 [Call participants #13](https://github.com/hrustalq/knowledge/milestone/13)); umbrella
 [#1400](https://github.com/hrustalq/knowledge/issues/1400).
@@ -18,6 +19,55 @@ metadata, separate tracks and voice profiles so a recording can be labelled with
 
 A profile only **suggests**: the evidence ladder and the line where `auto` begins are #1411's, and phase 5 measures
 the false-identification budget that decides whether `auto` ships at all.
+
+## The rule
+
+> **A speaker is auto-matched only when the evidence is strong, and a wrong name is worse than "Speaker 2". Meeting
+> metadata and separate tracks are used before voice; a voice profile exists only with its owner's explicit consent;
+> and being named grants nothing — identification annotates a transcript, it never grants access or attributes an
+> act.**
+
+Four consequences, each of which the rest of this record implements:
+
+- **Auto is a measured line, not a default.** A machine answer becomes `auto` only above `SPEAKER_AUTO_THRESHOLD` and
+  `SPEAKER_AUTO_MARGIN`, and phase 5 sets both from a labelled corpus. Until then auto is off and a candidate is only
+  `suggestedUserId` (§ Thresholds).
+- **A wrong name is worse than "Speaker 2".** Every failure path keeps the numbered voice: no model, no vector, a
+  stale profile or too little speech all answer the label the diarizer wrote, never a guess presented as a fact
+  (§ Fallback).
+- **Tracks and metadata come before voice.** A source that already says who attended — and, with separate tracks, who
+  spoke — is cheaper and exact, and needs no biometric data at all (§ Evidence ladder, § Separate tracks).
+- **Consent is the person's, and being named grants nothing.** A profile exists only after its owner opts in, in one
+  workspace; a match annotates the transcript, never the ACL, and notifies nobody (#880's "being named grants
+  nothing" stands).
+
+## Evidence ladder
+
+Four rungs, in the order they are read (#1400 § Decisions assumed). The first rung that yields a confident answer
+wins; a lower rung only fills the labels a higher one did not resolve.
+
+| rung | may produce | what it needs | what is stored | absent or wrong |
+| --- | --- | --- | --- | --- |
+| **source track** | a `metadata` match (`evidence: 'track'`) | a `tracks` manifest whose every `audioKey` is the caller's and sits under the memo's prefix; one track per speaker | `memos.tracks` (the manifest, so a retry resumes) and one `SpeakerMatch` per label | no manifest: the mixed file takes today's diarization path; a wrong mapping is the uploader's to correct, and a re-run replaces the machine array |
+| **named transcript / participant metadata** | a `metadata` match (`evidence: 'metadata'`) | a provider roster, a track manifest, or a transcript whose segments already carry speaker names; a name that matches exactly one participant or member | `participants` (with `source: 'metadata'`) and the same `SpeakerMatch` shape | no metadata: the next rung; an ambiguous name (two members called the same) or a name matching nobody is a suggestion, never a match |
+| **voice profile** | `auto` above the threshold and margin, `suggested` below them | a consenting member's active profile in the same workspace, and at least `SPEAKER_MIN_SECONDS` of voiced audio for the label | a `SpeakerMatch` with `evidence: 'voice'`, `confidence`, `margin` and `model` | no profile or too little speech: unknown; a wrong match is the costly error, which is why the threshold is measured (phase 5) and never guessed here |
+| **transcript-context guess** | `suggested` only — never a match | what was said (a self-introduction, an address); an LLM or the label's own name | `suggestedUserId` on the speaker, never a `SpeakerMatch` row and never a stored `userId` | nothing said: no suggestion; a wrong guess costs a dismissal, not a false identification |
+
+The rungs are not interchangeable, and three rules keep them apart:
+
+- **A numbered voice is never remembered or guessed from a name.** `Speaker 1` in one recording is not `Speaker 1` in
+  the next, so `isNumberedVoice` (`apps/api/src/memos/speakers.ts:22`) blocks the remembered and the name-derived
+  suggestion for it (doc [68](68-memos.md) § Who the speakers are). A voice match is the only machine rung that may
+  touch such a label, and it needs a profile.
+- **The LLM guess is `suggestedUserId` only.** It is shown as a guess, used for nothing until a person confirms it,
+  and never stored as a match (#1400's "the model never identifies a voice").
+- **Never identify a non-consenting person, never cross a workspace, never turn a guest into a user.** A profile
+  without an active consent is not read at all; the vector query carries the memo's workspace inside and outside the
+  HNSW walk (§ Vector store); and a name from metadata stays `external: true` (§ Participants).
+
+`resolveSpeakers` already implements the last three for the rungs it has: a numbered voice skips `earlier` and
+`byName` (`speakers.ts:61-65`), a guess fills `suggestedUserId` alone, and `member()` drops anyone who is not a
+member of the memo's workspace.
 
 ## Model
 
@@ -273,6 +323,342 @@ The choice is measured, not permanent. It reopens on evidence, in this order:
 
 Thresholds are hypotheses here, not decisions: this section says what a voice vector is and where it lives, not
 what cosine counts as a match.
+
+## Participants
+
+`memos.participants` and `notes.participants` are JSONB arrays of one shape — `MemoParticipant` in
+`packages/contracts/src/memos/index.ts`, and `NoteParticipant` in `packages/contracts/src/notes/index.ts` widened to
+the same fields. Two names rather than one shared type: each is exported from its own module, and `NoteParticipant`
+today is `{ name: string }` (`notes/index.ts:237`), so the widening is additive and no import moves.
+
+```ts
+export interface MemoParticipant {
+  name: string;                  // ≤ 200 characters
+  email?: string | null;         // as the source gave it, never validated as deliverable
+  userId?: string | null;        // a workspace member, resolved from a verified email
+  external: boolean;             // derived on read: userId === null
+  source: 'manual' | 'metadata';
+  trackKey?: string | null;      // only when this person's audio arrived as its own track
+}
+```
+
+| field | on the wire | who fills it | what a reader can trust |
+| --- | --- | --- | --- |
+| `name` | required, ≤ 200 | the uploader (`manual`), the source system (`metadata`), or the track's `participantExternalId` | a label, not an identity: what the list or the recording says, and nothing is matched from it |
+| `email` | optional | the uploader or the source | the address the source gave; it is **not** validated as deliverable and never grants access |
+| `userId` | optional | the server, from a **verified** `users.email` (`emailVerifiedAt` set, `schema.prisma:822`) that is a member of the resource's workspace | a member at write time; the read re-checks membership and drops the link when the person is gone |
+| `external` | required | derived on read as `userId === null`; never stored | not a member: a guest, an unknown address, or a member who left |
+| `source` | required | `'manual'` for a list a person typed, `'metadata'` for anything the source system supplied | how the person arrived; a provider name is not a value here — the memo's or note's own `source` already says where the recording came from, and one fact gets one home |
+| `trackKey` | optional | the uploader's track manifest (§ Separate tracks) | this participant's audio is its own track, and its segments are attributed from that track |
+
+**The mapping.** A participant whose `email` equals a `users.email` with `emailVerifiedAt` set, and whose person is a
+`workspace_members` row of the resource's workspace, gets `userId`. A name-only participant, an unknown address and
+an unverified address stay `external: true`. A display name never resolves an id — two members may share one, and a
+name is a claim the source made, not a fact. A guest is never auto-created as a user; a member who leaves the
+workspace loses `userId` on the next read and the row stays as external.
+
+**Dedupe and caps.** Deduplicate by email first, then by normalised name (NFC, case, inner whitespace — the fold
+`byName` already uses, `speakers.ts:79`); a malformed email is refused rather than dropped, and an unknown address is
+kept as external. A memo's list is capped at 100 on the write (#1414), a note's at 40 on the ingest (doc
+[88](88-notes.md) § Ingestion). A participant is detail: it never grants access to the memo or the note, and a
+matched person is not notified (#880).
+
+**Stored shape.** The JSON keeps `{ name, email?, userId?, source, trackKey? }` and does **not** store `external`:
+it is derived on read, so it cannot go stale when a guest joins or a member leaves. `notes.participants` today stores
+`{ name }` only — `notes.service.ts:256` writes it, `participantsOf` at `:1030` reads it. The read fills
+`email: null`, `userId: null`, `external: true` and `source: 'metadata'` when the note's own `source` is not
+`'manual'`, else `'manual'`; rows written from phase 1 on stamp the field explicitly. `participantsOf` keeps its
+refuse-not-guess rule — an entry that is not an object with a string `name` reads as no participants — and gains the
+optional fields. Widening `NoteParticipant` is additive: no migration, and an old row reads as one external person.
+
+## Matches
+
+`memos.speakers` stays the uploader's statement and is never written by a machine (#880). Machine answers live
+beside it, in `memos.speaker_matches` and `notes.speaker_matches` (JSONB `SpeakerMatch[]`), the shape phase 3 fixed
+(#1404):
+
+```ts
+export interface SpeakerMatch {
+  label: string;
+  userId: string;
+  confidence: number | null;
+  margin: number | null;
+  model: string | null;
+  evidence: 'track' | 'metadata' | 'voice';
+  decidedAt: string;
+}
+```
+
+`confidence`, `margin` and `model` are null for `track` and `metadata`, because those rungs are exact;
+`evidence: 'track'` and `'metadata'` are written by phase 1 (#1415, #1416), `'voice'` by phase 3 (#1404). A re-run
+replaces the whole machine array and never touches `memos.speakers`; a manual choice or a "not them" suppresses the
+machine answer for that label.
+
+`MemoSpeaker.source` (`memos/index.ts:168`) gains `'metadata'` and `'auto'`, and `resolveSpeakers` reads them in one
+precedence, first match wins:
+
+**`confirmed` > `remembered` > `metadata` > `auto` > `suggested`**
+
+The winner fills `userId` and nothing else: `suggested` still fills `suggestedUserId` alone, and a label no rung
+resolves reads `source: null` with the numbered voice it had. #1404's precedence line omits `metadata`; the ladder
+puts a track and a named transcript above voice, so this record states the full order and phase 3 implements it.
+
+`resolveSpeakers` stays pure: it gains `matches?: readonly SpeakerMatch[]` as one more input beside `chosen`,
+`earlier` and `guessed` (`SpeakerInput`, `speakers.ts:36`), indexes them by label, and keeps its `member()` filter on
+every field — a match naming someone who has left is dropped on read exactly as a chosen one is. The stored array is
+evidence of what was decided; the read is the authority on who is still a member.
+
+## Voice profiles
+
+One row per (workspace, user), and the vector is not in it.
+
+```prisma
+/// A member's voice signature in one workspace (#1403). The vector is the
+/// `VoiceProfile` vertex in ArcadeDB (#1412 § Vector store); this row is the
+/// consent record and the ACL, and PG is the truth.
+model VoiceProfile {
+  id             String    @id @default(uuid()) @db.Uuid
+  workspaceId    String    @map("workspace_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// The embedding model and its dimension, pinned to #1412's choice. A row
+  /// whose pair differs from the deployed constants is stale and skipped.
+  model          String
+  dimension      Int
+  sampleCount    Int       @map("sample_count")
+  /// VOICE_CONSENT_VERSION at the time of the opt-in; a mismatch is no consent.
+  consentVersion String    @map("consent_version")
+  consentedAt    DateTime  @map("consented_at") @db.Timestamptz
+  /// Set by a withdrawal; the row stays as the consent record and is never matched.
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([workspaceId, userId])
+  @@map("voice_profiles")
+}
+```
+
+- **No `embedding` column.** The vector is the `VoiceProfile` vertex (`profileId`, `workspaceId`, `userId`,
+  `embedding`), one per profile (§ Vector store). A copy in PG would have no reader — every search goes through the
+  index — and two homes for one value. #1403's row list names `embedding`; this record supersedes it.
+- **No FK** on `workspace_id` or `user_id` (house policy). The table joins `WORKSPACE_TEARDOWN` as `'workspace'` and
+  `USER_TEARDOWN` as `'delete'`; both inventories' specs fail on an unfiled model, so phase 2 cannot forget either.
+- **The pair is pinned.** `model` is `speechbrain/spkrec-ecapa-voxceleb` and `dimension` is 192 (§ Chosen model). A
+  row whose pair differs from the deployed constants is stale: matching skips it rather than comparing two embedding
+  spaces, and its owner re-enrolls — the embedding is the only copy of a voice, so a model change is a re-enrollment,
+  not a migration. Enrollment is an upsert on the unique `(workspaceId, userId)` pair, so a stale or revoked row is
+  updated in place rather than colliding with its own key.
+- **PG is the truth, the vector follows it.** Matching reads the consent and the membership in PG before any
+  suggestion, and a vector whose row is gone is never served. Deletion is vector first, then the row:
+  `DELETE FROM VoiceProfile WHERE profileId = :profileId AND workspaceId = :workspaceId` — the statement
+  `deleteWorkspaceGraph` and `deleteChatChunks` already use — and then the `voice_profiles` row.
+  `DELETE VERTEX VoiceProfile WHERE …` does not parse on the pinned ArcadeDB (measured, § Probe), and the workspace
+  predicate is not optional. Account deletion is the one cross-workspace statement:
+  `DELETE FROM VoiceProfile WHERE userId = :userId` plus the rows, filed as `USER_TEARDOWN` `delete`.
+- **No sweeper.** Enrollment is a rare, user-initiated write and deletion is one statement; the read joins PG, so an
+  orphan vector cannot produce a suggestion (§ Vector store, "No sweeper").
+
+## Consent
+
+A voice embedding is biometric data, so the row exists only after its owner reads a versioned text and opts in. The
+text ships as a block in this record; the ru twin lands with the screen in phase 2.3, and both are the same
+`VOICE_CONSENT_VERSION`.
+
+> **Voice recognition.** You can let this workspace recognise your voice in its recordings. Enrolling stores one
+> numeric signature of your voice — 192 numbers, computed by the `speechbrain/spkrec-ecapa-voxceleb` model — and
+> nothing else: the recording you make is deleted as soon as the signature is written. Members of this workspace, and
+> nobody outside it, can use the signature to suggest that a voice in a recording is you; a suggestion grants you no
+> access to that recording and notifies nobody. You can withdraw at any time, which deletes the signature immediately,
+> or delete the profile, which removes the signature and the record. A workspace admin can turn recognition on or off
+> for this workspace, but cannot enroll you, read your signature or withdraw on your behalf.
+
+**The version.** `VOICE_CONSENT_VERSION = 'v1'`. A row whose `consentVersion` differs from the constant is treated as
+not consented and is not matched, so a text change forces a fresh opt-in with no silent grandfathering.
+
+**Three gates, in order.** `VOICE_PROFILES_ENABLED` (the platform ceiling, default false) → the workspace's own
+setting, `workspace_settings.voiceProfiles` (`null` = off, `'allow'` = on; admin-written through the existing settings
+PATCH, no new route) → the person's explicit opt-in. Every gate is read on execution; a workspace with recognition off
+offers no enrollment and writes no profile, and an admin cannot turn on what the env ceiling left off.
+
+**The admin boundary.** An admin enables or disables recognition for the workspace and sees who is enrolled as a
+count. They cannot enroll another person, cannot read a signature, and cannot withdraw or delete another person's
+profile — the consent is the person's, and only the person can revoke or delete it.
+
+**Revocation and deletion are different acts.** Withdrawing consent deletes the vector first and then sets
+`revokedAt` on the row, which stays as the consent record: a revoked row is never matched, and a fresh opt-in clears
+`revokedAt` and writes a new vector. Deleting the profile removes the row and the vector. Neither is a workspace
+admin's act.
+
+**Audit.** Three actions, one row each in `audit_logs`: `voice.consent` (the opt-in, with the version),
+`voice.enrolled` (the embedding written; a re-enroll writes it again) and `voice.revoked` (the withdrawal or the
+delete). A row carries the person, the workspace, the version and the outcome — never the embedding, the vector, the
+sample, the consent text, or any value a reader could use to compare voices.
+
+## Separate tracks
+
+The best signal is not a model: a source that recorded each participant on their own track has already answered who
+spoke. The upload/finalize path accepts a manifest (#1415):
+
+```ts
+export interface MemoTrack {
+  key: string;                   // unique within the memo
+  participantExternalId: string; // the participant this track belongs to
+  audioKey: string;              // under the memo's prefix, owned by the caller
+}
+```
+
+- **Where the objects live.** Every `audioKey` sits under the memo's own prefix — `workspaces/{ws}/memos/{id}/…`, the
+  namespace `Memo.audioKey` already uses (`schema.prisma:4857`) — and a key outside it, or one the caller does not
+  own, is refused. A missing or duplicate `key` is refused too, so a manifest names each speaker once.
+- **Stored for resume.** The manifest is `memos.tracks` (JSONB), so a retry reads what it already transcribed instead
+  of asking for the upload again — the same "the row carries its work" shape `audioKey` and `audioPurgedAt` have.
+- **The label rule.** One track is one speaker. A track maps to a participant by `participantExternalId`; the
+  segment's `speaker` is that participant's name, or the track's `key` when no participant matches. A track never
+  auto-creates a person and never runs a voice model.
+- **The mixed-file fallback.** A recording with no manifest keeps today's path unchanged: `ffmpeg` chunks,
+  `stitchTranscript` and the diarizer's `Speaker 1..N`, which the voice rung may then match. The two paths are
+  alternatives, not a pipeline: a track is transcribed on its own and never diarized.
+
+## Backward compatibility
+
+- `memos.speakers`, `PUT /v1/memos/:id/speakers` and `resolveSpeakers`' current behaviour are untouched. A machine
+  match never writes `memos.speakers`; a person's confirmation does, exactly as today.
+- `resolveSpeakers` stays pure and gains the machine matches as one more input (§ Matches), so the memo read, the
+  write that confirms a match and the secretary's prompt still agree about who a label is.
+- The memo list route omits `participants` (#1413); the memo read includes it. The note ingest keeps accepting its
+  current `participants` body — a list of names — and reads it as `source: 'metadata'` (`'manual'` for a manual
+  note) with `external: true`, which is what those rows are.
+- With the feature off, memos and notes behave exactly as today: no profile row, no vector, no enrollment route, and
+  no `speaker_matches` written (#1400's "off by default").
+- `NoteParticipant`'s widening is additive: an old row reads as one external person, and no migration rewrites it.
+
+## Deletion matrix
+
+Six events, in doc [88](88-notes.md)'s table shape. Each row names the mechanism that performs it.
+
+| event | profile row and vector | participants | matches | audio | what stays |
+| --- | --- | --- | --- | --- | --- |
+| **person deleted** | `voice_profiles` rows and their `VoiceProfile` vectors: `USER_TEARDOWN` `delete` plus `DELETE FROM VoiceProfile WHERE userId = :userId`. No account-deletion route exists yet, so a person is disabled today and keeps the profile; the inventory is filed before the route, so the first delete cannot orphan it | rows in other people's memos and notes keep the name; the read loses `userId`, because the `workspace_members` row went with the person and `member()` drops a non-member | the stored array keeps its `userId`; the read drops it the same way, and a re-run cannot match a person with no profile | their memos' audio stays with the workspace (`Memo` is `workspace`-scoped); their notes' audio is under `users/{ownerId}/`, named by `USER_TEARDOWN_PREFIXES` for the route | the transcript, the participant name, the memo and note rows |
+| **workspace deleted** | rows deleted as `WORKSPACE_TEARDOWN` `workspace`; vertices deleted by `deleteWorkspaceGraph` once phase 2 adds `'VoiceProfile'` to `WORKSPACE_VERTEX_TYPES` (`graph.service.ts:292`) | a memo's JSONB goes with the memo row (`Memo: 'workspace'`) and its audio with `purgePrefix('workspaces/{ws}/')`; a note is `reference` — kept, `workspace_id`/`project_id` nulled, participants stay | a memo's array goes with its row; a note's stays with the note | memo audio purged by the workspace prefix; note audio under `users/` survives, because workspace teardown never touches it | a note's row, transcript and participant names; `audit_logs` |
+| **profile revoked** | vector deleted first, then `revokedAt` set; the row stays as the consent record | unchanged | unchanged — nothing rewrites a past match, and no new one can be produced from this profile | none: an enrollment sample was deleted right after the embedding | the row, the transcript, past matches |
+| **memo/note deleted** | untouched — the profile belongs to the person, not the recording | the JSONB goes with the row | the JSONB goes with the row | every version purged and the row deleted in one transaction; the memo's tracks sit under the memo's prefix and go with it | the profile; a note's `agent_runs` rows, as doc 88 § Deletion 4 states |
+| **audio retention expired** | untouched | kept | kept | `MemoRetentionSweeper` purges every version after `MEMO_AUDIO_RETENTION_DAYS` (30) and stamps `audio_purged_at`; `NoteRetentionSweeper` does the same after `NOTE_AUDIO_RETENTION_DAYS` (90) | transcript, participants, matches and the profile; an enrollment sample is never under a retention window because it is deleted immediately after the embedding |
+| **guest** | none: a guest is not a member and cannot enroll | `external: true`, no `userId` | none is written for them — `evidence` never names a non-member | their speech is in the recording; the recording follows the memo or note row | the name the source gave, until the resource row goes; no user is created |
+
+**Leaving a workspace** is the seventh case doc 88 names, and it removes that workspace's profile: the membership row
+goes, phase 2's membership-removal path deletes the `voice_profiles` row and its vector, and matching skips a profile
+whose owner is no longer a member even before that delete runs. A profile in another workspace is untouched — the
+profiles are per workspace, and one workspace's membership says nothing about another's.
+
+The mechanisms are already in the tree and need only their entries: `WORKSPACE_TEARDOWN` /
+`WORKSPACE_VERTEX_TYPES` for a workspace, `USER_TEARDOWN` and its prefix list for a person, the vector delete for
+either, `MEMO_AUDIO_RETENTION_DAYS` and `NOTE_AUDIO_RETENTION_DAYS` for audio, and the row's own delete for the
+JSONB. There is no sweeper and no inactivity window in this decision — #1412 rejected the reconcile, and phase 5 owns
+any retention window.
+
+## Thresholds
+
+Two knobs decide whether a voice answer is a fact or a question, and both default to "off":
+
+| env | default | what it decides |
+| --- | --- | --- |
+| `SPEAKER_AUTO_THRESHOLD` | `1.0` — auto off | the cosine a voice match must reach to become `auto` |
+| `SPEAKER_AUTO_MARGIN` | `1.0` — auto off | the lead the best candidate needs over the next distinct candidate |
+
+`SPEAKER_MIN_SECONDS` is phase 3's sampling constant — the least voiced audio a label needs before it may be
+compared at all — not a decision line, and this record does not fix its value.
+
+**No cosine is decided here.** #1412 measured a 0.870 same-speaker floor and a 0.273 different-speaker ceiling on
+nine clean, single-voice, 20-second clips, three of five speakers synthetic. That is a floor, not a forecast: a real
+call is compressed, overlapped and noisy, the same-speaker scores fall while the different ones rise (§ Method, "The
+numbers are a floor"). A threshold read off those numbers would be a guess wearing a measurement.
+
+**The release gate is the false-identification budget, not a score.** Auto ships only if at most 1% of its labels on
+the labelled corpus are wrong, with the target lower. Phase 5 measures it and sets both knobs from the corpus
+(#1406); if the budget is missed, auto stays off and only suggestions ship. A suggestion may be shown
+(`Ivan? — 0.72`) and is never stored as a `userId`.
+
+**What phase 5 must measure.** Precision, recall and the false-identification rate per language and per speaker on
+consented mixed calls in ru and en: with and without metadata, short and noisy speakers, overlapping speech, guests,
+and a speaker recorded on two different microphones. The numbers it produces are the values these two env keys take;
+until then both stay at `1.0`.
+
+## Rejected options
+
+| option | why not |
+| --- | --- |
+| **LLM-only identification** | A model can suggest a name from what is said, but it cannot measure whether two recordings are one voice; an LLM answering "this is Anna" is a guess with a confident tone, and a wrong name is the costly error. The voice decision is an embedding comparison, and the model's answer is `suggestedUserId` only (#1400's "the model never identifies a voice"). |
+| **One global profile per user, across workspaces** | A match in one workspace would read a profile another workspace enabled, so a workspace's admin would decide a person's exposure everywhere, and a person in two workspaces could be linked across them. Profiles are per (workspace, user), and the vector is filtered by workspace inside and outside the HNSW walk (§ Vector store). |
+| **Storing the raw enrollment audio** | It is the richest biometric copy and the one a backup cannot revoke; the embedding is all a match needs, and the sample is deleted as soon as the signature is written, so no retention window ever applies to it (#1403). |
+| **Auto-labelling below the threshold** | Below the line a candidate is `suggestedUserId`, shown as a question and used for nothing; auto-labelling a weak match is how a wrong name reaches a record. Phase 5 sets the line from measured data, and missing the budget turns auto off (#1406). |
+| **Workspace-shared provider tokens for meeting providers** | A token shared across workspaces lets one workspace read another's recordings through a connection it does not own. A connection is workspace-scoped and dialled through its own credential (doc [69](69-connections.md)); the adapter writes as the grant holder's principal (doc 88 § Ingestion, the adapter door). |
+| **Voice as authentication** | A voiceprint is not a secret: a recording replays it, and a synthesized sample can too. Identification annotates a transcript and grants nothing; authentication stays with credentials (#1400's "identification is not authorization"). |
+| **Attendance tracking** | A participant list says who was named in a recording, not who attended. The feature labels speech; a register of presence is a claim the recording cannot prove, and #1400 excludes it. |
+| **Cross-workspace matching** | A person in two workspaces has two profiles by design. Matching across them would let one workspace learn about a person's activity in another, which is the tenancy boundary the platform holds everywhere (#1400's "one workspace at a time"). |
+| **Auto-creating members from guests** | A guest named by a provider is not a user; minting an account from a recording would let a source system create identities. Membership is an admin act, and a guest stays `external: true` (#1400's out of scope). |
+
+## Operations
+
+Nothing below is shipped by this record: each line names the phase that lands it, and none exists on `dev` today.
+
+| surface | kind | lands in | default / note |
+| --- | --- | --- | --- |
+| `VOICE_PROFILES_ENABLED` | env | #1403 / 2.1 | `false` — the platform ceiling; no profile, no route and no vector while off |
+| `voice_profiles` | table | #1403 / 2.1 | `@@unique([workspaceId, userId])`; `WORKSPACE_TEARDOWN` `workspace`, `USER_TEARDOWN` `delete` |
+| `VoiceProfile` | ArcadeDB vertex + `LSM_VECTOR` index at 192 | #1403 / 2.1 | one per profile; `DELETE FROM VoiceProfile WHERE …`, never `DELETE VERTEX` |
+| `VOICE_CONSENT_VERSION` | code constant | #1403 / 2.1 | `'v1'`; a row with another value is not consented |
+| `voice.consent`, `voice.enrolled`, `voice.revoked` | `AUDIT_ACTIONS` | #1403 / 2.1 | one row each; no embedding, no sample, no consent text |
+| `workspace_settings.voice_profiles` | column | #1403 / 2.3 | `null` = off, `'allow'` = on; written by the existing settings PATCH |
+| `memos.participants` | column | #1413 / 1.1 | JSONB, default `[]`; the memo read returns it, the list does not |
+| `memos.tracks` | column | #1415 / 1.3 | JSONB manifest, so a retry resumes |
+| `SPEAKER_MIN_SECONDS` | env | #1404 / 3.1 | phase 3's sampling floor; not a decision line |
+| `memos.speaker_matches`, `notes.speaker_matches` | columns | #1416 / 1.4 | JSONB `SpeakerMatch[]`; 1.4 adds the columns and writes the `track` and `metadata` rows, #1404 / 3.2 writes `voice` into the same array |
+| the `voice` evidence and its `confidence` / `margin` / `model` | writer | #1404 / 3.2 | replaces the whole machine array; never touches `memos.speakers` |
+| `SPEAKER_AUTO_THRESHOLD`, `SPEAKER_AUTO_MARGIN` | env | #1404 / 3.2 | `1.0` / `1.0` — auto off until phase 5 sets them |
+| `notes.participants` | contract widening | phase 1 | additive; no migration |
+
+Routes, each labelled with the phase that lands it:
+
+| route | who | lands in | note |
+| --- | --- | --- | --- |
+| `PUT /v1/memos/:id/participants` | uploader/editor | #1414 / 1.2 | cap 100; the note equivalent is owner-only |
+| `GET /v1/memos/:id` gains `participants` | the memo's reader | #1413 / 1.1 | the list route omits it |
+| `GET\|POST\|DELETE /v1/me/voice-profile` | the person | #1403 / 2.2 | no id in the path; the `/v1/me/…` shape |
+| the workspace policy | admin | #1403 / 2.3 | rides the existing settings PATCH, no new route |
+| matching | worker | #1404 / 3.2 | no route of its own |
+
+## Open questions
+
+Three, and none reopens the model:
+
+- **VoxCeleb's commercial-use ruling.** The weights are Apache-2.0 and the corpus is VoxCeleb, released for research;
+  a permissive weights licence does not answer whether a VoxCeleb-derived model may be used commercially. The release
+  gate reads it (§ Chosen model, § Reopening 2), and a "no" replaces the model — WeSpeaker is no escape, also
+  VoxCeleb-trained — not the ladder or the store.
+- **Anti-spoofing and liveness.** Enrollment is an authenticated session act; a replayed or synthesized sample is a
+  residual risk, named here and measured in phase 5, and no liveness check ships in this milestone (#1400's out of
+  scope).
+- **An inactivity window for profiles.** This record keeps a profile until its owner revokes or deletes it, or the
+  workspace or account goes. A window that expires an unused profile is phase 5's retention decision (#1406); no
+  sweeper enforces one here, and #1412 rejected a reconcile.
+
+## How phase 1 starts
+
+Phase 1 (#1402) can start at 1.1 without reopening anything above: it needs no model, no profile and no voice, and
+every contract it writes is in § Participants and § Matches.
+
+| session | issue | what it lands |
+| --- | --- | --- |
+| 1.1 — participants schema, contracts and reads | #1413 | `memos.participants` JSONB (default `[]`, no FK), `MemoParticipant`, `GET /v1/memos/:id` returns it; the list route does not |
+| 1.2 — manual participants and email mapping | #1414 | `PUT /v1/memos/:id/participants` (uploader/editor, cap 100) and the note equivalent (owner-only), the verified-email → `userId` mapping, dedupe and the malformed-email refusal |
+| 1.3 — separate tracks and named attribution | #1415 | the `tracks` manifest, per-track transcription, `memos.tracks` for resume, the mixed-file fallback |
+| 1.4 — named transcript mapping | #1416 | an exact unique name → a `SpeakerMatch` with `evidence: 'metadata'`; an ambiguous name stays a suggestion |
+
+What phase 1 does not touch: no embedding model, no `voice_profiles` row, no vector, no enrollment route, no
+`SPEAKER_AUTO_*` value. `memos.speakers` and `resolveSpeakers`' current behaviour are unchanged, and a memo with no
+participants reads exactly as today.
+
+## Appendix
 
 ### Probe
 

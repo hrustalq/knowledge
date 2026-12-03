@@ -88,6 +88,21 @@ in the pull request that introduces them — see
   person's own opt-in — and either of the first two closes all three routes with a 404. The embedding, the vector
   write and the sample purge after embedding are #1557, and the feature stays off by default.
 
+- **The worker turns an enrollment into a voice signature, and the recording is gone (#1557).** The `voice` queue's
+  job decodes the stored sample to 16 kHz mono PCM, splits it in half and compares the two halves' embeddings — a
+  sample whose halves disagree is refused (`multiple-voices`) and its row and sample are deleted — then embeds the
+  whole sample with the pinned `speechbrain/spkrec-ecapa-voxceleb` graph through `onnxruntime-node`, writes the one
+  192-d L2-normalised `VoiceProfile` vertex (delete then create, so a re-enroll replaces and never doubles), purges
+  every version of the sample object, and records `voice.enrolled` with the consent version and nothing biometric.
+  The graph is built by `Dockerfile.api`'s `voice-model` stage from an export script pinned to the probe's versions —
+  never committed, never fetched at runtime — and `POST /v1/me/voice-profile` answers `503 model-unavailable`,
+  writing nothing, when the artifact is absent. The job re-reads both workspace gates on execution: a workspace that
+  switched recognition off between the POST and the job deletes the row and the sample, while a failed job (a storage
+  hiccup, a model that cannot load) leaves both for its retry. **Operations:** `VOICE_MODEL_DIR` (optional, default
+  `apps/api/models`) points at the exported graph; `onnxruntime-node` (1.31.1) is a new runtime dependency and the
+  image grows by about 84 MB; the new build stage downloads torch, speechbrain and the pinned weights, so an image
+  build now needs network access to `download.pytorch.org` and `huggingface.co` — the runtime needs neither.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { Injectable } from '@nestjs/common';
 import { probeSeconds } from '../speech/audio.js';
+import { VOICE_SINGLE_VOICE_MIN } from './voice.constants.js';
 
 const run = promisify(execFile);
 
@@ -50,6 +51,29 @@ export function durationRefusal(seconds: number): VoiceRefusalReason | null {
   if (seconds < VOICE_MIN_SECONDS) return 'sample-too-short';
   if (seconds > VOICE_MAX_SECONDS) return 'sample-too-long';
   return null;
+}
+
+/**
+ * The refusal only the worker can observe (#1557): it needs the embedding, so
+ * the route — which never loads the model — can never answer it.
+ */
+export type VoiceEmbedRefusalReason = 'multiple-voices';
+
+/**
+ * The one-voice check's verdict for the cosine between a sample's two halves.
+ * One recording of one person keeps its timbre across them; a recording that
+ * changes speaker (or splices two) does not. The floor is
+ * `VOICE_SINGLE_VOICE_MIN`, measured on the probe's nine clips rather than
+ * guessed: the same-speaker floor and the different-speaker ceiling are quoted
+ * beside it.
+ *
+ * A refusal leaves nothing — the caller deletes the row and the sample — so
+ * erring this way is safe. The threshold is deliberately not tuned to accept a
+ * doubtful sample: the doc's fallback prefers no check to one that refuses real
+ * people, which is why it was measured before it shipped.
+ */
+export function oneVoiceRefusal(score: number): VoiceEmbedRefusalReason | null {
+  return score >= VOICE_SINGLE_VOICE_MIN ? null : 'multiple-voices';
 }
 
 /**
@@ -127,8 +151,9 @@ export interface VoiceMeasures {
  * only because ffprobe and ffmpeg read files, not buffers; the `finally`
  * removes it on every path out.
  *
- * The one-voice check is #1557's: it compares two halves of the embedding, so it
- * needs the model this task does not load (docs/features/89 § Model).
+ * The one-voice check is not here: it compares two halves of the embedding and
+ * runs in the worker (#1557), where the model is loaded — `oneVoiceRefusal` is
+ * its verdict.
  */
 export async function inspectSample(
   sample: { buffer: Uint8Array; filename: string },

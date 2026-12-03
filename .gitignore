@@ -11,6 +11,11 @@ graphify-out/
 .vscode/
 certs/
 logs/
+# The voice embedding graph (#1557): exported by `Dockerfile.api`'s
+# `voice-model` stage from the pinned speechbrain weights, never committed —
+# 84 MB of weights would be a permanent cost for every clone. A local run copies
+# the pair out of the build (or `~/.hermes/artifacts/`) into this directory.
+apps/api/models/
 # NOT ignored: dependency-cruiser's known-violations baseline is meant to be
 # committed. `depcruise --ignore-known` (both apps' depcruise script) cannot run
 # without it, so an ignored baseline makes the dependency gate unrunnable on any

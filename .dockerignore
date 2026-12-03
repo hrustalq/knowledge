@@ -8,6 +8,10 @@ node_modules
 .gitignore
 **/dist
 **/*.tsbuildinfo
+# The voice graph (#1557) is a build output, not a build input: a local copy of
+# it must never be streamed to the daemon, and the `voice-model` stage exports
+# it inside the image.
+apps/api/models
 coverage
 **/coverage
 
@@ -41,6 +45,9 @@ dependency-graph.svg
 **/dependency-graph.svg
 .dependency-cruiser.cjs
 .dependency-cruiser-known-violations.json
+# `scripts/` is repo tooling except the voice export, which the `voice-model`
+# build stage copies in (#1557) — so the .mjs helpers stay out and the .py in.
+scripts/*.mjs
 
 # Infra config belongs to compose, not to app images
 docker-compose.yml
@@ -50,7 +57,6 @@ Dockerfile*
 .dockerignore
 Makefile
 searxng
-scripts
 .github
 .husky
 

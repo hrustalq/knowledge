@@ -4,6 +4,7 @@ import { GraphModule } from '../graph/graph.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { StorageModule } from '../storage/storage.module.js';
 import { VoiceController } from './voice.controller.js';
+import { VoiceEmbeddingModule } from './voice-embedding.module.js';
 import { VoiceQualityService } from './voice-quality.js';
 import { VoiceQueueModule } from './voice-queue.module.js';
 import { VoiceProfileService } from './voice.service.js';
@@ -17,12 +18,12 @@ import { VoiceProfileService } from './voice.service.js';
  * sample versions, row) must have one owner. `VoiceQualityService` stays private —
  * the ffprobe/ffmpeg gate is only ever the enrollment route's.
  *
- * The queue is here without its processor (#1557) on purpose: the module registers
- * the producer and the health inventory names it, so a job can be enqueued and
- * never silently consumed, and the env ceiling keeps the whole feature dark.
+ * `VoiceEmbeddingModule` is here for the route's 503 — `available()`, which is
+ * two `existsSync` calls and never loads the native runtime. The consumer is
+ * `VoiceWorkerModule`, which `worker.module.ts` alone imports.
  */
 @Module({
-  imports: [PrismaModule, AuthCoreModule, GraphModule, StorageModule, VoiceQueueModule],
+  imports: [PrismaModule, AuthCoreModule, GraphModule, StorageModule, VoiceQueueModule, VoiceEmbeddingModule],
   controllers: [VoiceController],
   providers: [VoiceProfileService, VoiceQualityService],
   exports: [VoiceProfileService],

@@ -1,4 +1,11 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { VoiceProfileResponse, VoiceProfileState } from '@knowledge/contracts';
 import { AuditService } from '../auth/audit.service.js';
@@ -8,6 +15,8 @@ import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { VOICE_CONSENT_VERSION, VOICE_EMBEDDING_DIM, VOICE_EMBEDDING_MODEL } from './voice.constants.js';
+import { VoiceEmbeddingService } from './voice.embedding.js';
+import { voiceGateOpen } from './voice-gate.js';
 import { sampleExtension, VoiceQualityService, type VoiceRefusalReason } from './voice-quality.js';
 import { VoiceProducer } from './voice.producer.js';
 
@@ -44,8 +53,9 @@ const REFUSAL_MESSAGE: Record<VoiceRefusalReason, string> = {
  *
  * The row **is** the consent record and this service writes it: `voice.consent`
  * after the upsert, `voice.revoked` on either delete shape. The embedding and
- * `voice.enrolled` are #1557's; until it runs, a row is a consent whose vector
- * has not landed, which is exactly what `enrolled` says.
+ * `voice.enrolled` are the worker's (#1557): a row is a consent whose vector has
+ * not landed yet, which is exactly what `enrolled` distinguishes once the job
+ * writes it.
  *
  * Every method takes the person's id from the principal and never from a
  * request field, so there is no id to point at somebody else — the admin
@@ -61,6 +71,7 @@ export class VoiceProfileService {
     private readonly producer: VoiceProducer,
     private readonly quality: VoiceQualityService,
     private readonly audit: AuditService,
+    private readonly embedding: VoiceEmbeddingService,
   ) {}
 
   /** The person's own profile, or the not-enrolled state; a withdrawn row keeps its dates. */
@@ -70,14 +81,17 @@ export class VoiceProfileService {
   }
 
   /**
-   * Enroll, or re-enroll in place: gates → consent version → the file → quality →
-   * upsert → object → job.
+   * Enroll, or re-enroll in place: gates → consent version → the model → the
+   * file → quality → upsert → object → job.
    *
    * Anything before the upsert writes nothing at all, which is why the gates, the
-   * consent version, the missing file and both quality checks all answer before
-   * the row exists. The upsert, the object and the job are one act from the
-   * reader's side: if the object or the queue fails, the row is removed again — a
-   * profile nobody will embed must not read as enrolled.
+   * consent version, the missing artifact, the missing file and both quality
+   * checks all answer before the row exists. The model gate sits before the
+   * file and the quality pass on purpose: probing 30 s of audio for a model that
+   * cannot run wastes the request and would end in a stored sample no vector can
+   * come from (docs/features/89 § Fallback). The upsert, the object and the job
+   * are one act from the reader's side: if the object or the queue fails, the row
+   * is removed again — a profile nobody will embed must not read as enrolled.
    */
   async enroll(
     workspaceId: string,
@@ -91,6 +105,13 @@ export class VoiceProfileService {
         statusCode: 409,
         message: t('error.voice.consentVersion'),
         reason: 'consent-version',
+      });
+    }
+    if (!this.embedding.available()) {
+      throw new ServiceUnavailableException({
+        statusCode: 503,
+        message: t('error.voice.unavailable'),
+        reason: 'model-unavailable',
       });
     }
     if (!file) {
@@ -130,12 +151,12 @@ export class VoiceProfileService {
     });
 
     try {
-      await this.storage.putObjectBytes(
-        this.storage.voiceSampleKey(workspaceId, userId, row.id, sampleExtension(file.originalname)),
-        file.buffer,
-        file.mimetype || 'application/octet-stream',
-      );
-      await this.producer.enqueue(row.id);
+      // One key, used for the write and for the job: the extension is the
+      // client's, the prefix purge is what makes a re-enroll lose the older
+      // object, and the processor reads the key rather than guessing it.
+      const key = this.storage.voiceSampleKey(workspaceId, userId, row.id, sampleExtension(file.originalname));
+      await this.storage.putObjectBytes(key, file.buffer, file.mimetype || 'application/octet-stream');
+      await this.producer.enqueue(row.id, key);
     } catch (error) {
       // The one act half-applied: a row whose sample or job never landed would
       // read as enrolled and never be embedded.
@@ -210,12 +231,7 @@ export class VoiceProfileService {
 
   /** The two gates that close the route, read on execution — a settings change must reach a request in flight. */
   private async assertOpen(workspaceId: string): Promise<void> {
-    if (!this.config.get('VOICE_PROFILES_ENABLED', { infer: true })) throw new NotFoundException();
-    const settings = await this.prisma.workspaceSettings.findUnique({
-      where: { workspaceId },
-      select: { voiceProfiles: true },
-    });
-    if (settings?.voiceProfiles !== 'allow') throw new NotFoundException();
+    if (!(await voiceGateOpen(this.prisma, this.config, workspaceId))) throw new NotFoundException();
   }
 
   /**

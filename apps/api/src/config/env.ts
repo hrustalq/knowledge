@@ -793,6 +793,14 @@ export const envSchema = z.object({
    */
   VOICE_PROFILES_ENABLED: boolish(false),
   /**
+   * Where the exported embedding graph lives (#1557, docs/features/89 § Chosen
+   * model): the directory holding `ecapa.onnx` and its `.data` weights. Empty =
+   * `apps/api/models`, resolved from the app's own location rather than the
+   * cwd — the image copies the pair there, and a local run may point this at a
+   * build's output instead.
+   */
+  VOICE_MODEL_DIR: z.string().default(''),
+  /**
    * Days a note's audio is kept (#1390, docs/features/88 § Deletion row 5). The
    * transcript survives either way, and 0 keeps audio until the note is
    * deleted. Longer than a memo's 30 on purpose: a memo is a meeting someone

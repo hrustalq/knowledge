@@ -276,6 +276,7 @@ describe('POST', () => {
     expect(h.prisma.voiceProfile.upsert).not.toHaveBeenCalled();
     expect(h.put).not.toHaveBeenCalled();
     expect(h.producer.enqueue).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
   });
 
   it('refuses a request with no file with 400 sample-missing, before any quality work', async () => {

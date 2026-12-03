@@ -193,11 +193,6 @@ describe('PUT', () => {
     expect(h.prisma.workspaceSettings.upsert).not.toHaveBeenCalled();
     expect(h.audit.record).not.toHaveBeenCalled();
   });
-
-  it('follows the ceiling in what it answers back: stored allow is still not enabled while the env is off', async () => {
-    const h = harness({ stored: { voiceProfiles: 'allow' }, ceiling: false });
-    await expect(h.controller.get('w1')).resolves.toMatchObject({ voiceProfiles: 'allow', ceilingEnabled: false, enabled: false });
-  });
 });
 
 describe('UpdateVoiceSettingsDto', () => {

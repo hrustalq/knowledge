@@ -158,6 +158,15 @@ describe('the consent text', () => {
     expect(paragraph!.body).toContain('`speechbrain/spkrec-ecapa-voxceleb`')
   })
 
+  it('has a ru form for 2–4 and for 5+, so two enrolled members never read «2 участников»', () => {
+    // The russian rule picks form 0/1/2/3 for 0/1/2–4/5+; three forms would put 2–4 on the 5+ copy.
+    for (const value of [ru.profileSettings.voice.samples, ru.features.voice.count]) {
+      expect(value.split(' | ')).toHaveLength(4)
+    }
+    expect(ru.features.voice.count.split(' | ')[2]).toContain('участника')
+    expect(ru.features.voice.count.split(' | ')[3]).toContain('участников')
+  })
+
   it('splits on a blank line, so a text with more than one block renders as more than one paragraph', () => {
     const paragraphs = consentParagraphs('**Voice recognition.** One.\n\nTwo.')
     expect(paragraphs).toEqual([

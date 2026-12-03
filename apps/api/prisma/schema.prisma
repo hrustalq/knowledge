@@ -4881,6 +4881,10 @@ model Memo {
   triagedAt    DateTime? @map("triaged_at") @db.Timestamptz
   /// SpeakerChoices: { "<speaker label>": userId | null }, the uploader's matches (#880).
   speakers     Json?
+  /// MemoParticipant[] — who the recording says was in the room (#1411/#1413).
+  /// Detail only: the list route omits it, the detail read returns it. An empty
+  /// list means nobody was named, never "unknown".
+  participants Json @default("[]") @map("participants")
   summary      String?
   /// MemoDropped[] — proposals the analysis made and the code refused, with why.
   dropped      Json?

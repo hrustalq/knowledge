@@ -21,6 +21,7 @@ import {
   type MemoDropped,
   type MemoInfo,
   type MemoListResponse,
+  type MemoParticipant,
   type MemoSegment,
   type MemoSource,
   type MemoSpeaker,
@@ -55,6 +56,12 @@ export interface CreateMemoInput {
   /** What the browser read from the file's metadata; the worker's ffprobe has the last word. */
   durationSeconds?: number;
 }
+
+/**
+ * What `memos.participants` stores: `MemoParticipant` without `external`, which
+ * is derived on read and never written (#1413).
+ */
+type StoredParticipant = Omit<MemoParticipant, 'external'>;
 
 /**
  * Memos (#551, docs/features/68), the controller-free half: the REST
@@ -277,6 +284,7 @@ export class MemosService {
     return {
       memo,
       speakers: (await loadSpeakers(this.prisma, row)).speakers,
+      participants: await this.readParticipants(row),
       triage: row.triage && typeof row.triage === 'object' ? (row.triage as unknown as MemoTriage) : null,
       progress: memoProgressFor(
         memo,
@@ -559,6 +567,66 @@ export class MemosService {
     await this.permissions.requireLevel(scope, { type: 'project', id: project.id }, 'view');
     await this.usage.assertWithinBudget(workspaceId, principal.userId);
     return project;
+  }
+
+  /**
+   * Who the recording says was in the room (#1413, docs/features/89 §
+   * Participants), read from the memo's own `participants`. It is not
+   * `loadSpeakers`' answer: that helper resolves a transcript's labels and its
+   * `members` map is empty for a memo with no transcript (`speakers.ts:96`), so
+   * a roster listed before transcription would lose every link. This is its own
+   * membership read — one question, one read — and an id the workspace no
+   * longer holds is dropped here while the stored row stays as it is.
+   */
+  private async readParticipants(row: Pick<Memo, 'workspaceId' | 'participants'>): Promise<MemoParticipant[]> {
+    const people = this.parseParticipants(row.participants);
+    const ids = [...new Set(people.flatMap((person) => (person.userId ? [person.userId] : [])))];
+    const members = ids.length
+      ? new Set(
+          (
+            await this.prisma.workspaceMember.findMany({
+              where: { workspaceId: row.workspaceId, userId: { in: ids } },
+              select: { userId: true },
+            })
+          ).map((member) => member.userId),
+        )
+      : new Set<string>();
+    return people.map((person) => {
+      const userId = person.userId && members.has(person.userId) ? person.userId : null;
+      // Derived here, never stored: a guest who joins or a member who leaves
+      // needs no rewrite of the row.
+      return { ...person, userId, external: userId === null };
+    });
+  }
+
+  /**
+   * The stored `participants`, or `[]`. The list is real only when every entry
+   * is an object with a non-empty string `name` and a `source` of the two known
+   * values; anything else reads as nobody was named, never as a partial list —
+   * the refuse-not-guess rule `notes.service.ts`'s `participantsOf` follows.
+   * Unknown keys are dropped and every absent optional reads `null`, so a
+   * client never has to tell absent from null.
+   */
+  private parseParticipants(value: unknown): StoredParticipant[] {
+    if (!Array.isArray(value)) return [];
+    const people: StoredParticipant[] = [];
+    for (const entry of value) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+      const { name, email, userId, source, trackKey } = entry as Record<string, unknown>;
+      if (typeof name !== 'string' || !name.trim()) return [];
+      // Absent is the one hand-edited-row default; a value that is neither of
+      // the two would be a claim the code cannot check, so it refuses the list.
+      const kind = source === 'manual' || source === 'metadata' ? source : source === undefined ? 'manual' : null;
+      if (!kind) return [];
+      people.push({
+        name,
+        email: typeof email === 'string' ? email : null,
+        userId: typeof userId === 'string' && userId ? userId : null,
+        source: kind,
+        trackKey: typeof trackKey === 'string' && trackKey ? trackKey : null,
+      });
+    }
+    return people;
   }
 
   private async require(principal: Principal, memoId: string): Promise<Memo> {

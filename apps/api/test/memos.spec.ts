@@ -101,6 +101,73 @@ describe('MemosService', () => {
     };
   }
 
+  /**
+   * The roster read (#1413) needs a row and a membership table. The fake applies
+   * the `where` the production line asks for — this workspace, and `userId in` —
+   * so a read that named the wrong workspace, or none, fails instead of passing
+   * on a fixture list returned regardless.
+   */
+  const memberRows = [
+    { workspaceId: 'w1', userId: 'u1' },
+    { workspaceId: 'w1', userId: 'u2' },
+    { workspaceId: 'w2', userId: 'u9' },
+  ];
+
+  const storedMemo = (over: Record<string, unknown> = {}) => ({
+    id: 'm1',
+    workspaceId: 'w1',
+    projectId: 'p1',
+    createdBy: 'u1',
+    title: 'Retro',
+    filename: 'retro.mp3',
+    contentType: 'audio/mpeg',
+    sizeBytes: 10,
+    audioKey: 'workspaces/w1/memos/m1/source.mp3',
+    audioPurgedAt: null,
+    durationSeconds: 60,
+    language: null,
+    status: 'transcribed',
+    stage: null,
+    error: null,
+    transcript: null,
+    type: null,
+    tags: [],
+    triage: null,
+    triagedAt: null,
+    speakers: null,
+    participants: [],
+    summary: null,
+    dropped: null,
+    agentRunId: null,
+    publishedAt: null,
+    locale: 'en',
+    source: 'upload',
+    externalId: null,
+    createdAt: new Date('2026-12-03T10:00:00.000Z'),
+    updatedAt: new Date('2026-12-03T10:00:00.000Z'),
+    ...over,
+  });
+
+  function reader(over: Record<string, unknown> = {}) {
+    const row = storedMemo(over);
+    const prisma = {
+      memo: { findFirst: vi.fn().mockResolvedValue(row) },
+      workspaceMember: {
+        findMany: vi.fn(async ({ where }: { where: { workspaceId: string; userId: { in: string[] } } }) =>
+          memberRows
+            .filter((m) => m.workspaceId === where.workspaceId && where.userId.in.includes(m.userId))
+            .map(({ userId }) => ({ userId })),
+        ),
+      },
+    };
+    const config = { get: (key: string) => env[key] };
+    return {
+      row,
+      prisma,
+      memos: new MemosService(prisma as never, {} as never, {} as never, {} as never, {} as never, config as never, {} as never),
+    };
+  }
+
   it('reads a memo only through its uploader, and answers anyone else with a bare 404', async () => {
     const { prisma, memos } = service();
     await expect(memos.get(member, 'm1')).rejects.toBeInstanceOf(NotFoundException);
@@ -150,6 +217,100 @@ describe('MemosService', () => {
         durationSeconds: 61,
       }),
     ).rejects.toBeInstanceOf(PayloadTooLargeException);
+  });
+
+  it('reads a memo that named nobody as an empty roster, and asks no membership question (#1413)', async () => {
+    // `undefined` is the row a fake built before the column has no key at all.
+    for (const participants of [undefined, null, []]) {
+      const { prisma, memos } = reader(participants === undefined ? {} : { participants });
+      expect((await memos.get(member, 'm1')).participants).toEqual([]);
+      expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('round-trips a stored roster, keeping a member’s link and emitting every field (#1413)', async () => {
+    const { prisma, memos } = reader({
+      participants: [
+        { name: 'Anna Petrova', email: 'anna@example.com', userId: 'u1', source: 'manual' },
+        // `external` is never stored: a stale one is ignored, and so is any unknown key.
+        { name: 'Bob Guest', source: 'metadata', external: true, mystery: 1 },
+        { name: 'Cleo', userId: 'u2', source: 'manual', trackKey: 'track-2', external: true },
+      ],
+    });
+    expect((await memos.get(member, 'm1')).participants).toEqual([
+      { name: 'Anna Petrova', email: 'anna@example.com', userId: 'u1', external: false, source: 'manual', trackKey: null },
+      { name: 'Bob Guest', email: null, userId: null, external: true, source: 'metadata', trackKey: null },
+      { name: 'Cleo', email: null, userId: 'u2', external: false, source: 'manual', trackKey: 'track-2' },
+    ]);
+    // Only the ids a participant named are asked about, in one read.
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({
+      where: { workspaceId: 'w1', userId: { in: ['u1', 'u2'] } },
+      select: { userId: true },
+    });
+  });
+
+  it('drops the link of someone who is not a member of this workspace, leaving the row as stored (#1413)', async () => {
+    // u9 is a member of w2: a real row, the wrong workspace.
+    const stored = [{ name: 'Gone', userId: 'u9', source: 'manual' }];
+    const { row, memos } = reader({ participants: stored });
+    expect((await memos.get(member, 'm1')).participants).toEqual([
+      { name: 'Gone', email: null, userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
+    // The read dropped the link; the row it read is untouched.
+    expect(row.participants).toEqual(stored);
+  });
+
+  it('keeps a member’s link on a memo that has no transcript yet (#1413)', async () => {
+    // The trap: `loadSpeakers` answers an empty `members` map whenever the
+    // transcript has no labels (`speakers.ts:96`), so a roster listed before
+    // transcription loses every link if this read is wired to that map. This
+    // memo has no transcript, and its member must survive.
+    const { prisma, memos } = reader({
+      transcript: null,
+      participants: [{ name: 'Anna Petrova', email: 'anna@example.com', userId: 'u1', source: 'manual' }],
+    });
+    expect((await memos.get(member, 'm1')).participants).toEqual([
+      { name: 'Anna Petrova', email: 'anna@example.com', userId: 'u1', external: false, source: 'manual', trackKey: null },
+    ]);
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads a stored value nobody can parse as no roster, never a partial list (#1413)', async () => {
+    const malformed: unknown[] = [
+      'not a list',
+      { name: 'Anna' },
+      [null],
+      [{ name: 1 }],
+      [{ name: '   ' }],
+      [{ name: 'Anna', source: 'zoom' }],
+      [{ name: 'Anna' }, { name: '' }],
+    ];
+    for (const participants of malformed) {
+      const { prisma, memos } = reader({ participants });
+      expect((await memos.get(member, 'm1')).participants, JSON.stringify(participants)).toEqual([]);
+      expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('keeps only the listed ids this workspace still holds — two rows, one dropped (#1413)', async () => {
+    const { prisma, memos } = reader({
+      participants: [
+        { name: 'Anna', userId: 'u1', source: 'manual' },
+        { name: 'Gone', userId: 'u9', source: 'manual' },
+        { name: 'Bob', source: 'metadata' },
+      ],
+    });
+    const { participants } = await memos.get(member, 'm1');
+    expect(participants.map((p) => [p.name, p.userId, p.external])).toEqual([
+      ['Anna', 'u1', false],
+      ['Gone', null, true],
+      ['Bob', null, true],
+    ]);
+    // The fake applies both predicates the production line names: dropping
+    // `workspaceId` would keep u9, dropping `userId in` would add u2. Either
+    // wrong read changes the rows above.
+    expect(await prisma.workspaceMember.findMany.mock.results[0]!.value).toEqual([{ userId: 'u1' }]);
   });
 });
 

@@ -160,6 +160,8 @@ async function remove() {
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const recording = ref(false)
+/** True between the click and a running recorder: the permission prompt's window, when a second click would leak a stream. */
+const starting = ref(false)
 const elapsed = ref(0)
 const bounds = computed(() => takeBounds(elapsed.value))
 
@@ -182,52 +184,59 @@ function release() {
 }
 
 async function startRecording() {
-  if (!agree.value || busy.value || recording.value) return
+  // `starting` closes the window between the click and `recording`: without it a second click during the
+  // permission prompt opens a second stream, and the first one's recorder and ticker are overwritten and leaked.
+  if (!agree.value || busy.value || recording.value || starting.value) return
+  starting.value = true
   refusal.value = null
-  let opened: MediaStream
   try {
-    opened = await navigator.mediaDevices.getUserMedia({ audio: true })
-  } catch (e) {
-    refusal.value = t('profileSettings.voice.failed', { error: (e as Error).message })
-    return
+    let opened: MediaStream
+    try {
+      opened = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch (e) {
+      refusal.value = t('profileSettings.voice.failed', { error: (e as Error).message })
+      return
+    }
+    // The person can leave while the permission prompt is up: stop what arrived rather than record a page nobody sees.
+    if (disposed) {
+      opened.getTracks().forEach((track) => track.stop())
+      return
+    }
+    stream = opened
+    const chunks: BlobPart[] = []
+    try {
+      // The browser's supported type, never a hard-coded one: Safari records mp4.
+      recorder = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' })
+        : new MediaRecorder(stream)
+    } catch (e) {
+      release()
+      refusal.value = t('profileSettings.voice.failed', { error: (e as Error).message })
+      return
+    }
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data)
+    }
+    recorder.onstop = () => {
+      const type = recorder?.mimeType || 'audio/webm'
+      const file = new File(chunks, 'voice-sample.webm', { type })
+      // Under 30 s there is nothing to send; unmounting mid-take sends nothing either.
+      const send = bounds.value.canStop && !disposed
+      release()
+      if (send) void submit(file)
+    }
+    recorder.start()
+    recording.value = true
+    startedAt = Date.now()
+    elapsed.value = 0
+    ticker = window.setInterval(() => {
+      // Wall clock, not a count of ticks: a throttled tab must not stretch a take.
+      elapsed.value = Math.floor((Date.now() - startedAt) / 1000)
+      if (elapsed.value >= VOICE_MAX_SECONDS) stopTake()
+    }, 250)
+  } finally {
+    starting.value = false
   }
-  // The person can leave while the permission prompt is up: stop what arrived rather than record a page nobody sees.
-  if (disposed) {
-    opened.getTracks().forEach((track) => track.stop())
-    return
-  }
-  stream = opened
-  const chunks: BlobPart[] = []
-  try {
-    // The browser's supported type, never a hard-coded one: Safari records mp4.
-    recorder = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' })
-      : new MediaRecorder(stream)
-  } catch (e) {
-    release()
-    refusal.value = t('profileSettings.voice.failed', { error: (e as Error).message })
-    return
-  }
-  recorder.ondataavailable = (event) => {
-    if (event.data.size > 0) chunks.push(event.data)
-  }
-  recorder.onstop = () => {
-    const type = recorder?.mimeType || 'audio/webm'
-    const file = new File(chunks, 'voice-sample.webm', { type })
-    // Under 30 s there is nothing to send; unmounting mid-take sends nothing either.
-    const send = bounds.value.canStop && !disposed
-    release()
-    if (send) void submit(file)
-  }
-  recorder.start()
-  recording.value = true
-  startedAt = Date.now()
-  elapsed.value = 0
-  ticker = window.setInterval(() => {
-    // Wall clock, not a count of ticks: a throttled tab must not stretch a take.
-    elapsed.value = Math.floor((Date.now() - startedAt) / 1000)
-    if (elapsed.value >= VOICE_MAX_SECONDS) stopTake()
-  }, 250)
 }
 
 function stopTake() {
@@ -292,7 +301,7 @@ onBeforeUnmount(() => {
           <label class="flex items-start gap-2.5">
             <Checkbox
               :model-value="agree"
-              :disabled="busy || recording"
+              :disabled="busy || recording || starting"
               class="mt-0.5"
               @update:model-value="(v) => (agree = v === true)"
             />
@@ -301,11 +310,11 @@ onBeforeUnmount(() => {
 
           <h3 class="text-sm font-medium">{{ t('profileSettings.voice.enroll') }}</h3>
           <div class="flex flex-wrap items-center gap-2">
-            <Button size="sm" :disabled="!agree || busy || recording" @click="startRecording">
+            <Button size="sm" :disabled="!agree || busy || recording || starting" @click="startRecording">
               <Mic class="size-3.5" aria-hidden="true" />
               {{ t('profileSettings.voice.record.start') }}
             </Button>
-            <Button size="sm" variant="outline" :disabled="!agree || busy || recording" @click="pickFile">
+            <Button size="sm" variant="outline" :disabled="!agree || busy || recording || starting" @click="pickFile">
               <Upload class="size-3.5" aria-hidden="true" />
               {{ t('profileSettings.voice.upload') }}
             </Button>
@@ -327,13 +336,13 @@ onBeforeUnmount(() => {
         <div v-if="voiceEnrolled(profile) || voiceWithdrawn(profile)" class="mt-4 flex flex-wrap gap-2 border-t pt-4">
           <!-- A take in flight owns the profile: withdrawing or deleting under it would leave the
                recorder posting an enrollment for a row that no longer exists. -->
-          <Button v-if="voiceEnrolled(profile) && !formOpen" size="sm" variant="outline" :disabled="busy || recording" @click="formOpen = true">
+          <Button v-if="voiceEnrolled(profile) && !formOpen" size="sm" variant="outline" :disabled="busy || recording || starting" @click="formOpen = true">
             {{ t('profileSettings.voice.reEnroll') }}
           </Button>
-          <Button v-if="voiceEnrolled(profile)" size="sm" variant="outline" :disabled="busy || recording" @click="withdraw">
+          <Button v-if="voiceEnrolled(profile)" size="sm" variant="outline" :disabled="busy || recording || starting" @click="withdraw">
             {{ t('profileSettings.voice.withdraw') }}
           </Button>
-          <Button size="sm" variant="outline" :disabled="busy || recording" class="text-destructive" @click="remove">
+          <Button size="sm" variant="outline" :disabled="busy || recording || starting" class="text-destructive" @click="remove">
             <Trash2 class="size-3.5" aria-hidden="true" />
             {{ t('profileSettings.voice.delete') }}
           </Button>

@@ -112,11 +112,13 @@ export class MemosProcessor extends WorkerHost {
           const path = join(dir, `source-${i}`);
           await this.storage.downloadToFile(track.audioKey, path);
           const length = await this.speech.probeSeconds(path);
+          // Probed audio is billed even when the ceiling rejects it, as the
+          // single-file branch has always done (#793).
+          seconds += length;
           // Each track is the whole call for its speaker, so the ceiling is per track, never their sum.
           if (length > this.maxMinutes * 60) {
             throw new Error(t('error.memo.tooLong', { minutes: Math.ceil(length / 60), limit: this.maxMinutes }));
           }
-          seconds += length;
           const result = await this.speech.transcribe({
             path,
             seconds: length,
@@ -265,8 +267,9 @@ export class MemosProcessor extends WorkerHost {
 /**
  * The memo's stored roster as labels (#1415), by the read's own refuse-not-guess
  * rule (`memos.service.ts`'s `parseParticipants`): an entry that is not an object
- * with a non-empty `name` and a known `source` names nobody. A track then falls
- * back to its own key, never to a name half a row supplied.
+ * with a non-empty `name` and a `source` of the two known values names nobody —
+ * an absent `source` reads as `manual`, exactly as that read defaults it. A track
+ * then falls back to its own key, never to a name half a row supplied.
  */
 function participantNames(value: unknown): Array<{ name: string }> {
   if (!Array.isArray(value)) return [];

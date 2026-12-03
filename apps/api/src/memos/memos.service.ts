@@ -280,10 +280,11 @@ export class MemosService {
       total += head.contentLength;
     }
     if (total > this.maxBytes) {
-      // The row goes with nothing left behind: the nominal key was presigned
-      // too, so a caller that PUT it does not leak an object past the delete.
-      for (const track of tracks) await this.storage.deleteObject(track.audioKey).catch(() => undefined);
-      if (row.audioKey) await this.storage.deleteObject(row.audioKey).catch(() => undefined);
+      // Every version, not just a delete marker: the bucket is versioned, and
+      // the row is about to go with nothing left to purge it by (#1415). The
+      // nominal key was presigned too, so a caller that PUT it leaks nothing.
+      for (const track of tracks) await this.storage.purgeObjectVersions(track.audioKey).catch(() => undefined);
+      if (row.audioKey) await this.storage.purgeObjectVersions(row.audioKey).catch(() => undefined);
       await this.prisma.memo.delete({ where: { id: row.id } });
       throw new PayloadTooLargeException(
         t('error.memo.tooLarge', { size: formatBytes(total), limit: formatBytes(this.maxBytes) }),

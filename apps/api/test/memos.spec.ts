@@ -762,7 +762,10 @@ describe('readTracks (#1415)', () => {
 
   it('reads a valid manifest as tracks, unchanged', () => {
     const manifest = [track(), track({ key: 'bob', participantExternalId: 'Bob', audioKey: `${prefix}track-1.wav` })];
-    expect(readTracks(manifest, where)).toEqual({ kind: 'tracks', tracks: manifest });
+    // Frozen: a reader that rewrote its input in place would throw rather than
+    // compare equal to the very array it was handed.
+    const input = manifest.map((entry) => Object.freeze({ ...entry }));
+    expect(readTracks(input, where)).toEqual({ kind: 'tracks', tracks: manifest });
   });
 
   it('refuses a manifest with a bad entry, a duplicate key or a foreign object, never a partial list', () => {
@@ -850,7 +853,8 @@ describe('MemosService tracks (#1415)', () => {
   const project = '22222222-2222-4222-8222-222222222222';
   const manifest = [
     { key: 'ada', participantExternalId: 'ada@example.com', filename: 'Ada.m4a', sizeBytes: 400 },
-    { key: 'bob', participantExternalId: 'Bob', filename: 'bob.wav', sizeBytes: 600 },
+    // 400 + 500 = 900, below the 1000 ceiling, so the sum cannot be a clamped value.
+    { key: 'bob', participantExternalId: 'Bob', filename: 'bob.wav', sizeBytes: 500 },
   ];
   const storedTracks = () => [
     { key: 'ada', participantExternalId: 'ada@example.com', audioKey: 'workspaces/w1/memos/m1/track-0.m4a' },
@@ -870,7 +874,13 @@ describe('MemosService tracks (#1415)', () => {
     let seq = 0;
     const prisma = {
       memo: {
-        findFirst: vi.fn(async ({ where }: { where: { id: string } }) => rows.get(where.id) ?? null),
+        // Both predicates `require` sends: the id, and the uploader unless the
+        // caller is a platform admin. A fake that ignored `createdBy` would let
+        // a dropped predicate pass.
+        findFirst: vi.fn(async ({ where }: { where: { id: string; createdBy?: string } }) => {
+          const row = rows.get(where.id);
+          return row && (!where.createdBy || row.createdBy === where.createdBy) ? row : null;
+        }),
         create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
           const row = {
             status: 'pending',
@@ -1015,18 +1025,18 @@ describe('MemosService tracks (#1415)', () => {
       headers: { 'Content-Type': 'audio/mp4' },
     });
     // The row describes the manifest: first track's name and format, declared sum.
-    expect(answer.memo).toMatchObject({ filename: 'Ada.m4a', contentType: 'audio/mp4', sizeBytes: 1000, title: 'Ada' });
+    expect(answer.memo).toMatchObject({ filename: 'Ada.m4a', contentType: 'audio/mp4', sizeBytes: 900, title: 'Ada' });
     const row = rows.get('m1')!;
     expect(row.audioKey).toBe('workspaces/w1/memos/m1/source.m4a');
     // The server derives each object key under the memo's own prefix; the caller named only `key`.
     expect(row.tracks).toEqual(storedTracks());
     expect(presigns).toEqual([
       { key: 'workspaces/w1/memos/m1/track-0.m4a', type: 'audio/mp4', contentLength: 400 },
-      { key: 'workspaces/w1/memos/m1/track-1.wav', type: 'audio/wav', contentLength: 600 },
-      { key: 'workspaces/w1/memos/m1/source.m4a', type: 'audio/mp4', contentLength: 1000 },
+      { key: 'workspaces/w1/memos/m1/track-1.wav', type: 'audio/wav', contentLength: 500 },
+      { key: 'workspaces/w1/memos/m1/source.m4a', type: 'audio/mp4', contentLength: 900 },
     ]);
     expect(prisma.memo.create).toHaveBeenCalledTimes(1);
-    expect(prisma.memo.create).toHaveBeenCalledWith({ data: expect.objectContaining({ sizeBytes: 1000, filename: 'Ada.m4a' }) });
+    expect(prisma.memo.create).toHaveBeenCalledWith({ data: expect.objectContaining({ sizeBytes: 900, filename: 'Ada.m4a' }) });
   });
 
   it('refuses both sources and neither, writing no row', async () => {
@@ -1071,6 +1081,18 @@ describe('MemosService tracks (#1415)', () => {
     expect(prisma.memo.create).not.toHaveBeenCalled();
   });
 
+  it('reads a tracks memo only through its uploader', async () => {
+    const { memos, rows, storage } = tracksService();
+    rows.set('m1', storedRow());
+    await expect(memos.finalize({ userId: 'u2', isAdmin: false } as Principal, 'm1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(storage.headObject).not.toHaveBeenCalled();
+
+    // A platform admin is not filtered by `createdBy`: `require` sends the id
+    // alone and the same call proceeds to HEAD the tracks.
+    await memos.finalize({ userId: 'admin', isAdmin: true } as Principal, 'm1');
+    expect(storage.headObject).toHaveBeenCalledTimes(2);
+  });
+
   it('finalize HEADs every track, stores their sum and refuses a manifest it cannot read', async () => {
     const { memos, prisma, storage, producer, rows } = tracksService();
     rows.set('m1', storedRow());
@@ -1106,6 +1128,11 @@ describe('MemosService tracks (#1415)', () => {
     const absent = await missing.memos.finalize(uploader, 'm1').catch((error: unknown) => error);
     expect(absent).toBeInstanceOf(BadRequestException);
     expect((absent as Error).message).toBe('error.memo.uploadMissing');
+    // A refused finalize is a 400 that destroys nothing: the row and its
+    // objects stay for the caller to retry.
+    expect(missing.rows.has('m1')).toBe(true);
+    expect(missing.prisma.memo.delete).not.toHaveBeenCalled();
+    expect(missing.storage.purgeObjectVersions).not.toHaveBeenCalled();
     expect(missing.prisma.memo.updateMany).not.toHaveBeenCalled();
     expect(missing.producer.enqueue).not.toHaveBeenCalled();
 
@@ -1115,11 +1142,13 @@ describe('MemosService tracks (#1415)', () => {
     tooLarge.storage.headObject.mockResolvedValue({ contentLength: 600 });
     const refused = await tooLarge.memos.finalize(uploader, 'm1').catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(PayloadTooLargeException);
-    expect(tooLarge.storage.deleteObject.mock.calls.map(([key]) => key)).toEqual([
+    // Every version, not a delete marker: the bucket is versioned and the row goes.
+    expect(tooLarge.storage.purgeObjectVersions.mock.calls.map(([key]) => key)).toEqual([
       'workspaces/w1/memos/m1/track-0.m4a',
       'workspaces/w1/memos/m1/track-1.wav',
       'workspaces/w1/memos/m1/source.m4a',
     ]);
+    expect(tooLarge.storage.deleteObject).not.toHaveBeenCalled();
     expect(tooLarge.prisma.memo.delete).toHaveBeenCalledWith({ where: { id: 'm1' } });
     expect(tooLarge.rows.has('m1')).toBe(false);
     expect(tooLarge.producer.enqueue).not.toHaveBeenCalled();
@@ -1202,7 +1231,11 @@ describe('MemosProcessor tracks (#1415)', () => {
     const prisma = {
       memo: {
         findUnique: vi.fn(async () => row),
-        updateMany: vi.fn(async () => ({ count: 1 })),
+        // The claim's own predicate: a memo outside these statuses is not claimed.
+        updateMany: vi.fn(async ({ where }: { where: { status?: { in?: string[] } } }) => {
+          if (where.status?.in && !where.status.in.includes(row.status as string)) return { count: 0 };
+          return { count: 1 };
+        }),
         update: vi.fn(async ({ data }: { where: { id: string }; data: Record<string, unknown> }) => {
           updates.push(data);
           return row;
@@ -1214,10 +1247,12 @@ describe('MemosProcessor tracks (#1415)', () => {
       provider: 'fake',
       model: 'fake-1',
       speakers: true,
-      probeSeconds: vi.fn(async (path: string) => (path.endsWith('source-1') ? 40 : 60)),
+      probeSeconds: vi.fn(async (path: string): Promise<number> => (path.endsWith('source-1') ? 40 : 60)),
       transcribe: vi.fn(async (request: { path: string; seconds: number; speakers: boolean; voice?: (n: number) => string }) =>
         request.path.endsWith('source-1')
-          ? { segments: [{ i: 0, start: 2, end: 5, text: 'second' }], language: null, costMicros: 0 }
+          // The second track ends later than the last segment of the first
+          // (14 > 12) and says another language: max end and first non-null win.
+          ? { segments: [{ i: 0, start: 2, end: 14, text: 'second' }], language: 'en', costMicros: 0 }
           : {
               segments: [
                 { i: 0, start: 0, end: 4, text: 'first' },
@@ -1235,9 +1270,13 @@ describe('MemosProcessor tracks (#1415)', () => {
   }
 
   it('transcribes each track on its own, labels it and merges the parts chronologically', async () => {
-    const { runner, speech, usage, updates, downloads } = processor(storedRow());
+    const { runner, prisma, speech, usage, updates, downloads } = processor(storedRow());
     await runner.process({ data: { memoId: 'm1' } } as never);
 
+    // The claim names the statuses it takes, and a memo outside them is not transcribed.
+    expect(prisma.memo.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: 'm1', status: { in: ['uploaded', 'failed'] } }) }),
+    );
     // Each track is its own download and its own call: no diarization inside one.
     expect(downloads).toEqual(['workspaces/w1/memos/m1/track-0.m4a', 'workspaces/w1/memos/m1/track-1.wav']);
     expect(speech.transcribe).toHaveBeenCalledTimes(2);
@@ -1249,11 +1288,12 @@ describe('MemosProcessor tracks (#1415)', () => {
     const stored = updates.find((data) => data.status === 'transcribed')!;
     expect(stored.transcript).toEqual([
       { i: 0, start: 0, end: 4, text: 'first', speaker: 'Ada' },
-      { i: 1, start: 2, end: 5, text: 'second', speaker: 'bob' },
+      { i: 1, start: 2, end: 14, text: 'second', speaker: 'bob' },
       { i: 2, start: 10, end: 12, text: 'again', speaker: 'Ada' },
     ]);
-    // The largest end, not the sum of the tracks; the first track that says decides the language.
-    expect(stored.durationSeconds).toBe(12);
+    // The largest end (14), not the last segment's (12) and not the sum of the
+    // tracks; the first track that says decides the language ('ru', not 'en').
+    expect(stored.durationSeconds).toBe(14);
     expect(stored.language).toBe('ru');
     // The usage row bills every second of track audio, so a later failure still records the earlier tracks.
     expect(usage.recordTranscription).toHaveBeenCalledWith(expect.objectContaining({ audioSeconds: 100, ok: true }));
@@ -1285,5 +1325,18 @@ describe('MemosProcessor tracks (#1415)', () => {
     expect(prisma.memo.updateMany).toHaveBeenCalledTimes(1);
     const failure = updates.at(-1)!;
     expect(failure).toMatchObject({ status: 'failed', stage: 'transcribing', error: 'error.memo.tracksInvalid' });
+  });
+
+  it('bills a probed track the ceiling rejects, as the single-file branch does (#793)', async () => {
+    const { runner, speech, usage, updates } = processor(storedRow());
+    // One minute is the ceiling; the first track alone is longer.
+    speech.probeSeconds.mockResolvedValue(90);
+    await runner.process({ data: { memoId: 'm1' } } as never);
+
+    expect(speech.transcribe).not.toHaveBeenCalled();
+    expect(usage.recordTranscription).toHaveBeenCalledWith(
+      expect.objectContaining({ audioSeconds: 90, ok: false, error: 'error.memo.tooLong' }),
+    );
+    expect(updates.at(-1)).toMatchObject({ status: 'failed', stage: 'transcribing', error: 'error.memo.tooLong' });
   });
 });

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBoolean,
   IsEmail,
@@ -159,6 +160,39 @@ export class SaveMemoParticipantsDto {
   participants!: SaveMemoParticipantDto[];
 }
 
+/**
+ * One track of a per-speaker recording (#1415, docs/features/89 § Separate
+ * tracks). Only what the caller can know: the object key is the server's,
+ * derived under the memo's prefix once the memo id exists.
+ */
+export class MemoTrackDto {
+  @ApiProperty({ description: 'Unique within the memo; the speaker label when no participant matches' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(80, { message: vmsg('maxLength') })
+  key!: string;
+
+  @ApiProperty({ description: 'The participant this track belongs to, as the source names them; 1–200 characters' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200, { message: vmsg('maxLength') })
+  participantExternalId!: string;
+
+  @ApiProperty({ description: 'The track file’s name — its extension decides the format, as the memo’s own filename does' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255, { message: vmsg('maxLength') })
+  filename!: string;
+
+  @ApiProperty({ description: 'Claimed size; re-checked against the bucket at finalize' })
+  @IsInt()
+  @IsPositive()
+  sizeBytes!: number;
+}
+
 export class CreateMemoDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
@@ -168,20 +202,36 @@ export class CreateMemoDto {
   @IsUUID()
   projectId!: string;
 
+  @ApiPropertyOptional({
+    type: [MemoTrackDto],
+    description: 'Per-speaker tracks, an alternative to the single file: a memo is one or the other, never both. Up to 50',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => MemoTrackDto)
+  tracks?: MemoTrackDto[];
+
   @ApiProperty({ description: 'Original filename — its extension decides the format' })
+  @ValidateIf((o: CreateMemoDto) => !o.tracks?.length)
   @IsString()
   @IsNotEmpty()
   @MaxLength(255, { message: vmsg('maxLength') })
-  filename!: string;
+  filename?: string;
 
   @ApiProperty()
+  @ValidateIf((o: CreateMemoDto) => !o.tracks?.length)
   @IsString()
-  contentType!: string;
+  contentType?: string;
 
   @ApiProperty({ description: 'Claimed size; re-checked against the bucket at finalize' })
+  @ValidateIf((o: CreateMemoDto) => !o.tracks?.length)
   @IsInt()
   @IsPositive()
-  sizeBytes!: number;
+  sizeBytes?: number;
 
   @ApiPropertyOptional({ description: 'Shown in the list; defaults to the filename without its extension' })
   @IsOptional()

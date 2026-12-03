@@ -8,7 +8,7 @@ import { Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Memo } from '@prisma/client';
-import { GEN_API_COST_CURRENCY, type AgentRunInput } from '@knowledge/contracts';
+import { GEN_API_COST_CURRENCY, type AgentRunInput, type MemoSegment } from '@knowledge/contracts';
 import { AgentProducer } from '../agents/agent.producer.js';
 import { Job } from 'bullmq';
 import type { Env } from '../config/env.js';
@@ -22,6 +22,7 @@ import { t, withLocale } from '../i18n/t.js';
 import { MEMO_RUN_PREFIX } from '../ai/run-privacy.js';
 import { SpeechService } from '../speech/speech.service.js';
 import { MEMO_QUEUE } from './memos.constants.js';
+import { mergeTrackTranscripts, readTracks, trackLabel } from './transcript.js';
 
 /**
  * A memo's transcription (#551, docs/features/68): download → ffprobe the
@@ -80,42 +81,95 @@ export class MemosProcessor extends WorkerHost {
     await withLocale(asLocale(row.locale), () => this.transcribe(row));
   }
 
+  /**
+   * One file or one manifest (#1415): a `tracks` memo is transcribed track by
+   * track, each track labelled by its participant or its key and merged into
+   * one chronological transcript; a mixed file keeps the path it had. The
+   * manifest is read here, so a stored one this code cannot act on fails the
+   * memo instead of transcribing the wrong thing.
+   */
   private async transcribe(row: Memo): Promise<void> {
     const { id: memoId, workspaceId, createdBy: userId, audioKey } = row;
     const dir = await mkdtemp(join(tmpdir(), 'memo-'));
     const started = Date.now();
+    // Every second of audio this attempt probed, across tracks: it is what the
+    // usage row bills, and a file refused before its probe cost nothing.
     let seconds = 0;
     // What the server has charged so far: the service bills each piece into
     // this box, so a later failure records the pieces already answered (#793).
     const bill: { costMicros: number | null } = { costMicros: 0 };
+    // Progress, so the sweeper tells a long recording from a dead worker (#776).
+    const onProgress = () => this.prisma.memo.update({ where: { id: memoId }, data: { updatedAt: new Date() } }).then(() => undefined);
     let failure: string | undefined;
     try {
-      const source = join(dir, 'source');
-      // A Plaud recording the person asked us to transcribe (#864) has no copy here: it is read from Plaud, as them.
-      if (row.source === 'plaud' && row.externalId) await this.downloadFromPlaud(userId, row.externalId, source);
-      else await this.storage.downloadToFile(audioKey, source);
-      seconds = await this.speech.probeSeconds(source);
-      if (seconds > this.maxMinutes * 60) {
-        throw new Error(t('error.memo.tooLong', { minutes: Math.ceil(seconds / 60), limit: this.maxMinutes }));
+      const tracks = readTracks(row.tracks, { workspaceId, memoId });
+      if (tracks.kind === 'invalid') throw new Error(t('error.memo.tracksInvalid'));
+      if (tracks.kind === 'tracks') {
+        const people = participantNames(row.participants);
+        const parts: Array<{ speaker: string; segments: MemoSegment[] }> = [];
+        let language: string | null = null;
+        for (const [i, track] of tracks.tracks.entries()) {
+          const path = join(dir, `source-${i}`);
+          await this.storage.downloadToFile(track.audioKey, path);
+          const length = await this.speech.probeSeconds(path);
+          // Probed audio is billed even when the ceiling rejects it, as the
+          // single-file branch has always done (#793).
+          seconds += length;
+          // Each track is the whole call for its speaker, so the ceiling is per track, never their sum.
+          if (length > this.maxMinutes * 60) {
+            throw new Error(t('error.memo.tooLong', { minutes: Math.ceil(length / 60), limit: this.maxMinutes }));
+          }
+          const result = await this.speech.transcribe({
+            path,
+            seconds: length,
+            // One track is one voice by construction: fixed cuts, no diarization (#1415 decision 8).
+            speakers: false,
+            bill,
+            onProgress,
+          });
+          // The first track that says decides the memo's language; a silent one says nothing.
+          if (language === null) language = result.language;
+          parts.push({ speaker: trackLabel(people, track), segments: result.segments });
+        }
+        const transcript = mergeTrackTranscripts(parts);
+        // The call's length is the last voice's, not the sum of the tracks.
+        const durationSeconds = transcript.length ? Math.round(Math.max(...transcript.map((segment) => segment.end))) : 0;
+        await this.prisma.memo.update({
+          where: { id: memoId },
+          data: {
+            status: 'transcribed',
+            transcript: transcript as unknown as Prisma.InputJsonValue,
+            language,
+            durationSeconds,
+          },
+        });
+      } else {
+        const source = join(dir, 'source');
+        // A Plaud recording the person asked us to transcribe (#864) has no copy here: it is read from Plaud, as them.
+        if (row.source === 'plaud' && row.externalId) await this.downloadFromPlaud(userId, row.externalId, source);
+        else await this.storage.downloadToFile(audioKey, source);
+        seconds = await this.speech.probeSeconds(source);
+        if (seconds > this.maxMinutes * 60) {
+          throw new Error(t('error.memo.tooLong', { minutes: Math.ceil(seconds / 60), limit: this.maxMinutes }));
+        }
+        const result = await this.speech.transcribe({
+          path: source,
+          seconds,
+          speakers: this.speech.speakers,
+          voice: (n) => t('error.memo.speaker', { n }),
+          bill,
+          onProgress,
+        });
+        await this.prisma.memo.update({
+          where: { id: memoId },
+          data: {
+            status: 'transcribed',
+            transcript: result.segments as unknown as Prisma.InputJsonValue,
+            language: result.language,
+            durationSeconds: Math.round(seconds),
+          },
+        });
       }
-      const result = await this.speech.transcribe({
-        path: source,
-        seconds,
-        speakers: this.speech.speakers,
-        voice: (n) => t('error.memo.speaker', { n }),
-        bill,
-        // Progress, so the sweeper tells a long recording from a dead worker (#776).
-        onProgress: () => this.prisma.memo.update({ where: { id: memoId }, data: { updatedAt: new Date() } }).then(() => undefined),
-      });
-      await this.prisma.memo.update({
-        where: { id: memoId },
-        data: {
-          status: 'transcribed',
-          transcript: result.segments as unknown as Prisma.InputJsonValue,
-          language: result.language,
-          durationSeconds: Math.round(seconds),
-        },
-      });
     } catch (error) {
       failure = (error as Error).message || t('error.memo.transcriptionFailed');
     } finally {
@@ -208,4 +262,24 @@ export class MemosProcessor extends WorkerHost {
       data: { status: 'failed', stage, error: message.slice(0, 1000) },
     });
   }
+}
+
+/**
+ * The memo's stored roster as labels (#1415), by the read's own refuse-not-guess
+ * rule (`memos.service.ts`'s `parseParticipants`): an entry that is not an object
+ * with a non-empty `name` and a `source` of the two known values names nobody —
+ * an absent `source` reads as `manual`, exactly as that read defaults it. A track
+ * then falls back to its own key, never to a name half a row supplied.
+ */
+function participantNames(value: unknown): Array<{ name: string }> {
+  if (!Array.isArray(value)) return [];
+  const people: Array<{ name: string }> = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
+    const { name, source } = entry as Record<string, unknown>;
+    if (typeof name !== 'string' || !name.trim()) return [];
+    if (source !== undefined && source !== 'manual' && source !== 'metadata') return [];
+    people.push({ name });
+  }
+  return people;
 }

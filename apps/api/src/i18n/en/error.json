@@ -310,7 +310,9 @@
     "speechServerDown": "The speech server could not be reached. Try again later, or ask an admin to check it.",
     "speechServerRefused": "The speech server refused the recording (HTTP {status}).",
     "analysisFailed": "The memo could not be analysed.",
-    "notRetryable": "Only a failed memo can be retried."
+    "notRetryable": "Only a failed memo can be retried.",
+    "oneSource": "A memo is one recording or a set of per-speaker tracks, never both.",
+    "tracksInvalid": "The track manifest is not one this memo can use: every track needs a unique key and an object under the memo’s own prefix."
   },
   "note": {
     "unsupportedFormat": "{filename} is not a recording a note takes. Accepted: {accepted}.",

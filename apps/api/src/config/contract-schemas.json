@@ -11348,6 +11348,12 @@
           "headers",
           "expiresAt"
         ]
+      },
+      "tracks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoTrackUpload"
+        }
       }
     },
     "required": [
@@ -19382,6 +19388,39 @@
       "transcribe",
       "analyse",
       "publish"
+    ]
+  },
+  "MemoTrackUpload": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "PUT"
+        ]
+      },
+      "headers": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "key",
+      "url",
+      "method",
+      "headers",
+      "expiresAt"
     ]
   },
   "MemoTranscriptionState": {

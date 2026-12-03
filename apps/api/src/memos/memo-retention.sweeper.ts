@@ -6,6 +6,7 @@ import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { MemosProducer } from './memos.producer.js';
+import { readTracks } from './transcript.js';
 import { Ticker } from '../common/ticker.js';
 
 const SWEEP_INTERVAL_MS = 10 * 60_000;
@@ -78,20 +79,23 @@ export class MemoRetentionSweeper implements OnModuleInit, OnModuleDestroy {
             status: { in: ['done', 'failed'] },
             createdAt: { lt: new Date(now.getTime() - this.retentionDays * 86_400_000) },
           },
-          select: { id: true, audioKey: true },
+          select: { id: true, workspaceId: true, audioKey: true, tracks: true },
           take: BATCH,
         });
         for (const memo of expired) {
+          // A tracks memo's objects sit under its own prefix and go with it (#1415).
+          for (const key of trackKeys(memo)) await this.storage.purgeObjectVersions(key);
           await this.storage.purgeObjectVersions(memo.audioKey);
           await this.prisma.memo.update({ where: { id: memo.id }, data: { audioPurgedAt: now } });
         }
       }
       const abandoned = await this.prisma.memo.findMany({
         where: { status: 'pending', createdAt: { lt: new Date(now.getTime() - PENDING_TTL_MS) } },
-        select: { id: true, audioKey: true },
+        select: { id: true, workspaceId: true, audioKey: true, tracks: true },
         take: BATCH,
       });
       for (const memo of abandoned) {
+        for (const key of trackKeys(memo)) await this.storage.purgeObjectVersions(key);
         if (memo.audioKey) await this.storage.purgeObjectVersions(memo.audioKey);
         await this.prisma.memo.deleteMany({ where: { id: memo.id, status: 'pending' } });
       }
@@ -111,4 +115,14 @@ export class MemoRetentionSweeper implements OnModuleInit, OnModuleDestroy {
       }
     });
   }
+}
+
+/**
+ * Every track object a row's manifest names, under the same prefix guard the
+ * reader applies (#1415): a stored manifest this code would refuse names no
+ * object, so a tampered row can never make the sweeper purge a foreign key.
+ */
+function trackKeys(memo: { id: string; workspaceId: string; tracks: unknown }): string[] {
+  const parsed = readTracks(memo.tracks, { workspaceId: memo.workspaceId, memoId: memo.id });
+  return parsed.kind === 'tracks' ? parsed.tracks.map((track) => track.audioKey) : [];
 }

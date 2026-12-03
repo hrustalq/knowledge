@@ -26,6 +26,7 @@ import {
   type MemoSource,
   type MemoSpeaker,
   type MemoTriage,
+  type MemoTrack,
   type MemoType,
   type MemoStatus,
   type MemoTranscriptionState,
@@ -46,13 +47,18 @@ import { MemosProducer } from './memos.producer.js';
 import { stitchTranscript } from '../speech/transcript.js';
 import { formatBytes } from '../common/format-bytes.js';
 import { currentLocale, t } from '../i18n/t.js';
+import type { MemoTrackDto } from './dto/memos.dto.js';
+import { readTracks } from './transcript.js';
 
 export interface CreateMemoInput {
   workspaceId: string;
   projectId: string;
-  filename: string;
-  contentType: string;
-  sizeBytes: number;
+  /** The single file's original name; absent when the memo arrives as tracks. */
+  filename?: string;
+  contentType?: string;
+  sizeBytes?: number;
+  /** Per-speaker tracks, an alternative to the single file (#1415). */
+  tracks?: MemoTrackDto[];
   title?: string;
   /** What the browser read from the file's metadata; the worker's ffprobe has the last word. */
   durationSeconds?: number;
@@ -114,27 +120,57 @@ export class MemosService {
    * Step 1: the row and a presigned PUT. Every refusal that can be known
    * before the upload is made here — a two-hour file told it is the wrong
    * type once it has finished uploading is the rudest thing a form can do.
+   *
+   * A recording arrives as one file or as a manifest of per-speaker tracks,
+   * never both and never neither (#1415): a tracks memo's row describes the
+   * manifest (the first track's name and format, the declared sum), and the
+   * response carries one presigned PUT per track beside the single-file
+   * `upload`, which a tracks caller ignores.
    */
   async create(principal: Principal, input: CreateMemoInput): Promise<CreateMemoResponse> {
     this.assertTranscription();
-    const ext = memoExtensionFor(input.filename, input.contentType);
+    const tracks = input.tracks ?? [];
+    const hasTracks = tracks.length > 0;
+    // The notes precedent (`notes.service.ts`'s `sources !== 1`): one source.
+    if (hasTracks === (input.filename !== undefined)) throw new BadRequestException(t('error.memo.oneSource'));
+    const filename = hasTracks ? tracks[0]!.filename : input.filename!;
+    // A tracks memo has no file of its own: its format is the first track's.
+    const ext = memoExtensionFor(filename, hasTracks ? '' : (input.contentType ?? ''));
     if (!ext) {
       throw new UnsupportedMediaTypeException(
         t('error.memo.unsupportedFormat', {
-          filename: input.filename,
+          filename,
           accepted: MEMO_FORMATS.map((f) => f.extension).join(', '),
         }),
       );
     }
-    if (input.sizeBytes > this.maxBytes) {
+    const sizeBytes = hasTracks ? tracks.reduce((sum, track) => sum + track.sizeBytes, 0) : input.sizeBytes!;
+    if (sizeBytes > this.maxBytes) {
       throw new PayloadTooLargeException(
-        t('error.memo.tooLarge', { size: formatBytes(input.sizeBytes), limit: formatBytes(this.maxBytes) }),
+        t('error.memo.tooLarge', { size: formatBytes(sizeBytes), limit: formatBytes(this.maxBytes) }),
       );
     }
     if (input.durationSeconds !== undefined && input.durationSeconds > this.maxMinutes * 60) {
       throw new PayloadTooLargeException(
         t('error.memo.tooLong', { minutes: Math.ceil(input.durationSeconds / 60), limit: this.maxMinutes }),
       );
+    }
+    // Each track is a recording of its own: its extension decides the format,
+    // and its `key` names one speaker once, so a manifest cannot be ambiguous.
+    const trackExtensions = tracks.map((track) => {
+      const trackExt = memoExtensionFor(track.filename, '');
+      if (!trackExt) {
+        throw new UnsupportedMediaTypeException(
+          t('error.memo.unsupportedFormat', {
+            filename: track.filename,
+            accepted: MEMO_FORMATS.map((f) => f.extension).join(', '),
+          }),
+        );
+      }
+      return trackExt;
+    });
+    if (hasTracks && new Set(tracks.map((track) => track.key)).size !== tracks.length) {
+      throw new BadRequestException(t('error.memo.tracksInvalid'));
     }
     const project = await this.projectFor(principal, input.workspaceId, input.projectId);
 
@@ -146,10 +182,10 @@ export class MemosService {
         workspaceId: input.workspaceId,
         projectId: project.id,
         createdBy: principal.userId,
-        title: (input.title?.trim() || input.filename.replace(/\.[^.]+$/, '')).slice(0, 300),
-        filename: input.filename,
+        title: (input.title?.trim() || filename.replace(/\.[^.]+$/, '')).slice(0, 300),
+        filename,
         contentType,
-        sizeBytes: input.sizeBytes,
+        sizeBytes,
         durationSeconds: input.durationSeconds === undefined ? null : Math.round(input.durationSeconds),
         // Placeholder: the key needs the id the insert just minted.
         audioKey: '',
@@ -158,15 +194,44 @@ export class MemosService {
       },
     });
     const audioKey = this.storage.memoObjectKey(row.workspaceId, row.id, `source${ext}`);
-    const updated = await this.prisma.memo.update({ where: { id: row.id }, data: { audioKey } });
+    // The caller names a track's `key`; the object key is ours, because the
+    // memo id does not exist when the request is made — `track-<i><ext>` is
+    // unique by construction and sits under the memo's own prefix.
+    const manifest: MemoTrack[] | undefined = hasTracks
+      ? tracks.map((track, i) => ({
+          key: track.key,
+          participantExternalId: track.participantExternalId,
+          audioKey: this.storage.memoObjectKey(row.workspaceId, row.id, `track-${i}${trackExtensions[i]!}`),
+        }))
+      : undefined;
+    const updated = await this.prisma.memo.update({
+      where: { id: row.id },
+      data: { audioKey, ...(manifest ? { tracks: manifest as unknown as Prisma.InputJsonValue } : {}) },
+    });
+    const expiresAt = new Date(Date.now() + 900_000).toISOString();
+    const uploads = manifest
+      ? await Promise.all(
+          manifest.map(async (track, i) => {
+            const type = MEMO_FORMATS.find((f) => f.extension === trackExtensions[i])!.contentTypes[0]!;
+            return {
+              key: track.key,
+              url: await this.storage.presignPut(track.audioKey, type, 900, { contentLength: tracks[i]!.sizeBytes }),
+              method: 'PUT' as const,
+              headers: { 'Content-Type': type },
+              expiresAt,
+            };
+          }),
+        )
+      : undefined;
     return {
       memo: toInfo(updated),
       upload: {
-        url: await this.storage.presignPut(audioKey, contentType, 900, { contentLength: input.sizeBytes }),
+        url: await this.storage.presignPut(audioKey, contentType, 900, { contentLength: sizeBytes }),
         method: 'PUT',
         headers: { 'Content-Type': contentType },
-        expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        expiresAt,
       },
+      ...(uploads ? { tracks: uploads } : {}),
     };
   }
 
@@ -174,10 +239,19 @@ export class MemosService {
    * Step 2: the bytes are up. The size is re-read from the bucket rather than
    * trusted — a presigned PUT is a capability, and one that checks only the
    * claimed size checks nothing.
+   *
+   * A tracks memo HEADs every track, refuses the manifest it cannot act on and
+   * applies the byte ceiling to the sum: the row's `sizeBytes` is the whole
+   * recording, and every track is part of it.
    */
   async finalize(principal: Principal, memoId: string): Promise<MemoInfo> {
     const row = await this.require(principal, memoId);
     if (row.status !== 'pending') throw new ConflictException(t('error.memo.alreadyUploaded'));
+    const tracks = readTracks(row.tracks, { workspaceId: row.workspaceId, memoId: row.id });
+    // Refused, not guessed (#1415): an unreadable manifest never falls back to
+    // the single file, where the nominal `audioKey` has no object.
+    if (tracks.kind === 'invalid') throw new BadRequestException(t('error.memo.tracksInvalid'));
+    if (tracks.kind === 'tracks') return this.finalizeTracks(row, tracks.tracks);
     const head = await this.storage.headObject(row.audioKey);
     if (!head) throw new BadRequestException(t('error.memo.uploadMissing'));
     if (head.contentLength > this.maxBytes) {
@@ -195,6 +269,34 @@ export class MemosService {
     if (claimed.count === 0) throw new ConflictException(t('error.memo.alreadyUploaded'));
     await this.producer.enqueue(row.id);
     return toInfo({ ...row, status: 'uploaded', sizeBytes: head.contentLength });
+  }
+
+  /** The tracks half of `finalize`: every object must exist, and the ceiling is the sum of what they weigh. */
+  private async finalizeTracks(row: Memo, tracks: readonly MemoTrack[]): Promise<MemoInfo> {
+    let total = 0;
+    for (const track of tracks) {
+      const head = await this.storage.headObject(track.audioKey);
+      if (!head) throw new BadRequestException(t('error.memo.uploadMissing'));
+      total += head.contentLength;
+    }
+    if (total > this.maxBytes) {
+      // Every version, not just a delete marker: the bucket is versioned, and
+      // the row is about to go with nothing left to purge it by (#1415). The
+      // nominal key was presigned too, so a caller that PUT it leaks nothing.
+      for (const track of tracks) await this.storage.purgeObjectVersions(track.audioKey).catch(() => undefined);
+      if (row.audioKey) await this.storage.purgeObjectVersions(row.audioKey).catch(() => undefined);
+      await this.prisma.memo.delete({ where: { id: row.id } });
+      throw new PayloadTooLargeException(
+        t('error.memo.tooLarge', { size: formatBytes(total), limit: formatBytes(this.maxBytes) }),
+      );
+    }
+    const claimed = await this.prisma.memo.updateMany({
+      where: { id: row.id, status: 'pending' },
+      data: { status: 'uploaded', sizeBytes: total },
+    });
+    if (claimed.count === 0) throw new ConflictException(t('error.memo.alreadyUploaded'));
+    await this.producer.enqueue(row.id);
+    return toInfo({ ...row, status: 'uploaded', sizeBytes: total });
   }
 
   /**
@@ -458,18 +560,30 @@ export class MemosService {
    * The audio — every version of it, since the bucket is versioned — and the
    * row with its transcript. Merge requests it opened are ordinary merge
    * requests and stay; their links to the memo then 404 like any other.
+   *
+   * A tracks memo's manifest holds every object under the memo's prefix, so
+   * the delete purges each track as well as the nominal key (#1415).
    */
   async remove(principal: Principal, memoId: string): Promise<{ deleted: true }> {
     const row = await this.require(principal, memoId);
+    const tracks = readTracks(row.tracks, { workspaceId: row.workspaceId, memoId: row.id });
     await this.prisma.memo.delete({ where: { id: row.id } });
     if (row.audioKey) await this.storage.purgeObjectVersions(row.audioKey).catch(() => undefined);
+    if (tracks.kind === 'tracks') {
+      for (const track of tracks.tracks) await this.storage.purgeObjectVersions(track.audioKey).catch(() => undefined);
+    }
     return { deleted: true };
   }
 
   /** A short-lived read URL: `<audio>` cannot send an Authorization header. */
   async audioUrl(principal: Principal, memoId: string): Promise<string> {
     const row = await this.require(principal, memoId);
-    if (row.audioPurgedAt || row.status === 'pending') throw new GoneException(t('error.memo.audioGone'));
+    // A tracks memo has no single stream (#1415): its audio is N objects, and
+    // nothing in this phase plays them.
+    const tracks = readTracks(row.tracks, { workspaceId: row.workspaceId, memoId: row.id });
+    if (tracks.kind === 'tracks' || row.audioPurgedAt || row.status === 'pending') {
+      throw new GoneException(t('error.memo.audioGone'));
+    }
     return this.storage.presignGet(row.audioKey, {
       filename: `${row.title}${row.audioKey.slice(row.audioKey.lastIndexOf('.'))}`,
       contentType: row.contentType,
@@ -664,6 +778,9 @@ export function transcriptionState(provider: string, baseUrl: string, apiKey: st
 }
 
 function toInfo(row: Omit<Memo, 'transcript' | 'dropped' | 'summary'>): MemoInfo {
+  // A tracks memo has no single stream to offer (#1415); the transcript is its
+  // only playback. `readTracks` is the same guard `audioUrl` and the worker use.
+  const tracks = readTracks(row.tracks, { workspaceId: row.workspaceId, memoId: row.id });
   return {
     memoId: row.id,
     workspaceId: row.workspaceId,
@@ -677,7 +794,7 @@ function toInfo(row: Omit<Memo, 'transcript' | 'dropped' | 'summary'>): MemoInfo
     status: row.status as MemoStatus,
     stage: row.stage,
     error: row.error,
-    audioAvailable: !row.audioPurgedAt && row.status !== 'pending',
+    audioAvailable: !row.audioPurgedAt && row.status !== 'pending' && tracks.kind !== 'tracks',
     source: row.source as MemoSource,
     type: row.type,
     tags: Array.isArray(row.tags) ? (row.tags as string[]) : [],

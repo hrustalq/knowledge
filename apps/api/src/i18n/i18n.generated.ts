@@ -1030,6 +1030,8 @@ export type I18nTranslations = {
             "speechServerRefused": string;
             "analysisFailed": string;
             "notRetryable": string;
+            "oneSource": string;
+            "tracksInvalid": string;
         };
         "note": {
             "unsupportedFormat": string;

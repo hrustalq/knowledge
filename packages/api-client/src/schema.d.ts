@@ -11355,6 +11355,16 @@ export interface components {
             /** @description A memo detected as this type is analysed without waiting for its owner's confirm */
             auto?: boolean;
         };
+        MemoTrackDto: {
+            /** @description Unique within the memo; the speaker label when no participant matches */
+            key: string;
+            /** @description The participant this track belongs to, as the source names them; 1–200 characters */
+            participantExternalId: string;
+            /** @description The track file’s name — its extension decides the format, as the memo’s own filename does */
+            filename: string;
+            /** @description Claimed size; re-checked against the bucket at finalize */
+            sizeBytes: number;
+        };
         CreateMemoDto: {
             /** Format: uuid */
             workspaceId: string;
@@ -11363,6 +11373,8 @@ export interface components {
              * @description The project the memo belongs to; its proposals are filed there
              */
             projectId: string;
+            /** @description Per-speaker tracks, an alternative to the single file: a memo is one or the other, never both. Up to 50 */
+            tracks?: components["schemas"]["MemoTrackDto"][];
             /** @description Original filename — its extension decides the format */
             filename: string;
             contentType: string;
@@ -15097,6 +15109,7 @@ export interface components {
                 };
                 expiresAt: string;
             };
+            tracks?: components["schemas"]["MemoTrackUpload"][];
         };
         CreateMergeRequestResponse: {
             mergeRequest: components["schemas"]["MergeRequestInfo"];
@@ -16917,6 +16930,16 @@ export interface components {
         MemoStatus: "pending" | "uploaded" | "transcribing" | "transcribed" | "review" | "analysing" | "done" | "failed";
         /** @enum {string} */
         MemoStep: "upload" | "transcribe" | "analyse" | "publish";
+        MemoTrackUpload: {
+            key: string;
+            url: string;
+            /** @enum {string} */
+            method: "PUT";
+            headers: {
+                [key: string]: string;
+            };
+            expiresAt: string;
+        };
         MemoTranscriptionState: {
             enabled: boolean;
             /** @enum {string|null} */

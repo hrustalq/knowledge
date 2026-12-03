@@ -60,10 +60,14 @@ describe('the refusal map', () => {
   ]
 
   it('gives every reason the API can send its own line, in both catalogues', () => {
-    for (const reason of reasons) {
+    const keys = reasons.map((reason) => {
       expect(isVoiceRefusal(reason), reason).toBe(true)
-      const key = voiceReasonKey(reason)
-      expect(key, reason).not.toBe('profileSettings.voice.reason.unknown')
+      return voiceReasonKey(reason)
+    })
+    // One key each: a copy-paste that pointed two reasons at one sentence would pass a mere "not unknown".
+    expect(new Set(keys).size).toBe(reasons.length)
+    expect(keys).not.toContain('profileSettings.voice.reason.unknown')
+    for (const key of keys) {
       expect(resolves(en as Record<string, unknown>, key), `en ${key}`).toBe(true)
       expect(resolves(ru as Record<string, unknown>, key), `ru ${key}`).toBe(true)
     }
@@ -73,8 +77,10 @@ describe('the refusal map', () => {
     for (const reason of [undefined, null, 'boom', 'sample-too-short-but-worse']) {
       expect(isVoiceRefusal(reason)).toBe(false)
       expect(voiceReasonKey(reason)).toBe('profileSettings.voice.reason.unknown')
-      // The fallback is copy, not the reason the server sent.
+      // The fallback is copy, not the reason the server sent — and it exists in both catalogues.
       expect(voiceReasonKey(reason)).not.toContain('boom')
+      expect(resolves(en as Record<string, unknown>, voiceReasonKey(reason)), 'en unknown').toBe(true)
+      expect(resolves(ru as Record<string, unknown>, voiceReasonKey(reason)), 'ru unknown').toBe(true)
     }
   })
 })

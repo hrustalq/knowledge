@@ -312,8 +312,8 @@ onBeforeUnmount(() => {
             <input ref="fileInput" type="file" accept="audio/*" class="sr-only" tabindex="-1" @change="onFile" />
           </div>
 
-          <p v-if="recording" class="flex flex-wrap items-center gap-2 text-sm" aria-live="polite">
-            <span>{{ t('profileSettings.voice.record.elapsed', { seconds: elapsed }) }}</span>
+          <p v-if="recording" class="flex flex-wrap items-center gap-2 text-sm">
+            <span aria-live="polite">{{ t('profileSettings.voice.record.elapsed', { seconds: elapsed }) }}</span>
             <Button size="sm" variant="outline" :disabled="!bounds.canStop" @click="stopTake()">
               {{ t('profileSettings.voice.record.stop') }}
             </Button>
@@ -325,13 +325,15 @@ onBeforeUnmount(() => {
         <p v-if="refusal" class="mt-3 text-sm text-destructive" role="alert">{{ refusal }}</p>
 
         <div v-if="voiceEnrolled(profile) || voiceWithdrawn(profile)" class="mt-4 flex flex-wrap gap-2 border-t pt-4">
-          <Button v-if="voiceEnrolled(profile) && !formOpen" size="sm" variant="outline" :disabled="busy" @click="formOpen = true">
+          <!-- A take in flight owns the profile: withdrawing or deleting under it would leave the
+               recorder posting an enrollment for a row that no longer exists. -->
+          <Button v-if="voiceEnrolled(profile) && !formOpen" size="sm" variant="outline" :disabled="busy || recording" @click="formOpen = true">
             {{ t('profileSettings.voice.reEnroll') }}
           </Button>
-          <Button v-if="voiceEnrolled(profile)" size="sm" variant="outline" :disabled="busy" @click="withdraw">
+          <Button v-if="voiceEnrolled(profile)" size="sm" variant="outline" :disabled="busy || recording" @click="withdraw">
             {{ t('profileSettings.voice.withdraw') }}
           </Button>
-          <Button size="sm" variant="outline" :disabled="busy" class="text-destructive" @click="remove">
+          <Button size="sm" variant="outline" :disabled="busy || recording" class="text-destructive" @click="remove">
             <Trash2 class="size-3.5" aria-hidden="true" />
             {{ t('profileSettings.voice.delete') }}
           </Button>

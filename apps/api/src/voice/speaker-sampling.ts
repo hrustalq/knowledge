@@ -47,7 +47,8 @@ const ms = (seconds: number): number => Math.round(seconds * 1000);
  * little speech is never compared at all. Overlapping segments are made disjoint in time order, the first keeping
  * its seconds and the next losing the shared head, so one label can never yield two cuts over one second. And the
  * chosen turns come back in **time order**, although they were chosen longest-first: concatenating them in length
- * order is what would splice the model's clip at its least natural points.
+ * order is what would splice the model's clip at its least natural points. Labels themselves come in the order they
+ * first speak — their earliest start, not the order the array happens to list them in.
  */
 export function planSpeakerSamples(
   segments: readonly SpeakerSegment[],
@@ -57,9 +58,12 @@ export function planSpeakerSamples(
   const maxTurns = options.maxTurns ?? SPEAKER_SAMPLE_MAX_TURNS;
   const minMs = ms(options.minSeconds);
 
-  // Group by label in speaking order. A segment without a speaker is nobody here — diarization did not attribute
-  // it — and a zero, negative or non-finite duration is not speech either (`end > start` rejects NaN too).
+  // Group by label, remembering each label's earliest start: a transcript is normally chronological, but the rule
+  // is "the order they first speak", so an array that lists a later turn first must not reorder the labels.
+  // A segment without a speaker is nobody here — diarization did not attribute it — and a zero, negative or
+  // non-finite duration is not speech either (`end > start` rejects NaN too).
   const byLabel = new Map<string, Array<{ start: number; end: number }>>();
+  const firstSpoke = new Map<string, number>();
   for (const segment of segments) {
     if (!segment.speaker) continue;
     const start = ms(segment.start);
@@ -68,10 +72,12 @@ export function planSpeakerSamples(
     const turns = byLabel.get(segment.speaker);
     if (turns) turns.push({ start, end });
     else byLabel.set(segment.speaker, [{ start, end }]);
+    const first = firstSpoke.get(segment.speaker);
+    if (first === undefined || start < first) firstSpoke.set(segment.speaker, start);
   }
 
   const plans: SpeakerSamplePlan[] = [];
-  for (const [label, turns] of byLabel) {
+  for (const [label, turns] of [...byLabel].sort((a, b) => firstSpoke.get(a[0])! - firstSpoke.get(b[0])!)) {
     const voiced = turns.reduce((sum, turn) => sum + (turn.end - turn.start), 0);
     if (voiced < minMs) continue;
 

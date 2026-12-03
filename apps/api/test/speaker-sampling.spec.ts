@@ -101,9 +101,10 @@ describe('planSpeakerSamples (#1561)', () => {
     expect(plans).toEqual([]);
   });
 
-  it('keeps labels in the order they first speak', () => {
-    const plans = planSpeakerSamples([turn(0, 4, 'Speaker 2'), turn(0, 4, 'Speaker 1')], { minSeconds: 3 });
-    expect(plans.map((p) => p.label)).toEqual(['Speaker 2', 'Speaker 1']);
+  it('keeps labels in the order they first speak, not the order the input lists them', () => {
+    // The later turn is listed first: input order would answer Speaker 2 first.
+    const plans = planSpeakerSamples([turn(10, 14, 'Speaker 2'), turn(0, 4, 'Speaker 1')], { minSeconds: 3 });
+    expect(plans.map((p) => p.label)).toEqual(['Speaker 1', 'Speaker 2']);
   });
 
   it('takes the longest turns up to the cap and returns them in time order', () => {

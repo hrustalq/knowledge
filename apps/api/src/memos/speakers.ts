@@ -88,6 +88,24 @@ export function identifiedSpeakers(speakers: readonly MemoSpeaker[], members: Re
   return speakers.flatMap((s) => (s.userId && members.has(s.userId) ? [{ label: s.label, name: members.get(s.userId)!.slice(0, 80) }] : []));
 }
 
+/**
+ * The workspace's members as `userId -> displayName` (#1416), the one map the
+ * memo read, a Plaud import, a roster write and the tracks worker resolve a
+ * name against — so a match and a suggestion can never mean different people.
+ * Two reads, capped at the 2000 rows the speaker read has always used.
+ */
+export async function memberNames(
+  prisma: {
+    workspaceMember: { findMany(args: object): Promise<Array<{ userId: string }>> };
+    user: { findMany(args: object): Promise<Array<{ id: string; displayName: string }>> };
+  },
+  workspaceId: string,
+): Promise<Map<string, string>> {
+  const rows = await prisma.workspaceMember.findMany({ where: { workspaceId }, select: { userId: true }, take: 2000 });
+  const users = await prisma.user.findMany({ where: { id: { in: rows.map((r) => r.userId) } }, select: { id: true, displayName: true } });
+  return new Map(users.map((u) => [u.id, u.displayName]));
+}
+
 /** The reads `resolveSpeakers` needs, shared by the API's memo read and the worker's secretary run. */
 export async function loadSpeakers(
   prisma: {
@@ -99,17 +117,15 @@ export async function loadSpeakers(
 ): Promise<{ speakers: MemoSpeaker[]; members: Map<string, string> }> {
   const labels = speakerLabels(Array.isArray(memo.transcript) ? (memo.transcript as MemoSegment[]) : []);
   if (!labels.length) return { speakers: [], members: new Map() };
-  const [earlier, rows] = await Promise.all([
+  const [earlier, members] = await Promise.all([
     prisma.memo.findMany({
       where: { workspaceId: memo.workspaceId, projectId: memo.projectId, createdBy: memo.createdBy, id: { not: memo.id }, NOT: { speakers: { equals: null } } },
       orderBy: { updatedAt: 'desc' },
       take: 50,
       select: { speakers: true },
     }),
-    prisma.workspaceMember.findMany({ where: { workspaceId: memo.workspaceId }, select: { userId: true }, take: 2000 }),
+    memberNames(prisma, memo.workspaceId),
   ]);
-  const users = await prisma.user.findMany({ where: { id: { in: rows.map((r) => r.userId) } }, select: { id: true, displayName: true } });
-  const members = new Map(users.map((u) => [u.id, u.displayName]));
   return {
     speakers: resolveSpeakers({
       labels,

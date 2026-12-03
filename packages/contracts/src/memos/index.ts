@@ -270,6 +270,22 @@ export interface MemoParticipant {
   trackKey?: string | null;
 }
 
+/**
+ * One machine answer about a label (#1416, docs/features/89 § Matches). The
+ * exact rungs are `track` and `metadata`, whose `confidence`/`margin`/`model`
+ * are null; `voice` rows are phase 3's. A re-run replaces the array it owns
+ * and never writes `memos.speakers`, the uploader's own statement.
+ */
+export interface SpeakerMatch {
+  label: string;
+  userId: string;
+  confidence: number | null;
+  margin: number | null;
+  model: string | null;
+  evidence: 'track' | 'metadata' | 'voice';
+  decidedAt: string;
+}
+
 export interface MemoDetailResponse {
   memo: MemoInfo;
   /** Null once the memo is done or failed. */

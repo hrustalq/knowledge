@@ -112,6 +112,9 @@ describe('MemosService.importPlaud', () => {
           return row;
         }),
       },
+      // The member map the import's exact rung resolves a named speaker against (#1416).
+      workspaceMember: { findMany: vi.fn().mockResolvedValue([{ userId: 'u2' }]) },
+      user: { findMany: vi.fn().mockResolvedValue([{ id: 'u2', displayName: 'Анна' }]) },
     };
     const permissions = { scopeFor: vi.fn().mockResolvedValue({}), requireLevel: vi.fn().mockResolvedValue(undefined) };
     const usage = { assertWithinBudget: vi.fn().mockResolvedValue(undefined) };
@@ -137,6 +140,10 @@ describe('MemosService.importPlaud', () => {
     expect(rows[0]).toMatchObject({ createdBy: 'u1', source: 'plaud', externalId: 'f1', audioKey: '', projectId: 'p1' });
     expect(JSON.stringify(rows[0].transcript)).not.toContain('anna@example.test');
     expect((rows[0].transcript as Array<{ speaker?: string }>)[0].speaker).toBe('Анна');
+    // Plaud's named transcript is resolved against the member map in the same insert (#1416).
+    expect(rows[0].speakerMatches).toEqual([
+      { label: 'Анна', userId: 'u2', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: expect.any(String) },
+    ]);
     // The title reaches the model outside the untrusted wrapper, so it is never Plaud's text.
     expect(memo.title).toBe('Plaud · 2026-10-28 15:43');
     expect(memo.filename).toBe(recording.name);

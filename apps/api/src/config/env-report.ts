@@ -163,6 +163,9 @@ const GROUP_PREFIXES: Record<string, EnvGroup> = {
   HARVEST_: 'chat',
 
   MEMO_: 'memos',
+  // `voice_profiles` is a memo feature (#1403): the platform ceiling files with
+  // the rest of the call-participant knobs, never under `other`.
+  VOICE_: 'memos',
   // `NOTES_ENABLED`, `NOTE_AUDIO_RETENTION_DAYS` and phase 3.2's
   // `NOTE_AUDIT_MAX_*` caps: both spellings, because a prefix is matched literally.
   NOTES_: 'notes',

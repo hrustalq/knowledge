@@ -47,6 +47,11 @@ export const USER_TEARDOWN = {
   ExternalIdentity: 'delete',
   // A preference of a person who no longer exists has nothing to keep.
   NoteSettings: 'delete',
+  // A member's voice profile (#1403, docs/features/89 § Deletion matrix): the
+  // row goes with the person, and the future account route also runs
+  // `DELETE FROM VoiceProfile WHERE userId = :userId` — the vector is never
+  // left without its row. No route exists yet; this inventory is the contract.
+  VoiceProfile: 'delete',
   // A credential, not the person's work (#1473): an ingestion key nobody can
   // revoke is a way back into notes that no longer have a reader.
   NoteIngestKey: 'delete',

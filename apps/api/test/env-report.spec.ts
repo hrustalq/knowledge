@@ -53,6 +53,8 @@ describe('env report (#1237)', () => {
     expect(envGroupOf('NOTES_ENABLED')).toBe('notes');
     expect(envGroupOf('NOTE_AUDIO_RETENTION_DAYS')).toBe('notes');
     expect(envGroupOf('NOTE_AUDIT_MAX_WORKSPACES')).toBe('notes');
+    // A voice profile is a memo feature (#1403): its ceiling files with the memos page.
+    expect(envGroupOf('VOICE_PROFILES_ENABLED')).toBe('memos');
     // The Zoom grant is the notes feature's, not the connectors page's (#1490).
     expect(envGroupOf('ZOOM_OAUTH_CLIENT_ID')).toBe('notes');
     expect(envGroupOf('ZOOM_OAUTH_CLIENT_SECRET')).toBe('notes');

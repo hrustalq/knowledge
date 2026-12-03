@@ -6,6 +6,7 @@ import {
   normalizeEntityKey,
 } from '@knowledge/contracts';
 import { aclAdmits, UNFILTERED, type DocumentAclFilter } from '../common/document-acl.js';
+import { VOICE_EMBEDDING_DIM } from '../voice/voice.constants.js';
 import { ArcadeClient, ignoreMissingType } from './arcade.client.js';
 import { EntityAliasService } from './entity-alias.service.js';
 import {
@@ -55,10 +56,11 @@ export interface StoredChunk {
 const VECTOR_INDEX = 'Chunk[embedding]';
 /**
  * The vertex types with a vector index: pages' chunks (#304), chat windows
- * (#339), retained memories (#986) and a note's segments (#1395). Code
- * constants, never input.
+ * (#339), retained memories (#986), a note's segments (#1395) and a member's
+ * voice profile (#1403, built at `VOICE_EMBEDDING_DIM`). Code constants, never
+ * input.
  */
-type VectorType = 'Chunk' | 'ChatChunk' | 'MemoryUnit' | 'NoteChunk';
+type VectorType = 'Chunk' | 'ChatChunk' | 'MemoryUnit' | 'NoteChunk' | 'VoiceProfile';
 /**
  * The HNSW search beam (`efSearch`), never below `k`. Measured on the demo
  * corpus (5,936 eligible bge-m3 chunks, 120 title queries, docs/architecture/
@@ -289,7 +291,7 @@ export interface WorkspaceRelationGraph {
  * point for the mandatory server-side workspace predicate (plan.md §6).
  */
 /** Every vertex type that carries `workspaceId` — what a workspace's teardown removes (#479). */
-export const WORKSPACE_VERTEX_TYPES = ['Chunk', 'DocumentRevision', 'Document', 'Entity', 'Community', 'ChatChunk', 'MemoryUnit'] as const;
+export const WORKSPACE_VERTEX_TYPES = ['Chunk', 'DocumentRevision', 'Document', 'Entity', 'Community', 'ChatChunk', 'MemoryUnit', 'VoiceProfile'] as const;
 
 /**
  * The `NoteChunk` type and its plain indexes (#1395, docs/features/88 § The
@@ -315,6 +317,25 @@ const NOTE_CHUNK_DDL = [
   'CREATE INDEX IF NOT EXISTS ON NoteChunk (noteId) NOTUNIQUE',
 ] as const;
 
+/**
+ * The `VoiceProfile` type and its plain indexes (#1403, docs/features/89 §
+ * Voice profiles and § Vector store): one vertex per profile, keyed by the PG
+ * row's `profileId` and stamped `workspaceId` and `userId` so a workspace's
+ * teardown deletes it with the workspace. No `LSM_VECTOR` line: the vector
+ * index is `ensureVectorIndex`'s alone — built at `VOICE_EMBEDDING_DIM`, not at
+ * `EMBEDDINGS_DIM` — so its drop-and-rebuild path stays the single owner and a
+ * text re-embed never touches it.
+ */
+const VOICE_PROFILE_DDL = [
+  'CREATE VERTEX TYPE VoiceProfile IF NOT EXISTS',
+  'CREATE PROPERTY VoiceProfile.profileId IF NOT EXISTS STRING',
+  'CREATE PROPERTY VoiceProfile.workspaceId IF NOT EXISTS STRING',
+  'CREATE PROPERTY VoiceProfile.userId IF NOT EXISTS STRING',
+  'CREATE PROPERTY VoiceProfile.embedding IF NOT EXISTS ARRAY_OF_FLOATS',
+  'CREATE INDEX IF NOT EXISTS ON VoiceProfile (profileId) UNIQUE',
+  'CREATE INDEX IF NOT EXISTS ON VoiceProfile (workspaceId) NOTUNIQUE',
+] as const;
+
 @Injectable()
 export class GraphService {
   private readonly logger = new Logger(GraphService.name);
@@ -337,7 +358,8 @@ export class GraphService {
 
   /**
    * Idempotent DDL, applied on worker boot. `vectorDimension` is
-   * `EMBEDDINGS_DIM`, the one dimension the chunk vector index is built for.
+   * `EMBEDDINGS_DIM`: it builds the four text types' vector indexes, while the
+   * voice index is built at `VOICE_EMBEDDING_DIM` and never joins that loop.
    */
   async ensureSchema(vectorDimension: number): Promise<void> {
     const statements = [
@@ -390,6 +412,7 @@ export class GraphService {
       'CREATE INDEX IF NOT EXISTS ON MemoryUnit (unitId) UNIQUE',
       'CREATE INDEX IF NOT EXISTS ON MemoryUnit (workspaceId) NOTUNIQUE',
       ...NOTE_CHUNK_DDL,
+      ...VOICE_PROFILE_DDL,
     ];
     for (const s of statements) {
       try {
@@ -428,6 +451,9 @@ export class GraphService {
     await this.ensureVectorIndex('ChatChunk', vectorDimension);
     await this.ensureVectorIndex('MemoryUnit', vectorDimension);
     await this.ensureVectorIndex('NoteChunk', vectorDimension);
+    // Its own width (#1403): outside the loop, so a change of EMBEDDINGS_DIM
+    // never rebuilds the voice index at the wrong dimension.
+    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM);
   }
 
   /**
@@ -479,13 +505,14 @@ export class GraphService {
   /**
    * The HNSW index `searchChunks` and `searchRevisionChunks` read (#304).
    *
-   * **One index, one dimension, and the configured one wins.** When
-   * `EMBEDDINGS_DIM` changes, the index is dropped and rebuilt for the new
-   * dimension. ArcadeDB skips every stored vector of another length while it
-   * builds (they stay in the type, unindexed, and updating their other fields
-   * still works), and refuses to insert one afterwards. So during a reindex
-   * the vector leg ranks only the chunks already re-embedded, BM25 finds the
-   * rest, and a stale vector is never compared — the rule the scan applied by
+   * **One index, one dimension, and the configured one wins.** When a type's
+   * configured dimension changes — `EMBEDDINGS_DIM` for the four text types,
+   * `VOICE_EMBEDDING_DIM` for `VoiceProfile` (#1403) — the index is dropped and
+   * rebuilt for the new dimension. ArcadeDB skips every stored vector of another
+   * length while it builds (they stay in the type, unindexed, and updating their
+   * other fields still works), and refuses to insert one afterwards. So during a
+   * reindex the vector leg ranks only the chunks already re-embedded, BM25 finds
+   * the rest, and a stale vector is never compared — the rule the scan applied by
    * skipping lengths that differ from the query's.
    *
    * Never throws: without the index every reader falls back to the scan, and
@@ -493,14 +520,16 @@ export class GraphService {
    */
   private async ensureVectorIndex(type: VectorType, dimension: number): Promise<void> {
     if (!Number.isInteger(dimension) || dimension <= 0) {
-      this.logger.error(`Vector index skipped: EMBEDDINGS_DIM=${dimension} is not a positive integer.`);
+      this.logger.error(`Vector index skipped: the ${type} index's configured dimension ${dimension} is not a positive integer.`);
       return;
     }
     try {
       const current = await this.readVectorIndexDimension(type);
       if (current === dimension) return;
       if (current !== null) {
-        this.logger.warn(`Rebuilding the ${type} vector index: it is for ${current} dimensions, EMBEDDINGS_DIM is ${dimension}.`);
+        this.logger.warn(
+          `Rebuilding the ${type} vector index: it is for ${current} dimensions, the type's configured dimension is ${dimension}.`,
+        );
         await this.arcade.command('sql', `DROP INDEX \`${type}[embedding]\``);
       }
       const started = Date.now();
@@ -1952,8 +1981,18 @@ function holdsForeignWorkspace(value: unknown, workspaceId: string): boolean {
   );
 }
 
-/** The only FROM targets an operator query may name: the types whose rows store `workspaceId` (#589). */
-const OPERATOR_QUERY_TYPES: readonly string[] = [...WORKSPACE_VERTEX_TYPES, ...RELATION_EDGE_TYPES];
+/**
+ * The only FROM targets an operator query may name: the types whose rows store `workspaceId` (#589).
+ *
+ * `VoiceProfile` is swept with its workspace but never queried by a person: an
+ * embedding is biometric, so an operator SQL read would expose it. It stays in
+ * `WORKSPACE_VERTEX_TYPES` for teardown and is filtered out here on purpose —
+ * do not "fix" the two lists back together (#1403).
+ */
+const OPERATOR_QUERY_TYPES: readonly string[] = [
+  ...WORKSPACE_VERTEX_TYPES.filter((t) => t !== 'VoiceProfile'),
+  ...RELATION_EDGE_TYPES,
+];
 
 /**
  * What an operator query may call (#788), lowercase. Not on a list means

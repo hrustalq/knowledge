@@ -364,12 +364,14 @@ kept as external. A memo's list is capped at 100 on the write (#1414), a note's 
 matched person is not notified (#880).
 
 **Stored shape.** The JSON keeps `{ name, email?, userId?, source, trackKey? }` and does **not** store `external`:
-it is derived on read, so it cannot go stale when a guest joins or a member leaves. `notes.participants` today stores
-`{ name }` only — `notes.service.ts:256` writes it, `participantsOf` at `:1030` reads it. The read fills
+it is derived on read, so it cannot go stale when a guest joins or a member leaves. `notes.participants` is written
+name-only by a create and in the full shape by `PUT /v1/notes/:id/participants` (#1551); `parseParticipants` reads it
+and `readParticipants` re-checks every stored `userId`. The read fills
 `email: null`, `userId: null`, `external: true` and `source: 'metadata'` when the note's own `source` is not
-`'manual'`, else `'manual'`; rows written from phase 1 on stamp the field explicitly. `participantsOf` keeps its
-refuse-not-guess rule — an entry that is not an object with a string `name` reads as no participants — and gains the
-optional fields. Widening `NoteParticipant` is additive: no migration, and an old row reads as one external person.
+`'manual'`, else `'manual'`; rows written from phase 1 on stamp the field explicitly. `parseParticipants` keeps its
+refuse-not-guess rule — an entry that is not an object with a non-empty string `name` and a known `source` reads as
+no participants — and gains the optional fields. Widening `NoteParticipant` is additive: no migration, and an old row
+reads as one external person.
 
 ## Matches
 
@@ -650,9 +652,10 @@ every contract it writes is in § Participants and § Matches.
 | session | issue | what it lands |
 | --- | --- | --- |
 | 1.1 — participants schema, contracts and reads | #1413 | `memos.participants` JSONB (default `[]`, no FK), `MemoParticipant`, `GET /v1/memos/:id` returns it; the list route does not |
-| 1.2 — manual participants and email mapping | #1414 | `PUT /v1/memos/:id/participants` (uploader/editor, cap 100) and the note equivalent (owner-only), the verified-email → `userId` mapping, dedupe and the malformed-email refusal |
+| 1.2 — manual participants and email mapping | #1414 | the memo half: `PUT /v1/memos/:id/participants` (uploader/editor, cap 100), the verified-email → `userId` mapping, dedupe and the malformed-email refusal |
 | 1.3 — separate tracks and named attribution | #1415 | the `tracks` manifest, per-track transcription, `memos.tracks` for resume, the mixed-file fallback |
 | 1.4 — named transcript mapping | #1416 | an exact unique name → a `SpeakerMatch` with `evidence: 'metadata'`; an ambiguous name stays a suggestion |
+| 1.5 — the note participants write | #1551 | the note half of 1.2: `PUT /v1/notes/:id/participants` (owner-only, cap 40), the same verified-email mapping and dedupe, the membership re-check on every detail read, and `NoteParticipant` widened additively |
 
 What phase 1 does not touch: no embedding model, no `voice_profiles` row, no vector, no enrollment route, no
 `SPEAKER_AUTO_*` value. `memos.speakers` and `resolveSpeakers`' current behaviour are unchanged, and a memo with no

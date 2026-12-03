@@ -31575,6 +31575,80 @@
         ]
       }
     },
+    "/v1/notes/{id}/participants": {
+      "put": {
+        "operationId": "NotesController_saveParticipants",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveNoteParticipantsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetailResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set who was in the room on this note; replaces the whole list, `[]` clears it, and the answer is the detail with the checked list",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
     "/v1/me/notes/ingest-keys": {
       "get": {
         "operationId": "NoteIngestKeysController_list",
@@ -55294,6 +55368,38 @@
             ]
           }
         }
+      },
+      "SaveNoteParticipantDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "As the list or the recording has it; trimmed, 1–200 characters"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "The address the list gave; trimmed, a blank value means none. A verified member of this note’s workspace becomes `userId`"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "SaveNoteParticipantsDto": {
+        "type": "object",
+        "properties": {
+          "participants": {
+            "description": "The whole list, up to 40 people; an empty list clears it",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveNoteParticipantDto"
+            }
+          }
+        },
+        "required": [
+          "participants"
+        ]
       },
       "CreateNoteIngestKeyDto": {
         "type": "object",
@@ -79216,6 +79322,28 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "userId": {
+            "type": "string",
+            "nullable": true
+          },
+          "external": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "metadata"
+            ]
+          },
+          "trackKey": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [

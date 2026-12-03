@@ -35,6 +35,7 @@ import type { Principal } from '../auth/principal.js';
 import { AccessService } from '../auth/access.service.js';
 import { formatBytes } from '../common/format-bytes.js';
 import { createMasker } from '../common/mask.js';
+import { storedParticipants, type ParticipantInput, type ParticipantRow } from '../common/participants.js';
 import { assertSafeExternalUrl } from '../common/safe-url.js';
 import { t } from '../i18n/t.js';
 import { asLocale } from '../i18n/locale.js';
@@ -284,7 +285,7 @@ export class NotesService {
       const audioKey = this.storage.noteObjectKey(principal.userId, row.id, `source${audioExt}`);
       const updated = await this.prisma.note.update({ where: { id: row.id }, data: { audioKey } });
       return {
-        note: toDetail(updated),
+        note: await this.detail(updated),
         upload: await this.uploadFor(audioKey, noteContentTypeOf(audioExt), dto.audio.sizeBytes),
       };
     }
@@ -312,7 +313,7 @@ export class NotesService {
         return { note: created, job: jobRow };
       });
       await this.producer.enqueue(job.id, note.id);
-      return { note: toDetail(note) };
+      return { note: await this.detail(note) };
     }
     const mask = createMasker();
     const transcript: NoteSegment[] = (dto.transcript ?? []).map((segment) => ({
@@ -356,7 +357,7 @@ export class NotesService {
     // because no other settle can be racing a row this request just inserted.
     await this.index(row.id);
     const flipped = await this.prisma.note.update({ where: { id: row.id }, data: { status: 'ready' } });
-    return { note: toDetail(flipped) };
+    return { note: await this.detail(flipped) };
   }
 
   /**
@@ -393,7 +394,7 @@ export class NotesService {
     }
     const updated = row.audioKey === audioKey ? row : { ...row, audioKey };
     return {
-      note: toDetail(updated),
+      note: await this.detail(updated),
       upload: await this.uploadFor(audioKey, noteContentTypeOf(ext), audio.sizeBytes),
     };
   }
@@ -439,7 +440,7 @@ export class NotesService {
       return tx.noteJob.create({ data: { noteId: row.id, type: 'transcribe' } });
     });
     await this.producer.enqueue(job.id, row.id);
-    return { note: toDetail({ ...row, status: 'transcribing', sizeBytes: head.contentLength, contentType }) };
+    return { note: await this.detail({ ...row, status: 'transcribing', sizeBytes: head.contentLength, contentType }) };
   }
 
   /**
@@ -476,7 +477,7 @@ export class NotesService {
       return tx.noteJob.create({ data: { noteId: row.id, type: 'transcribe' } });
     });
     await this.producer.enqueue(job.id, row.id);
-    return { note: toDetail({ ...row, status: 'transcribing', stage: null, error: null }) };
+    return { note: await this.detail({ ...row, status: 'transcribing', stage: null, error: null }) };
   }
 
   /**
@@ -530,7 +531,7 @@ export class NotesService {
     const queued = await this.prisma.$transaction((tx) => claimAudit(tx, row.id, now));
     if (!queued.jobId) throw new ConflictException(t('error.note.auditRunning'));
     await this.producer.enqueue(queued.jobId, row.id, NOTE_AUDIT_JOB);
-    return { note: toDetail(row) };
+    return { note: await this.detail(row) };
   }
 
   /**
@@ -671,7 +672,7 @@ export class NotesService {
       principal,
       row,
     );
-    return { note: { ...toDetail(row), ...readings } };
+    return { note: { ...(await this.detail(row)), ...readings } };
   }
 
   /**
@@ -748,9 +749,35 @@ export class NotesService {
       }
     }
 
-    if (Object.keys(data).length === 0) return { note: toDetail(row) };
+    if (Object.keys(data).length === 0) return { note: await this.detail(row) };
     const updated = await this.prisma.note.update({ where: { id: row.id }, data });
-    return { note: toDetail(updated) };
+    return { note: await this.detail(updated) };
+  }
+
+  /**
+   * The owner states the note's whole roster (#1551, docs/features/89 §
+   * Participants). `PUT` replaces the list — `[]` clears it — so a metadata
+   * adapter merges in its own session rather than rewriting through a
+   * read-modify-write. An address that is a verified `users.email` of a member
+   * of the note's workspace becomes `userId`; an unfiled note maps nobody,
+   * because there is no workspace to ask. The answer is the read, not the
+   * request: `external` is derived there and a link this workspace no longer
+   * holds is dropped, so the write cannot make a stale link true.
+   *
+   * Nothing else is written: no `speaker_matches`, no transcript, no `source`.
+   * Phase 3 owns the note's voice rung, and a participant is detail — it never
+   * grants access to the note.
+   */
+  async saveParticipants(principal: Principal, id: string, list: readonly ParticipantInput[]): Promise<NoteDetailResponse> {
+    const row = await this.access.require(principal, id);
+    const stored = await storedParticipants(this.prisma, { workspaceId: row.workspaceId, list, source: 'manual' });
+    const updated = await this.prisma.note.update({
+      where: { id: row.id },
+      // An empty list is no list: the column is nullable JSONB, so it clears to
+      // SQL NULL (`DbNull`, never `JsonNull`, which would store a JSON null).
+      data: { participants: stored.length ? (stored as unknown as Prisma.InputJsonValue) : Prisma.DbNull },
+    });
+    return { note: await this.detail(updated) };
   }
 
   /**
@@ -793,6 +820,45 @@ export class NotesService {
       );
     }
     return { deleted: true };
+  }
+
+  /**
+   * The detail every detail-shaped answer returns (#1551): `toDetail`'s base
+   * fields plus the stored roster with its live membership re-check. Async
+   * because that read is a query, so `toDetail` stays the pure base mapping and
+   * no synchronous caller can set `participants` afterwards.
+   */
+  private async detail(row: Note): Promise<NoteDetail> {
+    return { ...toDetail(row), participants: await this.readParticipants(row) };
+  }
+
+  /**
+   * The stored roster with its membership re-check (#1551). Every stored
+   * `userId` is asked of `workspace_members` for the note's workspace in one
+   * read; an id the workspace no longer holds is dropped here while the stored
+   * row keeps it. A note with no workspace asks nothing and drops every link —
+   * there is no membership to prove, and `workspaceId: undefined` would match
+   * every membership this person holds. `external` is derived here, never
+   * stored, so a guest who joins or a member who leaves needs no rewrite.
+   */
+  private async readParticipants(row: Note): Promise<NoteParticipant[] | null> {
+    const people = parseParticipants(row.participants, row.source as NoteSource);
+    if (!people) return null;
+    const ids = [...new Set(people.flatMap((person) => (person.userId ? [person.userId] : [])))];
+    const members = ids.length && row.workspaceId
+      ? new Set(
+          (
+            await this.prisma.workspaceMember.findMany({
+              where: { workspaceId: row.workspaceId, userId: { in: ids } },
+              select: { userId: true },
+            })
+          ).map((member) => member.userId),
+        )
+      : new Set<string>();
+    return people.map((person) => {
+      const userId = person.userId && members.has(person.userId) ? person.userId : null;
+      return { ...person, userId, external: userId === null };
+    });
   }
 
   /**
@@ -1012,29 +1078,47 @@ export function toInfo(row: NoteRow): NoteInfo {
 }
 
 /**
- * The detail carries the transcript and who was in the room; `locale` stays off
- * the wire (docs/features/88). Both of the detail's own fields are parsed, never
- * passed through: the list's `toInfo` must not grow either.
+ * The detail's base fields: the row plus its transcript. `participants` is the
+ * async `detail`'s (#1551) — it costs a membership read, so a synchronous
+ * mapping must not pretend to answer it.
  */
 function toDetail(row: Note): NoteDetail {
-  return { ...toInfo(row), transcript: transcriptOf(row.transcript), participants: participantsOf(row.participants) };
+  return { ...toInfo(row), transcript: transcriptOf(row.transcript) };
 }
 
 /**
- * The stored `participants`, or null (#1474). The list is real only when every
- * entry is an object with a string `name`; anything else reads as no
+ * The stored `participants`, or null (#1551). The list is real only when every
+ * entry is an object with a non-empty string `name` and a `source` that is
+ * absent or one of the two known values; anything else reads as no
  * participants, never as a partial list — a stored jsonb nobody can parse must
  * not become a claim on the wire, the same refuse-not-guess rule `auditScopeOf`
- * follows. A note with none stores SQL NULL, and so does an empty list.
+ * follows.
+ *
+ * Absent optional fields read null; an absent `source` is derived from the
+ * note's own, so a row written before the widening (`{ name }` only) reads as
+ * one external person of this note's provenance — `manual` for a typed note,
+ * `metadata` for anything a source system pushed. An unknown `source` refuses
+ * the list. An empty array is the note's one empty state and reads null, as a
+ * cleared list stores SQL NULL.
  */
-function participantsOf(value: unknown): NoteParticipant[] | null {
-  if (!Array.isArray(value)) return null;
-  const people: NoteParticipant[] = [];
+function parseParticipants(value: unknown, noteSource: NoteSource): ParticipantRow[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const people: ParticipantRow[] = [];
   for (const entry of value) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
-    const { name } = entry as { name?: unknown };
-    if (typeof name !== 'string') return null;
-    people.push({ name });
+    const { name, email, userId, source, trackKey } = entry as Record<string, unknown>;
+    if (typeof name !== 'string' || !name.trim()) return null;
+    // Absent is the one hand-written-row default; a value that is neither of
+    // the two would be a claim the code cannot check, so it refuses the list.
+    const kind = source === 'manual' || source === 'metadata' ? source : source === undefined ? (noteSource === 'manual' ? 'manual' : 'metadata') : null;
+    if (!kind) return null;
+    people.push({
+      name,
+      email: typeof email === 'string' ? email : null,
+      userId: typeof userId === 'string' && userId ? userId : null,
+      source: kind,
+      trackKey: typeof trackKey === 'string' && trackKey ? trackKey : null,
+    });
   }
   return people;
 }

@@ -5750,6 +5750,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/notes/{id}/participants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set who was in the room on this note; replaces the whole list, `[]` clears it, and the answer is the detail with the checked list */
+        put: operations["NotesController_saveParticipants"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/notes/ingest-keys": {
         parameters: {
             query?: never;
@@ -11528,6 +11545,16 @@ export interface components {
             projectId?: string | null;
             /** @description The audit narrow; null clears it, which reads as all */
             auditScope?: components["schemas"]["NoteAuditScopeDto"] | null;
+        };
+        SaveNoteParticipantDto: {
+            /** @description As the list or the recording has it; trimmed, 1–200 characters */
+            name: string;
+            /** @description The address the list gave; trimmed, a blank value means none. A verified member of this note’s workspace becomes `userId` */
+            email?: string | null;
+        };
+        SaveNoteParticipantsDto: {
+            /** @description The whole list, up to 40 people; an empty list clears it */
+            participants: components["schemas"]["SaveNoteParticipantDto"][];
         };
         CreateNoteIngestKeyDto: {
             /**
@@ -17380,6 +17407,12 @@ export interface components {
         };
         NoteParticipant: {
             name: string;
+            email?: string | null;
+            userId?: string | null;
+            external?: boolean;
+            /** @enum {string} */
+            source?: "manual" | "metadata";
+            trackKey?: string | null;
         };
         NoteProviderCheckResponse: {
             ok: boolean;
@@ -38881,6 +38914,52 @@ export interface operations {
         requestBody?: never;
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetailResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    NotesController_saveParticipants: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveNoteParticipantsDto"];
+            };
+        };
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

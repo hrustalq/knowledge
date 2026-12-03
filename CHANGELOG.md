@@ -48,6 +48,17 @@ in the pull request that introduces them — see
   rung, replacing the rows it owns while a phase-3 `voice` row survives; `memos.speakers` is never written by a
   machine and the notes column has no writer until phase 3's voice rung.
 
+- **A note's owner sets its participant list, and every detail reads it back checked (#1551).** `PUT
+  /v1/notes/:id/participants` replaces the whole roster — up to 40 people, and `[]` clears it — and answers with the
+  note's detail. An address that is a **verified** `users.email` of a member of the note's workspace becomes
+  `userId`; an unfiled note maps nobody, a guest, an unknown or an unverified address stays external, a duplicate
+  address or folded name collapses to its first entry, and a malformed address is refused, never dropped. Every
+  detail answer re-checks each stored link against `workspace_members`, so a member who leaves loses `userId` on the
+  next read while the stored row keeps it, and `external` is derived, never stored. `NoteParticipant` gains `email`,
+  `userId`, `external`, `source` and `trackKey` additively; an old `{ name }` row reads as one external person whose
+  `source` is the note's own. The write touches no `speaker_matches`, transcript or `source` — phase 3 owns the note's
+  voice rung.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

@@ -1,5 +1,5 @@
 import type { MemoSegment, MemoTrack } from '@knowledge/contracts';
-import { foldName } from './speakers.js';
+import { foldName } from '../common/text.js';
 
 /**
  * A memo that arrived as separate tracks (#1415, docs/features/89 § Separate

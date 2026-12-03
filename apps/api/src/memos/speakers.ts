@@ -1,4 +1,5 @@
 import type { MemoSegment, MemoSpeaker } from '@knowledge/contracts';
+import { foldName } from '../common/text.js';
 
 /**
  * Matching a memo's speakers to people (#880). Pure: the rules are here so
@@ -76,12 +77,6 @@ function byName(label: string, members: ReadonlyMap<string, string>): string | n
   const first = hits((name) => name.split(' ')[0] === wanted);
   return first.length === 1 ? first[0]! : null;
 }
-/**
- * A name as a comparison key: NFC, trimmed, lower-cased, inner whitespace
- * collapsed. Two names that fold to the same string are the same label, and a
- * display name never resolves an id on its own.
- */
-export const foldName = (text: string): string => text.normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
 
 /** What the secretary is told: only matches that hold, as names. */
 export function identifiedSpeakers(speakers: readonly MemoSpeaker[], members: ReadonlyMap<string, string>): Array<{ label: string; name: string }> {

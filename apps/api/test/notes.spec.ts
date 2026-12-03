@@ -277,9 +277,9 @@ function fakeMemberships(members: Array<{ userId: string; workspaceId: string; r
 /**
  * `user.findMany` as the participant mapping asks it (#1551): the folded
  * addresses, a proven address, and membership of the resource's workspace.
- * Every predicate the production line sends is applied — a fake that answered
- * its fixtures regardless would make “an unverified address stays external”
- * pass over a query that never asked about verification.
+ * Every predicate the production line sends is applied rather than assumed, so
+ * an unverified, non-member or unknown fixture is excluded only for the reason
+ * the query itself gives. The exact `where` is asserted beside the fixtures.
  */
 function fakeUsers(users: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[] }>) {
   return vi.fn(
@@ -841,7 +841,12 @@ describe('note participants (#1551)', () => {
     expect(note.participants).toEqual([
       { name: 'Ada', email: 'ada@example.com', userId: null, external: true, source: 'manual', trackKey: null },
     ]);
-    expect(row.participants).toEqual(stored);
+    // The expected value is written out rather than reusing the fixture array,
+    // so an in-place mutation of the stored entry fails here instead of
+    // matching through a shared reference.
+    expect(row.participants).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: 'u1', source: 'manual', trackKey: null },
+    ]);
   });
 
   it('a note with no workspace drops every link and asks no membership question', async () => {
@@ -854,6 +859,8 @@ describe('note participants (#1551)', () => {
     expect(note.participants).toEqual([
       { name: 'Ada', email: null, userId: null, external: true, source: 'manual', trackKey: null },
     ]);
+    // The row keeps its link; only the read withheld it, and it asked nobody.
+    expect(row.participants).toEqual([{ name: 'Ada', userId: 'u1', source: 'manual' }]);
     expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
   });
 

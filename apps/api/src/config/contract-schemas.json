@@ -18961,6 +18961,12 @@
           "$ref": "#/components/schemas/MemoSpeaker"
         }
       },
+      "participants": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoParticipant"
+        }
+      },
       "triage": {
         "anyOf": [
           {
@@ -18996,6 +19002,7 @@
       "memo",
       "progress",
       "speakers",
+      "participants",
       "triage",
       "transcript",
       "summary",
@@ -19147,6 +19154,41 @@
       "memos",
       "transcription",
       "limits"
+    ]
+  },
+  "MemoParticipant": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string",
+        "nullable": true
+      },
+      "userId": {
+        "type": "string",
+        "nullable": true
+      },
+      "external": {
+        "type": "boolean"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "metadata"
+        ]
+      },
+      "trackKey": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "name",
+      "external",
+      "source"
     ]
   },
   "MemoProgress": {

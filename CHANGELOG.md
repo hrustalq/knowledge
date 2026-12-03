@@ -15,6 +15,14 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- **A memo's detail read names who was in the room (#1413).** `memos.participants` stores the roster the recording
+  says attended — `{ name, email?, userId?, source, trackKey? }` — and `GET /v1/memos/:id` returns it with
+  `external` derived on every read as "not a member of this workspace", so a guest who joins or a member who leaves
+  needs no rewrite of the row. The list route omits it, and a memo that named nobody reads `[]`. Nothing writes the
+  column yet: the manual list and the verified-email mapping arrive with #1414.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

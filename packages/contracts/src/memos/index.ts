@@ -219,12 +219,38 @@ export interface MemoSpeakersResponse {
   speakers: MemoSpeaker[];
 }
 
+/**
+ * A person the recording says was in the room (#1413, docs/features/89 §
+ * Participants). Detail only: a participant never grants access to the memo,
+ * and `name` is a label the source made, not an identity.
+ */
+export interface MemoParticipant {
+  /** A label the source gave; nothing is resolved from it. */
+  name: string;
+  /** As the source gave it, never validated as deliverable. */
+  email?: string | null;
+  /**
+   * A workspace member resolved from a **verified** email at write time, never
+   * from a display name. The detail read re-checks membership and drops the
+   * link when the person has left.
+   */
+  userId?: string | null;
+  /** Derived on read as `userId === null`; never stored. */
+  external: boolean;
+  /** How the person arrived; a provider name is not a value here. */
+  source: 'manual' | 'metadata';
+  /** Only when this person's audio arrived as its own track. */
+  trackKey?: string | null;
+}
+
 export interface MemoDetailResponse {
   memo: MemoInfo;
   /** Null once the memo is done or failed. */
   progress: MemoProgress | null;
   /** One entry per speaker label in the transcript, in the order they first speak. */
   speakers: MemoSpeaker[];
+  /** Who the recording says was in the room (#1413). `[]` when nobody was named; the list route omits it. */
+  participants: MemoParticipant[];
   /** The suggestion a memo in `review` is waiting on; null when triage did not run or suggested nothing. */
   triage: MemoTriage | null;
   transcript: MemoSegment[];

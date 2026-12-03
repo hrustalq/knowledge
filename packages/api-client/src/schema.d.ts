@@ -16795,6 +16795,7 @@ export interface components {
             memo: components["schemas"]["MemoInfo"];
             progress: components["schemas"]["MemoProgress"] | null;
             speakers: components["schemas"]["MemoSpeaker"][];
+            participants: components["schemas"]["MemoParticipant"][];
             triage: components["schemas"]["MemoTriage"] | null;
             transcript: components["schemas"]["MemoSegment"][];
             summary: string | null;
@@ -16834,6 +16835,15 @@ export interface components {
                 maxBytes: number;
                 maxMinutes: number;
             };
+        };
+        MemoParticipant: {
+            name: string;
+            email?: string | null;
+            userId?: string | null;
+            external: boolean;
+            /** @enum {string} */
+            source: "manual" | "metadata";
+            trackKey?: string | null;
         };
         MemoProgress: {
             step: components["schemas"]["MemoStep"];

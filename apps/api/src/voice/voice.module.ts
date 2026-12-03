@@ -7,6 +7,8 @@ import { VoiceController } from './voice.controller.js';
 import { VoiceEmbeddingModule } from './voice-embedding.module.js';
 import { VoiceQualityService } from './voice-quality.js';
 import { VoiceQueueModule } from './voice-queue.module.js';
+import { VoiceSettingsController } from './voice-settings.controller.js';
+import { VoiceSettingsService } from './voice-settings.service.js';
 import { VoiceProfileService } from './voice.service.js';
 
 /**
@@ -15,8 +17,9 @@ import { VoiceProfileService } from './voice.service.js';
  *
  * `VoiceProfileService` is exported for `WorkspacesService.removeMember`: leaving a
  * workspace takes that workspace's profile with it, and the delete order (vector,
- * sample versions, row) must have one owner. `VoiceQualityService` stays private —
- * the ffprobe/ffmpeg gate is only ever the enrollment route's.
+ * sample versions, row) must have one owner. `VoiceQualityService` and
+ * `VoiceSettingsService` stay private — the ffprobe/ffmpeg gate and the workspace
+ * switch are only ever their own controllers'.
  *
  * `VoiceEmbeddingModule` is here for the route's 503 — `available()`, which is
  * two `existsSync` calls and never loads the native runtime. The consumer is
@@ -24,8 +27,8 @@ import { VoiceProfileService } from './voice.service.js';
  */
 @Module({
   imports: [PrismaModule, AuthCoreModule, GraphModule, StorageModule, VoiceQueueModule, VoiceEmbeddingModule],
-  controllers: [VoiceController],
-  providers: [VoiceProfileService, VoiceQualityService],
+  controllers: [VoiceController, VoiceSettingsController],
+  providers: [VoiceProfileService, VoiceQualityService, VoiceSettingsService],
   exports: [VoiceProfileService],
 })
 export class VoiceModule {}

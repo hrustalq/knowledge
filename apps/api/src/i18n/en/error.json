@@ -356,7 +356,8 @@
     "sampleSilent": "That recording has no audible speech in it. Check the microphone and record again.",
     "sampleClipped": "That recording is distorted — the level is too high. Record again, further from the microphone.",
     "sampleUnreadable": "That file could not be read as audio. Try another format.",
-    "unavailable": "Voice enrollment is not available right now: this server cannot compute a voice signature. Nothing was stored."
+    "unavailable": "Voice enrollment is not available right now: this server cannot compute a voice signature. Nothing was stored.",
+    "ceilingOff": "Voice recognition is turned off on this server (`VOICE_PROFILES_ENABLED=false`). Nothing was changed."
   },
   "ingestionJob": {
     "notFound": "Ingestion job {id} not found"

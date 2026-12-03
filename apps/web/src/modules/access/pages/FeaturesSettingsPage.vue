@@ -15,6 +15,7 @@ import { usePermission } from '@/stores/permissions'
 import { useFeaturesStore } from '@/stores/features'
 import FeatureSections from '../components/FeatureSections.vue'
 import PurposeUses from '../components/PurposeUses.vue'
+import VoiceRecognitionPanel from '../components/VoiceRecognitionPanel.vue'
 import { usePurposeDraft } from '../model/purpose-draft'
 import { PURPOSE_SETUP_PATH } from '../model/purpose-setup-path'
 
@@ -109,5 +110,10 @@ async function save() {
         </Button>
       </div>
     </form>
+
+    <!-- The voice switch is its own write and saves on change, so it sits after
+         the purpose/features form rather than inside it; `v-if` keeps the GET
+         from running for a member who cannot change it. -->
+    <VoiceRecognitionPanel v-if="isWorkspaceAdmin" />
   </div>
 </template>

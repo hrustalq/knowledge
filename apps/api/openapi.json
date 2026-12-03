@@ -267,6 +267,7 @@
                 "workspace.created",
                 "workspace.features_updated",
                 "workspace.purpose_updated",
+                "workspace.voice_profiles_updated",
                 "publishing.settings_updated",
                 "api-key.created",
                 "api-key.revoked",
@@ -565,6 +566,7 @@
                 "workspace.created",
                 "workspace.features_updated",
                 "workspace.purpose_updated",
+                "workspace.voice_profiles_updated",
                 "publishing.settings_updated",
                 "api-key.created",
                 "api-key.revoked",
@@ -847,6 +849,7 @@
                 "workspace.created",
                 "workspace.features_updated",
                 "workspace.purpose_updated",
+                "workspace.voice_profiles_updated",
                 "publishing.settings_updated",
                 "api-key.created",
                 "api-key.revoked",
@@ -1136,6 +1139,7 @@
                 "workspace.created",
                 "workspace.features_updated",
                 "workspace.purpose_updated",
+                "workspace.voice_profiles_updated",
                 "publishing.settings_updated",
                 "api-key.created",
                 "api-key.revoked",
@@ -7467,6 +7471,142 @@
           }
         },
         "summary": "Withdraw consent (?mode=withdraw, the row stays) or delete my profile and its sample",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/workspaces/{id}/voice-settings": {
+      "get": {
+        "operationId": "VoiceSettingsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSettingsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The workspace's voice switch, the deployment's ceiling and the enrolled count",
+        "tags": [
+          "voice"
+        ]
+      },
+      "put": {
+        "operationId": "VoiceSettingsController_set",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateVoiceSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSettingsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Turn voice enrollment on or off for the workspace; refused while the env ceiling is off",
         "tags": [
           "voice"
         ]
@@ -50413,6 +50553,22 @@
           "consentVersion"
         ]
       },
+      "UpdateVoiceSettingsDto": {
+        "type": "object",
+        "properties": {
+          "voiceProfiles": {
+            "type": "string",
+            "enum": [
+              "allow"
+            ],
+            "nullable": true,
+            "description": "`'allow'` turns voice recognition on for this workspace; `null` turns it off."
+          }
+        },
+        "required": [
+          "voiceProfiles"
+        ]
+      },
       "PurposeInterviewDto": {
         "type": "object",
         "properties": {
@@ -87841,6 +87997,41 @@
           "sampleCount",
           "consentedAt",
           "revokedAt"
+        ]
+      },
+      "VoiceProfilesPolicy": {
+        "type": "string",
+        "enum": [
+          "allow",
+          null
+        ],
+        "nullable": true
+      },
+      "VoiceSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "voiceProfiles": {
+            "$ref": "#/components/schemas/VoiceProfilesPolicy"
+          },
+          "ceilingEnabled": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "enrolledCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "voiceProfiles",
+          "ceilingEnabled",
+          "enabled",
+          "enrolledCount"
         ]
       },
       "WebAccessDenial": {

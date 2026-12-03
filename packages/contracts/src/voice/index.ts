@@ -20,3 +20,19 @@ export interface VoiceProfileState {
   revokedAt: string | null;
 }
 export interface VoiceProfileResponse { profile: VoiceProfileState }
+
+/** The workspace's stored voice policy: `null` off, `'allow'` on. Anything else reads as off. */
+export type VoiceProfilesPolicy = 'allow' | null;
+
+/** *GET | PUT /v1/workspaces/{id}/voice-settings* (workspace admin): the switch, the ceiling and the count. */
+export interface VoiceSettingsResponse {
+  workspaceId: string;
+  /** Stored `workspace_settings.voice_profiles`: `null` off, `'allow'` on. */
+  voiceProfiles: VoiceProfilesPolicy;
+  /** The deployment's ceiling (`VOICE_PROFILES_ENABLED`); false makes the switch unavailable. */
+  ceilingEnabled: boolean;
+  /** The effective state: the ceiling and the stored policy both on. */
+  enabled: boolean;
+  /** Active consent rows (`revokedAt` null): a count, never who, and never a vector. */
+  enrolledCount: number;
+}

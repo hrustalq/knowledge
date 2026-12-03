@@ -29645,6 +29645,41 @@
       "revokedAt"
     ]
   },
+  "VoiceProfilesPolicy": {
+    "type": "string",
+    "enum": [
+      "allow",
+      null
+    ],
+    "nullable": true
+  },
+  "VoiceSettingsResponse": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "voiceProfiles": {
+        "$ref": "#/components/schemas/VoiceProfilesPolicy"
+      },
+      "ceilingEnabled": {
+        "type": "boolean"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "enrolledCount": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "workspaceId",
+      "voiceProfiles",
+      "ceilingEnabled",
+      "enabled",
+      "enrolledCount"
+    ]
+  },
   "WebAccessDenial": {
     "type": "string",
     "enum": [

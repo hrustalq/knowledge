@@ -4885,6 +4885,10 @@ model Memo {
   /// Detail only: the list route omits it, the detail read returns it. An empty
   /// list means nobody was named, never "unknown".
   participants Json @default("[]") @map("participants")
+  /// SpeakerMatch[] — the machine's answers (#1416): track/metadata rows from
+  /// phase 1, voice rows from phase 3. Never conflated with `speakers`, the
+  /// uploader's own statement.
+  speakerMatches Json @default("[]") @map("speaker_matches")
   /// MemoTrack[] — the per-speaker manifest of a recording that arrived as
   /// separate tracks (#1415). Null = no manifest: the mixed file takes today's
   /// path. Stored so a retry resumes what it already transcribed.
@@ -5031,6 +5035,10 @@ model Note {
   /// NoteParticipant[] — what the source system said about who was in the
   /// room; detail only, null when none.
   participants Json? @map("participants")
+  /// SpeakerMatch[] — the machine's answers (#1416): track/metadata rows from
+  /// phase 1, voice rows from phase 3. Never conflated with `speakers`, the
+  /// uploader's own statement.
+  speakerMatches Json @default("[]") @map("speaker_matches")
   summary    String?
   /// The auditor's error analysis: { wentWrong, cause, fix, findingIds }, the
   /// last successful pass's — `findingIds` are `note_findings` ids of that pass

@@ -23,6 +23,8 @@ import { MEMO_RUN_PREFIX } from '../ai/run-privacy.js';
 import { SpeechService } from '../speech/speech.service.js';
 import { MEMO_QUEUE } from './memos.constants.js';
 import { mergeTrackTranscripts, readTracks, trackLabel } from './transcript.js';
+import { memberNames, speakerLabels } from './speakers.js';
+import { speakerMatches } from './participants.js';
 
 /**
  * A memo's transcription (#551, docs/features/68): download → ffprobe the
@@ -132,6 +134,19 @@ export class MemosProcessor extends WorkerHost {
           parts.push({ speaker: trackLabel(people, track), segments: result.segments });
         }
         const transcript = mergeTrackTranscripts(parts);
+        // The manifest already said who each track belongs to (#1416): the
+        // workspace's members turn those exact labels into `track` rows, written
+        // with the transcript so a resume never rewrites one without the other.
+        const labels = speakerLabels(transcript);
+        const matches = labels.length
+          ? speakerMatches({
+              labels,
+              participants: people,
+              members: await memberNames(this.prisma, workspaceId),
+              tracks: tracks.tracks,
+              decidedAt: new Date().toISOString(),
+            })
+          : [];
         // The call's length is the last voice's, not the sum of the tracks.
         const durationSeconds = transcript.length ? Math.round(Math.max(...transcript.map((segment) => segment.end))) : 0;
         await this.prisma.memo.update({
@@ -139,6 +154,7 @@ export class MemosProcessor extends WorkerHost {
           data: {
             status: 'transcribed',
             transcript: transcript as unknown as Prisma.InputJsonValue,
+            speakerMatches: matches as unknown as Prisma.InputJsonValue,
             language,
             durationSeconds,
           },
@@ -269,17 +285,19 @@ export class MemosProcessor extends WorkerHost {
  * rule (`memos.service.ts`'s `parseParticipants`): an entry that is not an object
  * with a non-empty `name` and a `source` of the two known values names nobody —
  * an absent `source` reads as `manual`, exactly as that read defaults it. A track
- * then falls back to its own key, never to a name half a row supplied.
+ * then falls back to its own key, never to a name half a row supplied. `userId`
+ * is kept when it is a non-empty string (#1416): the exact rung may only match a
+ * participant the roster already resolved, and a malformed id names nobody.
  */
-function participantNames(value: unknown): Array<{ name: string }> {
+function participantNames(value: unknown): Array<{ name: string; userId: string | null }> {
   if (!Array.isArray(value)) return [];
-  const people: Array<{ name: string }> = [];
+  const people: Array<{ name: string; userId: string | null }> = [];
   for (const entry of value) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
-    const { name, source } = entry as Record<string, unknown>;
+    const { name, source, userId } = entry as Record<string, unknown>;
     if (typeof name !== 'string' || !name.trim()) return [];
     if (source !== undefined && source !== 'manual' && source !== 'metadata') return [];
-    people.push({ name });
+    people.push({ name, userId: typeof userId === 'string' && userId ? userId : null });
   }
   return people;
 }

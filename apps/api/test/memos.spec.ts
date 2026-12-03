@@ -19,6 +19,7 @@ import { fixedCuts, parsePauses, pauseCuts } from '../src/speech/audio.js';
 import { MemoRetentionSweeper } from '../src/memos/memo-retention.sweeper.js';
 import { MemosProcessor } from '../src/memos/memos.processor.js';
 import { mergeTrackTranscripts, readTracks, trackLabel } from '../src/memos/transcript.js';
+import { readSpeakerMatches, speakerMatches } from '../src/memos/participants.js';
 
 /**
  * Memos (#551): what is pinned here is the door — which files are taken, that
@@ -161,6 +162,8 @@ describe('MemosService', () => {
     triagedAt: null,
     speakers: null,
     participants: [],
+    tracks: null,
+    speakerMatches: [],
     summary: null,
     dropped: null,
     agentRunId: null,
@@ -183,8 +186,9 @@ describe('MemosService', () => {
         findFirst: vi.fn(async ({ where }: { where: { id: string; createdBy?: string } }) =>
           where.id === row.id && (!where.createdBy || where.createdBy === row.createdBy) ? row : null,
         ),
-        update: vi.fn(async ({ data }: { where: { id: string }; data: { participants?: unknown } }) => {
+        update: vi.fn(async ({ data }: { where: { id: string }; data: { participants?: unknown; speakerMatches?: unknown } }) => {
           (row as Record<string, unknown>).participants = data.participants;
+          (row as Record<string, unknown>).speakerMatches = data.speakerMatches;
           return row;
         }),
       },
@@ -389,7 +393,7 @@ describe('MemosService', () => {
       { name: 'Guest', email: 'guest@example.com', userId: null, source: 'manual', trackKey: null },
     ];
     expect(prisma.memo.update).toHaveBeenCalledTimes(1);
-    expect(prisma.memo.update).toHaveBeenCalledWith({ where: { id: 'm1' }, data: { participants: stored } });
+    expect(prisma.memo.update).toHaveBeenCalledWith({ where: { id: 'm1' }, data: { participants: stored, speakerMatches: [] } });
     expect(row.participants).toEqual(stored);
     // One read for the whole list, on the folded keys and the memo's workspace.
     expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
@@ -415,6 +419,7 @@ describe('MemosService', () => {
     ]);
     expect(prisma.memo.update.mock.calls[0]![0].data).toEqual({
       participants: [{ name: 'Bob', email: 'bob@example.com', userId: null, source: 'manual', trackKey: null }],
+      speakerMatches: [],
     });
   });
 
@@ -425,6 +430,7 @@ describe('MemosService', () => {
     ]);
     expect(prisma.memo.update.mock.calls[0]![0].data).toEqual({
       participants: [{ name: 'Gone', email: 'gone@example.com', userId: null, source: 'manual', trackKey: null }],
+      speakerMatches: [],
     });
   });
 
@@ -467,13 +473,14 @@ describe('MemosService', () => {
     expect(prisma.memo.update).toHaveBeenCalledTimes(2);
     expect(prisma.memo.update.mock.calls[1]![0].data).toEqual({
       participants: [{ name: 'Ada  Lovelace', email: null, userId: null, source: 'manual', trackKey: null }],
+      speakerMatches: [],
     });
   });
 
   it('clears the roster with an empty list (#1414)', async () => {
     const { row, prisma, memos } = reader({ participants: [{ name: 'Ada', email: 'ada@example.com', userId: 'u1', source: 'manual' }] });
     expect(await memos.saveParticipants(member, 'm1', [])).toEqual([]);
-    expect(prisma.memo.update).toHaveBeenCalledWith({ where: { id: 'm1' }, data: { participants: [] } });
+    expect(prisma.memo.update).toHaveBeenCalledWith({ where: { id: 'm1' }, data: { participants: [], speakerMatches: [] } });
     expect(row.participants).toEqual([]);
     // Nobody was named: no address to resolve and no link to re-check.
     expect(prisma.user.findMany).not.toHaveBeenCalled();
@@ -507,6 +514,7 @@ describe('MemosService', () => {
     // answer withheld it.
     expect(prisma.memo.update.mock.calls[0]![0].data).toEqual({
       participants: [{ name: 'Ada', email: 'ada@example.com', userId: 'u1', source: 'manual', trackKey: null }],
+      speakerMatches: [],
     });
   });
 });
@@ -804,6 +812,114 @@ describe('trackLabel (#1415)', () => {
     expect(trackLabel(people, { key: 'carol', participantExternalId: 'Carol' })).toBe('carol');
     expect(trackLabel(people, { key: 'carol', participantExternalId: '   ' })).toBe('carol');
     expect(trackLabel([], { key: 'carol', participantExternalId: 'Ada Lovelace' })).toBe('carol');
+  });
+});
+
+describe('speakerMatches (#1416)', () => {
+  const at = '2026-12-03T12:00:00.000Z';
+  const members = new Map([
+    ['u1', 'Ada Lovelace'],
+    ['u2', 'Bob Stone'],
+  ]);
+
+  it('maps an exact single member name to one metadata row with nulls and the ISO decision time', () => {
+    expect(speakerMatches({ labels: ['Ada Lovelace'], participants: [], members, decidedAt: at })).toEqual([
+      { label: 'Ada Lovelace', userId: 'u1', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: at },
+    ]);
+  });
+
+  it('folds case and inner whitespace on both sides, and keeps the label as the transcript wrote it', () => {
+    expect(speakerMatches({ labels: ['  ada   LOVELACE '], participants: [], members, decidedAt: at })).toEqual([
+      { label: '  ada   LOVELACE ', userId: 'u1', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: at },
+    ]);
+  });
+
+  it('stays silent when two members share the display name', () => {
+    const twins = new Map([
+      ['u1', 'Ada Lovelace'],
+      ['u4', 'Ada Lovelace'],
+    ]);
+    expect(speakerMatches({ labels: ['Ada Lovelace'], participants: [], members: twins, decidedAt: at })).toEqual([]);
+  });
+
+  it('never matches a first name: byName’s first-name rule is a suggestion, not a match', () => {
+    expect(speakerMatches({ labels: ['Ada'], participants: [], members, decidedAt: at })).toEqual([]);
+  });
+
+  it('stays silent for a name nobody has and for a numbered voice', () => {
+    expect(speakerMatches({ labels: ['Nobody Here', 'Speaker 1', 'Участник 2'], participants: [], members, decidedAt: at })).toEqual([]);
+  });
+
+  it('never turns a guest into a user: a named guest in the roster produces no row', () => {
+    expect(
+      speakerMatches({ labels: ['Guest Person'], participants: [{ name: 'Guest Person', userId: null }], members, decidedAt: at }),
+    ).toEqual([]);
+  });
+
+  it('matches a participant the roster resolved, and only while that person is a member', () => {
+    const participants = [{ name: 'Ada Lovelace', userId: 'u1' }];
+    expect(speakerMatches({ labels: ['Ada Lovelace'], participants, members, decidedAt: at })).toEqual([
+      { label: 'Ada Lovelace', userId: 'u1', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: at },
+    ]);
+    // A stored id the workspace no longer holds is not a candidate: the read drops who has left.
+    expect(speakerMatches({ labels: ['Ada Lovelace'], participants, members: new Map([['u2', 'Bob Stone']]), decidedAt: at })).toEqual([]);
+  });
+
+  it('writes a track row for a manifest label, preferring it over the metadata reading', () => {
+    const tracks = [{ key: 't1', participantExternalId: 'Ada Lovelace' }];
+    expect(speakerMatches({ labels: ['Ada Lovelace'], participants: [{ name: 'Ada Lovelace', userId: 'u1' }], members, tracks, decidedAt: at })).toEqual([
+      { label: 'Ada Lovelace', userId: 'u1', confidence: null, margin: null, model: null, evidence: 'track', decidedAt: at },
+    ]);
+  });
+
+  it('writes no row for a track key label that matches nobody', () => {
+    const tracks = [{ key: 'track-2', participantExternalId: 'Carol' }];
+    expect(speakerMatches({ labels: ['track-2'], participants: [], members, tracks, decidedAt: at })).toEqual([]);
+  });
+
+  it('does not apply the numbered-voice skip to a track label, which the manifest decided', () => {
+    // The manifest said this voice is the member whose display name is the key.
+    const tracks = [{ key: 'Speaker 1', participantExternalId: 'Carol' }];
+    const withVoice = new Map([...members, ['u5', 'Speaker 1']]);
+    expect(speakerMatches({ labels: ['Speaker 1'], participants: [], members: withVoice, tracks, decidedAt: at })).toEqual([
+      { label: 'Speaker 1', userId: 'u5', confidence: null, margin: null, model: null, evidence: 'track', decidedAt: at },
+    ]);
+  });
+
+  it('emits one row per folded label, never two', () => {
+    const rows = speakerMatches({ labels: ['Ada Lovelace', 'ada lovelace'], participants: [], members, decidedAt: at });
+    expect(rows.map((row) => [row.label, row.userId])).toEqual([['Ada Lovelace', 'u1']]);
+  });
+});
+
+describe('readSpeakerMatches (#1416)', () => {
+  const at = '2026-12-03T12:00:00.000Z';
+  const row = { label: 'Ada Lovelace', userId: 'u1', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: at };
+
+  it('reads a stored array and drops unknown keys', () => {
+    expect(readSpeakerMatches([{ ...row, mystery: 1 }])).toEqual([row]);
+    // A voice row keeps its scores and model.
+    const voice = { label: 'Speaker 1', userId: 'u2', confidence: 0.91, margin: 0.24, model: 'spkrec-ecapa', evidence: 'voice', decidedAt: at };
+    expect(readSpeakerMatches([voice])).toEqual([voice]);
+  });
+
+  it('refuses the whole list when any entry is not a row this code could have written', () => {
+    const malformed: unknown[] = [
+      'not a list',
+      { label: 'Ada' },
+      [null],
+      [row, { label: '' }],
+      [row, { ...row, userId: '' }],
+      [row, { ...row, confidence: 'high' }],
+      [row, { ...row, margin: Number.POSITIVE_INFINITY }],
+      [row, { ...row, model: 3 }],
+      [row, { ...row, evidence: 'guess' }],
+      [row, { ...row, decidedAt: 42 }],
+      [row, { ...row, decidedAt: '' }],
+    ];
+    for (const value of malformed) {
+      expect(readSpeakerMatches(value), JSON.stringify(value)).toEqual([]);
+    }
   });
 });
 
@@ -1180,6 +1296,211 @@ describe('MemosService tracks (#1415)', () => {
   });
 });
 
+describe('MemosService speaker matches (#1416)', () => {
+  const env: Record<string, unknown> = {
+    MEMO_MAX_BYTES: 1000,
+    MEMO_MAX_MINUTES: 60,
+    TRANSCRIPTION_PROVIDER: 'openai-compatible',
+    TRANSCRIPTION_BASE_URL: 'http://stt',
+    PLAUD_TRANSCRIBE_MINUTES_PER_MONTH: 0,
+  };
+  const uploader = { userId: 'u1', isAdmin: false } as Principal;
+  const project = '22222222-2222-4222-8222-222222222222';
+  const transcript = [
+    { i: 0, start: 0, end: 2, text: 'first', speaker: 'Ada Lovelace' },
+    { i: 1, start: 2, end: 4, text: 'second', speaker: 'Guest Person' },
+  ];
+
+  const storedRow = (over: Record<string, unknown> = {}) => ({
+    id: 'm1',
+    workspaceId: 'w1',
+    projectId: 'p1',
+    createdBy: 'u1',
+    title: 'Call',
+    filename: 'call.m4a',
+    contentType: 'audio/mp4',
+    sizeBytes: 1000,
+    audioKey: 'workspaces/w1/memos/m1/source.m4a',
+    audioPurgedAt: null,
+    durationSeconds: 60,
+    language: null,
+    status: 'transcribed',
+    stage: null,
+    error: null,
+    transcript,
+    type: null,
+    tags: [],
+    triage: null,
+    triagedAt: null,
+    speakers: null,
+    participants: [],
+    tracks: null,
+    speakerMatches: [],
+    summary: null,
+    dropped: null,
+    agentRunId: null,
+    publishedAt: null,
+    locale: 'en',
+    source: 'upload',
+    externalId: null,
+    createdAt: new Date('2026-12-03T10:00:00.000Z'),
+    updatedAt: new Date('2026-12-03T10:00:00.000Z'),
+    ...over,
+  });
+
+  /**
+   * The two reads the exact rung and the roster share: membership answers with
+   * this workspace's ids, `user.findMany` honours both shapes it is asked in —
+   * the verified-address lookup (`email in`) and `memberNames`' `id in`. A fake
+   * that answered one shape only would let a writer resolve a name the other
+   * path cannot see.
+   */
+  function matchesService(over: { row?: Record<string, unknown>; users?: Array<Record<string, unknown>>; memberIds?: string[] } = {}) {
+    const users = over.users ?? [
+      { id: 'u1', email: 'ada@example.com', displayName: 'Ada Lovelace', emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z') },
+      { id: 'u2', email: 'bob@example.com', displayName: 'Bob Stone', emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z') },
+    ];
+    const memberIds = over.memberIds ?? users.map((user) => user.id as string);
+    const row = storedRow(over.row);
+    const updates: Array<Record<string, unknown>> = [];
+    const prisma = {
+      memo: {
+        // Both lookups `importPlaud` and `require` make: the id (with the
+        // uploader unless the caller is an admin), and the source recording's
+        // identity (`workspaceId`/`createdBy`/`source`/`externalId`), which is
+        // what makes the second import of one recording answer the first row.
+        findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+          const same = ['id', 'workspaceId', 'createdBy', 'source', 'externalId'].every((key) => where[key] === undefined || row[key as keyof typeof row] === where[key]);
+          return same ? row : null;
+        }),
+        update: vi.fn(async ({ data }: { where: { id: string }; data: Record<string, unknown> }) => {
+          updates.push(data);
+          Object.assign(row, data);
+          return row;
+        }),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          updates.push(data);
+          Object.assign(row, data);
+          return row;
+        }),
+        findMany: vi.fn(async () => []),
+      },
+      workspaceMember: {
+        findMany: vi.fn(async ({ where }: { where: { workspaceId: string; userId?: { in: string[] } } }) =>
+          memberIds.filter((id) => !where.userId || where.userId.in.includes(id)).map((userId) => ({ userId })),
+        ),
+      },
+      user: {
+        findMany: vi.fn(async ({ where }: { where: { email?: { in: string[] }; id?: { in: string[] } } }) => {
+          if (where.id?.in) return users.filter((user) => where.id!.in.includes(user.id as string)).map(({ id, displayName }) => ({ id, displayName }));
+          return users
+            .filter((user) => where.email!.in.includes(user.email as string) && user.emailVerifiedAt !== null && memberIds.includes(user.id as string))
+            .map(({ id, email }) => ({ id, email }));
+        }),
+      },
+      project: { findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id })) },
+    };
+    const storage = { purgeObjectVersions: vi.fn(async () => undefined), presignGet: vi.fn(async () => 'https://get.test/audio') };
+    const permissions = { scopeFor: vi.fn(async () => ({})), requireLevel: vi.fn(async () => undefined) };
+    const usage = { assertWithinBudget: vi.fn(async () => undefined) };
+    const producer = { enqueue: vi.fn(async () => undefined) };
+    const plaud = {
+      recording: vi.fn(async () => ({ id: 'f1', name: 'call.m4a', startAt: '2026-12-03T09:00:00', durationSeconds: 60, serial: null })),
+      transcript: vi.fn(async () => [
+        { start: 0, end: 2, text: 'hello', speaker: 'Ada Lovelace' },
+        { start: 2, end: 4, text: 'hi', speaker: 'Guest Person' },
+      ]),
+    };
+    const config = { get: (key: string) => env[key] };
+    const memos = new MemosService(
+      prisma as never,
+      storage as never,
+      permissions as never,
+      usage as never,
+      producer as never,
+      config as never,
+      plaud as never,
+    );
+    return { prisma, row, updates, memos, plaud, producer };
+  }
+
+  it('re-runs the exact rung when the roster arrives after the transcript, writing both columns', async () => {
+    // Bob is a member and a stored transcript label but is NOT in this PUT:
+    // his row can only come from re-running the rung over the stored labels
+    // and the member map, which is what makes the recomputation load-bearing.
+    const stored = [...transcript, { i: 2, start: 4, end: 6, text: 'third', speaker: 'Bob Stone' }];
+    const { prisma, updates, memos } = matchesService({ row: { transcript: stored } });
+    await memos.saveParticipants(uploader, 'm1', [{ name: 'Ada Lovelace', email: 'ada@example.com' }]);
+
+    const data = updates.at(-1)!;
+    expect(data.participants).toEqual([
+      { name: 'Ada Lovelace', email: 'ada@example.com', userId: 'u1', source: 'manual', trackKey: null },
+    ]);
+    // The labels were in the transcript before the roster named her; the guest's
+    // label matches nobody and produces nothing.
+    expect(data.speakerMatches).toEqual([
+      { label: 'Ada Lovelace', userId: 'u1', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: expect.any(String) },
+      { label: 'Bob Stone', userId: 'u2', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: expect.any(String) },
+    ]);
+    // The shared member read: one capped membership query, exactly `memberNames`.
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({ where: { workspaceId: 'w1' }, select: { userId: true }, take: 2000 });
+    // `memos.speakers` is the uploader's own statement: this write never touches it.
+    expect(data).not.toHaveProperty('speakers');
+  });
+
+  it('replaces its own rows on a second PUT and keeps a stored voice row', async () => {
+    const voice = { label: 'Guest Person', userId: 'u2', confidence: 0.91, margin: 0.3, model: 'spkrec-ecapa', evidence: 'voice', decidedAt: '2026-12-01T00:00:00.000Z' };
+    const { updates, memos } = matchesService({ row: { speakerMatches: [voice] } });
+
+    await memos.saveParticipants(uploader, 'm1', [{ name: 'Ada Lovelace', email: 'ada@example.com' }]);
+    const first = updates.at(-1)!.speakerMatches as Array<Record<string, unknown>>;
+    expect(first.map((match) => [match.label, match.evidence])).toEqual([
+      ['Guest Person', 'voice'],
+      ['Ada Lovelace', 'metadata'],
+    ]);
+    await memos.saveParticipants(uploader, 'm1', [{ name: 'Ada Lovelace', email: 'ada@example.com' }]);
+
+    const rows = updates.at(-1)!.speakerMatches as Array<Record<string, unknown>>;
+    // Phase 3's row survives; the metadata row this write owns appears once.
+    expect(rows.map((match) => [match.label, match.evidence])).toEqual([
+      ['Guest Person', 'voice'],
+      ['Ada Lovelace', 'metadata'],
+    ]);
+    expect(updates.at(-1)).not.toHaveProperty('speakers');
+  });
+
+  it('reads a malformed stored array as no machine answer, writing the empty state', async () => {
+    const { updates, memos } = matchesService({ row: { transcript: null, speakerMatches: [{ label: 'Ada Lovelace' }] } });
+    await memos.saveParticipants(uploader, 'm1', [{ name: 'Guest Person' }]);
+    expect(updates.at(-1)!.speakerMatches).toEqual([]);
+  });
+
+  it('importPlaud writes the named transcript’s rows in the same insert, with no roster and no voice', async () => {
+    const { prisma, updates, memos, producer } = matchesService();
+    await memos.importPlaud(uploader, { workspaceId: 'w1', projectId: project, fileId: 'f1' });
+
+    const created = updates[0]!;
+    expect(created.speakerMatches).toEqual([
+      { label: 'Ada Lovelace', userId: 'u1', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: expect.any(String) },
+    ]);
+    // At import there is no roster: the member map is the only candidate source.
+    expect(created).not.toHaveProperty('participants');
+    expect(created).not.toHaveProperty('speakers');
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({ where: { workspaceId: 'w1' }, select: { userId: true }, take: 2000 });
+    expect(producer.enqueue).toHaveBeenCalledWith('m1');
+  });
+
+  it('an already imported memo is not recomputed: the early return writes nothing', async () => {
+    const { memos, updates, plaud } = matchesService();
+    // The second import of one recording finds the row the first created.
+    await memos.importPlaud(uploader, { workspaceId: 'w1', projectId: project, fileId: 'f1' });
+    await memos.importPlaud(uploader, { workspaceId: 'w1', projectId: project, fileId: 'f1' });
+    expect(updates).toHaveLength(1);
+    // Plaud's own transcript is not read again for a memo that already exists.
+    expect(plaud.transcript).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('MemosProcessor tracks (#1415)', () => {
   const manifest = [
     { key: 'ada', participantExternalId: 'ada', audioKey: 'workspaces/w1/memos/m1/track-0.m4a' },
@@ -1241,6 +1562,11 @@ describe('MemosProcessor tracks (#1415)', () => {
           return row;
         }),
       },
+      // The member map the exact rung resolves a track's label against (#1416):
+      // u3 is the member the roster resolved, with a display name that is not
+      // the label — so a row's userId can only come from the participant.
+      workspaceMember: { findMany: vi.fn(async () => [{ userId: 'u3' }]) },
+      user: { findMany: vi.fn(async () => [{ id: 'u3', displayName: 'A. L.' }]) },
     };
     const storage = { downloadToFile: vi.fn(async (key: string) => void downloads.push(key)) };
     const speech = {
@@ -1299,6 +1625,18 @@ describe('MemosProcessor tracks (#1415)', () => {
     expect(usage.recordTranscription).toHaveBeenCalledWith(expect.objectContaining({ audioSeconds: 100, ok: true }));
   });
 
+  it('writes the manifest’s exact rows in the transcript update (#1416)', async () => {
+    // The roster already resolved Ada to u3, whose display name is not the
+    // label: only the participant's own `userId` can produce this match.
+    const { runner, updates } = processor(storedRow({ participants: [{ name: 'Ada', source: 'manual', userId: 'u3' }] }));
+    await runner.process({ data: { memoId: 'm1' } } as never);
+
+    const stored = updates.find((data) => data.status === 'transcribed')!;
+    expect(stored.speakerMatches).toEqual([
+      { label: 'Ada', userId: 'u3', confidence: null, margin: null, model: null, evidence: 'track', decidedAt: expect.any(String) },
+    ]);
+  });
+
   it('keeps the single-file path for a mixed memo', async () => {
     const { runner, speech, storage, updates } = processor(storedRow({ tracks: null }));
     await runner.process({ data: { memoId: 'm1' } } as never);
@@ -1311,6 +1649,8 @@ describe('MemosProcessor tracks (#1415)', () => {
     expect(request.voice!(1)).toBe('error.memo.speaker');
     const stored = updates.find((data) => data.status === 'transcribed')!;
     expect(stored).toMatchObject({ durationSeconds: 60, language: 'ru' });
+    // A mixed file's labels are numbered voices: the worker writes no machine answer (#1416).
+    expect(stored).not.toHaveProperty('speakerMatches');
     expect(stored.transcript).toEqual([
       { i: 0, start: 0, end: 4, text: 'first' },
       { i: 1, start: 10, end: 12, text: 'again' },

@@ -38,8 +38,14 @@ import { PermissionService } from '../permissions/permission.service.js';
 import { PlaudError } from '../plaud/plaud.client.js';
 import { effectiveMemoTypes, shippedMemoType } from './memo-types.js';
 import { cleanTags } from './triage.js';
-import { loadSpeakers, readChoices, speakerLabels } from './speakers.js';
-import { storedParticipants, type ParticipantInput, type StoredParticipant } from './participants.js';
+import { loadSpeakers, memberNames, readChoices, speakerLabels } from './speakers.js';
+import {
+  readSpeakerMatches,
+  speakerMatches,
+  storedParticipants,
+  type ParticipantInput,
+  type StoredParticipant,
+} from './participants.js';
 import { PlaudService } from '../plaud/plaud.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -341,6 +347,13 @@ export class MemosService {
     if (!segments.length) {
       throw new ConflictException({ statusCode: 409, message: t('error.memo.plaudNotTranscribed'), reason: 'plaud-not-transcribed' });
     }
+    // Plaud's transcript is the named transcript this phase has (#1416), and at
+    // import there is no roster yet: the member map is the only candidate
+    // source. The rows are written in the same insert as the transcript.
+    const labels = speakerLabels(segments);
+    const matches = labels.length
+      ? speakerMatches({ labels, participants: [], members: await memberNames(this.prisma, input.workspaceId), decidedAt: new Date().toISOString() })
+      : [];
 
     let row: Memo;
     try {
@@ -357,6 +370,7 @@ export class MemosService {
           audioPurgedAt: new Date(),
           status: 'transcribed',
           transcript: segments as unknown as Prisma.InputJsonValue,
+          speakerMatches: matches as unknown as Prisma.InputJsonValue,
           locale: currentLocale(),
         },
       });
@@ -548,11 +562,35 @@ export class MemosService {
    * The answer is the read, not the request: `external` is derived there and a
    * link this workspace no longer holds is dropped, so the write cannot make a
    * stale link true.
+   *
+   * The roster is also the exact rung's input (#1416) and normally arrives
+   * after the transcript, so this write re-runs the rung from the stored
+   * labels and the new list and stores `speakerMatches` in the same update.
+   * It replaces the rows it owns — `track`/`metadata` — and keeps `voice`
+   * rows, which phase 3 wrote and this write did not decide.
    */
   async saveParticipants(principal: Principal, memoId: string, list: readonly ParticipantInput[]): Promise<MemoParticipant[]> {
     const row = await this.require(principal, memoId);
     const stored = await storedParticipants(this.prisma, { workspaceId: row.workspaceId, list, source: 'manual' });
-    await this.prisma.memo.update({ where: { id: row.id }, data: { participants: stored as unknown as Prisma.InputJsonValue } });
+    const labels = speakerLabels(Array.isArray(row.transcript) ? (row.transcript as unknown as MemoSegment[]) : []);
+    const tracks = readTracks(row.tracks, { workspaceId: row.workspaceId, memoId: row.id });
+    const matches = labels.length
+      ? speakerMatches({
+          labels,
+          participants: stored,
+          members: await memberNames(this.prisma, row.workspaceId),
+          tracks: tracks.kind === 'tracks' ? tracks.tracks : [],
+          decidedAt: new Date().toISOString(),
+        })
+      : [];
+    const kept = readSpeakerMatches(row.speakerMatches).filter((match) => match.evidence === 'voice');
+    await this.prisma.memo.update({
+      where: { id: row.id },
+      data: {
+        participants: stored as unknown as Prisma.InputJsonValue,
+        speakerMatches: [...kept, ...matches] as unknown as Prisma.InputJsonValue,
+      },
+    });
     return this.readParticipants({ workspaceId: row.workspaceId, participants: stored as unknown as Prisma.JsonValue });
   }
 

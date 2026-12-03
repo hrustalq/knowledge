@@ -38,6 +38,16 @@ in the pull request that introduces them — see
   the track's key. A tracks memo has no single stream: `audioAvailable` is false and `GET /v1/memos/:id/audio`
   answers 410. A mixed recording keeps today's diarization path, and delete and retention purge every track object.
 
+- **A named transcript resolves its speakers into `speaker_matches` (#1416).** `memos.speaker_matches` and
+  `notes.speaker_matches` (JSONB, `[]` = no machine answer) store `SpeakerMatch[]` — `{ label, userId, confidence,
+  margin, model, evidence, decidedAt }` — beside `memos.speakers`, which stays the uploader's own statement. A Plaud
+  import, a roster write and the tracks worker resolve the two exact rungs: a label the track manifest produced is
+  `evidence: 'track'`, any other named label is `'metadata'`, and only an exact folded full name matching exactly one
+  member becomes a row. An ambiguous name, a name nobody has, a numbered voice and a guest's name produce no row —
+  a suggestion at most — and `confidence`/`margin`/`model` are null for both exact rungs. A roster write re-runs the
+  rung, replacing the rows it owns while a phase-3 `voice` row survives; `memos.speakers` is never written by a
+  machine and the notes column has no writer until phase 3's voice rung.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

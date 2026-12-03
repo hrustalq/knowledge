@@ -181,20 +181,26 @@ describe('the gates', () => {
 
   it.each(closed)('answer a bare 404 on all three routes when %s', async (_why, options) => {
     const h = harness(options);
-    await expect(h.controller.get(session, { workspaceId: 'w1' })).rejects.toBeInstanceOf(NotFoundException);
-    await expect(h.controller.enroll(session, { workspaceId: 'w1' }, { consentVersion: 'v1' }, sample)).rejects.toBeInstanceOf(NotFoundException);
-    await expect(h.controller.remove(session, { workspaceId: 'w1' })).rejects.toBeInstanceOf(NotFoundException);
-    // The refusal is the route not existing, not a write that then rolled back.
+    // All three, with the bare body the notes routes answer: the feature is not even confirmed.
+    const answers = [
+      await h.controller.get(session, { workspaceId: 'w1' }).catch((e: unknown) => e),
+      await h.controller.enroll(session, { workspaceId: 'w1' }, { consentVersion: 'v1' }, sample).catch((e: unknown) => e),
+      await h.controller.remove(session, { workspaceId: 'w1' }).catch((e: unknown) => e),
+    ];
+    for (const error of answers) {
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect((error as NotFoundException).getResponse()).toEqual({ message: 'Not Found', statusCode: 404 });
+    }
+    // The refusal is the route not existing, not a write that then rolled back: no row
+    // written or moved, no vector, no sample version, no job, no audit row.
     expect(h.prisma.voiceProfile.upsert).not.toHaveBeenCalled();
+    expect(h.prisma.voiceProfile.update).not.toHaveBeenCalled();
+    expect(h.prisma.voiceProfile.delete).not.toHaveBeenCalled();
+    expect(h.graph.deleteVoiceProfile).not.toHaveBeenCalled();
+    expect(h.purge).not.toHaveBeenCalled();
     expect(h.put).not.toHaveBeenCalled();
     expect(h.producer.enqueue).not.toHaveBeenCalled();
     expect(h.audit.record).not.toHaveBeenCalled();
-  });
-
-  it('reports the bare 404 body the notes routes answer, so the feature is not even confirmed', async () => {
-    const h = harness({ enabled: false });
-    const error = await h.controller.get(session, { workspaceId: 'w1' }).catch((e: unknown) => e);
-    expect((error as NotFoundException).getResponse()).toEqual({ message: 'Not Found', statusCode: 404 });
   });
 });
 
@@ -262,9 +268,14 @@ describe('POST', () => {
       .catch((e: unknown) => e);
     expect((error as ConflictException).getStatus()).toBe(409);
     expect((error as ConflictException).getResponse()).toMatchObject({ statusCode: 409, reason: 'consent-version' });
-    await expect(h.controller.enroll(session, { workspaceId: 'w1' }, {}, sample)).rejects.toBeInstanceOf(ConflictException);
+    // A field that never arrived is not a 400: the screen must be able to render the reason.
+    const missing = await h.controller.enroll(session, { workspaceId: 'w1' }, {}, sample).catch((e: unknown) => e);
+    expect((missing as ConflictException).getStatus()).toBe(409);
+    expect((missing as ConflictException).getResponse()).toMatchObject({ statusCode: 409, reason: 'consent-version' });
     expect(h.quality.inspect).not.toHaveBeenCalled();
     expect(h.prisma.voiceProfile.upsert).not.toHaveBeenCalled();
+    expect(h.put).not.toHaveBeenCalled();
+    expect(h.producer.enqueue).not.toHaveBeenCalled();
   });
 
   it('refuses a request with no file with 400 sample-missing, before any quality work', async () => {
@@ -315,8 +326,12 @@ describe('POST', () => {
       },
       select: { id: true, sampleCount: true, consentedAt: true, revokedAt: true },
     });
+    expect(h.prisma.voiceProfile.upsert).toHaveBeenCalledTimes(1);
+    expect(h.put).toHaveBeenCalledTimes(1);
     expect(h.put).toHaveBeenCalledWith('workspaces/w1/voice/u1/profile-1.wav', sample.buffer, 'audio/wav');
+    expect(h.producer.enqueue).toHaveBeenCalledTimes(1);
     expect(h.producer.enqueue).toHaveBeenCalledWith('profile-1');
+    expect(h.audit.record).toHaveBeenCalledTimes(1);
     expect(answer.profile).toMatchObject({ enrolled: true, sampleCount: 1, revokedAt: null });
 
     const entry = h.audit.record.mock.calls[0]![0] as Record<string, unknown>;
@@ -373,6 +388,8 @@ describe('DELETE', () => {
     const h = harness({ rows: [row({ id: 'p1', workspaceId: 'w1', userId: 'u1' })] });
     await h.controller.remove(session, { workspaceId: 'w1' });
     expect(h.calls).toEqual(['vector', 'sample', 'row']);
+    expect(h.graph.deleteVoiceProfile).toHaveBeenCalledWith('p1', 'w1');
+    expect(h.purge).toHaveBeenCalledWith('workspaces/w1/voice/u1/p1.');
     expect(h.state.rows).toEqual([]);
     expect(h.audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'voice.revoked', params: { mode: 'delete' } }),
@@ -415,5 +432,8 @@ describe('StorageService.voiceSampleKey', () => {
     const storage = new StorageService({ get: (key: string) => STORAGE_CONFIG[key] } as never);
     expect(storage.voiceSampleKey('w1', 'u1', 'p1', 'wav')).toBe('workspaces/w1/voice/u1/p1.wav');
     expect(storage.voiceSamplePrefix('w1', 'u1', 'p1')).toBe('workspaces/w1/voice/u1/p1.');
+    // Every segment is interpolated: two workspaces, two people and two profiles never share an object.
+    expect(storage.voiceSampleKey('w2', 'u2', 'p2', 'm4a')).toBe('workspaces/w2/voice/u2/p2.m4a');
+    expect(storage.voiceSamplePrefix('w2', 'u2', 'p2')).toBe('workspaces/w2/voice/u2/p2.');
   });
 });

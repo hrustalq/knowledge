@@ -16,7 +16,7 @@ export const VOICE_MAX_SECONDS = 60;
 export const VOICE_SAMPLE_MAX_BYTES = 25 * 1024 * 1024;
 /** Below this mean level the file holds no speech. */
 export const VOICE_SILENT_MEAN_DB = -45;
-/** At or above this peak the sample is clipped. */
+/** Above this peak the sample is clipped (the rule is `max > -0.1`; exactly −0.1 dB passes). */
 export const VOICE_CLIPPED_PEAK_DB = -0.1;
 
 /**

@@ -19191,6 +19191,20 @@
       "source"
     ]
   },
+  "MemoParticipantsResponse": {
+    "type": "object",
+    "properties": {
+      "participants": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoParticipant"
+        }
+      }
+    },
+    "required": [
+      "participants"
+    ]
+  },
   "MemoProgress": {
     "type": "object",
     "properties": {

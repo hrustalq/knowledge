@@ -1,6 +1,23 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsNotEmpty, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsEmail,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsPositive,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
 import { MEMO_TYPE_KEY_RE } from '@knowledge/contracts';
 import { vmsg } from '../../common/validation.js';
 
@@ -99,6 +116,47 @@ export class MatchMemoSpeakerDto {
   @ValidateIf((_, value) => value !== null)
   @IsUUID()
   userId!: string | null;
+}
+
+/**
+ * One person on the uploader's manual roster (#1414, docs/features/89 §
+ * Participants). Only what a list can state: `userId`, `external`, `source`
+ * and `trackKey` are server-owned, so a body that carries them is stripped
+ * rather than trusted.
+ */
+export class SaveMemoParticipantDto {
+  @ApiProperty({ description: 'As the list or the recording has it; trimmed, 1–200 characters' })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200, { message: vmsg('maxLength') })
+  name!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'The address the list gave; trimmed, a blank value means none. A verified member of this workspace becomes `userId`',
+  })
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsOptional()
+  @IsEmail()
+  email?: string | null;
+}
+
+/**
+ * The whole list, not a delta: `PUT` replaces it, and `[]` clears it (#1414).
+ * `@IsObject({ each: true })` is load-bearing — `@ValidateNested` alone runs
+ * its child checks against no metadata for a non-object element, so `['x']`
+ * would pass.
+ */
+export class SaveMemoParticipantsDto {
+  @ApiProperty({ type: [SaveMemoParticipantDto], description: 'The whole list, up to 100 people; an empty list clears it' })
+  @IsArray()
+  @ArrayMaxSize(100, { message: vmsg('arrayMaxSize') })
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => SaveMemoParticipantDto)
+  participants!: SaveMemoParticipantDto[];
 }
 
 export class CreateMemoDto {

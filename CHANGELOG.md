@@ -20,8 +20,14 @@ in the pull request that introduces them — see
 - **A memo's detail read names who was in the room (#1413).** `memos.participants` stores the roster the recording
   says attended — `{ name, email?, userId?, source, trackKey? }` — and `GET /v1/memos/:id` returns it with
   `external` derived on every read as "not a member of this workspace", so a guest who joins or a member who leaves
-  needs no rewrite of the row. The list route omits it, and a memo that named nobody reads `[]`. Nothing writes the
-  column yet: the manual list and the verified-email mapping arrive with #1414.
+  needs no rewrite of the row. The list route omits it, and a memo that named nobody reads `[]`. The roster is set
+  through `PUT /v1/memos/:id/participants` (#1414).
+
+- **The uploader sets a memo's participant list (#1414).** `PUT /v1/memos/:id/participants` replaces the whole
+  roster — up to 100 people, and `[]` clears it — and answers with what the detail read then returns. An address
+  that is a **verified** `users.email` of a member of the memo's workspace becomes `userId`; a guest, an unknown or
+  an unverified address stays `external`, a deleted member loses the link on the next read, and a duplicate address
+  or folded name collapses to its first entry. A malformed address is refused, never dropped.
 
 ### Fixed
 

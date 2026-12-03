@@ -5611,6 +5611,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/memos/{id}/participants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set who the recording says was in the room */
+        put: operations["MemosController_saveParticipants"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/notes": {
         parameters: {
             query?: never;
@@ -11394,6 +11411,16 @@ export interface components {
              */
             userId: string | null;
         };
+        SaveMemoParticipantDto: {
+            /** @description As the list or the recording has it; trimmed, 1–200 characters */
+            name: string;
+            /** @description The address the list gave; trimmed, a blank value means none. A verified member of this workspace becomes `userId` */
+            email?: string | null;
+        };
+        SaveMemoParticipantsDto: {
+            /** @description The whole list, up to 100 people; an empty list clears it */
+            participants: components["schemas"]["SaveMemoParticipantDto"][];
+        };
         NoteSegmentDto: {
             /** @description Position in the transcript, from 0 */
             i: number;
@@ -16844,6 +16871,9 @@ export interface components {
             /** @enum {string} */
             source: "manual" | "metadata";
             trackKey?: string | null;
+        };
+        MemoParticipantsResponse: {
+            participants: components["schemas"]["MemoParticipant"][];
         };
         MemoProgress: {
             step: components["schemas"]["MemoStep"];
@@ -38343,6 +38373,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoSpeakersResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemosController_saveParticipants: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMemoParticipantsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoParticipantsResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

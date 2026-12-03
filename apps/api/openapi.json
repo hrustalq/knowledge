@@ -30777,6 +30777,80 @@
         ]
       }
     },
+    "/v1/memos/{id}/participants": {
+      "put": {
+        "operationId": "MemosController_saveParticipants",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMemoParticipantsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoParticipantsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set who the recording says was in the room",
+        "tags": [
+          "memos"
+        ]
+      }
+    },
     "/v1/notes": {
       "post": {
         "operationId": "NotesController_create",
@@ -54922,6 +54996,38 @@
           "userId"
         ]
       },
+      "SaveMemoParticipantDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "As the list or the recording has it; trimmed, 1–200 characters"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "The address the list gave; trimmed, a blank value means none. A verified member of this workspace becomes `userId`"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "SaveMemoParticipantsDto": {
+        "type": "object",
+        "properties": {
+          "participants": {
+            "description": "The whole list, up to 100 people; an empty list clears it",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveMemoParticipantDto"
+            }
+          }
+        },
+        "required": [
+          "participants"
+        ]
+      },
       "NoteSegmentDto": {
         "type": "object",
         "properties": {
@@ -76907,6 +77013,20 @@
           "name",
           "external",
           "source"
+        ]
+      },
+      "MemoParticipantsResponse": {
+        "type": "object",
+        "properties": {
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoParticipant"
+            }
+          }
+        },
+        "required": [
+          "participants"
         ]
       },
       "MemoProgress": {

@@ -1,13 +1,31 @@
 import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Redirect } from '@nestjs/common';
 import { ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { CreateMemoResponse, MemoDetailResponse, MemoListResponse, MemoResponse, MemoSpeakersResponse, MemoTypesResponse } from '@knowledge/contracts';
+import type {
+  CreateMemoResponse,
+  MemoDetailResponse,
+  MemoListResponse,
+  MemoParticipantsResponse,
+  MemoResponse,
+  MemoSpeakersResponse,
+  MemoTypesResponse,
+} from '@knowledge/contracts';
 import { MEMO_TYPE_KEY_RE } from '@knowledge/contracts';
 import { Access, CurrentPrincipal, Feature } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
 import { t } from '../i18n/t.js';
 import { Returns } from '../common/returns.decorator.js';
-import { ConfirmMemoDto, CreateMemoDto, ImportPlaudMemoDto, ListMemosQueryDto, MatchMemoSpeakerDto, MemoTypesQueryDto, RenameMemoDto, SaveMemoTypeDto } from './dto/memos.dto.js';
+import {
+  ConfirmMemoDto,
+  CreateMemoDto,
+  ImportPlaudMemoDto,
+  ListMemosQueryDto,
+  MatchMemoSpeakerDto,
+  MemoTypesQueryDto,
+  RenameMemoDto,
+  SaveMemoParticipantsDto,
+  SaveMemoTypeDto,
+} from './dto/memos.dto.js';
 import { MemosService } from './memos.service.js';
 
 /**
@@ -110,6 +128,18 @@ export class MemosController {
   @ApiOperation({ summary: 'Say who one of the memo\'s speakers is, or that it is nobody here' })
   async matchSpeaker(@Param('id', ParseUUIDPipe) id: string, @Body() dto: MatchMemoSpeakerDto, @CurrentPrincipal() principal: Principal): Promise<MemoSpeakersResponse> {
     return { speakers: await this.memos.matchSpeaker(principal, id, dto.label, dto.userId) };
+  }
+
+  @Put(':id/participants')
+  @Returns('MemoParticipantsResponse')
+  @Access('editor', 'memo')
+  @ApiOperation({ summary: 'Set who the recording says was in the room' })
+  async saveParticipants(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SaveMemoParticipantsDto,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<MemoParticipantsResponse> {
+    return { participants: await this.memos.saveParticipants(principal, id, dto.participants) };
   }
 
   @Delete(':id')

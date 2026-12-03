@@ -4411,6 +4411,16 @@
       "platformAdmin": false
     },
     {
+      "method": "PUT",
+      "path": "/v1/memos/{id}/participants",
+      "tag": "memos",
+      "summary": "Set who the recording says was in the room",
+      "role": "editor",
+      "source": "memo",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/memos/{id}/retry",
       "tag": "memos",

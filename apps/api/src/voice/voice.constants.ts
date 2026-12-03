@@ -32,3 +32,14 @@ export const VOICE_SINGLE_VOICE_MIN = 0.53;
  * object the route just wrote, because the extension is not stored on the row.
  */
 export const VOICE_QUEUE = 'voice';
+/**
+ * The most audio one diarized label's sample may hold (#1561, docs/features/89
+ * § Chosen model): the model was measured on 20.000 s clips, so a different cap
+ * would silently change what it sees. A constant, not env, for that reason.
+ */
+export const SPEAKER_SAMPLE_SECONDS = 20;
+/**
+ * The most turns one label's sample is built from (#1561): each turn is one
+ * ffmpeg cut, and the plan bounds the work a matching run does per label.
+ */
+export const SPEAKER_SAMPLE_MAX_TURNS = 8;

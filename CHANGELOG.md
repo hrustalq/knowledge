@@ -113,6 +113,20 @@ in the pull request that introduces them — see
   with the ceiling off so the screen can say why the switch is unavailable, and the write refuses `409 ceiling-off`,
   auditing `workspace.voice_profiles_updated` only when the value moved.
 
+- **A diarized label becomes one voice vector, dark (#1561).** The first half of matching: `planSpeakerSamples`
+  groups a transcript's segments by label, leaves out the labels with less than `SPEAKER_MIN_SECONDS` of voiced
+  audio (the sum of their speech, never the span from first word to last), and plans each surviving label's longest
+  turns up to 20 s of audio and eight cuts — trimmed at the cap, returned in time order, overlapping turns clipped
+  so one label never yields two cuts over one second. `SpeakerSamplingService.sample(file, segments)` then cuts only
+  those ranges to 16 kHz mono PCM with `ffmpeg` — never decoding a whole recording — joins them, and asks
+  `VoiceEmbeddingService` for one 192-d L2-normalised vector per label, returned with the planned `voicedSeconds`
+  a usage row will bill. A cut that fails, or comes back shorter than the transcript claimed, skips that label
+  alone and it stays unknown; a missing artifact or a failing graph throws, because a zero vector would count as a
+  match. There is no comparison, no `speaker_matches` write and no route — phase 3.2 injects the sampler from
+  `VoiceEmbeddingModule`. **Operations:** `SPEAKER_MIN_SECONDS` (optional, default `3`) is the least voiced audio a
+  label needs before it may be compared at all; it is not the auto-match line (`SPEAKER_AUTO_*` is, 3.2/phase 5),
+  and no caller exists until 3.2 wires the sampler, so it changes no behaviour yet.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

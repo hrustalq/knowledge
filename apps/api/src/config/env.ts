@@ -786,6 +786,16 @@ export const envSchema = z.object({
   /** Days a memo's audio is kept; the transcript stays. 0 keeps audio until the memo is deleted. */
   MEMO_AUDIO_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
   /**
+   * The least voiced audio a diarized label needs before it may be compared at
+   * all (#1561, docs/features/89 § Thresholds). It is **not** the auto-match
+   * line — `SPEAKER_AUTO_*` is, and phase 5 measures it — and a label under this
+   * floor is never compared, so a wrong name cannot arrive from a few seconds of
+   * speech. Three seconds matches the 3–10 s turns the doc's real-call
+   * paragraph names; phase 5 re-measures real recordings and may move it, which
+   * is why the key is env. No pipeline reads it until 3.2 wires the sampler.
+   */
+  SPEAKER_MIN_SECONDS: z.coerce.number().int().positive().default(3),
+  /**
    * Voice profiles for call participants (#1403, docs/features/89 § Consent):
    * the platform ceiling. Off = no enrollment route, no `voice_profiles` row and
    * no vector; a workspace cannot turn on what this left off. Phase 2.2 mounts

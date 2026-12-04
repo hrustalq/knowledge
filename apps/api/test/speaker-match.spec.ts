@@ -38,9 +38,11 @@ const profile = (id: string, userId: string, overrides: Partial<ProfileFixture> 
 /**
  * The two reads `voiceGateOpen` makes plus the three `memberNames` makes, with
  * their predicates applied — a fake that returns its fixture regardless of
- * `where` would pass every negative case for the wrong reason. Each delegate
- * bumps its own counter, so "the sampler was not called" can sit beside "no
- * profile was read".
+ * `where` would pass every negative case for the wrong reason. Each filter is
+ * conditional on the `where` naming the column, so dropping one predicate from
+ * the service lets the fixture it must exclude through and turns the case red.
+ * Each delegate bumps its own counter, so "the sampler was not called" can sit
+ * beside "no profile was read".
  */
 class FakePrisma {
   readonly reads = { settings: 0, profiles: 0, members: 0, users: 0 };
@@ -65,24 +67,24 @@ class FakePrisma {
     findMany: async ({
       where,
     }: {
-      where: { workspaceId: string; revokedAt: null; consentVersion: string; model: string; dimension: number };
+      where: { workspaceId?: string; revokedAt?: null; consentVersion?: string; model?: string; dimension?: number };
     }) => {
       this.reads.profiles++;
       return (this.options.profiles ?? [])
-        .filter((row) => (row.workspaceId ?? WORKSPACE) === where.workspaceId)
+        .filter((row) => (where.workspaceId === undefined ? true : (row.workspaceId ?? WORKSPACE) === where.workspaceId))
         .filter((row) => (where.revokedAt === null ? (row.revokedAt ?? null) === null : true))
-        .filter((row) => (row.consentVersion ?? VOICE_CONSENT_VERSION) === where.consentVersion)
-        .filter((row) => (row.model ?? VOICE_EMBEDDING_MODEL) === where.model)
-        .filter((row) => (row.dimension ?? VOICE_EMBEDDING_DIM) === where.dimension)
+        .filter((row) => (where.consentVersion === undefined ? true : (row.consentVersion ?? VOICE_CONSENT_VERSION) === where.consentVersion))
+        .filter((row) => (where.model === undefined ? true : (row.model ?? VOICE_EMBEDDING_MODEL) === where.model))
+        .filter((row) => (where.dimension === undefined ? true : (row.dimension ?? VOICE_EMBEDDING_DIM) === where.dimension))
         .map((row) => ({ id: row.id, userId: row.userId }));
     },
   };
 
   readonly workspaceMember = {
-    findMany: async ({ where }: { where: { workspaceId: string } }) => {
+    findMany: async ({ where }: { where: { workspaceId?: string } }) => {
       this.reads.members++;
       return (this.options.members ?? [])
-        .filter((member) => (member.workspaceId ?? WORKSPACE) === where.workspaceId)
+        .filter((member) => (where.workspaceId === undefined ? true : (member.workspaceId ?? WORKSPACE) === where.workspaceId))
         .map((member) => ({ userId: member.userId }));
     },
   };

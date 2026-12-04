@@ -196,7 +196,8 @@ function rowOf(data: Record<string, unknown>, id = 'n1') {
     language: data.language ?? null,
     participants: data.participants ?? null,
     // The machine answers phase 3 writes (#1404); the detail read resolves them (#1573).
-    speakerMatches: data.speakerMatches ?? null,
+    // `speaker_matches` is NOT NULL with a `[]` default, so an absent value is an empty array.
+    speakerMatches: data.speakerMatches ?? [],
     summary: null,
     // The auditor's error analysis (#1448) — filled only by the detail's read.
     errorAnalysis: data.errorAnalysis ?? null,
@@ -288,7 +289,7 @@ function fakeMemberships(members: Array<{ userId: string; workspaceId: string; r
  * is excluded only for the reason the query itself gives.
  */
 function fakeUsers(
-  users: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[]; displayName?: string }>,
+  users: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[]; displayName: string }>,
 ) {
   return vi.fn(
     async (args: {
@@ -302,7 +303,7 @@ function fakeUsers(
       if (args.where.id) {
         return users
           .filter((user) => args.where.id!.in.includes(user.id))
-          .map((user) => ({ id: user.id, displayName: user.displayName ?? user.id }));
+          .map((user) => ({ id: user.id, displayName: user.displayName }));
       }
       return users
         .filter((user) => args.where.email!.in.includes(user.email))
@@ -716,7 +717,7 @@ describe('note participants (#1551)', () => {
   function writer(
     over: {
       row?: Record<string, unknown>;
-      users?: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[] }>;
+      users?: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[]; displayName: string }>;
       members?: Array<{ userId: string; workspaceId: string; role?: string }>;
     } = {},
   ) {
@@ -732,7 +733,7 @@ describe('note participants (#1551)', () => {
     return { row, prisma, notes };
   }
 
-  const verified = { id: 'u1', email: 'ada@example.com', emailVerifiedAt: new Date('2026-01-02T00:00:00.000Z'), memberships: ['w1'] };
+  const verified = { id: 'u1', email: 'ada@example.com', emailVerifiedAt: new Date('2026-01-02T00:00:00.000Z'), memberships: ['w1'], displayName: 'Ada' };
 
   it('the owner writes the list, the verified member maps, and the detail answers the checked shape', async () => {
     const { prisma, notes, row } = writer({ users: [verified], members: [{ userId: 'u1', workspaceId: 'w1' }] });
@@ -801,8 +802,8 @@ describe('note participants (#1551)', () => {
     const { prisma, notes } = writer({
       users: [
         verified,
-        { id: 'u2', email: 'bob@example.com', emailVerifiedAt: null, memberships: ['w1'] },
-        { id: 'u3', email: 'cleo@example.com', emailVerifiedAt: new Date('2026-01-02T00:00:00.000Z'), memberships: ['w2'] },
+        { id: 'u2', email: 'bob@example.com', emailVerifiedAt: null, memberships: ['w1'], displayName: 'Bob' },
+        { id: 'u3', email: 'cleo@example.com', emailVerifiedAt: new Date('2026-01-02T00:00:00.000Z'), memberships: ['w2'], displayName: 'Cleo' },
       ],
       members: [{ userId: 'u1', workspaceId: 'w1' }],
     });
@@ -2434,7 +2435,8 @@ describe('note speakers (#1573)', () => {
   });
   const TRANSCRIPT: NoteSegment[] = [
     { i: 0, start: 0, end: 2, text: 'Anna opens the call.', speaker: 'Anna Petrova' },
-    { i: 1, start: 2, end: 4, text: 'Ivan answers.', speaker: 'Ivan' },
+    // A numbered voice: `byName` never resolves it, so only the voice row can.
+    { i: 1, start: 2, end: 4, text: 'Ivan answers.', speaker: 'Speaker 2' },
     { i: 2, start: 4, end: 6, text: 'A third, unknown voice.', speaker: 'Speaker 3' },
   ];
   const anna = { id: 'u1', email: 'anna@example.com', emailVerifiedAt: AT, memberships: ['w1'], displayName: 'Anna Petrova' };
@@ -2446,7 +2448,7 @@ describe('note speakers (#1573)', () => {
       row?: Record<string, unknown>;
       env?: Record<string, unknown>;
       members?: Array<{ userId: string; workspaceId: string; role?: string }>;
-      users?: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[]; displayName?: string }>;
+      users?: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[]; displayName: string }>;
     } = {},
   ) {
     const row = rowOf({
@@ -2476,14 +2478,15 @@ describe('note speakers (#1573)', () => {
   }
 
   it('a voice row above both lines reads auto, below them a suggestion, and the stored matches travel beside the rows', async () => {
-    const stored = [match('Anna Petrova', 'u1', 0.91, 0.3), match('Ivan', 'u2', 0.72, 0.04)];
+    const stored = [match('Anna Petrova', 'u1', 0.91, 0.3), match('Speaker 2', 'u2', 0.72, 0.04)];
     const { prisma, notes } = reader({ row: { speakerMatches: stored } });
 
     const { note } = await notes.get(session, 'n1');
 
     expect(note.speakers).toEqual([
       { label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null },
-      { label: 'Ivan', userId: null, source: null, suggestedUserId: 'u2' },
+      // A numbered label, so the suggestion is the stored row's and not `byName`'s.
+      { label: 'Speaker 2', userId: null, source: null, suggestedUserId: 'u2' },
       { label: 'Speaker 3', userId: null, source: null, suggestedUserId: null },
     ]);
     // The confidence a chip prints comes from here; both rows name current members.
@@ -2500,15 +2503,34 @@ describe('note speakers (#1573)', () => {
     });
   });
 
-  it('the two lines are read: the same row is auto under lower thresholds and doubt under the shipped ones', async () => {
-    const stored = [match('Anna Petrova', 'u1', 0.91, 0.3)];
+  it('the confidence line decides: the same label and margin is doubt at 0.80 and auto at 0.91', async () => {
+    const at = (confidence: number) => reader({ row: { speakerMatches: [match('Anna Petrova', 'u1', confidence, 0.3)] } });
 
-    const lower = await reader({ row: { speakerMatches: stored } }).notes.get(session, 'n1');
-    expect(lower.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null });
+    const below = await at(0.8).notes.get(session, 'n1');
+    expect(below.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
 
-    // `.env.example`'s 1.0/1.0: the identical row is only a question.
+    const above = await at(0.91).notes.get(session, 'n1');
+    expect(above.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null });
+  });
+
+  it('the margin line decides: the same 0.91 row is doubt at a 0.05 lead and auto at 0.30', async () => {
+    const at = (margin: number | null) => reader({ row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, margin)] } });
+
+    const thin = await at(0.05).notes.get(session, 'n1');
+    expect(thin.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
+
+    // A row with no margin at all is never auto: one candidate measures no lead.
+    const unmeasured = await at(null).notes.get(session, 'n1');
+    expect(unmeasured.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
+
+    const clear = await at(0.3).notes.get(session, 'n1');
+    expect(clear.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null });
+  });
+
+  it('the shipped 1.0/1.0 turns the same row into a question', async () => {
+    // `.env.example`'s defaults: the identical 0.91/0.30 row is only a suggestion.
     const shipped = await reader({
-      row: { speakerMatches: stored },
+      row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3)] },
       env: { SPEAKER_AUTO_THRESHOLD: 1, SPEAKER_AUTO_MARGIN: 1 },
     }).notes.get(session, 'n1');
     expect(shipped.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
@@ -2516,7 +2538,7 @@ describe('note speakers (#1573)', () => {
 
   it('a match naming someone who is no longer a member is dropped from both the rows and matches', async () => {
     const { prisma, notes } = reader({
-      row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3), match('Ivan', 'u2', 0.91, 0.3)] },
+      row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3), match('Speaker 2', 'u2', 0.91, 0.3)] },
       members: [{ userId: 'u1', workspaceId: 'w1' }],
       users: [anna],
     });
@@ -2524,9 +2546,9 @@ describe('note speakers (#1573)', () => {
     const { note } = await notes.get(session, 'n1');
 
     expect(note.matches!.map((row) => row.userId)).toEqual(['u1']);
-    // Ivan keeps his label: no member carries his name, so no suggestion is invented either.
-    expect(note.speakers!.find((speaker) => speaker.label === 'Ivan')).toEqual({
-      label: 'Ivan',
+    // The label keeps its voice and no suggestion: a numbered voice is never read as a name.
+    expect(note.speakers!.find((speaker) => speaker.label === 'Speaker 2')).toEqual({
+      label: 'Speaker 2',
       userId: null,
       source: null,
       suggestedUserId: null,
@@ -2556,7 +2578,7 @@ describe('note speakers (#1573)', () => {
     // themselves are the transcript's, and they stay: nobody is resolved.
     expect(note.speakers!.map((speaker) => [speaker.label, speaker.userId, speaker.suggestedUserId])).toEqual([
       ['Anna Petrova', null, null],
-      ['Ivan', null, null],
+      ['Speaker 2', null, null],
       ['Speaker 3', null, null],
     ]);
     expect(note.matches).toEqual([]);

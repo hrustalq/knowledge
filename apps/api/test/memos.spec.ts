@@ -19,7 +19,8 @@ import { fixedCuts, parsePauses, pauseCuts } from '../src/speech/audio.js';
 import { MemoRetentionSweeper } from '../src/memos/memo-retention.sweeper.js';
 import { MemosProcessor } from '../src/memos/memos.processor.js';
 import { mergeTrackTranscripts, readTracks, trackLabel } from '../src/memos/transcript.js';
-import { readSpeakerMatches, speakerMatches } from '../src/memos/participants.js';
+import { readSpeakerMatches } from '../src/memos/speakers.js';
+import { speakerMatches } from '../src/memos/participants.js';
 
 /**
  * Memos (#551): what is pinned here is the door — which files are taken, that
@@ -103,6 +104,8 @@ describe('MemosService', () => {
     MEMO_MAX_MINUTES: 1,
     TRANSCRIPTION_PROVIDER: 'openai-compatible',
     TRANSCRIPTION_BASE_URL: 'http://stt',
+    SPEAKER_AUTO_THRESHOLD: 1,
+    SPEAKER_AUTO_MARGIN: 1,
   };
   const member = { userId: 'u1', isAdmin: false } as Principal;
 
@@ -708,7 +711,7 @@ describe('MemosService.retry', () => {
       memo: { findFirst: vi.fn(async () => row), updateMany: vi.fn(async () => ({ count: claimed })) },
     }
     const producer = { enqueue: vi.fn(async () => undefined) }
-    const config = { get: (k: string) => ({ MEMO_MAX_BYTES: 1, MEMO_MAX_MINUTES: 1, TRANSCRIPTION_PROVIDER: 'openai-compatible', TRANSCRIPTION_BASE_URL: 'http://stt' })[k] }
+    const config = { get: (k: string) => ({ MEMO_MAX_BYTES: 1, MEMO_MAX_MINUTES: 1, TRANSCRIPTION_PROVIDER: 'openai-compatible', TRANSCRIPTION_BASE_URL: 'http://stt', SPEAKER_AUTO_THRESHOLD: 1, SPEAKER_AUTO_MARGIN: 1 })[k] }
     return { prisma, producer, memos: new MemosService(prisma as never, {} as never, {} as never, {} as never, producer as never, config as never) }
   }
   const base = { id: 'm1', status: 'failed', createdBy: 'u1', audioPurgedAt: null, createdAt: new Date(), updatedAt: new Date() }
@@ -963,6 +966,8 @@ describe('MemosService tracks (#1415)', () => {
     MEMO_MAX_MINUTES: 1,
     TRANSCRIPTION_PROVIDER: 'openai-compatible',
     TRANSCRIPTION_BASE_URL: 'http://stt',
+    SPEAKER_AUTO_THRESHOLD: 1,
+    SPEAKER_AUTO_MARGIN: 1,
   };
   const uploader = { userId: 'u1', isAdmin: false } as Principal;
   const workshop = '11111111-1111-4111-8111-111111111111';
@@ -1303,6 +1308,8 @@ describe('MemosService speaker matches (#1416)', () => {
     TRANSCRIPTION_PROVIDER: 'openai-compatible',
     TRANSCRIPTION_BASE_URL: 'http://stt',
     PLAUD_TRANSCRIBE_MINUTES_PER_MONTH: 0,
+    SPEAKER_AUTO_THRESHOLD: 1,
+    SPEAKER_AUTO_MARGIN: 1,
   };
   const uploader = { userId: 'u1', isAdmin: false } as Principal;
   const project = '22222222-2222-4222-8222-222222222222';
@@ -1473,6 +1480,20 @@ describe('MemosService speaker matches (#1416)', () => {
     const { updates, memos } = matchesService({ row: { transcript: null, speakerMatches: [{ label: 'Ada Lovelace' }] } });
     await memos.saveParticipants(uploader, 'm1', [{ name: 'Guest Person' }]);
     expect(updates.at(-1)!.speakerMatches).toEqual([]);
+  });
+
+  it('answers a "not them" choice by suppressing the machine row on the next read', async () => {
+    // The row clears both lines of this block's env (1/1), so without the choice
+    // the read would answer `auto` for u2 — the write is what silences it.
+    const voice = { label: 'Speaker 1', userId: 'u2', confidence: 1, margin: 1, model: 'spkrec-ecapa', evidence: 'voice', decidedAt: '2026-12-01T00:00:00.000Z' };
+    const { prisma, memos } = matchesService({
+      row: { transcript: [{ i: 0, start: 0, end: 2, text: 'first', speaker: 'Speaker 1' }], speakerMatches: [voice] },
+    });
+
+    const speakers = await memos.matchSpeaker(uploader, 'm1', 'Speaker 1', null);
+
+    expect(speakers).toEqual([{ label: 'Speaker 1', userId: null, source: 'confirmed', suggestedUserId: null }]);
+    expect(prisma.memo.update).toHaveBeenCalledWith({ where: { id: 'm1' }, data: { speakers: { 'Speaker 1': null } } });
   });
 
   it('importPlaud writes the named transcript’s rows in the same insert, with no roster and no voice', async () => {

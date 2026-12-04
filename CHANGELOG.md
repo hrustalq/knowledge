@@ -140,6 +140,14 @@ in the pull request that introduces them — see
   Matching is best-effort — a sampler or graph failure is logged and never costs a transcription that already
   succeeded — and `memos.speakers` is never written.
 
+- **A memo's detail read resolves its stored machine answers in one precedence (#1564).** `MemoSpeaker.source` gains
+  `metadata` — a track manifest or a named roster resolved the label — and `auto` — a voice row above both
+  `SPEAKER_AUTO_*` lines — read after the uploader's own `confirmed` and `remembered` answers and before a
+  suggestion. A `null` choice is still "not them" and silences every machine row for that label; a machine row naming
+  a member who has left is dropped on read exactly as a chosen one; and a voice row below either line, or with no
+  margin, only fills `suggestedUserId` and never a `userId`. The two lines keep their `1.0`/`1.0` defaults, so auto
+  stays off until phase 5's labelled corpus sets them, and an old `confirmed`/`remembered` answer reads as before.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

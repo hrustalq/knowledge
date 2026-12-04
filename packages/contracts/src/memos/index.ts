@@ -183,14 +183,18 @@ export interface MemoProposal {
 }
 
 /**
- * Who one of a memo's speakers is (#880). `userId` is a match that holds:
- * `confirmed` on this memo by its uploader, or `remembered` from their earlier
- * memo in the same project. `suggestedUserId` is only a guess from the label.
+ * Who one of a memo's speakers is (#880). `source` says how the name was
+ * decided. `confirmed` is the uploader's choice on this memo; `remembered` is
+ * their choice from an earlier memo in the same project; `metadata` is a track
+ * manifest or a named roster; `auto` is a voice row above both
+ * `SPEAKER_AUTO_*` lines. `null` means no rung resolved this label, and
+ * `suggestedUserId` is the question — a guess from the label, a machine
+ * candidate below a line, or what was said on the recording.
  */
 export interface MemoSpeaker {
   label: string;
   userId: string | null;
-  source: 'confirmed' | 'remembered' | null;
+  source: 'confirmed' | 'remembered' | 'metadata' | 'auto' | null;
   suggestedUserId: string | null;
 }
 

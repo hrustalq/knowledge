@@ -16998,7 +16998,7 @@ export interface components {
             label: string;
             userId: string | null;
             /** @enum {string|null} */
-            source: "confirmed" | "remembered" | null;
+            source: "confirmed" | "remembered" | "metadata" | "auto" | null;
             suggestedUserId: string | null;
         };
         MemoSpeakersResponse: {

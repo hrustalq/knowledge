@@ -133,7 +133,8 @@ Real and usable:
 - `features.md` (Russian) — the original feature wishlist; 16 of 17 items shipped.
 - `docs/features/01..16` — per-feature design records with scope, API surface and
   deliberate deferrals.
-- `CLAUDE.md` — the working architecture record, kept current.
+- `CLAUDE.md` — the agent operating manual; `docs/architecture/` — the working
+  architecture record and the full conventions, both kept current.
 - A demo workspace id and a stub embedding provider that make a full end-to-end
   run possible with zero external dependencies.
 

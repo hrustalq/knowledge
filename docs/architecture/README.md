@@ -18,8 +18,10 @@ Where the code has diverged from `plan.md`, these documents say so explicitly.
 `plan.md` is not retro-edited to match the code; a divergence is a fact about the
 system, and hiding it makes the design document quietly untrustworthy.
 
-Code-level conventions and gotchas live in [`CLAUDE.md`](../../CLAUDE.md), not
-here. If a rule fits on one line and applies everywhere, it belongs there.
+Code-level conventions and gotchas live in [`conventions.md`](conventions.md), not
+here; [`../../CLAUDE.md`](../../CLAUDE.md) is the agent operating manual and carries
+the always-on subset, linking here for the rest. If a rule fits on one line and
+applies everywhere, the manual states it and this directory holds the full version.
 
 | #   | Layer                                                        | Covers                                                                                 |
 | --- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
@@ -38,3 +40,10 @@ here. If a rule fits on one line and applies everywhere, it belongs there.
 | 13  | [microVM sandbox evaluation](13-sandbox-microvm-evaluation.md) | smolvm vs Firecracker, gVisor, Kata, microsandbox, E2B; why it is deferred and what to harden first |
 | 14  | [What "ontology" means](14-ontology-decision.md)             | Entity and relation types vs an ontology; why the word stays out of the product, and the vocabulary |
 | 15  | [Infrastructure requirements](15-infrastructure-requirements.md) | Workload inventory, scaffold vs serve, sizing from the manifests, external dependencies, operations |
+
+Two reference documents sit beside the layer docs, outside their numbering:
+
+- [`conventions.md`](conventions.md) — every code-level rule and gotcha, the full
+  version of what the agent manual summarises.
+- [`feature-map.md`](feature-map.md) — one dense row per feature (01–89): the shipped
+  mechanism and the files that own it, with `docs/features/NN` as the authority.

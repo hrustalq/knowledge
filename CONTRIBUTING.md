@@ -1,8 +1,9 @@
 # Contributing
 
-`plan.md` is the authoritative architecture document and `CLAUDE.md` carries the
-code-level conventions and gotchas. This file covers only **process**: how a
-change travels from a branch to production.
+`plan.md` is the authoritative architecture document, `CLAUDE.md` is the agent
+operating manual (commands, structure, the always-on rules), and
+`docs/architecture/conventions.md` carries the full code-level rules and gotchas. This
+file covers only **process**: how a change travels from a branch to production.
 
 ## Setup
 
@@ -247,5 +248,6 @@ Skipping the backport means the next release silently reverts the hotfix.
 7. **New routes need `@Access(role, source)`**, or they are authenticated-only with
    no workspace check. Test ACLs with a bootstrapped key, not in `AUTH_MODE=none`.
 8. Code-level conventions — ESM `.js` suffixes, buildless package constraints, the
-   module splits that keep controllers out of the worker — live in `CLAUDE.md`.
-   Read it before your first change.
+   module splits that keep controllers out of the worker — live in
+   `docs/architecture/conventions.md`, summarised in `CLAUDE.md`. Read the manual
+   before your first change and the conventions doc for the area you touch.

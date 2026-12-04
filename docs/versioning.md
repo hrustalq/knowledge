@@ -130,7 +130,8 @@ far back a rollback can go. #803 is the worked example.
 
 `apps/api/prisma/migrations/20260907160044_projects_layer` is the worked example of
 the nullable → `UPDATE` → `SET NOT NULL` shape (and of why `make db-migrate-new`
-cannot express it — see the gotcha in `CLAUDE.md`).
+cannot express it — see the gotcha in
+[`conventions.md`](architecture/conventions.md)).
 
 A release that violates this is not merely a MAJOR bump — it is a release you
 cannot undo. Say so in the changelog's **Operations** section, out loud.

@@ -583,7 +583,68 @@ the labelled corpus are wrong, with the target lower. Phase 5 measures it and se
 **What phase 5 must measure.** Precision, recall and the false-identification rate per language and per speaker on
 consented mixed calls in ru and en: with and without metadata, short and noisy speakers, overlapping speech, guests,
 and a speaker recorded on two different microphones. The numbers it produces are the values these two env keys take;
-until then both stay at `1.0`.
+until then both stay at `1.0`. The measured floor this repository's first corpus gives is in § Measured on the
+evaluation corpus; it does not move these defaults.
+
+### Measured on the evaluation corpus
+
+`scripts/speaker-eval/` (#1575) builds 48 labelled mixed calls — 24 Russian and 24 English, 12 per language at each
+Opus bitrate — from public-domain LibriVox readings and macOS `say` voices, and scores them through the shipped
+matcher. The corpus carries 579 turns and 144 labels whose true speaker is enrolled, of which 120 reach the voice
+rung (24 metadata-resolved labels leave it). Four more labels hold a 2.4 s turn, below `SPEAKER_MIN_SECONDS`, and
+are counted as misses rather than false identifications; 116 labels are comparable. The ≥ 120 enrolled-label total
+needs 24 calls per language, not 12: with three enrolled speakers per language a call contributes at most three
+eligible labels, so 12 calls would cap the corpus at 72.
+
+**Method.** One 30–45 s enrollment per enrolled speaker, disjoint from every test turn by at least 5 s and checked
+with the one-voice rule (`splitHalves` → `embed` both halves → cosine ≥ `VOICE_SINGLE_VOICE_MIN = 0.53`; the six
+clips score 0.891–0.979). The profile vector is the whole clip's embedding, as `VoiceProcessor` writes it. Each
+label's sample comes from `SpeakerSamplingService` — the product's 3 s floor, 20 s cap and eight turns — is scored by
+`cosineSimilarity` against every enrolled profile of the same language, reduced by `bestVoiceMatch`, and classified
+by `resolveSpeakers`, never by a copy of its precedence. A metadata call contributes `metadata` rows for the roster's
+names and those labels leave the voice metric. Model: `speechbrain/spkrec-ecapa-voxceleb`; `ecapa.onnx` sha256
+`9c1910c708a1531f891e12ba2cd1bdb40a7bfe5dcb4cf5722ab60b3982e47be6` (711,847 B), `ecapa.onnx.data` sha256
+`1144f64778640fa8f18b52ea475d33fb38549ee3c67c1cbdebd32fe3d4f86024` (83,418,688 B).
+
+The tables are counted at the sweep's chosen pair — `auto 0.60`, `margin 0.00`, the grid's own floor (see the sweep
+below). Overall: 120 eligible, 116 comparable, 116 auto, 116 correct, **0 false identifications**; false-ID rate
+0/116 with a 95% Wilson upper bound of **3.2%**; coverage 96.7%, precision 100%, recall 96.7%.
+
+| language | calls | eligible | auto | correct | false ID | false-ID rate (95% Wilson upper) | coverage | precision | recall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ru | 24 | 60 | 58 | 58 | 0 | 0.0% (6.2%) | 96.7% | 100% | 96.7% |
+| en | 24 | 60 | 58 | 58 | 0 | 0.0% (6.2%) | 96.7% | 100% | 96.7% |
+
+| speaker | language | calls | eligible | auto | correct | false ID | false-ID rate (95% Wilson upper) | coverage | precision | recall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Hanna Ponomarenko | ru | 24 | 20 | 18 | 18 | 0 | 0.0% (17.6%) | 90.0% | 100% | 90.0% |
+| Mark Chulsky | ru | 24 | 20 | 20 | 20 | 0 | 0.0% (16.1%) | 100% | 100% | 100% |
+| Milena | ru | 24 | 20 | 20 | 20 | 0 | 0.0% (16.1%) | 100% | 100% | 100% |
+| Olga10K (guest) | ru | 6 | — | 0 | — | 0 | — | — | — | — |
+| David Barnes | en | 24 | 20 | 18 | 18 | 0 | 0.0% (17.6%) | 90.0% | 100% | 90.0% |
+| Samantha | en | 24 | 20 | 20 | 20 | 0 | 0.0% (16.1%) | 100% | 100% | 100% |
+| Daniel | en | 24 | 20 | 20 | 20 | 0 | 0.0% (16.1%) | 100% | 100% | 100% |
+| Bob Neufeld (guest) | en | 6 | — | 0 | — | 0 | — | — | — | — |
+
+The four missing labels are the below-floor turns: two in the Russian short-turn calls (Ponomarenko's) and two in
+the English ones (Barnes'). A guest's label has no eligible label to miss: the two guest rows show the guest appeared
+in six calls per language and never became `auto`, which is a fact about this material, not a proof that the guest
+case is safe.
+
+**The sweep.** 1,240 pairs — `auto` 0.60–0.99 and `margin` 0.00–0.30, step 0.01 — each classified by the shipped
+`resolveSpeakers`. The pair with the lowest false-ID rate among pairs at ≥ 50% coverage is 0/116 at `auto 0.60`,
+`margin 0.00` (coverage 96.7%, Wilson upper 3.2%); the largest coverage under a 1% false-ID rate is the same pair.
+The grid's floor wins because no pair that fires produces an error on this material: the corpus cannot separate 0.60
+from 0.99, which is why the numbers are a floor and not a threshold. Real consented calls remain the release gate.
+
+**Limits.** The sources are studio readings and synthetic voices; compression, pink noise at 20 and 10 dB SNR, a
+−12 dB/150 ms echo and overlap degrade them, but there is no real room, no crosstalk, and no microphone mismatch
+except Barnes' two files — and that pair is a second recording, not a second microphone. For the Russian humans the
+nearest analogue is a different offset in the same file; no second recording of them exists, so the two-source case
+is measured on Barnes alone. Three enrolled speakers per
+language, two of them synthetic in English and one in Russian, cannot represent a population. The 95% Wilson bound is the honest ceiling: 0/116 is consistent with a false-ID
+rate as high as 3.2%, so the corpus cannot prove the 1% budget. `SPEAKER_AUTO_*` stay `1.0`/`1.0`, every machine
+answer remains a suggestion, and auto stays off until real consented calls are measured.
 
 ## Rejected options
 

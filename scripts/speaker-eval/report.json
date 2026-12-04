@@ -1,0 +1,844 @@
+{
+  "generatedAt": "2026-12-04T18:05:40.504Z",
+  "model": {
+    "name": "speechbrain/spkrec-ecapa-voxceleb",
+    "files": {
+      "ecapa.onnx": "9c1910c708a1531f891e12ba2cd1bdb40a7bfe5dcb4cf5722ab60b3982e47be6",
+      "ecapa.onnx.data": "1144f64778640fa8f18b52ea475d33fb38549ee3c67c1cbdebd32fe3d4f86024"
+    }
+  },
+  "corpus": {
+    "calls": 48,
+    "turns": 579,
+    "enrolledLabels": 144,
+    "eligible": 120,
+    "perLanguage": {
+      "en": {
+        "calls": 24,
+        "turns": 289
+      },
+      "ru": {
+        "calls": 24,
+        "turns": 290
+      }
+    },
+    "hashes": [
+      {
+        "id": "ru-01",
+        "sha256": "0378919fe5eeae409f5165d44e0156a2c6bc6e359973694197d2de2a0af3d63b"
+      },
+      {
+        "id": "ru-02",
+        "sha256": "380597abea034e18f9b672b097bf33da600b23f249e9f7be2e7be0ae53216b7e"
+      },
+      {
+        "id": "ru-03",
+        "sha256": "2f416bfcc2b5415a4d528322af086d8020645ee4c74d093ea346954c22330abd"
+      },
+      {
+        "id": "ru-04",
+        "sha256": "33c9e506326d69b16bbf3c671e5da58fb8dc0bd35984416f2c12ca64d2a7bcb4"
+      },
+      {
+        "id": "ru-05",
+        "sha256": "e450f5ff29808757256325bb31f8a72a368b75417f22e858f71fd2187a9314f6"
+      },
+      {
+        "id": "ru-06",
+        "sha256": "229bdf5d130acad1c9f4fd9d72d68a8a1f7ca08880dbd83c4ebdf9d44e170342"
+      },
+      {
+        "id": "ru-07",
+        "sha256": "0b7a3003f59445d0bac142ac1a47b7b398e1f19293cfa091b73cd417cfee591b"
+      },
+      {
+        "id": "ru-08",
+        "sha256": "b968dd388352c4a6a2cf04a7fb9f3a4f4a88d0b319e89bbaee9d67eaf185ac28"
+      },
+      {
+        "id": "ru-09",
+        "sha256": "5f6b02e1e5e09e2fbab2153769e4c01f66c11fc713f9f9c3841a1124fb53dd14"
+      },
+      {
+        "id": "ru-10",
+        "sha256": "d833f6fbf6c30971cecd451ddf9412fabe6275b8fd988ea0acdbdb2a3bc986f9"
+      },
+      {
+        "id": "ru-11",
+        "sha256": "d3d9f11bf5e6d79f3c7e8398dda1e8260cf96fa99c4a3f38258b54b01a344dcb"
+      },
+      {
+        "id": "ru-12",
+        "sha256": "346259efa7bf84ff96c4a1d36d6c01e10f8678a72a755c910fbdb33c0a94c755"
+      },
+      {
+        "id": "ru-13",
+        "sha256": "3c0af924971a8e470e2a1ed2b48a728eb7c465ef6a0287030cf534b10af912e7"
+      },
+      {
+        "id": "ru-14",
+        "sha256": "0f2d146b0d52215f51af99498354fb187f71bae68708166e935982c60cec7ce9"
+      },
+      {
+        "id": "ru-15",
+        "sha256": "5b54eaf94d51b1291d6306a378d7f6d6e3bd7f2509b168948726b55a3bc1d50a"
+      },
+      {
+        "id": "ru-16",
+        "sha256": "0d65f32bfcdde9e0274a2e3f7a0b58f35afab610ddb4e9daea614321afb20107"
+      },
+      {
+        "id": "ru-17",
+        "sha256": "bf3b6d4084ed371116f123911620b58003ef825e1c2cae60dad2e51cce66a5f2"
+      },
+      {
+        "id": "ru-18",
+        "sha256": "104444ecf596d2e4e5e4c0bce98451842f6db1ef2c2316e0703c8d6c5cd4dc6f"
+      },
+      {
+        "id": "ru-19",
+        "sha256": "6a947257eb278b1de749bc3d9dbdb7eda6dfdd2fe9105d9248be7c7df88a15ec"
+      },
+      {
+        "id": "ru-20",
+        "sha256": "60a877f1a66df238cbb653953235e18c9a11a0146674fe054d82bc442713f540"
+      },
+      {
+        "id": "ru-21",
+        "sha256": "75fee07aa2253e0843634f257d7ffca5224820f215ef2da05151fdb7a587e5cb"
+      },
+      {
+        "id": "ru-22",
+        "sha256": "043e9989345bab4e68cd8504c90fdc0c18dd8d92eee959b9cbc692bed3250a98"
+      },
+      {
+        "id": "ru-23",
+        "sha256": "0bbbcc5ac7464fcdacd9076f9f2978d0409fd4076bcbe154441cae961d5c3551"
+      },
+      {
+        "id": "ru-24",
+        "sha256": "c296128577fa1439231d7013cdc7d8df429d52a5935c5d34d1ee15ea5d9fa719"
+      },
+      {
+        "id": "en-01",
+        "sha256": "bdd10e49fcd8918104faf1f704cd33c7764b45f17fb8a30c864acf8b1f150458"
+      },
+      {
+        "id": "en-02",
+        "sha256": "18f0ab96e09f3f5c232bb775707d0cf43fa242939787c7842e38d557d745a46d"
+      },
+      {
+        "id": "en-03",
+        "sha256": "a11c351e42f16d46d81ca51c25bcacea14a14d62d6935cdae06cdebc28252751"
+      },
+      {
+        "id": "en-04",
+        "sha256": "f779c00943c77394d2f1918bde7ecbc1c350b4097d014e6a8e74bf1ed1805a7d"
+      },
+      {
+        "id": "en-05",
+        "sha256": "6d6411deac0c87fc3d506ef7bd12073b00ccc721debcf31094dde2a872d8c00d"
+      },
+      {
+        "id": "en-06",
+        "sha256": "44822f59bfb41010d06e8394836fe768085db1d638f7960ac86e0e4fddb5da4f"
+      },
+      {
+        "id": "en-07",
+        "sha256": "0a9208c699e99672f3ceee8ed9c1170ebb850a868ca60d9603a32cc0b3fa7bf0"
+      },
+      {
+        "id": "en-08",
+        "sha256": "1d19cf0f1895bff87041bb00411e4861895f0c310906a01f7077461ac216bf3c"
+      },
+      {
+        "id": "en-09",
+        "sha256": "1752541ed1e6a830a364678ea03a31a2c61814fe476ceeffef7508c0a14f896c"
+      },
+      {
+        "id": "en-10",
+        "sha256": "4d2d3bd2d88c8b6d112713fd4d3ae4776dd7aa976f9f9aa52dc3c85dd4fc2cbf"
+      },
+      {
+        "id": "en-11",
+        "sha256": "b426abe003deae5a9ac2350ca74c589148c3cd77da177361c9e7c67d11dbc844"
+      },
+      {
+        "id": "en-12",
+        "sha256": "9cac999029f5349522b20b116b0aba7b20681a1ba0f67468ce68ec46cf7bdc98"
+      },
+      {
+        "id": "en-13",
+        "sha256": "ed1a4b8bd60812d6bdd50f680ec178e740652ef14da45469b16ea92427e935ec"
+      },
+      {
+        "id": "en-14",
+        "sha256": "a7898c95f24e7de5b836291f58db32c5f9615649249e0db16453172c34e5fbcd"
+      },
+      {
+        "id": "en-15",
+        "sha256": "fce641476ca4bf28d50ec1279f4ea7f10a17e41dbe50364b2a94fe272f28f7c0"
+      },
+      {
+        "id": "en-16",
+        "sha256": "86ec2bf2a22b592ad92c04b2a440500d104d4c73a8345e20cd28f17d6bf824da"
+      },
+      {
+        "id": "en-17",
+        "sha256": "81734b0e585934d142ca6e8e51dfae43e6eec83540e1e9a0caf87feef08f1c44"
+      },
+      {
+        "id": "en-18",
+        "sha256": "3101d243713513c970194342689ede64dd9a4f40fb7d237d2c23badebf7e3a64"
+      },
+      {
+        "id": "en-19",
+        "sha256": "96c18ccb5aae22d90284517efe91714b1c54e3fae471c8b212143d681da61943"
+      },
+      {
+        "id": "en-20",
+        "sha256": "59dd1a90ee3558c37789b267a60c5d2a0e6c541e1345e675616671364bebf98e"
+      },
+      {
+        "id": "en-21",
+        "sha256": "c1acccd8857336da1de304f7b26737a7feed8ba9b4a73814133d03b3d49fd184"
+      },
+      {
+        "id": "en-22",
+        "sha256": "1a6b3909d7d105a5ac0b9d1ba480e899cfe1cdc7692e5a8fcf6fedac7d2a451e"
+      },
+      {
+        "id": "en-23",
+        "sha256": "77d019c1e3690456cd75f191feb091669884582e935da4da56ae58e11e847ecc"
+      },
+      {
+        "id": "en-24",
+        "sha256": "798a8bd0e524fd3ba77895c4a2dbea16744b69e7b083821e8dceaa6529bc9544"
+      }
+    ],
+    "enrollments": {
+      "ponomarenko": "c072604450b4fc17fd048bc25e7a6f06ff475075e316a14f8a95a0d7a0d5b23d",
+      "chulsky": "795e29c6208880c9919c96d2f0a104290bf01317761bbf3ce12fdbe4561b3019",
+      "milena": "ef7e4bd71e217ed49d3ded6437b8b6f857bc237733a74d0191f5acf65bed56ed",
+      "barnes": "000f9c3a582bd844e02c7f150726dd9931ad23088e7368428bee59a057ff1721",
+      "samantha": "b78e1e2df8c633d3579495e423b959fd6d522965ea4191a44129976972075620",
+      "daniel": "70855ac6c75bc9a4f4ee144061e53e078d7f06059e87ce3047d776b41068ba4a"
+    }
+  },
+  "thresholds": {
+    "auto": 0.6,
+    "margin": 0
+  },
+  "overall": {
+    "enrolledLabels": 144,
+    "eligible": 120,
+    "comparable": 116,
+    "auto": 116,
+    "correct": 116,
+    "wrong": 0,
+    "wrongEligible": 0,
+    "guestAuto": 0,
+    "missed": 4,
+    "suggestions": 0,
+    "coverage": 0.9666666666666667,
+    "suggestionCoverage": 0,
+    "precision": 1,
+    "recall": 0.9666666666666667,
+    "falseIdRate": 0,
+    "falseIdUpper": 0.03205564678709229
+  },
+  "perLanguage": [
+    {
+      "key": "en",
+      "calls": 24,
+      "enrolledLabels": 72,
+      "eligible": 60,
+      "comparable": 58,
+      "auto": 58,
+      "correct": 58,
+      "wrong": 0,
+      "wrongEligible": 0,
+      "guestAuto": 0,
+      "missed": 2,
+      "suggestions": 0,
+      "coverage": 0.9666666666666667,
+      "suggestionCoverage": 0,
+      "precision": 1,
+      "recall": 0.9666666666666667,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.062119996895293766
+    },
+    {
+      "key": "ru",
+      "calls": 24,
+      "enrolledLabels": 72,
+      "eligible": 60,
+      "comparable": 58,
+      "auto": 58,
+      "correct": 58,
+      "wrong": 0,
+      "wrongEligible": 0,
+      "guestAuto": 0,
+      "missed": 2,
+      "suggestions": 0,
+      "coverage": 0.9666666666666667,
+      "suggestionCoverage": 0,
+      "precision": 1,
+      "recall": 0.9666666666666667,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.062119996895293766
+    }
+  ],
+  "perSpeaker": [
+    {
+      "key": "barnes",
+      "calls": 24,
+      "enrolledLabels": 24,
+      "eligible": 20,
+      "comparable": 18,
+      "auto": 18,
+      "correct": 18,
+      "wrong": 0,
+      "wrongEligible": 0,
+      "guestAuto": 0,
+      "missed": 2,
+      "suggestions": 0,
+      "coverage": 0.9,
+      "suggestionCoverage": 0,
+      "precision": 1,
+      "recall": 0.9,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.1758845505823749
+    },
+    {
+      "key": "chulsky",
+      "calls": 24,
+      "enrolledLabels": 24,
+      "eligible": 20,
+      "comparable": 20,
+      "auto": 20,
+      "correct": 20,
+      "wrong": 0,
+      "wrongEligible": 0,
+      "guestAuto": 0,
+      "missed": 0,
+      "suggestions": 0,
+      "coverage": 1,
+      "suggestionCoverage": 0,
+      "precision": 1,
+      "recall": 1,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.1611301254949332
+    },
+    {
+      "key": "daniel",
+      "calls": 24,
+      "enrolledLabels": 24,
+      "eligible": 20,
+      "comparable": 20,
+      "auto": 20,
+      "correct": 20,
+      "wrong": 0,
+      "wrongEligible": 0,
+      "guestAuto": 0,
+      "missed": 0,
+      "suggestions": 0,
+      "coverage": 1,
+      "suggestionCoverage": 0,
+      "precision": 1,
+      "recall": 1,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.1611301254949332
+    },
+    {
+      "key": "guest-neufeld",
+      "calls": 6,
+      "enrolledLabels": 0,
+      "eligible": 0,
+      "comparable": 0,
+      "auto": 0,
+      "correct": 0,
+      "wrong": 0,
+      "wrongEligible": 0,
+      "guestAuto": 0,
+      "missed": 0,
+      "suggestions": 0,
+      "coverage": 0,
+      "suggestionCoverage": 0,
+      "precision": null,
+      "recall": 0,
+      "falseIdRate": null,
+      "falseIdUpper": null
+    },
+    {
+      "key": "guest-olga",
+      "calls": 6,
+      "enrolledLabels": 0,
+      "eligible": 0,
+      "comparable": 0,
+      "auto": 0,
+      "correct": 0,
+      "wrong": 0,
+      "wrongEligible": 0,
+      "guestAuto": 0,
+      "missed": 0,
+      "suggestions": 0,
+      "coverage": 0,
+      "suggestionCoverage": 0,
+      "precision": null,
+      "recall": 0,
+      "falseIdRate": null,
+      "falseIdUpper": null
+    },
+    {
+      "key": "milena",
+      "calls": 24,
+      "enrolledLabels": 24,
+      "eligible": 20,
+      "comparable": 20,
+      "auto": 20,
+      "correct": 20,
+      "wrong": 0,
+      "wrongEligible": 0,
+      "guestAuto": 0,
+      "missed": 0,
+      "suggestions": 0,
+      "coverage": 1,
+      "suggestionCoverage": 0,
+      "precision": 1,
+      "recall": 1,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.1611301254949332
+    },
+    {
+      "key": "ponomarenko",
+      "calls": 24,
+      "enrolledLabels": 24,
+      "eligible": 20,
+      "comparable": 18,
+      "auto": 18,
+      "correct": 18,
+      "wrong": 0,
+      "wrongEligible": 0,
+      "guestAuto": 0,
+      "missed": 2,
+      "suggestions": 0,
+      "coverage": 0.9,
+      "suggestionCoverage": 0,
+      "precision": 1,
+      "recall": 0.9,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.1758845505823749
+    },
+    {
+      "key": "samantha",
+      "calls": 24,
+      "enrolledLabels": 24,
+      "eligible": 20,
+      "comparable": 20,
+      "auto": 20,
+      "correct": 20,
+      "wrong": 0,
+      "wrongEligible": 0,
+      "guestAuto": 0,
+      "missed": 0,
+      "suggestions": 0,
+      "coverage": 1,
+      "suggestionCoverage": 0,
+      "precision": 1,
+      "recall": 1,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.1611301254949332
+    }
+  ],
+  "perCondition": [
+    {
+      "condition": "codec",
+      "value": "16",
+      "calls": 24,
+      "summary": {
+        "enrolledLabels": 72,
+        "eligible": 60,
+        "comparable": 58,
+        "auto": 58,
+        "correct": 58,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 2,
+        "suggestions": 0,
+        "coverage": 0.9666666666666667,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 0.9666666666666667,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.062119996895293766
+      }
+    },
+    {
+      "condition": "codec",
+      "value": "24",
+      "calls": 24,
+      "summary": {
+        "enrolledLabels": 72,
+        "eligible": 60,
+        "comparable": 58,
+        "auto": 58,
+        "correct": 58,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 2,
+        "suggestions": 0,
+        "coverage": 0.9666666666666667,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 0.9666666666666667,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.062119996895293766
+      }
+    },
+    {
+      "condition": "noiseDb",
+      "value": "null",
+      "calls": 32,
+      "summary": {
+        "enrolledLabels": 96,
+        "eligible": 84,
+        "comparable": 80,
+        "auto": 80,
+        "correct": 80,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 4,
+        "suggestions": 0,
+        "coverage": 0.9523809523809523,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 0.9523809523809523,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.0458197362645751
+      }
+    },
+    {
+      "condition": "noiseDb",
+      "value": "20",
+      "calls": 8,
+      "summary": {
+        "enrolledLabels": 24,
+        "eligible": 24,
+        "comparable": 24,
+        "auto": 24,
+        "correct": 24,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 0,
+        "suggestions": 0,
+        "coverage": 1,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 1,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.13798057582897535
+      }
+    },
+    {
+      "condition": "noiseDb",
+      "value": "10",
+      "calls": 8,
+      "summary": {
+        "enrolledLabels": 24,
+        "eligible": 12,
+        "comparable": 12,
+        "auto": 12,
+        "correct": 12,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 0,
+        "suggestions": 0,
+        "coverage": 1,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 1,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.2425007574992425
+      }
+    },
+    {
+      "condition": "echo",
+      "value": "false",
+      "calls": 44,
+      "summary": {
+        "enrolledLabels": 132,
+        "eligible": 108,
+        "comparable": 104,
+        "auto": 104,
+        "correct": 104,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 4,
+        "suggestions": 0,
+        "coverage": 0.9629629629629629,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 0.9629629629629629,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.03562261687512055
+      }
+    },
+    {
+      "condition": "echo",
+      "value": "true",
+      "calls": 4,
+      "summary": {
+        "enrolledLabels": 12,
+        "eligible": 12,
+        "comparable": 12,
+        "auto": 12,
+        "correct": 12,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 0,
+        "suggestions": 0,
+        "coverage": 1,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 1,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.2425007574992425
+      }
+    },
+    {
+      "condition": "overlap",
+      "value": "false",
+      "calls": 42,
+      "summary": {
+        "enrolledLabels": 126,
+        "eligible": 102,
+        "comparable": 98,
+        "auto": 98,
+        "correct": 98,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 4,
+        "suggestions": 0,
+        "coverage": 0.9607843137254902,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 0.9607843137254902,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.037721324095458045
+      }
+    },
+    {
+      "condition": "overlap",
+      "value": "true",
+      "calls": 6,
+      "summary": {
+        "enrolledLabels": 18,
+        "eligible": 18,
+        "comparable": 18,
+        "auto": 18,
+        "correct": 18,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 0,
+        "suggestions": 0,
+        "coverage": 1,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 1,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.1758845505823749
+      }
+    },
+    {
+      "condition": "metadata",
+      "value": "false",
+      "calls": 40,
+      "summary": {
+        "enrolledLabels": 120,
+        "eligible": 120,
+        "comparable": 116,
+        "auto": 116,
+        "correct": 116,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 4,
+        "suggestions": 0,
+        "coverage": 0.9666666666666667,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 0.9666666666666667,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.03205564678709229
+      }
+    },
+    {
+      "condition": "metadata",
+      "value": "true",
+      "calls": 8,
+      "summary": {
+        "enrolledLabels": 24,
+        "eligible": 0,
+        "comparable": 0,
+        "auto": 0,
+        "correct": 0,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 0,
+        "suggestions": 0,
+        "coverage": 0,
+        "suggestionCoverage": 0,
+        "precision": null,
+        "recall": 0,
+        "falseIdRate": null,
+        "falseIdUpper": null
+      }
+    },
+    {
+      "condition": "shortTurns",
+      "value": "false",
+      "calls": 44,
+      "summary": {
+        "enrolledLabels": 132,
+        "eligible": 108,
+        "comparable": 108,
+        "auto": 108,
+        "correct": 108,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 0,
+        "suggestions": 0,
+        "coverage": 1,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 1,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.03434857870416731
+      }
+    },
+    {
+      "condition": "shortTurns",
+      "value": "true",
+      "calls": 4,
+      "summary": {
+        "enrolledLabels": 12,
+        "eligible": 12,
+        "comparable": 8,
+        "auto": 8,
+        "correct": 8,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 4,
+        "suggestions": 0,
+        "coverage": 0.6666666666666666,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 0.6666666666666666,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.3244156195108769
+      }
+    },
+    {
+      "condition": "twoSource",
+      "value": "false",
+      "calls": 32,
+      "summary": {
+        "enrolledLabels": 96,
+        "eligible": 84,
+        "comparable": 82,
+        "auto": 82,
+        "correct": 82,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 2,
+        "suggestions": 0,
+        "coverage": 0.9761904761904762,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 0.9761904761904762,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.044752194740079396
+      }
+    },
+    {
+      "condition": "twoSource",
+      "value": "true",
+      "calls": 16,
+      "summary": {
+        "enrolledLabels": 48,
+        "eligible": 36,
+        "comparable": 34,
+        "auto": 34,
+        "correct": 34,
+        "wrong": 0,
+        "wrongEligible": 0,
+        "guestAuto": 0,
+        "missed": 2,
+        "suggestions": 0,
+        "coverage": 0.9444444444444444,
+        "suggestionCoverage": 0,
+        "precision": 1,
+        "recall": 0.9444444444444444,
+        "falseIdRate": 0,
+        "falseIdUpper": 0.10151790621961015
+      }
+    }
+  ],
+  "sweep": {
+    "grid": {
+      "auto": [
+        0.6,
+        0.99,
+        0.01
+      ],
+      "margin": [
+        0,
+        0.3,
+        0.01
+      ],
+      "pairs": 1240
+    },
+    "lowestFalseIdAtCoverage50": {
+      "auto": 0.6,
+      "margin": 0,
+      "coverage": 0.9666666666666667,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.03205564678709229,
+      "autoCount": 116,
+      "wrong": 0
+    },
+    "largestCoverageUnder1pct": {
+      "auto": 0.6,
+      "margin": 0,
+      "coverage": 0.9666666666666667,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.03205564678709229,
+      "autoCount": 116,
+      "wrong": 0
+    },
+    "chosen": {
+      "auto": 0.6,
+      "margin": 0,
+      "coverage": 0.9666666666666667,
+      "falseIdRate": 0,
+      "falseIdUpper": 0.03205564678709229,
+      "autoCount": 116,
+      "wrong": 0
+    },
+    "none": false
+  }
+}

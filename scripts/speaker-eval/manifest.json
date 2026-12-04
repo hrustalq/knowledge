@@ -1,0 +1,4469 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "chortova-00",
+      "kind": "librivox",
+      "language": "ru",
+      "url": "https://archive.org/download/chortova_kukla_2211_librivox/chortovakukla_00_gippius_64kb.mp3",
+      "reader": "Hanna Ponomarenko",
+      "licence": "public domain (LibriVox; https://librivox.org/pages/public-domain/)",
+      "sha256": "a2628ec3a9ce0686509e1fd38f8cb7e7556e4119f1a266a578506657b396cfd2",
+      "durationSeconds": 297.666
+    },
+    {
+      "id": "chortova-01",
+      "kind": "librivox",
+      "language": "ru",
+      "url": "https://archive.org/download/chortova_kukla_2211_librivox/chortovakukla_01_gippius_64kb.mp3",
+      "reader": "Mark Chulsky",
+      "licence": "public domain (LibriVox; https://librivox.org/pages/public-domain/)",
+      "sha256": "8ffb4f893630e3c6f81983e6b74f8b4da00b794344c1c45dc037872c3bb9de07",
+      "durationSeconds": 874.968
+    },
+    {
+      "id": "say-milena",
+      "kind": "say",
+      "language": "ru",
+      "voice": "Milena",
+      "text": "Записываю эту мысль, пока не забыл: нужно перепроверить, как система ведёт себя, когда в одном разговоре участвуют шесть человек и микрофон у каждого свой. Особенно интересно, что произойдёт, если двое говорят одновременно, а третий молчит большую часть встречи. Ещё стоит посмотреть, не путает ли она людей с похожим тембром голоса. Сегодня мы обсудили результаты прошлого квартала и договорились, что команда сосредоточится на трёх главных направлениях: качестве поиска, скорости загрузки документов и удобстве работы с расшифровками встреч. Каждое направление получит отдельного ответственного и срок в две недели. После встречи я разошлю короткое резюме и попрошу каждого подтвердить свои задачи в письме. Отдельно договорились, что все спорные вопросы по приоритетам выносим на общую встречу в пятницу, а не решаем в переписке. Если кто-то не успевает подготовить материалы, он предупреждает заранее, чтобы мы могли переставить пункты повестки. В конце месяца мы вернёмся к этим договорённостям и проверим, что действительно изменилось в работе команды. Ещё один важный пункт: мы договорились, что каждую пятницу будем коротко записывать, что сделано за неделю и что мешает двигаться дальше. Эти заметки помогают не терять договорённости и быстрее готовить итоговую встречу. Если кто-то уходит в отпуск, он заранее передаёт свои задачи коллеге и оставляет короткую инструкцию.",
+      "licence": "macOS `say` output, generated locally, not redistributed",
+      "sha256": "74acfbaf5e1d81a3f0bb0b29df73b16ca75890d792bbdf1bc80d9d693d99c97d",
+      "durationSeconds": 87.109
+    },
+    {
+      "id": "belaya-01",
+      "kind": "librivox",
+      "language": "ru",
+      "url": "https://archive.org/download/belayastaya3_2506_librivox/belayastaya3_01_ahmatova_64kb.mp3",
+      "reader": "Olga10K",
+      "licence": "public domain (LibriVox; https://librivox.org/pages/public-domain/)",
+      "sha256": "3665493842469c258c99b26f77713315979ce5c4e3c45235c820a29662072f4c",
+      "durationSeconds": 54.021
+    },
+    {
+      "id": "belaya-02",
+      "kind": "librivox",
+      "language": "ru",
+      "url": "https://archive.org/download/belayastaya3_2506_librivox/belayastaya3_02_ahmatova_64kb.mp3",
+      "reader": "Olga10K",
+      "licence": "public domain (LibriVox; https://librivox.org/pages/public-domain/)",
+      "sha256": "5d554c5b0974a3d37fe1b70c8f5261021941b3a28f867c3355f573a7b287dad6",
+      "durationSeconds": 54.622
+    },
+    {
+      "id": "belaya-03",
+      "kind": "librivox",
+      "language": "ru",
+      "url": "https://archive.org/download/belayastaya3_2506_librivox/belayastaya3_03_ahmatova_64kb.mp3",
+      "reader": "Olga10K",
+      "licence": "public domain (LibriVox; https://librivox.org/pages/public-domain/)",
+      "sha256": "896d2c4b21e27efc59d2d1dea0d01de7bf45cf6419ffa4f2def61a18e2192b6c",
+      "durationSeconds": 47.725
+    },
+    {
+      "id": "jekyll-01-03",
+      "kind": "librivox",
+      "language": "en",
+      "url": "https://archive.org/download/jekyll_and_hyde_librivox/jekyllandhyde_01-03_stevenson_64kb.mp3",
+      "reader": "David Barnes",
+      "licence": "public domain (LibriVox; https://librivox.org/pages/public-domain/)",
+      "sha256": "5215948a09529163008e40f97f444c5d2eeaef1c5417162ef941e8f7db612e8d",
+      "durationSeconds": 2582.987
+    },
+    {
+      "id": "jekyll-04-07",
+      "kind": "librivox",
+      "language": "en",
+      "url": "https://archive.org/download/jekyll_and_hyde_librivox/jekyllandhyde_04-07_stevenson_64kb.mp3",
+      "reader": "David Barnes",
+      "licence": "public domain (LibriVox; https://librivox.org/pages/public-domain/)",
+      "sha256": "ee2d1e222d866a92c84fc948f9a6d46586fdec1da90116aca19fef607e5ad1bf",
+      "durationSeconds": 2331.663
+    },
+    {
+      "id": "say-samantha",
+      "kind": "say",
+      "language": "en",
+      "voice": "Samantha",
+      "text": "Today we reviewed the results of the previous quarter and agreed that the team should focus on three main areas: search quality, document upload speed, and the usability of meeting transcripts. Each area will get its own owner and a two-week deadline. After the meeting I will send a short summary and ask everyone to confirm their action items in writing. We also agreed that any disagreement about priorities goes to the Friday review instead of being settled in a long thread. If someone cannot prepare the materials in time, they should say so early, and we will move that item to the next session. One more thing worth recording: the support team asked for a simple way to search old calls by participant name, because people often remember who was in the meeting but not the title of the document. We will look at that request together with the search improvement and decide whether it belongs in the same release or in the following one. At the end of the month we will come back to these decisions and check what actually changed in the way the team works. One more point: every Friday we will record a short note about what was done during the week and what is blocking progress. These notes make it easier to keep track of our agreements and to prepare the monthly review. When someone goes on vacation, they hand their tasks to a colleague and leave a short written instruction.",
+      "licence": "macOS `say` output, generated locally, not redistributed",
+      "sha256": "1339a5b77dacb0f19db2886127488b43d54e7b18b28751c7a12b2a599e8ae4bb",
+      "durationSeconds": 72.608
+    },
+    {
+      "id": "say-daniel",
+      "kind": "say",
+      "language": "en",
+      "voice": "Daniel",
+      "text": "Making a note before I forget: we need to check how the system behaves when six people join the same call, each with their own microphone. I am especially curious what happens when two of them speak at once while a third stays quiet for most of the meeting. We should also check whether it confuses people with similar voices. The engineering group reported that the upload path is stable, but the queue sometimes waits for a worker that is still finishing a previous job. That is expected under load, although we should measure how long the wait really is before promising a number to the customer. Someone suggested adding a small progress indicator so that people do not press the upload button twice. We will try that in the next build and ask the pilot group for feedback. Finally, please remember that the recording of a call is a sensitive document: it stays in the workspace, it is never sent to an external service without a clear reason, and anyone who can read the memo can listen to it. Everything else can wait until Monday. One last item: every Friday we will write a short note about what was done this week and what is still blocking us. These notes make the monthly review much easier, and they help a colleague pick up the work when someone is away. If you are going on vacation, hand over your tasks in writing before you leave.",
+      "licence": "macOS `say` output, generated locally, not redistributed",
+      "sha256": "7153f35853dbc9045d2b4d2f6bdd033ac9ee0ecb7fe4f05a8d1a0294327a63f5",
+      "durationSeconds": 75.92
+    },
+    {
+      "id": "jekyll-neufeld-02",
+      "kind": "librivox",
+      "language": "en",
+      "url": "https://archive.org/download/jekyll_hyde_1111_librivox/thestrangecaseofdrjekyllandmrhyde_02_stevenson_64kb.mp3",
+      "reader": "Bob Neufeld",
+      "licence": "public domain (LibriVox; https://librivox.org/pages/public-domain/)",
+      "sha256": "5b246bb4cc92a9a6ef5f685380a1487f827655268ca040001f4f6dcbe25ac354",
+      "durationSeconds": 2373.668
+    }
+  ],
+  "speakers": [
+    {
+      "id": "ponomarenko",
+      "language": "ru",
+      "enrolled": true,
+      "displayName": "Hanna Ponomarenko",
+      "enrollment": {
+        "sourceId": "chortova-00",
+        "start": 10,
+        "end": 50
+      },
+      "testSourceId": "chortova-00"
+    },
+    {
+      "id": "chulsky",
+      "language": "ru",
+      "enrolled": true,
+      "displayName": "Mark Chulsky",
+      "enrollment": {
+        "sourceId": "chortova-01",
+        "start": 20,
+        "end": 60
+      },
+      "testSourceId": "chortova-01"
+    },
+    {
+      "id": "milena",
+      "language": "ru",
+      "enrolled": true,
+      "displayName": "Milena",
+      "enrollment": {
+        "sourceId": "say-milena",
+        "start": 0,
+        "end": 38
+      },
+      "testSourceId": "say-milena"
+    },
+    {
+      "id": "guest-olga",
+      "language": "ru",
+      "enrolled": false,
+      "displayName": "Olga10K",
+      "testSourceId": "belaya-01"
+    },
+    {
+      "id": "barnes",
+      "language": "en",
+      "enrolled": true,
+      "displayName": "David Barnes",
+      "enrollment": {
+        "sourceId": "jekyll-01-03",
+        "start": 20,
+        "end": 60
+      },
+      "testSourceId": "jekyll-04-07"
+    },
+    {
+      "id": "samantha",
+      "language": "en",
+      "enrolled": true,
+      "displayName": "Samantha",
+      "enrollment": {
+        "sourceId": "say-samantha",
+        "start": 0,
+        "end": 38
+      },
+      "testSourceId": "say-samantha"
+    },
+    {
+      "id": "daniel",
+      "language": "en",
+      "enrolled": true,
+      "displayName": "Daniel",
+      "enrollment": {
+        "sourceId": "say-daniel",
+        "start": 0,
+        "end": 38
+      },
+      "testSourceId": "say-daniel"
+    },
+    {
+      "id": "guest-neufeld",
+      "language": "en",
+      "enrolled": false,
+      "displayName": "Bob Neufeld",
+      "testSourceId": "jekyll-neufeld-02"
+    }
+  ],
+  "calls": [
+    {
+      "id": "ru-01",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157501,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.5,
+            "offset": 120
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 200
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.5,
+            "offset": 50
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.6,
+            "offset": 132
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 7,
+            "offset": 215
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.5,
+            "offset": 55
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5,
+            "offset": 145
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.2,
+            "offset": 230
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.8,
+            "offset": 158
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.8,
+            "offset": 245
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-02",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157502,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 132
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.5,
+            "offset": 215
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 3.6,
+            "offset": 23,
+            "sourceId": "belaya-02"
+          },
+          {
+            "speaker": "milena",
+            "seconds": 7,
+            "offset": 55
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.5,
+            "offset": 145
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5,
+            "offset": 230
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.2,
+            "offset": 60
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 6,
+            "offset": 33,
+            "sourceId": "belaya-02"
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.8,
+            "offset": 158
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.8,
+            "offset": 245
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.8,
+            "offset": 65
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 70
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-03",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157503,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6.5,
+            "offset": 145
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.6,
+            "offset": 230
+          },
+          {
+            "speaker": "milena",
+            "seconds": 7,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.5,
+            "offset": 158
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5,
+            "offset": 245
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.2,
+            "offset": 65
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6,
+            "offset": 171
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.8,
+            "offset": 260
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.8,
+            "offset": 70
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.8,
+            "offset": 184
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 275
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.8,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.5,
+            "offset": 197
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-04",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": true,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": [
+        {
+          "label": "Hanna Ponomarenko",
+          "speaker": "ponomarenko"
+        },
+        {
+          "label": "Mark Chulsky",
+          "speaker": "chulsky"
+        },
+        {
+          "label": "Milena",
+          "speaker": "milena"
+        }
+      ],
+      "recipe": {
+        "seed": 157504,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.6,
+            "offset": 158
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 7,
+            "offset": 245
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.5,
+            "offset": 65
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5,
+            "offset": 171
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.2,
+            "offset": 260
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6,
+            "offset": 70
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.8,
+            "offset": 184
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.8,
+            "offset": 275
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.8,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 197
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.8,
+            "offset": 290
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.5,
+            "offset": 50
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-05",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": 20,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157505,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 7,
+            "offset": 171
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.5,
+            "offset": 260
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5,
+            "offset": 70
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.2,
+            "offset": 184
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6,
+            "offset": 275
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.8,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.8,
+            "offset": 197
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.8,
+            "offset": 290
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 50
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6.8,
+            "offset": 210
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.5,
+            "offset": 305
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 55
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-06",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": 20,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157506,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.5,
+            "offset": 184
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5,
+            "offset": 275
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 3.2,
+            "offset": 10,
+            "sourceId": "belaya-03"
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.8,
+            "offset": 197
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.8,
+            "offset": 290
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.8,
+            "offset": 50
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 4.2,
+            "offset": 20,
+            "sourceId": "belaya-03"
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6.8,
+            "offset": 210
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.5,
+            "offset": 305
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 55
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.5,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.6,
+            "offset": 223
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-07",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": 10,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157507,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5,
+            "offset": 197
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.2,
+            "offset": 290
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6,
+            "offset": 50
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.8,
+            "offset": 210
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.8,
+            "offset": 305
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.8,
+            "offset": 55
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 223
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.8,
+            "offset": 320
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.5,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 236
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.5,
+            "offset": 335
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-08",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": 10,
+        "echo": false,
+        "overlap": false,
+        "metadata": true,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": [
+        {
+          "label": "Hanna Ponomarenko",
+          "speaker": "ponomarenko"
+        },
+        {
+          "label": "Mark Chulsky",
+          "speaker": "chulsky"
+        },
+        {
+          "label": "Milena",
+          "speaker": "milena"
+        }
+      ],
+      "recipe": {
+        "seed": 157508,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.2,
+            "offset": 210
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6,
+            "offset": 305
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.8,
+            "offset": 55
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.8,
+            "offset": 223
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.8,
+            "offset": 320
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6.8,
+            "offset": 236
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.5,
+            "offset": 335
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 65
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6.5,
+            "offset": 249
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.6,
+            "offset": 350
+          },
+          {
+            "speaker": "milena",
+            "seconds": 7,
+            "offset": 70
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-09",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": true,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157509,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6,
+            "offset": 223
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.8,
+            "offset": 320
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.8,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.8,
+            "offset": 236
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 335
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.8,
+            "offset": 65
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.5,
+            "offset": 249
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 350
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.5,
+            "offset": 70
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.6,
+            "offset": 262
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 7,
+            "offset": 365
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.5,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5,
+            "offset": 275
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-10",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": true,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157510,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": 1.1,
+        "overlapAt": [
+          3,
+          7
+        ],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.8,
+            "offset": 236
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.8,
+            "offset": 335
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 5.8,
+            "offset": 42,
+            "sourceId": "belaya-01"
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 65
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6.8,
+            "offset": 249
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.5,
+            "offset": 350
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 70
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 6.5,
+            "offset": 2,
+            "sourceId": "belaya-01"
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.6,
+            "offset": 262
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 7,
+            "offset": 365
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.5,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5,
+            "offset": 275
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-11",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": true,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157511,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 2.4,
+            "offset": 249
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.8,
+            "offset": 350
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 70
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.8,
+            "offset": 365
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.5,
+            "offset": 75
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 380
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.5,
+            "offset": 50
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.6,
+            "offset": 400
+          },
+          {
+            "speaker": "milena",
+            "seconds": 7,
+            "offset": 55
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.5,
+            "offset": 420
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5,
+            "offset": 60
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.2,
+            "offset": 440
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-12",
+      "language": "ru",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157512,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.8,
+            "offset": 262
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 365
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.8,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.5,
+            "offset": 275
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 380
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.5,
+            "offset": 50
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.6,
+            "offset": 120
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 7,
+            "offset": 400
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.5,
+            "offset": 55
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5,
+            "offset": 132
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.2,
+            "offset": 420
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.8,
+            "offset": 145
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-13",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157513,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 275
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.8,
+            "offset": 380
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.5,
+            "offset": 50
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 120
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.5,
+            "offset": 400
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.6,
+            "offset": 55
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 7,
+            "offset": 132
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.5,
+            "offset": 420
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.2,
+            "offset": 145
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6,
+            "offset": 440
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-14",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157514,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6.8,
+            "offset": 120
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.5,
+            "offset": 400
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 4.2,
+            "offset": 23,
+            "sourceId": "belaya-02"
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.5,
+            "offset": 55
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.6,
+            "offset": 132
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 7,
+            "offset": 420
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.5,
+            "offset": 60
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 5,
+            "offset": 33,
+            "sourceId": "belaya-02"
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.2,
+            "offset": 145
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6,
+            "offset": 440
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.8,
+            "offset": 65
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.8,
+            "offset": 70
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-15",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157515,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.5,
+            "offset": 132
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 420
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.5,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.6,
+            "offset": 145
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 7,
+            "offset": 440
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.5,
+            "offset": 65
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5,
+            "offset": 158
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.2,
+            "offset": 460
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6,
+            "offset": 70
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.8,
+            "offset": 171
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.8,
+            "offset": 480
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.8,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 184
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-16",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": true,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": [
+        {
+          "label": "Hanna Ponomarenko",
+          "speaker": "ponomarenko"
+        },
+        {
+          "label": "Mark Chulsky",
+          "speaker": "chulsky"
+        },
+        {
+          "label": "Milena",
+          "speaker": "milena"
+        }
+      ],
+      "recipe": {
+        "seed": 157516,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 145
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.5,
+            "offset": 440
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.6,
+            "offset": 65
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 7,
+            "offset": 158
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.5,
+            "offset": 460
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5,
+            "offset": 70
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.2,
+            "offset": 171
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6,
+            "offset": 480
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.8,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.8,
+            "offset": 184
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.8,
+            "offset": 500
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-17",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": 20,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157517,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6.5,
+            "offset": 158
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.6,
+            "offset": 460
+          },
+          {
+            "speaker": "milena",
+            "seconds": 7,
+            "offset": 70
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.5,
+            "offset": 171
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5,
+            "offset": 480
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.2,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6,
+            "offset": 184
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.8,
+            "offset": 500
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.8,
+            "offset": 50
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.8,
+            "offset": 197
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 520
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.8,
+            "offset": 55
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-18",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": 20,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157518,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.6,
+            "offset": 171
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 7,
+            "offset": 480
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 4.5,
+            "offset": 10,
+            "sourceId": "belaya-03"
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.2,
+            "offset": 184
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6,
+            "offset": 500
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.8,
+            "offset": 50
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 3.8,
+            "offset": 20,
+            "sourceId": "belaya-03"
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.8,
+            "offset": 197
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 520
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.8,
+            "offset": 55
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.5,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 210
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-19",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": 10,
+        "echo": false,
+        "overlap": false,
+        "metadata": true,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": [
+        {
+          "label": "Hanna Ponomarenko",
+          "speaker": "ponomarenko"
+        },
+        {
+          "label": "Mark Chulsky",
+          "speaker": "chulsky"
+        },
+        {
+          "label": "Milena",
+          "speaker": "milena"
+        }
+      ],
+      "recipe": {
+        "seed": 157519,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 7,
+            "offset": 184
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.5,
+            "offset": 500
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5,
+            "offset": 50
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.2,
+            "offset": 197
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6,
+            "offset": 520
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.8,
+            "offset": 55
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.8,
+            "offset": 210
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.8,
+            "offset": 540
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6.8,
+            "offset": 223
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.5,
+            "offset": 560
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-20",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": 10,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157520,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.5,
+            "offset": 197
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5,
+            "offset": 520
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.2,
+            "offset": 55
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6,
+            "offset": 210
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.8,
+            "offset": 540
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.8,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.8,
+            "offset": 223
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 560
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.8,
+            "offset": 65
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.5,
+            "offset": 236
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 580
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.5,
+            "offset": 70
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-21",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": true,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157521,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5,
+            "offset": 210
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.2,
+            "offset": 540
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6,
+            "offset": 60
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.8,
+            "offset": 223
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.8,
+            "offset": 560
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.8,
+            "offset": 65
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 236
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.8,
+            "offset": 580
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.5,
+            "offset": 70
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 249
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.5,
+            "offset": 600
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.6,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 7,
+            "offset": 262
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-22",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": true,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157522,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": 1.1,
+        "overlapAt": [
+          3,
+          7
+        ],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.2,
+            "offset": 223
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6,
+            "offset": 560
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 4.8,
+            "offset": 12,
+            "sourceId": "belaya-01"
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.8,
+            "offset": 65
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.8,
+            "offset": 236
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 580
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.8,
+            "offset": 70
+          },
+          {
+            "speaker": "guest-olga",
+            "seconds": 5.5,
+            "offset": 22,
+            "sourceId": "belaya-01"
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 4.2,
+            "offset": 249
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.5,
+            "offset": 600
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.6,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 7,
+            "offset": 262
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-23",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": true,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157523,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": 1.1,
+        "overlapAt": [
+          3,
+          7
+        ],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 6,
+            "offset": 236
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.8,
+            "offset": 580
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.8,
+            "offset": 70
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.8,
+            "offset": 249
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 600
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.8,
+            "offset": 75
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 5.5,
+            "offset": 262
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 200
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.5,
+            "offset": 50
+          },
+          {
+            "speaker": "ponomarenko",
+            "seconds": 3.6,
+            "offset": 275
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 7,
+            "offset": 215
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.5,
+            "offset": 55
+          }
+        ]
+      }
+    },
+    {
+      "id": "ru-24",
+      "language": "ru",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": true,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157524,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "ponomarenko",
+            "seconds": 2.4,
+            "offset": 249
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 3.8,
+            "offset": 600
+          },
+          {
+            "speaker": "milena",
+            "seconds": 5.8,
+            "offset": 75
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 4.2,
+            "offset": 200
+          },
+          {
+            "speaker": "milena",
+            "seconds": 6.8,
+            "offset": 50
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5.5,
+            "offset": 215
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.2,
+            "offset": 55
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 6.5,
+            "offset": 230
+          },
+          {
+            "speaker": "milena",
+            "seconds": 3.6,
+            "offset": 60
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 7,
+            "offset": 245
+          },
+          {
+            "speaker": "milena",
+            "seconds": 4.5,
+            "offset": 65
+          },
+          {
+            "speaker": "chulsky",
+            "seconds": 5,
+            "offset": 260
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-01",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157601,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 5.5,
+            "offset": 130,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.5,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.6,
+            "offset": 150,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 7,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.5,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5,
+            "offset": 170,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.2,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.8,
+            "offset": 190,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.8,
+            "offset": 60
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-02",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157602,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 90
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.5,
+            "offset": 50
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 3.6,
+            "offset": 40
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 7,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.5,
+            "offset": 110
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.2,
+            "offset": 55
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 6,
+            "offset": 70
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.8,
+            "offset": 130
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.8,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.8,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 65
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-03",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157603,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 6.5,
+            "offset": 170,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.6,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 7,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.5,
+            "offset": 190,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.2,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 6,
+            "offset": 210,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.8,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.8,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.8,
+            "offset": 230,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.8,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.5,
+            "offset": 250,
+            "sourceId": "jekyll-01-03"
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-04",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": true,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": [
+        {
+          "label": "David Barnes",
+          "speaker": "barnes"
+        },
+        {
+          "label": "Samantha",
+          "speaker": "samantha"
+        },
+        {
+          "label": "Daniel",
+          "speaker": "daniel"
+        }
+      ],
+      "recipe": {
+        "seed": 157604,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 3.6,
+            "offset": 130
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 7,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.5,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5,
+            "offset": 150
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.2,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.8,
+            "offset": 170
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.8,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.8,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 190
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.8,
+            "offset": 55
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-05",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": 20,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157605,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 7,
+            "offset": 210,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.5,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.2,
+            "offset": 230,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.8,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.8,
+            "offset": 250,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.8,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 6.8,
+            "offset": 270,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.5,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 55
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-06",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": 20,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157606,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 4.5,
+            "offset": 170
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5,
+            "offset": 50
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 3.2,
+            "offset": 160
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.8,
+            "offset": 190
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.8,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.8,
+            "offset": 50
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 4.2,
+            "offset": 190
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 6.8,
+            "offset": 210
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.5,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.5,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.6,
+            "offset": 230
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-07",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": 10,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157607,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 5,
+            "offset": 250,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.2,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.8,
+            "offset": 270,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.8,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.8,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 130,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.8,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.5,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 150,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.5,
+            "offset": 50
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-08",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": 10,
+        "echo": false,
+        "overlap": false,
+        "metadata": true,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": [
+        {
+          "label": "David Barnes",
+          "speaker": "barnes"
+        },
+        {
+          "label": "Samantha",
+          "speaker": "samantha"
+        },
+        {
+          "label": "Daniel",
+          "speaker": "daniel"
+        }
+      ],
+      "recipe": {
+        "seed": 157608,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 3.2,
+            "offset": 210
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.8,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.8,
+            "offset": 230
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.8,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 6.8,
+            "offset": 250
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.5,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 6.5,
+            "offset": 270
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.6,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 7,
+            "offset": 45
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-09",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": true,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157609,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 6,
+            "offset": 130,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.8,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.8,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.8,
+            "offset": 150,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.8,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.5,
+            "offset": 170,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.5,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.6,
+            "offset": 190,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 7,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.5,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5,
+            "offset": 210,
+            "sourceId": "jekyll-01-03"
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-10",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": true,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157610,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": 1.1,
+        "overlapAt": [
+          3,
+          7
+        ],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 4.8,
+            "offset": 250
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.8,
+            "offset": 50
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 5.8,
+            "offset": 280
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 6.8,
+            "offset": 270
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.5,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 45
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 6.5,
+            "offset": 10
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.6,
+            "offset": 290
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 7,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.5,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5,
+            "offset": 310
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-11",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": true,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157611,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 2.4,
+            "offset": 270
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.8,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 45
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.8,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.5,
+            "offset": 50
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.5,
+            "offset": 55
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.6,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 7,
+            "offset": 60
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.5,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5,
+            "offset": 65
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.2,
+            "offset": 60
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-12",
+      "language": "en",
+      "conditions": {
+        "codec": 16,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157612,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 5.8,
+            "offset": 290
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.8,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.5,
+            "offset": 310
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.5,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.6,
+            "offset": 330
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 7,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.5,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5,
+            "offset": 70
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.2,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.8,
+            "offset": 90
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-13",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157613,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 210,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.8,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.5,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 230,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.5,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.6,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 7,
+            "offset": 250,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.5,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.2,
+            "offset": 270,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6,
+            "offset": 60
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-14",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157614,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 6.8,
+            "offset": 330
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.5,
+            "offset": 50
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 4.2,
+            "offset": 100
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.5,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.6,
+            "offset": 70
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 7,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.5,
+            "offset": 65
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 5,
+            "offset": 130
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.2,
+            "offset": 90
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.8,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.8,
+            "offset": 50
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-15",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157615,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 5.5,
+            "offset": 70
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.5,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.6,
+            "offset": 90
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 7,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.5,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5,
+            "offset": 110
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.2,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.8,
+            "offset": 130
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.8,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.8,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 150
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-16",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": true,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": [
+        {
+          "label": "David Barnes",
+          "speaker": "barnes"
+        },
+        {
+          "label": "Samantha",
+          "speaker": "samantha"
+        },
+        {
+          "label": "Daniel",
+          "speaker": "daniel"
+        }
+      ],
+      "recipe": {
+        "seed": 157616,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 90
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.5,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.6,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 7,
+            "offset": 110
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.5,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.2,
+            "offset": 130
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.8,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.8,
+            "offset": 150
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.8,
+            "offset": 55
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-17",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": 20,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157617,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 6.5,
+            "offset": 130,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.6,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 7,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.5,
+            "offset": 150,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.2,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 6,
+            "offset": 170,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.8,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.8,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.8,
+            "offset": 190,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.8,
+            "offset": 65
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-18",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": 20,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157618,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 3.6,
+            "offset": 130
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 7,
+            "offset": 50
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 4.5,
+            "offset": 220
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.2,
+            "offset": 150
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.8,
+            "offset": 60
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 3.8,
+            "offset": 250
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.8,
+            "offset": 170
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.8,
+            "offset": 65
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.5,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 190
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-19",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": 10,
+        "echo": false,
+        "overlap": false,
+        "metadata": true,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": [
+        {
+          "label": "David Barnes",
+          "speaker": "barnes"
+        },
+        {
+          "label": "Samantha",
+          "speaker": "samantha"
+        },
+        {
+          "label": "Daniel",
+          "speaker": "daniel"
+        }
+      ],
+      "recipe": {
+        "seed": 157619,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 7,
+            "offset": 150
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.5,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.2,
+            "offset": 170
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.8,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.8,
+            "offset": 190
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.8,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 6.8,
+            "offset": 210
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.5,
+            "offset": 50
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-20",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": 10,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157620,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 4.5,
+            "offset": 170
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.2,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 6,
+            "offset": 190
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.8,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.8,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.8,
+            "offset": 210
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.8,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.5,
+            "offset": 230
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.5,
+            "offset": 55
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-21",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": true,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": false
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157621,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 5,
+            "offset": 210,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.2,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6,
+            "offset": 45
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.8,
+            "offset": 230,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.8,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.8,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 250,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.8,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.5,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 270,
+            "sourceId": "jekyll-01-03"
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.5,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.6,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 7,
+            "offset": 130,
+            "sourceId": "jekyll-01-03"
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-22",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": true,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157622,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": 1.1,
+        "overlapAt": [
+          3,
+          7
+        ],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 3.2,
+            "offset": 210
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6,
+            "offset": 50
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 4.8,
+            "offset": 40
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.8,
+            "offset": 50
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.8,
+            "offset": 230
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.8,
+            "offset": 55
+          },
+          {
+            "speaker": "guest-neufeld",
+            "seconds": 5.5,
+            "offset": 70
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 4.2,
+            "offset": 250
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.5,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.6,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 7,
+            "offset": 270
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-23",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": true,
+        "metadata": false,
+        "shortTurns": false,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157623,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": 1.1,
+        "overlapAt": [
+          3,
+          7
+        ],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 6,
+            "offset": 230
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.8,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.8,
+            "offset": 55
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.8,
+            "offset": 250
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.8,
+            "offset": 60
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 5.5,
+            "offset": 270
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.5,
+            "offset": 65
+          },
+          {
+            "speaker": "barnes",
+            "seconds": 3.6,
+            "offset": 290
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 7,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.5,
+            "offset": 45
+          }
+        ]
+      }
+    },
+    {
+      "id": "en-24",
+      "language": "en",
+      "conditions": {
+        "codec": 24,
+        "noiseDb": null,
+        "echo": false,
+        "overlap": false,
+        "metadata": false,
+        "shortTurns": true,
+        "twoSource": true
+      },
+      "roster": null,
+      "recipe": {
+        "seed": 157624,
+        "gapSeconds": [
+          0.35,
+          0.9
+        ],
+        "overlapSeconds": null,
+        "overlapAt": [],
+        "turns": [
+          {
+            "speaker": "barnes",
+            "seconds": 2.4,
+            "offset": 250
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 3.8,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 5.8,
+            "offset": 60
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 4.2,
+            "offset": 45
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 6.8,
+            "offset": 65
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5.5,
+            "offset": 50
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.2,
+            "offset": 45
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 6.5,
+            "offset": 55
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 3.6,
+            "offset": 50
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 7,
+            "offset": 60
+          },
+          {
+            "speaker": "daniel",
+            "seconds": 4.5,
+            "offset": 55
+          },
+          {
+            "speaker": "samantha",
+            "seconds": 5,
+            "offset": 45
+          }
+        ]
+      }
+    }
+  ]
+}

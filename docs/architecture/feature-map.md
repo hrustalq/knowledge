@@ -4,8 +4,9 @@ One dense row per feature: the shipped mechanism, the files that own it, and the
 reference half of the agent guidance — the always-on rules are in [`conventions.md`](conventions.md), the operating
 manual is [`../../CLAUDE.md`](../../CLAUDE.md).
 
-Rows 01–86 were moved verbatim from `CLAUDE.md` when the catalogue outgrew an instruction file; rows 87–89 are
-derived here from their feature docs. `docs/features/NN` is the full record — scope, API surface, data-model changes,
+Rows 01–86 were moved verbatim from `CLAUDE.md` when the catalogue outgrew an instruction file — the 84 rows it
+actually held, since features 28, 29 and 71 were never specified and 32 has two docs. Rows 87–89 are derived here
+from their feature docs. `docs/features/NN` is the full record — scope, API surface, data-model changes,
 deliberate deferrals — and stays the authority: where a row and its doc disagree, the doc wins.
 
 | # | Feature | Mechanisms |

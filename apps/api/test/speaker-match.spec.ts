@@ -366,8 +366,8 @@ describe('SpeakerMatchService (#1563)', () => {
 
   it('drops a hit outside the PG set, a non-member owner and a stamp that disagrees with the row', async () => {
     // p1 is the only active, member-owned profile. The graph answers an orphan
-    // (p9), a revoked profile's vector (p2, whose owner is not a member) and a
-    // hit whose userId is not the row's — none of them may be served.
+    // (p9), a vector whose owner is not a member (p2) and a hit whose userId is
+    // not the row's — none of them may be served.
     const h = harness({
       samples: [sample('Speaker 1', [1, 0])],
       profiles: [profile('p1', ANNA.userId), profile('p2', BORIS.userId)],

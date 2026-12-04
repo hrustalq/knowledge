@@ -17,6 +17,17 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A memo's rail names who was in the room, and how each speaker's name was decided (#1569).** `GET
+  /v1/memos/:id` gains `matches` — the stored `SpeakerMatch[]` behind `speakers`, read once with the same
+  membership map and filtered to the workspace's current members, so a row naming someone who has left never
+  reaches the page; a memo with no transcript answers `[]`. The speakers section, now titled "Call
+  participants", also lists the recording's roster under "Named in the recording" with its source
+  (`manual`/`metadata`) and a `member`/`guest` badge, and gives every speaker label a chip: the resolved name
+  and its source badge (`auto`, `confirmed`, `remembered`, `metadata`, `suggested`, `unknown`), the cosine to two
+  decimals on `auto` and on a below-threshold suggestion, `?` after a suggested name, and the bare label when
+  nobody is known. Exact rungs show no number even beside a stored voice row, and the transcript's own labels
+  are unchanged.
+
 - **Voice matching now appears in the AI usage log (#1565).** A run that compares a memo's or a note's diarized
   voices with the workspace's voice profiles writes one `speaker-match` row, carrying the seconds of audio the
   local embedding model actually processed and zero tokens or cost — the model runs on the server, so the row

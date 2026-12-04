@@ -137,9 +137,9 @@ describe('MemosService', () => {
    * mapping a link the rule forbids.
    */
   const userRows = [
-    { id: 'u1', email: 'ada@example.com', emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'), memberships: ['w1'] },
-    { id: 'u2', email: 'bob@example.com', emailVerifiedAt: null, memberships: ['w1'] },
-    { id: 'u9', email: 'gone@example.com', emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'), memberships: ['w2'] },
+    { id: 'u1', email: 'ada@example.com', displayName: 'Ada Lovelace', emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'), memberships: ['w1'] },
+    { id: 'u2', email: 'bob@example.com', displayName: 'Bob Stone', emailVerifiedAt: null, memberships: ['w1'] },
+    { id: 'u9', email: 'gone@example.com', displayName: 'Gone Away', emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'), memberships: ['w2'] },
   ];
 
   const storedMemo = (over: Record<string, unknown> = {}) => ({
@@ -194,31 +194,40 @@ describe('MemosService', () => {
           (row as Record<string, unknown>).speakerMatches = data.speakerMatches;
           return row;
         }),
+        // `loadSpeakers` asks for the uploader's earlier memos; this fixture
+        // has none, which is the empty "remembered" table.
+        findMany: vi.fn(async () => []),
       },
       user: {
-        // Every predicate the production line sends: the folded addresses, a
-        // proven address, and membership of this memo's workspace.
+        // Both shapes the production lines send: the roster write's verified
+        // addresses, and `memberNames`' ids for the display names (#1569).
         findMany: vi.fn(
           async ({
             where,
           }: {
             where: {
-              email: { in: string[] };
-              emailVerifiedAt: { not: null };
-              memberships: { some: { workspaceId: string } };
+              email?: { in: string[] };
+              id?: { in: string[] };
+              emailVerifiedAt?: { not: null };
+              memberships?: { some: { workspaceId: string } };
             };
-          }) =>
-            userRows
+          }) => {
+            if (where.id?.in) return userRows.filter((user) => where.id!.in.includes(user.id)).map(({ id, displayName }) => ({ id, displayName }));
+            return userRows
               .filter((user) => where.email?.in.includes(user.email) ?? true)
               .filter((user) => (where.emailVerifiedAt?.not === null ? user.emailVerifiedAt !== null : true))
               .filter((user) => (where.memberships ? user.memberships.includes(where.memberships.some.workspaceId) : true))
-              .map(({ id, email }) => ({ id, email })),
+              .map(({ id, email }) => ({ id, email }));
+          },
         ),
       },
       workspaceMember: {
-        findMany: vi.fn(async ({ where }: { where: { workspaceId: string; userId: { in: string[] } } }) =>
+        // Two shapes: the participants read asks about the ids it named, and
+        // `loadSpeakers` asks for the whole workspace. Both predicates apply,
+        // so a read naming the wrong workspace keeps a non-member.
+        findMany: vi.fn(async ({ where }: { where: { workspaceId: string; userId?: { in: string[] } } }) =>
           memberships
-            .filter((m) => m.workspaceId === where.workspaceId && where.userId.in.includes(m.userId))
+            .filter((m) => m.workspaceId === where.workspaceId && (!where.userId || where.userId.in.includes(m.userId)))
             .map(({ userId }) => ({ userId })),
         ),
       },
@@ -377,6 +386,51 @@ describe('MemosService', () => {
     // `workspaceId` would keep u9, dropping `userId in` would add u2. Either
     // wrong read changes the rows above.
     expect(await prisma.workspaceMember.findMany.mock.results[0]!.value).toEqual([{ userId: 'u1' }]);
+  });
+
+  it('returns the stored machine answers of this workspace’s members, whole and in order (#1569)', async () => {
+    const voiceU1 = { label: 'Anna', userId: 'u1', confidence: 0.91, margin: 0.2, model: 'spkrec-ecapa', evidence: 'voice', decidedAt: '2026-12-02T10:00:00.000Z' };
+    // u9 is a member of w2: a real stored row, the wrong workspace.
+    const voiceU9 = { label: 'Anna', userId: 'u9', confidence: 0.99, margin: 0.4, model: 'spkrec-ecapa', evidence: 'voice', decidedAt: '2026-12-02T10:01:00.000Z' };
+    // A label the transcript no longer carries stays stored; the filter is
+    // membership only, so it is answered and the page joins it by label.
+    const metadata = { label: 'Bob', userId: 'u2', confidence: null, margin: null, model: null, evidence: 'metadata', decidedAt: '2026-12-02T10:02:00.000Z' };
+    const { prisma, memos } = reader({
+      transcript: [{ i: 0, start: 0, end: 1, speaker: 'Anna', text: '…' }],
+      speakerMatches: [voiceU1, voiceU9, metadata],
+    });
+
+    const read = await memos.get(member, 'm1');
+
+    // Dropping the membership filter keeps voiceU9, so this list is the
+    // evidence the filter is load-bearing.
+    expect(read.matches).toEqual([voiceU1, metadata]);
+    // The chips annotate the speakers `resolveSpeakers` resolved: below the
+    // block's 1/1 lines, u1's voice row is a suggestion, never a userId.
+    expect(read.speakers).toEqual([{ label: 'Anna', userId: null, source: null, suggestedUserId: 'u1' }]);
+    // One `loadSpeakers` call feeds both halves: one earlier-memo read and one
+    // membership read, exactly `memberNames`' shape.
+    expect(prisma.memo.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({ where: { workspaceId: 'w1' }, select: { userId: true }, take: 2000 });
+  });
+
+  it('answers no machine rows on a memo with no transcript, its roster still read (#1569)', async () => {
+    const stored = [{ label: 'Anna', userId: 'u1', confidence: 0.91, margin: 0.2, model: 'spkrec-ecapa', evidence: 'voice', decidedAt: '2026-12-02T10:00:00.000Z' }];
+    const { memos } = reader({
+      transcript: null,
+      speakerMatches: stored,
+      participants: [{ name: 'Anna Petrova', email: 'anna@example.com', userId: 'u1', source: 'manual' }],
+    });
+
+    const read = await memos.get(member, 'm1');
+
+    // `loadSpeakers`' empty-members early return: no evidence to filter, and
+    // the roster is a separate read that still re-checks its links.
+    expect(read.matches).toEqual([]);
+    expect(read.participants).toEqual([
+      { name: 'Anna Petrova', email: 'anna@example.com', userId: 'u1', external: false, source: 'manual', trackKey: null },
+    ]);
   });
 
   it('maps a verified member by address on the write, keeps a guest external, and stores every field (#1414)', async () => {

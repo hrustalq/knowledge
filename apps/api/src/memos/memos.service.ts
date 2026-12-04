@@ -394,10 +394,15 @@ export class MemosService {
       : null;
     const findings = Array.isArray(run?.findings) ? (run.findings as unknown as AgentFinding[]) : [];
     const memo = toInfo(row);
+    // One read feeds both halves (#1569): the speakers the page shows and the
+    // member map its chips' evidence is filtered by, so a chip cannot name
+    // someone `resolveSpeakers` already dropped.
+    const { speakers, members } = await loadSpeakers(this.prisma, row, this.speakerThresholds);
     return {
       memo,
-      speakers: (await loadSpeakers(this.prisma, row, this.speakerThresholds)).speakers,
+      speakers,
       participants: await this.readParticipants(row),
+      matches: readSpeakerMatches(row.speakerMatches).filter((match) => members.has(match.userId)),
       triage: row.triage && typeof row.triage === 'object' ? (row.triage as unknown as MemoTriage) : null,
       progress: memoProgressFor(
         memo,

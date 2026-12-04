@@ -16914,6 +16914,7 @@ export interface components {
             progress: components["schemas"]["MemoProgress"] | null;
             speakers: components["schemas"]["MemoSpeaker"][];
             participants: components["schemas"]["MemoParticipant"][];
+            matches: components["schemas"]["SpeakerMatch"][];
             triage: components["schemas"]["MemoTriage"] | null;
             transcript: components["schemas"]["MemoSegment"][];
             summary: string | null;
@@ -18968,6 +18969,16 @@ export interface components {
         };
         /** @enum {string} */
         SourceVerificationState: "verified" | "expired" | "edited" | "requested" | "outdated" | "flagged" | "unverified";
+        SpeakerMatch: {
+            label: string;
+            userId: string;
+            confidence: number | null;
+            margin: number | null;
+            model: string | null;
+            /** @enum {string} */
+            evidence: "track" | "metadata" | "voice";
+            decidedAt: string;
+        };
         SsoDiscoverResponse: {
             /** @enum {string} */
             method: "password" | "sso";

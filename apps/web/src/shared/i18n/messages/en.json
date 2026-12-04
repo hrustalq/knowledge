@@ -8532,13 +8532,30 @@
         "publishing": "opening merge requests"
       },
       "speakers": {
-        "title": "Speakers",
+        "title": "Call participants",
         "who": "Who {label} is",
         "nobody": "Nobody here",
         "remembered": "Remembered from your earlier memo in this project.",
         "suggested": "Looks like {name}.",
         "confirm": "Confirm",
-        "hint": "A match is yours alone: it gives that person no access to this memo. The agent names only people matched before it reads the recording."
+        "hint": "A match is yours alone: it gives that person no access to this memo. The agent names only people matched before it reads the recording.",
+        "source": {
+          "auto": "auto",
+          "confirmed": "confirmed",
+          "remembered": "remembered",
+          "metadata": "from metadata",
+          "suggested": "suggested",
+          "unknown": "unknown"
+        }
+      },
+      "participants": {
+        "title": "Named in the recording",
+        "source": {
+          "manual": "added manually",
+          "metadata": "from the source"
+        },
+        "member": "member",
+        "guest": "guest"
       },
       "step": {
         "upload": "Upload",

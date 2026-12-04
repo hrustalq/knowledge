@@ -962,7 +962,7 @@ export class GraphService {
     try {
       const rows = await this.arcade.query<{ profileId: string; userId: string; workspaceId: string; distance: number }>(
         'sql',
-        `SELECT profileId, userId, distance FROM (SELECT expand(vector.neighbors('VoiceProfile[embedding]', :queryVector, :k, { efSearch: ${Math.max(VECTOR_EF_SEARCH, Math.floor(k))}, filter: (SELECT @rid FROM VoiceProfile WHERE workspaceId = :workspaceId AND profileId IN :profileIds) }))) WHERE workspaceId = :workspaceId`,
+        `SELECT profileId, userId, workspaceId, distance FROM (SELECT expand(vector.neighbors('VoiceProfile[embedding]', :queryVector, :k, { efSearch: ${Math.max(VECTOR_EF_SEARCH, Math.floor(k))}, filter: (SELECT @rid FROM VoiceProfile WHERE workspaceId = :workspaceId AND profileId IN :profileIds) }))) WHERE workspaceId = :workspaceId`,
         { workspaceId, profileIds, queryVector: queryEmbedding, k: Math.floor(k) },
       );
       return rows

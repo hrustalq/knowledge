@@ -122,6 +122,10 @@ export class SpeakerMatchService {
 
     const decidedAt = new Date().toISOString();
     const rows: SpeakerMatch[] = [];
+    // One row per label is this writer's rule, not the sampler's: a repeated
+    // label keeps its first answer, so `readSpeakerMatches` (3.3) can never see
+    // two rows for one voice even if a future sampler answers twice.
+    const answered = new Set<string>();
     for (const sample of samples) {
       const hits = await this.graph.nearestVoiceProfiles(
         workspaceId,
@@ -139,7 +143,8 @@ export class SpeakerMatchService {
       }
       const best = bestVoiceMatch(candidates);
       // A label with no candidate writes no row and stays unknown.
-      if (!best) continue;
+      if (!best || answered.has(sample.label)) continue;
+      answered.add(sample.label);
       rows.push({
         label: sample.label,
         userId: best.userId,

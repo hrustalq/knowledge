@@ -290,6 +290,16 @@ describe('SpeakerMatchService (#1563)', () => {
     expect(new Date(rows[0]!.decidedAt).toISOString()).toBe(rows[0]!.decidedAt);
   });
 
+  it('keeps one row per label even if the sampler answers the same label twice', async () => {
+    const h = harness({
+      samples: [sample('Speaker 1', [1, 0]), sample('Speaker 1', [0, 1])],
+      hits: [{ profileId: 'p1', userId: ANNA.userId, score: 0.9 }],
+    });
+    const rows = await h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ label: 'Speaker 1', userId: ANNA.userId });
+  });
+
   it('drops a hit outside the PG set, a non-member owner and a stamp that disagrees with the row', async () => {
     // p1 is the only active, member-owned profile. The graph answers an orphan
     // (p9), a revoked profile's vector (p2, whose owner is not a member) and a

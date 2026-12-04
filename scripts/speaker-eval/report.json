@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T18:05:40.504Z",
+  "generatedAt": "2026-12-04T18:41:52.297Z",
   "model": {
     "name": "speechbrain/spkrec-ecapa-voxceleb",
     "files": {
@@ -25,195 +25,195 @@
     "hashes": [
       {
         "id": "ru-01",
-        "sha256": "0378919fe5eeae409f5165d44e0156a2c6bc6e359973694197d2de2a0af3d63b"
+        "sha256": "03a237521e31bd8e536dcb16cb3bc9e2b9a053a05462f0413e62d01a76ae7bb7"
       },
       {
         "id": "ru-02",
-        "sha256": "380597abea034e18f9b672b097bf33da600b23f249e9f7be2e7be0ae53216b7e"
+        "sha256": "f63032070dc51588a6f7580453c3ee8306aad969c8f04788849600aab68e1457"
       },
       {
         "id": "ru-03",
-        "sha256": "2f416bfcc2b5415a4d528322af086d8020645ee4c74d093ea346954c22330abd"
+        "sha256": "855fd45da9e81ac0d15927873f7e04a364e0ba3e1008b5277d026c91de59c5b7"
       },
       {
         "id": "ru-04",
-        "sha256": "33c9e506326d69b16bbf3c671e5da58fb8dc0bd35984416f2c12ca64d2a7bcb4"
+        "sha256": "902b998afaebfc3a3afd04ae172a72df0426db8d257e24d2bf4fac5554b07b9c"
       },
       {
         "id": "ru-05",
-        "sha256": "e450f5ff29808757256325bb31f8a72a368b75417f22e858f71fd2187a9314f6"
+        "sha256": "8780ab85c35041d441c96c29c838f829a3c67a4e58d76f6d115fa46d23648a4f"
       },
       {
         "id": "ru-06",
-        "sha256": "229bdf5d130acad1c9f4fd9d72d68a8a1f7ca08880dbd83c4ebdf9d44e170342"
+        "sha256": "5d5ff012c6eee102cb05eb961dda96c931f2748d4ca0f326e3381da93508ee5d"
       },
       {
         "id": "ru-07",
-        "sha256": "0b7a3003f59445d0bac142ac1a47b7b398e1f19293cfa091b73cd417cfee591b"
+        "sha256": "8dd91aec1edf0b881d4a9ca4d4dfa74da8476dc3ac2e959b3ea7a567335318d8"
       },
       {
         "id": "ru-08",
-        "sha256": "b968dd388352c4a6a2cf04a7fb9f3a4f4a88d0b319e89bbaee9d67eaf185ac28"
+        "sha256": "9215495e8c0a8e574782c90a1be63adb161880bb48bf4173fdc2443eaf1066e6"
       },
       {
         "id": "ru-09",
-        "sha256": "5f6b02e1e5e09e2fbab2153769e4c01f66c11fc713f9f9c3841a1124fb53dd14"
+        "sha256": "a583f052d4bd190282bf5bcf237115a2df357c9bc59c1d5a506a96b9df30ec5e"
       },
       {
         "id": "ru-10",
-        "sha256": "d833f6fbf6c30971cecd451ddf9412fabe6275b8fd988ea0acdbdb2a3bc986f9"
+        "sha256": "aa4765fe329bbae4f2ba44b0194186029442839b2f2702c91d504f8836f352ed"
       },
       {
         "id": "ru-11",
-        "sha256": "d3d9f11bf5e6d79f3c7e8398dda1e8260cf96fa99c4a3f38258b54b01a344dcb"
+        "sha256": "de9fe3c3158989e1a5a71fb3a8000c0ad3fa8ed0a9179d2d8f670376edbaeed0"
       },
       {
         "id": "ru-12",
-        "sha256": "346259efa7bf84ff96c4a1d36d6c01e10f8678a72a755c910fbdb33c0a94c755"
+        "sha256": "b65b69b31216d94d828d25d5868708e42c60af9ff98349b8eefbee50fafb41fc"
       },
       {
         "id": "ru-13",
-        "sha256": "3c0af924971a8e470e2a1ed2b48a728eb7c465ef6a0287030cf534b10af912e7"
+        "sha256": "f7294435f0ba615a2111ecfbd392112768d8fb26ad14f9eabe5d0c1c46b82090"
       },
       {
         "id": "ru-14",
-        "sha256": "0f2d146b0d52215f51af99498354fb187f71bae68708166e935982c60cec7ce9"
+        "sha256": "1b3cbfce0fc1b79416efb55c6db2f079512262832d67f3b2aaf6046137906882"
       },
       {
         "id": "ru-15",
-        "sha256": "5b54eaf94d51b1291d6306a378d7f6d6e3bd7f2509b168948726b55a3bc1d50a"
+        "sha256": "66c244555d407bef9d7f491584d42f95884c43577f4bf8380d9d4b4715cf4c94"
       },
       {
         "id": "ru-16",
-        "sha256": "0d65f32bfcdde9e0274a2e3f7a0b58f35afab610ddb4e9daea614321afb20107"
+        "sha256": "691d79f2a8f62f2027ddbcbcab72593b767f5b2843d1217fb0b0d1e61f7acd4f"
       },
       {
         "id": "ru-17",
-        "sha256": "bf3b6d4084ed371116f123911620b58003ef825e1c2cae60dad2e51cce66a5f2"
+        "sha256": "4bd25a6234a5af32102ada0a4de6d8d1a4952f76e6afafaca00a66b3d2bf9d95"
       },
       {
         "id": "ru-18",
-        "sha256": "104444ecf596d2e4e5e4c0bce98451842f6db1ef2c2316e0703c8d6c5cd4dc6f"
+        "sha256": "7d497326cafd8f7ce9f532f17ac6a783b2877088e9c4a0680e167a9b9537328c"
       },
       {
         "id": "ru-19",
-        "sha256": "6a947257eb278b1de749bc3d9dbdb7eda6dfdd2fe9105d9248be7c7df88a15ec"
+        "sha256": "4b49c7886b61e2e6ca1169c16cacf016d21715a2df1b53578df3f5b1174d497d"
       },
       {
         "id": "ru-20",
-        "sha256": "60a877f1a66df238cbb653953235e18c9a11a0146674fe054d82bc442713f540"
+        "sha256": "7a7066e248338ea3e91e8758e659207d44bd9213ad6f5f885582eac0fe21df0f"
       },
       {
         "id": "ru-21",
-        "sha256": "75fee07aa2253e0843634f257d7ffca5224820f215ef2da05151fdb7a587e5cb"
+        "sha256": "070e39b95e2ee173fc4ac033e239b44982aa640e6d44a7ff2cace8b636dc0ae6"
       },
       {
         "id": "ru-22",
-        "sha256": "043e9989345bab4e68cd8504c90fdc0c18dd8d92eee959b9cbc692bed3250a98"
+        "sha256": "8a0dff7b430f92974f92a2c755aed56764d25fd432f2d64ded6714981bce3bb3"
       },
       {
         "id": "ru-23",
-        "sha256": "0bbbcc5ac7464fcdacd9076f9f2978d0409fd4076bcbe154441cae961d5c3551"
+        "sha256": "e928cb9b26f9c4ec19eb0e77d41814c6c07cfbc08deb150de79820dfbe596ae0"
       },
       {
         "id": "ru-24",
-        "sha256": "c296128577fa1439231d7013cdc7d8df429d52a5935c5d34d1ee15ea5d9fa719"
+        "sha256": "93c79f3aa250e2ddb7c3750f872f7d290ac9c7ce195ccf646ca4480584b18a2d"
       },
       {
         "id": "en-01",
-        "sha256": "bdd10e49fcd8918104faf1f704cd33c7764b45f17fb8a30c864acf8b1f150458"
+        "sha256": "bfd926e0ec73f969218db34924e6ff284d1e81ad1b35a12f5b2a2482e1495d5d"
       },
       {
         "id": "en-02",
-        "sha256": "18f0ab96e09f3f5c232bb775707d0cf43fa242939787c7842e38d557d745a46d"
+        "sha256": "1fc90dadc3e1af57f62e532258a8d23620ae3ca80b113711ce6c216458ef663f"
       },
       {
         "id": "en-03",
-        "sha256": "a11c351e42f16d46d81ca51c25bcacea14a14d62d6935cdae06cdebc28252751"
+        "sha256": "d54f685de660803c6e405facf5f26caedef208a565d02a8314b2c6fa40b7953d"
       },
       {
         "id": "en-04",
-        "sha256": "f779c00943c77394d2f1918bde7ecbc1c350b4097d014e6a8e74bf1ed1805a7d"
+        "sha256": "a63383d4a4286fa800275a59ecebadda3afc7578095225cedfe6921e05cfcc73"
       },
       {
         "id": "en-05",
-        "sha256": "6d6411deac0c87fc3d506ef7bd12073b00ccc721debcf31094dde2a872d8c00d"
+        "sha256": "2850202b5c3cd7218ffb046c3e4e82bb34aee17584907c166b1e100f008450f8"
       },
       {
         "id": "en-06",
-        "sha256": "44822f59bfb41010d06e8394836fe768085db1d638f7960ac86e0e4fddb5da4f"
+        "sha256": "d54ea1b58a23c9fb086d2d3b4f0ebdd53f03efc55e9ba8e7a6e885e70a96f4ee"
       },
       {
         "id": "en-07",
-        "sha256": "0a9208c699e99672f3ceee8ed9c1170ebb850a868ca60d9603a32cc0b3fa7bf0"
+        "sha256": "31ab9c7015855d9a152469df98f6b74324435f7a6461a4c033c899a729e2f37e"
       },
       {
         "id": "en-08",
-        "sha256": "1d19cf0f1895bff87041bb00411e4861895f0c310906a01f7077461ac216bf3c"
+        "sha256": "f8dbb2ec883ae6e9d37ef75c57a4230f4cc8fbbeb7fac69f803f4d2a59b6c9c2"
       },
       {
         "id": "en-09",
-        "sha256": "1752541ed1e6a830a364678ea03a31a2c61814fe476ceeffef7508c0a14f896c"
+        "sha256": "5377fae44da6d9cfef97226bf5be1ec6509712e1299ab8cd1ce92cfb2261f0e1"
       },
       {
         "id": "en-10",
-        "sha256": "4d2d3bd2d88c8b6d112713fd4d3ae4776dd7aa976f9f9aa52dc3c85dd4fc2cbf"
+        "sha256": "0a6b070d2283b134cdf6c3184147470d2cddec765ea7c88012ae588f16e3e48e"
       },
       {
         "id": "en-11",
-        "sha256": "b426abe003deae5a9ac2350ca74c589148c3cd77da177361c9e7c67d11dbc844"
+        "sha256": "8749b65195ea72fcda36a2dad79028a307b56feeedb2eb7b48b0868263788d23"
       },
       {
         "id": "en-12",
-        "sha256": "9cac999029f5349522b20b116b0aba7b20681a1ba0f67468ce68ec46cf7bdc98"
+        "sha256": "09af17cfbd3f2c9f26a672b26e49cc04843be6a6daa1325fd69281b2034b71f2"
       },
       {
         "id": "en-13",
-        "sha256": "ed1a4b8bd60812d6bdd50f680ec178e740652ef14da45469b16ea92427e935ec"
+        "sha256": "b2bf0bfb4bc6e16d1a98f9531e784d2949f0100e9e0e85c04bb5e9774720ace1"
       },
       {
         "id": "en-14",
-        "sha256": "a7898c95f24e7de5b836291f58db32c5f9615649249e0db16453172c34e5fbcd"
+        "sha256": "dbc4c3ce810dc1abcca5792171ee9242b232d6174a568f9b26a43f618f82c3b6"
       },
       {
         "id": "en-15",
-        "sha256": "fce641476ca4bf28d50ec1279f4ea7f10a17e41dbe50364b2a94fe272f28f7c0"
+        "sha256": "8e8b7b11f13bbff3098c49e827e379f339c31011a60dc64000de81624b01b775"
       },
       {
         "id": "en-16",
-        "sha256": "86ec2bf2a22b592ad92c04b2a440500d104d4c73a8345e20cd28f17d6bf824da"
+        "sha256": "36a1520ff48146423c0362bd68fe2836133b9b99d829a594e67657910c50cbc7"
       },
       {
         "id": "en-17",
-        "sha256": "81734b0e585934d142ca6e8e51dfae43e6eec83540e1e9a0caf87feef08f1c44"
+        "sha256": "b831082821c79c5bc186e7fd5ae6e6e70e8d623892b691e2b8369bc7fca8825f"
       },
       {
         "id": "en-18",
-        "sha256": "3101d243713513c970194342689ede64dd9a4f40fb7d237d2c23badebf7e3a64"
+        "sha256": "5217f79338a99825455e48c122909227672dd5caffce8e3df2f444268ff922d8"
       },
       {
         "id": "en-19",
-        "sha256": "96c18ccb5aae22d90284517efe91714b1c54e3fae471c8b212143d681da61943"
+        "sha256": "c6c2b95dfdec8a44fb5cf824223f5bdca2bf688058823751a2dd6923d3c0f278"
       },
       {
         "id": "en-20",
-        "sha256": "59dd1a90ee3558c37789b267a60c5d2a0e6c541e1345e675616671364bebf98e"
+        "sha256": "cc18c844b3b11af9295d3e402d2998d914c1525cc2c68adb9c0bafe85b5263af"
       },
       {
         "id": "en-21",
-        "sha256": "c1acccd8857336da1de304f7b26737a7feed8ba9b4a73814133d03b3d49fd184"
+        "sha256": "d7c115fa95a80f3e3d8a4b2912c4c11f78777da20b1b2ea33be05e4741b4e868"
       },
       {
         "id": "en-22",
-        "sha256": "1a6b3909d7d105a5ac0b9d1ba480e899cfe1cdc7692e5a8fcf6fedac7d2a451e"
+        "sha256": "404cb1e63488021cc3cfbaab5177a64d3357d57ad5ae26230f113efb30efb29b"
       },
       {
         "id": "en-23",
-        "sha256": "77d019c1e3690456cd75f191feb091669884582e935da4da56ae58e11e847ecc"
+        "sha256": "1ce4bac435cfd0e8a573764328450cd63fbe6d0a4ecd6ead790b02ab45ff2618"
       },
       {
         "id": "en-24",
-        "sha256": "798a8bd0e524fd3ba77895c4a2dbea16744b69e7b083821e8dceaa6529bc9544"
+        "sha256": "fcffe960f1129eb385cd9279905d99d93661f3b28e1ab09d071097ec35c24890"
       }
     ],
     "enrollments": {
@@ -233,19 +233,19 @@
     "enrolledLabels": 144,
     "eligible": 120,
     "comparable": 116,
-    "auto": 116,
-    "correct": 116,
+    "auto": 115,
+    "correct": 115,
     "wrong": 0,
     "wrongEligible": 0,
     "guestAuto": 0,
-    "missed": 4,
-    "suggestions": 0,
-    "coverage": 0.9666666666666667,
-    "suggestionCoverage": 0,
+    "missed": 5,
+    "suggestions": 1,
+    "coverage": 0.9583333333333334,
+    "suggestionCoverage": 0.008333333333333333,
     "precision": 1,
-    "recall": 0.9666666666666667,
+    "recall": 0.9583333333333334,
     "falseIdRate": 0,
-    "falseIdUpper": 0.03205564678709229
+    "falseIdUpper": 0.03232538101136302
   },
   "perLanguage": [
     {
@@ -274,19 +274,19 @@
       "enrolledLabels": 72,
       "eligible": 60,
       "comparable": 58,
-      "auto": 58,
-      "correct": 58,
+      "auto": 57,
+      "correct": 57,
       "wrong": 0,
       "wrongEligible": 0,
       "guestAuto": 0,
-      "missed": 2,
-      "suggestions": 0,
-      "coverage": 0.9666666666666667,
-      "suggestionCoverage": 0,
+      "missed": 3,
+      "suggestions": 1,
+      "coverage": 0.95,
+      "suggestionCoverage": 0.016666666666666666,
       "precision": 1,
-      "recall": 0.9666666666666667,
+      "recall": 0.95,
       "falseIdRate": 0,
-      "falseIdUpper": 0.062119996895293766
+      "falseIdUpper": 0.06314100878346394
     }
   ],
   "perSpeaker": [
@@ -416,19 +416,19 @@
       "enrolledLabels": 24,
       "eligible": 20,
       "comparable": 18,
-      "auto": 18,
-      "correct": 18,
+      "auto": 17,
+      "correct": 17,
       "wrong": 0,
       "wrongEligible": 0,
       "guestAuto": 0,
-      "missed": 2,
-      "suggestions": 0,
-      "coverage": 0.9,
-      "suggestionCoverage": 0,
+      "missed": 3,
+      "suggestions": 1,
+      "coverage": 0.85,
+      "suggestionCoverage": 0.05,
       "precision": 1,
-      "recall": 0.9,
+      "recall": 0.85,
       "falseIdRate": 0,
-      "falseIdUpper": 0.1758845505823749
+      "falseIdUpper": 0.18432366037156456
     },
     {
       "key": "samantha",
@@ -483,19 +483,19 @@
         "enrolledLabels": 72,
         "eligible": 60,
         "comparable": 58,
-        "auto": 58,
-        "correct": 58,
+        "auto": 57,
+        "correct": 57,
         "wrong": 0,
         "wrongEligible": 0,
         "guestAuto": 0,
-        "missed": 2,
-        "suggestions": 0,
-        "coverage": 0.9666666666666667,
-        "suggestionCoverage": 0,
+        "missed": 3,
+        "suggestions": 1,
+        "coverage": 0.95,
+        "suggestionCoverage": 0.016666666666666666,
         "precision": 1,
-        "recall": 0.9666666666666667,
+        "recall": 0.95,
         "falseIdRate": 0,
-        "falseIdUpper": 0.062119996895293766
+        "falseIdUpper": 0.06314100878346394
       }
     },
     {
@@ -552,19 +552,19 @@
         "enrolledLabels": 24,
         "eligible": 12,
         "comparable": 12,
-        "auto": 12,
-        "correct": 12,
+        "auto": 11,
+        "correct": 11,
         "wrong": 0,
         "wrongEligible": 0,
         "guestAuto": 0,
-        "missed": 0,
-        "suggestions": 0,
-        "coverage": 1,
-        "suggestionCoverage": 0,
+        "missed": 1,
+        "suggestions": 1,
+        "coverage": 0.9166666666666666,
+        "suggestionCoverage": 0.08333333333333333,
         "precision": 1,
-        "recall": 1,
+        "recall": 0.9166666666666666,
         "falseIdRate": 0,
-        "falseIdUpper": 0.2425007574992425
+        "falseIdUpper": 0.2588400172488141
       }
     },
     {
@@ -575,19 +575,19 @@
         "enrolledLabels": 132,
         "eligible": 108,
         "comparable": 104,
-        "auto": 104,
-        "correct": 104,
+        "auto": 103,
+        "correct": 103,
         "wrong": 0,
         "wrongEligible": 0,
         "guestAuto": 0,
-        "missed": 4,
-        "suggestions": 0,
-        "coverage": 0.9629629629629629,
-        "suggestionCoverage": 0,
+        "missed": 5,
+        "suggestions": 1,
+        "coverage": 0.9537037037037037,
+        "suggestionCoverage": 0.009259259259259259,
         "precision": 1,
-        "recall": 0.9629629629629629,
+        "recall": 0.9537037037037037,
         "falseIdRate": 0,
-        "falseIdUpper": 0.03562261687512055
+        "falseIdUpper": 0.03595603210734395
       }
     },
     {
@@ -621,19 +621,19 @@
         "enrolledLabels": 126,
         "eligible": 102,
         "comparable": 98,
-        "auto": 98,
-        "correct": 98,
+        "auto": 97,
+        "correct": 97,
         "wrong": 0,
         "wrongEligible": 0,
         "guestAuto": 0,
-        "missed": 4,
-        "suggestions": 0,
-        "coverage": 0.9607843137254902,
-        "suggestionCoverage": 0,
+        "missed": 5,
+        "suggestions": 1,
+        "coverage": 0.9509803921568627,
+        "suggestionCoverage": 0.00980392156862745,
         "precision": 1,
-        "recall": 0.9607843137254902,
+        "recall": 0.9509803921568627,
         "falseIdRate": 0,
-        "falseIdUpper": 0.037721324095458045
+        "falseIdUpper": 0.03809538920445529
       }
     },
     {
@@ -667,19 +667,19 @@
         "enrolledLabels": 120,
         "eligible": 120,
         "comparable": 116,
-        "auto": 116,
-        "correct": 116,
+        "auto": 115,
+        "correct": 115,
         "wrong": 0,
         "wrongEligible": 0,
         "guestAuto": 0,
-        "missed": 4,
-        "suggestions": 0,
-        "coverage": 0.9666666666666667,
-        "suggestionCoverage": 0,
+        "missed": 5,
+        "suggestions": 1,
+        "coverage": 0.9583333333333334,
+        "suggestionCoverage": 0.008333333333333333,
         "precision": 1,
-        "recall": 0.9666666666666667,
+        "recall": 0.9583333333333334,
         "falseIdRate": 0,
-        "falseIdUpper": 0.03205564678709229
+        "falseIdUpper": 0.03232538101136302
       }
     },
     {
@@ -713,19 +713,19 @@
         "enrolledLabels": 132,
         "eligible": 108,
         "comparable": 108,
-        "auto": 108,
-        "correct": 108,
+        "auto": 107,
+        "correct": 107,
         "wrong": 0,
         "wrongEligible": 0,
         "guestAuto": 0,
-        "missed": 0,
-        "suggestions": 0,
-        "coverage": 1,
-        "suggestionCoverage": 0,
+        "missed": 1,
+        "suggestions": 1,
+        "coverage": 0.9907407407407407,
+        "suggestionCoverage": 0.009259259259259259,
         "precision": 1,
-        "recall": 1,
+        "recall": 0.9907407407407407,
         "falseIdRate": 0,
-        "falseIdUpper": 0.03434857870416731
+        "falseIdUpper": 0.03465846757895952
       }
     },
     {
@@ -759,19 +759,19 @@
         "enrolledLabels": 96,
         "eligible": 84,
         "comparable": 82,
-        "auto": 82,
-        "correct": 82,
+        "auto": 81,
+        "correct": 81,
         "wrong": 0,
         "wrongEligible": 0,
         "guestAuto": 0,
-        "missed": 2,
-        "suggestions": 0,
-        "coverage": 0.9761904761904762,
-        "suggestionCoverage": 0,
+        "missed": 3,
+        "suggestions": 1,
+        "coverage": 0.9642857142857143,
+        "suggestionCoverage": 0.011904761904761904,
         "precision": 1,
-        "recall": 0.9761904761904762,
+        "recall": 0.9642857142857143,
         "falseIdRate": 0,
-        "falseIdUpper": 0.044752194740079396
+        "falseIdUpper": 0.04527967412212876
       }
     },
     {
@@ -815,28 +815,28 @@
     "lowestFalseIdAtCoverage50": {
       "auto": 0.6,
       "margin": 0,
-      "coverage": 0.9666666666666667,
+      "coverage": 0.9583333333333334,
       "falseIdRate": 0,
-      "falseIdUpper": 0.03205564678709229,
-      "autoCount": 116,
+      "falseIdUpper": 0.03232538101136302,
+      "autoCount": 115,
       "wrong": 0
     },
     "largestCoverageUnder1pct": {
       "auto": 0.6,
       "margin": 0,
-      "coverage": 0.9666666666666667,
+      "coverage": 0.9583333333333334,
       "falseIdRate": 0,
-      "falseIdUpper": 0.03205564678709229,
-      "autoCount": 116,
+      "falseIdUpper": 0.03232538101136302,
+      "autoCount": 115,
       "wrong": 0
     },
     "chosen": {
       "auto": 0.6,
       "margin": 0,
-      "coverage": 0.9666666666666667,
+      "coverage": 0.9583333333333334,
       "falseIdRate": 0,
-      "falseIdUpper": 0.03205564678709229,
-      "autoCount": 116,
+      "falseIdUpper": 0.03232538101136302,
+      "autoCount": 115,
       "wrong": 0
     },
     "none": false

@@ -47,6 +47,7 @@ const MIN_TURN_SECONDS = 1.0;
 const SHORT_TURN_MIN_SECONDS = 2.0;
 const SHORT_TURN_MAX_SECONDS = 2.5;
 const MAX_TURN_SECONDS = 10;
+/** The product's 3 s sampling floor, mirrored only to validate a short-turn label's shape — the builder never samples. */
 const VOICE_FLOOR_SECONDS = 3;
 const MIN_CALL_SECONDS = 60;
 const MAX_CALL_SECONDS = 90;
@@ -346,7 +347,7 @@ export async function inspect(manifest, { hashCache = false } = {}) {
         continue;
       }
       if (turn.offset + turn.seconds > source.durationSeconds - 0.2) {
-        problem(turnWhere, `${turn.offset}+${turn.seconds}s is outside ${source.id} (${source.durationSeconds}s)`);
+        problem(turnWhere, `${turn.offset}+${turn.seconds}s leaves less than 0.2s of ${source.id} (${source.durationSeconds}s)`);
       }
       if (speaker.enrollment && source.id === speaker.enrollment.sourceId) {
         const { start, end } = speaker.enrollment;
@@ -444,7 +445,7 @@ export async function inspect(manifest, { hashCache = false } = {}) {
     speakers: speakers.size,
     enrolledSpeakers: [...speakers.values()].filter((s) => s.enrolled).length,
     calls: calls.length,
-    turns: calls.reduce((sum, call) => sum + (call.recipe?.turns?.length ?? 0), 0),
+    turns: [...perLanguage.values()].reduce((sum, entry) => sum + entry.turns, 0),
     enrolledLabels: [...perLanguage.values()].reduce((sum, entry) => sum + entry.enrolledLabels, 0),
     voiceEligibleLabels: [...perLanguage.values()].reduce((sum, entry) => sum + entry.voiceEligibleLabels, 0),
   };
@@ -542,7 +543,9 @@ async function buildCall(call, manifest, sources) {
     const noise = pinkNoise(length, mulberry32(seedFor(`${call.id}:noise`)));
     const noiseRms = rms(noise, speech);
     if (!(noiseRms > 0)) throw new Error(`${call.id}: the noise buffer is silent`);
-    const gain = speechRms / 10 ** (call.conditions.noiseDb / 20);
+    // The pink filter's output is not unit RMS, so the measured value is divided
+    // out: the gain that hits the declared SNR is speechRms / (10^(snr/20) * noiseRms).
+    const gain = speechRms / (10 ** (call.conditions.noiseDb / 20) * noiseRms);
     for (let i = 0; i < length; i++) mix[i] += noise[i] * gain;
     achievedSnr = round3(20 * Math.log10(speechRms / (noiseRms * gain)));
   }

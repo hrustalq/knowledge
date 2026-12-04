@@ -607,17 +607,17 @@ names and those labels leave the voice metric. Model: `speechbrain/spkrec-ecapa-
 `1144f64778640fa8f18b52ea475d33fb38549ee3c67c1cbdebd32fe3d4f86024` (83,418,688 B).
 
 The tables are counted at the sweep's chosen pair — `auto 0.60`, `margin 0.00`, the grid's own floor (see the sweep
-below). Overall: 120 eligible, 116 comparable, 116 auto, 116 correct, **0 false identifications**; false-ID rate
-0/116 with a 95% Wilson upper bound of **3.2%**; coverage 96.7%, precision 100%, recall 96.7%.
+below). Overall: 120 eligible, 116 comparable, 115 auto, 115 correct, **0 false identifications**; false-ID rate
+0/115 with a 95% Wilson upper bound of **3.2%**; coverage 95.8%, precision 100%, recall 95.8%.
 
 | language | calls | eligible | auto | correct | false ID | false-ID rate (95% Wilson upper) | coverage | precision | recall |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ru | 24 | 60 | 58 | 58 | 0 | 0.0% (6.2%) | 96.7% | 100% | 96.7% |
+| ru | 24 | 60 | 57 | 57 | 0 | 0.0% (6.3%) | 95.0% | 100% | 95.0% |
 | en | 24 | 60 | 58 | 58 | 0 | 0.0% (6.2%) | 96.7% | 100% | 96.7% |
 
 | speaker | language | calls | eligible | auto | correct | false ID | false-ID rate (95% Wilson upper) | coverage | precision | recall |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Hanna Ponomarenko | ru | 24 | 20 | 18 | 18 | 0 | 0.0% (17.6%) | 90.0% | 100% | 90.0% |
+| Hanna Ponomarenko | ru | 24 | 20 | 17 | 17 | 0 | 0.0% (18.4%) | 85.0% | 100% | 85.0% |
 | Mark Chulsky | ru | 24 | 20 | 20 | 20 | 0 | 0.0% (16.1%) | 100% | 100% | 100% |
 | Milena | ru | 24 | 20 | 20 | 20 | 0 | 0.0% (16.1%) | 100% | 100% | 100% |
 | Olga10K (guest) | ru | 6 | — | 0 | — | 0 | — | — | — | — |
@@ -626,14 +626,14 @@ below). Overall: 120 eligible, 116 comparable, 116 auto, 116 correct, **0 false 
 | Daniel | en | 24 | 20 | 20 | 20 | 0 | 0.0% (16.1%) | 100% | 100% | 100% |
 | Bob Neufeld (guest) | en | 6 | — | 0 | — | 0 | — | — | — | — |
 
-The four missing labels are the below-floor turns: two in the Russian short-turn calls (Ponomarenko's) and two in
-the English ones (Barnes'). A guest's label has no eligible label to miss: the two guest rows show the guest appeared
-in six calls per language and never became `auto`, which is a fact about this material, not a proof that the guest
-case is safe.
+The five missed labels are the four below-floor short turns — two Ponomarenko's and two Barnes' — plus one
+Ponomarenko turn in a 10 dB call that stayed below the auto line. A guest's label has no eligible label to miss: the
+two guest rows show the guest appeared in six calls per language and never became `auto`, which is a fact about this
+material, not a proof that the guest case is safe.
 
 **The sweep.** 1,240 pairs — `auto` 0.60–0.99 and `margin` 0.00–0.30, step 0.01 — each classified by the shipped
-`resolveSpeakers`. The pair with the lowest false-ID rate among pairs at ≥ 50% coverage is 0/116 at `auto 0.60`,
-`margin 0.00` (coverage 96.7%, Wilson upper 3.2%); the largest coverage under a 1% false-ID rate is the same pair.
+`resolveSpeakers`. The pair with the lowest false-ID rate among pairs at ≥ 50% coverage is 0/115 at `auto 0.60`,
+`margin 0.00` (coverage 95.8%, Wilson upper 3.2%); the largest coverage under a 1% false-ID rate is the same pair.
 The grid's floor wins because no pair that fires produces an error on this material: the corpus cannot separate 0.60
 from 0.99, which is why the numbers are a floor and not a threshold. Real consented calls remain the release gate.
 

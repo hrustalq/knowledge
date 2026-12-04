@@ -17,6 +17,12 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A voice-matching run is audited as counts (#1577).** `AUDIT_ACTIONS` gains `voice.matched`: one row per run
+  that compared at least one label, carrying `{ labels, matched, auto }` — the labels compared, the machine rows
+  written and the rows that cleared both `SPEAKER_AUTO_*` lines at the time of the run (zero while both are
+  `1.0`). The row never carries an embedding, a vector, a sample, a file name or a label text. Profile retention
+  stays as shipped: there is no inactivity window, no sweeper, no migration and no env key.
+
 - **A note detail shows the same call-participant panel as a memo, read-only (#1573).** `GET /v1/notes/:id` —
   and every detail-shaped answer — gains `speakers` and `matches`: one row per transcript label, resolved by the
   one `resolveSpeakers` ladder from `notes.speaker_matches`, and the stored machine answers filtered to current

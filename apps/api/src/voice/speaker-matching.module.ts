@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AiCoreModule } from '../ai/ai-core.module.js';
+import { AuthCoreModule } from '../auth/auth-core.module.js';
 import { GraphModule } from '../graph/graph.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { SpeakerMatchService } from './speaker-match.js';
@@ -21,12 +22,17 @@ import { VoiceEmbeddingModule } from './voice-embedding.module.js';
  * `AiUsageService`; `AiModule` carries controllers and guards and must never
  * load here.
  *
+ * **`AuthCoreModule`, not `AuthModule`** (#1577): the matcher writes the
+ * `voice.matched` audit row, and `AuthCoreModule` exports `AuditService`
+ * without the two `APP_GUARD`s and controllers `AuthModule` registers — the
+ * same split `voice-worker.module.ts` already uses for `VoiceProcessor`.
+ *
  * No provider here loads `onnxruntime-node` at import: the sampler and the
  * embedding service only hold their collaborators in their constructors, and
  * `embed()` is where the native runtime is imported.
  */
 @Module({
-  imports: [PrismaModule, GraphModule, VoiceEmbeddingModule, AiCoreModule],
+  imports: [PrismaModule, GraphModule, VoiceEmbeddingModule, AiCoreModule, AuthCoreModule],
   providers: [SpeakerMatchService],
   exports: [SpeakerMatchService],
 })

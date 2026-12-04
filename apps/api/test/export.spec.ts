@@ -447,6 +447,19 @@ function buildHarness(opts: { row?: Partial<ExportJob>; gotenberg?: boolean; ren
         { id: 'rev-b', s3Key: 'src-b' },
       ]),
     },
+    // The export scope is documents only (#1577): any profile read is a
+    // regression, so every method throws instead of returning a fixture.
+    voiceProfile: {
+      findMany: vi.fn(async () => {
+        throw new Error('the export must never read a voice profile');
+      }),
+      count: vi.fn(async () => {
+        throw new Error('the export must never read a voice profile');
+      }),
+      findFirst: vi.fn(async () => {
+        throw new Error('the export must never read a voice profile');
+      }),
+    },
   };
   const scope = {
     documents: vi.fn(async () => [
@@ -485,7 +498,7 @@ function buildHarness(opts: { row?: Partial<ExportJob>; gotenberg?: boolean; ren
     (opts.embeds ?? { publicMarkdown: vi.fn(async (md: string) => md), exportSnapshots: vi.fn(async () => []) }) as never,
     configOf() as never,
   );
-  return { svc, row: () => row, written, renderer, gotenberg, events, storage, scope };
+  return { svc, row: () => row, written, renderer, gotenberg, events, storage, scope, prisma };
 }
 
 describe('ExportBuildService', () => {
@@ -509,6 +522,32 @@ describe('ExportBuildService', () => {
     const manifest = JSON.parse(strFromU8(zip['install-guide/manifest.json'])) as ExportManifest;
     expect(manifest.pages.map((p) => p.documentId)).toEqual(['a', 'b']);
     expect(h.events.publish).toHaveBeenCalledWith(expect.objectContaining({ type: 'export.completed', userId: ME, subjectId: 'job-1' }));
+  });
+
+  it('carries no voice profile, vector or sample for a workspace that has profiles', async () => {
+    // The scope is documents only (#1577). A profile delegate whose every
+    // method throws makes the build itself the proof that nothing asked it,
+    // and the archive below proves no format widened to carry a signature.
+    const h = buildHarness();
+    await h.svc.build('job-1');
+    expect(h.row()).toMatchObject({ status: 'completed', pageCount: 2 });
+    expect(h.prisma.voiceProfile.findMany).not.toHaveBeenCalled();
+    expect(h.prisma.voiceProfile.count).not.toHaveBeenCalled();
+    expect(h.prisma.voiceProfile.findFirst).not.toHaveBeenCalled();
+
+    const zip = unzipSync(h.written[0].bytes);
+    expect(Object.keys(zip).sort()).toEqual([
+      'install-guide/attachments/doc/spec.pdf',
+      'install-guide/attachments/img/shot.png',
+      'install-guide/manifest.json',
+      'install-guide/pages/guide.md',
+      'install-guide/pages/guide/install.md',
+    ]);
+    const manifest = JSON.parse(strFromU8(zip['install-guide/manifest.json'])) as ExportManifest;
+    expect(Object.keys(manifest).filter((key) => /voice|embedding|sample/i.test(key))).toEqual([]);
+    for (const page of manifest.pages) {
+      expect(Object.keys(page).filter((key) => /voice|embedding|sample/i.test(key))).toEqual([]);
+    }
   });
 
   it('builds a share link’s job from the link’s scope and tells nobody (#161)', async () => {

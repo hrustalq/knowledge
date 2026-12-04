@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { SpeakerMatch } from '@knowledge/contracts';
 import { AiUsageService } from '../ai/ai-usage.service.js';
+import { AuditService } from '../auth/audit.service.js';
 import type { Env } from '../config/env.js';
 import { GraphService } from '../graph/graph.service.js';
 import { memberNames } from '../common/speakers.js';
@@ -75,7 +76,10 @@ const VOICE_MATCH_CANDIDATES = 3;
  * than silently partial here. `decidedAt` is one timestamp per run, shared by
  * every row it emits. The run is billed once per call (#1565): one usage row
  * carrying what the sampler actually embedded, whether or not the graph then
- * answered.
+ * answered. It is also audited once (#1577): one `voice.matched` row with
+ * counts only — `labels` compared, `matched` rows written and `auto` rows that
+ * cleared both `SPEAKER_AUTO_*` lines — never an embedding, a sample or a label
+ * text. A run that returns before sampling writes neither.
  */
 @Injectable()
 export class SpeakerMatchService {
@@ -85,6 +89,7 @@ export class SpeakerMatchService {
     private readonly sampling: SpeakerSamplingService,
     private readonly config: ConfigService<Env, true>,
     private readonly usage: AiUsageService,
+    private readonly audit: AuditService,
   ) {}
 
   async matches(input: {
@@ -95,6 +100,8 @@ export class SpeakerMatchService {
     resolvedLabels?: readonly string[];
     /** Who the run is billed to: the memo's uploader or the note's owner. */
     ownerId: string;
+    /** What the run read: the memo or note the rows are written to, for the audit target. */
+    resource: { kind: 'memo' | 'note'; id: string };
   }): Promise<SpeakerMatch[]> {
     const { workspaceId, file, segments } = input;
     const started = Date.now();
@@ -188,6 +195,26 @@ export class SpeakerMatchService {
         model: VOICE_EMBEDDING_MODEL,
         audioSeconds,
         durationMs: Date.now() - started,
+        ok,
+        ...(error ? { error } : {}),
+      });
+      // The audit row carries counts only (#1577): what was compared, what was
+      // written and what cleared both auto lines at the time of the run. The
+      // lines are read here, on execution, and a null confidence or margin is
+      // never auto. A failed run keeps `ok: false` and zero writes: no row was
+      // persisted, so `matched` and `auto` are zero even though labels were
+      // embedded and billed.
+      const autoThreshold = this.config.get('SPEAKER_AUTO_THRESHOLD', { infer: true });
+      const autoMargin = this.config.get('SPEAKER_AUTO_MARGIN', { infer: true });
+      const auto = rows.filter(
+        (row) => row.confidence !== null && row.confidence >= autoThreshold && row.margin !== null && row.margin >= autoMargin,
+      ).length;
+      void this.audit.record({
+        workspaceId,
+        actor: input.ownerId,
+        action: 'voice.matched',
+        params: { labels: samples.length, matched: ok ? rows.length : 0, auto: ok ? auto : 0 },
+        target: input.resource.id,
         ok,
         ...(error ? { error } : {}),
       });

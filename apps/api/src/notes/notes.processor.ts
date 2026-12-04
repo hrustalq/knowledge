@@ -553,7 +553,13 @@ export class NotesProcessor extends WorkerHost {
   private async voiceMatches(note: Note, file: string, segments: readonly NoteSegment[]): Promise<SpeakerMatch[]> {
     if (!note.workspaceId) return [];
     try {
-      return await this.matcher.matches({ workspaceId: note.workspaceId, file, segments, ownerId: note.ownerId });
+      return await this.matcher.matches({
+        workspaceId: note.workspaceId,
+        file,
+        segments,
+        ownerId: note.ownerId,
+        resource: { kind: 'note', id: note.id },
+      });
     } catch (error) {
       this.logger.warn(`Note ${note.id}: voice matching failed: ${(error as Error).message}`);
       return [];

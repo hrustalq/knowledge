@@ -262,6 +262,14 @@ export const AUDIT_ACTIONS = [
   'voice.consent',
   'voice.enrolled',
   'voice.revoked',
+  /**
+   * A voice-matching run (#1577, docs/features/89 § Consent): one row per run
+   * that compared at least one label, with counts only — `labels` compared,
+   * `matched` machine rows written and `auto` rows that cleared both
+   * `SPEAKER_AUTO_*` lines at the time of the run. Never an embedding, a vector,
+   * a sample, a file name or a label text.
+   */
+  'voice.matched',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

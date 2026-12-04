@@ -7808,6 +7808,7 @@
         "voice_consent": "Voice profile enrolled",
         "voice_enrolled": "Voice signature written",
         "voice_revoked": "Voice profile withdrawn or deleted",
+        "voice_matched": "Voice matching run",
         "workspace_voice_profiles_updated": "Voice recognition switched"
       },
       "categories": {

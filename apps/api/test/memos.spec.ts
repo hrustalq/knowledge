@@ -1757,6 +1757,8 @@ describe('MemosProcessor tracks (#1415)', () => {
       resolvedLabels: [],
       // Billed to the memo's uploader (#1565), the same id `recordTranscription` gets.
       ownerId: 'u1',
+      // The audit row's target (#1577): the memo whose array will carry the rows.
+      resource: { kind: 'memo', id: 'm1' },
     });
     expect(stored.speakerMatches).toEqual([voiceRow]);
     expect(stored.transcript).toEqual([

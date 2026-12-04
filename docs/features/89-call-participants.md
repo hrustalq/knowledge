@@ -470,6 +470,11 @@ model VoiceProfile {
   `DELETE FROM VoiceProfile WHERE userId = :userId` plus the rows, filed as `USER_TEARDOWN` `delete`.
 - **No sweeper.** Enrollment is a rare, user-initiated write and deletion is one statement; the read joins PG, so an
   orphan vector cannot produce a suggestion (§ Vector store, "No sweeper").
+- **Retention.** No inactivity window ships (#1577, phase 5's retention decision). Enrollment is an explicit, rare,
+  user-initiated act; the row lives until its owner revokes or deletes it, or the workspace or account goes;
+  deletion is one statement; and the read joins PG, so an orphan vector cannot match. #1412 rejected a reconcile,
+  and a window would need a sweeper, an audit count and a deletion test for a risk this record already handles.
+  No migration and no env key.
 
 ## Consent
 
@@ -502,10 +507,14 @@ profile — the consent is the person's, and only the person can revoke or delet
 `revokedAt` and writes a new vector. Deleting the profile removes the row and the vector. Neither is a workspace
 admin's act.
 
-**Audit.** Three actions, one row each in `audit_logs`: `voice.consent` (the opt-in, with the version),
-`voice.enrolled` (the embedding written; a re-enroll writes it again) and `voice.revoked` (the withdrawal or the
-delete). A row carries the person, the workspace, the version and the outcome — never the embedding, the vector, the
-sample, the consent text, or any value a reader could use to compare voices.
+**Audit.** Four actions, one row each in `audit_logs`: `voice.consent` (the opt-in, with the version),
+`voice.enrolled` (the embedding written; a re-enroll writes it again), `voice.revoked` (the withdrawal or the
+delete) and `voice.matched` — one row per matching run that compared at least one label, with
+`{ labels, matched, auto }`: the labels compared, the machine rows written and the rows that cleared both
+`SPEAKER_AUTO_*` lines at the time of the run (zero while both lines are `1.0`). A run with nothing to compare
+writes nothing, and the matching row never carries an embedding, a vector, a sample, a file name or a label text.
+A consent row carries the person, the workspace, the version and the outcome — never the consent text, or any
+value a reader could use to compare voices.
 
 ## Separate tracks
 
@@ -563,11 +572,16 @@ goes, phase 2's membership-removal path deletes the `voice_profiles` row and its
 whose owner is no longer a member even before that delete runs. A profile in another workspace is untouched — the
 profiles are per workspace, and one workspace's membership says nothing about another's.
 
+**Backups.** A backup taken before a revocation or a deletion keeps the profile row and its vector until that
+backup expires: the event removes the live copy, not the history. Enrollment samples are deleted as soon as the
+signature is written, so a `VoiceProfile` vector **cannot** be rebuilt by a reindex — a restore that loses ArcadeDB
+loses every profile's vector, and each member must re-enroll (doc 15 § 7.5).
+
 The mechanisms are already in the tree and need only their entries: `WORKSPACE_TEARDOWN` /
 `WORKSPACE_VERTEX_TYPES` for a workspace, `USER_TEARDOWN` and its prefix list for a person, the vector delete for
 either, `MEMO_AUDIO_RETENTION_DAYS` and `NOTE_AUDIO_RETENTION_DAYS` for audio, and the row's own delete for the
-JSONB. There is no sweeper and no inactivity window in this decision — #1412 rejected the reconcile, and phase 5 owns
-any retention window.
+JSONB. There is no sweeper and no inactivity window in this decision — #1412 rejected the reconcile, and phase 5
+decided against one too (§ Voice profiles, #1577).
 
 ## Thresholds
 
@@ -693,6 +707,7 @@ Nothing below is shipped by this record: each line names the phase that lands it
 | `VoiceProfile` | ArcadeDB vertex + `LSM_VECTOR` index at 192 | #1403 / 2.1 | one per profile; `DELETE FROM VoiceProfile WHERE …`, never `DELETE VERTEX` |
 | `VOICE_CONSENT_VERSION` | code constant | #1403 / 2.1 | `'v1'`; a row with another value is not consented |
 | `voice.consent`, `voice.enrolled`, `voice.revoked` | `AUDIT_ACTIONS` | #1403 / 2.2 | one row each, with the version (and the mode, for a revoke); no embedding, no sample, no consent text. `voice.enrolled` is the worker's, written when the embedding is (#1557) |
+| `voice.matched` | `AUDIT_ACTIONS` | #1577 / 5.3 | one row per matching run, `{ labels, matched, auto }`; no vector, sample or label text |
 | `workspace_settings.voice_profiles` | column | #1403 / 2.2 | `null` = off, `'allow'` = on; the column and the gate that reads it land in 2.2, the writer (the existing settings PATCH) in 2.3 |
 | `memos.participants` | column | #1413 / 1.1 | JSONB, default `[]`; the memo read returns it, the list does not |
 | `memos.tracks` | column | #1415 / 1.3 | JSONB manifest, so a retry resumes |
@@ -723,9 +738,10 @@ Three, and none reopens the model:
 - **Anti-spoofing and liveness.** Enrollment is an authenticated session act; a replayed or synthesized sample is a
   residual risk, named here and measured in phase 5, and no liveness check ships in this milestone (#1400's out of
   scope).
-- **An inactivity window for profiles.** This record keeps a profile until its owner revokes or deletes it, or the
-  workspace or account goes. A window that expires an unused profile is phase 5's retention decision (#1406); no
-  sweeper enforces one here, and #1412 rejected a reconcile.
+- **An inactivity window for profiles — decided in 5.3: none.** This record keeps a profile until its owner revokes
+  or deletes it, or the workspace or account goes; enrollment is explicit and rare, deletion is one statement, and
+  the read joins PG, so a window would add a sweeper, an audit count and a deletion test for a risk this record
+  already handles (#1577; the reasoning is in § Voice profiles).
 
 ## How phase 1 starts
 

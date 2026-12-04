@@ -1,6 +1,7 @@
 import type { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 import type { AiUsageService } from '../src/ai/ai-usage.service.js';
+import type { AuditService } from '../src/auth/audit.service.js';
 import type { Env } from '../src/config/env.js';
 import type { GraphService } from '../src/graph/graph.service.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
@@ -23,6 +24,8 @@ const WORKSPACE = '11111111-1111-4111-8111-111111111111';
 const OTHER_WORKSPACE = '22222222-2222-4222-8222-222222222222';
 /** The memo's uploader / the note's owner — who a matching run is billed to. */
 const OWNER = 'u-owner';
+/** What every run here read; only the audit row's target uses it. */
+const MEMO = { kind: 'memo', id: 'memo-1' } as const;
 
 const ANNA = { userId: 'u1', displayName: 'Anna Petrova' };
 const BORIS = { userId: 'u2', displayName: 'Boris Sokolov' };
@@ -104,8 +107,17 @@ class FakePrisma {
   };
 }
 
-const config = (ceiling: boolean) =>
-  ({ get: (key: string) => (key === 'VOICE_PROFILES_ENABLED' ? ceiling : undefined) }) as unknown as ConfigService<Env, true>;
+const config = (ceiling: boolean, auto: { threshold?: number; margin?: number } = {}) =>
+  ({
+    get: (key: string) =>
+      key === 'VOICE_PROFILES_ENABLED'
+        ? ceiling
+        : key === 'SPEAKER_AUTO_THRESHOLD'
+          ? (auto.threshold ?? 1)
+          : key === 'SPEAKER_AUTO_MARGIN'
+            ? (auto.margin ?? 1)
+            : undefined,
+  }) as unknown as ConfigService<Env, true>;
 
 const turn = (start: number, end: number, speaker?: string): SpeakerSegment => ({ start, end, speaker });
 
@@ -124,6 +136,10 @@ const harness = (
     samples?: readonly SpeakerSample[];
     /** What the graph answers — deliberately unfiltered, so the service's re-filter is under test. */
     hits?: ReadonlyArray<{ profileId: string; userId: string; score: number }>;
+    /** Per-query answers, in order, when one run's labels must get different hits. */
+    hitsByQuery?: ReadonlyArray<ReadonlyArray<{ profileId: string; userId: string; score: number }>>;
+    /** The two auto lines the run reads; the deployed defaults are 1.0/1.0. */
+    auto?: { threshold?: number; margin?: number };
     samplerFails?: boolean;
     graphFails?: boolean;
   } = {},
@@ -133,10 +149,11 @@ const harness = (
     profiles: options.profiles ?? [profile('p1', ANNA.userId)],
     members: options.members ?? [ANNA],
   });
+  let query = 0;
   const graph = {
     nearestVoiceProfiles: vi.fn(async () => {
       if (options.graphFails) throw new Error('the voice graph is down');
-      return options.hits ?? [];
+      return options.hitsByQuery?.[query++] ?? options.hits ?? [];
     }),
   };
   const sampling = {
@@ -146,14 +163,16 @@ const harness = (
     }),
   };
   const usage = { recordSpeakerMatch: vi.fn(async (_input: Record<string, unknown>) => undefined) };
+  const audit = { record: vi.fn(async (_input: Record<string, unknown>) => undefined) };
   const service = new SpeakerMatchService(
     prisma as unknown as PrismaService,
     graph as unknown as GraphService,
     sampling as unknown as SpeakerSamplingService,
-    config(options.ceiling ?? true),
+    config(options.ceiling ?? true, options.auto),
     usage as unknown as AiUsageService,
+    audit as unknown as AuditService,
   );
-  return { service, graph, sampling, prisma, usage };
+  return { service, graph, sampling, prisma, usage, audit };
 };
 
 describe('bestVoiceMatch (#1563)', () => {
@@ -217,58 +236,63 @@ describe('SpeakerMatchService (#1563)', () => {
   it('does nothing for an unfiled note: no gate read, no profile read, no sample, no row', async () => {
     const h = harness({ samples: [sample('Speaker 1', [1, 0])] });
     await expect(
-      h.service.matches({ workspaceId: null, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER }),
+      h.service.matches({ workspaceId: null, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER, resource: MEMO }),
     ).resolves.toEqual([]);
     expect(h.prisma.reads).toEqual({ settings: 0, profiles: 0, members: 0, users: 0 });
     expect(h.sampling.sample).not.toHaveBeenCalled();
     expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
     expect(h.usage.recordSpeakerMatch).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
   });
 
   it('does nothing when the platform ceiling is off', async () => {
     const h = harness({ ceiling: false, samples: [sample('Speaker 1', [1, 0])] });
     await expect(
-      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER }),
+      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER, resource: MEMO }),
     ).resolves.toEqual([]);
     expect(h.prisma.reads).toEqual({ settings: 0, profiles: 0, members: 0, users: 0 });
     expect(h.sampling.sample).not.toHaveBeenCalled();
     expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
     expect(h.usage.recordSpeakerMatch).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
   });
 
   it("does nothing when the workspace's own switch is not 'allow'", async () => {
     const h = harness({ setting: null, samples: [sample('Speaker 1', [1, 0])] });
     await expect(
-      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER }),
+      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER, resource: MEMO }),
     ).resolves.toEqual([]);
     expect(h.prisma.reads.settings).toBe(1);
     expect(h.prisma.reads.profiles).toBe(0);
     expect(h.sampling.sample).not.toHaveBeenCalled();
     expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
     expect(h.usage.recordSpeakerMatch).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
   });
 
   it('does nothing, and samples nothing, when no profile is active', async () => {
     const h = harness({ profiles: [], samples: [sample('Speaker 1', [1, 0])] });
     await expect(
-      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER }),
+      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER, resource: MEMO }),
     ).resolves.toEqual([]);
     expect(h.prisma.reads.profiles).toBe(1);
     expect(h.sampling.sample).not.toHaveBeenCalled();
     expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
     expect(h.usage.recordSpeakerMatch).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
   });
 
   it('drops a profile whose owner has left the workspace, and then samples nothing', async () => {
     // The row is active by every column the query reads; only membership excludes it.
     const h = harness({ profiles: [profile('p1', ANNA.userId)], members: [BORIS], samples: [sample('Speaker 1', [1, 0])] });
     await expect(
-      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER }),
+      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER, resource: MEMO }),
     ).resolves.toEqual([]);
     expect(h.prisma.reads.members).toBe(1);
     expect(h.sampling.sample).not.toHaveBeenCalled();
     expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
     expect(h.usage.recordSpeakerMatch).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
   });
 
   it('never hands the sampler a label the exact rungs already resolved', async () => {
@@ -284,6 +308,7 @@ describe('SpeakerMatchService (#1563)', () => {
       segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 2')],
       resolvedLabels: ['Speaker 1'],
       ownerId: OWNER,
+      resource: MEMO,
     });
     expect(h.sampling.sample).toHaveBeenCalledTimes(1);
     expect(h.sampling.sample).toHaveBeenCalledWith('/recording.opus', [{ start: 10, end: 15, speaker: 'Speaker 2' }]);
@@ -305,6 +330,7 @@ describe('SpeakerMatchService (#1563)', () => {
       file: '/recording.opus',
       segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 2')],
       ownerId: OWNER,
+      resource: MEMO,
     });
     expect(rows).toHaveLength(2);
     expect(rows.map((row) => row.label)).toEqual(['Speaker 1', 'Speaker 2']);
@@ -335,6 +361,7 @@ describe('SpeakerMatchService (#1563)', () => {
       file: '/recording.opus',
       segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 2')],
       ownerId: OWNER,
+      resource: MEMO,
     });
     expect(rows).toHaveLength(2);
     expect(h.usage.recordSpeakerMatch).toHaveBeenCalledTimes(1);
@@ -345,6 +372,94 @@ describe('SpeakerMatchService (#1563)', () => {
       audioSeconds: 20,
       durationMs: expect.any(Number),
       ok: true,
+    });
+  });
+
+  it('audits one voice.matched row per successful run, with counts only', async () => {
+    const h = harness({
+      samples: [sample('Speaker 1', [1, 0]), sample('Speaker 2', [0, 1])],
+      hits: [{ profileId: 'p1', userId: ANNA.userId, score: 0.9 }],
+    });
+    const rows = await h.service.matches({
+      workspaceId: WORKSPACE,
+      file: '/recording.opus',
+      segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 2')],
+      ownerId: OWNER,
+      resource: MEMO,
+    });
+    expect(rows).toHaveLength(2);
+    expect(h.audit.record).toHaveBeenCalledTimes(1);
+    expect(h.audit.record).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE,
+      actor: OWNER,
+      action: 'voice.matched',
+      params: { labels: 2, matched: 2, auto: 0 },
+      target: MEMO.id,
+      ok: true,
+    });
+    // Counts, never anything that could reconstruct a voice: the params are
+    // exactly the three numbers, and no label text rides beside them.
+    const entry = h.audit.record.mock.calls[0]![0] as { params: Record<string, unknown> };
+    expect(Object.keys(entry.params)).toEqual(['labels', 'matched', 'auto']);
+    expect(JSON.stringify(entry)).not.toMatch(/embedding|vector|sample|Speaker 1/);
+  });
+
+  it('counts auto only for rows that clear both lines at the time of the run', async () => {
+    const h = harness({
+      auto: { threshold: 0.8, margin: 0.1 },
+      samples: [sample('Speaker 1', [1, 0]), sample('Speaker 2', [0, 1])],
+      profiles: [profile('p1', ANNA.userId), profile('p2', BORIS.userId)],
+      members: [ANNA, BORIS],
+      hitsByQuery: [
+        [
+          { profileId: 'p1', userId: ANNA.userId, score: 0.9 },
+          { profileId: 'p2', userId: BORIS.userId, score: 0.7 },
+        ],
+        [
+          { profileId: 'p1', userId: ANNA.userId, score: 0.9 },
+          { profileId: 'p2', userId: BORIS.userId, score: 0.85 },
+        ],
+      ],
+    });
+    const rows = await h.service.matches({
+      workspaceId: WORKSPACE,
+      file: '/recording.opus',
+      segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 2')],
+      ownerId: OWNER,
+      resource: MEMO,
+    });
+    // Both rows are stored as suggestions; only the 0.2 lead clears 0.8/0.1.
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.margin).toBeCloseTo(0.2, 10);
+    expect(rows[1]!.margin).toBeCloseTo(0.05, 10);
+    expect(h.audit.record).toHaveBeenCalledTimes(1);
+    expect(h.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'voice.matched', params: { labels: 2, matched: 2, auto: 1 } }),
+    );
+  });
+
+  it('audits a failed run once, with zero writes, and still rethrows', async () => {
+    const h = harness({ samples: [sample('Speaker 1', [1, 0]), sample('Speaker 2', [0, 1])], graphFails: true });
+    await expect(
+      h.service.matches({
+        workspaceId: WORKSPACE,
+        file: '/recording.opus',
+        segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 2')],
+        ownerId: OWNER,
+        resource: MEMO,
+      }),
+    ).rejects.toThrow(/voice graph is down/);
+    // Both labels were embedded, so they are billed; no row was persisted, so
+    // the audit says zero writes and carries the reason.
+    expect(h.audit.record).toHaveBeenCalledTimes(1);
+    expect(h.audit.record).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE,
+      actor: OWNER,
+      action: 'voice.matched',
+      params: { labels: 2, matched: 0, auto: 0 },
+      target: MEMO.id,
+      ok: false,
+      error: 'the voice graph is down',
     });
   });
 
@@ -360,6 +475,7 @@ describe('SpeakerMatchService (#1563)', () => {
       // production, and the writer must still never emit two rows.
       segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 1')],
       ownerId: OWNER,
+      resource: MEMO,
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ label: 'Speaker 1', userId: ANNA.userId });
@@ -385,6 +501,7 @@ describe('SpeakerMatchService (#1563)', () => {
       file: '/recording.opus',
       segments: [turn(0, 5, 'Speaker 1')],
       ownerId: OWNER,
+      resource: MEMO,
     });
     expect(rows).toHaveLength(1);
     // p1's 0.8 is the one surviving candidate, so there is no lead to measure.
@@ -404,7 +521,7 @@ describe('SpeakerMatchService (#1563)', () => {
       hits: [],
     });
     await expect(
-      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER }),
+      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER, resource: MEMO }),
     ).resolves.toEqual([]);
     expect(h.graph.nearestVoiceProfiles).toHaveBeenCalledWith(WORKSPACE, ['p1', 'p2', 'p3', 'p4'], [1, 0, 0], 3);
   });
@@ -412,22 +529,24 @@ describe('SpeakerMatchService (#1563)', () => {
   it('propagates a sampler failure and writes no row, so the processor is what keeps the transcript', async () => {
     const h = harness({ samplerFails: true });
     await expect(
-      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER }),
+      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER, resource: MEMO }),
     ).rejects.toThrow(/not available/);
     expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
     // Nothing was embedded, so there is nothing to bill.
     expect(h.usage.recordSpeakerMatch).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
   });
 
   it('writes no row when the sampler embedded nothing', async () => {
     const h = harness({ samples: [] });
     await expect(
-      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER }),
+      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER, resource: MEMO }),
     ).resolves.toEqual([]);
     expect(h.prisma.reads.profiles).toBe(1);
     expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
     // Not a zero row: the run reached no embedding, so there is no work to bill.
     expect(h.usage.recordSpeakerMatch).not.toHaveBeenCalled();
+    expect(h.audit.record).not.toHaveBeenCalled();
   });
 
   it('records ok: false with the summed seconds when the graph fails, then rethrows', async () => {
@@ -438,6 +557,7 @@ describe('SpeakerMatchService (#1563)', () => {
         file: '/recording.opus',
         segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 2')],
         ownerId: OWNER,
+        resource: MEMO,
       }),
     ).rejects.toThrow(/voice graph is down/);
     // Both labels were embedded before the graph answered, so both are billed:
@@ -470,7 +590,7 @@ describe('SpeakerMatchService (#1563)', () => {
       members: [ANNA],
       hits: [{ profileId: 'p1', userId: ANNA.userId, score: 0.7 }],
     });
-    await h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER });
+    await h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER, resource: MEMO });
     expect(h.graph.nearestVoiceProfiles).toHaveBeenCalledWith(WORKSPACE, ['p1'], [1, 0], 1);
   });
 
@@ -484,7 +604,7 @@ describe('SpeakerMatchService (#1563)', () => {
       members: [ANNA],
       hits: [{ profileId: 'p1', userId: ANNA.userId, score: 0.7 }],
     });
-    await h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER });
+    await h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')], ownerId: OWNER, resource: MEMO });
     expect(h.graph.nearestVoiceProfiles).toHaveBeenCalledWith(WORKSPACE, ['p1'], [1, 0], 1);
   });
 
@@ -503,6 +623,7 @@ describe('SpeakerMatchService (#1563)', () => {
       file: '/recording.opus',
       segments: [turn(0, 5, 'Speaker 1')],
       ownerId: OWNER,
+      resource: MEMO,
     });
     expect(rows).toEqual([]);
     expect(h.graph.nearestVoiceProfiles).toHaveBeenCalledWith(WORKSPACE, ['p1'], [1, 0], 1);
@@ -526,6 +647,7 @@ describe('SpeakerMatchService (#1563)', () => {
       file: '/recording.opus',
       segments: [turn(0, 5, 'Speaker 1')],
       ownerId: OWNER,
+      resource: MEMO,
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ label: 'Speaker 1', userId: ANNA.userId, confidence: 0.7 });

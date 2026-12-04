@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SpeakerMatch } from '@knowledge/contracts';
-import { identifiedSpeakers, isNumberedVoice, resolveSpeakers, speakerLabels } from '../src/memos/speakers.js';
+import { identifiedSpeakers, isNumberedVoice, resolveSpeakers, speakerLabels, speakerRoster, type SpeakerRoster } from '../src/memos/speakers.js';
 import { memoPrompt } from '../src/agents/memo.js';
 
 const members = new Map([
@@ -33,9 +33,9 @@ const row = (
   evidence,
   decidedAt: at,
 });
-const resolve = (labels: string[], chosen = {}, earlier: object[] = [], matches: SpeakerMatch[] = []) =>
+const resolve = (labels: string[], chosen = {}, earlier: object[] = [], matches: SpeakerMatch[] = [], roster?: SpeakerRoster) =>
   Object.fromEntries(
-    resolveSpeakers({ labels, chosen, earlier: earlier as never, members, matches, thresholds }).map((s) => [s.label, s]),
+    resolveSpeakers({ labels, chosen, earlier: earlier as never, members, matches, roster, thresholds }).map((s) => [s.label, s]),
   );
 
 describe('memo speakers (#880)', () => {
@@ -204,5 +204,90 @@ describe('resolveSpeakers precedence (3.3)', () => {
     });
     // byName beats what triage heard — the #880 case above asserts it.
     expect(resolve(['eldar'], {}, [], []).eldar!.suggestedUserId).toBe('u-eldar');
+  });
+});
+
+describe('speakerRoster (#1576)', () => {
+  it('counts the rows and folds only the rows that are not workspace members as guests', () => {
+    const value = [
+      { name: 'Eldar Khrustalev', userId: 'u-eldar', source: 'manual' },
+      // Absent and empty ids are guests; `external` is derived the same way on read.
+      { name: '  Vera  ', userId: null, source: 'metadata' },
+      { name: 'Vera', source: 'manual' },
+      { name: 'Anna Petrova', userId: 'u-gone', source: 'manual' },
+      { name: 'Speaker 1', userId: '', source: 'metadata' },
+    ];
+    expect(speakerRoster(value, members)).toEqual({
+      named: 5,
+      // Deduped by fold, in first-seen order; a member who left is a guest here exactly as in `readParticipants`.
+      guests: ['vera', 'anna petrova', 'speaker 1'],
+    });
+  });
+
+  it('refuses a malformed roster whole: no count and no guests, never a partial list', () => {
+    for (const value of [
+      null,
+      'Eldar',
+      { name: 'Eldar' },
+      [{ name: 'Vera' }, { name: '' }],
+      [{ name: 3 }],
+      [{ name: 'Vera' }, 'Eldar'],
+    ]) {
+      expect(speakerRoster(value, members), JSON.stringify(value)).toEqual({ named: 0, guests: [] });
+    }
+  });
+});
+
+describe('resolveSpeakers roster guardrails (#1576)', () => {
+  const roster = (named: number, guests: string[] = []): SpeakerRoster => ({ named, guests });
+  const voiceRows = (labels: string[]): SpeakerMatch[] => labels.map((label) => row(label, 'u-anna', 'voice', 0.99, 0.5));
+
+  it('never auto-labels or suggests a guest, even with a 0.99 row and a member named by triage', () => {
+    const guest = roster(2, ['vera']);
+    const hint = row('Vera', 'u-anna', 'voice', 0.99, 0.5);
+    expect(resolve(['Vera'], {}, [], [hint], guest).Vera).toEqual({ label: 'Vera', userId: null, source: null, suggestedUserId: null });
+    // Triage naming a member is not an escape either.
+    const guessed = resolveSpeakers({
+      labels: ['Vera'],
+      chosen: {},
+      earlier: [],
+      members,
+      matches: [hint],
+      guessed: { Vera: 'u-eldar' },
+      roster: guest,
+      thresholds,
+    });
+    expect(guessed[0]).toEqual({ label: 'Vera', userId: null, source: null, suggestedUserId: null });
+    // The same row on a label the roster does not name as a guest is still auto.
+    expect(resolve(['Vera'], {}, [], [hint], roster(2, ['Boris'])).Vera).toMatchObject({
+      userId: 'u-anna',
+      source: 'auto',
+      suggestedUserId: null,
+    });
+  });
+
+  it('suppresses auto for the whole recording only past one extra label; suggestions stay', () => {
+    const three = ['Vera', 'Nina', 'Oleg'];
+    const four = [...three, 'Polina'];
+    const held = resolve(three, {}, [], voiceRows(three), roster(2));
+    expect(Object.values(held).every((speaker) => speaker.source === 'auto' && speaker.userId === 'u-anna')).toBe(true);
+
+    const suppressed = resolve(four, {}, [], voiceRows(four), roster(2));
+    for (const label of four) {
+      expect(suppressed[label]).toEqual({ label, userId: null, source: null, suggestedUserId: 'u-anna' });
+    }
+
+    // No roster is no statement: the same four labels keep today's auto answer.
+    expect(resolve(four, {}, [], voiceRows(four)).Polina).toMatchObject({ userId: 'u-anna', source: 'auto' });
+  });
+
+  it('keeps a human or exact answer above the guest rule', () => {
+    const guest = roster(2, ['vera']);
+    expect(resolve(['Vera'], { Vera: 'u-anna' }, [], [], guest).Vera).toMatchObject({ userId: 'u-anna', source: 'confirmed' });
+    expect(resolve(['Vera'], {}, [{ Vera: 'u-anna' }], [], guest).Vera).toMatchObject({ userId: 'u-anna', source: 'remembered' });
+    expect(resolve(['Vera'], {}, [], [row('Vera', 'u-anna', 'metadata')], guest).Vera).toMatchObject({
+      userId: 'u-anna',
+      source: 'metadata',
+    });
   });
 });

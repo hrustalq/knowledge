@@ -187,6 +187,17 @@ in the pull request that introduces them — see
   margin, only fills `suggestedUserId` and never a `userId`. The two lines keep their `1.0`/`1.0` defaults, so auto
   stays off until phase 5's labelled corpus sets them, and an old `confirmed`/`remembered` answer reads as before.
 
+### Changed
+
+- **Voice matching no longer auto-labels a guest, and stops auto-labelling a recording whose labels clearly
+  outnumber its roster (#1576).** A label the participant roster names as a guest — a row with no workspace member
+  behind it — is never `auto` and carries no suggestion, because the roster already says who it is; a recording
+  whose distinct diarized labels exceed the named roster by more than one suppresses `auto` for every label while
+  its suggestions stay. A silent or clipped sample is not compared at all: the enrollment gate's own level lines
+  now run on the sampled PCM before the embedding, so such a label stays unknown instead of costing a comparison.
+  `SPEAKER_AUTO_*` remain `1.0`/`1.0` — auto stays off, the measured corpus cannot prove the 1% budget — and
+  `confirmed`, `remembered`, `metadata` and every other machine answer are unchanged.
+
 ### Fixed
 
 - **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still

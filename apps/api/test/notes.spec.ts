@@ -2612,11 +2612,74 @@ describe('note speakers (#1573)', () => {
     const answer = await notes.saveParticipants(session, 'n1', [{ name: 'Anna', email: 'anna@example.com' }]);
 
     // One row per label, the first resolved from the stored answer — the same
-    // three rows a detail GET returns.
+    // three rows a detail GET returns. The saved roster names one person against
+    // a three-label transcript, so #1576's disagreement rule answers the same
+    // above-line row as a question here; what this case pins is that the write
+    // answer carries the rows at all.
     expect(answer.note.speakers).toHaveLength(3);
-    expect(answer.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null });
+    expect(answer.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
     expect(answer.note.matches).toHaveLength(1);
     // The stored row is untouched by the read: only the participants column moved.
     expect(row.speakerMatches).toHaveLength(1);
+  });
+
+  it('a roster guest is never auto-labelled and gets no suggestion (#1576)', async () => {
+    const { notes } = reader({
+      row: {
+        transcript: [{ i: 0, start: 0, end: 2, text: 'A guest speaks.', speaker: 'Grigory' }],
+        participants: [{ name: 'Grigory', source: 'metadata' }],
+        speakerMatches: [match('Grigory', 'u1', 0.91, 0.3)],
+      },
+    });
+
+    const { note } = await notes.get(session, 'n1');
+
+    // The roster already names the guest; a 0.91 row naming a member is the false identification the rule removes.
+    expect(note.speakers).toEqual([{ label: 'Grigory', userId: null, source: null, suggestedUserId: null }]);
+  });
+
+  it('a roster that names 2 people and a transcript of 4 labels makes every above-line row a suggestion (#1576)', async () => {
+    const transcript: NoteSegment[] = ['Anna Petrova', 'Ivan Orlov', 'Speaker 3', 'Speaker 4'].map((speaker, i) => ({
+      i,
+      start: i * 2,
+      end: i * 2 + 2,
+      text: `Turn ${i}.`,
+      speaker,
+    }));
+    const { notes } = reader({
+      row: {
+        transcript,
+        participants: [
+          { name: 'Anna Petrova', userId: 'u1', source: 'manual' },
+          { name: 'Ivan Orlov', userId: 'u2', source: 'manual' },
+        ],
+        speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3), match('Ivan Orlov', 'u2', 0.91, 0.3)],
+      },
+    });
+
+    const { note } = await notes.get(session, 'n1');
+
+    expect(note.speakers).toEqual([
+      { label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' },
+      { label: 'Ivan Orlov', userId: null, source: null, suggestedUserId: 'u2' },
+      { label: 'Speaker 3', userId: null, source: null, suggestedUserId: null },
+      { label: 'Speaker 4', userId: null, source: null, suggestedUserId: null },
+    ]);
+  });
+
+  it("a note with no roster keeps today's answers: four labels and an above-line row still read auto (#1576)", async () => {
+    const transcript: NoteSegment[] = ['Anna Petrova', 'Speaker 2', 'Speaker 3', 'Speaker 4'].map((speaker, i) => ({
+      i,
+      start: i * 2,
+      end: i * 2 + 2,
+      text: `Turn ${i}.`,
+      speaker,
+    }));
+    const { notes } = reader({ row: { transcript, speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3)] } });
+
+    const { note } = await notes.get(session, 'n1');
+
+    // `participants` is null: an empty roster is no statement and suppresses nothing.
+    expect(note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null });
   });
 });

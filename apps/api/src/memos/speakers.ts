@@ -5,6 +5,7 @@ import {
   readSpeakerMatches,
   resolveSpeakers,
   speakerLabels,
+  speakerRoster,
   type SpeakerThresholds,
 } from '../common/speakers.js';
 
@@ -20,8 +21,9 @@ export * from '../common/speakers.js';
 /**
  * The reads `resolveSpeakers` needs, shared by the API's memo read and the
  * worker's secretary run: the labels, the uploader's choices and their earlier
- * memos, the member map, and this memo's stored machine answers compared
- * against the caller-supplied `thresholds`.
+ * memos, the member map, this memo's roster (its guest names and named count,
+ * #1576), and this memo's stored machine answers compared against the
+ * caller-supplied `thresholds`.
  */
 export async function loadSpeakers(
   prisma: {
@@ -29,7 +31,7 @@ export async function loadSpeakers(
     workspaceMember: { findMany(args: object): Promise<Array<{ userId: string }>> };
     user: { findMany(args: object): Promise<Array<{ id: string; displayName: string }>> };
   },
-  memo: { id: string; workspaceId: string; projectId: string; createdBy: string; speakers: unknown; speakerMatches: unknown; transcript: unknown; triage?: unknown },
+  memo: { id: string; workspaceId: string; projectId: string; createdBy: string; speakers: unknown; speakerMatches: unknown; transcript: unknown; participants: unknown; triage?: unknown },
   thresholds: SpeakerThresholds,
 ): Promise<{ speakers: MemoSpeaker[]; members: Map<string, string> }> {
   const labels = speakerLabels(Array.isArray(memo.transcript) ? (memo.transcript as MemoSegment[]) : []);
@@ -51,6 +53,7 @@ export async function loadSpeakers(
       members,
       guessed: readChoices((memo.triage as { speakers?: unknown } | null)?.speakers) as Record<string, string>,
       matches: readSpeakerMatches(memo.speakerMatches),
+      roster: speakerRoster(memo.participants, members),
       thresholds,
     }),
     members,

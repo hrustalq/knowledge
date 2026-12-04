@@ -62119,6 +62119,7 @@
           "test-suite",
           "test-fixture-ranking",
           "transcription",
+          "speaker-match",
           "memo",
           "memo-triage",
           "source-recipe",

@@ -17,6 +17,14 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **Voice matching now appears in the AI usage log (#1565).** A run that compares a memo's or a note's diarized
+  voices with the workspace's voice profiles writes one `speaker-match` row, carrying the seconds of audio the
+  local embedding model actually processed and zero tokens or cost — the model runs on the server, so the row
+  records work done, not money spent. A run that failed after embedding still writes its row with `ok: false`,
+  because that audio was already processed; a run that embedded nothing writes none. Cross-workspace isolation is
+  unchanged and now pinned: another workspace's profile, a revoked or deleted one, or a leftover vector whose
+  profile row is gone never produces a match.
+
 - **A memo's detail read names who was in the room (#1413).** `memos.participants` stores the roster the recording
   says attended — `{ name, email?, userId?, source, trackKey? }` — and `GET /v1/memos/:id` returns it with
   `external` derived on every read as "not a member of this workspace", so a guest who joins or a member who leaves

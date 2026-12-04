@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { SpeakerMatch } from '@knowledge/contracts';
+import { AiUsageService } from '../ai/ai-usage.service.js';
 import type { Env } from '../config/env.js';
 import { GraphService } from '../graph/graph.service.js';
 import { memberNames } from '../memos/speakers.js';
@@ -72,7 +73,9 @@ const VOICE_MATCH_CANDIDATES = 3;
  * Errors from the sampler and the graph propagate: the processors catch them
  * and keep the transcript, so matching is best-effort at the call site rather
  * than silently partial here. `decidedAt` is one timestamp per run, shared by
- * every row it emits.
+ * every row it emits. The run is billed once per call (#1565): one usage row
+ * carrying what the sampler actually embedded, whether or not the graph then
+ * answered.
  */
 @Injectable()
 export class SpeakerMatchService {
@@ -81,6 +84,7 @@ export class SpeakerMatchService {
     private readonly graph: GraphService,
     private readonly sampling: SpeakerSamplingService,
     private readonly config: ConfigService<Env, true>,
+    private readonly usage: AiUsageService,
   ) {}
 
   async matches(input: {
@@ -89,8 +93,11 @@ export class SpeakerMatchService {
     segments: readonly SpeakerSegment[];
     /** Labels the exact rungs already resolved: they are not sampled. */
     resolvedLabels?: readonly string[];
+    /** Who the run is billed to: the memo's uploader or the note's owner. */
+    ownerId: string;
   }): Promise<SpeakerMatch[]> {
     const { workspaceId, file, segments } = input;
+    const started = Date.now();
     if (!workspaceId) return [];
     if (!(await voiceGateOpen(this.prisma, this.config, workspaceId))) return [];
 
@@ -119,40 +126,70 @@ export class SpeakerMatchService {
     // is track/metadata first, voice fills only what they did not answer.
     const unresolved = segments.filter((segment) => !segment.speaker || !resolved.has(segment.speaker));
     const samples = await this.sampling.sample(file, unresolved);
+    // Nothing embedded, nothing billed: the gate is open but no label cleared
+    // the sampler's floor, so there is no work to record — and a zero row would
+    // bill work that never ran.
+    if (samples.length === 0) return [];
 
+    // What the run bills, summed before the graph loop: an embedding is paid for
+    // whether or not the comparison that follows answers.
+    const audioSeconds = Math.round(samples.reduce((sum, sample) => sum + sample.voicedSeconds, 0));
     const decidedAt = new Date().toISOString();
     const rows: SpeakerMatch[] = [];
     // One row per label is this writer's rule, not the sampler's: a repeated
     // label keeps its first answer, so `readSpeakerMatches` (3.3) can never see
     // two rows for one voice even if a future sampler answers twice.
     const answered = new Set<string>();
-    for (const sample of samples) {
-      const hits = await this.graph.nearestVoiceProfiles(
-        workspaceId,
-        [...owners.keys()],
-        [...sample.embedding],
-        Math.min(owners.size, VOICE_MATCH_CANDIDATES),
-      );
-      const candidates: VoiceCandidate[] = [];
-      for (const hit of hits) {
-        const userId = owners.get(hit.profileId);
-        // A hit outside the PG set is an orphan vector, and one whose stamp
-        // disagrees with the row names the wrong person: both are dropped, not
-        // repaired from the vector.
-        if (userId && hit.userId === userId) candidates.push({ profileId: hit.profileId, userId, score: hit.score });
+    let ok = true;
+    let error: string | undefined;
+    try {
+      for (const sample of samples) {
+        const hits = await this.graph.nearestVoiceProfiles(
+          workspaceId,
+          [...owners.keys()],
+          [...sample.embedding],
+          Math.min(owners.size, VOICE_MATCH_CANDIDATES),
+        );
+        const candidates: VoiceCandidate[] = [];
+        for (const hit of hits) {
+          const userId = owners.get(hit.profileId);
+          // A hit outside the PG set is an orphan vector, and one whose stamp
+          // disagrees with the row names the wrong person: both are dropped, not
+          // repaired from the vector.
+          if (userId && hit.userId === userId) candidates.push({ profileId: hit.profileId, userId, score: hit.score });
+        }
+        const best = bestVoiceMatch(candidates);
+        // A label with no candidate writes no row and stays unknown.
+        if (!best || answered.has(sample.label)) continue;
+        answered.add(sample.label);
+        rows.push({
+          label: sample.label,
+          userId: best.userId,
+          confidence: best.confidence,
+          margin: best.margin,
+          model: VOICE_EMBEDDING_MODEL,
+          evidence: 'voice',
+          decidedAt,
+        });
       }
-      const best = bestVoiceMatch(candidates);
-      // A label with no candidate writes no row and stays unknown.
-      if (!best || answered.has(sample.label)) continue;
-      answered.add(sample.label);
-      rows.push({
-        label: sample.label,
-        userId: best.userId,
-        confidence: best.confidence,
-        margin: best.margin,
+    } catch (e) {
+      // A graph failure loses the rows but not the bill: the embeddings were
+      // already paid for. The error then propagates, so the processor's catch
+      // keeps the transcript.
+      ok = false;
+      error = (e as Error).message;
+      throw e;
+    } finally {
+      // One row per run, never per label; fire-and-forget, and the write's own
+      // catch is what keeps a logging failure from failing the transcription.
+      void this.usage.recordSpeakerMatch({
+        workspaceId,
+        userId: input.ownerId,
         model: VOICE_EMBEDDING_MODEL,
-        evidence: 'voice',
-        decidedAt,
+        audioSeconds,
+        durationMs: Date.now() - started,
+        ok,
+        ...(error ? { error } : {}),
       });
     }
     return rows;

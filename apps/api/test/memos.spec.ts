@@ -1701,6 +1701,8 @@ describe('MemosProcessor tracks (#1415)', () => {
       file: expect.stringContaining('source'),
       segments: expect.any(Array),
       resolvedLabels: [],
+      // Billed to the memo's uploader (#1565), the same id `recordTranscription` gets.
+      ownerId: 'u1',
     });
     expect(stored.speakerMatches).toEqual([voiceRow]);
     expect(stored.transcript).toEqual([

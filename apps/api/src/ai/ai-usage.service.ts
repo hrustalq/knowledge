@@ -212,6 +212,42 @@ export class AiUsageService {
     }
   }
 
+  /**
+   * The embedding work of one matching run (#1404 / 3.4, #1565): no upstream call, so no
+   * tokens and no cost — the only number that bills is the audio the local model
+   * embedded. Fire-and-forget like `recordTranscription`: a failed write warns
+   * and never fails the transcription it follows.
+   */
+  async recordSpeakerMatch(input: {
+    workspaceId: string;
+    userId: string;
+    model: string;
+    /** What the sampler embedded, not the recording's length. */
+    audioSeconds: number;
+    durationMs: number;
+    ok: boolean;
+    error?: string;
+  }): Promise<void> {
+    try {
+      await this.prisma.aiUsage.create({
+        data: {
+          workspaceId: input.workspaceId,
+          userId: input.userId,
+          operation: 'speaker-match',
+          provider: 'local',
+          model: input.model,
+          costMicros: null,
+          audioSeconds: Math.round(input.audioSeconds),
+          durationMs: input.durationMs,
+          ok: input.ok,
+          error: input.error?.slice(0, 500) ?? null,
+        },
+      });
+    } catch (e) {
+      this.logger.warn(`AI usage record failed (non-fatal): ${(e as Error).message}`);
+    }
+  }
+
   // -------------------------------------------------------------------------
   // Budgets
   // -------------------------------------------------------------------------

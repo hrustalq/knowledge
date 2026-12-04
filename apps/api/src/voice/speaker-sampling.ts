@@ -7,6 +7,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import { SPEAKER_SAMPLE_MAX_TURNS, SPEAKER_SAMPLE_SECONDS } from './voice.constants.js';
+import { levelRefusal } from './voice-quality.js';
 import { VOICE_SAMPLE_RATE, VoiceEmbeddingService } from './voice.embedding.js';
 
 const run = promisify(execFile);
@@ -112,6 +113,33 @@ export function planSpeakerSamples(
 }
 
 /**
+ * A joined sample's level as the enrollment gate measures it (#1576,
+ * docs/features/89 § Thresholds): RMS mean and peak, in dBFS.
+ *
+ * `mean` is the RMS — `20 * log10(sqrt(mean(x²)))` — because
+ * `VOICE_SILENT_MEAN_DB` was calibrated on `ffmpeg volumedetect`, whose
+ * `mean_volume` is RMS and not the mean absolute value (a 1 kHz sine at 0.0625
+ * prints −27.1 dB, where the absolute mean would read −28.0). `max` is
+ * `20 * log10(max|x|)`. An empty, all-zero or non-finite sample answers `null`
+ * — the same "nothing to read is silent" shape `parseVolume` has — and
+ * `levelRefusal` reads that as `sample-silent` rather than handing the model a
+ * signature of room noise.
+ */
+export function pcmLevel(pcm: Float32Array): { mean: number; max: number } | null {
+  if (pcm.length === 0) return null;
+  let sum = 0;
+  let peak = 0;
+  for (const value of pcm) {
+    if (!Number.isFinite(value)) return null;
+    const magnitude = Math.abs(value);
+    if (magnitude > peak) peak = magnitude;
+    sum += value * value;
+  }
+  if (peak === 0) return null;
+  return { mean: 20 * Math.log10(Math.sqrt(sum / pcm.length)), max: 20 * Math.log10(peak) };
+}
+
+/**
  * A diarized label's speech as one embedding, for the matcher 3.2 owns (#1561, docs/features/89 § Matches): plan
  * the label's cleanest turns, cut each out of the recording with `ffmpeg`, concatenate them, embed the result.
  *
@@ -119,9 +147,10 @@ export function planSpeakerSamples(
  * which would be 460 MB of float32 in memory and a worker that times out; the plan bounds the work at 20 s and
  * eight cuts per label.
  *
- * **A skip is not a failure; a missing model is.** A label whose cut fails, or whose audio comes back shorter
- * than the transcript claimed, is left out of the result — the label stays unknown, the doc's fallback — and one
- * bad label never costs the others. But a missing artifact or a failing graph is thrown: a zero vector would count
+ * **A skip is not a failure; a missing model is.** A label whose cut fails, whose audio comes back shorter
+ * than the transcript claimed, or whose joined sample is silent or clipped (`pcmLevel` against the enrollment
+ * gate's own lines, #1576) is left out of the result — the label stays unknown, the doc's fallback, and one bad
+ * label never costs the others. But a missing artifact or a failing graph is thrown: a zero vector would count
  * as a match, and a wrong name is worse than "Speaker 2".
  *
  * Nothing here loads `onnxruntime-node` at import: the constructor only holds the embedding service, whose own
@@ -142,6 +171,9 @@ export class SpeakerSamplingService {
     for (const plan of planSpeakerSamples(segments, { minSeconds })) {
       const pcm = await this.decode(file, plan.ranges).catch(() => null);
       if (!pcm || pcm.length < floor) continue;
+      // A silent or clipped sample is not embedded, compared or billed: the
+      // label keeps no row and stays unknown (docs/features/89 § Fallback).
+      if (levelRefusal(pcmLevel(pcm))) continue;
       // `voicedSeconds` is the planned total — the number 3.4 bills and the floor was checked against — never the
       // count of samples a cut happened to return.
       samples.push({ label: plan.label, embedding: await this.embedding.embed(pcm), voicedSeconds: plan.voicedSeconds });

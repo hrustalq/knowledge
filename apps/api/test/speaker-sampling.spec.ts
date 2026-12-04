@@ -17,6 +17,12 @@ import { cosineSimilarity, VOICE_SAMPLE_RATE, VoiceEmbeddingService } from '../s
  * driven against a fake cut so this file needs no ffmpeg; the real ffmpeg cut
  * and the real graph are the one gated case at the bottom, skipped wherever
  * `~/.hermes/artifacts/voice-1557/` is absent (CI).
+ *
+ * Every fixture is audible: `realCut` marks each cut with an amplitude of
+ * `0.1 + start / 1000`, so the joined clip's first sample still proves which
+ * range came first, and the other fixtures carry 0.5. A silent fixture would
+ * never reach the graph: since #1576 the sampler refuses an all-zero or clipped
+ * joined sample before it embeds anything.
  */
 
 const config = (minSeconds = 3) =>
@@ -26,9 +32,13 @@ const turn = (start: number, end: number, speaker?: string): SpeakerSegment => (
 
 const fill = (samples: number, value: number): Float32Array => Float32Array.from({ length: samples }, () => value);
 
-/** A range cut that returns exactly what the transcript claimed, marked by its start. */
+/**
+ * A range cut that returns exactly what the transcript claimed, marked by its
+ * start at an audible and unclipped level. The mark stays near 0.1 for the whole
+ * seconds these cases use, and 0.5 is left well clear of both level lines.
+ */
 const realCut = async (_file: string, start: number, end: number) =>
-  fill(Math.round((end - start) * VOICE_SAMPLE_RATE), start);
+  fill(Math.round((end - start) * VOICE_SAMPLE_RATE), 0.1 + start / 1000);
 
 /** Records each `embed` and answers a 192-float unit-ish vector; optionally missing or failing. */
 class FakeEmbedding {
@@ -175,21 +185,24 @@ describe('SpeakerSamplingService (#1561)', () => {
     expect(samples).toHaveLength(1);
     expect(samples[0]!.label).toBe('Speaker 1');
     expect(samples[0]!.voicedSeconds).toBe(9);
-    // The 6 s turn is chosen first, but the clip starts with the 3 s one: pcm[0] is the first range's start.
+    // The 6 s turn is chosen first, but the clip starts with the 3 s one: `cuts` is the time order the join follows,
+    // and the first sample carries that range's 0.1 mark rather than the 6 s range's 0.11.
     expect(sampler.cuts).toEqual([
       [0, 3],
       [10, 16],
     ]);
-    expect(embedding.embeds).toEqual([{ length: 9 * VOICE_SAMPLE_RATE, first: 0 }]);
+    expect(embedding.embeds).toHaveLength(1);
+    expect(embedding.embeds[0]!.length).toBe(9 * VOICE_SAMPLE_RATE);
+    expect(embedding.embeds[0]!.first).toBeCloseTo(0.1, 4);
   });
 
   it('skips a label whose decoded audio is under the floor, and embeds the one that is not', async () => {
     const { sampler, embedding } = samplerWith(async (_file, start, end) =>
-      fill(start === 0 ? VOICE_SAMPLE_RATE : Math.round((end - start) * VOICE_SAMPLE_RATE), start),
+      fill(start === 0 ? VOICE_SAMPLE_RATE : Math.round((end - start) * VOICE_SAMPLE_RATE), 0.5),
     );
     const samples = await sampler.sample('/recording.opus', [turn(0, 4, 'Speaker 1'), turn(10, 14, 'Speaker 2')]);
     expect(samples.map((s) => s.label)).toEqual(['Speaker 2']);
-    expect(embedding.embeds).toEqual([{ length: 4 * VOICE_SAMPLE_RATE, first: 10 }]);
+    expect(embedding.embeds).toEqual([{ length: 4 * VOICE_SAMPLE_RATE, first: 0.5 }]);
   });
 
   it('skips the label whose cut fails, and costs the others nothing', async () => {
@@ -223,7 +236,7 @@ describe('SpeakerSamplingService (#1561)', () => {
   });
 
   it('reports the planned total, not the number of samples a cut happened to return', async () => {
-    const { sampler, embedding } = samplerWith(async () => fill(4 * VOICE_SAMPLE_RATE, 0), { minSeconds: 2 });
+    const { sampler, embedding } = samplerWith(async () => fill(4 * VOICE_SAMPLE_RATE, 0.5), { minSeconds: 2 });
     const [sample] = await sampler.sample('/recording.opus', [turn(5, 7, 'Speaker 1')]);
     expect(sample!.voicedSeconds).toBe(2);
     expect(embedding.embeds[0]!.length).toBe(4 * VOICE_SAMPLE_RATE);

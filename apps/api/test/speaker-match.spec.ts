@@ -5,8 +5,9 @@ import type { Env } from '../src/config/env.js';
 import type { GraphService } from '../src/graph/graph.service.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import { bestVoiceMatch, SpeakerMatchService, type VoiceCandidate } from '../src/voice/speaker-match.js';
-import type { SpeakerSample, SpeakerSamplingService, SpeakerSegment } from '../src/voice/speaker-sampling.js';
+import { pcmLevel, SpeakerSamplingService, type SpeakerSample, type SpeakerSegment } from '../src/voice/speaker-sampling.js';
 import { VOICE_CONSENT_VERSION, VOICE_EMBEDDING_DIM, VOICE_EMBEDDING_MODEL } from '../src/voice/voice.constants.js';
+import { VOICE_SAMPLE_RATE, type VoiceEmbeddingService } from '../src/voice/voice.embedding.js';
 
 /**
  * #1563: the voice matcher — `bestVoiceMatch` (pure) and the service's order of
@@ -529,5 +530,67 @@ describe('SpeakerMatchService (#1563)', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ label: 'Speaker 1', userId: ANNA.userId, confidence: 0.7 });
     expect(h.graph.nearestVoiceProfiles).toHaveBeenCalledWith(WORKSPACE, ['p1'], [1, 0], 1);
+  });
+});
+
+/**
+ * #1576: a joined sample is measured with the enrollment gate's own lines
+ * before it is embedded — RMS mean and peak, the `volumedetect` definition
+ * `VOICE_SILENT_MEAN_DB` was calibrated on — and a silent or clipped label is
+ * skipped, never compared or billed. The 3 s floor is pinned here beside the
+ * quality skip it runs after; a `null`-margin voice row stays a suggestion,
+ * which `memo-speakers.spec.ts` already pins.
+ */
+describe('speaker sampling quality (#1576)', () => {
+  const SEGMENT: SpeakerSegment[] = [{ start: 0, end: 3, speaker: 'Speaker 1' }];
+  const constant = (value: number, samples = 3 * VOICE_SAMPLE_RATE) => new Float32Array(samples).fill(value);
+
+  /** The sampler with its ffmpeg cut faked: one joined PCM for every range, and an `embed` spy. */
+  function sampler(pcm: Float32Array) {
+    const embed = vi.fn(async () => Float32Array.from([1, 0]));
+    class FakeSampler extends SpeakerSamplingService {
+      protected override async decodeRange(): Promise<Float32Array> {
+        return pcm;
+      }
+    }
+    const service = new FakeSampler(
+      { get: (key: string) => (key === 'SPEAKER_MIN_SECONDS' ? 3 : undefined) } as unknown as ConfigService<Env, true>,
+      { available: () => true, embed } as unknown as VoiceEmbeddingService,
+    );
+    return { service, embed };
+  }
+
+  it('measures a joined sample as volumedetect does: RMS mean and peak in dBFS', () => {
+    // A constant 0.1 is −20 dB on both definitions; the half-silent 0.2 case separates RMS (−17.0 dB) from the absolute mean (−20.0 dB).
+    expect(pcmLevel(constant(0.1))!.mean).toBeCloseTo(-20, 6);
+    expect(pcmLevel(constant(0.1))!.max).toBeCloseTo(-20, 6);
+    // Half the samples at 0.2 and half silent: RMS is not the mean of the magnitudes.
+    const square = new Float32Array(4).fill(0);
+    square[0] = 0.2;
+    square[1] = 0.2;
+    expect(pcmLevel(square)!.mean).toBeCloseTo(20 * Math.log10(Math.sqrt(0.08 / 4)), 6);
+    // Peak is max|x|, which the mean above cannot stand in for: −13.98 dB against −17.0 dB here.
+    expect(pcmLevel(square)!.max).toBeCloseTo(20 * Math.log10(0.2), 6);
+    expect(pcmLevel(new Float32Array(0))).toBeNull();
+    expect(pcmLevel(constant(0))).toBeNull();
+    expect(pcmLevel(Float32Array.from([0.1, Number.NaN]))).toBeNull();
+  });
+
+  it('skips a silent or clipped sample before the embedding and embeds a clean one', async () => {
+    for (const [name, pcm] of [['silent', constant(0)], ['clipped', constant(0.999)]] as const) {
+      const { service, embed } = sampler(pcm);
+      await expect(service.sample('/recording.opus', SEGMENT), name).resolves.toEqual([]);
+      expect(embed, name).not.toHaveBeenCalled();
+    }
+    const { service, embed } = sampler(constant(0.1));
+    const samples = await service.sample('/recording.opus', SEGMENT);
+    expect(samples.map((entry) => entry.label)).toEqual(['Speaker 1']);
+    expect(embed).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the shipped 3 s floor: 47,999 samples at 16 kHz produce no sample', async () => {
+    const { service, embed } = sampler(new Float32Array(47_999).fill(0.1));
+    await expect(service.sample('/recording.opus', SEGMENT)).resolves.toEqual([]);
+    expect(embed).not.toHaveBeenCalled();
   });
 });

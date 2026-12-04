@@ -405,10 +405,21 @@ The winner fills `userId` and nothing else: `suggested` still fills `suggestedUs
 resolves reads `source: null` with the numbered voice it had. #1404's precedence line omits `metadata`; the ladder
 puts a track and a named transcript above voice, so this record states the full order and phase 3 implements it.
 
-`resolveSpeakers` stays pure: it gains `matches?: readonly SpeakerMatch[]` as one more input beside `chosen`,
-`earlier` and `guessed` (`SpeakerInput`, `speakers.ts:36`), indexes them by label, and keeps its `member()` filter on
-every field — a match naming someone who has left is dropped on read exactly as a chosen one is. The stored array is
-evidence of what was decided; the read is the authority on who is still a member.
+Two guardrails read the resource's own roster (#1576) and sit below `confirmed`, `remembered` and `metadata`, which
+keep their precedence. `resolveSpeakers` gains `roster` — the number of people the roster names and the folded names
+of its rows that are not workspace members — read from the stored `participants` by one `speakerRoster` helper on
+both the memo and the note path. A label whose folded name the roster names as a guest is never `auto` and gets no
+`suggestedUserId` at all: the roster already says who it is, and a voice row naming a member is exactly the false
+identification that § Thresholds measures. A recording whose distinct labels outnumber the named roster by more than
+one — `labels > named + 1`, one extra being an ordinary unnamed speaker — suppresses `auto` for every label of that
+recording, while its suggestions stay; two or more extra labels mean the diarizer and the roster are describing
+different meetings. An absent or empty roster is no statement and suppresses nothing, and a malformed one reads as
+empty rather than as a partial list.
+
+`resolveSpeakers` stays pure: it gains `matches?: readonly SpeakerMatch[]` and `roster?: SpeakerRoster` as further
+inputs beside `chosen`, `earlier` and `guessed` (`SpeakerInput`, `speakers.ts:36`), indexes the matches by label,
+and keeps its `member()` filter on every field — a match naming someone who has left is dropped on read exactly as a
+chosen one is. The stored array is evidence of what was decided; the read is the authority on who is still a member.
 
 ## Voice profiles
 
@@ -579,6 +590,17 @@ numbers are a floor"). A threshold read off those numbers would be a guess weari
 the labelled corpus are wrong, with the target lower. Phase 5 measures it and sets both knobs from the corpus
 (#1406); if the budget is missed, auto stays off and only suggestions ship. A suggestion may be shown
 (`Ivan? — 0.72`) and is never stored as a `userId`.
+
+**The 5.2 decision: auto stays off, and the guardrails that need no threshold ship (#1576).** The evaluation corpus
+(§ Measured on the evaluation corpus) reports 0 false identifications in 115 auto labels, but the 95% Wilson upper
+bound of that count is 3.2% — above the 1% budget — so the budget is **not met** and the measured floor cannot set
+the two knobs.
+`SPEAKER_AUTO_THRESHOLD` and `SPEAKER_AUTO_MARGIN` remain `1.0`/`1.0` and `.env.example` is unchanged: every
+machine voice answer is still a suggestion. What ships without a threshold is the three rules that need none — the
+guest rule and the disagreement rule at read time (§ Matches), and the sample-quality skip at write time, where a
+label's joined PCM is measured with the enrollment gate's own `VOICE_SILENT_MEAN_DB` and `VOICE_CLIPPED_PEAK_DB`
+lines and a silent or clipped sample is not embedded, not compared and not billed. There is no numeric quality
+score, no second score on the wire and no new env key. Real consented calls remain the release gate.
 
 **What phase 5 must measure.** Precision, recall and the false-identification rate per language and per speaker on
 consented mixed calls in ru and en: with and without metadata, short and noisy speakers, overlapping speech, guests,

@@ -83,6 +83,38 @@ export interface SpeakerThresholds {
   margin: number;
 }
 
+/** The resource's stored roster, reduced to what the speaker guardrails decide on (#1576). */
+export interface SpeakerRoster {
+  /** The people the roster names — the count the disagreement rule compares labels against. */
+  named: number;
+  /** Folded names of the roster rows that are not workspace members. */
+  guests: readonly string[];
+}
+
+/**
+ * `participants` as the guardrails read it (#1576, docs/features/89 § Matches):
+ * how many people the roster names, and which of them are guests.
+ *
+ * Refuses rather than guesses, the shape both `parseParticipants` keep: a value
+ * that is not an array, or an entry without a non-empty `name`, is an empty
+ * roster — silence, never a partial list. `external` is derived on read, so a
+ * row whose `userId` is absent, empty or no longer a member of the workspace is
+ * a guest here exactly as it is in `readParticipants`; `source`, `trackKey` and
+ * `email` decide neither rule and are ignored.
+ */
+export function speakerRoster(value: unknown, members: ReadonlyMap<string, string>): SpeakerRoster {
+  if (!Array.isArray(value)) return { named: 0, guests: [] };
+  const guests = new Set<string>();
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { named: 0, guests: [] };
+    const { name, userId } = entry as Record<string, unknown>;
+    if (typeof name !== 'string' || !name.trim()) return { named: 0, guests: [] };
+    const isMember = typeof userId === 'string' && userId !== '' && members.has(userId);
+    if (!isMember) guests.add(foldName(name));
+  }
+  return { named: value.length, guests: [...guests] };
+}
+
 export interface SpeakerInput {
   labels: readonly string[];
   /** This resource's own choices. */
@@ -95,6 +127,12 @@ export interface SpeakerInput {
   guessed?: Readonly<Record<string, string>>;
   /** This resource's stored machine answers; the first row of each kind per label is read. */
   matches?: readonly SpeakerMatch[];
+  /**
+   * The resource's roster, read by `speakerRoster` (#1576). Optional because a
+   * resource without one is no statement: absent and empty both suppress
+   * nothing, so a memo or note that names nobody keeps today's answers.
+   */
+  roster?: SpeakerRoster;
   /**
    * The two auto lines, read from env by the caller. Required: a resolver that
    * defaulted them would turn auto on or off by accident, and `1.0`/`1.0`
@@ -112,10 +150,24 @@ export interface SpeakerInput {
  * `suggestedUserId` — the question phase 4 shows — and never a `userId`. A
  * numbered voice is never remembered or guessed from its own name; every rung
  * passes through `member`, so a person who left is dropped on read.
+ *
+ * Two roster guardrails (#1576) sit below the human and exact rungs: a label
+ * the roster names as a guest is never `auto` and gets no suggestion at all —
+ * the roster already says who it is — and a recording whose distinct labels
+ * outnumber its named roster by more than one suppresses `auto` for every label
+ * while suggestions stay. An absent or empty roster is no statement and
+ * suppresses nothing; `confirmed`, `remembered` and `metadata` keep their
+ * precedence in either case.
  */
 export function resolveSpeakers(input: SpeakerInput): MemoSpeaker[] {
   const member = (id: string | null | undefined) => (id && input.members.has(id) ? id : null);
   const { exact, voice } = indexMatches(input.matches ?? []);
+  const guests = new Set(input.roster?.guests ?? []);
+  // One extra label is normal (an unnamed speaker); two or more means the
+  // diarizer and the roster are describing different meetings. Only a roster
+  // that names someone can disagree.
+  const named = input.roster?.named ?? 0;
+  const disagree = !!input.roster && named > 0 && new Set(input.labels).size > named + 1;
   return input.labels.map((label) => {
     if (label in input.chosen) return { label, userId: member(input.chosen[label]), source: 'confirmed', suggestedUserId: null };
     const numbered = isNumberedVoice(label);
@@ -127,12 +179,16 @@ export function resolveSpeakers(input: SpeakerInput): MemoSpeaker[] {
     }
     const exactMatch = exact.get(label);
     if (exactMatch && member(exactMatch.userId)) return { label, userId: exactMatch.userId, source: 'metadata', suggestedUserId: null };
+    const guest = guests.has(foldName(label));
     const voiceMatch = voice.get(label);
     if (voiceMatch) {
       const userId = member(voiceMatch.userId);
       if (userId) {
-        // Both lines, measured: a null confidence or margin is never an answer.
+        // A guest is named by the roster already: never auto, and never a question.
+        if (guest) return { label, userId: null, source: null, suggestedUserId: null };
+        // Both lines, measured, and no disagreement: a null confidence or margin is never an answer.
         const clears =
+          !disagree &&
           voiceMatch.confidence !== null &&
           voiceMatch.confidence >= input.thresholds.auto &&
           voiceMatch.margin !== null &&
@@ -141,6 +197,8 @@ export function resolveSpeakers(input: SpeakerInput): MemoSpeaker[] {
         return { label, userId: clears ? userId : null, source: clears ? 'auto' : null, suggestedUserId: clears ? null : userId };
       }
     }
+    // A guest gets no suggestion: the roster's own row is the name a reader shows.
+    if (guest) return { label, userId: null, source: null, suggestedUserId: null };
     // No member-valid voice row: the label's own name (never for a numbered
     // voice) first, then what triage heard.
     const guessed = member(input.guessed?.[label]);

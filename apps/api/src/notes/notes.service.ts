@@ -37,7 +37,7 @@ import { formatBytes } from '../common/format-bytes.js';
 import { createMasker } from '../common/mask.js';
 import { storedParticipants, type ParticipantInput, type ParticipantRow } from '../common/participants.js';
 import { assertSafeExternalUrl } from '../common/safe-url.js';
-import { memberNames, readSpeakerMatches, resolveSpeakers, speakerLabels, type SpeakerThresholds } from '../common/speakers.js';
+import { memberNames, readSpeakerMatches, resolveSpeakers, speakerLabels, speakerRoster, type SpeakerThresholds } from '../common/speakers.js';
 import { t } from '../i18n/t.js';
 import { asLocale } from '../i18n/locale.js';
 import { canSeeProject } from '../permissions/access-scope.js';
@@ -845,8 +845,10 @@ export class NotesService {
    * The speaker rows and their machine answers (#1573, docs/features/89 §
    * Matches). A note has no choices and no project memory, so `chosen` is `{}`
    * and `earlier` is `[]`; `resolveSpeakers` still applies the one precedence.
-   * `matches` is filtered to current members exactly as the memo read does, and
-   * an unfiled note (no workspace) resolves nobody without a membership query.
+   * `matches` is filtered to current members exactly as the memo read does, the
+   * roster (#1576) is read from `row.participants` against that same map — one
+   * membership query, not `readParticipants`' second one — and an unfiled note
+   * (no workspace) resolves nobody without a membership query.
    */
   private async readSpeakers(row: Note): Promise<Pick<NoteDetail, 'speakers' | 'matches'>> {
     const labels = speakerLabels(transcriptOf(row.transcript) ?? []);
@@ -855,7 +857,15 @@ export class NotesService {
     const members = row.workspaceId ? await memberNames(this.prisma, row.workspaceId) : new Map<string, string>();
     const matches = stored.filter((match) => members.has(match.userId));
     return {
-      speakers: resolveSpeakers({ labels, chosen: {}, earlier: [], members, matches, thresholds: this.speakerThresholds }),
+      speakers: resolveSpeakers({
+        labels,
+        chosen: {},
+        earlier: [],
+        members,
+        matches,
+        roster: speakerRoster(row.participants, members),
+        thresholds: this.speakerThresholds,
+      }),
       matches,
     };
   }

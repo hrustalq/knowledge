@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 
 /*
@@ -75,4 +76,27 @@ export function removePerson(workspaceId: string, userId: string): void {
       `DELETE FROM users WHERE id = '${userId}';`,
     ].join('\n'),
   )
+}
+
+/**
+ * One enrolled member's consent row (#1578): what the enrollment route writes
+ * before the worker embeds the sample. The vector lives in the `VoiceProfile`
+ * vertex, and this gate's read never touches it, so no vertex is seeded. The
+ * three literals mirror `VOICE_EMBEDDING_MODEL` / `VOICE_EMBEDDING_DIM` /
+ * `VOICE_CONSENT_VERSION` (`apps/api/src/voice/voice.constants.ts`); the web
+ * package cannot import the API's `src`, so they are spelled here with that
+ * pointer.
+ */
+export function seedVoiceProfile(workspaceId: string, userId: string): void {
+  requireIds([['workspaceId', workspaceId], ['userId', userId]])
+  execute(
+    `INSERT INTO voice_profiles (id, workspace_id, user_id, model, dimension, sample_count, consent_version, consented_at) ` +
+      `VALUES ('${randomUUID()}', '${workspaceId}', '${userId}', 'speechbrain/spkrec-ecapa-voxceleb', 192, 1, 'v1', now());`,
+  )
+}
+
+/** Forget one member's enrollment: the consent row goes, and the vector was never written here. */
+export function removeVoiceProfile(workspaceId: string, userId: string): void {
+  requireIds([['workspaceId', workspaceId], ['userId', userId]])
+  execute(`DELETE FROM voice_profiles WHERE workspace_id = '${workspaceId}' AND user_id = '${userId}';`)
 }

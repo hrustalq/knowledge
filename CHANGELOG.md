@@ -195,6 +195,13 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- **The MCP memo read answers the participant roster and the speaker confidence the page shows (#1578).**
+  `knowledge_get_memo` now describes and returns the detail read whole: the participant roster with each
+  person's member-or-guest state and how they got on the list, and one row per speaker label with how its name
+  was decided (`confirmed`, `remembered`, `metadata`, `auto` or a suggestion) and the machine match's
+  `confidence` and `margin`. The memos doc states the shipped ladder and the two read-time guardrails. No new
+  surface and no threshold change: `SPEAKER_AUTO_*` stay `1.0`/`1.0` and auto stays off.
+
 - **Voice matching no longer auto-labels a guest, and stops auto-labelling a recording whose labels clearly
   outnumber its roster (#1576).** A label the participant roster names as a guest — a row with no workspace member
   behind it — is never `auto` and carries no suggestion, because the roster already says who it is; a recording

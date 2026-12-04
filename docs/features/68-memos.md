@@ -212,15 +212,17 @@ REST, each route `@Access` + `@Returns`:
 | `GET /v1/memos?workspaceId&projectId` | viewer | my memos, no transcript; `transcription: { enabled, missing }`, `limits` |
 | `POST /v1/memos`                      | editor | reserve: row + presigned PUT; 503 `transcription-disabled` when off       |
 | `POST /v1/memos/:id/finalize`         | editor | size re-read from the bucket, transcription queued                       |
-| `GET /v1/memos/:id`                   | viewer | memo, `progress` (#876), transcript, summary, proposals, dropped         |
+| `GET /v1/memos/:id`                   | viewer | memo, `progress` (#876), transcript, summary, proposals, dropped, participants, speakers, matches |
 | `GET /v1/memos/:id/audio`             | viewer | 302 to a presigned GET (session cookie, `<audio>` sends no header)        |
 | `POST /v1/memos/:id/retry`            | editor | resume a failed memo                                                     |
 | `PATCH /v1/memos/:id`                 | editor | `{ title }`: rename (#875)                                               |
 | `PUT /v1/memos/:id/speakers`          | editor | `{ label, userId \| null }`: who a speaker is (#880)                      |
 | `DELETE /v1/memos/:id`                | editor | purge audio + row                                                        |
 
-MCP: `knowledge_list_memos` (`guard.ws`, viewer) and `knowledge_get_memo` (`guard.memo`, viewer; the memo
-wrapped untrusted). They are read-only, served by the same `MemosService`, and return the same 404.
+MCP: `knowledge_list_memos` (`guard.ws`, viewer) and `knowledge_get_memo` (`guard.memo`, viewer). The list is
+unchanged; the get answers the detail read whole — the memo, its progress, transcript, summary, proposals and
+drops, the participant roster and the speaker matches — wrapped untrusted. Both are read-only, served by the same
+`MemosService`, and return the same 404.
 
 Web (`/memos` after Captures in the sidebar; design brief on #551):
 
@@ -337,16 +339,31 @@ answers first) and what `cost` is per minute (17 s was billed 2 and a refusal 0,
 workspace; anything else is a 400. `null` means "nobody here" and also silences a remembered match.
 
 `GET /v1/memos/:id` answers `speakers: [{ label, userId, source, suggestedUserId }]`, resolved on read by
-`resolveSpeakers` (`memos/speakers.ts`, pure):
+`resolveSpeakers` (`memos/speakers.ts`, pure) in one precedence, first match wins:
+
+**`confirmed` > `remembered` > `metadata` > `auto` > `suggested`** (the long form and the `SpeakerMatch` shape are
+[89](89-call-participants.md) § Matches):
 
 - `confirmed`: chosen on this memo.
 - `remembered`: the same label in the uploader's newest earlier memo of the same project that has a choice for
   it. Derived from those memos, never stored again, so deleting them forgets it.
-- otherwise no match, and `suggestedUserId` is a guess from the label: the one member whose name is the label,
-  or whose first name is and nobody else's. A guess is shown as one and used for nothing until confirmed.
+- `metadata`: an exact name the recording's own evidence supplied — a track manifest or a named transcript —
+  stored as a `SpeakerMatch` with `evidence: 'metadata'` or `'track'`.
+- `auto`: a voice row that clears both `SPEAKER_AUTO_*` lines. Both ship at `1.0`, so auto is off and no stored
+  answer reaches this rung today.
+- `suggested`: `suggestedUserId` only, never a `userId` — a guess from the label (the one member whose name is the
+  label, or whose first name is and nobody else's) or a voice candidate below a line. A guess is shown as one and
+  used for nothing until confirmed.
 - A voice this server numbered (`Speaker 1`, `Участник 1`) is neither remembered nor guessed: it is someone
   else in the next recording. It can still be matched on its own memo.
 - A user who is no longer a member is dropped wherever they came from.
+
+Machine answers live beside the uploader's choices, in `memos.speaker_matches` (`SpeakerMatch[]`): a re-run
+replaces that whole array and never writes `memos.speakers`, and a manual choice or "not them" suppresses the
+machine answer for its label. Two guardrails read the resource's own roster at read time (#1576): a label the
+roster names as a guest is never `auto` and gets no suggestion, because the roster already says who it is; and a
+recording whose distinct labels outnumber the named roster by more than one suppresses `auto` for every label
+while its suggestions stay.
 
 The secretary is told only matches that hold when its run starts, as `"<label>" is "<display name>"`, outside
 the untrusted wrapper: it is the uploader's statement about workspace members. Its contract changed from "never

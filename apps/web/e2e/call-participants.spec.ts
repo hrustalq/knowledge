@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
-import type { MemoParticipant, MemoSegment, SpeakerMatch } from '@knowledge/contracts'
+import type { MemoDetailResponse, MemoParticipant, MemoSegment, SpeakerMatch } from '@knowledge/contracts'
 import { API, RUN, createNote, expectOk, overflow, seedNoteSpeakerMatches, seedProject, seedWorkspace, switchNotes } from './fixtures/notes'
 import { deleteMemo, seedMemo } from './fixtures/memos'
-import { removePerson, seedPerson } from './fixtures/db'
+import { removePerson, removeVoiceProfile, seedPerson, seedVoiceProfile } from './fixtures/db'
 
 /*
  * 4.3 · the browser proof of the call-participants panels (#1573,
@@ -33,6 +33,33 @@ import { removePerson, seedPerson } from './fixtures/db'
  * `AUTH_MODE=none` is one principal, so the two members are `seedPerson` rows:
  * a voice match resolves only against a workspace member, and the participant
  * mapping only against a verified address. Both are removed in `afterAll`.
+ *
+ * Two more levers are database rows this gate owns deliberately:
+ *
+ * - **Enrollment.** No route can enroll a member the browser is not, so
+ *   `seedVoiceProfile` writes the `voice_profiles` consent row the enrollment
+ *   route would write; the vector lives in a `VoiceProfile` vertex this read
+ *   never touches. The enrollment write, the three gates and a deleted profile's
+ *   candidate are the API's own cases: `voice.spec.ts`
+ *   `it('declare one person-scoped group: viewer on the query, session-only, POST and GET typed, DELETE 204')`,
+ *   `it('writes one row, one object and one job, then audits the consent')` and
+ *   `it('deletes: the same order, then the row itself')`; `speaker-match.spec.ts`
+ *   `it('does nothing when the platform ceiling is off')`,
+ *   `it("does nothing when the workspace's own switch is not 'allow'")`,
+ *   `it('does nothing, and samples nothing, when no profile is active')`,
+ *   `it('drops a profile whose owner has left the workspace, and then samples nothing')`,
+ *   `it("never serves a revoked profile's leftover vector")` and
+ *   `it("serves nothing from another workspace's profile, even when the graph answers its vector")`.
+ *   Another workspace's profile is also `voice.spec.ts`
+ *   `it('takes that workspace’s profile only, and leaves the same person’s profile elsewhere')`.
+ * - **Leaving.** Case G removes Ivan's `workspace_members` and `users` rows
+ *   (`removePerson`), which no route can do to a second person on this stack;
+ *   the memo read's own membership re-check is what turns his roster row
+ *   external and drops his match.
+ *
+ * F and G are the two cases the browser can prove; the matcher and the
+ * enrollment gates need a model artifact and a second principal, so they stay
+ * the API specs' (cited above).
  */
 
 const PERSON_ANNA = { id: randomUUID(), email: `anna-${RUN}@example.test`, name: 'Anna Petrova' }
@@ -150,6 +177,9 @@ test.beforeAll(async ({ request }) => {
   // needed, and the verified address is what the participant PUT maps.
   seedPerson(workspace.workspaceId, PERSON_ANNA)
   seedPerson(workspace.workspaceId, PERSON_IVAN)
+  // The consent rows behind both chips: a voice match reads PG before any vector.
+  seedVoiceProfile(workspace.workspaceId, PERSON_ANNA.id)
+  seedVoiceProfile(workspace.workspaceId, PERSON_IVAN.id)
 
   const note = await createNote(
     request,
@@ -187,6 +217,8 @@ test.afterAll(async ({ request }) => {
   // The member rows go last: a workspace teardown also removes them, and a
   // second delete of an absent row is a no-op.
   if (memberWorkspaceId) {
+    removeVoiceProfile(memberWorkspaceId, PERSON_ANNA.id)
+    removeVoiceProfile(memberWorkspaceId, PERSON_IVAN.id)
     for (const person of [PERSON_ANNA, PERSON_IVAN]) {
       try {
         removePerson(memberWorkspaceId, person.id)
@@ -385,4 +417,114 @@ test('E · Tab from the Select reaches Confirm, and Enter confirms', async ({ pa
 
   await page.keyboard.press('Enter')
   await expect(speakerRow(page, 'Anna Petrova')).toContainText('confirmed')
+})
+
+/* ------------------------------------------------------------------ case F */
+
+test('F · a guest stays external, and a machine row never names a non-member', async ({ page, request }) => {
+  const title = `Call participants ${RUN} guest memo`
+  // A stored 0.99 row naming somebody who is no workspace member: the service
+  // filters it before the page or the payload can see it.
+  const nonMember = randomUUID()
+  const id = seedMemo({
+    workspaceId: seed.workspaceId,
+    projectId: seed.projectId,
+    title,
+    transcript: [
+      { i: 0, start: 0, end: 3, text: 'Anna opens the call.', speaker: 'Anna Petrova' },
+      { i: 1, start: 3, end: 6, text: 'Ivan answers the first question.', speaker: 'Ivan' },
+      { i: 2, start: 6, end: 9, text: 'A guest closes the meeting.', speaker: 'A guest' },
+    ],
+    matches: [voice('Anna Petrova', PERSON_ANNA.id, 0.91, 0.3), voice('A guest', nonMember, 0.99, 0.4)],
+    participants: [
+      { name: 'Anna Petrova', email: PERSON_ANNA.email, userId: PERSON_ANNA.id, external: false, source: 'manual', trackKey: null },
+      { name: 'A guest', email: 'guest@example.test', userId: null, external: true, source: 'manual', trackKey: null },
+    ],
+  })
+  try {
+    await page.goto(`/memos/${id}`)
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    const region = panel(page)
+    await expect(region).toBeVisible()
+
+    // The roster: only a member gets a face, and the guest's row says guest.
+    const rosterRows = region.locator('ul').first().locator('li')
+    const guestRow = rosterRows.filter({ hasText: 'A guest' })
+    const annaRow = rosterRows.filter({ hasText: 'Anna Petrova' })
+    await expect(annaRow.locator('span.rounded-full')).toHaveCount(1)
+    await expect(guestRow.locator('span.rounded-full')).toHaveCount(0)
+    await expect(guestRow.locator('[data-slot="badge"]').filter({ hasText: 'guest' })).toHaveCount(1)
+
+    // The chip: the roster already names this person, so no auto and no score —
+    // and its 0.99 row named a non-member, so nothing could surface it anyway.
+    const guestChip = speakerRow(page, 'A guest')
+    await expect(guestChip).toContainText('unknown')
+    await expect(guestChip).not.toContainText('auto')
+    await expect(guestChip).not.toContainText('0.99')
+    await expect(guestChip).not.toContainText('Confidence')
+
+    const detail = (await (await expectOk(await request.get(`${API}/v1/memos/${id}`), 'GET /v1/memos/:id')).json()) as MemoDetailResponse
+    expect(detail.participants.find((person) => person.name === 'A guest')).toMatchObject({ external: true, userId: null })
+    // The member's row survives; the non-member's 0.99 is not in the answer at all.
+    expect(detail.matches.map((match) => match.userId)).toEqual([PERSON_ANNA.id])
+    expect(JSON.stringify(detail)).not.toMatch(/embedding|vector|sample/i)
+  } finally {
+    await deleteMemo(request, id)
+  }
+})
+
+/* ------------------------------------------------------------------ case G */
+
+// Last in the file: it removes a membership the rest of the file's cases rely on.
+test('G · a member who left loses the name; the memo still reads', async ({ page, request }) => {
+  // Ivan on the roster through its own route first, so his leaving is the one
+  // thing that changes: the read re-checks every stored `userId`.
+  await expectOk(
+    await request.put(`${API}/v1/memos/${memoId}/participants`, {
+      data: {
+        participants: [
+          { name: 'Anna Petrova', email: PERSON_ANNA.email },
+          { name: 'Ivan Orlov', email: PERSON_IVAN.email },
+        ],
+      },
+    }),
+    'PUT /v1/memos/:id/participants',
+  )
+
+  await page.goto(`/memos/${memoId}`)
+  await expect(page.getByRole('heading', { level: 1, name: memoTitle() })).toBeVisible()
+  const before = speakerRow(page, 'Ivan')
+  await expect(before).toContainText('Ivan Orlov?')
+  await expect(before).toContainText('suggested')
+  const rosterRow = panel(page).locator('ul').first().locator('li').filter({ hasText: 'Ivan Orlov' })
+  await expect(rosterRow.locator('[data-slot="badge"]').filter({ hasText: 'member' })).toHaveCount(1)
+
+  try {
+    // Both levers are database rows no route can write for a second person.
+    removeVoiceProfile(memberWorkspaceId!, PERSON_IVAN.id)
+    removePerson(memberWorkspaceId!, PERSON_IVAN.id)
+    await page.reload()
+    await expect(page.getByRole('heading', { level: 1, name: memoTitle() })).toBeVisible()
+
+    // No profile, no membership: the stored match is dropped and the label's own
+    // name resolves to nobody, so the chip falls back to the bare label.
+    const after = speakerRow(page, 'Ivan')
+    await expect(after).toContainText('Ivan')
+    await expect(after).not.toContainText('Ivan Orlov')
+    await expect(after).not.toContainText('suggested')
+    await expect(after).not.toContainText('?')
+    await expect(after).toContainText('unknown')
+
+    // The roster row stays — the name the source gave — and is a guest now.
+    const afterRoster = panel(page).locator('ul').first().locator('li').filter({ hasText: 'Ivan Orlov' })
+    await expect(afterRoster.locator('[data-slot="badge"]').filter({ hasText: 'guest' })).toHaveCount(1)
+    await expect(afterRoster.locator('[data-slot="badge"]').filter({ hasText: 'member' })).toHaveCount(0)
+
+    const detail = (await (await expectOk(await request.get(`${API}/v1/memos/${memoId}`), 'GET /v1/memos/:id')).json()) as MemoDetailResponse
+    expect(detail.matches.map((match) => match.userId)).not.toContain(PERSON_IVAN.id)
+  } finally {
+    // Hand `afterAll` the state it expects even if the case threw.
+    seedPerson(memberWorkspaceId!, PERSON_IVAN)
+    seedVoiceProfile(memberWorkspaceId!, PERSON_IVAN.id)
+  }
 })

@@ -79342,6 +79342,18 @@
             ],
             "nullable": true
           },
+          "speakers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoSpeaker"
+            }
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeakerMatch"
+            }
+          },
           "references": {
             "type": "array",
             "items": {

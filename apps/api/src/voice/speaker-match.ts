@@ -4,7 +4,7 @@ import type { SpeakerMatch } from '@knowledge/contracts';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import type { Env } from '../config/env.js';
 import { GraphService } from '../graph/graph.service.js';
-import { memberNames } from '../memos/speakers.js';
+import { memberNames } from '../common/speakers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SpeakerSamplingService, type SpeakerSegment } from './speaker-sampling.js';
 import { VOICE_CONSENT_VERSION, VOICE_EMBEDDING_DIM, VOICE_EMBEDDING_MODEL } from './voice.constants.js';

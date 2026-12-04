@@ -8532,7 +8532,6 @@
         "publishing": "opening merge requests"
       },
       "speakers": {
-        "title": "Call participants",
         "who": "Who {label} is",
         "nobody": "Nobody here",
         "remembered": "Remembered from your earlier memo in this project.",
@@ -8544,25 +8543,7 @@
         "enrollHint": "To be recognised in future recordings:",
         "confirmFor": "Confirm {name}",
         "rejectFor": "Not {name}",
-        "hint": "A match is yours alone: it gives that person no access to this memo. The agent names only people matched before it reads the recording.",
-        "source": {
-          "auto": "auto",
-          "confirmed": "confirmed",
-          "remembered": "remembered",
-          "metadata": "from metadata",
-          "suggested": "suggested",
-          "rejected": "not them",
-          "unknown": "unknown"
-        }
-      },
-      "participants": {
-        "title": "Named in the recording",
-        "source": {
-          "manual": "added manually",
-          "metadata": "from the source"
-        },
-        "member": "member",
-        "guest": "guest"
+        "hint": "A match is yours alone: it gives that person no access to this memo. The agent names only people matched before it reads the recording."
       },
       "step": {
         "upload": "Upload",
@@ -8686,6 +8667,28 @@
         "save": "Save rules"
       }
     }
+  },
+  "speakers": {
+    "title": "Call participants",
+    "source": {
+      "auto": "auto",
+      "confirmed": "confirmed",
+      "remembered": "remembered",
+      "metadata": "from metadata",
+      "suggested": "suggested",
+      "rejected": "not them",
+      "unknown": "unknown"
+    },
+    "roster": {
+      "title": "Named in the recording",
+      "source": {
+        "manual": "added manually",
+        "metadata": "from the source"
+      },
+      "member": "member",
+      "guest": "guest"
+    },
+    "confidence": "Confidence {value}"
   },
   "notes": {
     "title": "Notes",
@@ -8815,6 +8818,9 @@
       "audioGone": "The recording is no longer available; the transcript is kept.",
       "audioNotStored": "This note's recording is not stored; the transcript is kept.",
       "participants": "Participants: {names}",
+      "speakers": {
+        "hint": "A match is a reading of the voice; it gives that person no access to this note."
+      },
       "tabs": "Note sections",
       "tab": {
         "summary": "Summary",

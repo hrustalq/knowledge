@@ -17377,6 +17377,8 @@ export interface components {
             createdAt: string;
             updatedAt: string;
             transcript: components["schemas"]["NoteSegment"][] | null;
+            speakers?: components["schemas"]["MemoSpeaker"][];
+            matches?: components["schemas"]["SpeakerMatch"][];
             references?: components["schemas"]["NoteReference"][];
             findings?: components["schemas"]["NoteFindingGroup"][];
             audit?: components["schemas"]["NoteAuditInfo"];

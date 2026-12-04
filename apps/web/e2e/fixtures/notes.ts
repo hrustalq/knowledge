@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process'
 import { expect, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
-import type { NoteDetail, NoteFindingGroup, NoteSegment } from '@knowledge/contracts'
+import type { NoteDetail, NoteFindingGroup, NoteSegment, SpeakerMatch } from '@knowledge/contracts'
+import { execute, requireIds } from './db'
 
 /*
  * The notes browser fixtures (#1508, docs/features/88): what both Playwright
@@ -316,46 +316,6 @@ export async function readPagePath(request: APIRequestContext, documentId: strin
 
 /* --------------------------------------------------------- the database lever */
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-/**
- * Run one statement against the gate's database, through the API package's
- * `prisma db execute` (the 8.4 precedent, and needs no generated client).
- *
- * **`E2E_DATABASE_URL` is required and this never falls back to
- * `apps/api/.env`**: on a developer host that file names the *deployment's*
- * database, and a stray write there is a real incident. Unset is a loud throw
- * before any statement is built.
- */
-function execute(sql: string): void {
-  const url = process.env.E2E_DATABASE_URL
-  if (!url) {
-    throw new Error(
-      'E2E_DATABASE_URL is unset: the notes browser gates write two fixtures in the gate’s own database ' +
-        '(one note re-owned to a stranger, one page mention promoted), and this helper must never fall back to ' +
-        'apps/api/.env — that file names the deployment’s database on a developer host. Export the gate’s own ' +
-        'database URL (the `coedit-e2e` job derives it from apps/api/.env).',
-    )
-  }
-  try {
-    execFileSync('pnpm', ['--filter', '@knowledge/api', 'exec', 'prisma', 'db', 'execute', '--stdin', '--url', url], {
-      input: sql,
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-    })
-  } catch (error) {
-    const stderr = (error as { stderr?: string }).stderr ?? ''
-    throw new Error(`prisma db execute refused the statement: ${stderr.trim() || String(error)}`)
-  }
-}
-
-/** Both ids come from the API, so they are UUIDs; anything else is a bug in the caller, not SQL to run. */
-function requireIds(pairs: ReadonlyArray<readonly [string, string]>): void {
-  for (const [name, value] of pairs) {
-    if (!UUID.test(value)) throw new Error(`${name} is not a UUID: ${value}`)
-  }
-}
-
 /**
  * Give one note to somebody else, or delete its row when `ownerId` is null.
  *
@@ -407,4 +367,16 @@ export function promoteReference(noteId: string, label: string, documentId: stri
     `UPDATE note_references SET kind = 'page', document_id = '${documentId}' ` +
       `WHERE note_id = '${noteId}' AND label = '${safeLabel}' AND kind = 'file';`,
   )
+}
+
+/**
+ * Write a note's stored machine answers (#1573). No route writes
+ * `notes.speaker_matches` — phase 3's worker does — so the gate seeds the two
+ * `voice` rows the detail read resolves. The read itself (the member filter,
+ * the two auto lines) is the shipped API's, never this fixture's answer.
+ */
+export function seedNoteSpeakerMatches(noteId: string, matches: SpeakerMatch[]): void {
+  requireIds([['noteId', noteId]])
+  const json = JSON.stringify(matches).replace(/'/g, "''")
+  execute(`UPDATE notes SET speaker_matches = '${json}'::jsonb WHERE id = '${noteId}';`)
 }

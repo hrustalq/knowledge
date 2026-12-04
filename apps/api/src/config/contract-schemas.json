@@ -19338,6 +19338,8 @@
         "enum": [
           "confirmed",
           "remembered",
+          "metadata",
+          "auto",
           null
         ],
         "nullable": true

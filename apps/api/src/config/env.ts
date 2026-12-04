@@ -792,7 +792,8 @@ export const envSchema = z.object({
    * floor is never compared, so a wrong name cannot arrive from a few seconds of
    * speech. Three seconds matches the 3–10 s turns the doc's real-call
    * paragraph names; phase 5 re-measures real recordings and may move it, which
-   * is why the key is env. No pipeline reads it until 3.2 wires the sampler.
+   * is why the key is env. `speaker-sampling.ts` reads it before it cuts a
+   * label's turns: a label below the floor is never compared.
    */
   SPEAKER_MIN_SECONDS: z.coerce.number().int().positive().default(3),
   /**

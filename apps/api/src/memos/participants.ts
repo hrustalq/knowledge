@@ -66,39 +66,3 @@ export function speakerMatches(input: {
   }
   return rows;
 }
-
-const isNullableNumber = (value: unknown): boolean =>
-  value === null || (typeof value === 'number' && Number.isFinite(value));
-
-/**
- * The stored `speaker_matches`, or `[]`. Mirrors `parseParticipants`: one
- * entry this code could not have written — no label, no user, an unknown
- * `evidence`, a non-finite score — rejects the whole list rather than reading
- * a partial array, so a malformed row is silence, never an answer. Unknown
- * keys are dropped and every field is emitted.
- */
-export function readSpeakerMatches(value: unknown): SpeakerMatch[] {
-  if (!Array.isArray(value)) return [];
-  const rows: SpeakerMatch[] = [];
-  for (const entry of value) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
-    const { label, userId, confidence, margin, model, evidence, decidedAt } = entry as Record<string, unknown>;
-    if (typeof label !== 'string' || !label.trim()) return [];
-    // A match names someone: an empty or absent id is not an answer.
-    if (typeof userId !== 'string' || !userId) return [];
-    if (!isNullableNumber(confidence) || !isNullableNumber(margin)) return [];
-    if (model !== null && typeof model !== 'string') return [];
-    if (evidence !== 'track' && evidence !== 'metadata' && evidence !== 'voice') return [];
-    if (typeof decidedAt !== 'string' || !decidedAt) return [];
-    rows.push({
-      label,
-      userId,
-      confidence: confidence as number | null,
-      margin: margin as number | null,
-      model: model as string | null,
-      evidence,
-      decidedAt,
-    });
-  }
-  return rows;
-}

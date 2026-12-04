@@ -38,8 +38,8 @@ import { PermissionService } from '../permissions/permission.service.js';
 import { PlaudError } from '../plaud/plaud.client.js';
 import { effectiveMemoTypes, shippedMemoType } from './memo-types.js';
 import { cleanTags } from './triage.js';
-import { loadSpeakers, memberNames, readChoices, speakerLabels } from './speakers.js';
-import { readSpeakerMatches, speakerMatches } from './participants.js';
+import { loadSpeakers, memberNames, readChoices, readSpeakerMatches, speakerLabels, type SpeakerThresholds } from './speakers.js';
+import { speakerMatches } from './participants.js';
 import type { StoredParticipant } from './participants.js';
 import { storedParticipants, type ParticipantInput } from '../common/participants.js';
 import { PlaudService } from '../plaud/plaud.service.js';
@@ -83,6 +83,8 @@ export class MemosService {
   private readonly transcription: MemoTranscriptionState;
   /** Mirrors `TranscriptionClient.speakers`, which lives in the worker's module. */
   private readonly speakers: boolean;
+  /** The two `SPEAKER_AUTO_*` lines, read once: `resolveSpeakers` stays pure. */
+  private readonly speakerThresholds: SpeakerThresholds;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -102,6 +104,10 @@ export class MemosService {
       config.get('TRANSCRIPTION_API_KEY', { infer: true }),
     );
     this.speakers = config.get('TRANSCRIPTION_PROVIDER', { infer: true }) === 'gen-api' && config.get('TRANSCRIPTION_SPEAKERS', { infer: true });
+    this.speakerThresholds = {
+      auto: config.get('SPEAKER_AUTO_THRESHOLD', { infer: true }),
+      margin: config.get('SPEAKER_AUTO_MARGIN', { infer: true }),
+    };
   }
 
   async list(principal: Principal, workspaceId: string, projectId?: string, type?: string, tag?: string): Promise<MemoListResponse> {
@@ -390,7 +396,7 @@ export class MemosService {
     const memo = toInfo(row);
     return {
       memo,
-      speakers: (await loadSpeakers(this.prisma, row)).speakers,
+      speakers: (await loadSpeakers(this.prisma, row, this.speakerThresholds)).speakers,
       participants: await this.readParticipants(row),
       triage: row.triage && typeof row.triage === 'object' ? (row.triage as unknown as MemoTriage) : null,
       progress: memoProgressFor(
@@ -546,7 +552,7 @@ export class MemosService {
     }
     const speakers = { ...readChoices(row.speakers), [label]: userId };
     await this.prisma.memo.update({ where: { id: row.id }, data: { speakers } });
-    return (await loadSpeakers(this.prisma, { ...row, speakers })).speakers;
+    return (await loadSpeakers(this.prisma, { ...row, speakers }, this.speakerThresholds)).speakers;
   }
 
   /**

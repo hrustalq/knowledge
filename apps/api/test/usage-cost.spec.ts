@@ -148,6 +148,8 @@ describe('a cost states its currency', () => {
       { enqueue: vi.fn(async () => undefined) } as never,
       { get: () => 120 } as never,
       {} as never,
+      // The voice rung (#1563) reaches no sampler here: the fake answers none.
+      { matches: vi.fn(async () => []) } as never,
     );
     await processor.process({ data: { memoId: 'm' } } as never);
     expect(recordTranscription).toHaveBeenCalledWith(
@@ -187,6 +189,8 @@ describe('a cost states its currency', () => {
       { enqueue: vi.fn(async () => undefined) } as never,
       { get: () => 120 } as never,
       {} as never,
+      // The voice rung (#1563) reaches no sampler here: the fake answers none.
+      { matches: vi.fn(async () => []) } as never,
     );
     await processor.process({ data: { memoId: 'm' } } as never);
     expect(recordTranscription).toHaveBeenCalledWith(

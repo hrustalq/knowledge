@@ -122,10 +122,23 @@ in the pull request that introduces them — see
   `VoiceEmbeddingService` for one 192-d L2-normalised vector per label, returned with the planned `voicedSeconds`
   a usage row will bill. A cut that fails, or comes back shorter than the transcript claimed, skips that label
   alone and it stays unknown; a missing artifact or a failing graph throws, because a zero vector would count as a
-  match. There is no comparison, no `speaker_matches` write and no route — phase 3.2 injects the sampler from
-  `VoiceEmbeddingModule`. **Operations:** `SPEAKER_MIN_SECONDS` (optional, default `3`) is the least voiced audio a
-  label needs before it may be compared at all; it is not the auto-match line (`SPEAKER_AUTO_*` is, 3.2/phase 5),
-  and no caller exists until 3.2 wires the sampler, so it changes no behaviour yet.
+  match. There is no comparison in #1561 itself and no route: 3.2 (#1563) adds the matcher and the
+  `speaker_matches` write. **Operations:** `SPEAKER_MIN_SECONDS` (optional, default `3`) is the least voiced audio a
+  label needs before it may be compared at all; it is not the auto-match line (`SPEAKER_AUTO_*` is, 3.2/phase 5).
+
+- **A diarized voice is matched against enrolled members, dark (#1563).** The second half of matching: after a mixed
+  memo or an audio note is transcribed, `SpeakerMatchService` samples each unresolved label with
+  `SpeakerSamplingService`, compares its 192-d vector against the workspace's consenting profiles through the
+  `VoiceProfile` index, and stores one `SpeakerMatch` per label — `{ label, userId, confidence, margin, model,
+  evidence: 'voice', decidedAt }` — in `memos.speaker_matches` / `notes.speaker_matches`, in the same write as the
+  transcript. The exact rungs run first and a label they resolved is never sampled; a tracks memo never runs it,
+  because its labels are exact and its audio is N files. Profiles are read from PG first (current consent, pinned
+  model and dimension, owner still a member); the graph query carries the workspace and the profile allow-list
+  inside and outside the HNSW walk, and its answer is re-filtered against PG, so another workspace's profile, a
+  revoked one or an orphan vector is never served. `margin` is the lead over the next distinct person and `null`
+  with one candidate; a below-threshold candidate is still stored, and 3.3's read classifies `auto` vs `suggested`.
+  Matching is best-effort — a sampler or graph failure is logged and never costs a transcription that already
+  succeeded — and `memos.speakers` is never written.
 
 ### Fixed
 
@@ -152,6 +165,14 @@ in the pull request that introduces them — see
   its icon, its done-or-failed label, and the arguments the chip used to expose only as a tooltip. A failed call is
   never hidden: it either stays inline or turns the count destructive with a cross, and the panel names it. Zero,
   one and two calls look unchanged.
+
+### Operations
+
+- **#1563 voice matching thresholds.** `SPEAKER_AUTO_THRESHOLD` (default `1.0`) and `SPEAKER_AUTO_MARGIN`
+  (default `1.0`) are documented in `.env.example` and `.env.production.example` and group under `memos` in
+  the env report with the rest of `SPEAKER_*`. Both `1.0` mean auto off: a match is stored either way, and the
+  read that compares `confidence`/`margin` with them is 3.3's, so nothing changes on a running deployment until
+  phase 5's labelled corpus sets real values. No migration, no backfill and nothing to roll back.
 
 ## [0.65.0] — 2026-12-02
 

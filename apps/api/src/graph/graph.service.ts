@@ -934,6 +934,49 @@ export class GraphService {
   }
 
   /**
+   * The active profiles nearest a query (#1404, 3.2, docs/features/89 § Vector
+   * store).
+   *
+   * **Both predicates, inside and outside the walk.** `workspaceId` and the
+   * `profileIds` allow-list lead the HNSW filter, so another tenant's profile —
+   * or a revoked one the caller's PG read already excluded — never takes a `k`
+   * slot, and both are repeated in the outer query as the defensive re-check.
+   * `profileIds` is the caller's Postgres set (current consent, pinned
+   * model/dimension, owner still a member), so an orphan vector is dropped
+   * here by construction; `SpeakerMatchService` re-filters against PG again
+   * before it trusts a row.
+   *
+   * Empty when there is no index of the query's dimension or the query fails:
+   * matching is best-effort, and a missed suggestion is the doc's fallback,
+   * never a failed transcription. A failed query also drops the cached index
+   * flag, so the next run re-reads the schema rather than trusting a dimension
+   * that did not answer.
+   */
+  async nearestVoiceProfiles(
+    workspaceId: string,
+    profileIds: readonly string[],
+    queryEmbedding: readonly number[],
+    k: number,
+  ): Promise<Array<{ profileId: string; userId: string; score: number }>> {
+    if (k <= 0 || profileIds.length === 0 || !(await this.vectorIndexFits(queryEmbedding.length, 'VoiceProfile'))) return [];
+    try {
+      const rows = await this.arcade.query<{ profileId: string; userId: string; workspaceId: string; distance: number }>(
+        'sql',
+        `SELECT profileId, userId, distance FROM (SELECT expand(vector.neighbors('VoiceProfile[embedding]', :queryVector, :k, { efSearch: ${Math.max(VECTOR_EF_SEARCH, Math.floor(k))}, filter: (SELECT @rid FROM VoiceProfile WHERE workspaceId = :workspaceId AND profileId IN :profileIds) }))) WHERE workspaceId = :workspaceId`,
+        { workspaceId, profileIds, queryVector: queryEmbedding, k: Math.floor(k) },
+      );
+      return rows
+        .filter((r) => r.workspaceId === workspaceId && typeof r.profileId === 'string' && typeof r.userId === 'string')
+        .map((r) => ({ profileId: r.profileId, userId: r.userId, score: 1 - r.distance }))
+        .sort((a, b) => b.score - a.score);
+    } catch (e) {
+      this.logger.warn(`Voice vector query failed, no match this run: ${(e as Error).message}`);
+      this.vectorIndex.delete('VoiceProfile');
+      return [];
+    }
+  }
+
+  /**
    * The `VoiceProfile` type, its indexes and its 192-d vector index, before a
    * profile's first write (#1557, docs/features/89 § Vector store).
    *

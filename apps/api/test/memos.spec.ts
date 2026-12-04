@@ -1591,8 +1591,20 @@ describe('MemosProcessor tracks (#1415)', () => {
     };
     const usage = { recordTranscription: vi.fn(async (_row: Record<string, unknown>) => undefined) };
     const config = { get: (key: string) => ({ MEMO_MAX_MINUTES: 1, MEMO_MAX_BYTES: 10_000, MEMO_TRIAGE_ENABLED: true })[key] };
-    const runner = new MemosProcessor(prisma as never, storage as never, speech as never, usage as never, {} as never, config as never, {} as never);
-    return { prisma, storage, speech, usage, updates, downloads, runner };
+    // The voice rung (#1404): a fake that answers no rows unless a case asks it
+    // for one — the tracks path must never reach it.
+    const matcher = { matches: vi.fn(async () => [] as Array<Record<string, unknown>>) };
+    const runner = new MemosProcessor(
+      prisma as never,
+      storage as never,
+      speech as never,
+      usage as never,
+      {} as never,
+      config as never,
+      {} as never,
+      matcher as never,
+    );
+    return { prisma, storage, speech, usage, updates, downloads, runner, matcher };
   }
 
   it('transcribes each track on its own, labels it and merges the parts chronologically', async () => {
@@ -1625,20 +1637,32 @@ describe('MemosProcessor tracks (#1415)', () => {
     expect(usage.recordTranscription).toHaveBeenCalledWith(expect.objectContaining({ audioSeconds: 100, ok: true }));
   });
 
-  it('writes the manifest’s exact rows in the transcript update (#1416)', async () => {
+  it('writes the manifest’s exact rows in the transcript update (#1416), and never runs the matcher', async () => {
     // The roster already resolved Ada to u3, whose display name is not the
     // label: only the participant's own `userId` can produce this match.
-    const { runner, updates } = processor(storedRow({ participants: [{ name: 'Ada', source: 'manual', userId: 'u3' }] }));
+    const { runner, updates, matcher } = processor(storedRow({ participants: [{ name: 'Ada', source: 'manual', userId: 'u3' }] }));
     await runner.process({ data: { memoId: 'm1' } } as never);
 
     const stored = updates.find((data) => data.status === 'transcribed')!;
     expect(stored.speakerMatches).toEqual([
       { label: 'Ada', userId: 'u3', confidence: null, margin: null, model: null, evidence: 'track', decidedAt: expect.any(String) },
     ]);
+    // A tracks memo's labels are exact and its audio is N files: voice never runs there (#1563).
+    expect(matcher.matches).not.toHaveBeenCalled();
   });
 
-  it('keeps the single-file path for a mixed memo', async () => {
-    const { runner, speech, storage, updates } = processor(storedRow({ tracks: null }));
+  it('keeps the single-file path for a mixed memo, and reaches the matcher for it', async () => {
+    const { runner, speech, storage, updates, matcher } = processor(storedRow({ tracks: null }));
+    const voiceRow = {
+      label: 'Speaker 1',
+      userId: 'u3',
+      confidence: 0.4,
+      margin: null,
+      model: 'speechbrain/spkrec-ecapa-voxceleb',
+      evidence: 'voice',
+      decidedAt: '2026-12-04T00:00:00.000Z',
+    };
+    matcher.matches.mockResolvedValueOnce([voiceRow]);
     await runner.process({ data: { memoId: 'm1' } } as never);
 
     expect(storage.downloadToFile).toHaveBeenCalledWith('workspaces/w1/memos/m1/source.m4a', expect.stringContaining('source'));
@@ -1649,8 +1673,15 @@ describe('MemosProcessor tracks (#1415)', () => {
     expect(request.voice!(1)).toBe('error.memo.speaker');
     const stored = updates.find((data) => data.status === 'transcribed')!;
     expect(stored).toMatchObject({ durationSeconds: 60, language: 'ru' });
-    // A mixed file's labels are numbered voices: the worker writes no machine answer (#1416).
-    expect(stored).not.toHaveProperty('speakerMatches');
+    // The exact rungs run first (none here: the segments carry no speaker), and
+    // the voice rows are written in the transcript's own update (#1563).
+    expect(matcher.matches).toHaveBeenCalledWith({
+      workspaceId: 'w1',
+      file: expect.stringContaining('source'),
+      segments: expect.any(Array),
+      resolvedLabels: [],
+    });
+    expect(stored.speakerMatches).toEqual([voiceRow]);
     expect(stored.transcript).toEqual([
       { i: 0, start: 0, end: 4, text: 'first' },
       { i: 1, start: 10, end: 12, text: 'again' },

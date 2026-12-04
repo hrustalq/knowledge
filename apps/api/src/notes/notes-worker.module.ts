@@ -8,6 +8,7 @@ import { PermissionsCoreModule } from '../permissions/permissions-core.module.js
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { SpeechModule } from '../speech/speech.module.js';
 import { StorageModule } from '../storage/storage.module.js';
+import { SpeakerMatchingModule } from '../voice/speaker-matching.module.js';
 import { NoteAuditSweeper } from './note-audit.sweeper.js';
 import { NoteIndexWriter } from './note-index.writer.js';
 import { NoteRetentionSweeper } from './note-retention.sweeper.js';
@@ -33,6 +34,10 @@ import { NotesQueueModule } from './notes-queue.module.js';
  * `NoteIndexWriter` itself: a settle writes the note's chunks after its
  * transaction, and the writer is provided here rather than through
  * `NotesCoreModule` so the worker still loads no service a request serves.
+ *
+ * The voice rung (#1404, 3.2) adds `SpeakerMatchingModule`: an audio note's
+ * diarized labels are compared after its transcript, and only this process
+ * transcribes.
  */
 @Module({
   imports: [
@@ -46,6 +51,7 @@ import { NotesQueueModule } from './notes-queue.module.js';
     AgentQueueModule,
     GraphModule,
     EmbeddingModule,
+    SpeakerMatchingModule,
   ],
   providers: [NotesProcessor, NotesOutboxSweeper, NoteRetentionSweeper, NoteAuditSweeper, NoteIndexWriter],
 })

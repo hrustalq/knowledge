@@ -1,0 +1,352 @@
+import type { ConfigService } from '@nestjs/config';
+import { describe, expect, it, vi } from 'vitest';
+import type { Env } from '../src/config/env.js';
+import type { GraphService } from '../src/graph/graph.service.js';
+import type { PrismaService } from '../src/prisma/prisma.service.js';
+import { bestVoiceMatch, SpeakerMatchService, type VoiceCandidate } from '../src/voice/speaker-match.js';
+import type { SpeakerSample, SpeakerSamplingService, SpeakerSegment } from '../src/voice/speaker-sampling.js';
+import { VOICE_CONSENT_VERSION, VOICE_EMBEDDING_DIM, VOICE_EMBEDDING_MODEL } from '../src/voice/voice.constants.js';
+
+/**
+ * #1563: the voice matcher — `bestVoiceMatch` (pure) and the service's order of
+ * operations.
+ *
+ * The graph and the sampler are faked by the brief's shape (`{ sample }`,
+ * `{ nearestVoiceProfiles }`); Prisma is a hand-built fake that applies every
+ * predicate the service asks for, and counts each read, so a "no profile / no
+ * member" case proves the query was narrowed rather than merely answered.
+ */
+
+const WORKSPACE = '11111111-1111-4111-8111-111111111111';
+const OTHER_WORKSPACE = '22222222-2222-4222-8222-222222222222';
+
+const ANNA = { userId: 'u1', displayName: 'Anna Petrova' };
+const BORIS = { userId: 'u2', displayName: 'Boris Sokolov' };
+
+interface ProfileFixture {
+  id: string;
+  userId: string;
+  workspaceId?: string;
+  revokedAt?: Date | null;
+  consentVersion?: string;
+  model?: string;
+  dimension?: number;
+}
+
+const profile = (id: string, userId: string, overrides: Partial<ProfileFixture> = {}): ProfileFixture => ({ id, userId, ...overrides });
+
+/**
+ * The two reads `voiceGateOpen` makes plus the three `memberNames` makes, with
+ * their predicates applied — a fake that returns its fixture regardless of
+ * `where` would pass every negative case for the wrong reason. Each delegate
+ * bumps its own counter, so "the sampler was not called" can sit beside "no
+ * profile was read".
+ */
+class FakePrisma {
+  readonly reads = { settings: 0, profiles: 0, members: 0, users: 0 };
+
+  constructor(
+    private readonly options: {
+      voiceProfiles?: string | null;
+      profiles?: readonly ProfileFixture[];
+      members?: ReadonlyArray<{ userId: string; displayName: string }>;
+    } = {},
+  ) {}
+
+  readonly workspaceSettings = {
+    findUnique: async ({ where }: { where: { workspaceId: string } }) => {
+      this.reads.settings++;
+      if (where.workspaceId !== WORKSPACE) return null;
+      return { voiceProfiles: this.options.voiceProfiles ?? null };
+    },
+  };
+
+  readonly voiceProfile = {
+    findMany: async ({
+      where,
+    }: {
+      where: { workspaceId: string; revokedAt: null; consentVersion: string; model: string; dimension: number };
+    }) => {
+      this.reads.profiles++;
+      return (this.options.profiles ?? [])
+        .filter((row) => (row.workspaceId ?? WORKSPACE) === where.workspaceId)
+        .filter((row) => (where.revokedAt === null ? (row.revokedAt ?? null) === null : true))
+        .filter((row) => (row.consentVersion ?? VOICE_CONSENT_VERSION) === where.consentVersion)
+        .filter((row) => (row.model ?? VOICE_EMBEDDING_MODEL) === where.model)
+        .filter((row) => (row.dimension ?? VOICE_EMBEDDING_DIM) === where.dimension)
+        .map((row) => ({ id: row.id, userId: row.userId }));
+    },
+  };
+
+  readonly workspaceMember = {
+    findMany: async ({ where }: { where: { workspaceId: string } }) => {
+      this.reads.members++;
+      if (where.workspaceId !== WORKSPACE) return [];
+      return (this.options.members ?? []).map((member) => ({ userId: member.userId }));
+    },
+  };
+
+  readonly user = {
+    findMany: async ({ where }: { where: { id: { in: string[] } } }) => {
+      this.reads.users++;
+      const wanted = new Set(where.id.in);
+      return (this.options.members ?? [])
+        .filter((member) => wanted.has(member.userId))
+        .map((member) => ({ id: member.userId, displayName: member.displayName }));
+    },
+  };
+}
+
+const config = (ceiling: boolean) =>
+  ({ get: (key: string) => (key === 'VOICE_PROFILES_ENABLED' ? ceiling : undefined) }) as unknown as ConfigService<Env, true>;
+
+const turn = (start: number, end: number, speaker?: string): SpeakerSegment => ({ start, end, speaker });
+
+const sample = (label: string, embedding: number[]): SpeakerSample => ({
+  label,
+  embedding: Float32Array.from(embedding),
+  voicedSeconds: 10,
+});
+
+const harness = (
+  options: {
+    ceiling?: boolean;
+    setting?: string | null;
+    profiles?: readonly ProfileFixture[];
+    members?: ReadonlyArray<{ userId: string; displayName: string }>;
+    samples?: readonly SpeakerSample[];
+    /** What the graph answers — deliberately unfiltered, so the service's re-filter is under test. */
+    hits?: ReadonlyArray<{ profileId: string; userId: string; score: number }>;
+    samplerFails?: boolean;
+  } = {},
+) => {
+  const prisma = new FakePrisma({
+    voiceProfiles: options.setting === undefined ? 'allow' : options.setting,
+    profiles: options.profiles ?? [profile('p1', ANNA.userId)],
+    members: options.members ?? [ANNA],
+  });
+  const graph = { nearestVoiceProfiles: vi.fn(async () => options.hits ?? []) };
+  const sampling = {
+    sample: vi.fn(async () => {
+      if (options.samplerFails) throw new Error('the voice embedding artifact is not available');
+      return options.samples ?? [];
+    }),
+  };
+  const service = new SpeakerMatchService(
+    prisma as unknown as PrismaService,
+    graph as unknown as GraphService,
+    sampling as unknown as SpeakerSamplingService,
+    config(options.ceiling ?? true),
+  );
+  return { service, graph, sampling, prisma };
+};
+
+describe('bestVoiceMatch (#1563)', () => {
+  it('picks the highest score and measures the margin over the next distinct person', () => {
+    const candidates: VoiceCandidate[] = [
+      { profileId: 'p1', userId: ANNA.userId, score: 0.82 },
+      { profileId: 'p2', userId: BORIS.userId, score: 0.71 },
+    ];
+    const best = bestVoiceMatch(candidates);
+    expect(best?.userId).toBe(ANNA.userId);
+    expect(best?.confidence).toBe(0.82);
+    expect(best?.margin).toBeCloseTo(0.11, 10);
+  });
+
+  it('a second profile of the same person is not a competitor', () => {
+    // Sans dedupe the runner-up would be u1's own 0.88 and the margin 0.02; the
+    // lead that counts is over BORIS's 0.85.
+    const candidates: VoiceCandidate[] = [
+      { profileId: 'p1', userId: ANNA.userId, score: 0.9 },
+      { profileId: 'p2', userId: ANNA.userId, score: 0.88 },
+      { profileId: 'p3', userId: BORIS.userId, score: 0.85 },
+    ];
+    const best = bestVoiceMatch(candidates);
+    expect(best?.userId).toBe(ANNA.userId);
+    expect(best?.confidence).toBe(0.9);
+    expect(best?.margin).toBeCloseTo(0.05, 10);
+  });
+
+  it('keeps the highest score when the same person holds several profiles', () => {
+    const candidates: VoiceCandidate[] = [
+      { profileId: 'p1', userId: ANNA.userId, score: 0.6 },
+      { profileId: 'p2', userId: ANNA.userId, score: 0.78 },
+    ];
+    expect(bestVoiceMatch(candidates)).toEqual({ userId: ANNA.userId, confidence: 0.78, margin: null });
+  });
+
+  it('returns a null margin for one candidate, because one profile measures no lead', () => {
+    expect(bestVoiceMatch([{ profileId: 'p1', userId: ANNA.userId, score: 0.7 }])).toEqual({
+      userId: ANNA.userId,
+      confidence: 0.7,
+      margin: null,
+    });
+  });
+
+  it('answers null for no candidates', () => {
+    expect(bestVoiceMatch([])).toBeNull();
+  });
+});
+
+describe('SpeakerMatchService (#1563)', () => {
+  it('does nothing for an unfiled note: no gate read, no profile read, no sample', async () => {
+    const h = harness({ samples: [sample('Speaker 1', [1, 0])] });
+    await expect(h.service.matches({ workspaceId: null, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] })).resolves.toEqual(
+      [],
+    );
+    expect(h.prisma.reads).toEqual({ settings: 0, profiles: 0, members: 0, users: 0 });
+    expect(h.sampling.sample).not.toHaveBeenCalled();
+    expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the platform ceiling is off', async () => {
+    const h = harness({ ceiling: false, samples: [sample('Speaker 1', [1, 0])] });
+    await expect(h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] })).resolves.toEqual(
+      [],
+    );
+    expect(h.prisma.reads).toEqual({ settings: 0, profiles: 0, members: 0, users: 0 });
+    expect(h.sampling.sample).not.toHaveBeenCalled();
+    expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the workspace's own switch is not 'allow'", async () => {
+    const h = harness({ setting: null, samples: [sample('Speaker 1', [1, 0])] });
+    await expect(h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] })).resolves.toEqual(
+      [],
+    );
+    expect(h.prisma.reads.settings).toBe(1);
+    expect(h.prisma.reads.profiles).toBe(0);
+    expect(h.sampling.sample).not.toHaveBeenCalled();
+    expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
+  });
+
+  it('does nothing, and samples nothing, when no profile is active', async () => {
+    const h = harness({ profiles: [], samples: [sample('Speaker 1', [1, 0])] });
+    await expect(h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] })).resolves.toEqual(
+      [],
+    );
+    expect(h.prisma.reads.profiles).toBe(1);
+    expect(h.sampling.sample).not.toHaveBeenCalled();
+    expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
+  });
+
+  it('drops a profile whose owner has left the workspace, and then samples nothing', async () => {
+    // The row is active by every column the query reads; only membership excludes it.
+    const h = harness({ profiles: [profile('p1', ANNA.userId)], members: [BORIS], samples: [sample('Speaker 1', [1, 0])] });
+    await expect(h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] })).resolves.toEqual(
+      [],
+    );
+    expect(h.prisma.reads.members).toBe(1);
+    expect(h.sampling.sample).not.toHaveBeenCalled();
+    expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
+  });
+
+  it('never hands the sampler a label the exact rungs already resolved', async () => {
+    const h = harness({
+      samples: [sample('Speaker 2', [0, 1])],
+      hits: [{ profileId: 'p1', userId: ANNA.userId, score: 0.9 }],
+      profiles: [profile('p1', ANNA.userId)],
+      members: [ANNA],
+    });
+    const rows = await h.service.matches({
+      workspaceId: WORKSPACE,
+      file: '/recording.opus',
+      segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 2')],
+      resolvedLabels: ['Speaker 1'],
+    });
+    expect(h.sampling.sample).toHaveBeenCalledWith('/recording.opus', [{ start: 10, end: 15, speaker: 'Speaker 2' }]);
+    expect(rows.map((row) => row.label)).toEqual(['Speaker 2']);
+  });
+
+  it('writes one row per label with the pinned model, one decidedAt, and keeps a below-threshold candidate', async () => {
+    const h = harness({
+      samples: [sample('Speaker 1', [1, 0]), sample('Speaker 2', [0, 1])],
+      hits: [
+        { profileId: 'p1', userId: ANNA.userId, score: 0.35 },
+        { profileId: 'p2', userId: BORIS.userId, score: 0.3 },
+      ],
+      profiles: [profile('p1', ANNA.userId), profile('p2', BORIS.userId)],
+      members: [ANNA, BORIS],
+    });
+    const rows = await h.service.matches({
+      workspaceId: WORKSPACE,
+      file: '/recording.opus',
+      segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 2')],
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.label)).toEqual(['Speaker 1', 'Speaker 2']);
+    // 0.35 is far under the 1.0 auto line; it is still stored for 3.3 to classify.
+    expect(rows[0]).toMatchObject({
+      label: 'Speaker 1',
+      userId: ANNA.userId,
+      confidence: 0.35,
+      model: VOICE_EMBEDDING_MODEL,
+      evidence: 'voice',
+    });
+    expect(rows[0]!.margin).toBeCloseTo(0.05, 10);
+    expect(rows.every((row) => row.evidence === 'voice')).toBe(true);
+    expect(rows.every((row) => row.model === VOICE_EMBEDDING_MODEL)).toBe(true);
+    expect(rows[1]!.decidedAt).toBe(rows[0]!.decidedAt);
+    expect(new Date(rows[0]!.decidedAt).toISOString()).toBe(rows[0]!.decidedAt);
+  });
+
+  it('drops a hit outside the PG set, a non-member owner and a stamp that disagrees with the row', async () => {
+    // p1 is the only active, member-owned profile. The graph answers an orphan
+    // (p9), a revoked profile's vector (p2, whose owner is not a member) and a
+    // hit whose userId is not the row's — none of them may be served.
+    const h = harness({
+      samples: [sample('Speaker 1', [1, 0])],
+      profiles: [profile('p1', ANNA.userId), profile('p2', BORIS.userId)],
+      members: [ANNA],
+      hits: [
+        { profileId: 'p9', userId: ANNA.userId, score: 0.99 },
+        { profileId: 'p2', userId: BORIS.userId, score: 0.95 },
+        { profileId: 'p1', userId: BORIS.userId, score: 0.9 },
+        { profileId: 'p1', userId: ANNA.userId, score: 0.8 },
+      ],
+    });
+    const rows = await h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] });
+    expect(rows).toHaveLength(1);
+    // p1's 0.8 is the one surviving candidate, so there is no lead to measure.
+    expect(rows[0]).toMatchObject({ label: 'Speaker 1', userId: ANNA.userId, confidence: 0.8, margin: null });
+  });
+
+  it('asks the index for at most three profiles and hands it the rest of the PG set', async () => {
+    const h = harness({
+      samples: [sample('Speaker 1', [1, 0, 0])],
+      profiles: [profile('p1', 'u1'), profile('p2', 'u2'), profile('p3', 'u3'), profile('p4', 'u4')],
+      members: [
+        { userId: 'u1', displayName: 'One' },
+        { userId: 'u2', displayName: 'Two' },
+        { userId: 'u3', displayName: 'Three' },
+        { userId: 'u4', displayName: 'Four' },
+      ],
+      hits: [],
+    });
+    await expect(
+      h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] }),
+    ).resolves.toEqual([]);
+    expect(h.graph.nearestVoiceProfiles).toHaveBeenCalledWith(WORKSPACE, ['p1', 'p2', 'p3', 'p4'], [1, 0, 0], 3);
+  });
+
+  it('propagates a sampler failure, so the processor is what keeps the transcript', async () => {
+    const h = harness({ samplerFails: true });
+    await expect(h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] })).rejects.toThrow(
+      /not available/,
+    );
+    expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
+  });
+
+  it('queries only the profile set the gate and membership left', async () => {
+    // A second workspace's profile is never in the fake's answer because the
+    // query's `where` excludes it — the same predicate the repo's PG read runs.
+    const h = harness({
+      samples: [sample('Speaker 1', [1, 0])],
+      profiles: [profile('p1', ANNA.userId), profile('p-other', BORIS.userId, { workspaceId: OTHER_WORKSPACE })],
+      members: [ANNA],
+      hits: [{ profileId: 'p1', userId: ANNA.userId, score: 0.7 }],
+    });
+    await h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] });
+    expect(h.graph.nearestVoiceProfiles).toHaveBeenCalledWith(WORKSPACE, ['p1'], [1, 0], 1);
+  });
+});

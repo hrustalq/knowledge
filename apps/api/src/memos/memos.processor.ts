@@ -8,7 +8,7 @@ import { Logger } from '@nestjs/common';
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Memo } from '@prisma/client';
-import { GEN_API_COST_CURRENCY, type AgentRunInput, type MemoSegment } from '@knowledge/contracts';
+import { GEN_API_COST_CURRENCY, type AgentRunInput, type MemoSegment, type SpeakerMatch } from '@knowledge/contracts';
 import { AgentProducer } from '../agents/agent.producer.js';
 import { Job } from 'bullmq';
 import type { Env } from '../config/env.js';
@@ -21,6 +21,7 @@ import { asLocale } from '../i18n/locale.js';
 import { t, withLocale } from '../i18n/t.js';
 import { MEMO_RUN_PREFIX } from '../ai/run-privacy.js';
 import { SpeechService } from '../speech/speech.service.js';
+import { SpeakerMatchService } from '../voice/speaker-match.js';
 import { MEMO_QUEUE } from './memos.constants.js';
 import { mergeTrackTranscripts, readTracks, trackLabel } from './transcript.js';
 import { memberNames, speakerLabels } from './speakers.js';
@@ -49,6 +50,7 @@ export class MemosProcessor extends WorkerHost {
     private readonly agents: AgentProducer,
     config: ConfigService<Env, true>,
     private readonly plaud: PlaudService,
+    private readonly matcher: SpeakerMatchService,
   ) {
     super();
     this.maxMinutes = config.get('MEMO_MAX_MINUTES', { infer: true });
@@ -176,11 +178,34 @@ export class MemosProcessor extends WorkerHost {
           bill,
           onProgress,
         });
+        // The exact rungs first (#1416): a named or roster-resolved label wins,
+        // and only what they did not resolve reaches the voice matcher (#1563),
+        // whose rows land in the same write as the transcript — a resume never
+        // reads one without the other.
+        const labels = speakerLabels(result.segments);
+        const decidedAt = new Date().toISOString();
+        const exact = labels.length
+          ? speakerMatches({
+              labels,
+              participants: participantNames(row.participants),
+              members: await memberNames(this.prisma, workspaceId),
+              decidedAt,
+            })
+          : [];
+        const voice = await this.voiceMatches(
+          workspaceId,
+          source,
+          result.segments,
+          exact.map((match) => match.label),
+        );
         await this.prisma.memo.update({
           where: { id: memoId },
           data: {
             status: 'transcribed',
             transcript: result.segments as unknown as Prisma.InputJsonValue,
+            // One machine answer per label: the exact rows plus voice for what
+            // they did not resolve, replaced whole on every run.
+            speakerMatches: [...exact, ...voice] as unknown as Prisma.InputJsonValue,
             language: result.language,
             durationSeconds: Math.round(seconds),
           },
@@ -211,6 +236,26 @@ export class MemosProcessor extends WorkerHost {
     // Left `transcribed` for the API's triage sweeper (#879), which sorts it and queues the analysis.
     if (this.triage) return;
     await this.analyse(row).catch((error: unknown) => this.fail(memoId, 'analysing', (error as Error).message));
+  }
+
+  /**
+   * The voice rung of a mixed recording (#1404, 3.2): best-effort by design, so
+   * a sampler or graph failure leaves the exact rows and a good transcript in
+   * place instead of failing a memo whose transcription already succeeded. A
+   * retry re-runs it, and the whole machine array is replaced in one write.
+   */
+  private async voiceMatches(
+    workspaceId: string,
+    file: string,
+    segments: readonly MemoSegment[],
+    resolvedLabels: readonly string[],
+  ): Promise<SpeakerMatch[]> {
+    try {
+      return await this.matcher.matches({ workspaceId, file, segments, resolvedLabels });
+    } catch (error) {
+      this.logger.warn(`Memo voice matching failed, exact matches only: ${(error as Error).message}`);
+      return [];
+    }
   }
 
   /**

@@ -186,6 +186,9 @@ function build(
     indexNote: vi.fn(async (_noteId: string) => undefined),
     deleteNote: vi.fn(async (_noteId: string) => undefined),
   };
+  // The voice rung (#1404): `workspaceId` is filed, so the matcher is asked and
+  // answers no rows — this spec is about the settle, not about matching.
+  const matcher = { matches: vi.fn(async () => []) };
   const processor = new NotesProcessor(
     prisma as never,
     storage as never,
@@ -197,8 +200,9 @@ function build(
     agents as never,
     queued as never,
     indexer as never,
+    matcher as never,
   );
-  return { processor, prisma, storage, speech, usage, agents, queued, permissions, access, indexer, txWrites };
+  return { processor, prisma, storage, speech, usage, agents, queued, permissions, access, indexer, matcher, txWrites };
 }
 
 const writes = (prisma: ReturnType<typeof build>['prisma']): Call[] =>
@@ -228,6 +232,8 @@ describe('a note becomes a transcript (#1426)', () => {
       transcript: SEGMENTS,
       language: 'ru',
       durationSeconds: 2,
+      // The voice rung's rows land in the settle's own write (#1404, 3.2).
+      speakerMatches: [],
       stage: null,
       error: null,
     });

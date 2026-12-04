@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AiCoreModule } from '../ai/ai-core.module.js';
 import { GraphModule } from '../graph/graph.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
 import { SpeakerMatchService } from './speaker-match.js';
@@ -15,12 +16,17 @@ import { VoiceEmbeddingModule } from './voice-embedding.module.js';
  * note warns about. Called from the API side later, this becomes a core module
  * on the API's side of the boundary, not an import of a worker module.
  *
+ * **`AiCoreModule`, not `AiModule`** (#1565): a matching run is billed like an
+ * extraction, and `AiCoreModule` is the worker-safe half that exports
+ * `AiUsageService`; `AiModule` carries controllers and guards and must never
+ * load here.
+ *
  * No provider here loads `onnxruntime-node` at import: the sampler and the
  * embedding service only hold their collaborators in their constructors, and
  * `embed()` is where the native runtime is imported.
  */
 @Module({
-  imports: [PrismaModule, GraphModule, VoiceEmbeddingModule],
+  imports: [PrismaModule, GraphModule, VoiceEmbeddingModule, AiCoreModule],
   providers: [SpeakerMatchService],
   exports: [SpeakerMatchService],
 })

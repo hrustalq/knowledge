@@ -197,6 +197,7 @@ export class MemosProcessor extends WorkerHost {
           source,
           result.segments,
           exact.map((match) => match.label),
+          userId,
         );
         await this.prisma.memo.update({
           where: { id: memoId },
@@ -249,9 +250,10 @@ export class MemosProcessor extends WorkerHost {
     file: string,
     segments: readonly MemoSegment[],
     resolvedLabels: readonly string[],
+    ownerId: string,
   ): Promise<SpeakerMatch[]> {
     try {
-      return await this.matcher.matches({ workspaceId, file, segments, resolvedLabels });
+      return await this.matcher.matches({ workspaceId, file, segments, resolvedLabels, ownerId });
     } catch (error) {
       this.logger.warn(`Memo voice matching failed, exact matches only: ${(error as Error).message}`);
       return [];

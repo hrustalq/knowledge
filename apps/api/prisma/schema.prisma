@@ -2030,8 +2030,9 @@ model AiUsage {
   error         String?
   threadId      String? @map("thread_id") @db.Uuid
   toolCallCount Int     @default(0) @map("tool_call_count")
-  /// Seconds of audio a `transcription` row transcribed (#551); null on every
-  /// other operation, which bills by tokens.
+  /// Seconds of audio a `transcription` row transcribed (#551) or a
+  /// `speaker-match` row embedded (#1565); null on every other operation,
+  /// which bills by tokens.
   audioSeconds  Int?    @map("audio_seconds")
   /// The agent run this call was made for (#305), from the run context; null
   /// for a call outside a background run. No FK: usage outlives its run.

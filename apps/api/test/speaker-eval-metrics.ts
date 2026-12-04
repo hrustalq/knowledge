@@ -37,10 +37,10 @@ export interface EvalSummary {
   eligible: number;
   /** Eligible labels the sampler produced a sample for. */
   comparable: number;
-  /** Every auto row, on an eligible label or a guest's. */
+  /** Every auto row the voice metric counts: an eligible label's or a guest's. An exact label's auto is a contradiction and is not counted. */
   auto: number;
   correct: number;
-  /** Every false identification: an auto row naming someone other than the true speaker, guest rows included. */
+  /** Every counted false identification: an eligible auto naming another speaker, plus every guest auto. */
   wrong: number;
   /** The eligible part of `wrong`; `wrong - wrongEligible` is a guest's auto. */
   wrongEligible: number;
@@ -66,16 +66,21 @@ const ratio = (numerator: number, denominator: number): number => (denominator =
  * Counts one table's rows. An auto row is correct only when it names the
  * enrolled true speaker; a guest's label that becomes `auto` is a false
  * identification even though it has no eligible label to miss. A below-floor
- * label (`sampled: false`) is a miss, never a false identification.
+ * label (`sampled: false`) is a miss, never a false identification. An auto row
+ * on an exact-resolved label contradicts the ladder and is not counted.
  */
 export function summarise(rows: readonly EvalOutcome[]): EvalSummary {
   const eligibleRows = rows.filter((row) => row.enrolled && !row.exact);
   const autoRows = rows.filter((row) => row.source === 'auto');
-  const correct = autoRows.filter((row) => row.enrolled && row.userId === row.trueSpeaker).length;
+  // An auto row on an exact-resolved label contradicts the ladder — metadata and
+  // track answer before voice — so it is not a voice answer and stays out of
+  // every count rather than breaking the identities below.
+  const eligibleAuto = autoRows.filter((row) => row.enrolled && !row.exact);
+  const correct = eligibleAuto.filter((row) => row.userId === row.trueSpeaker).length;
+  const wrongEligible = eligibleAuto.filter((row) => row.userId !== row.trueSpeaker).length;
   const guestAuto = autoRows.filter((row) => !row.enrolled).length;
-  const wrong = autoRows.filter((row) => row.userId !== row.trueSpeaker).length;
-  const wrongEligible = autoRows.filter((row) => row.enrolled && row.userId !== row.trueSpeaker).length;
-  const auto = autoRows.length;
+  const wrong = wrongEligible + guestAuto;
+  const auto = correct + wrongEligible + guestAuto;
   const eligible = eligibleRows.length;
   const suggestions = eligibleRows.filter((row) => row.source !== 'auto' && row.suggestedUserId !== null).length;
   return {

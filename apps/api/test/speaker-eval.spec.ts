@@ -431,6 +431,19 @@ describe('speaker-eval metrics', () => {
     expect(reconcile({ ...summary, auto: summary.auto + 1 })).not.toEqual([]);
   });
 
+  it('keeps the identities when an exact row carries an auto source', () => {
+    // The ladder answers metadata/track before voice, so this row cannot come
+    // from resolveSpeakers; the pure function must still not count it.
+    const rows = [
+      outcome({ label: 'Speaker 1', exact: true, source: 'auto', userId: 'a' }),
+      outcome({ label: 'Speaker 2', source: 'auto', userId: 'b', trueSpeaker: 'c' }),
+      outcome({ label: 'Speaker 3', sampled: false }),
+    ];
+    const summary = summarise(rows);
+    expect(summary).toMatchObject({ enrolledLabels: 3, eligible: 2, auto: 1, correct: 0, wrong: 1, wrongEligible: 1, guestAuto: 0, missed: 1 });
+    expect(reconcile(summary)).toEqual([]);
+  });
+
   it('bounds the false-ID rate with Wilson and reports null without autos', () => {
     expect(wilsonUpper(0, 100)).toBeCloseTo(0.037, 3);
     expect(wilsonUpper(0, 0)).toBeNull();

@@ -5,7 +5,7 @@ reference half of the agent guidance — the always-on rules are in [`convention
 manual is [`../../CLAUDE.md`](../../CLAUDE.md).
 
 Rows 01–86 were moved verbatim from `CLAUDE.md` when the catalogue outgrew an instruction file — the 84 rows it
-actually held, since features 28, 29 and 71 were never specified and 32 has two docs. Rows 87–89 are derived here
+actually held: features 28, 29 and 71 never gained a row there, and 32 has two docs. Rows 87–89 are derived here
 from their feature docs. `docs/features/NN` is the full record — scope, API surface, data-model changes,
 deliberate deferrals — and stays the authority: where a row and its doc disagree, the doc wins.
 
@@ -99,9 +99,11 @@ deliberate deferrals — and stays the authority: where a row and its doc disagr
 | 88 | Notes | `notes.owner_id` is the ACL — `workspace_id`/`project_id` are optional filing references, no FK, no rights, no admin bypass (bare 404); one predicate `notesEnabled(principal)` = the `NOTES_ENABLED` ceiling × the person's `note_settings` row, read on execution; `notes` + `note_references` + `note_findings` + `note_jobs`, masked transcript, `NOTE_QUOTA_*` per owner, `NOTE_AUDIO_RETENTION_DAYS`; its own `NoteSearchService` (PG full-text `simple` + `NoteChunk` vertices, RRF, required `noteFilterFor`) so a note has no `Document` row and reaches no page surface; REST `/v1/notes` with no `@Access` and a signed `POST /v1/notes/ingest` (`note_ingest_keys`), the Zoom/Slack adapter doors `@Public`; `note-auditor` reads only what its owner can read; MCP `MCP_TOOLSETS.notes` (section-less), `guard.notes`, no delete |
 | 89 | Call participants | `memos.participants`/`notes.participants` JSONB with the read-time membership re-check (#1413, #1551); the `voice_profiles` consent row plus its `VoiceProfile` vertex (the vector is not in PG), three enrollment gates — `VOICE_PROFILES_ENABLED` × `workspace_settings.voiceProfiles` × the person's own opt-in — and `VOICE_CONSENT_VERSION` (#1403); the worker matcher writes `memos.speaker_matches`/`notes.speaker_matches` (`SpeakerMatch[]`, `confidence`/`margin`, a re-run replaces the array and never `memos.speakers`); `resolveSpeakers` precedence `confirmed > remembered > metadata > auto > suggested` plus the guest and disagreement guardrails (#1576); `SPEAKER_AUTO_*` shipped at `1.0`/`1.0` (auto off, suggestions only); no inactivity window, audit `voice.matched` (#1577); `knowledge_get_memo` answers the detail read whole; the browser gate seeds its memo and profile rows |
 
-Rows 01–86 above are moved verbatim from `CLAUDE.md`, in their original order and numbering (features 28, 29 and 71
-were never specified, and 32 has two docs, so the old table held 84 rows, not 86). Rows 87–89 were added here: the
-two rows the old table never gained and the one #1578 left pending.
+Rows 01–86 above are moved verbatim from `CLAUDE.md`, in their original order and numbering. The old table held 84
+rows, not 86: features 28 ([relation management](../features/28-relation-management.md)), 29
+([deep research](../features/29-deep-research.md)) and 71 ([git remote](../features/71-git-remote.md)) never gained a
+row, and 32 has two docs. Rows 87–89 were added here: the two the old table never gained and the one #1578 left
+pending.
 
 The layer docs (01–15) are indexed in [`README.md`](README.md) in this directory, with the code-level rules in
 [`conventions.md`](conventions.md).

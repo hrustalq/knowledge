@@ -627,9 +627,9 @@ below). Overall: 120 eligible, 116 comparable, 115 auto, 115 correct, **0 false 
 | Bob Neufeld (guest) | en | 6 | — | 0 | — | 0 | — | — | — | — |
 
 The five missed labels are the four below-floor short turns — two Ponomarenko's and two Barnes' — plus one
-Ponomarenko turn in a 10 dB call that stayed below the auto line. A guest's label has no eligible label to miss: the
-two guest rows show the guest appeared in six calls per language and never became `auto`, which is a fact about this
-material, not a proof that the guest case is safe.
+Ponomarenko turn in a 10 dB call that fell below the auto line once the noise reached its declared level. A guest's
+label has no eligible label to miss: the two guest rows show the guest appeared in six calls per language and never
+became `auto`, which is a fact about this material, not a proof that the guest case is safe.
 
 **The sweep.** 1,240 pairs — `auto` 0.60–0.99 and `margin` 0.00–0.30, step 0.01 — each classified by the shipped
 `resolveSpeakers`. The pair with the lowest false-ID rate among pairs at ≥ 50% coverage is 0/115 at `auto 0.60`,

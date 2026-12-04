@@ -61,8 +61,8 @@ The evaluation itself needs the pinned ECAPA graph under `apps/api/models/`:
 
 ```bash
 shasum -a 256 apps/api/models/ecapa.onnx apps/api/models/ecapa.onnx.data
-# 9c1910c7…  ecapa.onnx        (711,847 B)
-# 1144f647…  ecapa.onnx.data   (83,418,688 B)
+# 9c1910c708a1531f891e12ba2cd1bdb40a7bfe5dcb4cf5722ab60b3982e47be6  ecapa.onnx        (711,847 B)
+# 1144f64778640fa8f18b52ea475d33fb38549ee3c67c1cbdebd32fe3d4f86024  ecapa.onnx.data   (83,418,688 B)
 ```
 
 The pair is not in git; `Dockerfile.api`'s `voice-model` stage produces it, and

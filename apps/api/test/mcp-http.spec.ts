@@ -665,7 +665,8 @@ describe('McpService over a principal', () => {
     expect(body.participants.find((p) => p.name === 'A guest')).toMatchObject({ external: true, userId: null });
     expect(body.speakers).toEqual([
       expect.objectContaining({ label: 'Anna Petrova', source: 'auto', userId: MEMO_MEMBER }),
-      expect.objectContaining({ label: 'Ivan', source: null, suggestedUserId: MEMO_SUGGESTED }),
+      // `suggestedUserId` is the question and `userId` stays null: the two are not interchangeable.
+      expect.objectContaining({ label: 'Ivan', source: null, userId: null, suggestedUserId: MEMO_SUGGESTED }),
     ]);
     expect(body.matches.map((match) => [match.confidence, match.margin])).toEqual([
       [0.91, 0.3],

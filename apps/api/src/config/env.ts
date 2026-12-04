@@ -796,6 +796,18 @@ export const envSchema = z.object({
    */
   SPEAKER_MIN_SECONDS: z.coerce.number().int().positive().default(3),
   /**
+   * The cosine a voice match must reach to become `auto` (#1404 / 3.2,
+   * docs/features/89 § Thresholds). `1.0` is “auto off”: the phase-5 corpus sets
+   * the real value. 3.3's `resolveSpeakers` is the first reader.
+   */
+  SPEAKER_AUTO_THRESHOLD: z.coerce.number().min(0).max(1).default(1),
+  /**
+   * The lead the best candidate needs over the next distinct candidate
+   * (#1404 / 3.2, docs/features/89 § Thresholds). `1.0` is “auto off”; a single
+   * candidate has no margin, so it is never auto.
+   */
+  SPEAKER_AUTO_MARGIN: z.coerce.number().min(0).max(2).default(1),
+  /**
    * Voice profiles for call participants (#1403, docs/features/89 § Consent):
    * the platform ceiling. Off = no enrollment route, no `voice_profiles` row and
    * no vector; a workspace cannot turn on what this left off. Phase 2.2 mounts

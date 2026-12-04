@@ -610,6 +610,8 @@ function processor(options: { note?: Record<string, unknown> | null; used?: numb
     agents as never,
     { enqueue: vi.fn() } as never,
     {} as never,
+    // Only `audit` jobs reach this spec: no settle, so no matcher call.
+    { matches: vi.fn() } as never,
   );
   return { processor: built, prisma, agents };
 }

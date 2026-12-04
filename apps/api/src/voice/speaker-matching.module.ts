@@ -1,0 +1,27 @@
+import { Module } from '@nestjs/common';
+import { GraphModule } from '../graph/graph.module.js';
+import { PrismaModule } from '../prisma/prisma.module.js';
+import { SpeakerMatchService } from './speaker-match.js';
+import { VoiceEmbeddingModule } from './voice-embedding.module.js';
+
+/**
+ * The voice matcher (#1404, 3.2), worker-only: `MemosWorkerModule` and
+ * `NotesWorkerModule` import it and nothing else does.
+ *
+ * **Never `AppModule`.** The API has no matching run — a match is decided after
+ * a transcription, in the process that transcribes — and importing this there
+ * would drag `SpeakerSamplingService` (ffmpeg) and the graph client into the
+ * HTTP process for no caller, which is the split `VoiceEmbeddingModule`'s own
+ * note warns about. Called from the API side later, this becomes a core module
+ * on the API's side of the boundary, not an import of a worker module.
+ *
+ * No provider here loads `onnxruntime-node` at import: the sampler and the
+ * embedding service only hold their collaborators in their constructors, and
+ * `embed()` is where the native runtime is imported.
+ */
+@Module({
+  imports: [PrismaModule, GraphModule, VoiceEmbeddingModule],
+  providers: [SpeakerMatchService],
+  exports: [SpeakerMatchService],
+})
+export class SpeakerMatchingModule {}

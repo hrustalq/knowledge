@@ -22,7 +22,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { useNow } from '@vueuse/core'
 import { Check, Circle, FilePlus2, FilePen, GitPullRequestArrow, Loader2, Lock, RotateCcw } from 'lucide-vue-next'
-import { MEMO_STEPS, memoClock, type MemoDetailResponse, type MemoProposal, type MemoSpeaker } from '@knowledge/contracts'
+import { MEMO_STEPS, memoClock, type MemoDetailResponse, type MemoProposal, type MemoSpeaker, type VoiceProfileResponse } from '@knowledge/contracts'
 import { request } from '@/shared/api/client'
 import { errorMessage } from '@/shared/api/errors'
 import { apiQueryOptions } from '@/shared/api/queries'
@@ -36,12 +36,13 @@ import { Input } from '@knowledge/ui/input'
 import { Label } from '@knowledge/ui/label'
 import { usePermission } from '@/stores/permissions'
 import { useProjectsStore } from '@/stores/projects'
+import { useAuthStore } from '@/stores/auth'
 import MemoActions from '@/modules/memos/components/MemoActions.vue'
 import { useMemoTypes } from '@/modules/memos/model/memo-types'
 import MemoTypesDialog from '@/modules/memos/components/MemoTypesDialog.vue'
 import { apiUrl, getWorkspaceId } from '@/shared/api/api'
 import { useTranscriptPlayback } from '@/shared/composables/use-transcript-playback'
-import { MEMO_STATUS_CLASS, MEMO_STATUS_ICON, isMemoInFlight, speakerChip } from '@/modules/memos/model/memo-ui'
+import { MEMO_STATUS_CLASS, MEMO_STATUS_ICON, enrollPromptFor, isMemoInFlight, speakerChip } from '@/modules/memos/model/memo-ui'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -162,11 +163,35 @@ const participants = computed(() => data.value?.participants ?? [])
 /**
  * The rail's speaker rows (#1569): one chip per label, joined to the machine
  * answer by label — the same join `resolveSpeakers` made, so a chip can never
- * annotate a different label's score.
+ * annotate a different label's score. Confirm and "Not them" (#1571) are
+ * offered only where the rail is asking a question: an `auto` match or a
+ * suggestion. A `confirmed`, `remembered` or `metadata` row is an answer, and
+ * a rejected one is the answer "nobody".
  */
 const matchOf = computed(() => new Map((data.value?.matches ?? []).map((m) => [m.label, m])))
+const auth = useAuthStore()
+const meId = computed(() => auth.me?.userId)
+const ownsSpeaker = computed(() => Boolean(meId.value && speakers.value.some((s) => s.userId === meId.value || s.suggestedUserId === meId.value)))
+/**
+ * The viewer's own voice profile (#1571, docs/features/89 § Consent). Read
+ * only while the viewer appears in `speakers`, and silently: a 404 (either
+ * gate off) or any error offers no enrollment hint here — the settings
+ * section owns the failure states, and this page is not the enrollment
+ * surface.
+ */
+const voiceQuery = useQuery({
+  ...apiQueryOptions('/v1/me/voice-profile', { query: { workspaceId: getWorkspaceId() } }),
+  retry: false,
+  enabled: ownsSpeaker,
+})
+const ownProfile = computed(() => (voiceQuery.data.value as VoiceProfileResponse | undefined)?.profile)
 const speakerRows = computed(() =>
-  speakers.value.map((speaker) => ({ speaker, chip: speakerChip(speaker, matchOf.value.get(speaker.label), nameOf) })),
+  speakers.value.map((speaker) => ({
+    speaker,
+    chip: speakerChip(speaker, matchOf.value.get(speaker.label), nameOf),
+    canAnswer: speaker.source === 'auto' || speaker.suggestedUserId !== null,
+    enroll: enrollPromptFor(meId.value, speaker, ownProfile.value),
+  })),
 )
 
 /** What kind of recording this is (#879). A type the workspace has since hidden stays shown on the memo that has it. */
@@ -404,8 +429,9 @@ const retry = () => act(() => request('post', '/v1/memos/{id}/retry', { path: { 
           </div>
 
           <!-- One chip per speaker label (#1569): the name and how it was
-               decided, or the label when nobody is known. `?` is the
-               suggestion the Confirm button below answers. -->
+               decided, or the label when nobody is known. `?` marks a
+               suggestion, and Confirm / Not them (#1571) answer the question
+               the chip asks. -->
           <ul v-if="speakers.length" class="space-y-2">
             <li v-for="row in speakerRows" :key="row.speaker.label" class="space-y-1">
               <div class="flex items-center gap-2">
@@ -431,12 +457,37 @@ const retry = () => act(() => request('post', '/v1/memos/{id}/retry', { path: { 
                   </SelectContent>
                 </Select>
               </div>
-              <p v-if="row.speaker.source === 'remembered'" class="text-muted-foreground text-xs">{{ t('memos.detail.speakers.remembered') }}</p>
-              <p v-else-if="row.speaker.suggestedUserId" class="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
+              <p v-if="row.speaker.suggestedUserId" class="text-muted-foreground text-xs">
                 {{ t('memos.detail.speakers.suggested', { name: nameOf(row.speaker.suggestedUserId) }) }}
-                <Button size="xs" variant="outline" :disabled="acting" @click="matchSpeaker(row.speaker, row.speaker.suggestedUserId)">
+              </p>
+              <!-- Both answers write `memos.speakers` through the shipped route;
+                   the row re-reads the resolver's verdict rather than keeping a
+                   local copy of it. -->
+              <div v-if="row.canAnswer" class="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  :disabled="acting"
+                  :aria-label="t('memos.detail.speakers.confirmFor', { name: row.chip.name ?? row.chip.label })"
+                  @click="matchSpeaker(row.speaker, row.speaker.userId ?? row.speaker.suggestedUserId)"
+                >
                   {{ t('memos.detail.speakers.confirm') }}
                 </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  :disabled="acting"
+                  :aria-label="t('memos.detail.speakers.rejectFor', { name: row.chip.name ?? row.chip.label })"
+                  @click="matchSpeaker(row.speaker, null)"
+                >
+                  {{ t('memos.detail.speakers.reject') }}
+                </Button>
+              </div>
+              <p v-if="row.speaker.source === 'remembered'" class="text-muted-foreground text-xs">{{ t('memos.detail.speakers.remembered') }}</p>
+              <p v-if="row.chip.source === 'rejected'" class="text-muted-foreground text-xs">{{ t('memos.detail.speakers.rejected') }}</p>
+              <p v-if="row.enroll" class="text-muted-foreground text-xs">
+                {{ t('memos.detail.speakers.enrollHint') }}
+                <RouterLink to="/settings/profile#voice-profile-heading" class="text-primary font-medium hover:underline">{{ t('memos.detail.speakers.enroll') }}</RouterLink>
               </p>
             </li>
           </ul>

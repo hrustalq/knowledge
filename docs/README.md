@@ -12,7 +12,10 @@ Three sets of documents, each answering a different question:
   feature. Each covers scope, API surface, data-model changes, frontend work and
   what was deliberately deferred.
 
-Code-level conventions and gotchas live in [`../CLAUDE.md`](../CLAUDE.md).
+Code-level conventions and gotchas live in
+[`architecture/conventions.md`](architecture/conventions.md); the always-on subset every
+change follows is [`../CLAUDE.md`](../CLAUDE.md), and the per-feature mechanisms are
+one row each in [`architecture/feature-map.md`](architecture/feature-map.md).
 
 **Process docs** sit beside these: [versioning.md](versioning.md) is the semver
 policy — what the version number promises, and the expand/contract rule that makes

@@ -16,6 +16,11 @@ logs/
 # 84 MB of weights would be a permanent cost for every clone. A local run copies
 # the pair out of the build (or `~/.hermes/artifacts/`) into this directory.
 apps/api/models/
+# The speaker-evaluation corpus (#1575): the masters, the built calls and the
+# enrollment clips are public-domain or generated locally, never committed. The
+# manifest, the builder, the report and the spec are.
+scripts/speaker-eval/corpus/
+scripts/speaker-eval/out/
 # NOT ignored: dependency-cruiser's known-violations baseline is meant to be
 # committed. `depcruise --ignore-known` (both apps' depcruise script) cannot run
 # without it, so an ignored baseline makes the dependency gate unrunnable on any

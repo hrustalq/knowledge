@@ -168,6 +168,16 @@ describe('bestVoiceMatch (#1563)', () => {
     expect(best?.margin).toBeCloseTo(0.05, 10);
   });
 
+  it('takes the nearest rival for the margin, not the lowest-scoring one', () => {
+    const best = bestVoiceMatch([
+      { profileId: 'p1', userId: ANNA.userId, score: 0.9 },
+      { profileId: 'p2', userId: BORIS.userId, score: 0.85 },
+      { profileId: 'p3', userId: 'u3', score: 0.4 },
+    ]);
+    expect(best?.userId).toBe(ANNA.userId);
+    expect(best?.margin).toBeCloseTo(0.05, 10);
+  });
+
   it('keeps the highest score when the same person holds several profiles', () => {
     const candidates: VoiceCandidate[] = [
       { profileId: 'p1', userId: ANNA.userId, score: 0.6 },
@@ -353,6 +363,25 @@ describe('SpeakerMatchService (#1563)', () => {
       /not available/,
     );
     expect(h.graph.nearestVoiceProfiles).not.toHaveBeenCalled();
+  });
+
+  it('queries only a profile whose consent, model and dimension are current', async () => {
+    // One active row per stale shape: revoked, an older consent, another model,
+    // another dimension. Each must be excluded by the PG read's own predicate.
+    const h = harness({
+      samples: [sample('Speaker 1', [1, 0])],
+      profiles: [
+        profile('p1', ANNA.userId),
+        profile('p-revoked', ANNA.userId, { revokedAt: new Date('2026-12-01T00:00:00Z') }),
+        profile('p-consent', ANNA.userId, { consentVersion: 'v0' }),
+        profile('p-model', ANNA.userId, { model: 'other/model' }),
+        profile('p-dim', ANNA.userId, { dimension: 512 }),
+      ],
+      members: [ANNA],
+      hits: [{ profileId: 'p1', userId: ANNA.userId, score: 0.7 }],
+    });
+    await h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] });
+    expect(h.graph.nearestVoiceProfiles).toHaveBeenCalledWith(WORKSPACE, ['p1'], [1, 0], 1);
   });
 
   it('queries only the profile set the gate and membership left', async () => {

@@ -49,7 +49,7 @@ class FakePrisma {
     private readonly options: {
       voiceProfiles?: string | null;
       profiles?: readonly ProfileFixture[];
-      members?: ReadonlyArray<{ userId: string; displayName: string }>;
+      members?: ReadonlyArray<{ userId: string; displayName: string; workspaceId?: string }>;
     } = {},
   ) {}
 
@@ -81,8 +81,9 @@ class FakePrisma {
   readonly workspaceMember = {
     findMany: async ({ where }: { where: { workspaceId: string } }) => {
       this.reads.members++;
-      if (where.workspaceId !== WORKSPACE) return [];
-      return (this.options.members ?? []).map((member) => ({ userId: member.userId }));
+      return (this.options.members ?? [])
+        .filter((member) => (member.workspaceId ?? WORKSPACE) === where.workspaceId)
+        .map((member) => ({ userId: member.userId }));
     },
   };
 
@@ -113,7 +114,7 @@ const harness = (
     ceiling?: boolean;
     setting?: string | null;
     profiles?: readonly ProfileFixture[];
-    members?: ReadonlyArray<{ userId: string; displayName: string }>;
+    members?: ReadonlyArray<{ userId: string; displayName: string; workspaceId?: string }>;
     samples?: readonly SpeakerSample[];
     /** What the graph answers — deliberately unfiltered, so the service's re-filter is under test. */
     hits?: ReadonlyArray<{ profileId: string; userId: string; score: number }>;
@@ -254,6 +255,7 @@ describe('SpeakerMatchService (#1563)', () => {
       segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 2')],
       resolvedLabels: ['Speaker 1'],
     });
+    expect(h.sampling.sample).toHaveBeenCalledTimes(1);
     expect(h.sampling.sample).toHaveBeenCalledWith('/recording.opus', [{ start: 10, end: 15, speaker: 'Speaker 2' }]);
     expect(rows.map((row) => row.label)).toEqual(['Speaker 2']);
   });
@@ -295,7 +297,13 @@ describe('SpeakerMatchService (#1563)', () => {
       samples: [sample('Speaker 1', [1, 0]), sample('Speaker 1', [0, 1])],
       hits: [{ profileId: 'p1', userId: ANNA.userId, score: 0.9 }],
     });
-    const rows = await h.service.matches({ workspaceId: WORKSPACE, file: '/recording.opus', segments: [turn(0, 5, 'Speaker 1')] });
+    const rows = await h.service.matches({
+      workspaceId: WORKSPACE,
+      file: '/recording.opus',
+      // Two turns of one voice: the sampler groups them into one sample in
+      // production, and the writer must still never emit two rows.
+      segments: [turn(0, 5, 'Speaker 1'), turn(10, 15, 'Speaker 1')],
+    });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ label: 'Speaker 1', userId: ANNA.userId });
   });
@@ -348,11 +356,12 @@ describe('SpeakerMatchService (#1563)', () => {
   });
 
   it('queries only the profile set the gate and membership left', async () => {
-    // A second workspace's profile is never in the fake's answer because the
-    // query's `where` excludes it — the same predicate the repo's PG read runs.
+    // The second workspace's profile belongs to ANNA, a member here: only the
+    // query's workspace predicate can exclude it, so dropping the predicate
+    // changes the profile set the graph is asked about.
     const h = harness({
       samples: [sample('Speaker 1', [1, 0])],
-      profiles: [profile('p1', ANNA.userId), profile('p-other', BORIS.userId, { workspaceId: OTHER_WORKSPACE })],
+      profiles: [profile('p1', ANNA.userId), profile('p-other', ANNA.userId, { workspaceId: OTHER_WORKSPACE })],
       members: [ANNA],
       hits: [{ profileId: 'p1', userId: ANNA.userId, score: 0.7 }],
     });

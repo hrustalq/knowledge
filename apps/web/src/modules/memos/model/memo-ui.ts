@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { CircleCheck, CircleDashed, CircleHelp, FileAudio, Loader2, Sparkles, TriangleAlert, Upload } from 'lucide-vue-next'
-import type { MemoSpeaker, MemoStatus, SpeakerMatch } from '@knowledge/contracts'
+import type { MemoSpeaker, MemoStatus, SpeakerMatch, VoiceProfileState } from '@knowledge/contracts'
 
 /**
  * Memos (#551): how a memo's status reads. Icon plus hue, never hue alone —
@@ -35,8 +35,12 @@ export function isMemoInFlight(status: MemoStatus): boolean {
   return status !== 'done' && status !== 'failed' && status !== 'review'
 }
 
-/** How a speaker's name was decided, as the rail's badge prints it (#1569). `unknown`: no rung resolved the label. */
-export type SpeakerChipSource = 'confirmed' | 'remembered' | 'metadata' | 'auto' | 'suggested' | 'unknown'
+/**
+ * How a speaker's name was decided, as the rail's badge prints it (#1569).
+ * `rejected` is the uploader's stored "not them" (#1571) — a statement, not an
+ * unknown voice; `unknown`: no rung resolved the label.
+ */
+export type SpeakerChipSource = 'confirmed' | 'remembered' | 'metadata' | 'auto' | 'suggested' | 'rejected' | 'unknown'
 
 /** One speaker row's chip: who it is, whether that is still a question, and the score only a voice rung has. */
 export interface SpeakerChip {
@@ -56,6 +60,11 @@ export interface SpeakerChip {
  * how the name was decided, or the label when nobody is known. Only `auto`
  * and a below-threshold `suggested` read a score; `confirmed`, `remembered`
  * and `metadata` are exact and show none, even beside a stale voice row.
+ *
+ * A `confirmed` row with no `userId` is the uploader's stored `null` choice
+ * — "not them" (#1571). It reads as `rejected`, never as `unknown`: a label
+ * the person answered is a statement, while `unknown` means no rung resolved
+ * it at all.
  */
 export function speakerChip(
   speaker: MemoSpeaker,
@@ -72,6 +81,9 @@ export function speakerChip(
       confidence: source === 'auto' ? (match?.confidence ?? null) : null,
     }
   }
+  if (speaker.source === 'confirmed') {
+    return { label: speaker.label, name: null, suggested: false, source: 'rejected', confidence: null }
+  }
   if (speaker.suggestedUserId) {
     return {
       label: speaker.label,
@@ -82,4 +94,20 @@ export function speakerChip(
     }
   }
   return { label: speaker.label, name: null, suggested: false, source: 'unknown', confidence: null }
+}
+
+/**
+ * Whether the rail offers this person an enrollment link (#1571, docs/features/89
+ * § Consent). The panel can only know the viewer's own profile: another
+ * person's enrollment is deliberately unreadable (the admin answer is a count),
+ * and a guest has no profile at all. An unknown state — the feature off, an
+ * error, the first render — offers nothing.
+ */
+export function enrollPromptFor(
+  meId: string | undefined,
+  speaker: Pick<MemoSpeaker, 'userId' | 'suggestedUserId'>,
+  profile: Pick<VoiceProfileState, 'enrolled'> | undefined,
+): boolean {
+  if (!meId || !profile || profile.enrolled) return false
+  return speaker.userId === meId || speaker.suggestedUserId === meId
 }

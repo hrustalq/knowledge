@@ -8538,6 +8538,12 @@
         "remembered": "Remembered from your earlier memo in this project.",
         "suggested": "Looks like {name}.",
         "confirm": "Confirm",
+        "reject": "Not them",
+        "rejected": "You said this is not them; the voice match is off for this label.",
+        "enroll": "Enroll voice",
+        "enrollHint": "To be recognised in future recordings:",
+        "confirmFor": "Confirm {name}",
+        "rejectFor": "Not {name}",
         "hint": "A match is yours alone: it gives that person no access to this memo. The agent names only people matched before it reads the recording.",
         "source": {
           "auto": "auto",
@@ -8545,6 +8551,7 @@
           "remembered": "remembered",
           "metadata": "from metadata",
           "suggested": "suggested",
+          "rejected": "not them",
           "unknown": "unknown"
         }
       },

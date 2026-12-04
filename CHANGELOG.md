@@ -17,6 +17,16 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The speaker rail answers its own questions: Confirm, "Not them", and an enrollment link (#1571).** Every
+  `auto` match and every suggestion now carries two buttons that write the choice through `PUT
+  /v1/memos/:id/speakers` — Confirm names the person, Not them stores a `null` choice that silences that label's
+  machine match — and the rail then shows the resolver's answer rather than a local copy of it. A label the
+  uploader rejected reads `not them`, never `unknown`, with a line saying the voice match is off for it. A viewer
+  who appears in the transcript, whose own profile answers not enrolled, and whose workspace has recognition on
+  gets "Enroll voice", a link to their consent screen in Settings → Profile; a guest, another member's row and a
+  reader whose profile could not be read get nothing, because per-person enrollment is unreadable by design and
+  the uploader cannot enroll anyone but themselves.
+
 - **A memo's rail names who was in the room, and how each speaker's name was decided (#1569).** `GET
   /v1/memos/:id` gains `matches` — the stored `SpeakerMatch[]` behind `speakers`, read once with the same
   membership map and filtered to the workspace's current members, so a row naming someone who has left never

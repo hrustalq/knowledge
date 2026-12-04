@@ -96,7 +96,7 @@ import { PRODUCT_VERSION } from '../config/version.js';
  *   knowledge_get_page_insights → how often a page is read, by people, the assistant and agents (#79)
  *   knowledge_list_search_gaps  → searches that found nothing or nothing anyone opened (#79)
  *   knowledge_list_memos        → your own memos (recordings) and where each stands (#551)
- *   knowledge_get_memo          → one memo: masked transcript, summary, proposals and drops (#551)
+ *   knowledge_get_memo          → one memo: masked transcript, summary, proposals and drops (#551), plus the participant roster and the speaker matches (#551, #89)
  *
  *   Agent-session memory (issue #73, capture-tools.ts) — writes propose, never publish:
  *   knowledge_capture_decision      → a decision + rationale → merge request (new page or amended page)

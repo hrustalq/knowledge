@@ -29,8 +29,9 @@ import { AiReadableService } from '../src/ai-readable/ai-readable.service.js';
 import { AiReadableController } from '../src/ai-readable/ai-readable.controller.js';
 import { ENFORCING_PROVIDER, enforcingPolicy, noAuthPolicy } from './auth-policy-fakes.js';
 import { ElicitRequestSchema, type ElicitRequest, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
-import { FLOW_NO_LINK, FLOW_OTHER_KEY, FLOW_SCOPE_SUBTREE, MCP_TOOLSETS, MCP_TOOLSET_KEYS, hasProjectConfig, keyToolsetsOf, mcpClients, toolsetOf, type McpToolset } from '@knowledge/contracts';
+import { FLOW_NO_LINK, FLOW_OTHER_KEY, FLOW_SCOPE_SUBTREE, MCP_TOOLSETS, MCP_TOOLSET_KEYS, hasProjectConfig, keyToolsetsOf, mcpClients, toolsetOf, type McpToolset, type MemoDetailResponse } from '@knowledge/contracts';
 import { FlowsService } from '../src/flows/flows.service.js';
+import type { MemosService } from '../src/memos/memos.service.js';
 import { FeaturesService } from '../src/auth/features.service.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { AuthGuard } from '../src/auth/auth.guard.js';
@@ -89,6 +90,60 @@ function accessWith(role: 'guest' | 'viewer' | 'editor' | 'admin' | null, policy
   };
   return new AccessService(prisma as never, policy);
 }
+
+/**
+ * One memo detail read (#1578): a member's `auto` row, a below-threshold
+ * suggestion, the roster and the machine answers behind both. `MemosService.get`
+ * answers this whole shape, and the MCP tool must pass it through untouched —
+ * the guest's non-member match is absent here because `memos.service.ts` filters
+ * it before the tool sees the row (`memo-speakers.spec.ts`, "drops someone who
+ * is no longer a member, wherever they came from"), not through this fake.
+ */
+const MEMO_ID = '99999999-9999-4999-8999-999999999998';
+const MEMO_PROJECT = '99999999-9999-4999-8999-999999999997';
+const MEMO_MEMBER = '99999999-9999-4999-8999-999999999996';
+const MEMO_SUGGESTED = '99999999-9999-4999-8999-999999999995';
+const VOICE_MODEL = 'speechbrain/spkrec-ecapa-voxceleb';
+const MEMO_DETAIL: MemoDetailResponse = {
+  memo: {
+    memoId: MEMO_ID,
+    workspaceId: WS_A,
+    projectId: MEMO_PROJECT,
+    title: 'Weekly sync',
+    filename: 'weekly-sync.m4a',
+    contentType: 'audio/mp4',
+    sizeBytes: 1024,
+    durationSeconds: 600,
+    language: 'en',
+    status: 'done',
+    stage: null,
+    error: null,
+    audioAvailable: false,
+    source: 'plaud',
+    type: null,
+    tags: [],
+    createdAt: '2026-12-04T09:00:00.000Z',
+    updatedAt: '2026-12-04T09:10:00.000Z',
+  },
+  progress: null,
+  speakers: [
+    { label: 'Anna Petrova', userId: MEMO_MEMBER, source: 'auto', suggestedUserId: null },
+    { label: 'Ivan', userId: null, source: null, suggestedUserId: MEMO_SUGGESTED },
+  ],
+  participants: [
+    { name: 'Anna Petrova', email: 'anna@example.test', userId: MEMO_MEMBER, external: false, source: 'manual', trackKey: null },
+    { name: 'A guest', email: 'guest@example.test', userId: null, external: true, source: 'metadata', trackKey: null },
+  ],
+  matches: [
+    { label: 'Anna Petrova', userId: MEMO_MEMBER, confidence: 0.91, margin: 0.3, model: VOICE_MODEL, evidence: 'voice', decidedAt: '2026-12-04T09:05:00.000Z' },
+    { label: 'Ivan', userId: MEMO_SUGGESTED, confidence: 0.72, margin: 0.04, model: VOICE_MODEL, evidence: 'voice', decidedAt: '2026-12-04T09:05:00.000Z' },
+  ],
+  triage: null,
+  transcript: [{ i: 0, start: 0, end: 3, text: 'Anna opens the call.', speaker: 'Anna Petrova' }],
+  summary: 'The team agreed on the release date.',
+  proposals: [],
+  dropped: [],
+};
 
 describe('AccessService key narrowing', () => {
   it('refuses a read-only key an editor role even when the owner is an editor', async () => {
@@ -368,7 +423,9 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     })),
   };
   const flows = new FlowsService(flowPrisma as never, deps.permissions as never, search as never, deps.captures as never, { setReviewers: vi.fn() } as never, health as never);
-  // After flows: fixtures, testSuites, testRuns, embeds and memos (unused here), then the blueprint pair (#716).
+  // After flows: fixtures, testSuites, testRuns, embeds and memos, then the blueprint pair (#716).
+  // The memo read (#1578) answers one fixed detail; `MEMO_DETAIL` is its shape.
+  const memos = { get: vi.fn<MemosService['get']>(async () => MEMO_DETAIL) };
   const blueprints = { list: vi.fn(async () => ({ blueprints: [] })) };
   const scaffolds = {
     methodologyFor: vi.fn(async () => null),
@@ -397,12 +454,13 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     })),
   };
   const mcp = new McpService(
-    ...([...Object.values(deps), flows, ...Array(5).fill({}), blueprints, scaffolds, notes, noteSettings, noteSearch] as unknown as ConstructorParameters<
+    ...([...Object.values(deps), flows, ...Array(4).fill({}), memos, blueprints, scaffolds, notes, noteSettings, noteSearch] as unknown as ConstructorParameters<
       typeof McpService
     >),
   );
   return {
     mcp,
+    memos,
     blueprints,
     scaffolds,
     notes,
@@ -570,6 +628,54 @@ describe('McpService over a principal', () => {
     expect(features.require).not.toHaveBeenCalled();
     await gate(p, 'knowledge_get_memo', { workspaceId: WS_B, memoId });
     expect(features.require).toHaveBeenCalledWith(WS_B, 'memos');
+  });
+
+  it('knowledge_get_memo answers the detail read whole, roster and speaker rows included (#1578)', async () => {
+    const access = accessWith('viewer');
+    // `guard.memo` is this tool's workspace check, as on the gate above; the
+    // membership re-check that drops a match is `memos.service.ts`'s, pinned by
+    // memo-speakers.spec.ts, so this fake carries an already-filtered answer.
+    vi.spyOn(access, 'workspaceOf').mockResolvedValue(WS_A);
+    const role = vi.spyOn(access, 'requireRole');
+    const { mcp, memos } = service(access);
+    const principal = keyPrincipal({ id: 'k', scope: 'read', workspaceId: null });
+    const client = await connect(mcp, principal);
+
+    const res = await client.callTool({ name: 'knowledge_get_memo', arguments: { workspaceId: WS_A, memoId: MEMO_ID } });
+    expect(res.isError).toBeFalsy();
+    const blocks = res.content as Array<{ type: string; text: string }>;
+    expect(blocks).toHaveLength(1);
+
+    // A `wrapUntrusted` block, not a pageJson one: its own tag is the frame, so
+    // what sits between the wrapper's first and last line is the whole answer.
+    const lines = blocks[0]!.text.split('\n');
+    expect(lines[0]).toBe('<recording-transcript tool="knowledge_get_memo">');
+    expect(lines.at(-1)).toBe('</recording-transcript>');
+    const body = JSON.parse(lines.slice(2, -1).join('\n')) as MemoDetailResponse;
+    // The tool adds nothing and drops nothing: the page's read is the payload.
+    expect(body).toEqual(MEMO_DETAIL);
+
+    // The workspace guard ran before the read, and at the same role as
+    // `GET /v1/memos/:id`.
+    expect(access.workspaceOf).toHaveBeenCalledWith('memo', MEMO_ID);
+    expect(role).toHaveBeenCalledWith(principal, WS_A, 'viewer', false, { capture: false });
+    expect(memos.get).toHaveBeenCalledWith(principal, MEMO_ID);
+
+    // The guest stays external with no account, and a suggestion is never a userId.
+    expect(body.participants.find((p) => p.name === 'A guest')).toMatchObject({ external: true, userId: null });
+    expect(body.speakers).toEqual([
+      expect.objectContaining({ label: 'Anna Petrova', source: 'auto', userId: MEMO_MEMBER }),
+      expect.objectContaining({ label: 'Ivan', source: null, suggestedUserId: MEMO_SUGGESTED }),
+    ]);
+    expect(body.matches.map((match) => [match.confidence, match.margin])).toEqual([
+      [0.91, 0.3],
+      [0.72, 0.04],
+    ]);
+
+    // Nothing biometric travels: no embedding, vector or sample, and the only
+    // model named is the constant the stored rows carry.
+    expect(blocks[0]!.text).not.toMatch(/embedding|vector|sample|onnx/i);
+    expect([...blocks[0]!.text.matchAll(/"model": "([^"]+)"/g)].map((match) => match[1])).toEqual([VOICE_MODEL, VOICE_MODEL]);
   });
 
   describe('the offer follows the sections a connection reaches (#945)', () => {

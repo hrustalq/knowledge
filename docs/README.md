@@ -114,6 +114,7 @@ Features 01–17 come from the original list in [`../features.md`](../features.m
 | 86  | Configurator: a goal ("weekly digest, review merges in X, drift-check repo Y") becomes a stored proposal of schedules, triggers and drift checks with a diff against today; editors draft, an admin applies all, some or none, each change through its own settings service, created switched off | [86](features/86-configurator.md) |
 | 87  | PlantUML diagrams: a ```` ```plantuml ```` fence draws UML (use case, component, class, sequence…) and C4-PlantUML in the browser with the vendored `@plantuml/core` engine — no Java, no server, no third-party request; lazy (a page without a fence never loads it); creole links in labels stay links, an error keeps the source in place, two blocks on one page both draw; editor preview + source, share reader, lightbox, HTML and PDF exports | [features/87-plantuml-diagrams.md](features/87-plantuml-diagrams.md) | ✅ #1388 |
 | 88  | Personal voice notes: a user-owned resource, audited against everything its owner can read, queryable by API and MCP | [features/88-notes.md](features/88-notes.md) | ✅ #1390 |
+| 89  | Call participants: who spoke in a recording — the roster, the resolved name per speaker chip and the voice match behind it, per (workspace, person) and off by default | [features/89-call-participants.md](features/89-call-participants.md) |
 
 Open work against the agents feature is tracked in
 [features/20-agents-todo.md](features/20-agents-todo.md).

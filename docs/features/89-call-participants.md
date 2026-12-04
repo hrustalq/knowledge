@@ -698,7 +698,7 @@ answer remains a suggestion, and auto stays off until real consented calls are m
 
 ## Operations
 
-Nothing below is shipped by this record: each line names the phase that lands it, and none exists on `dev` today.
+Everything below is shipped: each line names the phase that landed it, and its entry is the code on `dev` today.
 
 | surface | kind | lands in | default / note |
 | --- | --- | --- | --- |
@@ -759,6 +759,44 @@ every contract it writes is in § Participants and § Matches.
 What phase 1 does not touch: no embedding model, no `voice_profiles` row, no vector, no enrollment route, no
 `SPEAKER_AUTO_*` value. `memos.speakers` and `resolveSpeakers`' current behaviour are unchanged, and a memo with no
 participants reads exactly as today.
+
+## Release gate
+
+The milestone's last surface (#1578). This section records what phases 1–5 shipped and what the release
+session still owns; nothing in it releases anything.
+
+### The phase's criteria (#1406)
+
+| criterion | status | evidence |
+| --- | --- | --- |
+| the doc reports measured precision/recall/false-ID and names the thresholds and the budget | met | § *Measured on the evaluation corpus* (#1575): 120 eligible, 116 comparable, 115 auto, 0 false identifications, Wilson upper bound 3.2% |
+| the budget is met, or auto is off and only suggestions ship | met, by the second branch | § *Thresholds*, “The 5.2 decision” (#1576): the budget is not met; `SPEAKER_AUTO_*` stay `1.0`/`1.0` and `.env.example` is unchanged |
+| deleting a user/profile removes the vector and the row; the memo still reads with the name removed | met | § *Deletion matrix* and § *Voice profiles*' retention line (#1577); `voice.spec.ts` deletes the vector and every sample before the row; `memo-speakers.spec.ts` drops a non-member wherever they came from |
+| docs, CLAUDE row, changelog and MCP fields are consistent | met in #1578, one line pending | this file, doc [68](68-memos.md) § *Who the speakers are* and its route/MCP rows, `CHANGELOG.md` and `knowledge_get_memo`'s description are in this PR; `CLAUDE.md` row 89 is supplied in the PR body for the orchestrator's one-line apply, because that file is write-protected in this session |
+| e2e covers consent, auto, correction, deletion, guest and cross-workspace isolation; CI green | met, with the browser gate's own limits named | consent at its route (`voice.spec.ts`); auto, correction, guest and the read-side deletion in `call-participants.spec.ts` (cases A, F, G); the next-run deletion and cross-workspace isolation in `speaker-match.spec.ts` / `voice.spec.ts`; the browser gate cannot enroll — one principal, no model artifact — so those halves are the API specs' |
+| `make verify` | met | `make verify` exited 0 on this branch |
+
+### The release checklist — not done here
+
+**Status: not performed.** This PR ends at the checklist; each step below is the release session's, and each
+has its own verification.
+
+1. **The version bump, on `dev`.** `docs/versioning.md` picks the number from the commits since the last tag —
+   any `feat` is MINOR, only `fix`/`perf` is PATCH — and the branch carries exactly two edits: `CHANGELOG.md`'s
+   `## [Unreleased]` becomes `## [X.Y.Z] — YYYY-MM-DD` with its compare links, and `PRODUCT_VERSION` in
+   `apps/api/src/config/version.ts`. Checked by: `git log --oneline "$LAST"..origin/dev` names every entry the
+   number covers, and `check` is green on the squash.
+2. **The promotion PR, `dev` → `main`.** `gh pr create --base main --head dev --title "chore(release): promote
+   vX.Y.Z"`, then `gh pr merge <n> --merge` — never `--squash`, which rewrites every SHA and permanently diverges
+   the branches. Checked by: its diff is the release and nothing else.
+3. **The tag, which is the deploy.** `git tag -a vX.Y.Z "$(git rev-parse origin/main)" -m "vX.Y.Z"` and
+   `git push origin vX.Y.Z`, after confirming `git rev-parse vX.Y.Z^{commit}` equals `origin/main` and that
+   nothing merged into `dev` between the promotion and the tag. Checked by: `deploy.yml` accepts the tag — it
+   refuses one that is not an ancestor of `origin/main`.
+4. **The deployed-version check.** `curl -s https://knowledge.hrustalq.dev/api/docs-json` must report
+   `.info.version` equal to the tag (a 200 alone only proves the box is up), every Knowledge container must
+   report `:vX.Y.Z`, and `/api/health` must be healthy — the serving compose stack is deployed separately from
+   the tag, per `references/release-and-deploy.md`.
 
 ## Appendix
 

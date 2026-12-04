@@ -76,6 +76,8 @@ interface Seed {
 
 let seed: Seed
 let ownedWorkspace: { workspaceId: string; name: string } | null = null
+/** The workspace the member rows live in, recorded the moment it exists — not read off `seed`, which a throw can leave unset. */
+let memberWorkspaceId: string | null = null
 let memoId: string
 const createdNotes: string[] = []
 let switchWasEnabled: boolean | null = null
@@ -140,6 +142,8 @@ test.beforeAll(async ({ request }) => {
   const workspace = await seedWorkspace(request, `Call participants ${RUN}`, (created) => {
     ownedWorkspace = created
   })
+  // Recorded before any member row exists, so a throw below still tears them down.
+  memberWorkspaceId = workspace.workspaceId
   const project = await seedProject(request, workspace.workspaceId, `Call participants ${RUN} project`)
 
   // Two real members: `workspace_members` references `users`, so both rows are
@@ -182,11 +186,13 @@ test.afterAll(async ({ request }) => {
   if (switchWasEnabled === false) await switchNotes(request, false)
   // The member rows go last: a workspace teardown also removes them, and a
   // second delete of an absent row is a no-op.
-  for (const person of [PERSON_ANNA, PERSON_IVAN]) {
-    try {
-      removePerson(seed.workspaceId, person.id)
-    } catch {
-      /* the workspace's own teardown took the rows */
+  if (memberWorkspaceId) {
+    for (const person of [PERSON_ANNA, PERSON_IVAN]) {
+      try {
+        removePerson(memberWorkspaceId, person.id)
+      } catch {
+        /* the workspace's own teardown took the rows */
+      }
     }
   }
 })
@@ -263,9 +269,12 @@ test('B · the note panel is read-only: the same chips, the roster, and no contr
   await expect(region).toContainText('unknown')
 
   // The roster: the mapped member and the unknown address as a guest, both `manual`.
-  await expect(region).toContainText('added manually')
-  await expect(region).toContainText('member')
-  await expect(region).toContainText('guest')
+  // Scoped to the badge element: the guest's *name* is "A guest", so a plain
+  // `toContainText('guest')` would pass on the name and never read the badge.
+  const badges = region.locator('[data-slot="badge"]')
+  await expect(badges.filter({ hasText: 'added manually' })).toHaveCount(2)
+  await expect(badges.filter({ hasText: 'member' })).toHaveCount(1)
+  await expect(badges.filter({ hasText: 'guest' })).toHaveCount(1)
 
   // Read-only: a note has no choices column and no write route, so the panel offers none.
   await expect(region.getByRole('combobox')).toHaveCount(0)

@@ -298,6 +298,15 @@ export interface MemoDetailResponse {
   speakers: MemoSpeaker[];
   /** Who the recording says was in the room (#1413). `[]` when nobody was named; the list route omits it. */
   participants: MemoParticipant[];
+  /**
+   * The machine answers behind `speakers` (#1404 / 3.3), read from
+   * `memos.speaker_matches` and filtered to the workspace's current members on
+   * read. The evidence a chip shows: `auto` carries its `confidence`, a
+   * below-threshold `voice` row is the number behind `suggestedUserId`, and an
+   * exact `track`/`metadata` row has no score. A match naming someone who has
+   * left is dropped here, exactly as `resolveSpeakers` drops it.
+   */
+  matches: SpeakerMatch[];
   /** The suggestion a memo in `review` is waiting on; null when triage did not run or suggested nothing. */
   triage: MemoTriage | null;
   transcript: MemoSegment[];

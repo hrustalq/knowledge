@@ -77328,6 +77328,12 @@
               "$ref": "#/components/schemas/MemoParticipant"
             }
           },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeakerMatch"
+            }
+          },
           "triage": {
             "anyOf": [
               {
@@ -77364,6 +77370,7 @@
           "progress",
           "speakers",
           "participants",
+          "matches",
           "triage",
           "transcript",
           "summary",
@@ -86190,6 +86197,49 @@
           "outdated",
           "flagged",
           "unverified"
+        ]
+      },
+      "SpeakerMatch": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number",
+            "nullable": true
+          },
+          "margin": {
+            "type": "number",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "track",
+              "metadata",
+              "voice"
+            ]
+          },
+          "decidedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "userId",
+          "confidence",
+          "margin",
+          "model",
+          "evidence",
+          "decidedAt"
         ]
       },
       "SsoDiscoverResponse": {

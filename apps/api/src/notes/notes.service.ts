@@ -37,6 +37,7 @@ import { formatBytes } from '../common/format-bytes.js';
 import { createMasker } from '../common/mask.js';
 import { storedParticipants, type ParticipantInput, type ParticipantRow } from '../common/participants.js';
 import { assertSafeExternalUrl } from '../common/safe-url.js';
+import { memberNames, readSpeakerMatches, resolveSpeakers, speakerLabels, type SpeakerThresholds } from '../common/speakers.js';
 import { t } from '../i18n/t.js';
 import { asLocale } from '../i18n/locale.js';
 import { canSeeProject } from '../permissions/access-scope.js';
@@ -94,6 +95,8 @@ export class NotesService {
   private readonly quota: NoteQuotaDeps;
   /** `WEB_BASE_URL` without its trailing slashes: a finding's link is joined to it. */
   private readonly webBaseUrl: string;
+  /** The two `SPEAKER_AUTO_*` lines, read once: `resolveSpeakers` stays pure. */
+  private readonly speakerThresholds: SpeakerThresholds;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -113,6 +116,10 @@ export class NotesService {
     this.quota = { prisma, limits: readNoteQuotaLimits(config) };
     // Stored trimmed rather than trimmed per finding: one join, one shape.
     this.webBaseUrl = config.get('WEB_BASE_URL', { infer: true }).replace(/\/+$/, '');
+    this.speakerThresholds = {
+      auto: config.get('SPEAKER_AUTO_THRESHOLD', { infer: true }),
+      margin: config.get('SPEAKER_AUTO_MARGIN', { infer: true }),
+    };
   }
 
   /**
@@ -823,13 +830,34 @@ export class NotesService {
   }
 
   /**
-   * The detail every detail-shaped answer returns (#1551): `toDetail`'s base
-   * fields plus the stored roster with its live membership re-check. Async
-   * because that read is a query, so `toDetail` stays the pure base mapping and
-   * no synchronous caller can set `participants` afterwards.
+   * The detail every detail-shaped answer returns (#1551, #1573): `toDetail`'s
+   * base fields plus the stored roster with its live membership re-check, and
+   * the speaker rows with their machine answers. Async because both reads are
+   * queries, so `toDetail` stays the pure base mapping and no synchronous caller
+   * can set `participants` afterwards.
    */
   private async detail(row: Note): Promise<NoteDetail> {
-    return { ...toDetail(row), participants: await this.readParticipants(row) };
+    const [participants, speakers] = await Promise.all([this.readParticipants(row), this.readSpeakers(row)]);
+    return { ...toDetail(row), participants, ...speakers };
+  }
+
+  /**
+   * The speaker rows and their machine answers (#1573, docs/features/89 §
+   * Matches). A note has no choices and no project memory, so `chosen` is `{}`
+   * and `earlier` is `[]`; `resolveSpeakers` still applies the one precedence.
+   * `matches` is filtered to current members exactly as the memo read does, and
+   * an unfiled note (no workspace) resolves nobody without a membership query.
+   */
+  private async readSpeakers(row: Note): Promise<Pick<NoteDetail, 'speakers' | 'matches'>> {
+    const labels = speakerLabels(transcriptOf(row.transcript) ?? []);
+    const stored = readSpeakerMatches(row.speakerMatches);
+    if (!labels.length || !stored.length) return { speakers: [], matches: [] };
+    const members = row.workspaceId ? await memberNames(this.prisma, row.workspaceId) : new Map<string, string>();
+    const matches = stored.filter((match) => members.has(match.userId));
+    return {
+      speakers: resolveSpeakers({ labels, chosen: {}, earlier: [], members, matches, thresholds: this.speakerThresholds }),
+      matches,
+    };
   }
 
   /**

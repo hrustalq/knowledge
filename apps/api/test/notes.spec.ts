@@ -114,6 +114,9 @@ function harness(env: Record<string, unknown> = {}) {
     NOTES_ENABLED: true,
     MEMO_MAX_BYTES: 1_000,
     MEMO_MAX_MINUTES: 1,
+    // The shipped defaults (auto off); the speaker cases lower them per harness.
+    SPEAKER_AUTO_THRESHOLD: 1,
+    SPEAKER_AUTO_MARGIN: 1,
     // The trailing slash is deliberate: a finding's link is joined to a trimmed base.
     WEB_BASE_URL: 'https://kb.test/',
     ...env,
@@ -192,6 +195,8 @@ function rowOf(data: Record<string, unknown>, id = 'n1') {
     transcript: data.transcript ?? null,
     language: data.language ?? null,
     participants: data.participants ?? null,
+    // The machine answers phase 3 writes (#1404); the detail read resolves them (#1573).
+    speakerMatches: data.speakerMatches ?? null,
     summary: null,
     // The auditor's error analysis (#1448) — filled only by the detail's read.
     errorAnalysis: data.errorAnalysis ?? null,
@@ -275,22 +280,36 @@ function fakeMemberships(members: Array<{ userId: string; workspaceId: string; r
 }
 
 /**
- * `user.findMany` as the participant mapping asks it (#1551): the folded
- * addresses, a proven address, and membership of the resource's workspace.
- * Every predicate the production line sends is applied rather than assumed, so
- * an unverified, non-member or unknown fixture is excluded only for the reason
- * the query itself gives. The exact `where` is asserted beside the fixtures.
+ * `user.findMany`, both shapes the production sends: the participant mapping
+ * (#1551) — the folded addresses, a proven address and membership of the
+ * resource's workspace — and `memberNames` (#1573) — the ids of a workspace's
+ * members, read for their display names. Every predicate the query carries is
+ * applied rather than assumed, so an unverified, non-member or unknown fixture
+ * is excluded only for the reason the query itself gives.
  */
-function fakeUsers(users: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[] }>) {
+function fakeUsers(
+  users: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[]; displayName?: string }>,
+) {
   return vi.fn(
     async (args: {
-      where: { email: { in: string[] }; emailVerifiedAt: { not: null }; memberships: { some: { workspaceId: string } } };
-    }) =>
-      users
-        .filter((user) => args.where.email.in.includes(user.email))
-        .filter((user) => (args.where.emailVerifiedAt.not === null ? user.emailVerifiedAt !== null : true))
-        .filter((user) => user.memberships.includes(args.where.memberships.some.workspaceId))
-        .map(({ id, email }) => ({ id, email })),
+      where: {
+        id?: { in: string[] };
+        email?: { in: string[] };
+        emailVerifiedAt?: { not: null };
+        memberships?: { some: { workspaceId: string } };
+      };
+    }) => {
+      if (args.where.id) {
+        return users
+          .filter((user) => args.where.id!.in.includes(user.id))
+          .map((user) => ({ id: user.id, displayName: user.displayName ?? user.id }));
+      }
+      return users
+        .filter((user) => args.where.email!.in.includes(user.email))
+        .filter((user) => (args.where.emailVerifiedAt!.not === null ? user.emailVerifiedAt !== null : true))
+        .filter((user) => user.memberships.includes(args.where.memberships!.some.workspaceId))
+        .map(({ id, email }) => ({ id, email }));
+    },
   );
 }
 
@@ -2388,5 +2407,194 @@ describe('the /me wiring', () => {
   it('PATCH /v1/me/notes is a session route', () => {
     expect(Reflect.getMetadata(SESSION_ONLY_META, MeController.prototype.setNotes)).toBe(true);
     expect(Reflect.getMetadata('path', MeController.prototype.setNotes)).toBe('notes');
+  });
+});
+
+/**
+ * #1573 (docs/features/89 § Matches): a note's detail carries one row per
+ * transcript label, resolved by the one `resolveSpeakers` ladder from
+ * `notes.speaker_matches`, and the stored answers beside them — filtered to
+ * current members, the way the memo read does. A note has no choices and no
+ * project memory, so the ladder's `confirmed`/`remembered` rungs cannot fire;
+ * the voice rung is compared with the two auto lines, read once by the service.
+ */
+describe('note speakers (#1573)', () => {
+  /** The gate's own lines, so a 0.91/0.30 row is `auto` and a 0.72/0.04 row is not. */
+  const THRESHOLDS = { SPEAKER_AUTO_THRESHOLD: 0.85, SPEAKER_AUTO_MARGIN: 0.1 };
+  const VOICE = 'speechbrain/spkrec-ecapa-voxceleb';
+  const AT = new Date('2026-01-02T00:00:00.000Z');
+  const match = (label: string, userId: string, confidence: number, margin: number | null) => ({
+    label,
+    userId,
+    confidence,
+    margin,
+    model: VOICE,
+    evidence: 'voice' as const,
+    decidedAt: '2026-12-04T09:00:00.000Z',
+  });
+  const TRANSCRIPT: NoteSegment[] = [
+    { i: 0, start: 0, end: 2, text: 'Anna opens the call.', speaker: 'Anna Petrova' },
+    { i: 1, start: 2, end: 4, text: 'Ivan answers.', speaker: 'Ivan' },
+    { i: 2, start: 4, end: 6, text: 'A third, unknown voice.', speaker: 'Speaker 3' },
+  ];
+  const anna = { id: 'u1', email: 'anna@example.com', emailVerifiedAt: AT, memberships: ['w1'], displayName: 'Anna Petrova' };
+  const ivan = { id: 'u2', email: 'ivan@example.com', emailVerifiedAt: AT, memberships: ['w1'], displayName: 'Ivan Orlov' };
+
+  /** A `ready` note of `w1` with the three-label transcript, its answers and the workspace's roster. */
+  function reader(
+    over: {
+      row?: Record<string, unknown>;
+      env?: Record<string, unknown>;
+      members?: Array<{ userId: string; workspaceId: string; role?: string }>;
+      users?: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[]; displayName?: string }>;
+    } = {},
+  ) {
+    const row = rowOf({
+      ownerId: 'u1',
+      title: 'Call',
+      source: 'manual',
+      status: 'ready',
+      locale: 'en',
+      workspaceId: 'w1',
+      transcript: TRANSCRIPT,
+      ...over.row,
+    });
+    const { prisma, notes } = harness({ ...THRESHOLDS, ...over.env });
+    prisma.note.findFirst.mockResolvedValue(row);
+    prisma.note.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+      Object.assign(row, data);
+      return row;
+    });
+    prisma.workspaceMember.findMany = fakeMemberships(
+      over.members ?? [
+        { userId: 'u1', workspaceId: 'w1' },
+        { userId: 'u2', workspaceId: 'w1' },
+      ],
+    ) as never;
+    prisma.user.findMany = fakeUsers(over.users ?? [anna, ivan]);
+    return { prisma, notes, row };
+  }
+
+  it('a voice row above both lines reads auto, below them a suggestion, and the stored matches travel beside the rows', async () => {
+    const stored = [match('Anna Petrova', 'u1', 0.91, 0.3), match('Ivan', 'u2', 0.72, 0.04)];
+    const { prisma, notes } = reader({ row: { speakerMatches: stored } });
+
+    const { note } = await notes.get(session, 'n1');
+
+    expect(note.speakers).toEqual([
+      { label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null },
+      { label: 'Ivan', userId: null, source: null, suggestedUserId: 'u2' },
+      { label: 'Speaker 3', userId: null, source: null, suggestedUserId: null },
+    ]);
+    // The confidence a chip prints comes from here; both rows name current members.
+    expect(note.matches).toEqual(stored);
+    // `memberNames`' two reads, with their own predicates — not a fixture invented beside the code.
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({
+      where: { workspaceId: 'w1' },
+      select: { userId: true },
+      take: 2000,
+    });
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['u1', 'u2'] } },
+      select: { id: true, displayName: true },
+    });
+  });
+
+  it('the two lines are read: the same row is auto under lower thresholds and doubt under the shipped ones', async () => {
+    const stored = [match('Anna Petrova', 'u1', 0.91, 0.3)];
+
+    const lower = await reader({ row: { speakerMatches: stored } }).notes.get(session, 'n1');
+    expect(lower.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null });
+
+    // `.env.example`'s 1.0/1.0: the identical row is only a question.
+    const shipped = await reader({
+      row: { speakerMatches: stored },
+      env: { SPEAKER_AUTO_THRESHOLD: 1, SPEAKER_AUTO_MARGIN: 1 },
+    }).notes.get(session, 'n1');
+    expect(shipped.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
+  });
+
+  it('a match naming someone who is no longer a member is dropped from both the rows and matches', async () => {
+    const { prisma, notes } = reader({
+      row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3), match('Ivan', 'u2', 0.91, 0.3)] },
+      members: [{ userId: 'u1', workspaceId: 'w1' }],
+      users: [anna],
+    });
+
+    const { note } = await notes.get(session, 'n1');
+
+    expect(note.matches!.map((row) => row.userId)).toEqual(['u1']);
+    // Ivan keeps his label: no member carries his name, so no suggestion is invented either.
+    expect(note.speakers!.find((speaker) => speaker.label === 'Ivan')).toEqual({
+      label: 'Ivan',
+      userId: null,
+      source: null,
+      suggestedUserId: null,
+    });
+  });
+
+  it('a malformed stored array is silence — no rows, and no membership query to resolve them against', async () => {
+    const { prisma, notes } = reader({ row: { speakerMatches: [{ label: 'Anna Petrova', confidence: 0.91 }] } });
+
+    const { note } = await notes.get(session, 'n1');
+
+    expect(note.speakers).toEqual([]);
+    expect(note.matches).toEqual([]);
+    expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+
+  it('an unfiled note resolves nobody — every label stays unknown — and asks no membership question', async () => {
+    const { prisma, notes } = reader({
+      row: { workspaceId: null, speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3)] },
+    });
+
+    const { note } = await notes.get(session, 'n1');
+
+    // The trap this guards: `memberNames(prisma, null)` would ask every workspace
+    // this person holds, so the null workspace must short-circuit. The labels
+    // themselves are the transcript's, and they stay: nobody is resolved.
+    expect(note.speakers!.map((speaker) => [speaker.label, speaker.userId, speaker.suggestedUserId])).toEqual([
+      ['Anna Petrova', null, null],
+      ['Ivan', null, null],
+      ['Speaker 3', null, null],
+    ]);
+    expect(note.matches).toEqual([]);
+    expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it('no labels or no stored answer costs no membership query either', async () => {
+    for (const row of [
+      { transcript: [{ i: 0, start: 0, end: 1, text: 'Nobody is labelled here.' }], speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3)] },
+      { speakerMatches: [] },
+      { speakerMatches: null },
+    ]) {
+      const { prisma, notes } = reader({ row });
+      const { note } = await notes.get(session, 'n1');
+      expect(note.speakers, JSON.stringify(row)).toEqual([]);
+      expect(note.matches, JSON.stringify(row)).toEqual([]);
+      expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+      expect(prisma.user.findMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a write that answers the note carries the pair too — every detail-shaped answer goes through one `detail()`', async () => {
+    // The participants PUT is the cheapest other door; `speakers` and `matches`
+    // must not be a detail GET's private luxury.
+    const { row, notes } = reader({
+      row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3)] },
+      members: [{ userId: 'u1', workspaceId: 'w1' }],
+      users: [anna],
+    });
+
+    const answer = await notes.saveParticipants(session, 'n1', [{ name: 'Anna', email: 'anna@example.com' }]);
+
+    // One row per label, the first resolved from the stored answer — the same
+    // three rows a detail GET returns.
+    expect(answer.note.speakers).toHaveLength(3);
+    expect(answer.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null });
+    expect(answer.note.matches).toHaveLength(1);
+    // The stored row is untouched by the read: only the participants column moved.
+    expect(row.speakerMatches).toHaveLength(1);
   });
 });

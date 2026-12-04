@@ -4,6 +4,13 @@
 // input is checked, and every date on the wire is an ISO string, as in `memos`.
 
 /**
+ * A note's speaker rows are the memo's types (#1573): one `resolveSpeakers`
+ * ladder serves both, and a note-specific copy would drift from its return.
+ * Self-reference is this package's cross-domain convention.
+ */
+import type { MemoSpeaker, SpeakerMatch } from '@knowledge/contracts/memos';
+
+/**
  * One format list, not two: a note's audio is captured by the same speech
  * pipeline memos use, with one set of ceilings, so a format memos take is a
  * format notes take. Re-exported rather than copied — two arrays would drift
@@ -303,6 +310,19 @@ export interface NoteInfo {
 
 export interface NoteDetail extends NoteInfo {
   transcript: NoteSegment[] | null;
+  /**
+   * One row per speaker label the transcript carries (#1573), resolved from
+   * `notes.speaker_matches` and re-checked against the note's workspace members
+   * on every detail-shaped answer. `confirmed` and `remembered` cannot occur: a
+   * note has no choices column, so corrections stay memo-only.
+   */
+  speakers?: MemoSpeaker[];
+  /**
+   * The stored machine answers behind `speakers`, filtered to current members —
+   * the confidence a chip prints. `MemoDetailResponse.matches` is the memo's
+   * half of the same contract.
+   */
+  matches?: SpeakerMatch[];
   /**
    * The note's references as stored. Filled only by `GET /v1/notes/:id`; a
    * create, a patch and a re-audit answer the note alone, so this is absent

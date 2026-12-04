@@ -17,6 +17,16 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **A note detail shows the same call-participant panel as a memo, read-only (#1573).** `GET /v1/notes/:id` —
+  and every detail-shaped answer — gains `speakers` and `matches`: one row per transcript label, resolved by the
+  one `resolveSpeakers` ladder from `notes.speaker_matches`, and the stored machine answers filtered to current
+  members of the note's workspace, which is the confidence a chip prints. A note has no choices column and no
+  write route, so the panel offers no Select, no Confirm / Not them and no enrollment link, and `confirmed` and
+  `remembered` cannot occur there. The memo panel now wraps at phone widths — the Select takes its own line below
+  `sm`, and the name is never squeezed to zero — and the shared speaker/participant vocabulary moved to a root
+  `speakers.*` namespace, with the confidence's visible number hidden from a screen reader and its sentence read
+  in its place.
+
 - **The speaker rail answers its own questions: Confirm, "Not them", and an enrollment link (#1571).** Every
   `auto` match and every suggestion now carries two buttons that write the choice through `PUT
   /v1/memos/:id/speakers` — Confirm names the person, Not them stores a `null` choice that silences that label's

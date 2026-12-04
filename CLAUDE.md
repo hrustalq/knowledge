@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Operating manual for agents working in this repository. Dynamic Knowledge Platform: a graph + semantic documentation store with a REST API, a GitLab-style revision DAG and an MCP interface for agents. This file is the always-on subset — read it before a change and follow it. The full code-level rules and gotchas are [`docs/architecture/conventions.md`](docs/architecture/conventions.md), one row per feature is [`docs/architecture/feature-map.md`](docs/architecture/feature-map.md), and the narrative is [`docs/`](docs/README.md).
+Operating manual for agents working in this repository. Dynamic Knowledge Platform: a graph + semantic documentation store with a REST API, a GitLab-style revision DAG and an MCP interface for agents. This file is the always-on subset: read it before a change. The full code-level rules and gotchas are [`docs/architecture/conventions.md`](docs/architecture/conventions.md), one row per feature is [`docs/architecture/feature-map.md`](docs/architecture/feature-map.md), and the narrative is [`docs/`](docs/README.md).
 
 ## Stack
 
@@ -25,7 +25,7 @@ Versions are read from the `package.json` files — never invent one, and never 
 The root `Makefile` is the entry point — `make help` lists every target.
 
 ```bash
-make help               # every target with its one-line description
+make help               # every target, with its description
 make setup              # first-time: env files -> pnpm install -> infra -> migrations -> build
 make dev                # infra + api :3000 (Swagger /docs) + web :5173 + admin (open :5173/admin) + worker
 make kill               # kill this repo's dev processes; kill-all also stops infra
@@ -61,7 +61,7 @@ Per workspace: `pnpm --filter @knowledge/api run dev`, `pnpm --filter @knowledge
 
 ## Testing
 
-- `make verify` is the gate before every push, and `.husky/pre-push` runs it. It is `check` minus `build` and the bundle budget. **Never run `make check` with a dev server up**: its `build` rewrites `apps/api/dist` under the running `nest start --watch` and takes :3000 and :5173 down.
+- `make verify` is the gate before every push, and `.husky/pre-push` runs it: `db-generate`, `lint`, `typecheck`, `deps`, `test`. `make check` is the same list plus `build` (which runs `prisma generate` itself) and the web bundle budget. **Never run `make check` with a dev server up**: its `build` rewrites `apps/api/dist` under the running `nest start --watch` and takes :3000 and :5173 down.
 - Unit specs are `apps/api/test/*.spec.ts`, run by vitest. The API's typecheck (`tsconfig.build.json`) excludes `test/`, so a spec is proven by its run, not by the typecheck.
 - `*.e2e-spec.ts` runs under `vitest.config.e2e.ts` against live infrastructure, is **not** in `make verify`, and is run with `pnpm --filter @knowledge/api run test:e2e`.
 - Web component behaviour is Playwright in `apps/web/e2e/`, never a vitest `.vue` spec.
@@ -93,7 +93,7 @@ Each holds on every change; the detail is in [`conventions.md`](docs/architectur
 - Branch `<type>/<N>-<slug>` off `dev`, open the PR into `dev`, squash-merge. **Never commit to `dev` or `main`.**
 - Commit subject `<type>(<scope>): <subject>`; the PR title becomes the squash commit, so it has to read well.
 - A notable change carries a `CHANGELOG.md` entry in the same PR; a docs-only, test-only or dependency-bump PR carries none.
-- Release: bump on `dev`, a promotion PR `dev` → `main` merged with `--merge` (never squash), then the `vX.Y.Z` tag on `origin/main` — the tag is the deploy. The runbook is `CONTRIBUTING.md` + `docs/versioning.md`.
+- Release: the bump is its own PR into `dev` (`chore/release-vX.Y.Z`), then a `dev` → `main` promotion PR merged with `--merge` (never squash), then the `vX.Y.Z` tag — the tag is the deploy. Runbook: `CONTRIBUTING.md` + `docs/versioning.md`.
 - Every PR gets the independent two-axis review (spec and work) before it is opened: [`.agents/skills/ship-feature/SKILL.md`](.agents/skills/ship-feature/SKILL.md).
 
 ## Boundaries
@@ -115,7 +115,7 @@ The full list is [`conventions.md`](docs/architecture/conventions.md#gotchas); t
 - `AUTH_MODE=none` makes every request the dev principal (the zero UUID): test ACLs and merge gates with a bootstrapped key, and remember `make auth-bootstrap` creates a **platform admin**.
 - Relation edges are never deleted on reindex or by a person — expire or retract them — and every edge type is validated against `RELATION_EDGE_TYPES`, because the name is SQL-interpolated.
 - A new `AUDIT_ACTIONS` value needs en/ru labels **and** a literal `action: '<value>'` in `src`; a ternary does not count.
-- The two TypeScript aliases must not be "tidied": `tsc` drops to 6 and the typecheck loses its speedup.
+- The two TypeScript aliases must not be "tidied": `tsc` falls back to TypeScript 6 and the typecheck loses its speedup.
 
 ## Where the details live
 

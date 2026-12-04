@@ -569,6 +569,8 @@ describe('speaker sampling quality (#1576)', () => {
     square[0] = 0.2;
     square[1] = 0.2;
     expect(pcmLevel(square)!.mean).toBeCloseTo(20 * Math.log10(Math.sqrt(0.08 / 4)), 6);
+    // Peak is max|x|, which the mean above cannot stand in for: −13.98 dB against −17.0 dB here.
+    expect(pcmLevel(square)!.max).toBeCloseTo(20 * Math.log10(0.2), 6);
     expect(pcmLevel(new Float32Array(0))).toBeNull();
     expect(pcmLevel(constant(0))).toBeNull();
     expect(pcmLevel(Float32Array.from([0.1, Number.NaN]))).toBeNull();

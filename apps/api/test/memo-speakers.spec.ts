@@ -270,15 +270,22 @@ describe('resolveSpeakers roster guardrails (#1576)', () => {
     const three = ['Vera', 'Nina', 'Oleg'];
     const four = [...three, 'Polina'];
     const held = resolve(three, {}, [], voiceRows(three), roster(2));
-    expect(Object.values(held).every((speaker) => speaker.source === 'auto' && speaker.userId === 'u-anna')).toBe(true);
+    expect(Object.keys(held)).toEqual(three);
+    for (const label of three) {
+      expect(held[label]).toEqual({ label, userId: 'u-anna', source: 'auto', suggestedUserId: null });
+    }
 
     const suppressed = resolve(four, {}, [], voiceRows(four), roster(2));
     for (const label of four) {
       expect(suppressed[label]).toEqual({ label, userId: null, source: null, suggestedUserId: 'u-anna' });
     }
 
-    // No roster is no statement: the same four labels keep today's auto answer.
-    expect(resolve(four, {}, [], voiceRows(four)).Polina).toMatchObject({ userId: 'u-anna', source: 'auto' });
+    // No roster is no statement: the same four labels are all auto, as today.
+    const unguarded = resolve(four, {}, [], voiceRows(four));
+    expect(Object.keys(unguarded)).toEqual(four);
+    for (const label of four) {
+      expect(unguarded[label]).toEqual({ label, userId: 'u-anna', source: 'auto', suggestedUserId: null });
+    }
   });
 
   it('keeps a human or exact answer above the guest rule', () => {

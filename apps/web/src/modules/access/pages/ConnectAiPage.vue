@@ -49,7 +49,6 @@ import { Checkbox } from '@knowledge/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -98,6 +97,8 @@ function projectName(id: string): string {
 }
 
 const revoking = ref<ApiKeyInfo | null>(null)
+/** One revoke in flight: the dialog stays open until the request settles, and cannot be fired twice. */
+const revokingNow = ref(false)
 
 /**
  * Where what a key proposed is reviewed (issue #235): the captures inbox
@@ -111,7 +112,8 @@ function capturesOf(key: ApiKeyInfo): string | null {
 
 async function revoke() {
   const key = revoking.value
-  if (!key) return
+  if (!key || revokingNow.value) return
+  revokingNow.value = true
   try {
     await api.delete('/v1/me/api-keys/{keyId}', { path: { keyId: key.id } })
     keys.value = keys.value.filter((k) => k.id !== key.id)
@@ -124,6 +126,7 @@ async function revoke() {
   } catch (e) {
     toast.error((e as Error).message || t('connect.keys.revokeFailed'))
   } finally {
+    revokingNow.value = false
     revoking.value = null
   }
 }
@@ -525,9 +528,12 @@ const canManageFeatures = usePermission('workspace:admin')
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{{ t('common.cancel') }}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" @click="revoke">
+          <!-- A plain Button, not AlertDialogAction: that one closes on press and
+               nulls the target before `revoke` reads it. This stays open until
+               the request settles (the captures delete does the same). -->
+          <Button variant="destructive" :disabled="revokingNow" @click="revoke">
             {{ t('connect.keys.revoke') }}
-          </AlertDialogAction>
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

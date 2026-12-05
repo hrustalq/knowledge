@@ -12,6 +12,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { Search } from 'lucide-vue-next'
 import { accessLabel, endpoints } from '@/modules/help/docs/bundle'
+import { createLocalSearch } from '@/shared/utils/local-search'
 import { Input } from '@knowledge/ui/input'
 
 const { t } = useI18n()
@@ -20,16 +21,31 @@ const tags = [...new Set(endpoints.map((e) => e.tag))].sort()
 const tag = ref<string | null>(null)
 const query = ref('')
 
+/** The five methods a query can name outright; anything else is prose. */
+const METHOD_QUERY = /^(get|post|put|patch|delete)$/i
+
+// Path outweighs the description, so `/v1/documents` leads the rows whose
+// summary mentions documents (#1605).
+const searchEndpoints = computed(() =>
+  createLocalSearch(endpoints, {
+    allWords: true,
+    keys: [
+      { name: 'path', weight: 2 },
+      { name: 'summary', weight: 1 },
+    ],
+  }),
+)
+
 const shown = computed(() => {
-  const needle = query.value.trim().toLowerCase()
-  return endpoints.filter(
-    (endpoint) =>
-      (!tag.value || endpoint.tag === tag.value) &&
-      (!needle ||
-        endpoint.path.toLowerCase().includes(needle) ||
-        endpoint.summary.toLowerCase().includes(needle) ||
-        endpoint.method.toLowerCase() === needle),
-  )
+  const needle = query.value.trim()
+  const scoped = tag.value ? endpoints.filter((endpoint) => endpoint.tag === tag.value) : endpoints
+  if (!needle) return scoped
+  // An exact method name is the one branch (#1605): `get` lists the GET rows
+  // and nothing whose path merely spells it.
+  if (METHOD_QUERY.test(needle)) return scoped.filter((endpoint) => endpoint.method === needle.toUpperCase())
+  return searchEndpoints.value(needle)
+    .map((hit) => hit.item)
+    .filter((endpoint) => !tag.value || endpoint.tag === tag.value)
 })
 
 /** Method colour carries the risk, so a destructive route reads as one. */

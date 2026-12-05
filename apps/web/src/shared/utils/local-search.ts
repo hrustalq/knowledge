@@ -47,6 +47,14 @@ export interface LocalSearchOptions {
   keys: readonly LocalSearchKey[]
   /** Overrides {@link LOCAL_SEARCH_THRESHOLD} for this dataset. */
   threshold?: number
+  /**
+   * Require every word of the query to match somewhere in the row, instead of
+   * the whole query as one fuzzy phrase. A list filter wants this: `alpha
+   * workflow` must keep the workflow named that, where a whole-phrase search
+   * also admits every other workflow that shares the word “workflow”. The
+   * palette and the `/` menu leave it off — they rank fragments.
+   */
+  allWords?: boolean
 }
 
 export interface LocalSearchTextOptions<T> {
@@ -54,6 +62,8 @@ export interface LocalSearchTextOptions<T> {
   text: (item: T) => string
   /** Overrides {@link LOCAL_SEARCH_THRESHOLD} for this dataset. */
   threshold?: number
+  /** Same rule as {@link LocalSearchOptions} — every word must match. */
+  allWords?: boolean
 }
 
 type Options<T> = LocalSearchOptions | LocalSearchTextOptions<T>
@@ -111,6 +121,7 @@ export function createLocalSearch<T>(items: readonly T[], options: Options<T>): 
     includeScore: true,
     includeMatches: true,
     findAllMatches: true,
+    ...(options.allWords ? { useTokenSearch: true, tokenMatch: 'all' as const } : {}),
   })
 
   return (query) => {

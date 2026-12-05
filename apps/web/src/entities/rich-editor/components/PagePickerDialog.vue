@@ -9,6 +9,7 @@
  */
 import { useI18n } from 'vue-i18n'
 import { labelFor } from '@/shared/i18n/labels'
+import { createLocalSearch } from '@/shared/utils/local-search'
 import { computed, nextTick, ref, watch } from 'vue'
 import { FileText } from 'lucide-vue-next'
 import {
@@ -36,11 +37,10 @@ const query = ref('')
 const index = ref(0)
 const inputEl = ref<InstanceType<typeof Input> | null>(null)
 
+const searchPages = computed(() => createLocalSearch(props.pages, { keys: [{ name: 'title' }], allWords: true }))
 const matches = computed(() => {
-  const needle = query.value.trim().toLowerCase()
-  const list = needle
-    ? props.pages.filter((p) => p.title.toLowerCase().includes(needle))
-    : props.pages
+  const needle = query.value.trim()
+  const list = needle ? searchPages.value(needle).map((hit) => hit.item) : props.pages
   return list.slice(0, 50)
 })
 

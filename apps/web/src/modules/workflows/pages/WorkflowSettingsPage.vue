@@ -36,6 +36,7 @@ import { getProjectId, getWorkspaceId } from '@/shared/api/api'
 import { usePermission } from '@/stores/permissions'
 import { useWorkflowsStore } from '@/entities/workflow'
 import { revealStackedPane } from '@/shared/utils/reveal-pane'
+import { createLocalSearch } from '@/shared/utils/local-search'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Skeleton } from '@knowledge/ui/skeleton'
@@ -74,10 +75,10 @@ onMounted(() => void store.ensureLoaded())
 const FILTER_THRESHOLD = 8
 const filter = ref('')
 
+const searchWorkflows = computed(() => createLocalSearch(workflows.value, { keys: [{ name: 'name' }], allWords: true }))
 const visible = computed(() => {
-  const q = filter.value.trim().toLowerCase()
-  if (!q) return workflows.value
-  return workflows.value.filter((w) => w.name.toLowerCase().includes(q))
+  const q = filter.value.trim()
+  return q ? searchWorkflows.value(q).map((hit) => hit.item) : workflows.value
 })
 
 /**

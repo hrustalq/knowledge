@@ -64,12 +64,10 @@ export function toolCallLabel(
   if (!parsed) return undefined;
   if (QUERY_TOOLS.has(tool)) return clip(text(parsed.query));
   if (tool === 'web_fetch') return clip(hostAndPath(text(parsed.url)));
-  if (tool === 'code_search') {
-    return clip(text(parsed.query) ?? text(parsed.path));
-  }
-  if (CODE_PATH_TOOLS.has(tool)) {
-    return clip(text(parsed.path) ?? text(parsed.query));
-  }
+  // No fallback between a tool's own arguments: a target the call did not name
+  // is missing, not the next-best argument it happens to carry.
+  if (tool === 'code_search') return clip(text(parsed.query));
+  if (CODE_PATH_TOOLS.has(tool)) return clip(text(parsed.path));
   return undefined;
 }
 

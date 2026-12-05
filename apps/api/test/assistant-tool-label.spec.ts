@@ -120,6 +120,21 @@ describe('toolCallLabel', () => {
     ).toBe('createHmac');
   });
 
+  it('never substitutes another argument for a target the call did not name', () => {
+    // A blank query with a path beside it is not a search for that path; a
+    // query on a read tool is not the file it read.
+    expect(
+      toolCallLabel('code_search', args({ connectorId: 'c-1', path: 'src/a.ts' }), {
+        sources: [],
+      }),
+    ).toBeUndefined();
+    expect(
+      toolCallLabel('code_read', args({ connectorId: 'c-1', query: 'createHmac' }), {
+        sources: [],
+      }),
+    ).toBeUndefined();
+  });
+
   it('returns undefined for an unknown tool, unparseable arguments and a blank target', () => {
     expect(toolCallLabel('mark_outdated', args({ documentId: PAGE_ID }), { sources: [] }))
       .toBeUndefined();

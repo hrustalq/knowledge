@@ -143,6 +143,17 @@ test('two calls show no control at all', async ({ page }) => {
   await expect(moreControl(page)).toHaveCount(0)
 })
 
+test('a control over only successful calls keeps its neutral tone', async ({ page }) => {
+  await openThread(page, TOOL_CALLS.slice(0, 4))
+
+  await expect(moreControl(page)).toHaveText('+2')
+  await expect(moreControl(page)).toHaveAccessibleName('2 more tool calls')
+  // The destructive tone and the cross belong to a hidden failure, not to the
+  // control itself: this fixture has none, and both must stay off.
+  await expect(moreControl(page)).not.toHaveClass(/kn-tool-more-failed/)
+  await expect(moreControl(page).locator('svg')).toHaveCount(0)
+})
+
 test('an inline chip names its target in the tooltip, not the raw arguments', async ({ page }) => {
   await openThread(page)
 
@@ -152,7 +163,7 @@ test('an inline chip names its target in the tooltip, not the raw arguments', as
   await expect(chips.nth(0)).toHaveAttribute('title', `Searched the workspace · «${QUERY}»`)
   await expect(chips.nth(1)).toHaveAttribute('title', `Read a page · «${PAGE_TITLE}»`)
   // No JSON anywhere on the default reading — attributes included.
-  await expect(page.locator('.kn-msg footer [title*="documentId"]')).toHaveCount(0)
+  await expect(page.locator('.kn-msg footer [title^="{"]')).toHaveCount(0)
 })
 
 test('the pointer opens the panel with every call in order, and leaving it closes the panel', async ({ page }) => {
@@ -218,7 +229,7 @@ test('a thread persisted before labels shows the verb alone, never the JSON', as
   // old row actually stored.
   await expect(chips.nth(0)).toHaveAttribute('title', 'Searched the workspace')
   await expect(chips.nth(1)).toHaveAttribute('title', 'Read a page')
-  await expect(page.locator('.kn-msg footer [title*="documentId"]')).toHaveCount(0)
+  await expect(page.locator('.kn-msg footer [title^="{"]')).toHaveCount(0)
   await expect(moreControl(page)).toHaveCount(0)
 })
 

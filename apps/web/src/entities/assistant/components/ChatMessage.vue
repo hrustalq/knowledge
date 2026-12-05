@@ -660,8 +660,9 @@ function saveEdit() {
                         >{{ tc.label }}</span
                       >
                       <!-- Debugging detail, not the default reading: the model's
-                           own arguments, reachable by keyboard and touch as well
-                           as through the row's title. -->
+                           own arguments, reachable by keyboard and touch and by
+                           the row's `tc.arguments` title. The label line above
+                           keeps its own full-text title for a clamped name. -->
                       <details v-if="tc.arguments" class="mt-0.5">
                         <summary
                           class="w-fit cursor-pointer text-[0.6875rem] leading-snug text-muted-foreground/80 select-none hover:text-muted-foreground"

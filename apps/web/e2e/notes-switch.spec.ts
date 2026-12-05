@@ -47,6 +47,9 @@ const UNAVAILABLE: NoteZoomLinkResponse | NoteSlackLinkResponse = {
  */
 const MEMBER_GRANTS = {} as MePermissionsResponse
 
+/** A note id the switch-off state never reads: with notes off the page draws its way out from `/me` alone. */
+const UNREAD_NOTE = '00000000-0000-4000-8000-000000000000'
+
 /** The workspace this gate owns, with its purpose answered (a fresh workspace's admin is sent to /setup/purpose until it is). */
 let ownedWorkspace: { workspaceId: string; name: string } | null = null
 /** The switch as this run found it — null while unknown; the teardown restores only an observed state. */
@@ -139,14 +142,16 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
-  // The workspace this run created is its own to remove. The switch goes back to
-  // the state this run observed — except in the ceiling run, where `/me` reports
-  // the effective false and cannot tell the stored row from the ceiling, and the
-  // database is the gate's own throwaway.
+  // The workspace this run created is its own to remove.
   if (ownedWorkspace) {
     await request.delete(`${API}/v1/workspaces/${ownedWorkspace.workspaceId}?confirm=${encodeURIComponent(ownedWorkspace.name)}`)
   }
-  if (!CEILING && switchWasEnabled === false) await switchNotes(request, false)
+  // The switch is the person's: put back exactly the state this run found,
+  // whichever way a failed case left it, and write nothing when the read that
+  // would have told us never answered. The ceiling run is the exception — there
+  // `/me` reports the effective false and cannot tell the stored row from the
+  // ceiling, and the database is the gate's own throwaway.
+  if (!CEILING && switchWasEnabled !== null) await switchNotes(request, switchWasEnabled)
 })
 
 /* ------------------------------------------------ the page, as each role */
@@ -165,7 +170,10 @@ test.describe('the page', () => {
       await expect(page.getByRole('heading', { name: 'Features', level: 1 })).toBeVisible()
       await expect(notesSwitch(page)).toBeVisible()
       await expect(page.getByText('Your notes are in the sidebar, under Notes.')).toBeVisible()
-      // The workspace half is the admin's, exactly as before the route opened.
+      // The workspace half is the admin's, exactly as before the route opened:
+      // the purpose form is there (one form, the page's own) and both of its
+      // sections render inside it.
+      await expect(page.locator('form')).toHaveCount(1)
       await expect(page.getByRole('heading', { name: 'Purpose', level: 2 })).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Sections', level: 2 })).toBeVisible()
       await expect(page.getByText('Only a workspace admin can change which sections are shown.')).toHaveCount(0)
@@ -254,8 +262,11 @@ test.describe('the write', () => {
     await expect(page).toHaveURL(/\/settings\/features$/)
 
     // And a note's own page carries the same way out — no id is read while the
-    // switch is off, so a note that does not exist is enough to draw it.
-    await page.goto('/notes/00000000-0000-4000-8000-000000000000')
+    // switch is off, so a note that does not exist is enough to draw it. The
+    // URL assertion is what keeps the library's identical link from standing in
+    // for this page's: a redirect back to `/notes` would find the same text.
+    await page.goto(`/notes/${UNREAD_NOTE}`)
+    await expect(page).toHaveURL(new RegExp(`/notes/${UNREAD_NOTE}$`))
     const detail = page.getByRole('link', { name: 'Open the notes setting' })
     await expect(detail).toHaveAttribute('href', '/settings/features')
     await detail.click()
@@ -291,8 +302,8 @@ test.describe('the server ceiling', () => {
   test('a stored true that /me reports false shows the server-off state, never a success toast', async ({ page }) => {
     await page.goto('/settings/features')
     const toggle = notesSwitch(page)
-    // The stored row is already `true` (the switch-on run wrote it); the ceiling
-    // makes `/me` report the effective false, which is what the person sees.
+    // The click stores `true` (whatever the row held), while the ceiling keeps
+    // `/me` reporting the effective false — the state the person sees.
     await expect(toggle).not.toBeChecked()
 
     const sent = page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().includes('/v1/me/notes'))

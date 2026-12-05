@@ -136,7 +136,7 @@ test('1440 · two tabs, the notes library first, recordings on ?tab=memos, and B
   // The memos tab is the current recordings list: this run's memo, and the
   // notes library is unmounted rather than hidden.
   await expect(page.locator(`a[href="/memos/${memoId}"]`)).toContainText(MEMO_TITLE)
-  await expect(page.getByPlaceholder('Search your notes')).toHaveCount(0)
+  await expect(page.getByPlaceholder('Search your own words…')).toHaveCount(0)
 
   // The default tab clears the parameter, and each switch replaces: Back leaves
   // the page rather than walking the tabs tried on the way here.
@@ -166,6 +166,13 @@ test('390 · both tabs switch, and neither body scrolls the page sideways', asyn
   expect(memos.document, `the memos tab overflows at 390px (${memos.document} > ${memos.viewport})`).toBeLessThanOrEqual(
     memos.viewport,
   )
+
+  // And back: the strip switches both ways at this width too, and the default
+  // tab still clears the parameter.
+  await page.getByRole('tab', { name: 'Notes' }).click()
+  await expect(page.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator(`a[href="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
+  expect(new URL(page.url()).searchParams.has('tab'), 'the default tab did not clear ?tab=').toBe(false)
 })
 
 test('/memos lands on the recordings tab, with the rest of its query', async ({ page }) => {

@@ -155,6 +155,15 @@ jobs:
       - name: Note ingest e2e
         run: pnpm --filter @knowledge/api run test:e2e note-ingest
 
+      # Workspace deletion (#479, #1522): the spec seeds two notes and proves a
+      # workspace delete keeps them, unfiles the filed one and keeps its
+      # reference. Its name matches neither filter above — `workspace-delete`
+      # is not a substring of `notes-` or `note-ingest` — so nothing collected
+      # it, and a teardown that started deleting notes would ship green. It
+      # needs only the infra and env this job already has.
+      - name: Workspace delete e2e
+        run: pnpm --filter @knowledge/api run test:e2e workspace-delete --no-file-parallelism
+
       # From each app's own directory: the API writes its i18n types relative to cwd.
       # The worker goes first: it creates the graph schema, and the SSR pass
       # reads the graph, so the web cannot render before the schema exists.

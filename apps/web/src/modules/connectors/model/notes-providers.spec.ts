@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { CONNECTIONS_TAB } from './oauth-landing'
 
 /**
  * The personal connection rows' model (#1494, #1595, docs/features/88
@@ -8,6 +7,10 @@ import { CONNECTIONS_TAB } from './oauth-landing'
  * The rows are this file's whole subject, so each transition is pinned where it
  * can be — `apps/web`'s vitest has no Vue plugin and no DOM, which is why the
  * model carries every rule and the component only calls it.
+ *
+ * The return path the authorize read asks for is pinned as a literal, not as
+ * the shared constant: it is the wire contract the API signs into the OAuth
+ * state, and a constant asserted against itself would pass over a wrong value.
  */
 vi.mock('@/shared/api/client', () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }))
 const { api } = await import('@/shared/api/client')
@@ -55,7 +58,7 @@ describe('the two adapters', () => {
     expect(get.mock.calls.map((call) => call[0])).toEqual(['/v1/zoom', '/v1/zoom/authorize'])
     // The authorize read signs the Connections tab as the return path (#1595):
     // without it the API's own fallback is `/notes`, a page with no card.
-    expect(get.mock.calls[1]?.[1]).toEqual({ query: { returnTo: CONNECTIONS_TAB } })
+    expect(get.mock.calls[1]?.[1]).toEqual({ query: { returnTo: '/settings/connectors?tab=connections' } })
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/v1/zoom/check'])
     expect(remove.mock.calls.map((call) => call[0])).toEqual(['/v1/zoom'])
   })
@@ -76,7 +79,7 @@ describe('the two adapters', () => {
     await slack.disconnect()
 
     expect(get.mock.calls.map((call) => call[0])).toEqual(['/v1/slack', '/v1/slack/authorize'])
-    expect(get.mock.calls[1]?.[1]).toEqual({ query: { returnTo: CONNECTIONS_TAB } })
+    expect(get.mock.calls[1]?.[1]).toEqual({ query: { returnTo: '/settings/connectors?tab=connections' } })
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/v1/slack/check'])
     expect(remove.mock.calls.map((call) => call[0])).toEqual(['/v1/slack'])
   })

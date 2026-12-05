@@ -13,6 +13,18 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Added
+
+- **⌘P opens a quick navigator over pages and destinations (#1602).** One chord — and the
+  topbar's *Go to…* button, for platforms that reserve it — opens a title index of every page
+  the caller may open in the active workspace, across all projects, with the project and parent
+  trail on each row and fuzzy matching in Latin or Cyrillic (`устн` finds «Установка
+  окружения»). Recent pages lead an empty field. `GET /v1/documents/nav` answers the index
+  under the tree's own visibility rule, is fetched once per workspace per session and is
+  invalidated by document events, never per keystroke.
+
 ## [0.66.0] — 2026-12-05
 
 ### Added

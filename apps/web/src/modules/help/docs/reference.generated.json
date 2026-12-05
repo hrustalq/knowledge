@@ -3552,6 +3552,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/documents/nav",
+      "tag": "documents",
+      "summary": "Title index of every page the caller may open, for the ⌘P quick navigator",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/documents/tree",
       "tag": "documents",
       "summary": "Document hierarchy (feature 08). Omit depth for the whole tree; pass depth=1 to walk it a level at a time",

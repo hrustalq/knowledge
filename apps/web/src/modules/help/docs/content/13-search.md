@@ -55,6 +55,10 @@ in the answer.
 
 - The **search sheet** in the top bar (`/` or `⌘K`) — as-you-type, scoped to the active
   workspace.
+- The **quick navigator** (`⌘P`, or the topbar's *Go to…* button) — a title index of every
+  page in the workspace plus the app's destinations, matched by a few letters. It is not
+  this endpoint: it never searches content, never ranks by meaning and costs one small
+  request per session rather than one per query.
 - `/search` — the full page, with filters.
 - `knowledge_search` over MCP, with `projectIds` and `tags`.
 - The **assistant**, which uses the same service as a tool and cites what it read.

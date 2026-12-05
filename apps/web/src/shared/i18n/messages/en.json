@@ -143,6 +143,17 @@
     "toggleSidebar": "Toggle navigation",
     "searchPages": "Search pages",
     "searchPagesPlaceholder": "Search pages…",
+    "quickNav": {
+      "title": "Go to…",
+      "description": "Search pages and destinations with a few letters.",
+      "placeholder": "Search pages and destinations…",
+      "open": "Go to a page or destination (⌘P)",
+      "kbd": "⌘P",
+      "recent": "Recent",
+      "pages": "Pages",
+      "destinations": "Destinations",
+      "noResults": "No pages or destinations match."
+    },
     "logOut": "Log out",
     "noRole": "no role",
     "pages": "Pages",

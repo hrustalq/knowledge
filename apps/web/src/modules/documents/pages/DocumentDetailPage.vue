@@ -83,6 +83,7 @@ import type {
 import { getWorkspaceId, relativeTime, statusVariant } from '@/shared/api/api'
 import { whenIdle } from '@/shared/utils/hydration'
 import { singleFlight } from '@/shared/utils/single-flight'
+import { recordRecentPage } from '@/shared/utils/recent-pages'
 import { EXPORT_FORMATS, isOpenIssueStatus, type ExportFormat } from '@knowledge/contracts'
 import { api, apiQueryOptions, fetchApi, useApiMutation } from '@/shared/api/queries'
 import { CollabDraftBadge } from '@/entities/rich-editor'
@@ -287,6 +288,19 @@ const cachedDetail = () =>
 const detail = ref<DocumentDetailResponse | null>(cachedDetail())
 const relations = ref<ListDocumentRelationsResponse['relations'] | null>(null)
 const error = ref<string | null>(null)
+/**
+ * A page that opened is a recent page (#1602), for the palette's empty state.
+ * Watched rather than recorded in `load()`: an SSR-prefetched detail is
+ * already here on the hydrating render, and that visit counts too. A page that
+ * refused the caller never reaches `detail`, so it is never recorded.
+ */
+watch(
+  () => detail.value?.document.documentId,
+  (id) => {
+    if (id) recordRecentPage(id)
+  },
+  { immediate: true },
+)
 /**
  * The API refused this page because it is restricted and the caller was not
  * granted (#76). Not an error — nothing broke — so it gets its own calm state

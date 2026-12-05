@@ -36,6 +36,7 @@ import type {
   DocumentSummary,
   DocumentThreadResponse,
   DocumentTreeResponse,
+  DocumentNavResponse,
   FactsAtResponse,
   FactTimelineResponse,
   FinalizeRevisionResponse,
@@ -257,6 +258,24 @@ export class DocumentsController {
       if (community.size) for (const n of graph.nodes) if (n.kind === 'document' && community.has(n.id)) n.community = community.get(n.id);
     }
     return withAsOf(graph, at);
+  }
+
+  /**
+   * The ⌘P quick navigator's index (#1602): titles across every project of the
+   * workspace, at most `{ documentId, title, projectId, parentId }` per page.
+   * Declared before `@Get(':id')`, like `tree` and `graph` — `nav` would
+   * otherwise parse as a document id.
+   */
+  @Get('nav')
+  @Returns('DocumentNavResponse')
+  @Access('viewer', 'query', { guests: true })
+  @ApiOperation({ summary: 'Title index of every page the caller may open, for the ⌘P quick navigator' })
+  async nav(
+    @CurrentPrincipal() principal: Principal,
+    @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
+  ): Promise<DocumentNavResponse> {
+    const scope = await this.permissions.scopeFor(principal, workspaceId);
+    return this.documents.listNav(scope);
   }
 
   @Get(':id')

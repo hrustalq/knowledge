@@ -64,7 +64,7 @@ export const defaultLiveCacheRules: LiveCacheRule[] = [
   {
     on: 'document.updated',
     patch: patchDocumentQueries,
-    invalidate: () => [['/v1/documents'], ['/v1/documents/tree']],
+    invalidate: () => [['/v1/documents'], ['/v1/documents/tree'], ['/v1/documents/nav']],
   },
   {
     // Page comments (docs/features/15) and the agent replies that land in them
@@ -83,7 +83,15 @@ export const defaultLiveCacheRules: LiveCacheRule[] = [
     // strip from the same rows. The summary is a second key, not a prefix of
     // the first: a query key's leading element is matched whole.
     on: 'document.*',
-    invalidate: () => [['/v1/documents'], ['/v1/documents/tree'], ['/v1/knowledge-health'], ['/v1/knowledge-health/summary']],
+    invalidate: () => [
+      ['/v1/documents'],
+      ['/v1/documents/tree'],
+      // The ⌘P title index (#1602): a create, rename, move or archive shows up
+      // in the palette without a reload.
+      ['/v1/documents/nav'],
+      ['/v1/knowledge-health'],
+      ['/v1/knowledge-health/summary'],
+    ],
   },
   {
     // A branch's shared draft (#80): joined, left, checkpointed or discarded.
@@ -126,6 +134,9 @@ export const defaultLiveCacheRules: LiveCacheRule[] = [
       // Any merge moves a target, and with it every open merge request's 3-way state (#636).
       ['/v1/merge-requests/{id}/conflicts'],
       ...(e.documentId ? [['/v1/documents/{id}/merge-requests', { id: e.documentId }]] : []),
+      // A merge makes a page behind the merge request listed (#1602: it must
+      // then appear in the palette's title index).
+      ['/v1/documents/nav'],
       // A capture's merged/closed state is its merge request's (captureStateFor),
       // so the inbox reads stale the moment one is merged or closed.
       ['/v1/captures'],
@@ -213,7 +224,7 @@ export const defaultLiveCacheRules: LiveCacheRule[] = [
   { on: 'glossary.*', invalidate: () => [['/v1/glossary']] },
   { on: 'template.*', invalidate: () => [['/v1/templates']] },
   // A project rename/delete changes the switcher, and re-scopes the page tree.
-  { on: 'project.*', invalidate: () => [['/v1/projects'], ['/v1/documents'], ['/v1/documents/tree']] },
+  { on: 'project.*', invalidate: () => [['/v1/projects'], ['/v1/documents'], ['/v1/documents/tree'], ['/v1/documents/nav']] },
   { on: 'relations.*', invalidate: (e) => [['/v1/entities'], ...(e.documentId ? [['/v1/documents/{id}/graph', { id: e.documentId }]] : [])] },
   { on: 'branch.created', invalidate: (e) => (e.documentId ? [['/v1/documents/{id}', { id: e.documentId }]] : []) },
   // The inbox. Addressed frames only ever reach their recipient (the server
@@ -231,6 +242,9 @@ export const defaultLiveCacheRules: LiveCacheRule[] = [
     invalidate: () => [
       ['/v1/documents'],
       ['/v1/documents/tree'],
+      // A restriction that now hides a page must drop it from the palette,
+      // and a grant must reveal it (#1602).
+      ['/v1/documents/nav'],
       ['/v1/projects'],
       ['/v1/search'],
       ['/v1/access-requests'],

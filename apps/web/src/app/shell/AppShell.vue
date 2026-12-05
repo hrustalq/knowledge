@@ -12,7 +12,7 @@
  * simply wrong on any route without a trail. `--kn-chrome-h` is published from
  * the chrome actually rendered, and the sub-rails read it.
  */
-import { computed, onBeforeUnmount, ref, useSSRContext, watch, watchEffect } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, useSSRContext, watch, watchEffect } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { FocusScope } from 'reka-ui'
@@ -24,6 +24,7 @@ import { useSidebarStore } from '@/stores/sidebar'
 import { useLayoutStore } from '@/stores/layout'
 import { useSidebarNavStore } from '@/stores/sidebar-nav'
 import { SearchSheet, useSearchUiStore } from '@/modules/documents'
+import { useQuickNavStore } from '@/stores/quick-nav'
 import { useAuthStore } from '@/stores/auth'
 import { useTemplatesStore } from '@/entities/template'
 import { TemplateGalleryDialog } from '@/modules/templates'
@@ -37,6 +38,10 @@ import { slowNavigation } from '@/app/router/navigation'
 
 const route = useRoute()
 const { t } = useI18n()
+
+// The ⌘P palette (#1602): nobody pays for it until the first open — same
+// reason as SearchSheet's async export.
+const QuickNav = defineAsyncComponent(() => import('./QuickNav.vue'))
 
 /**
  * The template gallery (issue #69) is opened from the tree and the editor,
@@ -64,6 +69,20 @@ watch(
   () => searchUi.open,
   (open) => {
     if (open) searchMounted.value = true
+  },
+)
+
+/**
+ * The ⌘P quick navigator (#1602) is the search sheet's sibling: a dialog
+ * nobody pays for until the first open, kept mounted afterwards so closing
+ * still animates.
+ */
+const quickNav = useQuickNavStore()
+const quickNavMounted = ref(false)
+watch(
+  () => quickNav.open,
+  (open) => {
+    if (open) quickNavMounted.value = true
   },
 )
 const sidebar = useSidebarStore()
@@ -354,6 +373,7 @@ function skipToMain() {
       </main>
     </div>
     <SearchSheet v-if="searchMounted" />
+    <QuickNav v-if="quickNavMounted" />
     <TemplateGalleryDialog v-if="galleryMounted" />
     <Toaster />
   </div>

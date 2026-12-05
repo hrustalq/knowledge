@@ -127,6 +127,7 @@ import type {
   DocumentDetailResponse,
   DocumentEmbedsResponse,
   DocumentGraphResponse,
+  DocumentNavResponse,
   DocumentPermissionsResponse,
   DocumentQualityResponse,
   DocumentSourceInfo,
@@ -544,6 +545,7 @@ export interface ContractResponses {
   DocumentDetailResponse: DocumentDetailResponse;
   DocumentEmbedsResponse: DocumentEmbedsResponse;
   DocumentGraphResponse: DocumentGraphResponse;
+  DocumentNavResponse: DocumentNavResponse;
   DocumentPermissionsResponse: DocumentPermissionsResponse;
   DocumentQualityResponse: DocumentQualityResponse;
   DocumentSourceInfo: DocumentSourceInfo;

@@ -21,6 +21,8 @@ import type {
   DocumentSummary,
   DocumentTreeNode,
   DocumentTreeResponse,
+  DocumentNavItem,
+  DocumentNavResponse,
   DocumentAncestorsResponse,
   DocumentAuthorFilter,
   DocumentBacklinksResponse,
@@ -1962,6 +1964,39 @@ export class DocumentsService {
 
     const roots = await this.treeLevel(scope, parentId, Math.max(1, Math.floor(opts.depth!)), levelOf);
     return { workspaceId, projectId: projectId ?? null, parentId, roots };
+  }
+
+  /**
+   * The quick navigator's title index (#1602): every page the caller may open
+   * in the workspace, across all projects, with just enough to draw a row and
+   * resolve its project and parent trail.
+   *
+   * Deliberately not `getTree`: a tree node carries branches, statuses, source
+   * sync and child counts, and the palette needs none of them. The scope is
+   * the eager tree's own (`LISTED_PAGE`, live pages, `visibilityWhere`), so a
+   * page the caller cannot open never appears here either.
+   */
+  async listNav(access: AccessScope): Promise<DocumentNavResponse> {
+    const { workspaceId } = access;
+    const rows = await this.prisma.document.findMany({
+      where: {
+        workspaceId,
+        ...LISTED_PAGE,
+        archivedAt: null,
+        AND: [visibilityWhere(access)],
+      },
+      select: { id: true, title: true, projectId: true, parentId: true },
+      // Ties on title (two pages called "Overview") resolve the same way every
+      // request, so a later refetch does not reorder the list under a pointer.
+      orderBy: [{ title: 'asc' }, { id: 'asc' }],
+    });
+    const pages: DocumentNavItem[] = rows.map((row) => ({
+      documentId: row.id,
+      title: row.title,
+      projectId: row.projectId,
+      parentId: row.parentId,
+    }));
+    return { workspaceId, pages };
   }
 
   /**

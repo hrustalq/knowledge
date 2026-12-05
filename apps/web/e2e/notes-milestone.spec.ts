@@ -453,8 +453,8 @@ test('C · both locales render at both widths, and the heading differs', async (
 
   // Two headings for four renders: the language decides the copy, not the width.
   expect(new Set(seen).size, `the heading did not change with the locale: ${seen.join(' / ')}`).toBe(2)
-  expect(seen).toContain('Notes')
-  expect(seen).toContain('Заметки')
+  expect(seen).toContain('Notes & recordings')
+  expect(seen).toContain('Заметки и записи')
 })
 
 /* ------------------------------------------------------------------ case D */

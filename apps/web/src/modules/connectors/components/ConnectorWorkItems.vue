@@ -40,7 +40,7 @@ const documents = useDocumentsStore()
  * page is a bounded choice from this project, not a hunt through the corpus.
  * The 50-row cap is applied after ranking (#1605), not to the loaded roster.
  */
-const pageSearch = computed(() => createLocalSearch(documents.items, { keys: [{ name: 'title' }] }))
+const pageSearch = computed(() => createLocalSearch(documents.items, { keys: [{ name: 'title' }], allWords: true }))
 
 async function loadPages(q: string): Promise<AutocompleteOption[]> {
   if (!documents.loaded) await documents.fetchList()

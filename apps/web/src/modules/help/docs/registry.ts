@@ -182,7 +182,7 @@ function articleSearchText(article: DocArticle): string {
   )
 }
 
-const articleSearch = createLocalSearch(articles, { text: articleSearchText })
+const articleSearch = createLocalSearch(articles, { text: articleSearchText, allWords: true })
 
 /**
  * Fuzzy search across titles, summaries, headings and bodies (#1605).

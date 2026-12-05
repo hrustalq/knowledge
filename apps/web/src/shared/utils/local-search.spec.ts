@@ -135,6 +135,19 @@ describe('createLocalSearch', () => {
   it('needs keys or a text accessor', () => {
     expect(() => createLocalSearch([{ title: 'Stack' }], { keys: [] })).toThrow(/keys or a text accessor/)
   })
+
+  it('allWords requires every word, where a whole-phrase search is looser', () => {
+    const names = ['Alpha workflow', 'Beta workflow']
+    const phrase = createLocalSearch(names, { text: (title) => title })
+    const words = createLocalSearch(names, { text: (title) => title, allWords: true })
+    // The whole-phrase search lets the leading word fuzzily cover the other
+    // row's; a list filter cannot widen an exact name into its neighbours.
+    expect(found(phrase('Alpha workflow'))).toHaveLength(2)
+    expect(found(words('Alpha workflow'))).toEqual(['Alpha workflow'])
+    // Every word must match, each within its own typo tolerance.
+    expect(found(words('Alphaa workflo'))).toEqual(['Alpha workflow'])
+    expect(found(words('workflow'))).toEqual(['Alpha workflow', 'Beta workflow'])
+  })
 })
 
 describe('fuzzySegments', () => {

@@ -90,8 +90,8 @@ const recentKnown = computed(() => {
   const known = new Set(documents.items.map((d) => d.documentId))
   return recent.value.filter((d) => known.has(d.documentId))
 })
-const recentSearch = computed(() => createLocalSearch(recentKnown.value, { keys: [{ name: 'title' }] }))
-const allSearch = computed(() => createLocalSearch(documents.items, { keys: [{ name: 'title' }] }))
+const recentSearch = computed(() => createLocalSearch(recentKnown.value, { keys: [{ name: 'title' }], allWords: true }))
+const allSearch = computed(() => createLocalSearch(documents.items, { keys: [{ name: 'title' }], allWords: true }))
 
 const filteredRecent = computed(() => {
   const q = query.value.trim()

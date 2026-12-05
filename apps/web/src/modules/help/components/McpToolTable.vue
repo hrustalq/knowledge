@@ -24,6 +24,7 @@ const query = ref('')
 // bundle's catalogue order.
 const searchTools = computed(() =>
   createLocalSearch(mcpTools, {
+    allWords: true,
     keys: [
       { name: 'name', weight: 2 },
       { name: 'description', weight: 1 },

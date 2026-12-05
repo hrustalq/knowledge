@@ -71,7 +71,7 @@ describe('templateSearchText', () => {
     category: 'guide',
   })
   const search = (query: string) =>
-    createLocalSearch([adr, guide], { text: (tpl) => templateSearchText(tpl, tpl === adr ? 'Архитектура' : 'Руководство') })(
+    createLocalSearch([adr, guide], { text: (tpl) => templateSearchText(tpl, tpl === adr ? 'Архитектура' : 'Руководство'), allWords: true })(
       query,
     )
 

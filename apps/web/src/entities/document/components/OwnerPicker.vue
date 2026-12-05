@@ -55,6 +55,7 @@ watch(open, (v) => {
 const active = computed(() => members.value.filter((m) => !m.disabled))
 const searchActive = computed(() =>
   createLocalSearch(active.value, {
+    allWords: true,
     keys: [
       { name: 'displayName', weight: 2 },
       { name: 'email', weight: 1 },

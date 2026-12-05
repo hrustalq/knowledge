@@ -28,6 +28,7 @@ const METHOD_QUERY = /^(get|post|put|patch|delete)$/i
 // summary mentions documents (#1605).
 const searchEndpoints = computed(() =>
   createLocalSearch(endpoints, {
+    allWords: true,
     keys: [
       { name: 'path', weight: 2 },
       { name: 'summary', weight: 1 },

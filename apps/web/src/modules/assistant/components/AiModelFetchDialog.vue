@@ -44,7 +44,7 @@ const ticked = ref(new Set<string>())
 
 const have = computed(() => new Set(props.existing))
 // A `string[]` dataset, so the wrapper's `text` option rather than a shim row.
-const searchCodes = computed(() => createLocalSearch(codes.value, { text: (code) => code }))
+const searchCodes = computed(() => createLocalSearch(codes.value, { text: (code) => code, allWords: true }))
 const shown = computed(() => {
   const needle = filter.value.trim()
   return needle ? searchCodes.value(needle).map((hit) => hit.item) : codes.value

@@ -37,7 +37,7 @@ const query = ref('')
 const index = ref(0)
 const inputEl = ref<InstanceType<typeof Input> | null>(null)
 
-const searchPages = computed(() => createLocalSearch(props.pages, { keys: [{ name: 'title' }] }))
+const searchPages = computed(() => createLocalSearch(props.pages, { keys: [{ name: 'title' }], allWords: true }))
 const matches = computed(() => {
   const needle = query.value.trim()
   const list = needle ? searchPages.value(needle).map((hit) => hit.item) : props.pages

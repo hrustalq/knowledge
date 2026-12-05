@@ -75,7 +75,7 @@ onMounted(() => void store.ensureLoaded())
 const FILTER_THRESHOLD = 8
 const filter = ref('')
 
-const searchWorkflows = computed(() => createLocalSearch(workflows.value, { keys: [{ name: 'name' }] }))
+const searchWorkflows = computed(() => createLocalSearch(workflows.value, { keys: [{ name: 'name' }], allWords: true }))
 const visible = computed(() => {
   const q = filter.value.trim()
   return q ? searchWorkflows.value(q).map((hit) => hit.item) : workflows.value

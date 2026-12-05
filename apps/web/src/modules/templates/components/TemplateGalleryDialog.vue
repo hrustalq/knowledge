@@ -118,6 +118,7 @@ watch(
 const searchOffered = computed(() =>
   createLocalSearch(templates.offered, {
     text: (tpl) => templateSearchText(tpl, labelFor(t, 'category', tpl.category)),
+    allWords: true,
   }),
 )
 const groups = computed(() => {
@@ -126,7 +127,7 @@ const groups = computed(() => {
 })
 // The blank tile is not a catalogue row, but its label takes a typo the same
 // way the templates beside it do.
-const blankSearch = computed(() => createLocalSearch([t('templates.gallery.blank')], { text: (label) => label }))
+const blankSearch = computed(() => createLocalSearch([t('templates.gallery.blank')], { text: (label) => label, allWords: true }))
 const blankMatches = computed(() => {
   if (inserting.value) return false
   const q = query.value.trim()

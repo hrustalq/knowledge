@@ -64,6 +64,10 @@
       "signedIn": "Signed in {when}",
       "unknownDevice": "Unknown device",
       "onDevice": "{browser} on {os}",
+      "searchLabel": "Search sessions",
+      "search": "Device, IP, method or provider",
+      "noMatch": "No sessions match your search.",
+      "clearSearch": "Clear",
       "method": {
         "password": "Password",
         "oidc": "Single sign-on (OIDC)",

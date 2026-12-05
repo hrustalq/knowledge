@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * The references a note stores (#1453, docs/features/88 § Refs): a page, a URL,
- * a file or an artifact, each with the note's own words as its label.
+ * The references a note stores (#1453, docs/features/88 § Refs): a page, a URL or
+ * a file, each with the note's own words as its label.
  *
  * The label is the note's, always — never a page title composed from an id. A
  * reference is a link only when the API sent a `url`; a page the owner can no

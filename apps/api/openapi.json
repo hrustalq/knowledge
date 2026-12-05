@@ -313,7 +313,8 @@
                 "glossary.term.deleted",
                 "voice.consent",
                 "voice.enrolled",
-                "voice.revoked"
+                "voice.revoked",
+                "voice.matched"
               ]
             }
           },
@@ -612,7 +613,8 @@
                 "glossary.term.deleted",
                 "voice.consent",
                 "voice.enrolled",
-                "voice.revoked"
+                "voice.revoked",
+                "voice.matched"
               ]
             }
           },
@@ -895,7 +897,8 @@
                 "glossary.term.deleted",
                 "voice.consent",
                 "voice.enrolled",
-                "voice.revoked"
+                "voice.revoked",
+                "voice.matched"
               ]
             }
           },
@@ -1185,7 +1188,8 @@
                 "glossary.term.deleted",
                 "voice.consent",
                 "voice.enrolled",
-                "voice.revoked"
+                "voice.revoked",
+                "voice.matched"
               ]
             }
           },
@@ -79839,8 +79843,7 @@
         "enum": [
           "page",
           "url",
-          "file",
-          "artifact"
+          "file"
         ]
       },
       "NoteReferenceOrigin": {

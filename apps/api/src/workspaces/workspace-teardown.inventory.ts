@@ -136,7 +136,7 @@ export const WORKSPACE_TEARDOWN = {
   // A note's work outbox (#1425, docs/features/88 § Deletion 1): it carries no
   // `workspace_id`; it is the note's work, not the workspace's.
   NoteJob: 'platform',
-  // A page, URL, file or artifact a note names (#1390, docs/features/88 §
+  // A page, URL or file a note names (#1390, docs/features/88 §
   // Deletion 1): no `workspace_id` and no quote — it lives and dies with the
   // note, so a workspace's death must not touch it.
   NoteReference: 'platform',

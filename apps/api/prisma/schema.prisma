@@ -5109,7 +5109,7 @@ model Note {
   @@map("notes")
 }
 
-/// A page, URL, file or artifact a note names (#1390: references are
+/// A page, URL or file a note names (#1390: references are
 /// first-class). No FK on `note_id`, `document_id` or `revision_id`: ids are
 /// references (house policy), so a deleted page or revision cannot take the
 /// mention with it — it reads `withheld` instead (docs/features/88 § Deletion).
@@ -5120,7 +5120,7 @@ model NoteReference {
   noteId String @map("note_id") @db.Uuid
   /// NOTE_REFERENCE_ORIGINS: 'mentioned' (extracted from the transcript) | 'audit' (found by note-auditor).
   origin String
-  /// NOTE_REFERENCE_KINDS: page | url | file | artifact.
+  /// NOTE_REFERENCE_KINDS: page | url | file.
   kind   String
   /// The note's own words for it — never the page's title.
   label  String

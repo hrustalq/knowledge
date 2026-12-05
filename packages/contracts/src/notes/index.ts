@@ -184,11 +184,11 @@ export interface NoteAuditFinding {
 }
 
 /** What a reference points at. A `page` is the one kind that carries a document id. */
-export const NOTE_REFERENCE_KINDS = ['page', 'url', 'file', 'artifact'] as const;
+export const NOTE_REFERENCE_KINDS = ['page', 'url', 'file'] as const;
 export type NoteReferenceKind = (typeof NOTE_REFERENCE_KINDS)[number];
 
 /**
- * A page, URL, file or artifact a note names. `label` is the note's own words
+ * A page, URL or file a note names. `label` is the note's own words
  * for it — never the page's title, which the owner may no longer be able to
  * read. It has no workspace of its own: it lives and dies with the note, and a
  * page it points at may go missing while the mention stays readable.

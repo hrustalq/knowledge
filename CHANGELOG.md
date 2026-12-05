@@ -195,6 +195,11 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- **Notes no longer declare an `artifact` reference kind (#1521).** `NOTE_REFERENCE_KINDS` is `page | url | file`,
+  and the feature doc, the read-path comments, the teardown inventory, the schema comments and both web catalogues
+  no longer promise a fourth kind. Nothing ever wrote one — the extractor produces `url`, `file` and `page` — so no
+  stored row, response or client request changes; `kind` stays a `String` column, with no migration.
+
 - **The MCP memo read answers the participant roster and the speaker confidence the page shows (#1578).**
   `knowledge_get_memo` now describes and returns the detail read whole: the participant roster with each
   person's member-or-guest state and how they got on the list, and one row per speaker label with how its name

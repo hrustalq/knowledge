@@ -21485,8 +21485,7 @@
     "enum": [
       "page",
       "url",
-      "file",
-      "artifact"
+      "file"
     ]
   },
   "NoteReferenceOrigin": {

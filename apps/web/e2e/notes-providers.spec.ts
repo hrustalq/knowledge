@@ -404,24 +404,34 @@ test('one provider offered, the other not: only the configured row renders', asy
   await expect(page.getByText('This server has no Zoom or Slack app configured, so there is nothing to connect here.')).toHaveCount(0)
 })
 
-test('turning the person’s switch off hides the rows and never claims the providers are unconfigured', async ({ page }) => {
+test('with the person’s switch off the rows are gone, and the page never claims the providers are unconfigured', async ({ page }) => {
   // Both providers configured: with notes off the card must disappear *without*
   // the "not configured" hint, which would be a lie about the deployment. The
-  // reads are cached from the switch-on render, so this is the state where a
-  // hint guarded only by the query's own success would slip through.
+  // switch moved to /settings/features (#1594), so the toggle is driven there
+  // and the row is reached through the settings rail — a client-side move, so
+  // the page mounts with the switch as the person just set it.
   status = { zoom: CONNECTED, slack: SLACK_CONNECTED }
-  await page.goto('/settings/notes')
-  await expect(row(page, 'zoom')).toBeVisible()
+  await page.goto('/settings/features')
+  const toggle = page.locator('section[aria-labelledby="notes-switch"]').getByRole('checkbox')
+  await expect(toggle).toBeVisible()
 
-  const toggle = page.getByRole('checkbox').first()
+  const sent = page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().includes('/v1/me/notes'))
+  await toggle.click()
+  await sent
   try {
-    await toggle.click()
-    await expect(row(page, 'zoom')).toHaveCount(0)
+    await page.locator('a[href="/settings/notes"]').click()
+    await expect(page).toHaveURL(/\/settings\/notes$/)
+    await expect(page.locator('[data-provider]')).toHaveCount(0)
     await expect(page.getByText('This server has no Zoom or Slack app configured, so there is nothing to connect here.')).toHaveCount(0)
   } finally {
-    // The switch is the person's and every later case needs it on.
+    // The switch is the person's and every later case needs it on: back to its
+    // own page, and turned on through the same control.
+    await page.locator('a[href="/settings/features"]').first().click()
     await expect(toggle).toBeEnabled()
+    const on = page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().includes('/v1/me/notes'))
     await toggle.click()
+    await on
   }
+  await page.locator('a[href="/settings/notes"]').click()
   await expect(row(page, 'zoom')).toBeVisible()
 })

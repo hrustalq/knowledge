@@ -399,6 +399,8 @@
     "revisionNumber": "Revision #{n}",
     "viewingRevision": "Viewing revision {id} — commenting is off while reading history.",
     "provenance": "{extractor} · confidence {confidence}",
+    "relationSnippet": "Snippet the relation was inferred from",
+    "relationOpensPage": "Open page",
     "fromTemplate": "From template: {name} v{version}",
     "fromTemplateUnnamed": "From a template, v{version}",
     "moreActions": "More actions",

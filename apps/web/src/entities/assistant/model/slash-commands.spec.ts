@@ -101,10 +101,11 @@ describe('createArgRanking', () => {
   })
 
   it('ranks a label match above the same match in a hint', () => {
-    // Same text in different fields, so only the 2-vs-1 weight decides.
+    // The hint row leads the list and carries the same text as the label row,
+    // so only the 2-vs-1 weight can lift the label row above it.
     const byField = [
-      { key: 'label', label: 'Gemini 2.5 Pro', hint: 'x' },
       { key: 'hint', label: 'x', hint: 'Gemini 2.5 Pro' },
+      { key: 'label', label: 'Gemini 2.5 Pro', hint: 'x' },
     ]
     expect(createArgRanking(byField)('gemini').map((row) => row.key)).toEqual(['label', 'hint'])
   })

@@ -1,0 +1,266 @@
+<script setup lang="ts">
+/**
+ * The ⌘P quick navigator (#1602): one field over every page of the workspace
+ * plus the app's own destinations, in the visual language of the reference
+ * `command` composition — but built from the app's Vue pieces: `Dialog` from
+ * the kit, `lucide-vue-next` icons and the `aria-activedescendant` listbox
+ * pattern `SearchPanel.vue` already proves (#651), not cmdk.
+ *
+ * Mounted lazily by the shell on its first open; who opened it is the
+ * quick-nav store's business, so the topbar trigger and the ⌘P listener never
+ * know about this file. The title index is one query per workspace, kept for
+ * the session and invalidated by the document cache rules — typing filters in
+ * memory and never asks the server.
+ */
+import { computed, nextTick, ref, useId, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import { useQuery } from '@tanstack/vue-query'
+import { FileText, FolderKanban, Search } from 'lucide-vue-next'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@knowledge/ui/dialog'
+import { apiQueryOptions } from '@/shared/api/queries'
+import { getWorkspaceId } from '@/shared/api/api'
+import { fuzzySegments } from '@/shared/utils/fuzzy'
+import { recentPageIds } from '@/shared/utils/recent-pages'
+import { createFocusReturn } from '@/shared/utils/search-shortcut'
+import { useAuthStore } from '@/stores/auth'
+import { useFeaturesStore } from '@/stores/features'
+import { usePermission } from '@/stores/permissions'
+import { useProjectsStore } from '@/stores/projects'
+import { useQuickNavStore } from '@/stores/quick-nav'
+import { HOME_NAV, KNOWLEDGE_NAV, NOTES_NAV, PRIMARY_NAV, SETTINGS_NAV, type NavItem } from './nav'
+import { settingsLinks } from './settings-links'
+import { buildQuickNav, type QuickNavDestination, type QuickNavRow } from './quick-nav'
+
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+const nav = useQuickNavStore()
+const auth = useAuthStore()
+const features = useFeaturesStore()
+const projects = useProjectsStore()
+const isWorkspaceAdmin = usePermission('workspace:admin')
+
+const open = computed({
+  get: () => nav.open,
+  set: (value: boolean) => (value ? nav.openQuickNav() : nav.close()),
+})
+
+/*
+ * Return focus to whatever opened the palette. Deliberately no trigger id: the
+ * opener may be the topbar button or any focused element on the route after
+ * ⌘P, and the element focused at open time is both. (`SearchSheetFrame` names
+ * its trigger because the sheet is never opened from elsewhere.)
+ */
+const focusReturn = createFocusReturn('')
+const query = ref('')
+const recents = ref<string[]>([])
+const inputEl = ref<HTMLInputElement | null>(null)
+const listId = useId()
+
+watch(
+  () => nav.open,
+  (isOpen) => {
+    if (!isOpen) return
+    focusReturn.remember()
+    // Read at each open: the page under the palette may have recorded a new
+    // recent since the last time it was shown.
+    recents.value = recentPageIds()
+    if (!projects.loaded) void projects.fetchList().catch(() => undefined)
+  },
+  { immediate: true },
+)
+
+/** Rows the em are allowed to reach: feature switches and workspace grants filter once. */
+function isShown(item: NavItem): boolean {
+  return (!item.feature || features.isOn(item.feature)) && (!item.workspaceAdmin || isWorkspaceAdmin.value)
+}
+
+const destinations = computed<QuickNavDestination[]>(() => {
+  const rail: NavItem[] = [
+    HOME_NAV,
+    // The person's own library, decided by `/me`, never a workspace switch.
+    ...(auth.me?.notesEnabled === true ? [NOTES_NAV] : []),
+    ...PRIMARY_NAV.filter(isShown),
+    ...KNOWLEDGE_NAV.filter(isShown),
+    SETTINGS_NAV,
+  ]
+  const rows: QuickNavDestination[] = rail.map((item) => ({
+    key: `nav:${item.to}`,
+    to: item.to,
+    label: t(item.labelKey),
+    icon: item.icon,
+  }))
+  for (const link of settingsLinks(t, { workspaceAdmin: isWorkspaceAdmin.value, features })) {
+    rows.push({ key: `settings:${link.to}`, to: link.to, label: link.label, icon: link.icon, hint: link.hint })
+  }
+  for (const project of projects.items) {
+    rows.push({ key: `project:${project.projectId}`, to: `/projects/${project.projectId}`, label: project.name, icon: FolderKanban })
+  }
+  return rows
+})
+
+/*
+ * The title index: keyed by the schema's url + `workspaceId`, so it is one
+ * query per workspace for the session (`staleTime: Infinity`); the live-cache
+ * rules and the documents store invalidate it when a page is created, renamed,
+ * moved, archived or merged. `enabled` keeps the request from firing before
+ * the palette is actually open.
+ */
+const navOptions = computed(() => apiQueryOptions('/v1/documents/nav', { query: { workspaceId: getWorkspaceId() } }))
+const navQuery = useQuery(
+  computed(() => ({
+    ...navOptions.value,
+    enabled: nav.open,
+    staleTime: Infinity,
+  })),
+)
+const pages = computed(() => navQuery.data.value?.pages ?? [])
+const projectNames = computed(() => new Map(projects.items.map((project) => [project.projectId, project.name])))
+
+const sections = computed(() =>
+  buildQuickNav({
+    query: query.value,
+    pages: pages.value,
+    recentIds: recents.value,
+    destinations: destinations.value,
+    projects: projectNames.value,
+  }),
+)
+
+/** Flattened in render order; `index` is the listbox's global position. */
+const indexed = computed(() => {
+  let index = 0
+  return sections.value.map((section) => ({
+    key: section.key,
+    headingKey: section.headingKey,
+    rows: section.rows.map((row) => ({ row, index: index++ })),
+  }))
+})
+const rows = computed(() => indexed.value.flatMap((section) => section.rows.map((entry) => entry.row)))
+
+/*
+ * Selection stays in the field: ↑/↓ move `aria-activedescendant`, Home/End
+ * jump, Enter clicks nothing — it activates the row the highlight names. A new
+ * query or a fresh index clears the highlight rather than leaving it on a row
+ * that no longer exists; hover sets the same index, so Enter opens what the
+ * pointer is over. IME composition never moves it.
+ */
+const active = ref(-1)
+watch([query, rows], () => (active.value = rows.value.length ? 0 : -1))
+watch(active, (index) => {
+  if (index < 0) return
+  void nextTick(() => document.getElementById(`${listId}-${index}`)?.scrollIntoView({ block: 'nearest' }))
+})
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.isComposing) return
+  const count = rows.value.length
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    active.value = count ? Math.min(count - 1, active.value + 1) : -1
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    active.value = Math.max(-1, active.value - 1)
+  } else if (e.key === 'Home' && count) {
+    e.preventDefault()
+    active.value = 0
+  } else if (e.key === 'End' && count) {
+    e.preventDefault()
+    active.value = count - 1
+  } else if (e.key === 'Enter' && active.value >= 0 && active.value < count) {
+    e.preventDefault()
+    activate(rows.value[active.value]!)
+  }
+}
+
+function hover(index: number) {
+  if (active.value !== index) active.value = index
+}
+
+function activate(row: QuickNavRow) {
+  nav.close()
+  void router.push(row.to)
+}
+
+function focusInput() {
+  void nextTick(() => inputEl.value?.focus())
+}
+
+// A click on a row navigates; close so the page underneath is visible, the way
+// the search sheet does.
+watch(
+  () => route.fullPath,
+  () => nav.close(),
+)
+</script>
+
+<template>
+  <Dialog v-model:open="open">
+    <!-- Borderless dialog with the field on top: the kit's padding/gap and its
+         close button are dropped, the width is the reference's `sm:max-w-lg`. -->
+    <DialogContent
+      hide-close
+      class="max-h-[calc(100dvh-2rem)] gap-0 overflow-hidden p-0 sm:max-w-lg"
+      @open-auto-focus.prevent="focusInput"
+      @close-auto-focus="focusReturn.onCloseAutoFocus"
+    >
+      <DialogTitle class="sr-only">{{ t('nav.quickNav.title') }}</DialogTitle>
+      <DialogDescription class="sr-only">{{ t('nav.quickNav.description') }}</DialogDescription>
+
+      <div class="flex items-center gap-2 border-b px-3">
+        <Search class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <input
+          ref="inputEl"
+          v-model="query"
+          type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          :aria-expanded="rows.length > 0"
+          :aria-controls="listId"
+          :aria-activedescendant="active >= 0 ? `${listId}-${active}` : undefined"
+          :aria-label="t('nav.quickNav.placeholder')"
+          :placeholder="t('nav.quickNav.placeholder')"
+          autocomplete="off"
+          spellcheck="false"
+          class="h-11 w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          @keydown="onKeydown"
+        />
+      </div>
+
+      <div :id="listId" role="listbox" :aria-label="t('nav.quickNav.title')" class="max-h-80 overflow-y-auto p-1 pb-2">
+        <template v-for="section in indexed" :key="section.key">
+          <p class="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">{{ t(section.headingKey) }}</p>
+          <button
+            v-for="entry in section.rows"
+            :id="`${listId}-${entry.index}`"
+            :key="entry.row.key"
+            type="button"
+            role="option"
+            :aria-selected="entry.index === active"
+            class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none transition-colors"
+            :class="entry.index === active ? 'bg-accent text-accent-foreground' : ''"
+            @mousemove="hover(entry.index)"
+            @click="activate(entry.row)"
+          >
+            <FileText v-if="entry.row.kind === 'page'" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <component :is="entry.row.icon" v-else class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate">
+                <template v-for="(segment, i) in fuzzySegments(entry.row.title, entry.row.ranges)" :key="i">
+                  <mark v-if="segment.hit" class="rounded-sm bg-primary/20 text-foreground">{{ segment.text }}</mark>
+                  <template v-else>{{ segment.text }}</template>
+                </template>
+              </span>
+              <span v-if="entry.row.meta" class="block truncate text-xs text-muted-foreground">{{ entry.row.meta }}</span>
+            </span>
+          </button>
+        </template>
+
+        <p v-if="rows.length === 0" class="py-6 text-center text-sm text-muted-foreground">
+          {{ t('nav.quickNav.noResults') }}
+        </p>
+      </div>
+    </DialogContent>
+  </Dialog>
+</template>

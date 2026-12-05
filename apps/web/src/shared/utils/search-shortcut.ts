@@ -22,6 +22,24 @@ export function isSearchShortcut(e: KeyboardEvent): boolean {
 }
 
 /**
+ * Does this keydown open the quick navigator (#1602)? ⌘P / Ctrl+P, anywhere —
+ * it is a jump, not an edit, so a plain field keeps it too. `preventDefault` in
+ * the handler is what stops the browser's print dialog. A chord another surface
+ * already handled (`defaultPrevented`) and an IME composition are ignored, so
+ * the palette cannot fire twice or swallow a composed character.
+ */
+export function isQuickNavShortcut(e: KeyboardEvent): boolean {
+  return (
+    (e.metaKey || e.ctrlKey) &&
+    !e.shiftKey &&
+    !e.altKey &&
+    e.key.toLowerCase() === 'p' &&
+    !e.defaultPrevented &&
+    !e.isComposing
+  )
+}
+
+/**
  * Focus for a sheet opened programmatically (a button elsewhere, "/" or ⌘K):
  * reka-ui has no SheetTrigger to hand focus back to on close. Left alone,
  * focus stays inside the dismissed dialog: keyboard users are stranded, and

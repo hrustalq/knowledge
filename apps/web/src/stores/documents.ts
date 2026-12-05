@@ -596,6 +596,9 @@ export const useDocumentsStore = defineStore('documents', {
       this.moving = [...this.moving, documentId]
       try {
         await api.post('/v1/documents/{id}/move', { path: { id: documentId }, body: { parentId, beforeId } })
+        // The palette's title index carries the parent trail (#1602): a move
+        // changes it, whether or not the page itself is still called the same.
+        this.invalidateNav()
       } catch (err) {
         // Back to the exact slot it came from. `siblingIdsOf` is re-read here
         // rather than captured, because the run may have shifted while we waited.
@@ -650,7 +653,21 @@ export const useDocumentsStore = defineStore('documents', {
       await this.rescope()
     },
 
+    /**
+     * Drop the ⌘P quick navigator's title index (#1602). It is a flat read of
+     * the same rows the tree lists, so any mutation that creates, renames,
+     * moves, archives or merges a page makes it stale; the index itself is one
+     * query per workspace and refetches the next time the palette is open or
+     * opened.
+     */
+    invalidateNav() {
+      void this.queryClient.invalidateQueries({ queryKey: ['/v1/documents/nav'] })
+    },
+
     async rescope() {
+      // The ⌘P title index is workspace-scoped (#1602): a switch (or a project
+      // switch that lands a new scope) must ask for the rows again.
+      this.invalidateNav()
       const wantList = this.loaded
       const wantTree = this.treeLoaded
       const wantGraph = this.graphLoaded
@@ -727,6 +744,9 @@ export const useDocumentsStore = defineStore('documents', {
      * open branches.
      */
     async refresh() {
+      // Remote document events invalidate the title index too (#1602); this is
+      // the store's own refresh path, so it asks the same question.
+      this.invalidateNav()
       const jobs: Promise<void>[] = []
       // Reset rather than append: a remote change can insert a row anywhere,
       // and the cursor we are holding points into the old ordering.

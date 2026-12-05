@@ -100,6 +100,15 @@ describe('createArgRanking', () => {
     expect(rankArg('   ').map((row) => row.key)).toEqual(['a', 'b', 'c'])
   })
 
+  it('ranks a label match above the same match in a hint', () => {
+    // Same text in different fields, so only the 2-vs-1 weight decides.
+    const byField = [
+      { key: 'label', label: 'Gemini 2.5 Pro', hint: 'x' },
+      { key: 'hint', label: 'x', hint: 'Gemini 2.5 Pro' },
+    ]
+    expect(createArgRanking(byField)('gemini').map((row) => row.key)).toEqual(['label', 'hint'])
+  })
+
   it('keeps a typo inside the threshold', () => {
     expect(rankArg('gemnii').map((row) => row.key)).toContain('a')
   })

@@ -112,15 +112,24 @@ describe('createLocalSearch', () => {
     expect(search('model')[0]!.ranges).toEqual({ name: [[0, 5]], description: [[9, 14]] })
   })
 
+  it('collapses overlapping ranges for one field instead of painting twice', () => {
+    // Fuse collapses a contiguous run inside one match, so the reachable
+    // overlap is two entries for the same field (a key listed twice). The
+    // wrapper merges them rather than handing the highlighter one run twice;
+    // the same `start <= end` comparison closes the adjacent case.
+    const search = createLocalSearch([{ t: 'abc' }], { keys: [{ name: 't' }, { name: 't' }] })
+    expect(search('ab')[0]!.ranges).toEqual({ t: [[0, 2]] })
+  })
+
   it('keeps `istn` out at the house threshold — the #1603 example this issue re-pins', () => {
     expect(titles(['Installing the stack'])('istn')).toEqual([])
   })
 
   it('honours a caller threshold, and shows why 0.5 is not the house default', () => {
-    // 0.5 rescues the old Latin example but also admits an anagram.
+    // 0.5 rescues the old Latin example but also admits the anagram `ba` → "ab".
     const loose = createLocalSearch(['Installing the stack', 'ab'], { text: (title) => title, threshold: 0.5 })
     expect(found(loose('istn'))).toEqual(['Installing the stack'])
-    expect(found(loose('ba'))).toContain('ab')
+    expect(found(loose('ba'))).toEqual(['ab', 'Installing the stack'])
   })
 
   it('needs keys or a text accessor', () => {

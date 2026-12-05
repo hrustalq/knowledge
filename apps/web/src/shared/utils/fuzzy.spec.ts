@@ -53,6 +53,9 @@ describe('fuzzyMatch', () => {
     ])
     // The emoji itself is matchable too, and stays one range on the whole glyph.
     expect(fuzzyMatch('🚀', '🚀 Release notes')!.ranges).toEqual([[0, 2]])
+    // A variation selector rides along, so the mark keeps the emoji presentation.
+    expect(fuzzyMatch('❤', '❤️ Done')!.ranges).toEqual([[0, 2]])
+    expect(fuzzySegments('❤️ Done', [[0, 2]])[0]).toEqual({ text: '❤️', hit: true })
   })
 
   it('scores a prefix above a word start above a loose subsequence', () => {

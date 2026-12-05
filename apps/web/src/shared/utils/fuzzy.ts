@@ -81,9 +81,15 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
 
     const start = hay.at[i]!
     const original = text[start]!
-    // The range covers the whole code point: an astral character is two code
-    // units, and slicing only the high surrogate would paint half a glyph.
-    const width = (text.codePointAt(start) ?? 0) > 0xffff ? 2 : 1
+    // The range covers the whole grapheme a person sees: an astral character is
+    // two code units, and a variation selector (`❤️`, U+FE0F) rides along so
+    // the mark doesn't paint the base glyph in its text presentation.
+    let width = (text.codePointAt(start) ?? 0) > 0xffff ? 2 : 1
+    while (width < 4) {
+      const next = text.codePointAt(start + width)
+      if (next !== 0xfe0e && next !== 0xfe0f) break
+      width += 1
+    }
     let bonus = CHAR_SCORE
     if (i === 0) bonus += PREFIX_BONUS
     if (i === 0 || SEPARATOR.test(hay.value[i - 1]!)) bonus += WORD_START_BONUS

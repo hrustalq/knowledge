@@ -13,6 +13,9 @@ export const useQuickNavStore = defineStore('quickNav', {
   }),
   actions: {
     openQuickNav(fromTrigger = false) {
+      // Already open: keep the opener it was opened with (a second ⌘P must not
+      // rewrite focus return mid-session) and let typing continue.
+      if (this.open) return
       this.openedFromTrigger = fromTrigger
       this.open = true
     },

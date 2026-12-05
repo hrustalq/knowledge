@@ -34,10 +34,11 @@ interface Row {
 }
 
 const pathOf = (id: string) => `/${id}/`;
+const INSTALLING_ID = '44444444-4444-4444-8444-444444444441';
 
 const rows: Row[] = [
   {
-    id: '44444444-4444-4444-8444-444444444441',
+    id: INSTALLING_ID,
     title: 'Installing the stack',
     workspaceId: WS,
     projectId: 'project-a',
@@ -45,14 +46,14 @@ const rows: Row[] = [
     archivedAt: null,
     pendingMergeRequestId: null,
     restrictedBy: [],
-    path: pathOf('44444444-4444-4444-8444-444444444441'),
+    path: pathOf(INSTALLING_ID),
   },
   {
     id: '44444444-4444-4444-8444-444444444442',
     title: 'Deployment',
     workspaceId: WS,
     projectId: 'project-b',
-    parentId: '44444444-4444-4444-8444-444444444441',
+    parentId: INSTALLING_ID,
     archivedAt: null,
     pendingMergeRequestId: null,
     restrictedBy: [],
@@ -205,6 +206,11 @@ function guestScope(): AccessScope {
   return { ...memberScope(), guest: true, granted: new Set(['project-a']) } as unknown as AccessScope
 }
 
+/** A guest granted one subtree: `visibilityWhere`'s `path contains '/<id>/'` branch. */
+function guestByPathScope(): AccessScope {
+  return { ...memberScope(), guest: true, granted: new Set([INSTALLING_ID]) } as unknown as AccessScope
+}
+
 describe('DocumentsService.listNav', () => {
   it('omits a restricted page for a member and keeps it for its owner', async () => {
     const { svc } = build();
@@ -216,8 +222,15 @@ describe('DocumentsService.listNav', () => {
   it('gives a guest only the pages its project grant reaches', async () => {
     const { svc } = build();
     // `visibilityWhere`'s guest branch is an OR of project membership and path
-    // containment; both are implemented by the fake, and this drives the first.
+    // containment; this drives the first.
     expect((await svc.listNav(guestScope())).pages.map((p) => p.title)).toEqual(['Installing the stack']);
+  });
+
+  it('gives a guest a page reached through a subtree (path) grant', async () => {
+    const { svc } = build();
+    // Deployment lives in another project but under the granted ancestor, so
+    // only the `path contains '/<id>/'` half of the guest predicate reaches it.
+    expect((await svc.listNav(guestByPathScope())).pages.map((p) => p.title)).toEqual(['Deployment', 'Installing the stack']);
   });
 
   it('keeps archived pages, pages behind a merge request and other tenants out', async () => {

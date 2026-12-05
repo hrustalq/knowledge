@@ -28,6 +28,8 @@ const deploy = key({
   id: 'k-deploy',
   name: 'Deploy laptop',
   prefix: 'kn_1a2b3c4d',
+  // A capture key, so the scope word below would match if scope were a field.
+  scope: 'capture',
   workspaceId: 'ws_platform',
   projectIds: ['pr_atlas'],
 })

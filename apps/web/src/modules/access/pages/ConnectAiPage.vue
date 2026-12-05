@@ -154,7 +154,9 @@ const keySearch = computed(() => {
   return createKeySearch(keys.value, { workspaceName, projectName })
 })
 const visibleKeys = computed(() => {
-  const query = keyQuery.value.trim()
+  // A list that shrank to the threshold hides the field; the query it held must
+  // stop narrowing then, or the section shows a blank list with no way back.
+  const query = keySearchShown.value ? keyQuery.value.trim() : ''
   return query ? keySearch.value(query) : keys.value
 })
 const noKeyMatches = computed(() => keySearchShown.value && keyQuery.value.trim() !== '' && !visibleKeys.value.length)

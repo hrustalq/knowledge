@@ -99,6 +99,10 @@ jobs:
           # /v1/notes route answers 404 while it is off — the browser gate
           # seeds through those routes, so this job lifts it.
           echo "NOTES_ENABLED=true" >> apps/api/.env
+          # Call participants (#1573): the phase gate renders an `auto` chip from
+          # a real voice row; .env.example ships the auto line at 1.0 (off) and
+          # phase 5 measures the real value. No other spec reads these.
+          printf '%s\n' 'SPEAKER_AUTO_THRESHOLD=0.85' 'SPEAKER_AUTO_MARGIN=0.1' >> apps/api/.env
 
       - name: Infra
         run: docker compose up -d postgres minio minio-init redis arcadedb
@@ -150,6 +154,15 @@ jobs:
 
       - name: Note ingest e2e
         run: pnpm --filter @knowledge/api run test:e2e note-ingest
+
+      # Workspace deletion (#479, #1522): the spec seeds two notes and proves a
+      # workspace delete keeps them, unfiles the filed one and keeps its
+      # reference. Its name matches neither filter above — `workspace-delete`
+      # is not a substring of `notes-` or `note-ingest` — so nothing collected
+      # it, and a teardown that started deleting notes would ship green. It
+      # needs only the infra and env this job already has.
+      - name: Workspace delete e2e
+        run: pnpm --filter @knowledge/api run test:e2e workspace-delete --no-file-parallelism
 
       # From each app's own directory: the API writes its i18n types relative to cwd.
       # The worker goes first: it creates the graph schema, and the SSR pass

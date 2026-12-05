@@ -2030,8 +2030,9 @@ model AiUsage {
   error         String?
   threadId      String? @map("thread_id") @db.Uuid
   toolCallCount Int     @default(0) @map("tool_call_count")
-  /// Seconds of audio a `transcription` row transcribed (#551); null on every
-  /// other operation, which bills by tokens.
+  /// Seconds of audio a `transcription` row transcribed (#551) or a
+  /// `speaker-match` row embedded (#1565); null on every other operation,
+  /// which bills by tokens.
   audioSeconds  Int?    @map("audio_seconds")
   /// The agent run this call was made for (#305), from the run context; null
   /// for a call outside a background run. No FK: usage outlives its run.
@@ -4389,10 +4390,37 @@ model WorkspaceSettings {
   requiredApprovals       Int?     @map("required_approvals")
   /// #1243 workspace home: the shown HOME_WIDGETS keys, in order; null is the built-in layout (`homeLayoutOf`).
   homeWidgets             Json?    @map("home_widgets")
+  /// #1403 call participants: voice enrollment for this workspace — `null` off, `allow` on.
+  /// Written by the admin settings PATCH in 2.3; read by the gate here.
+  voiceProfiles           String?  @map("voice_profiles")
   updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz
   updatedBy               String?  @map("updated_by") @db.Uuid
 
   @@map("workspace_settings")
+}
+
+/// A member's voice signature in one workspace (#1403). The vector is the
+/// `VoiceProfile` vertex in ArcadeDB (#1412 § Vector store); this row is the
+/// consent record and the ACL, and PG is the truth.
+model VoiceProfile {
+  id             String    @id @default(uuid()) @db.Uuid
+  workspaceId    String    @map("workspace_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// The embedding model and its dimension, pinned to #1412's choice. A row
+  /// whose pair differs from the deployed constants is stale and skipped.
+  model          String
+  dimension      Int
+  sampleCount    Int       @map("sample_count")
+  /// VOICE_CONSENT_VERSION at the time of the opt-in; a mismatch is no consent.
+  consentVersion String    @map("consent_version")
+  consentedAt    DateTime  @map("consented_at") @db.Timestamptz
+  /// Set by a withdrawal; the row stays as the consent record and is never matched.
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([workspaceId, userId])
+  @@map("voice_profiles")
 }
 
 // ---------------------------------------------------------------------------
@@ -4881,6 +4909,18 @@ model Memo {
   triagedAt    DateTime? @map("triaged_at") @db.Timestamptz
   /// SpeakerChoices: { "<speaker label>": userId | null }, the uploader's matches (#880).
   speakers     Json?
+  /// MemoParticipant[] — who the recording says was in the room (#1411/#1413).
+  /// Detail only: the list route omits it, the detail read returns it. An empty
+  /// list means nobody was named, never "unknown".
+  participants Json @default("[]") @map("participants")
+  /// SpeakerMatch[] — the machine's answers (#1416): track/metadata rows from
+  /// phase 1, voice rows from phase 3. Never conflated with `speakers`, the
+  /// uploader's own statement.
+  speakerMatches Json @default("[]") @map("speaker_matches")
+  /// MemoTrack[] — the per-speaker manifest of a recording that arrived as
+  /// separate tracks (#1415). Null = no manifest: the mixed file takes today's
+  /// path. Stored so a retry resumes what it already transcribed.
+  tracks       Json? @map("tracks")
   summary      String?
   /// MemoDropped[] — proposals the analysis made and the code refused, with why.
   dropped      Json?
@@ -5023,6 +5063,10 @@ model Note {
   /// NoteParticipant[] — what the source system said about who was in the
   /// room; detail only, null when none.
   participants Json? @map("participants")
+  /// SpeakerMatch[] — the machine's answers (#1416): track/metadata rows from
+  /// phase 1, voice rows from phase 3. Never conflated with `speakers`, the
+  /// uploader's own statement.
+  speakerMatches Json @default("[]") @map("speaker_matches")
   summary    String?
   /// The auditor's error analysis: { wentWrong, cause, fix, findingIds }, the
   /// last successful pass's — `findingIds` are `note_findings` ids of that pass
@@ -5065,7 +5109,7 @@ model Note {
   @@map("notes")
 }
 
-/// A page, URL, file or artifact a note names (#1390: references are
+/// A page, URL or file a note names (#1390: references are
 /// first-class). No FK on `note_id`, `document_id` or `revision_id`: ids are
 /// references (house policy), so a deleted page or revision cannot take the
 /// mention with it — it reads `withheld` instead (docs/features/88 § Deletion).
@@ -5076,7 +5120,7 @@ model NoteReference {
   noteId String @map("note_id") @db.Uuid
   /// NOTE_REFERENCE_ORIGINS: 'mentioned' (extracted from the transcript) | 'audit' (found by note-auditor).
   origin String
-  /// NOTE_REFERENCE_KINDS: page | url | file | artifact.
+  /// NOTE_REFERENCE_KINDS: page | url | file.
   kind   String
   /// The note's own words for it — never the page's title.
   label  String

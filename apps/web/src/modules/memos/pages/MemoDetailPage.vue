@@ -22,7 +22,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { useNow } from '@vueuse/core'
 import { Check, Circle, FilePlus2, FilePen, GitPullRequestArrow, Loader2, Lock, RotateCcw } from 'lucide-vue-next'
-import { MEMO_STEPS, memoClock, type MemoDetailResponse, type MemoProposal, type MemoSpeaker } from '@knowledge/contracts'
+import { MEMO_STEPS, memoClock, type MemoDetailResponse, type MemoProposal, type MemoSpeaker, type VoiceProfileResponse } from '@knowledge/contracts'
 import { request } from '@/shared/api/client'
 import { errorMessage } from '@/shared/api/errors'
 import { apiQueryOptions } from '@/shared/api/queries'
@@ -31,16 +31,19 @@ import { formatDateTime, formatDuration, formatRelative } from '@/shared/utils/f
 import { PageLayout, PageState } from '@knowledge/ui/layout'
 import { UserAvatar, useMembers } from '@/entities/person'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
+import { Badge } from '@knowledge/ui/badge'
 import { Input } from '@knowledge/ui/input'
 import { Label } from '@knowledge/ui/label'
 import { usePermission } from '@/stores/permissions'
 import { useProjectsStore } from '@/stores/projects'
+import { useAuthStore } from '@/stores/auth'
 import MemoActions from '@/modules/memos/components/MemoActions.vue'
 import { useMemoTypes } from '@/modules/memos/model/memo-types'
 import MemoTypesDialog from '@/modules/memos/components/MemoTypesDialog.vue'
 import { apiUrl, getWorkspaceId } from '@/shared/api/api'
 import { useTranscriptPlayback } from '@/shared/composables/use-transcript-playback'
-import { MEMO_STATUS_CLASS, MEMO_STATUS_ICON, isMemoInFlight } from '@/modules/memos/model/memo-ui'
+import { MEMO_STATUS_CLASS, MEMO_STATUS_ICON, enrollPromptFor, isMemoInFlight } from '@/modules/memos/model/memo-ui'
+import { speakerChip } from '@/shared/utils/speaker-chip'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -132,7 +135,10 @@ async function act(run: () => Promise<unknown>) {
   acting.value = true
   try {
     await run()
+    // Both keys: the list, and every detail — a write here (a speaker choice, a
+    // type, a retry) is answered by the detail read the row renders from.
     await queryClient.invalidateQueries({ queryKey: ['/v1/memos'] })
+    await queryClient.invalidateQueries({ queryKey: ['/v1/memos/{id}'] })
   } catch (e) {
     toast.error(errorMessage(e, t))
   } finally {
@@ -146,7 +152,7 @@ async function act(run: () => Promise<unknown>) {
  * nothing until it is confirmed.
  */
 const NOBODY = 'nobody'
-const { members, memberOf, nameOf } = useMembers()
+const { members, memberOf, nameOf } = useMembers(() => memo.value?.workspaceId)
 const speakers = computed(() => data.value?.speakers ?? [])
 const speakerOf = computed(() => new Map(speakers.value.map((s) => [s.label, s])))
 const speakerName = (label: string) => {
@@ -155,6 +161,42 @@ const speakerName = (label: string) => {
 }
 const matchSpeaker = (speaker: MemoSpeaker, userId: string | null) =>
   act(() => request('put', '/v1/memos/{id}/speakers', { path: { id: id.value }, body: { label: speaker.label, userId } }))
+
+/** Who the recording says was in the room (#1413): a separate read from the transcript's labels. */
+const participants = computed(() => data.value?.participants ?? [])
+/**
+ * The rail's speaker rows (#1569): one chip per label, joined to the machine
+ * answer by label — the same join `resolveSpeakers` made, so a chip can never
+ * annotate a different label's score. Confirm and "Not them" (#1571) are
+ * offered only where the rail is asking a question: an `auto` match or a
+ * suggestion. A `confirmed`, `remembered` or `metadata` row is an answer, and
+ * a rejected one is the answer "nobody".
+ */
+const matchOf = computed(() => new Map((data.value?.matches ?? []).map((m) => [m.label, m])))
+const auth = useAuthStore()
+const meId = computed(() => auth.me?.userId)
+const ownsSpeaker = computed(() => Boolean(meId.value && speakers.value.some((s) => s.userId === meId.value || s.suggestedUserId === meId.value)))
+/**
+ * The viewer's own voice profile (#1571, docs/features/89 § Consent). Read
+ * only while the viewer appears in `speakers`, and silently: a 404 (either
+ * gate off) or any error offers no enrollment hint here — the settings
+ * section owns the failure states, and this page is not the enrollment
+ * surface.
+ */
+const voiceQuery = useQuery({
+  ...apiQueryOptions('/v1/me/voice-profile', { query: { workspaceId: getWorkspaceId() } }),
+  retry: false,
+  enabled: ownsSpeaker,
+})
+const ownProfile = computed(() => (voiceQuery.data.value as VoiceProfileResponse | undefined)?.profile)
+const speakerRows = computed(() =>
+  speakers.value.map((speaker) => ({
+    speaker,
+    chip: speakerChip(speaker, matchOf.value.get(speaker.label), nameOf),
+    canAnswer: speaker.source === 'auto' || speaker.suggestedUserId !== null,
+    enroll: enrollPromptFor(meId.value, speaker, ownProfile.value),
+  })),
+)
 
 /** What kind of recording this is (#879). A type the workspace has since hidden stays shown on the memo that has it. */
 const NO_TYPE = 'none'
@@ -370,21 +412,51 @@ const retry = () => act(() => request('post', '/v1/memos/{id}/retry', { path: { 
           <p v-if="memo.error" class="text-muted-foreground mt-1">{{ memo.error }}</p>
         </div>
 
-        <section v-if="speakers.length" class="space-y-2">
-          <h2 class="font-display text-base font-semibold">{{ t('memos.detail.speakers.title') }}</h2>
-          <ul class="space-y-2">
-            <li v-for="s in speakers" :key="s.label" class="space-y-1">
-              <div class="flex items-center gap-2">
+        <section v-if="participants.length || speakers.length" class="space-y-3" aria-labelledby="speakers-heading">
+          <h2 id="speakers-heading" class="font-display text-base font-semibold">{{ t('speakers.title') }}</h2>
+
+          <!-- Who the recording says was in the room (#1413): the source's own
+               label, never the member's display name, and whether this
+               workspace holds them. -->
+          <div v-if="participants.length" class="space-y-1.5">
+            <h3 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">{{ t('speakers.roster.title') }}</h3>
+            <ul class="space-y-1.5">
+              <li v-for="(p, i) in participants" :key="i" class="flex items-center gap-2">
+                <UserAvatar v-if="p.userId" :user-id="p.userId" :name="nameOf(p.userId)" :src="memberOf(p.userId)?.avatarUrl" size="sm" />
+                <span class="min-w-0 flex-1 truncate text-sm" :title="p.name">{{ p.name }}</span>
+                <Badge variant="secondary">{{ t(`speakers.roster.source.${p.source}`) }}</Badge>
+                <Badge :variant="p.external ? 'outline' : 'secondary'">
+                  {{ t(p.external ? 'speakers.roster.guest' : 'speakers.roster.member') }}
+                </Badge>
+              </li>
+            </ul>
+          </div>
+
+          <!-- One chip per speaker label (#1569): the name and how it was
+               decided, or the label when nobody is known. `?` marks a
+               suggestion, and Confirm / Not them (#1571) answer the question
+               the chip asks. Below `sm` the row wraps and the Select takes its
+               own line, so the name is never squeezed to zero width. -->
+          <ul v-if="speakers.length" class="space-y-2">
+            <li v-for="row in speakerRows" :key="row.speaker.label" class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
                 <UserAvatar
-                  v-if="s.userId"
-                  :user-id="s.userId"
-                  :name="nameOf(s.userId)"
-                  :src="memberOf(s.userId)?.avatarUrl"
+                  v-if="row.speaker.userId"
+                  :user-id="row.speaker.userId"
+                  :name="row.chip.name ?? row.speaker.label"
+                  :src="memberOf(row.speaker.userId)?.avatarUrl"
                   size="sm"
                 />
-                <span class="min-w-0 flex-1 truncate text-sm" :title="s.label">{{ s.label }}</span>
-                <Select :model-value="s.userId ?? NOBODY" :disabled="acting" @update:model-value="matchSpeaker(s, $event === NOBODY ? null : String($event))">
-                  <SelectTrigger size="sm" class="w-44" :aria-label="t('memos.detail.speakers.who', { label: s.label })">
+                <span class="min-w-0 flex-1 truncate text-sm" :title="row.chip.label">
+                  {{ row.chip.name ?? row.chip.label }}<template v-if="row.chip.suggested">?</template>
+                </span>
+                <Badge variant="secondary">{{ t(`speakers.source.${row.chip.source}`) }}</Badge>
+                <template v-if="row.chip.confidence !== null">
+                  <span class="text-muted-foreground text-xs tabular-nums" aria-hidden="true">{{ row.chip.confidence.toFixed(2) }}</span>
+                  <span class="sr-only">{{ t('speakers.confidence', { value: row.chip.confidence.toFixed(2) }) }}</span>
+                </template>
+                <Select :model-value="row.speaker.userId ?? NOBODY" :disabled="acting" @update:model-value="matchSpeaker(row.speaker, $event === NOBODY ? null : String($event))">
+                  <SelectTrigger size="sm" class="w-full sm:w-44" :aria-label="t('memos.detail.speakers.who', { label: row.chip.label })">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -393,16 +465,41 @@ const retry = () => act(() => request('post', '/v1/memos/{id}/retry', { path: { 
                   </SelectContent>
                 </Select>
               </div>
-              <p v-if="s.source === 'remembered'" class="text-muted-foreground text-xs">{{ t('memos.detail.speakers.remembered') }}</p>
-              <p v-else-if="s.suggestedUserId" class="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
-                {{ t('memos.detail.speakers.suggested', { name: nameOf(s.suggestedUserId) }) }}
-                <Button size="xs" variant="outline" :disabled="acting" @click="matchSpeaker(s, s.suggestedUserId)">
+              <p v-if="row.speaker.suggestedUserId" class="text-muted-foreground text-xs">
+                {{ t('memos.detail.speakers.suggested', { name: nameOf(row.speaker.suggestedUserId) }) }}
+              </p>
+              <!-- Both answers write `memos.speakers` through the shipped route;
+                   the row re-reads the resolver's verdict rather than keeping a
+                   local copy of it. -->
+              <div v-if="row.canAnswer" class="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  :disabled="acting"
+                  :aria-label="t('memos.detail.speakers.confirmFor', { name: row.chip.name ?? row.chip.label })"
+                  @click="matchSpeaker(row.speaker, row.speaker.userId ?? row.speaker.suggestedUserId)"
+                >
                   {{ t('memos.detail.speakers.confirm') }}
                 </Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  :disabled="acting"
+                  :aria-label="t('memos.detail.speakers.rejectFor', { name: row.chip.name ?? row.chip.label })"
+                  @click="matchSpeaker(row.speaker, null)"
+                >
+                  {{ t('memos.detail.speakers.reject') }}
+                </Button>
+              </div>
+              <p v-if="row.speaker.source === 'remembered'" class="text-muted-foreground text-xs">{{ t('memos.detail.speakers.remembered') }}</p>
+              <p v-if="row.chip.source === 'rejected'" class="text-muted-foreground text-xs">{{ t('memos.detail.speakers.rejected') }}</p>
+              <p v-if="row.enroll" class="text-muted-foreground text-xs">
+                {{ t('memos.detail.speakers.enrollHint') }}
+                <RouterLink to="/settings/profile#voice-profile-heading" class="text-primary font-medium hover:underline">{{ t('memos.detail.speakers.enroll') }}</RouterLink>
               </p>
             </li>
           </ul>
-          <p class="text-muted-foreground text-xs">{{ t('memos.detail.speakers.hint') }}</p>
+          <p v-if="speakers.length" class="text-muted-foreground text-xs">{{ t('memos.detail.speakers.hint') }}</p>
         </section>
 
         <section v-if="data.summary" class="space-y-1.5">

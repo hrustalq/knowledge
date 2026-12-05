@@ -310,7 +310,9 @@
     "speechServerDown": "The speech server could not be reached. Try again later, or ask an admin to check it.",
     "speechServerRefused": "The speech server refused the recording (HTTP {status}).",
     "analysisFailed": "The memo could not be analysed.",
-    "notRetryable": "Only a failed memo can be retried."
+    "notRetryable": "Only a failed memo can be retried.",
+    "oneSource": "A memo is one recording or a set of per-speaker tracks, never both.",
+    "tracksInvalid": "The track manifest is not one this memo can use: every track needs a unique key and an object under the memo’s own prefix."
   },
   "note": {
     "unsupportedFormat": "{filename} is not a recording a note takes. Accepted: {accepted}.",
@@ -345,6 +347,17 @@
     "quotaNotes": "You have created {limit} notes in the last day. Try again in {retryAfterSec} s.",
     "quotaAudio": "You have recorded {limit} minutes in the last 30 days. Try again in {retryAfterSec} s.",
     "quotaAudit": "The note auditor has run {limit} times in the last day. Try again in {retryAfterSec} s."
+  },
+  "voice": {
+    "consentVersion": "The consent text you agreed to is not the one this server offers. Read the current version and agree again.",
+    "sampleMissing": "Attach a recording of your voice: 30 to 60 seconds.",
+    "sampleTooShort": "That recording is shorter than 30 seconds. Record at least 30 seconds of continuous speech.",
+    "sampleTooLong": "That recording is longer than 60 seconds. Record at most 60 seconds.",
+    "sampleSilent": "That recording has no audible speech in it. Check the microphone and record again.",
+    "sampleClipped": "That recording is distorted — the level is too high. Record again, further from the microphone.",
+    "sampleUnreadable": "That file could not be read as audio. Try another format.",
+    "unavailable": "Voice enrollment is not available right now: this server cannot compute a voice signature. Nothing was stored.",
+    "ceilingOff": "Voice recognition is turned off on this server (`VOICE_PROFILES_ENABLED=false`). Nothing was changed."
   },
   "ingestionJob": {
     "notFound": "Ingestion job {id} not found"

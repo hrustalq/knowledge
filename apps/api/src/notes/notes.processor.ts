@@ -8,7 +8,7 @@ import { ForbiddenException, Logger, PayloadTooLargeException, UnsupportedMediaT
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Note } from '@prisma/client';
-import { GEN_API_COST_CURRENCY, NOTE_FORMATS, noteExtensionFor, type NoteSegment } from '@knowledge/contracts';
+import { GEN_API_COST_CURRENCY, NOTE_FORMATS, noteExtensionFor, type NoteSegment, type SpeakerMatch } from '@knowledge/contracts';
 import { Job } from 'bullmq';
 import { AgentProducer } from '../agents/agent.producer.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
@@ -23,6 +23,7 @@ import { PermissionService } from '../permissions/permission.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SpeechService } from '../speech/speech.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { SpeakerMatchService } from '../voice/speaker-match.js';
 import { planNoteAudit } from './note-audit.scope.js';
 import {
   NOTE_AUDITOR_AGENT_KEY,
@@ -55,9 +56,10 @@ type Stage = 'fetching' | 'transcribing';
  * and one of the note, so a redelivery or a settled note transcribes nothing
  * twice; download — or, for a recording link, one guarded fetch (#1427) —
  * → probe (the minute ceiling is enforced here, on the file) → `SpeechService`
- * → the transcript, its language and length written with `indexing` in one
- * transaction with the job's outcome, then the note's own index and the flip to
- * `ready` (#1395). What stays here is the note's own policy:
+ * → the transcript, its language, its length and its voice matches written with
+ * `indexing` in one transaction with the job's outcome, then the note's own
+ * index and the flip to `ready` (#1395). What stays here is the note's own
+ * policy:
  * the ceiling, the usage row, the failure message, the step a failure stopped
  * at, and the spend that belongs to a person rather than to a workspace.
  *
@@ -86,6 +88,7 @@ export class NotesProcessor extends WorkerHost {
     private readonly agents: AgentProducer,
     private readonly notes: NotesProducer,
     private readonly indexer: NoteIndexWriter,
+    private readonly matcher: SpeakerMatchService,
   ) {
     super();
     // The memo block's ceilings, reused: one speech pipeline, one ceiling pair.
@@ -458,6 +461,11 @@ export class NotesProcessor extends WorkerHost {
         voice: (n) => t('error.note.speaker', { n }),
         bill,
       });
+      // The voice rung (#1404, 3.2): the diarized labels compared against the
+      // workspace's consenting profiles, written with the transcript in the
+      // settle's own update. Best-effort — see `voiceMatches` — so a matcher
+      // failure never costs a transcription that already succeeded.
+      const matches = await this.voiceMatches(note, source, result.segments);
       const references = await this.transcriptReferences(note, result.segments);
       await this.prisma.$transaction(async (tx) => {
         const settled = await tx.note.updateMany({
@@ -468,6 +476,9 @@ export class NotesProcessor extends WorkerHost {
             // exist, so a failed embed does not keep the note out of reach.
             status: 'indexing',
             transcript: result.segments as unknown as Prisma.InputJsonValue,
+            // One machine answer per label, replaced whole on every run; 3.3
+            // is the read that classifies `auto` vs `suggested`.
+            speakerMatches: matches as unknown as Prisma.InputJsonValue,
             language: result.language,
             durationSeconds: Math.round(seconds),
             stage: null,
@@ -529,6 +540,30 @@ export class NotesProcessor extends WorkerHost {
     // The audit job a settle created follows the commit, and a lost enqueue is
     // the outbox relay's — it must never fail a note that is already `ready`.
     if (!failure && auditJobId) await this.enqueueAudit(auditJobId, noteId);
+  }
+
+  /**
+   * The note's voice rows (#1404, 3.2), or none. An unfiled note has no
+   * workspace and therefore no profiles, so it writes none — and calls no
+   * matcher. Any matcher failure is logged rather than failing a transcription
+   * that already succeeded: the note keeps its transcript and its numbered
+   * voices, the doc's fallback. The read that classifies `auto` vs `suggested`
+   * out of `confidence`/`margin` is 3.3's.
+   */
+  private async voiceMatches(note: Note, file: string, segments: readonly NoteSegment[]): Promise<SpeakerMatch[]> {
+    if (!note.workspaceId) return [];
+    try {
+      return await this.matcher.matches({
+        workspaceId: note.workspaceId,
+        file,
+        segments,
+        ownerId: note.ownerId,
+        resource: { kind: 'note', id: note.id },
+      });
+    } catch (error) {
+      this.logger.warn(`Note ${note.id}: voice matching failed: ${(error as Error).message}`);
+      return [];
+    }
   }
 
   /**

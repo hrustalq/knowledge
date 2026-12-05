@@ -24,6 +24,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SITE_BUILD_QUEUE } from '../publishing/site-build.constants.js';
 import { SharedRedis } from '../redis/shared-redis.js';
 import { StorageService } from '../storage/storage.service.js';
+import { VOICE_QUEUE } from '../voice/voice.constants.js';
 import { WORKFLOW_QUEUE } from '../workflows/workflow.constants.js';
 
 /** Every `BullModule.registerQueue` name. `admin-health.spec.ts` fails when one is missing. */
@@ -41,6 +42,9 @@ export const MONITORED_QUEUES = [
   EXPORT_QUEUE,
   IMPORT_QUEUE,
   API_TEST_RUN_QUEUE,
+  // The voice queue's producer is `VoiceQueueModule` and its consumer
+  // `VoiceWorkerModule` (#1557); named here so an empty queue still reads.
+  VOICE_QUEUE,
 ] as const;
 
 const PROBE_TIMEOUT_MS = 2_000;

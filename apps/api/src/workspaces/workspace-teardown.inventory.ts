@@ -136,7 +136,7 @@ export const WORKSPACE_TEARDOWN = {
   // A note's work outbox (#1425, docs/features/88 § Deletion 1): it carries no
   // `workspace_id`; it is the note's work, not the workspace's.
   NoteJob: 'platform',
-  // A page, URL, file or artifact a note names (#1390, docs/features/88 §
+  // A page, URL or file a note names (#1390, docs/features/88 §
   // Deletion 1): no `workspace_id` and no quote — it lives and dies with the
   // note, so a workspace's death must not touch it.
   NoteReference: 'platform',
@@ -175,6 +175,11 @@ export const WORKSPACE_TEARDOWN = {
   SearchQuery: 'workspace',
   SourcePolicy: 'workspace',
   WorkspaceSettings: 'workspace',
+  // A member's voice profile (#1403, docs/features/89 § Deletion matrix): the
+  // row carries `workspace_id` and goes with it; `deleteWorkspaceGraph` sweeps
+  // its `VoiceProfile` vertex (the type is in WORKSPACE_VERTEX_TYPES). Above
+  // WorkspaceMember, which RESTRICTs the workspace row and stays last.
+  VoiceProfile: 'workspace',
   // RESTRICTs the workspaces row, which goes last of all.
   WorkspaceMember: 'workspace',
 

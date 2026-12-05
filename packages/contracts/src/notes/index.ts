@@ -4,6 +4,13 @@
 // input is checked, and every date on the wire is an ISO string, as in `memos`.
 
 /**
+ * A note's speaker rows are the memo's types (#1573): one `resolveSpeakers`
+ * ladder serves both, and a note-specific copy would drift from its return.
+ * Self-reference is this package's cross-domain convention.
+ */
+import type { MemoSpeaker, SpeakerMatch } from '@knowledge/contracts/memos';
+
+/**
  * One format list, not two: a note's audio is captured by the same speech
  * pipeline memos use, with one set of ceilings, so a format memos take is a
  * format notes take. Re-exported rather than copied — two arrays would drift
@@ -177,11 +184,11 @@ export interface NoteAuditFinding {
 }
 
 /** What a reference points at. A `page` is the one kind that carries a document id. */
-export const NOTE_REFERENCE_KINDS = ['page', 'url', 'file', 'artifact'] as const;
+export const NOTE_REFERENCE_KINDS = ['page', 'url', 'file'] as const;
 export type NoteReferenceKind = (typeof NOTE_REFERENCE_KINDS)[number];
 
 /**
- * A page, URL, file or artifact a note names. `label` is the note's own words
+ * A page, URL or file a note names. `label` is the note's own words
  * for it — never the page's title, which the owner may no longer be able to
  * read. It has no workspace of its own: it lives and dies with the note, and a
  * page it points at may go missing while the mention stays readable.
@@ -230,12 +237,30 @@ export interface NoteSegment {
 }
 
 /**
- * A person who was in the room, as the source system named them (#1474): a
- * label, never a `users` row. The transcript's per-segment `speaker` is the
- * attribution; this is the list the source sent.
+ * A person who was in the room (#1474, docs/features/89 § Participants). The
+ * memo shape widened onto the note (#1551): the transcript's per-segment
+ * `speaker` is the attribution, and this is the list a person or the source
+ * sent. Only `name` is ever an *input*; the other fields are optional on the
+ * interface because it is also the create/ingest body's type, and the DTOs
+ * there stay name-only.
  */
 export interface NoteParticipant {
+  /** A label the source gave; nothing is resolved from it. */
   name: string;
+  /** As the source gave it, never validated as deliverable. */
+  email?: string | null;
+  /**
+   * A workspace member resolved from a **verified** email at write time, never
+   * from a display name. The detail read re-checks membership and drops the
+   * link when the person has left.
+   */
+  userId?: string | null;
+  /** Derived on read as `userId === null`; never stored. */
+  external?: boolean;
+  /** How the person arrived; a provider name is not a value here. */
+  source?: 'manual' | 'metadata';
+  /** Only when this person's audio arrived as its own track. */
+  trackKey?: string | null;
 }
 
 /** A list row: never the transcript (the list's `omit`). */
@@ -270,10 +295,12 @@ export interface NoteInfo {
    */
   audioAvailable?: boolean;
   /**
-   * Who the source system said was in the room (#1474), or null when it named
-   * nobody. Filled by every detail-shaped answer (`GET /v1/notes/:id`,
-   * `knowledge_get_note`, a create, a patch, a re-audit); the list and a search
-   * hit omit it, and an absent value reads as null.
+   * Who was in the room (#1474), or null when nobody is named. Every
+   * detail-shaped answer (`GET /v1/notes/:id`, `knowledge_get_note`, a create,
+   * a patch, a re-audit and the participants PUT) fills all five fields —
+   * `email`, `userId`, `external`, `source` and `trackKey` — with the live
+   * membership check; the list and a search hit omit it, and an absent value
+   * reads as null.
    */
   participants?: NoteParticipant[] | null;
   auditScope: NoteAuditScope | null;
@@ -283,6 +310,19 @@ export interface NoteInfo {
 
 export interface NoteDetail extends NoteInfo {
   transcript: NoteSegment[] | null;
+  /**
+   * One row per speaker label the transcript carries (#1573), resolved from
+   * `notes.speaker_matches` and re-checked against the note's workspace members
+   * on every detail-shaped answer. `confirmed` and `remembered` cannot occur: a
+   * note has no choices column, so corrections stay memo-only.
+   */
+  speakers?: MemoSpeaker[];
+  /**
+   * The stored machine answers behind `speakers`, filtered to current members —
+   * the confidence a chip prints. `MemoDetailResponse.matches` is the memo's
+   * half of the same contract.
+   */
+  matches?: SpeakerMatch[];
   /**
    * The note's references as stored. Filled only by `GET /v1/notes/:id`; a
    * create, a patch and a re-audit answer the note alone, so this is absent

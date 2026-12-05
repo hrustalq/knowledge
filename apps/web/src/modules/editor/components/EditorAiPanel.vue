@@ -13,7 +13,7 @@
 // rail on the left stays as the author left it: the conversation is a second
 // thing to look at, not a replacement for getting somewhere else.
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { History, PanelRightClose, Sparkles, SquarePen } from 'lucide-vue-next'
 import { useAssistantStore } from '@/entities/assistant'
 import { Button } from '@knowledge/ui/button'
@@ -50,6 +50,48 @@ const pane = ref<InstanceType<typeof ChatPane> | null>(null)
 const view = ref<'chat' | 'threads'>('chat')
 
 const subtitle = computed(() => (assistant.activeThread ? threadLabel(assistant.activeThread, t('chat.untitled')) : t('editorAi.newChat')))
+
+/** The header's second line: the open chat's name, or what the roster view is showing instead. */
+const subtitleText = computed(() => (view.value === 'threads' ? t('editorAi.allChats') : subtitle.value))
+
+// A chat title can outrun the 24rem panel — Russian especially — and a clipped
+// name is unreadable rather than merely shortened. The tooltip exists only
+// while the line actually overflows, and the line is a tab stop only then, so a
+// title that fits adds neither (#1537).
+const subtitleEl = ref<HTMLElement | null>(null)
+const subtitleTruncated = ref(false)
+
+/** The rendered line is the only truth: an ellipsis means scrollWidth outgrew clientWidth. */
+function measureSubtitle() {
+  const el = subtitleEl.value
+  subtitleTruncated.value = el !== null && el.scrollWidth > el.clientWidth
+}
+
+// The tooltip is controlled for one reason: when a resize makes the title fit
+// again the trigger goes disabled, losing the pointer handlers that would
+// otherwise close a tooltip left open over text that is now whole.
+const subtitleTipOpen = ref(false)
+watch(subtitleTruncated, (cut) => {
+  if (!cut) subtitleTipOpen.value = false
+})
+
+let subtitleSize: ResizeObserver | null = null
+onMounted(async () => {
+  await nextTick()
+  measureSubtitle()
+  // The panel takes its host's width (24rem inline, 92vw in the drawer), so the
+  // line re-measures whenever its own box does. A new title can overflow
+  // without resizing anything, which the text watcher below covers.
+  if (subtitleEl.value && typeof ResizeObserver !== 'undefined') {
+    subtitleSize = new ResizeObserver(measureSubtitle)
+    subtitleSize.observe(subtitleEl.value)
+  }
+})
+onBeforeUnmount(() => subtitleSize?.disconnect())
+watch(subtitleText, async () => {
+  await nextTick()
+  measureSubtitle()
+})
 
 /** Settles once the panel knows which chat it is showing — what `fill` waits for. */
 let opened: Promise<void> = Promise.resolve()
@@ -101,9 +143,21 @@ defineExpose({ focus: () => pane.value?.focus(), fill })
         <span class="kn-ai-glyph" aria-hidden="true"><Sparkles class="size-3.5" /></span>
         <div class="min-w-0 flex-1">
           <h2 class="text-sm leading-tight font-semibold">{{ t('editorAi.title') }}</h2>
-          <p class="truncate text-caption leading-tight text-muted-foreground">
-            {{ view === 'threads' ? t('editorAi.allChats') : subtitle }}
-          </p>
+          <!-- Below the line, not above it: an upward tooltip would sit in the
+               head's own row and could reach under the History / New chat /
+               Close buttons. Started at the line's left edge, it stays clear. -->
+          <Tooltip v-model:open="subtitleTipOpen" :disabled="!subtitleTruncated">
+            <TooltipTrigger as-child>
+              <p
+                ref="subtitleEl"
+                class="truncate text-caption leading-tight text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                :tabindex="subtitleTruncated ? 0 : undefined"
+              >
+                {{ subtitleText }}
+              </p>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" align="start" class="max-w-xs break-words">{{ subtitleText }}</TooltipContent>
+          </Tooltip>
         </div>
 
         <Tooltip>
@@ -150,6 +204,7 @@ defineExpose({ focus: () => pane.value?.focus(), fill })
 
     <ChatRail
       v-if="view === 'threads'"
+      embedded
       class="kn-ai-threads"
       @rename="dialogs?.rename($event)"
       @delete="dialogs?.remove($event)"

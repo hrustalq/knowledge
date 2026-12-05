@@ -60,6 +60,16 @@ describe('workspace teardown inventory', () => {
     expect(WORKSPACE_ROWS.at(-1)).toBe('WorkspaceMember');
   });
 
+  it('shares a voice profile with its workspace, above the membership row (#1403)', () => {
+    // `voice_profiles` carries a non-null `workspace_id`, so `workspace` is the
+    // only valid disposition, and its `VoiceProfile` vertex leaves with the
+    // graph. It is not the row that RESTRICTs the workspace, so it goes above
+    // `WorkspaceMember` — the last `workspace` row on purpose.
+    expect(WORKSPACE_ROWS).toContain('VoiceProfile');
+    expect(WORKSPACE_TEARDOWN.VoiceProfile).toBe('workspace');
+    expect(WORKSPACE_ROWS.indexOf('VoiceProfile')).toBeLessThan(WORKSPACE_ROWS.indexOf('WorkspaceMember'));
+  });
+
   it('unfiles every reference row once and never deletes one', async () => {
     const writes: Array<{ model: string; method: string; args: unknown }> = [];
     const tx = new Proxy(

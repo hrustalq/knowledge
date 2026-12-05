@@ -263,6 +263,7 @@ import type {
   MeResponse,
   MemoDetailResponse,
   MemoListResponse,
+  MemoParticipantsResponse,
   MemoResponse,
   MemoSpeakersResponse,
   MemoTypesResponse,
@@ -398,6 +399,8 @@ import type {
   ValidateWorkflowResponse,
   VerifyEmailResponse,
   VerifySsoDomainResponse,
+  VoiceProfileResponse,
+  VoiceSettingsResponse,
   WorkItemRulesResponse,
   WorkflowDefinitionInfo,
   WorkflowNodeEventResponse,
@@ -677,6 +680,7 @@ export interface ContractResponses {
   MeResponse: MeResponse;
   MemoDetailResponse: MemoDetailResponse;
   MemoListResponse: MemoListResponse;
+  MemoParticipantsResponse: MemoParticipantsResponse;
   MemoResponse: MemoResponse;
   MemoSpeakersResponse: MemoSpeakersResponse;
   MemoTypesResponse: MemoTypesResponse;
@@ -812,6 +816,8 @@ export interface ContractResponses {
   ValidateWorkflowResponse: ValidateWorkflowResponse;
   VerifyEmailResponse: VerifyEmailResponse;
   VerifySsoDomainResponse: VerifySsoDomainResponse;
+  VoiceProfileResponse: VoiceProfileResponse;
+  VoiceSettingsResponse: VoiceSettingsResponse;
   WorkItemRulesResponse: WorkItemRulesResponse;
   WorkflowDefinitionInfo: WorkflowDefinitionInfo;
   WorkflowNodeEventResponse: WorkflowNodeEventResponse;

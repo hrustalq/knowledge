@@ -13,6 +13,243 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.66.0] — 2026-12-05
+
+### Added
+
+- **A voice-matching run is audited as counts (#1577).** `AUDIT_ACTIONS` gains `voice.matched`: one row per run
+  that compared at least one label, carrying `{ labels, matched, auto }` — the labels compared, the machine rows
+  written and the rows that cleared both `SPEAKER_AUTO_*` lines at the time of the run (zero while both are
+  `1.0`). The row never carries an embedding, a vector, a sample, a file name or a label text. Profile retention
+  stays as shipped: there is no inactivity window, no sweeper, no migration and no env key.
+
+- **A note detail shows the same call-participant panel as a memo, read-only (#1573).** `GET /v1/notes/:id` —
+  and every detail-shaped answer — gains `speakers` and `matches`: one row per transcript label, resolved by the
+  one `resolveSpeakers` ladder from `notes.speaker_matches`, and the stored machine answers filtered to current
+  members of the note's workspace, which is the confidence a chip prints. A note has no choices column and no
+  write route, so the panel offers no Select, no Confirm / Not them and no enrollment link, and `confirmed` and
+  `remembered` cannot occur there. The memo panel now wraps at phone widths — the Select takes its own line below
+  `sm`, and the name is never squeezed to zero — and the shared speaker/participant vocabulary moved to a root
+  `speakers.*` namespace, with the confidence's visible number hidden from a screen reader and its sentence read
+  in its place.
+
+- **The speaker rail answers its own questions: Confirm, "Not them", and an enrollment link (#1571).** Every
+  `auto` match and every suggestion now carries two buttons that write the choice through `PUT
+  /v1/memos/:id/speakers` — Confirm names the person, Not them stores a `null` choice that silences that label's
+  machine match — and the rail then shows the resolver's answer rather than a local copy of it. A label the
+  uploader rejected reads `not them`, never `unknown`, with a line saying the voice match is off for it. A viewer
+  who appears in the transcript, whose own profile answers not enrolled, and whose workspace has recognition on
+  gets "Enroll voice", a link to their consent screen in Settings → Profile; a guest, another member's row and a
+  reader whose profile could not be read get nothing, because per-person enrollment is unreadable by design and
+  the uploader cannot enroll anyone but themselves.
+
+- **A memo's rail names who was in the room, and how each speaker's name was decided (#1569).** `GET
+  /v1/memos/:id` gains `matches` — the stored `SpeakerMatch[]` behind `speakers`, read once with the same
+  membership map and filtered to the workspace's current members, so a row naming someone who has left never
+  reaches the page; a memo with no transcript answers `[]`. The speakers section, now titled "Call
+  participants", also lists the recording's roster under "Named in the recording" with its source
+  (`manual`/`metadata`) and a `member`/`guest` badge, and gives every speaker label a chip: the resolved name
+  and its source badge (`auto`, `confirmed`, `remembered`, `metadata`, `suggested`, `unknown`), the cosine to two
+  decimals on `auto` and on a below-threshold suggestion, `?` after a suggested name, and the bare label when
+  nobody is known. Exact rungs show no number even beside a stored voice row, and the transcript's own labels
+  are unchanged.
+
+- **Voice matching now appears in the AI usage log (#1565).** A run that compares a memo's or a note's diarized
+  voices with the workspace's voice profiles writes one `speaker-match` row, carrying the seconds of audio the
+  local embedding model actually processed and zero tokens or cost — the model runs on the server, so the row
+  records work done, not money spent. A run that failed after embedding still writes its row with `ok: false`,
+  because that audio was already processed; a run that embedded nothing writes none. Cross-workspace isolation is
+  unchanged and now pinned: another workspace's profile, a revoked or deleted one, or a leftover vector whose
+  profile row is gone never produces a match.
+
+- **A memo's detail read names who was in the room (#1413).** `memos.participants` stores the roster the recording
+  says attended — `{ name, email?, userId?, source, trackKey? }` — and `GET /v1/memos/:id` returns it with
+  `external` derived on every read as "not a member of this workspace", so a guest who joins or a member who leaves
+  needs no rewrite of the row. The list route omits it, and a memo that named nobody reads `[]`. The roster is set
+  through `PUT /v1/memos/:id/participants` (#1414).
+
+- **The uploader sets a memo's participant list (#1414).** `PUT /v1/memos/:id/participants` replaces the whole
+  roster — up to 100 people, and `[]` clears it — and answers with what the detail read then returns. An address
+  that is a **verified** `users.email` of a member of the memo's workspace becomes `userId`; a guest, an unknown or
+  an unverified address stays `external`, a deleted member loses the link on the next read, and a duplicate address
+  or folded name collapses to its first entry. A malformed address is refused, never dropped.
+
+- **A memo can arrive as one track per speaker, and its transcript names them (#1415).** `POST /v1/memos` accepts a
+  `tracks` manifest — up to 50 entries of `{ key, participantExternalId, filename, sizeBytes }` — as an
+  alternative to the single file, never both, and answers with one presigned PUT per track beside the existing
+  `upload`. The server derives every object key under the memo's own prefix (`track-<i><ext>`), stores the manifest
+  in `memos.tracks` so a retry resumes, and the worker transcribes each track on its own before merging them into
+  one chronological transcript whose segments carry the participant's name or, when nobody matches the track's id,
+  the track's key. A tracks memo has no single stream: `audioAvailable` is false and `GET /v1/memos/:id/audio`
+  answers 410. A mixed recording keeps today's diarization path, and delete and retention purge every track object.
+
+- **A named transcript resolves its speakers into `speaker_matches` (#1416).** `memos.speaker_matches` and
+  `notes.speaker_matches` (JSONB, `[]` = no machine answer) store `SpeakerMatch[]` — `{ label, userId, confidence,
+  margin, model, evidence, decidedAt }` — beside `memos.speakers`, which stays the uploader's own statement. A Plaud
+  import, a roster write and the tracks worker resolve the two exact rungs: a label the track manifest produced is
+  `evidence: 'track'`, any other named label is `'metadata'`, and only an exact folded full name matching exactly one
+  member becomes a row. An ambiguous name, a name nobody has, a numbered voice and a guest's name produce no row —
+  a suggestion at most — and `confidence`/`margin`/`model` are null for both exact rungs. A roster write re-runs the
+  rung, replacing the rows it owns while a phase-3 `voice` row survives; `memos.speakers` is never written by a
+  machine and the notes column has no writer until phase 3's voice rung.
+
+- **A note's owner sets its participant list, and every detail reads it back checked (#1551).** `PUT
+  /v1/notes/:id/participants` replaces the whole roster — up to 40 people, and `[]` clears it — and answers with the
+  note's detail. An address that is a **verified** `users.email` of a member of the note's workspace becomes
+  `userId`; an unfiled note maps nobody, a guest, an unknown or an unverified address stays external, a duplicate
+  address or folded name collapses to its first entry, and a malformed address is refused, never dropped. Every
+  detail answer re-checks each stored link against `workspace_members`, so a member who leaves loses `userId` on the
+  next read while the stored row keeps it, and `external` is derived, never stored. `NoteParticipant` gains `email`,
+  `userId`, `external`, `source` and `trackKey` additively; an old `{ name }` row reads as one external person whose
+  `source` is the note's own. The write touches no `speaker_matches`, transcript or `source` — phase 3 owns the note's
+  voice rung.
+
+- **A member's voice profile has its table and its vertex, dark (#1553).** `voice_profiles` holds one row per
+  (workspace, user) — the pinned `model`/`dimension` pair (`speechbrain/spkrec-ecapa-voxceleb`, 192), the
+  `sample_count` of the opt-in, its `consent_version` and `consented_at`, and the `revoked_at` a withdrawal sets —
+  and deliberately no `embedding`: the vector is the `VoiceProfile` vertex in ArcadeDB, one per row, whose
+  `LSM_VECTOR` index is built at 192 beside the text types' `EMBEDDINGS_DIM` and rebuilt only when that 192 changes.
+  Nothing writes or reads either yet: enrollment, the embedding and the purge are phase 2.2 (#1554). The row is
+  filed to go with its workspace (`WORKSPACE_TEARDOWN` `workspace`, and its vertices with the workspace graph) and
+  with its person (`USER_TEARDOWN` `delete`), and the trusted-operator query cannot name the type — an embedding is
+  biometric and an operator SQL read must not expose it. **Operations:** `VOICE_PROFILES_ENABLED` (default `false`)
+  is the platform ceiling for voice profiles; nothing reads it until phase 2.2 mounts the enrollment route, so leave
+  it off.
+
+- **A member enrolls a voice profile, and the row is the consent record (#1554).** `GET | POST | DELETE
+  /v1/me/voice-profile` is the person's own surface in one workspace — no id in the path, so no request can name
+  somebody else. `POST` takes one `file` part (30–60 s of speech, 25 MiB cap) and the consent version it echoes;
+  duration and signal level are checked before anything is written, and a bad sample is refused with a stable reason
+  (`sample-too-short`, `sample-too-long`, `sample-silent`, `sample-clipped`, `sample-unreadable`), as are a stale
+  consent version (`409 consent-version`) and a missing file (`400 sample-missing`). A good one upserts the
+  `voice_profiles` row on `(workspace, user)` — the pinned model and dimension, the consent version, `consented_at`
+  and `sample_count: 1` — stores the sample under `workspaces/{ws}/voice/{user}/{profile}.{ext}` and enqueues
+  `{ profileId }` on a `voice` queue; if the object write or the job fails the row is removed again, because a
+  profile nobody will embed must not read as enrolled. `DELETE ?mode=withdraw` keeps the revoked row as the record
+  and the bare form deletes it; both purge the `VoiceProfile` vector and every version of the sample first. Leaving a
+  workspace takes that workspace's profile with it, and both acts are audited (`voice.consent`, `voice.revoked`)
+  with never the embedding, the sample or the consent text. Three gates are read on execution —
+  `VOICE_PROFILES_ENABLED`, `workspace_settings.voice_profiles` (`'allow'`; it has no writer until 2.3) and the
+  person's own opt-in — and either of the first two closes all three routes with a 404. The embedding, the vector
+  write and the sample purge after embedding are #1557, and the feature stays off by default.
+
+- **The worker turns an enrollment into a voice signature, and the recording is gone (#1557).** The `voice` queue's
+  job decodes the stored sample to 16 kHz mono PCM, splits it in half and compares the two halves' embeddings — a
+  sample whose halves disagree is refused (`multiple-voices`) and its row and sample are deleted — then embeds the
+  whole sample with the pinned `speechbrain/spkrec-ecapa-voxceleb` graph through `onnxruntime-node`, writes the one
+  192-d L2-normalised `VoiceProfile` vertex (delete then create, so a re-enroll replaces and never doubles), purges
+  every version of the sample object, and records `voice.enrolled` with the consent version and nothing biometric.
+  The graph is built by `Dockerfile.api`'s `voice-model` stage from an export script pinned to the probe's versions —
+  never committed, never fetched at runtime — and `POST /v1/me/voice-profile` answers `503 model-unavailable`,
+  writing nothing, when the artifact is absent. The job re-reads both workspace gates on execution: a workspace that
+  switched recognition off between the POST and the job deletes the row and the sample, while a failed job (a storage
+  hiccup, a model that cannot load) leaves both for its retry. **Operations:** `VOICE_MODEL_DIR` (optional, default
+  `apps/api/models`) points at the exported graph; `onnxruntime-node` (1.31.1) is a new runtime dependency and the
+  image grows by about 84 MB; the new build stage downloads torch, speechbrain and the pinned weights, so an image
+  build now needs network access to `download.pytorch.org` and `huggingface.co` — the runtime needs neither.
+
+- **A member's consent screen and the workspace's voice switch (#1555).** Settings → Profile gains the voice card: the
+  versioned consent text (`VOICE_CONSENT_VERSION = 'v1'`, en and ru), one 30–60 s recording or upload, the enrolled
+  date and sample count, and withdraw-or-delete — re-enrolling shows the text again and asks for a fresh checkbox,
+  and a refused sample renders its reason inline. Recording stops every track in its cleanup path and keeps no copy;
+  the sample is one multipart request. Settings → Features gains the admin's switch and the enrolled **count**
+  (active consents, never who), saved on change, with the notice naming `VOICE_PROFILES_ENABLED` when the server's
+  ceiling is off. The pair behind it is admin-only, `GET | PUT /v1/workspaces/:id/voice-settings`: the read answers
+  with the ceiling off so the screen can say why the switch is unavailable, and the write refuses `409 ceiling-off`,
+  auditing `workspace.voice_profiles_updated` only when the value moved.
+
+- **A diarized label becomes one voice vector, dark (#1561).** The first half of matching: `planSpeakerSamples`
+  groups a transcript's segments by label, leaves out the labels with less than `SPEAKER_MIN_SECONDS` of voiced
+  audio (the sum of their speech, never the span from first word to last), and plans each surviving label's longest
+  turns up to 20 s of audio and eight cuts — trimmed at the cap, returned in time order, overlapping turns clipped
+  so one label never yields two cuts over one second. `SpeakerSamplingService.sample(file, segments)` then cuts only
+  those ranges to 16 kHz mono PCM with `ffmpeg` — never decoding a whole recording — joins them, and asks
+  `VoiceEmbeddingService` for one 192-d L2-normalised vector per label, returned with the planned `voicedSeconds`
+  a usage row will bill. A cut that fails, or comes back shorter than the transcript claimed, skips that label
+  alone and it stays unknown; a missing artifact or a failing graph throws, because a zero vector would count as a
+  match. There is no comparison in #1561 itself and no route: 3.2 (#1563) adds the matcher and the
+  `speaker_matches` write. **Operations:** `SPEAKER_MIN_SECONDS` (optional, default `3`) is the least voiced audio a
+  label needs before it may be compared at all; it is not the auto-match line (`SPEAKER_AUTO_*` is, 3.2/phase 5).
+
+- **A diarized voice is matched against enrolled members, dark (#1563).** The second half of matching: after a mixed
+  memo or an audio note is transcribed, `SpeakerMatchService` samples each unresolved label with
+  `SpeakerSamplingService`, compares its 192-d vector against the workspace's consenting profiles through the
+  `VoiceProfile` index, and stores one `SpeakerMatch` per label — `{ label, userId, confidence, margin, model,
+  evidence: 'voice', decidedAt }` — in `memos.speaker_matches` / `notes.speaker_matches`, in the same write as the
+  transcript. The exact rungs run first and a label they resolved is never sampled; a tracks memo never runs it,
+  because its labels are exact and its audio is N files. Profiles are read from PG first (current consent, pinned
+  model and dimension, owner still a member); the graph query carries the workspace and the profile allow-list
+  inside and outside the HNSW walk, and its answer is re-filtered against PG, so another workspace's profile, a
+  revoked one or an orphan vector is never served. `margin` is the lead over the next distinct person and `null`
+  with one candidate; a below-threshold candidate is still stored, and 3.3's read classifies `auto` vs `suggested`.
+  Matching is best-effort — a sampler or graph failure is logged and never costs a transcription that already
+  succeeded — and `memos.speakers` is never written.
+
+- **A memo's detail read resolves its stored machine answers in one precedence (#1564).** `MemoSpeaker.source` gains
+  `metadata` — a track manifest or a named roster resolved the label — and `auto` — a voice row above both
+  `SPEAKER_AUTO_*` lines — read after the uploader's own `confirmed` and `remembered` answers and before a
+  suggestion. A `null` choice is still "not them" and silences every machine row for that label; a machine row naming
+  a member who has left is dropped on read exactly as a chosen one; and a voice row below either line, or with no
+  margin, only fills `suggestedUserId` and never a `userId`. The two lines keep their `1.0`/`1.0` defaults, so auto
+  stays off until phase 5's labelled corpus sets them, and an old `confirmed`/`remembered` answer reads as before.
+
+### Changed
+
+- **Notes no longer declare an `artifact` reference kind (#1521).** `NOTE_REFERENCE_KINDS` is `page | url | file`,
+  and the feature doc, the read-path comments, the teardown inventory, the schema comments and both web catalogues
+  no longer promise a fourth kind. Nothing ever wrote one — the extractor produces `url`, `file` and `page` — so no
+  stored row, response or client request changes; `kind` stays a `String` column, with no migration.
+
+- **The MCP memo read answers the participant roster and the speaker confidence the page shows (#1578).**
+  `knowledge_get_memo` now describes and returns the detail read whole: the participant roster with each
+  person's member-or-guest state and how they got on the list, and one row per speaker label with how its name
+  was decided (`confirmed`, `remembered`, `metadata`, `auto` or a suggestion) and the machine match's
+  `confidence` and `margin`. The memos doc states the shipped ladder and the two read-time guardrails. No new
+  surface and no threshold change: `SPEAKER_AUTO_*` stay `1.0`/`1.0` and auto stays off.
+
+- **Voice matching no longer auto-labels a guest, and stops auto-labelling a recording whose labels clearly
+  outnumber its roster (#1576).** A label the participant roster names as a guest — a row with no workspace member
+  behind it — is never `auto` and carries no suggestion, because the roster already says who it is; a recording
+  whose distinct diarized labels exceed the named roster by more than one suppresses `auto` for every label while
+  its suggestions stay. A silent or clipped sample is not compared at all: the enrollment gate's own level lines
+  now run on the sampled PCM before the embedding, so such a label stays unknown instead of costing a comparison.
+  `SPEAKER_AUTO_*` remain `1.0`/`1.0` — auto stays off, the measured corpus cannot prove the 1% budget — and
+  `confirmed`, `remembered`, `metadata` and every other machine answer are unchanged.
+
+### Fixed
+
+- **The editor assistant's truncated chat name can be read in full (#1537).** The panel header's second line still
+  truncates, but hovering or tabbing to it opens a tooltip with the whole chat title, so a long name — Russian ones
+  especially — no longer leaves its tail unreachable. The tooltip appears only when the line is actually cut off,
+  follows the panel as it resizes, closes on pointer leave, blur and Escape, and stays clear of the panel's own
+  buttons; a title that fits adds no tab stop.
+
+- **The editor assistant's chat list stays inside its panel.** The list in the `Ctrl/⌘ J` panel now fills the
+  panel's width instead of sitting in a fixed 16rem column with a divider beside it; long titles truncate, the list
+  cannot be panned sideways, and the row's rename/delete menu stays inside the panel. The `/assistant` page's own
+  rail is unchanged. (#1535)
+
+- **The assistant's Источники rail no longer pans sideways, and a source's provenance card opens beside it
+  instead of over the list (#1536).** A long page title or web host used to widen a row past the rail's
+  column, giving the whole pane a horizontal scrollbar; titles and hosts now truncate inside the row, which
+  keeps its two-line shape. Hovering or focusing a row opens the card to the left of the rail — flipping to
+  the right only when there is no room, never above or below — so the rows you are reading stay visible. The
+  inline source footer is unchanged.
+
+- **A long agent turn's tool list stays on one row (#1534).** The first two calls are drawn inline and the rest wait
+  behind a `+N` control: hovering, pressing or reaching it from the keyboard opens every call in execution order —
+  its icon, its done-or-failed label, and the arguments the chip used to expose only as a tooltip. A failed call is
+  never hidden: it either stays inline or turns the count destructive with a cross, and the panel names it. Zero,
+  one and two calls look unchanged.
+
+### Operations
+
+- **#1563 voice matching thresholds.** `SPEAKER_AUTO_THRESHOLD` (default `1.0`) and `SPEAKER_AUTO_MARGIN`
+  (default `1.0`) are documented in `.env.example` and `.env.production.example` and group under `memos` in
+  the env report with the rest of `SPEAKER_*`. Both `1.0` mean auto off: a match is stored either way, and the
+  read that compares `confidence`/`margin` with them is 3.3's, so nothing changes on a running deployment until
+  phase 5's labelled corpus sets real values. No migration, no backfill and nothing to roll back.
+
 ## [0.65.0] — 2026-12-02
 
 ### Added
@@ -8657,7 +8894,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.65.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.66.0...HEAD
+[0.66.0]: https://github.com/hrustalq/knowledge/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/hrustalq/knowledge/compare/v0.64.0...v0.65.0
 [0.64.0]: https://github.com/hrustalq/knowledge/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/hrustalq/knowledge/compare/v0.62.0...v0.63.0

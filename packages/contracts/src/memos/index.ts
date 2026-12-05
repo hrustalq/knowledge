@@ -132,9 +132,31 @@ export interface MemoListResponse {
   limits: { maxBytes: number; maxMinutes: number };
 }
 
+/**
+ * One track of a recording that arrived per speaker (#1415, docs/features/89 §
+ * Separate tracks). `key` is the label used when no participant matches; the
+ * object key is the server's, under the memo's own prefix.
+ */
+export interface MemoTrack {
+  key: string;
+  participantExternalId: string;
+  audioKey: string;
+}
+
+/** One presigned PUT for a track, in `CreateMemoResponse.tracks` (#1415). */
+export interface MemoTrackUpload {
+  key: string;
+  url: string;
+  method: 'PUT';
+  headers: Record<string, string>;
+  expiresAt: string;
+}
+
 export interface CreateMemoResponse {
   memo: MemoInfo;
   upload: { url: string; method: 'PUT'; headers: Record<string, string>; expiresAt: string };
+  /** One presigned PUT per track, in manifest order. Absent for the single-file path. */
+  tracks?: MemoTrackUpload[];
 }
 
 export interface MemoResponse {
@@ -161,14 +183,18 @@ export interface MemoProposal {
 }
 
 /**
- * Who one of a memo's speakers is (#880). `userId` is a match that holds:
- * `confirmed` on this memo by its uploader, or `remembered` from their earlier
- * memo in the same project. `suggestedUserId` is only a guess from the label.
+ * Who one of a memo's speakers is (#880). `source` says how the name was
+ * decided. `confirmed` is the uploader's choice on this memo; `remembered` is
+ * their choice from an earlier memo in the same project; `metadata` is a track
+ * manifest or a named roster; `auto` is a voice row above both
+ * `SPEAKER_AUTO_*` lines. `null` means no rung resolved this label, and
+ * `suggestedUserId` is the question — a guess from the label, a machine
+ * candidate below a line, or what was said on the recording.
  */
 export interface MemoSpeaker {
   label: string;
   userId: string | null;
-  source: 'confirmed' | 'remembered' | null;
+  source: 'confirmed' | 'remembered' | 'metadata' | 'auto' | null;
   suggestedUserId: string | null;
 }
 
@@ -219,12 +245,68 @@ export interface MemoSpeakersResponse {
   speakers: MemoSpeaker[];
 }
 
+// PUT /v1/memos/:id/participants
+export interface MemoParticipantsResponse {
+  participants: MemoParticipant[];
+}
+
+/**
+ * A person the recording says was in the room (#1413, docs/features/89 §
+ * Participants). Detail only: a participant never grants access to the memo,
+ * and `name` is a label the source made, not an identity.
+ */
+export interface MemoParticipant {
+  /** A label the source gave; nothing is resolved from it. */
+  name: string;
+  /** As the source gave it, never validated as deliverable. */
+  email?: string | null;
+  /**
+   * A workspace member resolved from a **verified** email at write time, never
+   * from a display name. The detail read re-checks membership and drops the
+   * link when the person has left.
+   */
+  userId?: string | null;
+  /** Derived on read as `userId === null`; never stored. */
+  external: boolean;
+  /** How the person arrived; a provider name is not a value here. */
+  source: 'manual' | 'metadata';
+  /** Only when this person's audio arrived as its own track. */
+  trackKey?: string | null;
+}
+
+/**
+ * One machine answer about a label (#1416, docs/features/89 § Matches). The
+ * exact rungs are `track` and `metadata`, whose `confidence`/`margin`/`model`
+ * are null; `voice` rows are phase 3's. A re-run replaces the array it owns
+ * and never writes `memos.speakers`, the uploader's own statement.
+ */
+export interface SpeakerMatch {
+  label: string;
+  userId: string;
+  confidence: number | null;
+  margin: number | null;
+  model: string | null;
+  evidence: 'track' | 'metadata' | 'voice';
+  decidedAt: string;
+}
+
 export interface MemoDetailResponse {
   memo: MemoInfo;
   /** Null once the memo is done or failed. */
   progress: MemoProgress | null;
   /** One entry per speaker label in the transcript, in the order they first speak. */
   speakers: MemoSpeaker[];
+  /** Who the recording says was in the room (#1413). `[]` when nobody was named; the list route omits it. */
+  participants: MemoParticipant[];
+  /**
+   * The machine answers behind `speakers` (#1404 / 3.3), read from
+   * `memos.speaker_matches` and filtered to the workspace's current members on
+   * read. The evidence a chip shows: `auto` carries its `confidence`, a
+   * below-threshold `voice` row is the number behind `suggestedUserId`, and an
+   * exact `track`/`metadata` row has no score. A match naming someone who has
+   * left is dropped here, exactly as `resolveSpeakers` drops it.
+   */
+  matches: SpeakerMatch[];
   /** The suggestion a memo in `review` is waiting on; null when triage did not run or suggested nothing. */
   triage: MemoTriage | null;
   transcript: MemoSegment[];

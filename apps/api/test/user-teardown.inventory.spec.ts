@@ -36,6 +36,13 @@ describe('user teardown inventory', () => {
     expect(USER_TEARDOWN.NoteJob).toBe('delete');
   });
 
+  it("deletes a person's voice profile with the account (#1403)", () => {
+    // The row goes with the person, and the future route also runs
+    // `DELETE FROM VoiceProfile WHERE userId = :userId` — a revoked row would
+    // outlive every reader of it.
+    expect(USER_TEARDOWN.VoiceProfile).toBe('delete');
+  });
+
   it('names only person-scoped storage prefixes, each with a trailing slash', () => {
     // A prefix without `{ownerId}` or without the trailing slash would purge objects belonging to someone else.
     const unsafe = USER_TEARDOWN_PREFIXES.filter((p) => !p.includes('{ownerId}') || !p.endsWith('/'));

@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import { CircleCheck, CircleDashed, CircleHelp, FileAudio, Loader2, Sparkles, TriangleAlert, Upload } from 'lucide-vue-next'
-import type { MemoStatus } from '@knowledge/contracts'
+import type { MemoSpeaker, MemoStatus, VoiceProfileState } from '@knowledge/contracts'
 
 /**
  * Memos (#551): how a memo's status reads. Icon plus hue, never hue alone —
@@ -33,4 +33,20 @@ export const MEMO_STATUS_CLASS: Record<MemoStatus, string> = {
 /** Still moving: the list and the page poll while any memo is. One in `review` waits for its owner, not for a machine. */
 export function isMemoInFlight(status: MemoStatus): boolean {
   return status !== 'done' && status !== 'failed' && status !== 'review'
+}
+
+/**
+ * Whether the rail offers this person an enrollment link (#1571, docs/features/89
+ * § Consent). The panel can only know the viewer's own profile: another
+ * person's enrollment is deliberately unreadable (the admin answer is a count),
+ * and a guest has no profile at all. An unknown state — the feature off, an
+ * error, the first render — offers nothing.
+ */
+export function enrollPromptFor(
+  meId: string | undefined,
+  speaker: Pick<MemoSpeaker, 'userId' | 'suggestedUserId'>,
+  profile: Pick<VoiceProfileState, 'enrolled'> | undefined,
+): boolean {
+  if (!meId || !profile || profile.enrolled) return false
+  return speaker.userId === meId || speaker.suggestedUserId === meId
 }

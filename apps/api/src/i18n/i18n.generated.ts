@@ -1030,6 +1030,8 @@ export type I18nTranslations = {
             "speechServerRefused": string;
             "analysisFailed": string;
             "notRetryable": string;
+            "oneSource": string;
+            "tracksInvalid": string;
         };
         "note": {
             "unsupportedFormat": string;
@@ -1061,6 +1063,20 @@ export type I18nTranslations = {
             "ingestKeyRevoked": string;
             "externalIdExists": string;
             "providerCheckFailed": string;
+            "quotaNotes": string;
+            "quotaAudio": string;
+            "quotaAudit": string;
+        };
+        "voice": {
+            "consentVersion": string;
+            "sampleMissing": string;
+            "sampleTooShort": string;
+            "sampleTooLong": string;
+            "sampleSilent": string;
+            "sampleClipped": string;
+            "sampleUnreadable": string;
+            "unavailable": string;
+            "ceilingOff": string;
         };
         "ingestionJob": {
             "notFound": string;

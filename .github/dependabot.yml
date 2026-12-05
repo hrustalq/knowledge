@@ -60,3 +60,13 @@ updates:
     groups:
       images:
         patterns: ["*"]
+    # postgres stays on 17. From 18 the official image stores data in a
+    # major-version directory and refuses the volume path this repo mounts
+    # (`pgdata:/var/lib/postgresql/data`), so the container exits on start; and
+    # a 17 directory is not readable by 19 regardless — moving it is a
+    # pg_dump/pg_upgrade task, not a tag swap. A weekly major PR cannot be
+    # acted on until that migration exists, so it is ignored rather than
+    # re-closed every Monday. Drop this ignore when the migration lands.
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]

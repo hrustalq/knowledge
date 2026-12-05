@@ -47,8 +47,12 @@ async function minute(
 
   await report({ stage: 'thinking', progress: 0.2 });
   const call = { config: agent.config, userId: run.createdBy, operation: 'memo' as const, locale: run.locale as Locale };
-  // Matches that hold when the run starts (#880): chosen on this memo, or remembered from the uploader's earlier ones.
-  const who = await loadSpeakers(svc.prisma, memo);
+  // Matches that hold when the run starts (#880): chosen on this memo, remembered from the uploader's earlier ones,
+  // or a machine answer — exact rows, and a voice row only above the two lines this worker's env carries.
+  const who = await loadSpeakers(svc.prisma, memo, {
+    auto: svc.config.get('SPEAKER_AUTO_THRESHOLD', { infer: true }),
+    margin: svc.config.get('SPEAKER_AUTO_MARGIN', { infer: true }),
+  });
   // What kind of recording this is (#879): the workspace's own words for it, admin-written, so trusted.
   const kind = memo.type ? memoTypeBrief(effectiveMemoTypes(await svc.prisma.memoType.findMany({ where: { workspaceId: run.workspaceId } })), memo.type) : '';
   const messages: ChatCompletionMessageParam[] = [

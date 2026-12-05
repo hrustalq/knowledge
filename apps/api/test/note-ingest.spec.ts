@@ -646,9 +646,13 @@ describe('#1474 — the ingest payload and the one audit', () => {
     const data = h.prisma.note.create.mock.calls[0]![0].data as Record<string, unknown>;
     expect(data.participants).toEqual([{ name: 'Ada' }, { name: 'Boris' }]);
 
-    // The detail reads them back — the write and the parse are one contract.
+    // The detail reads them back with the full memo shape: the note is a `zoom`
+    // one, so an unstamped row's source derives to `metadata` (#1551).
     const detail = await h.notes.get(session, 'n1');
-    expect(detail.note.participants).toEqual([{ name: 'Ada' }, { name: 'Boris' }]);
+    expect(detail.note.participants).toEqual([
+      { name: 'Ada', email: null, userId: null, external: true, source: 'metadata', trackKey: null },
+      { name: 'Boris', email: null, userId: null, external: true, source: 'metadata', trackKey: null },
+    ]);
 
     // One audit job and one enqueue, both of the audit type: a transcript create
     // queues no transcription, so this row is the audit's own.

@@ -5,6 +5,7 @@ import { AiUsageService, type AiUsageTokens } from '../src/ai/ai-usage.service.j
 import { fromUsage } from '../src/assistant/assistant.client.js';
 import { MemosProcessor } from '../src/memos/memos.processor.js';
 import { SpeechService } from '../src/speech/speech.service.js';
+import { VOICE_EMBEDDING_MODEL } from '../src/voice/voice.constants.js';
 import { AUTHOR_ID_STUB } from '../src/activity/actor.js';
 
 /**
@@ -148,6 +149,8 @@ describe('a cost states its currency', () => {
       { enqueue: vi.fn(async () => undefined) } as never,
       { get: () => 120 } as never,
       {} as never,
+      // The voice rung (#1563) reaches no sampler here: the fake answers none.
+      { matches: vi.fn(async () => []) } as never,
     );
     await processor.process({ data: { memoId: 'm' } } as never);
     expect(recordTranscription).toHaveBeenCalledWith(
@@ -187,11 +190,57 @@ describe('a cost states its currency', () => {
       { enqueue: vi.fn(async () => undefined) } as never,
       { get: () => 120 } as never,
       {} as never,
+      // The voice rung (#1563) reaches no sampler here: the fake answers none.
+      { matches: vi.fn(async () => []) } as never,
     );
     await processor.process({ data: { memoId: 'm' } } as never);
     expect(recordTranscription).toHaveBeenCalledWith(
       expect.objectContaining({ ok: false, cost: { micros: 17_900, currency: 'RUB' }, audioSeconds: 2 }),
     );
+  });
+});
+
+describe('a speaker-match row bills audio, never tokens (#1565)', () => {
+  it('stores the local provider, the rounded seconds and no cost or tokens', async () => {
+    const { create, usage } = service();
+    await usage.recordSpeakerMatch({
+      workspaceId: 'ws',
+      userId: 'u',
+      model: VOICE_EMBEDDING_MODEL,
+      audioSeconds: 20.6,
+      durationMs: 1_234,
+      ok: true,
+    });
+    // Exact shape: the token fields and `costCurrency` are the column defaults,
+    // which is what keeps a local embedding run out of every spend total.
+    expect(create.mock.calls[0]![0].data).toEqual({
+      workspaceId: 'ws',
+      userId: 'u',
+      operation: 'speaker-match',
+      provider: 'local',
+      model: VOICE_EMBEDDING_MODEL,
+      costMicros: null,
+      audioSeconds: 21,
+      durationMs: 1_234,
+      ok: true,
+      error: null,
+    });
+  });
+
+  it('stores ok: false with the error sliced to 500 characters', async () => {
+    const { create, usage } = service();
+    await usage.recordSpeakerMatch({
+      workspaceId: 'ws',
+      userId: 'u',
+      model: VOICE_EMBEDDING_MODEL,
+      audioSeconds: 5,
+      durationMs: 12,
+      ok: false,
+      error: 'x'.repeat(700),
+    });
+    const data = create.mock.calls[0]![0].data;
+    expect(data).toMatchObject({ ok: false, error: 'x'.repeat(500) });
+    expect((data.error as string).length).toBe(500);
   });
 });
 

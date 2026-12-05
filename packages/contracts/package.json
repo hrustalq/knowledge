@@ -36,6 +36,7 @@
     "./embeds": "./src/embeds/index.ts",
     "./memos": "./src/memos/index.ts",
     "./notes": "./src/notes/index.ts",
+    "./voice": "./src/voice/index.ts",
     "./memory": "./src/memory/index.ts",
     "./blueprints": "./src/blueprints/index.ts",
     "./admin": "./src/admin/index.ts",
@@ -48,6 +49,7 @@
   },
   "devDependencies": {
     "@knowledge/tsconfig": "workspace:*",
-    "typescript": "^5.7.0"
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript7": "npm:typescript@^7.0.2"
   }
 }

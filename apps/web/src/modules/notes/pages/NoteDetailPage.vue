@@ -41,8 +41,11 @@ import { apiQueryOptions } from '@/shared/api/queries'
 import { apiUrl } from '@/shared/api/api'
 import { formatDateTime } from '@/shared/utils/format'
 import { PageLayout, PageState, PageTabs, panelId, tabId, type PageTab } from '@knowledge/ui/layout'
+import { Badge } from '@knowledge/ui/badge'
 import { useAuthStore } from '@/stores/auth'
+import { UserAvatar, useMembers } from '@/entities/person'
 import { useTranscriptPlayback } from '@/shared/composables/use-transcript-playback'
+import { speakerChip } from '@/shared/utils/speaker-chip'
 import NoteActions from '../components/NoteActions.vue'
 import NoteTranscript from '../components/NoteTranscript.vue'
 import NoteAuditPanel from '../components/NoteAuditPanel.vue'
@@ -176,6 +179,22 @@ const happenedAt = computed(() => note.value?.occurredAt ?? note.value?.createdA
  */
 const participantNames = computed(() => (note.value?.participants ?? []).map((person) => person.name).join(', '))
 
+/**
+ * The rail's speaker rows (#1573, docs/features/89 § Matches): the same chips
+ * the memo panel prints, resolved by the API from `notes.speaker_matches`, with
+ * no Select and no answers — a note has no choices column and no write route,
+ * so a correction stays memo-only. The roster lookup follows the note's own
+ * workspace, because a note is owner-scoped and may be filed elsewhere than the
+ * shell's selection.
+ */
+const { memberOf, nameOf } = useMembers(() => note.value?.workspaceId)
+const speakers = computed(() => note.value?.speakers ?? [])
+const matchOf = computed(() => new Map((note.value?.matches ?? []).map((m) => [m.label, m])))
+const speakerRows = computed(() => speakers.value.map((speaker) => ({
+  speaker,
+  chip: speakerChip(speaker, matchOf.value.get(speaker.label), nameOf),
+})))
+
 /** The note is gone: the actions already invalidated the library, so leaving is the whole move. */
 function onDeleted() {
   void router.push('/notes')
@@ -260,6 +279,45 @@ function onDeleted() {
           v-else-if="note.source === 'audio' && note.status !== 'draft'"
           class="text-muted-foreground rounded-md border px-3 py-2 text-sm"
         >{{ t('notes.detail.audioNotStored') }}</p>
+
+        <!-- Who was in the room and who spoke (#1573), read-only: the roster the
+             note stored and one chip per transcript label, resolved by the API.
+             A note has no choices, so there is no Select and no answer here —
+             corrections stay on the memo. -->
+        <section
+          v-if="(note.participants?.length ?? 0) || speakerRows.length"
+          class="space-y-3"
+          aria-labelledby="speakers-heading"
+        >
+          <h2 id="speakers-heading" class="font-display text-base font-semibold">{{ t('speakers.title') }}</h2>
+          <div v-if="note.participants?.length" class="space-y-1.5">
+            <h3 class="text-muted-foreground text-xs font-medium tracking-wide uppercase">{{ t('speakers.roster.title') }}</h3>
+            <ul class="space-y-1.5">
+              <li v-for="(p, i) in note.participants" :key="i" class="flex items-center gap-2">
+                <UserAvatar v-if="p.userId" :user-id="p.userId" :name="nameOf(p.userId)" :src="memberOf(p.userId)?.avatarUrl" size="sm" />
+                <span class="min-w-0 flex-1 truncate text-sm" :title="p.name">{{ p.name }}</span>
+                <Badge variant="secondary">{{ t(`speakers.roster.source.${p.source}`) }}</Badge>
+                <Badge :variant="p.external ? 'outline' : 'secondary'">{{ t(p.external ? 'speakers.roster.guest' : 'speakers.roster.member') }}</Badge>
+              </li>
+            </ul>
+          </div>
+          <ul v-if="speakerRows.length" class="space-y-2">
+            <li v-for="row in speakerRows" :key="row.speaker.label" class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <UserAvatar v-if="row.speaker.userId" :user-id="row.speaker.userId" :name="row.chip.name ?? row.speaker.label" :src="memberOf(row.speaker.userId)?.avatarUrl" size="sm" />
+                <span class="min-w-0 flex-1 truncate text-sm" :title="row.chip.label">
+                  {{ row.chip.name ?? row.chip.label }}<template v-if="row.chip.suggested">?</template>
+                </span>
+                <Badge variant="secondary">{{ t(`speakers.source.${row.chip.source}`) }}</Badge>
+                <template v-if="row.chip.confidence !== null">
+                  <span class="text-muted-foreground text-xs tabular-nums" aria-hidden="true">{{ row.chip.confidence.toFixed(2) }}</span>
+                  <span class="sr-only">{{ t('speakers.confidence', { value: row.chip.confidence.toFixed(2) }) }}</span>
+                </template>
+              </div>
+            </li>
+          </ul>
+          <p class="text-muted-foreground text-xs">{{ t('notes.detail.speakers.hint') }}</p>
+        </section>
 
         <!-- A note that is not ready has no tabs to open: its state is the whole
              rail, and no tab pretends to have content. -->

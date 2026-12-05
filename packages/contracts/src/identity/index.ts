@@ -199,6 +199,8 @@ export const AUDIT_ACTIONS = [
   /** `params.disabled` / `params.enabled`: the sections switched off and on by this write. */
   'workspace.features_updated',
   'workspace.purpose_updated',
+  /** The workspace's voice policy (`voice_profiles`) moved: `params` is `{ from, to }`, `null` off / `'allow'` on; a no-op writes nothing. */
+  'workspace.voice_profiles_updated',
   /** `params` per key that moved, `{ from, to }`; null = back to the default. */
   'publishing.settings_updated',
   /** A personal key, filed under the workspace it is pinned to (else a platform event). `params` never holds the secret. */
@@ -251,6 +253,23 @@ export const AUDIT_ACTIONS = [
   'glossary.term.created',
   'glossary.term.updated',
   'glossary.term.deleted',
+  /**
+   * A member's voice profile (#1403, docs/features/89 § Consent): `voice.consent` when the opt-in row is written, with
+   * the consent version it echoed; `voice.enrolled` when the worker has written the embedding, with the version the
+   * row carries (a re-enroll writes it again); `voice.revoked` when it is withdrawn or deleted — `params.mode` says
+   * which. Never the embedding, the vector, the sample, the file name or the consent text.
+   */
+  'voice.consent',
+  'voice.enrolled',
+  'voice.revoked',
+  /**
+   * A voice-matching run (#1577, docs/features/89 § Consent): one row per run
+   * that compared at least one label, with counts only — `labels` compared,
+   * `matched` machine rows written and `auto` rows that cleared both
+   * `SPEAKER_AUTO_*` lines at the time of the run. Never an embedding, a vector,
+   * a sample, a file name or a label text.
+   */
+  'voice.matched',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -3765,6 +3765,7 @@
       "test-suite",
       "test-fixture-ranking",
       "transcription",
+      "speaker-match",
       "memo",
       "memo-triage",
       "source-recipe",
@@ -11348,6 +11349,12 @@
           "headers",
           "expiresAt"
         ]
+      },
+      "tracks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoTrackUpload"
+        }
       }
     },
     "required": [
@@ -18961,6 +18968,18 @@
           "$ref": "#/components/schemas/MemoSpeaker"
         }
       },
+      "participants": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoParticipant"
+        }
+      },
+      "matches": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SpeakerMatch"
+        }
+      },
       "triage": {
         "anyOf": [
           {
@@ -18996,6 +19015,8 @@
       "memo",
       "progress",
       "speakers",
+      "participants",
+      "matches",
       "triage",
       "transcript",
       "summary",
@@ -19149,6 +19170,55 @@
       "limits"
     ]
   },
+  "MemoParticipant": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string",
+        "nullable": true
+      },
+      "userId": {
+        "type": "string",
+        "nullable": true
+      },
+      "external": {
+        "type": "boolean"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "metadata"
+        ]
+      },
+      "trackKey": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "name",
+      "external",
+      "source"
+    ]
+  },
+  "MemoParticipantsResponse": {
+    "type": "object",
+    "properties": {
+      "participants": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoParticipant"
+        }
+      }
+    },
+    "required": [
+      "participants"
+    ]
+  },
   "MemoProgress": {
     "type": "object",
     "properties": {
@@ -19276,6 +19346,8 @@
         "enum": [
           "confirmed",
           "remembered",
+          "metadata",
+          "auto",
           null
         ],
         "nullable": true
@@ -19326,6 +19398,39 @@
       "transcribe",
       "analyse",
       "publish"
+    ]
+  },
+  "MemoTrackUpload": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "PUT"
+        ]
+      },
+      "headers": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "key",
+      "url",
+      "method",
+      "headers",
+      "expiresAt"
     ]
   },
   "MemoTranscriptionState": {
@@ -20883,6 +20988,18 @@
         ],
         "nullable": true
       },
+      "speakers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoSpeaker"
+        }
+      },
+      "matches": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SpeakerMatch"
+        }
+      },
       "references": {
         "type": "array",
         "items": {
@@ -21263,6 +21380,28 @@
     "properties": {
       "name": {
         "type": "string"
+      },
+      "email": {
+        "type": "string",
+        "nullable": true
+      },
+      "userId": {
+        "type": "string",
+        "nullable": true
+      },
+      "external": {
+        "type": "boolean"
+      },
+      "source": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "metadata"
+        ]
+      },
+      "trackKey": {
+        "type": "string",
+        "nullable": true
       }
     },
     "required": [
@@ -21346,8 +21485,7 @@
     "enum": [
       "page",
       "url",
-      "file",
-      "artifact"
+      "file"
     ]
   },
   "NoteReferenceOrigin": {
@@ -27718,6 +27856,49 @@
       "unverified"
     ]
   },
+  "SpeakerMatch": {
+    "type": "object",
+    "properties": {
+      "label": {
+        "type": "string"
+      },
+      "userId": {
+        "type": "string"
+      },
+      "confidence": {
+        "type": "number",
+        "nullable": true
+      },
+      "margin": {
+        "type": "number",
+        "nullable": true
+      },
+      "model": {
+        "type": "string",
+        "nullable": true
+      },
+      "evidence": {
+        "type": "string",
+        "enum": [
+          "track",
+          "metadata",
+          "voice"
+        ]
+      },
+      "decidedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "label",
+      "userId",
+      "confidence",
+      "margin",
+      "model",
+      "evidence",
+      "decidedAt"
+    ]
+  },
   "SsoDiscoverResponse": {
     "type": "object",
     "properties": {
@@ -29486,6 +29667,81 @@
     "required": [
       "domain",
       "error"
+    ]
+  },
+  "VoiceProfileResponse": {
+    "type": "object",
+    "properties": {
+      "profile": {
+        "$ref": "#/components/schemas/VoiceProfileState"
+      }
+    },
+    "required": [
+      "profile"
+    ]
+  },
+  "VoiceProfileState": {
+    "type": "object",
+    "properties": {
+      "enrolled": {
+        "type": "boolean"
+      },
+      "consentVersion": {
+        "type": "string"
+      },
+      "sampleCount": {
+        "type": "number"
+      },
+      "consentedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "revokedAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "enrolled",
+      "consentVersion",
+      "sampleCount",
+      "consentedAt",
+      "revokedAt"
+    ]
+  },
+  "VoiceProfilesPolicy": {
+    "type": "string",
+    "enum": [
+      "allow",
+      null
+    ],
+    "nullable": true
+  },
+  "VoiceSettingsResponse": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "voiceProfiles": {
+        "$ref": "#/components/schemas/VoiceProfilesPolicy"
+      },
+      "ceilingEnabled": {
+        "type": "boolean"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "enrolledCount": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "workspaceId",
+      "voiceProfiles",
+      "ceilingEnabled",
+      "enabled",
+      "enrolledCount"
     ]
   },
   "WebAccessDenial": {

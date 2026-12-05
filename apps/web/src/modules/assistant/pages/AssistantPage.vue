@@ -99,9 +99,12 @@ onMounted(() => {
       <SheetHeader class="sr-only">
         <SheetTitle>{{ t('chat.chats') }}</SheetTitle>
       </SheetHeader>
+      <!-- The sheet is the host: `embedded` gives the rail its width and drops
+           its own divider, so the only edge here is the sheet's. -->
       <ChatRail
         in-sheet
-        class="flex w-full border-r-0"
+        embedded
+        class="flex"
         @rename="dialogs?.rename($event)"
         @delete="dialogs?.remove($event)"
         @opened="railOpen = false"

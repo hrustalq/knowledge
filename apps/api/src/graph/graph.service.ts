@@ -6,6 +6,7 @@ import {
   normalizeEntityKey,
 } from '@knowledge/contracts';
 import { aclAdmits, UNFILTERED, type DocumentAclFilter } from '../common/document-acl.js';
+import { VOICE_EMBEDDING_DIM } from '../voice/voice.constants.js';
 import { ArcadeClient, ignoreMissingType } from './arcade.client.js';
 import { EntityAliasService } from './entity-alias.service.js';
 import {
@@ -55,10 +56,11 @@ export interface StoredChunk {
 const VECTOR_INDEX = 'Chunk[embedding]';
 /**
  * The vertex types with a vector index: pages' chunks (#304), chat windows
- * (#339), retained memories (#986) and a note's segments (#1395). Code
- * constants, never input.
+ * (#339), retained memories (#986), a note's segments (#1395) and a member's
+ * voice profile (#1403, built at `VOICE_EMBEDDING_DIM`). Code constants, never
+ * input.
  */
-type VectorType = 'Chunk' | 'ChatChunk' | 'MemoryUnit' | 'NoteChunk';
+type VectorType = 'Chunk' | 'ChatChunk' | 'MemoryUnit' | 'NoteChunk' | 'VoiceProfile';
 /**
  * The HNSW search beam (`efSearch`), never below `k`. Measured on the demo
  * corpus (5,936 eligible bge-m3 chunks, 120 title queries, docs/architecture/
@@ -289,7 +291,7 @@ export interface WorkspaceRelationGraph {
  * point for the mandatory server-side workspace predicate (plan.md §6).
  */
 /** Every vertex type that carries `workspaceId` — what a workspace's teardown removes (#479). */
-export const WORKSPACE_VERTEX_TYPES = ['Chunk', 'DocumentRevision', 'Document', 'Entity', 'Community', 'ChatChunk', 'MemoryUnit'] as const;
+export const WORKSPACE_VERTEX_TYPES = ['Chunk', 'DocumentRevision', 'Document', 'Entity', 'Community', 'ChatChunk', 'MemoryUnit', 'VoiceProfile'] as const;
 
 /**
  * The `NoteChunk` type and its plain indexes (#1395, docs/features/88 § The
@@ -315,6 +317,25 @@ const NOTE_CHUNK_DDL = [
   'CREATE INDEX IF NOT EXISTS ON NoteChunk (noteId) NOTUNIQUE',
 ] as const;
 
+/**
+ * The `VoiceProfile` type and its plain indexes (#1403, docs/features/89 §
+ * Voice profiles and § Vector store): one vertex per profile, keyed by the PG
+ * row's `profileId` and stamped `workspaceId` and `userId` so a workspace's
+ * teardown deletes it with the workspace. No `LSM_VECTOR` line: the vector
+ * index is `ensureVectorIndex`'s alone — built at `VOICE_EMBEDDING_DIM`, not at
+ * `EMBEDDINGS_DIM` — so its drop-and-rebuild path stays the single owner and a
+ * text re-embed never touches it.
+ */
+const VOICE_PROFILE_DDL = [
+  'CREATE VERTEX TYPE VoiceProfile IF NOT EXISTS',
+  'CREATE PROPERTY VoiceProfile.profileId IF NOT EXISTS STRING',
+  'CREATE PROPERTY VoiceProfile.workspaceId IF NOT EXISTS STRING',
+  'CREATE PROPERTY VoiceProfile.userId IF NOT EXISTS STRING',
+  'CREATE PROPERTY VoiceProfile.embedding IF NOT EXISTS ARRAY_OF_FLOATS',
+  'CREATE INDEX IF NOT EXISTS ON VoiceProfile (profileId) UNIQUE',
+  'CREATE INDEX IF NOT EXISTS ON VoiceProfile (workspaceId) NOTUNIQUE',
+] as const;
+
 @Injectable()
 export class GraphService {
   private readonly logger = new Logger(GraphService.name);
@@ -324,6 +345,9 @@ export class GraphService {
 
   /** The note-chunk bootstrap per dimension (#1395): in flight or done, so the DDL runs once. */
   private readonly noteChunks = new Map<number, Promise<void>>();
+
+  /** The voice-profile bootstrap (#1557): in flight or done, so the DDL runs once per process. */
+  private voiceProfiles: Promise<void> | null = null;
 
   constructor(
     private readonly arcade: ArcadeClient,
@@ -337,7 +361,8 @@ export class GraphService {
 
   /**
    * Idempotent DDL, applied on worker boot. `vectorDimension` is
-   * `EMBEDDINGS_DIM`, the one dimension the chunk vector index is built for.
+   * `EMBEDDINGS_DIM`: it builds the four text types' vector indexes, while the
+   * voice index is built at `VOICE_EMBEDDING_DIM` and never joins that loop.
    */
   async ensureSchema(vectorDimension: number): Promise<void> {
     const statements = [
@@ -390,6 +415,7 @@ export class GraphService {
       'CREATE INDEX IF NOT EXISTS ON MemoryUnit (unitId) UNIQUE',
       'CREATE INDEX IF NOT EXISTS ON MemoryUnit (workspaceId) NOTUNIQUE',
       ...NOTE_CHUNK_DDL,
+      ...VOICE_PROFILE_DDL,
     ];
     for (const s of statements) {
       try {
@@ -428,6 +454,9 @@ export class GraphService {
     await this.ensureVectorIndex('ChatChunk', vectorDimension);
     await this.ensureVectorIndex('MemoryUnit', vectorDimension);
     await this.ensureVectorIndex('NoteChunk', vectorDimension);
+    // Its own width (#1403): outside the loop, so a change of EMBEDDINGS_DIM
+    // never rebuilds the voice index at the wrong dimension.
+    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM);
   }
 
   /**
@@ -479,13 +508,14 @@ export class GraphService {
   /**
    * The HNSW index `searchChunks` and `searchRevisionChunks` read (#304).
    *
-   * **One index, one dimension, and the configured one wins.** When
-   * `EMBEDDINGS_DIM` changes, the index is dropped and rebuilt for the new
-   * dimension. ArcadeDB skips every stored vector of another length while it
-   * builds (they stay in the type, unindexed, and updating their other fields
-   * still works), and refuses to insert one afterwards. So during a reindex
-   * the vector leg ranks only the chunks already re-embedded, BM25 finds the
-   * rest, and a stale vector is never compared — the rule the scan applied by
+   * **One index, one dimension, and the configured one wins.** When a type's
+   * configured dimension changes — `EMBEDDINGS_DIM` for the four text types,
+   * `VOICE_EMBEDDING_DIM` for `VoiceProfile` (#1403) — the index is dropped and
+   * rebuilt for the new dimension. ArcadeDB skips every stored vector of another
+   * length while it builds (they stay in the type, unindexed, and updating their
+   * other fields still works), and refuses to insert one afterwards. So during a
+   * reindex the vector leg ranks only the chunks already re-embedded, BM25 finds
+   * the rest, and a stale vector is never compared — the rule the scan applied by
    * skipping lengths that differ from the query's.
    *
    * Never throws: without the index every reader falls back to the scan, and
@@ -493,14 +523,16 @@ export class GraphService {
    */
   private async ensureVectorIndex(type: VectorType, dimension: number): Promise<void> {
     if (!Number.isInteger(dimension) || dimension <= 0) {
-      this.logger.error(`Vector index skipped: EMBEDDINGS_DIM=${dimension} is not a positive integer.`);
+      this.logger.error(`Vector index skipped: the ${type} index's configured dimension ${dimension} is not a positive integer.`);
       return;
     }
     try {
       const current = await this.readVectorIndexDimension(type);
       if (current === dimension) return;
       if (current !== null) {
-        this.logger.warn(`Rebuilding the ${type} vector index: it is for ${current} dimensions, EMBEDDINGS_DIM is ${dimension}.`);
+        this.logger.warn(
+          `Rebuilding the ${type} vector index: it is for ${current} dimensions, the type's configured dimension is ${dimension}.`,
+        );
         await this.arcade.command('sql', `DROP INDEX \`${type}[embedding]\``);
       }
       const started = Date.now();
@@ -857,6 +889,136 @@ export class GraphService {
       workspaceId,
       chunkIds,
     });
+  }
+
+  /**
+   * One profile's vector (#1403, docs/features/89 § Voice profiles): vector
+   * first, then the PG row, so a crash between the two leaves a profile that can
+   * never match — never a vector nobody owns. Both predicates are mandatory: a
+   * delete is the last place to start trusting an id, and `DELETE VERTEX` does
+   * not parse on the pinned ArcadeDB.
+   *
+   * Called by `VoiceProfileService` on every delete shape and by
+   * `writeVoiceProfile` before a write, so a re-enroll replaces instead of
+   * doubling.
+   */
+  async deleteVoiceProfile(profileId: string, workspaceId: string): Promise<void> {
+    await this.arcade.command('sql', 'DELETE FROM VoiceProfile WHERE profileId = :profileId AND workspaceId = :workspaceId', {
+      profileId,
+      workspaceId,
+    });
+  }
+
+  /**
+   * The one vector a profile has (#1557, docs/features/89 § Vector store):
+   * delete this `profileId`'s vertex, then create it with the new embedding.
+   *
+   * **Delete, then create — never an upsert on `profileId`.** The form
+   * `upsertRevisionChunks` uses leans on `Document[documentId]`, a unique index
+   * whose key is the whole predicate; the `VoiceProfile` unique index is on
+   * `profileId` alone while the delete carries both predicates, and
+   * delete-then-create is what provably replaces a re-enroll with one vertex.
+   * A crash in between leaves a profile with no vector — never matchable and
+   * re-enrollable, which the doc accepts.
+   *
+   * `embedding` is bound as an array parameter, as `upsertRevisionChunks` binds
+   * each chunk's: nothing is inlined into the statement.
+   */
+  async writeVoiceProfile(workspaceId: string, profileId: string, userId: string, embedding: number[]): Promise<void> {
+    await this.deleteVoiceProfile(profileId, workspaceId);
+    await this.arcade.command(
+      'sql',
+      'CREATE VERTEX VoiceProfile SET profileId = :profileId, workspaceId = :workspaceId, userId = :userId, embedding = :embedding',
+      { profileId, workspaceId, userId, embedding },
+    );
+  }
+
+  /**
+   * The active profiles nearest a query (#1404, 3.2, docs/features/89 § Vector
+   * store).
+   *
+   * **Both predicates, inside and outside the walk.** `workspaceId` and the
+   * `profileIds` allow-list lead the HNSW filter, so another tenant's profile —
+   * or a revoked one the caller's PG read already excluded — never takes a `k`
+   * slot, and both are repeated in the outer query as the defensive re-check.
+   * `profileIds` is the caller's Postgres set (current consent, pinned
+   * model/dimension, owner still a member), so an orphan vector is dropped
+   * here by construction; `SpeakerMatchService` re-filters against PG again
+   * before it trusts a row.
+   *
+   * Empty when there is no index of the query's dimension or the query fails:
+   * matching is best-effort, and a missed suggestion is the doc's fallback,
+   * never a failed transcription. A failed query also drops the cached index
+   * flag, so the next run re-reads the schema rather than trusting a dimension
+   * that did not answer.
+   */
+  async nearestVoiceProfiles(
+    workspaceId: string,
+    profileIds: readonly string[],
+    queryEmbedding: readonly number[],
+    k: number,
+  ): Promise<Array<{ profileId: string; userId: string; score: number }>> {
+    if (k <= 0 || profileIds.length === 0 || !(await this.vectorIndexFits(queryEmbedding.length, 'VoiceProfile'))) return [];
+    try {
+      const rows = await this.arcade.query<{ profileId: string; userId: string; workspaceId: string; distance: number }>(
+        'sql',
+        `SELECT profileId, userId, workspaceId, distance FROM (SELECT expand(vector.neighbors('VoiceProfile[embedding]', :queryVector, :k, { efSearch: ${Math.max(VECTOR_EF_SEARCH, Math.floor(k))}, filter: (SELECT @rid FROM VoiceProfile WHERE workspaceId = :workspaceId AND profileId IN :profileIds) }))) WHERE workspaceId = :workspaceId`,
+        { workspaceId, profileIds, queryVector: queryEmbedding, k: Math.floor(k) },
+      );
+      return rows
+        .filter((r) => r.workspaceId === workspaceId && typeof r.profileId === 'string' && typeof r.userId === 'string')
+        .map((r) => ({ profileId: r.profileId, userId: r.userId, score: 1 - r.distance }))
+        .sort((a, b) => b.score - a.score);
+    } catch (e) {
+      this.logger.warn(`Voice vector query failed, no match this run: ${(e as Error).message}`);
+      this.vectorIndex.delete('VoiceProfile');
+      return [];
+    }
+  }
+
+  /**
+   * The `VoiceProfile` type, its indexes and its 192-d vector index, before a
+   * profile's first write (#1557, docs/features/89 § Vector store).
+   *
+   * `ensureSchema` runs on the worker's boot, but an enrollment can land before
+   * any ingestion job created the type — and the first write would fail against
+   * a type nobody built. This is the voice side's own bootstrap, the
+   * `ensureNoteChunks` shape: public, idempotent and memoized, the DDL and the
+   * index once per process. A failed attempt is dropped from the memo so the
+   * next call retries.
+   *
+   * Throws when the type still does not exist: an insert against a missing type
+   * fails with a message that no longer names the cause.
+   */
+  async ensureVoiceProfiles(): Promise<void> {
+    if (!this.voiceProfiles) {
+      this.voiceProfiles = this.createVoiceProfiles();
+      // A rejected promise stays rejected for every later caller; dropping it
+      // is what makes the next enrollment a retry.
+      void this.voiceProfiles.catch(() => {
+        this.voiceProfiles = null;
+      });
+    }
+    return this.voiceProfiles;
+  }
+
+  private async createVoiceProfiles(): Promise<void> {
+    for (const statement of VOICE_PROFILE_DDL) {
+      try {
+        await this.arcade.command('sql', statement);
+      } catch (e) {
+        // The same tolerance `ensureSchema` has for older ArcadeDB versions.
+        this.logger.warn(`DDL skipped ("${statement}"): ${(e as Error).message}`);
+      }
+    }
+    const [row] = await this.arcade.query<{ name?: string }>('sql', "SELECT name FROM schema:types WHERE name = 'VoiceProfile'");
+    if (row?.name !== 'VoiceProfile') {
+      throw new Error(
+        'ArcadeDB schema bootstrap failed: missing VoiceProfile. Every CREATE above was rejected — the usual cause is ' +
+          'permissions, not the DDL (see the ensureSchema note on ARCADE_USER).',
+      );
+    }
+    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM);
   }
 
   /**
@@ -1952,8 +2114,18 @@ function holdsForeignWorkspace(value: unknown, workspaceId: string): boolean {
   );
 }
 
-/** The only FROM targets an operator query may name: the types whose rows store `workspaceId` (#589). */
-const OPERATOR_QUERY_TYPES: readonly string[] = [...WORKSPACE_VERTEX_TYPES, ...RELATION_EDGE_TYPES];
+/**
+ * The only FROM targets an operator query may name: the types whose rows store `workspaceId` (#589).
+ *
+ * `VoiceProfile` is swept with its workspace but never queried by a person: an
+ * embedding is biometric, so an operator SQL read would expose it. It stays in
+ * `WORKSPACE_VERTEX_TYPES` for teardown and is filtered out here on purpose —
+ * do not "fix" the two lists back together (#1403).
+ */
+const OPERATOR_QUERY_TYPES: readonly string[] = [
+  ...WORKSPACE_VERTEX_TYPES.filter((t) => t !== 'VoiceProfile'),
+  ...RELATION_EDGE_TYPES,
+];
 
 /**
  * What an operator query may call (#788), lowercase. Not on a list means

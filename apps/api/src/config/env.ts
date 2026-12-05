@@ -786,6 +786,44 @@ export const envSchema = z.object({
   /** Days a memo's audio is kept; the transcript stays. 0 keeps audio until the memo is deleted. */
   MEMO_AUDIO_RETENTION_DAYS: z.coerce.number().int().min(0).default(30),
   /**
+   * The least voiced audio a diarized label needs before it may be compared at
+   * all (#1561, docs/features/89 § Thresholds). It is **not** the auto-match
+   * line — `SPEAKER_AUTO_*` is, and phase 5 measures it — and a label under this
+   * floor is never compared, so a wrong name cannot arrive from a few seconds of
+   * speech. Three seconds matches the 3–10 s turns the doc's real-call
+   * paragraph names; phase 5 re-measures real recordings and may move it, which
+   * is why the key is env. `speaker-sampling.ts` reads it before it cuts a
+   * label's turns: a label below the floor is never compared.
+   */
+  SPEAKER_MIN_SECONDS: z.coerce.number().int().positive().default(3),
+  /**
+   * The cosine a voice match must reach to become `auto` (#1404 / 3.2,
+   * docs/features/89 § Thresholds). `1.0` is “auto off”: the phase-5 corpus sets
+   * the real value. 3.3's `resolveSpeakers` is the first reader.
+   */
+  SPEAKER_AUTO_THRESHOLD: z.coerce.number().min(0).max(1).default(1),
+  /**
+   * The lead the best candidate needs over the next distinct candidate
+   * (#1404 / 3.2, docs/features/89 § Thresholds). `1.0` is “auto off”; a single
+   * candidate has no margin, so it is never auto.
+   */
+  SPEAKER_AUTO_MARGIN: z.coerce.number().min(0).max(2).default(1),
+  /**
+   * Voice profiles for call participants (#1403, docs/features/89 § Consent):
+   * the platform ceiling. Off = no enrollment route, no `voice_profiles` row and
+   * no vector; a workspace cannot turn on what this left off. Phase 2.2 mounts
+   * the route and is its first reader.
+   */
+  VOICE_PROFILES_ENABLED: boolish(false),
+  /**
+   * Where the exported embedding graph lives (#1557, docs/features/89 § Chosen
+   * model): the directory holding `ecapa.onnx` and its `.data` weights. Empty =
+   * `apps/api/models`, resolved from the app's own location rather than the
+   * cwd — the image copies the pair there, and a local run may point this at a
+   * build's output instead.
+   */
+  VOICE_MODEL_DIR: z.string().default(''),
+  /**
    * Days a note's audio is kept (#1390, docs/features/88 § Deletion row 5). The
    * transcript survives either way, and 0 keeps audio until the note is
    * deleted. Longer than a memo's 30 on purpose: a memo is a meeting someone

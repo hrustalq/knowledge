@@ -94,8 +94,7 @@ export interface NoteReadings {
   /**
    * The note's references, each page **re-authorized on this read** (#1446): a
    * page the owner can no longer open reads `withheld` — no id, no revision, no
-   * link, the label kept — while `url`, `file` and `artifact` rows are returned
-   * as stored.
+   * link, the label kept — while `url` and `file` rows are returned as stored.
    */
   references: NoteReference[];
   /** Grouped by workspace: a finding is always one workspace's. */
@@ -361,7 +360,7 @@ interface ReferencePageRow {
  * `createdAt`. An open page gets `<WEB_BASE_URL>/documents/<id>`, derived here
  * rather than stored — a base URL that moves must not rewrite rows.
  *
- * `url`, `file` and `artifact` rows are returned as stored; a URL reference's
+ * `url` and `file` rows are returned as stored; a URL reference's
  * link is the note's own text and needs no re-check.
  */
 async function referenceViewsFor(

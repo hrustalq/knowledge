@@ -267,6 +267,7 @@
                 "workspace.created",
                 "workspace.features_updated",
                 "workspace.purpose_updated",
+                "workspace.voice_profiles_updated",
                 "publishing.settings_updated",
                 "api-key.created",
                 "api-key.revoked",
@@ -309,7 +310,11 @@
                 "template.reset",
                 "glossary.term.created",
                 "glossary.term.updated",
-                "glossary.term.deleted"
+                "glossary.term.deleted",
+                "voice.consent",
+                "voice.enrolled",
+                "voice.revoked",
+                "voice.matched"
               ]
             }
           },
@@ -562,6 +567,7 @@
                 "workspace.created",
                 "workspace.features_updated",
                 "workspace.purpose_updated",
+                "workspace.voice_profiles_updated",
                 "publishing.settings_updated",
                 "api-key.created",
                 "api-key.revoked",
@@ -604,7 +610,11 @@
                 "template.reset",
                 "glossary.term.created",
                 "glossary.term.updated",
-                "glossary.term.deleted"
+                "glossary.term.deleted",
+                "voice.consent",
+                "voice.enrolled",
+                "voice.revoked",
+                "voice.matched"
               ]
             }
           },
@@ -841,6 +851,7 @@
                 "workspace.created",
                 "workspace.features_updated",
                 "workspace.purpose_updated",
+                "workspace.voice_profiles_updated",
                 "publishing.settings_updated",
                 "api-key.created",
                 "api-key.revoked",
@@ -883,7 +894,11 @@
                 "template.reset",
                 "glossary.term.created",
                 "glossary.term.updated",
-                "glossary.term.deleted"
+                "glossary.term.deleted",
+                "voice.consent",
+                "voice.enrolled",
+                "voice.revoked",
+                "voice.matched"
               ]
             }
           },
@@ -1127,6 +1142,7 @@
                 "workspace.created",
                 "workspace.features_updated",
                 "workspace.purpose_updated",
+                "workspace.voice_profiles_updated",
                 "publishing.settings_updated",
                 "api-key.created",
                 "api-key.revoked",
@@ -1169,7 +1185,11 @@
                 "template.reset",
                 "glossary.term.created",
                 "glossary.term.updated",
-                "glossary.term.deleted"
+                "glossary.term.deleted",
+                "voice.consent",
+                "voice.enrolled",
+                "voice.revoked",
+                "voice.matched"
               ]
             }
           },
@@ -7248,6 +7268,351 @@
         "summary": "Delete a saved blueprint, or reset a built-in by deleting its override",
         "tags": [
           "projects"
+        ]
+      }
+    },
+    "/v1/me/voice-profile": {
+      "get": {
+        "operationId": "VoiceController_get",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "description": "The workspace whose profile this is; never a body field",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "My own voice profile in a workspace: enrolled or not, never the embedding",
+        "tags": [
+          "voice"
+        ]
+      },
+      "post": {
+        "operationId": "VoiceController_enroll",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "description": "The workspace whose profile this is; never a body field",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollVoiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceProfileResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Enroll (or re-enroll) my voice: one 30–60 s sample, refused with a reason if it fails a check",
+        "tags": [
+          "voice"
+        ]
+      },
+      "delete": {
+        "operationId": "VoiceController_remove",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "description": "The workspace whose profile this is; never a body field",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "required": false,
+            "in": "query",
+            "description": "Keep the revoked row as the consent record; omit to delete it",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "withdraw"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Withdraw consent (?mode=withdraw, the row stays) or delete my profile and its sample",
+        "tags": [
+          "voice"
+        ]
+      }
+    },
+    "/v1/workspaces/{id}/voice-settings": {
+      "get": {
+        "operationId": "VoiceSettingsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSettingsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The workspace's voice switch, the deployment's ceiling and the enrolled count",
+        "tags": [
+          "voice"
+        ]
+      },
+      "put": {
+        "operationId": "VoiceSettingsController_set",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateVoiceSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSettingsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Turn voice enrollment on or off for the workspace; refused while the env ceiling is off",
+        "tags": [
+          "voice"
         ]
       }
     },
@@ -30777,6 +31142,80 @@
         ]
       }
     },
+    "/v1/memos/{id}/participants": {
+      "put": {
+        "operationId": "MemosController_saveParticipants",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMemoParticipantsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoParticipantsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set who the recording says was in the room",
+        "tags": [
+          "memos"
+        ]
+      }
+    },
     "/v1/notes": {
       "post": {
         "operationId": "NotesController_create",
@@ -31496,6 +31935,80 @@
           }
         },
         "summary": "Queue the note-auditor again; a pinned key is a 403 and a live audit a 409",
+        "tags": [
+          "notes"
+        ]
+      }
+    },
+    "/v1/notes/{id}/participants": {
+      "put": {
+        "operationId": "NotesController_saveParticipants",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveNoteParticipantsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteDetailResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set who was in the room on this note; replaces the whole list, `[]` clears it, and the answer is the detail with the checked list",
         "tags": [
           "notes"
         ]
@@ -48877,7 +49390,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.64.0",
+    "version": "0.65.0",
     "contact": {}
   },
   "tags": [],
@@ -50030,6 +50543,35 @@
             "type": "boolean"
           }
         }
+      },
+      "EnrollVoiceDto": {
+        "type": "object",
+        "properties": {
+          "consentVersion": {
+            "type": "string",
+            "description": "The consent text's version the person agreed to; must equal the deployed VOICE_CONSENT_VERSION",
+            "example": "v1"
+          }
+        },
+        "required": [
+          "consentVersion"
+        ]
+      },
+      "UpdateVoiceSettingsDto": {
+        "type": "object",
+        "properties": {
+          "voiceProfiles": {
+            "type": "string",
+            "enum": [
+              "allow"
+            ],
+            "nullable": true,
+            "description": "`'allow'` turns voice recognition on for this workspace; `null` turns it off."
+          }
+        },
+        "required": [
+          "voiceProfiles"
+        ]
       },
       "PurposeInterviewDto": {
         "type": "object",
@@ -54793,6 +55335,33 @@
           "workspaceId"
         ]
       },
+      "MemoTrackDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Unique within the memo; the speaker label when no participant matches"
+          },
+          "participantExternalId": {
+            "type": "string",
+            "description": "The participant this track belongs to, as the source names them; 1–200 characters"
+          },
+          "filename": {
+            "type": "string",
+            "description": "The track file’s name — its extension decides the format, as the memo’s own filename does"
+          },
+          "sizeBytes": {
+            "type": "number",
+            "description": "Claimed size; re-checked against the bucket at finalize"
+          }
+        },
+        "required": [
+          "key",
+          "participantExternalId",
+          "filename",
+          "sizeBytes"
+        ]
+      },
       "CreateMemoDto": {
         "type": "object",
         "properties": {
@@ -54804,6 +55373,13 @@
             "type": "string",
             "format": "uuid",
             "description": "The project the memo belongs to; its proposals are filed there"
+          },
+          "tracks": {
+            "description": "Per-speaker tracks, an alternative to the single file: a memo is one or the other, never both. Up to 50",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoTrackDto"
+            }
           },
           "filename": {
             "type": "string",
@@ -54920,6 +55496,38 @@
         "required": [
           "label",
           "userId"
+        ]
+      },
+      "SaveMemoParticipantDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "As the list or the recording has it; trimmed, 1–200 characters"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "The address the list gave; trimmed, a blank value means none. A verified member of this workspace becomes `userId`"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "SaveMemoParticipantsDto": {
+        "type": "object",
+        "properties": {
+          "participants": {
+            "description": "The whole list, up to 100 people; an empty list clears it",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveMemoParticipantDto"
+            }
+          }
+        },
+        "required": [
+          "participants"
         ]
       },
       "NoteSegmentDto": {
@@ -55154,6 +55762,38 @@
             ]
           }
         }
+      },
+      "SaveNoteParticipantDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "As the list or the recording has it; trimmed, 1–200 characters"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "The address the list gave; trimmed, a blank value means none. A verified member of this note’s workspace becomes `userId`"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "SaveNoteParticipantsDto": {
+        "type": "object",
+        "properties": {
+          "participants": {
+            "description": "The whole list, up to 40 people; an empty list clears it",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaveNoteParticipantDto"
+            }
+          }
+        },
+        "required": [
+          "participants"
+        ]
       },
       "CreateNoteIngestKeyDto": {
         "type": "object",
@@ -61483,6 +62123,7 @@
           "test-suite",
           "test-fixture-ranking",
           "transcription",
+          "speaker-match",
           "memo",
           "memo-triage",
           "source-recipe",
@@ -69066,6 +69707,12 @@
               "headers",
               "expiresAt"
             ]
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoTrackUpload"
+            }
           }
         },
         "required": [
@@ -76679,6 +77326,18 @@
               "$ref": "#/components/schemas/MemoSpeaker"
             }
           },
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoParticipant"
+            }
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeakerMatch"
+            }
+          },
           "triage": {
             "anyOf": [
               {
@@ -76714,6 +77373,8 @@
           "memo",
           "progress",
           "speakers",
+          "participants",
+          "matches",
           "triage",
           "transcript",
           "summary",
@@ -76867,6 +77528,55 @@
           "limits"
         ]
       },
+      "MemoParticipant": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "userId": {
+            "type": "string",
+            "nullable": true
+          },
+          "external": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "metadata"
+            ]
+          },
+          "trackKey": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "name",
+          "external",
+          "source"
+        ]
+      },
+      "MemoParticipantsResponse": {
+        "type": "object",
+        "properties": {
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoParticipant"
+            }
+          }
+        },
+        "required": [
+          "participants"
+        ]
+      },
       "MemoProgress": {
         "type": "object",
         "properties": {
@@ -76994,6 +77704,8 @@
             "enum": [
               "confirmed",
               "remembered",
+              "metadata",
+              "auto",
               null
             ],
             "nullable": true
@@ -77044,6 +77756,39 @@
           "transcribe",
           "analyse",
           "publish"
+        ]
+      },
+      "MemoTrackUpload": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PUT"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "url",
+          "method",
+          "headers",
+          "expiresAt"
         ]
       },
       "MemoTranscriptionState": {
@@ -78601,6 +79346,18 @@
             ],
             "nullable": true
           },
+          "speakers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoSpeaker"
+            }
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpeakerMatch"
+            }
+          },
           "references": {
             "type": "array",
             "items": {
@@ -78981,6 +79738,28 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "userId": {
+            "type": "string",
+            "nullable": true
+          },
+          "external": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "metadata"
+            ]
+          },
+          "trackKey": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -79064,8 +79843,7 @@
         "enum": [
           "page",
           "url",
-          "file",
-          "artifact"
+          "file"
         ]
       },
       "NoteReferenceOrigin": {
@@ -85436,6 +86214,49 @@
           "unverified"
         ]
       },
+      "SpeakerMatch": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number",
+            "nullable": true
+          },
+          "margin": {
+            "type": "number",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "evidence": {
+            "type": "string",
+            "enum": [
+              "track",
+              "metadata",
+              "voice"
+            ]
+          },
+          "decidedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "userId",
+          "confidence",
+          "margin",
+          "model",
+          "evidence",
+          "decidedAt"
+        ]
+      },
       "SsoDiscoverResponse": {
         "type": "object",
         "properties": {
@@ -87204,6 +88025,81 @@
         "required": [
           "domain",
           "error"
+        ]
+      },
+      "VoiceProfileResponse": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/VoiceProfileState"
+          }
+        },
+        "required": [
+          "profile"
+        ]
+      },
+      "VoiceProfileState": {
+        "type": "object",
+        "properties": {
+          "enrolled": {
+            "type": "boolean"
+          },
+          "consentVersion": {
+            "type": "string"
+          },
+          "sampleCount": {
+            "type": "number"
+          },
+          "consentedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "revokedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "enrolled",
+          "consentVersion",
+          "sampleCount",
+          "consentedAt",
+          "revokedAt"
+        ]
+      },
+      "VoiceProfilesPolicy": {
+        "type": "string",
+        "enum": [
+          "allow",
+          null
+        ],
+        "nullable": true
+      },
+      "VoiceSettingsResponse": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "voiceProfiles": {
+            "$ref": "#/components/schemas/VoiceProfilesPolicy"
+          },
+          "ceilingEnabled": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "enrolledCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "voiceProfiles",
+          "ceilingEnabled",
+          "enabled",
+          "enrolledCount"
         ]
       },
       "WebAccessDenial": {

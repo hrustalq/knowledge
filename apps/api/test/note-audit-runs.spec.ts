@@ -409,6 +409,8 @@ function processor(options: { note?: Record<string, unknown> | null; auditClaim?
     agents as never,
     notes as never,
     indexer as never,
+    // The voice rung (#1563): the settle reaches it and it answers no rows.
+    { matches: vi.fn(async () => []) } as never,
   );
   return { processor: built, prisma, storage, speech, usage, agents, notes, config, indexer, events };
 }
@@ -571,6 +573,8 @@ function fanout(options: {
     { enqueue: vi.fn() } as never,
     // The audit branch reads no note text of its own and indexes nothing.
     {} as never,
+    // Nothing settles here either, so the matcher is never reached.
+    { matches: vi.fn() } as never,
   );
   return { processor: built, prisma, agents, access, permissions, memberCalls, projectCalls };
 }

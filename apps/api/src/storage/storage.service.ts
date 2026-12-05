@@ -141,6 +141,26 @@ export class StorageService {
   }
 
   /**
+   * One enrollment sample (#1403, docs/features/89 § Deletion matrix). Under the
+   * workspace prefix on purpose: a workspace teardown purges it with everything
+   * else, where `users/{ownerId}/` — a note's audio — survives, and a profile is
+   * per workspace rather than per person.
+   *
+   * The extension comes from the client's filename and is not stored anywhere,
+   * so a delete cannot rebuild the exact key. This prefix is what it purges
+   * instead: the profile id is a UUID, so `…/{profileId}.` can match only that
+   * profile's one object and every version of it.
+   */
+  voiceSamplePrefix(workspaceId: string, userId: string, profileId: string): string {
+    return `workspaces/${workspaceId}/voice/${userId}/${profileId}.`;
+  }
+
+  /** The one object of one profile: one key per profile, so a re-enroll overwrites rather than multiplies. */
+  voiceSampleKey(workspaceId: string, userId: string, profileId: string, ext: string): string {
+    return `${this.voiceSamplePrefix(workspaceId, userId, profileId)}${ext}`;
+  }
+
+  /**
    * Avatars (docs/features/23). Deliberately outside the `workspaces/` tree
    * that every other key sits under: a user belongs to several workspaces and a
    * face does not change between them, so filing it under one would make the

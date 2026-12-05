@@ -613,6 +613,10 @@ not a description.
 3. **ArcadeDB** — scale the StatefulSet to 0 and copy the volume (there is no
    online backup in use), or skip it and reindex. Copying an LSM store while it
    is running is not safe, which is why the quiesce is part of the order.
+   Skipping it and reindexing rebuilds the chunk and page vectors but **not**
+   the `VoiceProfile` vectors: an enrollment sample is deleted when its
+   signature is written, so a lost ArcadeDB copy costs every profile its vector
+   and the member re-enrolls.
 4. **OpenSearch** — do not back up; recreate the index by reindexing. Its
    contents are derived from Postgres and ArcadeDB.
 5. **Start the app** and run `POST /v1/ingestion/reindex` if any derived store
@@ -626,8 +630,9 @@ the one derived store worth copying if its edge history matters.
 **Rebuildable without a backup:** the OpenSearch index, the git cache (cold
 rebuild from Postgres + MinIO on the next clone/fetch), cached revision diffs,
 and the web render caches. **Not rebuildable:**
-Postgres, the MinIO bucket, the `SETTINGS_ENCRYPTION_KEY` and the sealed-secrets
-private key — those are the four things to put in a backup today.
+Postgres, the MinIO bucket, the `SETTINGS_ENCRYPTION_KEY`, the sealed-secrets
+private key and the live `VoiceProfile` vectors while their profiles exist —
+those are the five things to put in a backup today.
 
 ## 8. Sources
 

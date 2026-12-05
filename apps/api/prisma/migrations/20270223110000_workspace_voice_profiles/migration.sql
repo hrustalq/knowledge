@@ -1,0 +1,12 @@
+-- Call participants, phase 2.2 (#1403/#1554, docs/features/89 § Consent): the
+-- workspace's own switch. `null` off, `'allow'` on — a value nothing writes yet,
+-- because the admin PATCH that sets it is 2.3 (#1555); the enrollment gate is its
+-- first reader, and it fails closed: no value, no route.
+--
+-- Generated with `prisma migrate diff --from-schema-datamodel` against `dev`'s
+-- schema, then replayed on a throwaway database (the app role does not own
+-- `_prisma_migrations`, so this file is applied by hand).
+--
+-- Additive and reversible: one nullable column, no default, no backfill, no
+-- index and no other table — a rollback drops it and leaves every row as it was.
+ALTER TABLE "workspace_settings" ADD COLUMN     "voice_profiles" TEXT;

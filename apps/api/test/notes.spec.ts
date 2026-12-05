@@ -19,7 +19,7 @@ import { NoteAccessService } from '../src/notes/note-access.service.js';
 import { NoteSettingsService } from '../src/notes/note-settings.service.js';
 import { NotesService } from '../src/notes/notes.service.js';
 import { NotesController } from '../src/notes/notes.controller.js';
-import { CreateNoteDto, ListNotesQueryDto, UpdateNoteDto } from '../src/notes/dto/notes.dto.js';
+import { CreateNoteDto, ListNotesQueryDto, SaveNoteParticipantDto, SaveNoteParticipantsDto, UpdateNoteDto } from '../src/notes/dto/notes.dto.js';
 import { noteFilterFor, noteScopeFor } from '../src/notes/note-scope.js';
 import { StorageService } from '../src/storage/storage.service.js';
 import { MeController } from '../src/auth/me.controller.js';
@@ -85,8 +85,13 @@ function fakePrisma() {
     document: { findMany: vi.fn().mockResolvedValue([]) },
     documentBranch: { findMany: vi.fn().mockResolvedValue([]) },
     // The workspaces a mention may resolve in (#1446): none by default, so a
-    // transcript naming a path writes a `file` row.
-    workspaceMember: { findMany: vi.fn().mockResolvedValue([]) },
+    // transcript naming a path writes a `file` row. Also the participant read's
+    // membership re-check (#1551), modelled by its own predicates.
+    workspaceMember: { findMany: fakeMemberships([]) as unknown as ReturnType<typeof vi.fn> },
+    // The participant write's one mapping query (#1551): a verified address of
+    // a member of the resource's workspace. `create` is a spy so a case can
+    // prove a guest is never created.
+    user: { findMany: fakeUsers([]), create: vi.fn() },
     noteSettings: {
       findUnique: vi.fn().mockResolvedValue(null),
       upsert: vi.fn(),
@@ -109,6 +114,9 @@ function harness(env: Record<string, unknown> = {}) {
     NOTES_ENABLED: true,
     MEMO_MAX_BYTES: 1_000,
     MEMO_MAX_MINUTES: 1,
+    // The shipped defaults (auto off); the speaker cases lower them per harness.
+    SPEAKER_AUTO_THRESHOLD: 1,
+    SPEAKER_AUTO_MARGIN: 1,
     // The trailing slash is deliberate: a finding's link is joined to a trimmed base.
     WEB_BASE_URL: 'https://kb.test/',
     ...env,
@@ -187,6 +195,9 @@ function rowOf(data: Record<string, unknown>, id = 'n1') {
     transcript: data.transcript ?? null,
     language: data.language ?? null,
     participants: data.participants ?? null,
+    // The machine answers phase 3 writes (#1404); the detail read resolves them (#1573).
+    // `speaker_matches` is NOT NULL with a `[]` default, so an absent value is an empty array.
+    speakerMatches: data.speakerMatches ?? [],
     summary: null,
     // The auditor's error analysis (#1448) — filled only by the detail's read.
     errorAnalysis: data.errorAnalysis ?? null,
@@ -250,13 +261,73 @@ function fakeProjects(projects: ProjectFixture[]) {
   });
 }
 
-/** `workspaceMember.findMany`, narrowed by `userId` like the real read. */
-function fakeMemberships(members: Array<{ userId: string; workspaceId: string; role: string }>) {
-  return vi.fn(async (args: { where: { userId: string } }) =>
+/**
+ * `workspaceMember.findMany`, narrowed by both predicates the production reads
+ * send: the caller's own `userId` (`attachProjectNames`, a string) or a
+ * workspace plus a set of ids (the participant re-check, #1551). A fake that
+ * answered every fixture would prove neither question was asked.
+ */
+function fakeMemberships(members: Array<{ userId: string; workspaceId: string; role?: string }>) {
+  return vi.fn(async (args: { where: { userId?: string | { in: string[] }; workspaceId?: string } }) =>
     members
-      .filter((member) => member.userId === args.where.userId)
-      .map((member) => ({ workspaceId: member.workspaceId, role: member.role })),
+      .filter((member) => {
+        const wanted = args.where.userId;
+        if (typeof wanted === 'string') return member.userId === wanted;
+        if (wanted && !wanted.in.includes(member.userId)) return false;
+        return args.where.workspaceId === undefined || member.workspaceId === args.where.workspaceId;
+      })
+      .map((member) => ({ userId: member.userId, workspaceId: member.workspaceId, role: member.role ?? 'viewer' })),
   );
+}
+
+/**
+ * `user.findMany`, both shapes the production sends: the participant mapping
+ * (#1551) — the folded addresses, a proven address and membership of the
+ * resource's workspace — and `memberNames` (#1573) — the ids of a workspace's
+ * members, read for their display names. Every predicate the query carries is
+ * applied rather than assumed, so an unverified, non-member or unknown fixture
+ * is excluded only for the reason the query itself gives.
+ */
+function fakeUsers(
+  users: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[]; displayName: string }>,
+) {
+  return vi.fn(
+    async (args: {
+      where: {
+        id?: { in: string[] };
+        email?: { in: string[] };
+        emailVerifiedAt?: { not: null };
+        memberships?: { some: { workspaceId: string } };
+      };
+    }) => {
+      if (args.where.id) {
+        return users
+          .filter((user) => args.where.id!.in.includes(user.id))
+          .map((user) => ({ id: user.id, displayName: user.displayName }));
+      }
+      return users
+        .filter((user) => args.where.email!.in.includes(user.email))
+        .filter((user) => (args.where.emailVerifiedAt!.not === null ? user.emailVerifiedAt !== null : true))
+        .filter((user) => user.memberships.includes(args.where.memberships!.some.workspaceId))
+        .map(({ id, email }) => ({ id, email }));
+    },
+  );
+}
+
+/**
+ * `note.findFirst` as `NoteAccessService.require` asks it (#1551): the id, the
+ * owner and the key's pin applied rather than assumed. A fake that returned its
+ * row for any caller would make “a stranger gets the bare 404” and “a pinned key
+ * cannot touch an unfiled note” unfalsifiable.
+ */
+function fakeNoteAccess(row: Record<string, unknown>) {
+  return vi.fn(async ({ where }: { where: { id: string; ownerId?: string; workspaceId?: { in: string[] } } }) => {
+    if (where.id !== row.id) return null;
+    if (where.ownerId !== undefined && row.ownerId !== where.ownerId) return null;
+    const pinned = where.workspaceId?.in;
+    if (pinned && !pinned.includes(row.workspaceId as string)) return null;
+    return row;
+  });
 }
 
 describe('noteScopeFor / noteFilterFor', () => {
@@ -516,7 +587,12 @@ describe('#1474 — participants and the audit scope on a create', () => {
     const data = prisma.note.create.mock.calls[0]![0].data;
     expect(data.participants).toEqual([{ name: 'Ada' }, { name: 'Boris' }]);
     expect(data.auditScope).toEqual({ mode: 'projects', projectIds: ['p9'] });
-    expect(result.note.participants).toEqual([{ name: 'Ada' }, { name: 'Boris' }]);
+    // The answer is the detail read (#1551): the stored name-only rows become
+    // the full memo shape, external because this note is unfiled.
+    expect(result.note.participants).toEqual([
+      { name: 'Ada', email: null, userId: null, external: true, source: 'manual', trackKey: null },
+      { name: 'Boris', email: null, userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
     expect(result.note.auditScope).toEqual({ mode: 'projects', projectIds: ['p9'] });
   });
 
@@ -588,7 +664,10 @@ describe('#1474 — participants and the audit scope on a create', () => {
 
     // The positive control: the same read returns a well-formed list whole.
     prisma.note.findFirst.mockResolvedValue({ ...row, participants: [{ name: 'Ada' }, { name: 'Boris' }] });
-    expect((await notes.get(session, 'n1')).note.participants).toEqual([{ name: 'Ada' }, { name: 'Boris' }]);
+    expect((await notes.get(session, 'n1')).note.participants).toEqual([
+      { name: 'Ada', email: null, userId: null, external: true, source: 'manual', trackKey: null },
+      { name: 'Boris', email: null, userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
   });
 
   it('a note created with a projectId is listed with its project’s name, and the list row carries no participants', async () => {
@@ -615,6 +694,321 @@ describe('#1474 — participants and the audit scope on a create', () => {
     expect(page.notes[0]!.projectId).toBe('p9');
     // `toInfo` stays free of it: the detail is the only read that parses the list.
     expect(page.notes[0]).not.toHaveProperty('participants');
+  });
+});
+
+/**
+ * #1551 (docs/features/89 § Participants): the note half of 1.2 — the owner
+ * replaces the roster through `PUT /v1/notes/:id/participants`, a verified
+ * member's address maps to a `userId`, and every detail answer re-checks the
+ * membership so a link the workspace no longer holds reads external.
+ */
+describe('note participants (#1551)', () => {
+  /** A `ready` note filed to `w1` unless a case says otherwise. */
+  function noteRow(over: Record<string, unknown> = {}) {
+    return rowOf({ ownerId: 'u1', title: 'Call', source: 'manual', status: 'ready', locale: 'en', workspaceId: 'w1', ...over });
+  }
+
+  /**
+   * The write on a fake that holds the row, applies `require`'s predicate and
+   * writes through to it — so the answer's membership re-check reads what the
+   * write actually stored, not a fixture written by hand.
+   */
+  function writer(
+    over: {
+      row?: Record<string, unknown>;
+      users?: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[]; displayName: string }>;
+      members?: Array<{ userId: string; workspaceId: string; role?: string }>;
+    } = {},
+  ) {
+    const row = noteRow(over.row);
+    const { prisma, notes } = harness();
+    prisma.note.findFirst = fakeNoteAccess(row);
+    prisma.user.findMany = fakeUsers(over.users ?? []);
+    prisma.workspaceMember.findMany = fakeMemberships(over.members ?? []) as never;
+    prisma.note.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+      Object.assign(row, data);
+      return row;
+    });
+    return { row, prisma, notes };
+  }
+
+  const verified = { id: 'u1', email: 'ada@example.com', emailVerifiedAt: new Date('2026-01-02T00:00:00.000Z'), memberships: ['w1'], displayName: 'Ada' };
+
+  it('the owner writes the list, the verified member maps, and the detail answers the checked shape', async () => {
+    const { prisma, notes, row } = writer({ users: [verified], members: [{ userId: 'u1', workspaceId: 'w1' }] });
+
+    const answer = await notes.saveParticipants(session, 'n1', [{ name: ' Ada ', email: ' ADA@EXAMPLE.COM ' }]);
+
+    // The stored row: the address as the caller wrote it (trimmed), the id the
+    // verified membership proved, the manual source, no track and no `external`.
+    const stored = [{ name: 'Ada', email: 'ADA@EXAMPLE.COM', userId: 'u1', source: 'manual', trackKey: null }];
+    expect(prisma.note.update).toHaveBeenCalledTimes(1);
+    expect(prisma.note.update).toHaveBeenCalledWith({ where: { id: 'n1' }, data: { participants: stored } });
+    expect(row.participants).toEqual(stored);
+    // One mapping read, on the folded address, proven, inside this note's workspace.
+    expect(prisma.user.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: {
+        email: { in: ['ada@example.com'] },
+        emailVerifiedAt: { not: null },
+        memberships: { some: { workspaceId: 'w1' } },
+      },
+      select: { id: true, email: true },
+    });
+    // The answer is the detail read, membership re-check included.
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({
+      where: { workspaceId: 'w1', userId: { in: ['u1'] } },
+      select: { userId: true },
+    });
+    expect(answer.note.participants).toEqual([
+      { name: 'Ada', email: 'ADA@EXAMPLE.COM', userId: 'u1', external: false, source: 'manual', trackKey: null },
+    ]);
+  });
+
+  it('a stranger and a platform admin get the same bare 404, and nothing is written', async () => {
+    const { prisma, notes } = writer({ users: [verified], members: [{ userId: 'u1', workspaceId: 'w1' }] });
+
+    const refused = async (principal: Principal) => {
+      const error = await notes.saveParticipants(principal, 'n1', [{ name: 'Ada', email: 'ada@example.com' }]).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(NotFoundException);
+      // Indistinguishable by design: no body names the note or its owner.
+      expect((error as NotFoundException).getResponse()).toEqual({ statusCode: 404, message: 'Not Found' });
+    };
+    await refused({ ...session, userId: 'u2' });
+    await refused({ ...session, userId: 'admin', isAdmin: true });
+
+    expect(prisma.note.update).not.toHaveBeenCalled();
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+
+  it('a pinned key cannot write an unfiled or another workspace’s note, and gets the same bare 404', async () => {
+    for (const workspaceId of [null, 'w2']) {
+      // The fake holds the row and applies the pin: the refusal is the
+      // predicate's, not a row the fixture never had.
+      const { prisma, notes } = writer({ row: { workspaceId } });
+
+      const error = await notes.saveParticipants(pinned, 'n1', [{ name: 'Ada' }]).catch((e: unknown) => e);
+
+      expect(error, String(workspaceId)).toBeInstanceOf(NotFoundException);
+      expect((error as NotFoundException).getResponse()).toEqual({ statusCode: 404, message: 'Not Found' });
+      expect(prisma.note.findFirst).toHaveBeenCalledWith({ where: { id: 'n1', ownerId: 'u1', workspaceId: { in: ['w1'] } } });
+      expect(prisma.note.update).not.toHaveBeenCalled();
+      expect(prisma.user.findMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('maps only a verified member of this workspace; an unverified, unknown or non-member address stays external, and no guest is created', async () => {
+    const { prisma, notes } = writer({
+      users: [
+        verified,
+        { id: 'u2', email: 'bob@example.com', emailVerifiedAt: null, memberships: ['w1'], displayName: 'Bob' },
+        { id: 'u3', email: 'cleo@example.com', emailVerifiedAt: new Date('2026-01-02T00:00:00.000Z'), memberships: ['w2'], displayName: 'Cleo' },
+      ],
+      members: [{ userId: 'u1', workspaceId: 'w1' }],
+    });
+
+    const answer = await notes.saveParticipants(session, 'n1', [
+      { name: 'Ada', email: 'ada@example.com' },
+      { name: 'Bob', email: 'bob@example.com' },
+      { name: 'Cleo', email: 'cleo@example.com' },
+      { name: 'Dan', email: 'dan@example.com' },
+    ]);
+
+    expect(answer.note.participants!.map((person) => [person.name, person.userId, person.external])).toEqual([
+      ['Ada', 'u1', false],
+      ['Bob', null, true],
+      ['Cleo', null, true],
+      ['Dan', null, true],
+    ]);
+    // The stored rows keep only the id the mapping proved; `external` is never stored.
+    expect(prisma.note.update.mock.calls[0]![0].data.participants).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: 'u1', source: 'manual', trackKey: null },
+      { name: 'Bob', email: 'bob@example.com', userId: null, source: 'manual', trackKey: null },
+      { name: 'Cleo', email: 'cleo@example.com', userId: null, source: 'manual', trackKey: null },
+      { name: 'Dan', email: 'dan@example.com', userId: null, source: 'manual', trackKey: null },
+    ]);
+    // A guest is never auto-created.
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it('an unfiled note maps nobody and runs no address query', async () => {
+    const { prisma, notes } = writer({ row: { workspaceId: null }, users: [verified] });
+
+    const answer = await notes.saveParticipants(session, 'n1', [{ name: 'Ada', email: 'ada@example.com' }]);
+
+    // The trap this guards: `memberships: { some: { workspaceId: undefined } }`
+    // would match every membership, so the null workspace must short-circuit.
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+    expect(prisma.note.update.mock.calls[0]![0].data.participants).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: null, source: 'manual', trackKey: null },
+    ]);
+    expect(answer.note.participants).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
+  });
+
+  it('a member who left loses userId on the next detail read while the stored row keeps the id', async () => {
+    const stored = [{ name: 'Ada', email: 'ada@example.com', userId: 'u1', source: 'manual', trackKey: null }];
+    const row = noteRow({ participants: stored });
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(row);
+    // The membership row is gone: the stored id stays, the answer drops it.
+
+    const { note } = await notes.get(session, 'n1');
+
+    expect(note.participants).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
+    // The expected value is written out rather than reusing the fixture array,
+    // so an in-place mutation of the stored entry fails here instead of
+    // matching through a shared reference.
+    expect(row.participants).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: 'u1', source: 'manual', trackKey: null },
+    ]);
+  });
+
+  it('a note with no workspace drops every link and asks no membership question', async () => {
+    const row = noteRow({ workspaceId: null, participants: [{ name: 'Ada', userId: 'u1', source: 'manual' }] });
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(row);
+
+    const { note } = await notes.get(session, 'n1');
+
+    expect(note.participants).toEqual([
+      { name: 'Ada', email: null, userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
+    // The row keeps its link; only the read withheld it, and it asked nobody.
+    expect(row.participants).toEqual([{ name: 'Ada', userId: 'u1', source: 'manual' }]);
+    expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it('an old { name } row reads the memo shape with the note’s own source, and a malformed or empty array reads null', async () => {
+    const row = noteRow({ participants: [{ name: 'Ada' }] });
+    const { prisma, notes } = harness();
+    prisma.note.findFirst.mockResolvedValue(row);
+
+    for (const [source, expected] of [
+      ['manual', 'manual'],
+      ['zoom', 'metadata'],
+      ['audio', 'metadata'],
+    ] as const) {
+      prisma.note.findFirst.mockResolvedValue({ ...row, source });
+      expect((await notes.get(session, 'n1')).note.participants, source).toEqual([
+        { name: 'Ada', email: null, userId: null, external: true, source: expected, trackKey: null },
+      ]);
+    }
+
+    // A malformed entry — or an unknown `source` — refuses the whole list,
+    // never a partial one; `[]` is the note's one empty state and reads null.
+    for (const malformed of [
+      'Ada',
+      { name: 'Ada' },
+      [{ name: 'Ada' }, 'Boris'],
+      [['Ada']],
+      [null],
+      [{ name: 42 }],
+      [{ name: '   ' }],
+      [{ name: 'Ada', source: 'zoom' }],
+      [],
+    ]) {
+      prisma.note.findFirst.mockResolvedValue({ ...row, participants: malformed });
+      expect((await notes.get(session, 'n1')).note.participants, JSON.stringify(malformed)).toBeNull();
+    }
+    expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it('[] clears to SQL NULL and the detail reads null; a second PUT replaces rather than appends', async () => {
+    const { prisma, notes, row } = writer({
+      users: [verified],
+      members: [{ userId: 'u1', workspaceId: 'w1' }],
+    });
+
+    await notes.saveParticipants(session, 'n1', [{ name: 'Ada', email: 'ada@example.com' }]);
+    await notes.saveParticipants(session, 'n1', [{ name: 'Boris', email: 'guest@example.com' }]);
+
+    // The second PUT is the whole list: Ada is gone, not appended to.
+    expect(prisma.note.update.mock.calls[1]![0].data.participants).toEqual([
+      { name: 'Boris', email: 'guest@example.com', userId: null, source: 'manual', trackKey: null },
+    ]);
+
+    const reads = { users: prisma.user.findMany.mock.calls.length, members: prisma.workspaceMember.findMany.mock.calls.length };
+    const answer = await notes.saveParticipants(session, 'n1', []);
+
+    // The column is nullable JSONB: SQL NULL, never the JSON literal null.
+    expect(prisma.note.update).toHaveBeenLastCalledWith({ where: { id: 'n1' }, data: { participants: Prisma.DbNull } });
+    expect(prisma.note.update.mock.calls[2]![0].data.participants).not.toBe(Prisma.JsonNull);
+    expect(row.participants).toBe(Prisma.DbNull);
+    expect(answer.note.participants).toBeNull();
+    // Nobody was named: no address to resolve and no link to re-check.
+    expect(prisma.user.findMany).toHaveBeenCalledTimes(reads.users);
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledTimes(reads.members);
+  });
+
+  it('dedupes by address, then folded name, keeping the first occurrence in input order', async () => {
+    const { prisma, notes } = writer({ users: [verified], members: [{ userId: 'u1', workspaceId: 'w1' }] });
+
+    // Same address in different case and whitespace: one row, the first name;
+    // the guest after it proves the survivors keep input order.
+    await notes.saveParticipants(session, 'n1', [
+      { name: 'Ada', email: 'ada@example.com' },
+      { name: 'ADA LOVELACE', email: ' ADA@EXAMPLE.COM ' },
+      { name: 'Guest', email: 'guest@example.com' },
+    ]);
+    expect(prisma.note.update.mock.calls[0]![0].data.participants).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: 'u1', source: 'manual', trackKey: null },
+      { name: 'Guest', email: 'guest@example.com', userId: null, source: 'manual', trackKey: null },
+    ]);
+
+    // The name pass over the survivors: one 'Ada Lovelace', the first spelling, trimmed.
+    const named = await notes.saveParticipants(session, 'n1', [{ name: ' Ada  Lovelace ' }, { name: 'ada lovelace' }]);
+    expect(prisma.note.update.mock.calls[1]![0].data.participants).toEqual([
+      { name: 'Ada  Lovelace', email: null, userId: null, source: 'manual', trackKey: null },
+    ]);
+    expect(named.note.participants).toEqual([
+      { name: 'Ada  Lovelace', email: null, userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
+  });
+
+  it('answers the detail with the checked list: a link the workspace no longer holds is dropped, the row keeps it', async () => {
+    // u1 is a verified member when the mapping asks (`users`), and the
+    // membership row is gone by the answer's re-check — the deletion between
+    // the two reads the read-back exists to catch.
+    const { prisma, notes } = writer({ users: [verified], members: [] });
+
+    const answer = await notes.saveParticipants(session, 'n1', [{ name: 'Ada', email: 'ada@example.com' }]);
+
+    // The row keeps the id the mapping proved at write time; only the derived
+    // answer withheld it.
+    expect(prisma.note.update.mock.calls[0]![0].data.participants).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: 'u1', source: 'manual', trackKey: null },
+    ]);
+    expect(answer.note.participants).toEqual([
+      { name: 'Ada', email: 'ada@example.com', userId: null, external: true, source: 'manual', trackKey: null },
+    ]);
+  });
+
+  it('the DTO caps the list at 40, refuses a malformed address and turns a blank one into null', async () => {
+    const errors = async (body: Record<string, unknown>) => (await validate(plainToInstance(SaveNoteParticipantsDto, body))).length;
+
+    expect(await errors({ participants: [{ name: 'Ada', email: 'ada@example.com' }] })).toBe(0);
+    expect(await errors({ participants: Array.from({ length: 41 }, (_, i) => ({ name: `Person ${i}` })) })).toBeGreaterThan(0);
+    expect(await errors({ participants: Array.from({ length: 40 }, (_, i) => ({ name: `Person ${i}` })) })).toBe(0);
+    expect(await errors({ participants: [{ name: 'Ada', email: 'nope' }] })).toBeGreaterThan(0);
+    // A blank address means none, not a malformed one; a bare string is not an
+    // object and must not slip through `@ValidateNested` alone.
+    expect(await errors({ participants: [{ name: 'Ada', email: '   ' }] })).toBe(0);
+    expect(plainToInstance(SaveNoteParticipantDto, { name: 'Ada', email: '   ' }).email).toBeNull();
+    expect(await errors({ participants: ['x'] })).toBeGreaterThan(0);
+    expect(await errors({ participants: [{ name: '   ' }] })).toBeGreaterThan(0);
+  });
+
+  it('declares PUT :id/participants answering NoteDetailResponse', () => {
+    expect(Reflect.getMetadata('path', NotesController.prototype.saveParticipants)).toBe(':id/participants');
+    expect(Reflect.getMetadata('swagger/apiExtension', NotesController.prototype.saveParticipants)?.['x-returns']).toBe(
+      'NoteDetailResponse',
+    );
   });
 });
 
@@ -1934,6 +2328,7 @@ describe('availability — the two switches', () => {
       retry: vi.fn(),
       audioUrl: vi.fn(),
       patch: vi.fn(),
+      saveParticipants: vi.fn(),
       remove: vi.fn(),
     };
     const controller = new NotesController(notes as never);
@@ -1945,8 +2340,9 @@ describe('availability — the two switches', () => {
     await expect(controller.retry('n1', session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.audio('n1', session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.patch('n1', {}, session)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(controller.saveParticipants('n1', { participants: [] }, session)).rejects.toBeInstanceOf(NotFoundException);
     await expect(controller.remove('n1', session)).rejects.toBeInstanceOf(NotFoundException);
-    expect(notes.assertEnabled).toHaveBeenCalledTimes(9);
+    expect(notes.assertEnabled).toHaveBeenCalledTimes(10);
     expect(notes.create).not.toHaveBeenCalled();
     expect(notes.list).not.toHaveBeenCalled();
     expect(notes.get).not.toHaveBeenCalled();
@@ -1955,6 +2351,7 @@ describe('availability — the two switches', () => {
     expect(notes.retry).not.toHaveBeenCalled();
     expect(notes.audioUrl).not.toHaveBeenCalled();
     expect(notes.patch).not.toHaveBeenCalled();
+    expect(notes.saveParticipants).not.toHaveBeenCalled();
     expect(notes.remove).not.toHaveBeenCalled();
   });
 
@@ -2011,5 +2408,278 @@ describe('the /me wiring', () => {
   it('PATCH /v1/me/notes is a session route', () => {
     expect(Reflect.getMetadata(SESSION_ONLY_META, MeController.prototype.setNotes)).toBe(true);
     expect(Reflect.getMetadata('path', MeController.prototype.setNotes)).toBe('notes');
+  });
+});
+
+/**
+ * #1573 (docs/features/89 § Matches): a note's detail carries one row per
+ * transcript label, resolved by the one `resolveSpeakers` ladder from
+ * `notes.speaker_matches`, and the stored answers beside them — filtered to
+ * current members, the way the memo read does. A note has no choices and no
+ * project memory, so the ladder's `confirmed`/`remembered` rungs cannot fire;
+ * the voice rung is compared with the two auto lines, read once by the service.
+ */
+describe('note speakers (#1573)', () => {
+  /** The gate's own lines, so a 0.91/0.30 row is `auto` and a 0.72/0.04 row is not. */
+  const THRESHOLDS = { SPEAKER_AUTO_THRESHOLD: 0.85, SPEAKER_AUTO_MARGIN: 0.1 };
+  const VOICE = 'speechbrain/spkrec-ecapa-voxceleb';
+  const AT = new Date('2026-01-02T00:00:00.000Z');
+  const match = (label: string, userId: string, confidence: number, margin: number | null) => ({
+    label,
+    userId,
+    confidence,
+    margin,
+    model: VOICE,
+    evidence: 'voice' as const,
+    decidedAt: '2026-12-04T09:00:00.000Z',
+  });
+  const TRANSCRIPT: NoteSegment[] = [
+    { i: 0, start: 0, end: 2, text: 'Anna opens the call.', speaker: 'Anna Petrova' },
+    // A numbered voice: `byName` never resolves it, so only the voice row can.
+    { i: 1, start: 2, end: 4, text: 'Ivan answers.', speaker: 'Speaker 2' },
+    { i: 2, start: 4, end: 6, text: 'A third, unknown voice.', speaker: 'Speaker 3' },
+  ];
+  const anna = { id: 'u1', email: 'anna@example.com', emailVerifiedAt: AT, memberships: ['w1'], displayName: 'Anna Petrova' };
+  const ivan = { id: 'u2', email: 'ivan@example.com', emailVerifiedAt: AT, memberships: ['w1'], displayName: 'Ivan Orlov' };
+
+  /** A `ready` note of `w1` with the three-label transcript, its answers and the workspace's roster. */
+  function reader(
+    over: {
+      row?: Record<string, unknown>;
+      env?: Record<string, unknown>;
+      members?: Array<{ userId: string; workspaceId: string; role?: string }>;
+      users?: Array<{ id: string; email: string; emailVerifiedAt: Date | null; memberships: string[]; displayName: string }>;
+    } = {},
+  ) {
+    const row = rowOf({
+      ownerId: 'u1',
+      title: 'Call',
+      source: 'manual',
+      status: 'ready',
+      locale: 'en',
+      workspaceId: 'w1',
+      transcript: TRANSCRIPT,
+      ...over.row,
+    });
+    const { prisma, notes } = harness({ ...THRESHOLDS, ...over.env });
+    prisma.note.findFirst.mockResolvedValue(row);
+    prisma.note.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+      Object.assign(row, data);
+      return row;
+    });
+    prisma.workspaceMember.findMany = fakeMemberships(
+      over.members ?? [
+        { userId: 'u1', workspaceId: 'w1' },
+        { userId: 'u2', workspaceId: 'w1' },
+      ],
+    ) as never;
+    prisma.user.findMany = fakeUsers(over.users ?? [anna, ivan]);
+    return { prisma, notes, row };
+  }
+
+  it('a voice row above both lines reads auto, below them a suggestion, and the stored matches travel beside the rows', async () => {
+    const stored = [match('Anna Petrova', 'u1', 0.91, 0.3), match('Speaker 2', 'u2', 0.72, 0.04)];
+    const { prisma, notes } = reader({ row: { speakerMatches: stored } });
+
+    const { note } = await notes.get(session, 'n1');
+
+    expect(note.speakers).toEqual([
+      { label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null },
+      // A numbered label, so the suggestion is the stored row's and not `byName`'s.
+      { label: 'Speaker 2', userId: null, source: null, suggestedUserId: 'u2' },
+      { label: 'Speaker 3', userId: null, source: null, suggestedUserId: null },
+    ]);
+    // The confidence a chip prints comes from here; both rows name current members.
+    expect(note.matches).toEqual(stored);
+    // `memberNames`' two reads, with their own predicates — not a fixture invented beside the code.
+    expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({
+      where: { workspaceId: 'w1' },
+      select: { userId: true },
+      take: 2000,
+    });
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['u1', 'u2'] } },
+      select: { id: true, displayName: true },
+    });
+  });
+
+  it('the confidence line decides: the same label and margin is doubt at 0.80 and auto at 0.91', async () => {
+    const at = (confidence: number) => reader({ row: { speakerMatches: [match('Anna Petrova', 'u1', confidence, 0.3)] } });
+
+    const below = await at(0.8).notes.get(session, 'n1');
+    expect(below.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
+
+    const above = await at(0.91).notes.get(session, 'n1');
+    expect(above.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null });
+  });
+
+  it('the margin line decides: the same 0.91 row is doubt at a 0.05 lead and auto at 0.30', async () => {
+    const at = (margin: number | null) => reader({ row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, margin)] } });
+
+    const thin = await at(0.05).notes.get(session, 'n1');
+    expect(thin.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
+
+    // A row with no margin at all is never auto: one candidate measures no lead.
+    const unmeasured = await at(null).notes.get(session, 'n1');
+    expect(unmeasured.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
+
+    const clear = await at(0.3).notes.get(session, 'n1');
+    expect(clear.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null });
+  });
+
+  it('the shipped 1.0/1.0 turns the same row into a question', async () => {
+    // `.env.example`'s defaults: the identical 0.91/0.30 row is only a suggestion.
+    const shipped = await reader({
+      row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3)] },
+      env: { SPEAKER_AUTO_THRESHOLD: 1, SPEAKER_AUTO_MARGIN: 1 },
+    }).notes.get(session, 'n1');
+    expect(shipped.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
+  });
+
+  it('a match naming someone who is no longer a member is dropped from both the rows and matches', async () => {
+    const { prisma, notes } = reader({
+      row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3), match('Speaker 2', 'u2', 0.91, 0.3)] },
+      members: [{ userId: 'u1', workspaceId: 'w1' }],
+      users: [anna],
+    });
+
+    const { note } = await notes.get(session, 'n1');
+
+    expect(note.matches!.map((row) => row.userId)).toEqual(['u1']);
+    // The label keeps its voice and no suggestion: a numbered voice is never read as a name.
+    expect(note.speakers!.find((speaker) => speaker.label === 'Speaker 2')).toEqual({
+      label: 'Speaker 2',
+      userId: null,
+      source: null,
+      suggestedUserId: null,
+    });
+  });
+
+  it('a malformed stored array is silence — no rows, and no membership query to resolve them against', async () => {
+    const { prisma, notes } = reader({ row: { speakerMatches: [{ label: 'Anna Petrova', confidence: 0.91 }] } });
+
+    const { note } = await notes.get(session, 'n1');
+
+    expect(note.speakers).toEqual([]);
+    expect(note.matches).toEqual([]);
+    expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+
+  it('an unfiled note resolves nobody — every label stays unknown — and asks no membership question', async () => {
+    const { prisma, notes } = reader({
+      row: { workspaceId: null, speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3)] },
+    });
+
+    const { note } = await notes.get(session, 'n1');
+
+    // The trap this guards: `memberNames(prisma, null)` would ask every workspace
+    // this person holds, so the null workspace must short-circuit. The labels
+    // themselves are the transcript's, and they stay: nobody is resolved.
+    expect(note.speakers!.map((speaker) => [speaker.label, speaker.userId, speaker.suggestedUserId])).toEqual([
+      ['Anna Petrova', null, null],
+      ['Speaker 2', null, null],
+      ['Speaker 3', null, null],
+    ]);
+    expect(note.matches).toEqual([]);
+    expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+  });
+
+  it('no labels or no stored answer costs no membership query either', async () => {
+    for (const row of [
+      { transcript: [{ i: 0, start: 0, end: 1, text: 'Nobody is labelled here.' }], speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3)] },
+      { speakerMatches: [] },
+      { speakerMatches: null },
+    ]) {
+      const { prisma, notes } = reader({ row });
+      const { note } = await notes.get(session, 'n1');
+      expect(note.speakers, JSON.stringify(row)).toEqual([]);
+      expect(note.matches, JSON.stringify(row)).toEqual([]);
+      expect(prisma.workspaceMember.findMany).not.toHaveBeenCalled();
+      expect(prisma.user.findMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('a write that answers the note carries the pair too — every detail-shaped answer goes through one `detail()`', async () => {
+    // The participants PUT is the cheapest other door; `speakers` and `matches`
+    // must not be a detail GET's private luxury.
+    const { row, notes } = reader({
+      row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3)] },
+      members: [{ userId: 'u1', workspaceId: 'w1' }],
+      users: [anna],
+    });
+
+    const answer = await notes.saveParticipants(session, 'n1', [{ name: 'Anna', email: 'anna@example.com' }]);
+
+    // One row per label, the first resolved from the stored answer — the same
+    // three rows a detail GET returns. The saved roster names one person against
+    // a three-label transcript, so #1576's disagreement rule answers the same
+    // above-line row as a question here; what this case pins is that the write
+    // answer carries the rows at all.
+    expect(answer.note.speakers).toHaveLength(3);
+    expect(answer.note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' });
+    expect(answer.note.matches).toHaveLength(1);
+    // The stored row is untouched by the read: only the participants column moved.
+    expect(row.speakerMatches).toHaveLength(1);
+  });
+
+  it('a roster guest is never auto-labelled and gets no suggestion (#1576)', async () => {
+    const { notes } = reader({
+      row: {
+        transcript: [{ i: 0, start: 0, end: 2, text: 'A guest speaks.', speaker: 'Grigory' }],
+        participants: [{ name: 'Grigory', source: 'metadata' }],
+        speakerMatches: [match('Grigory', 'u1', 0.91, 0.3)],
+      },
+    });
+
+    const { note } = await notes.get(session, 'n1');
+
+    // The roster already names the guest; a 0.91 row naming a member is the false identification the rule removes.
+    expect(note.speakers).toEqual([{ label: 'Grigory', userId: null, source: null, suggestedUserId: null }]);
+  });
+
+  it('a roster that names 2 people and a transcript of 4 labels makes every above-line row a suggestion (#1576)', async () => {
+    const transcript: NoteSegment[] = ['Anna Petrova', 'Ivan Orlov', 'Speaker 3', 'Speaker 4'].map((speaker, i) => ({
+      i,
+      start: i * 2,
+      end: i * 2 + 2,
+      text: `Turn ${i}.`,
+      speaker,
+    }));
+    const { notes } = reader({
+      row: {
+        transcript,
+        participants: [
+          { name: 'Anna Petrova', userId: 'u1', source: 'manual' },
+          { name: 'Ivan Orlov', userId: 'u2', source: 'manual' },
+        ],
+        speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3), match('Ivan Orlov', 'u2', 0.91, 0.3)],
+      },
+    });
+
+    const { note } = await notes.get(session, 'n1');
+
+    expect(note.speakers).toEqual([
+      { label: 'Anna Petrova', userId: null, source: null, suggestedUserId: 'u1' },
+      { label: 'Ivan Orlov', userId: null, source: null, suggestedUserId: 'u2' },
+      { label: 'Speaker 3', userId: null, source: null, suggestedUserId: null },
+      { label: 'Speaker 4', userId: null, source: null, suggestedUserId: null },
+    ]);
+  });
+
+  it("a note with no roster keeps today's answers: four labels and an above-line row still read auto (#1576)", async () => {
+    const transcript: NoteSegment[] = ['Anna Petrova', 'Speaker 2', 'Speaker 3', 'Speaker 4'].map((speaker, i) => ({
+      i,
+      start: i * 2,
+      end: i * 2 + 2,
+      text: `Turn ${i}.`,
+      speaker,
+    }));
+    const { notes } = reader({ row: { transcript, speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3)] } });
+
+    const { note } = await notes.get(session, 'n1');
+
+    // `participants` is null: an empty roster is no statement and suppresses nothing.
+    expect(note.speakers![0]).toEqual({ label: 'Anna Petrova', userId: 'u1', source: 'auto', suggestedUserId: null });
   });
 });

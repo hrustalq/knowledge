@@ -12,7 +12,10 @@ Three sets of documents, each answering a different question:
   feature. Each covers scope, API surface, data-model changes, frontend work and
   what was deliberately deferred.
 
-Code-level conventions and gotchas live in [`../CLAUDE.md`](../CLAUDE.md).
+Code-level conventions and gotchas live in
+[`architecture/conventions.md`](architecture/conventions.md); the always-on subset every
+change follows is [`../CLAUDE.md`](../CLAUDE.md), and the per-feature mechanisms are
+one row each in [`architecture/feature-map.md`](architecture/feature-map.md).
 
 **Process docs** sit beside these: [versioning.md](versioning.md) is the semver
 policy — what the version number promises, and the expand/contract rule that makes
@@ -114,6 +117,7 @@ Features 01–17 come from the original list in [`../features.md`](../features.m
 | 86  | Configurator: a goal ("weekly digest, review merges in X, drift-check repo Y") becomes a stored proposal of schedules, triggers and drift checks with a diff against today; editors draft, an admin applies all, some or none, each change through its own settings service, created switched off | [86](features/86-configurator.md) |
 | 87  | PlantUML diagrams: a ```` ```plantuml ```` fence draws UML (use case, component, class, sequence…) and C4-PlantUML in the browser with the vendored `@plantuml/core` engine — no Java, no server, no third-party request; lazy (a page without a fence never loads it); creole links in labels stay links, an error keeps the source in place, two blocks on one page both draw; editor preview + source, share reader, lightbox, HTML and PDF exports | [features/87-plantuml-diagrams.md](features/87-plantuml-diagrams.md) | ✅ #1388 |
 | 88  | Personal voice notes: a user-owned resource, audited against everything its owner can read, queryable by API and MCP | [features/88-notes.md](features/88-notes.md) | ✅ #1390 |
+| 89  | Call participants: who spoke in a recording — the roster, the resolved name per speaker chip and the voice match behind it, per (workspace, person) and off by default | [features/89-call-participants.md](features/89-call-participants.md) |
 
 Open work against the agents feature is tracked in
 [features/20-agents-todo.md](features/20-agents-todo.md).

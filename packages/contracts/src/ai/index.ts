@@ -1447,6 +1447,13 @@ export type AiUsageOperation =
    * uploader; tokens are zero and `audioSeconds` carries the length.
    */
   | 'transcription'
+  /**
+   * Comparing one memo's or note's diarized voices with the workspace's voice
+   * profiles (#1404 / 3.4, docs/features/89 § Thresholds). One row per matching run,
+   * billed by the audio seconds the sampler actually embedded; the model runs
+   * locally, so tokens are zero and no cost is recorded.
+   */
+  | 'speaker-match'
   /** The `secretary` reading one memo's transcript and proposing pages (#551). */
   | 'memo'
   /** Sorting one memo before it is analysed: its type, project and tags (#879). One row per memo, on the secretary's model. */

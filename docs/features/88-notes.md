@@ -9,7 +9,7 @@ deletion, the index — and writes no code, migration or route. Phases 1–8 cit
 ## What
 
 A **note** is something a person wants to remember: a thought on a walk, a customer call, an error seen while
-debugging. It is created from a transcript or from audio, it may name pages, files and artifacts, and it is read by
+debugging. It is created from a transcript or from audio, it may name pages, files and URLs, and it is read by
 its owner from a coding agent, a support bot or the web — from any of that person's workspaces, or from none.
 
 A note is **not a page and not a memo**:
@@ -135,13 +135,13 @@ model Note {
 Two children carry the parts that are queried rather than read whole:
 
 ```prisma
-/// A page, URL, file or artifact a note names (#1390: references are first-class).
+/// A page, URL or file a note names (#1390: references are first-class).
 model NoteReference {
   id        String  @id @default(uuid()) @db.Uuid
   noteId    String  @map("note_id") @db.Uuid
   /// 'mentioned' (extracted from the transcript) | 'audit' (found by note-auditor).
   origin    String
-  /// NOTE_REFERENCE_KINDS: page | url | file | artifact.
+  /// NOTE_REFERENCE_KINDS: page | url | file.
   kind      String
   /// The note's own words for it — never the page's title.
   label     String
@@ -528,8 +528,9 @@ wrapped `wrapUntrusted(…, 'note')`; the transcript is what a third party said.
   `quote` (verbatim page text), `segment_index` (the note line it answers), `kind`. A finding with no `document_id`
   (a gap) still has its workspace.
 - **Nothing is invented.** A page id reaches a finding only if a tool returned it in that pass *and* the owner can open
-  it (`canSee`), the rule `readMemoProposals` enforces for memos. A URL is stored as a URL. A file or artifact is
-  stored only with the id a tool returned.
+  it (`canSee`), the rule `readMemoProposals` enforces for memos. A URL is stored as a URL; a file mention keeps its
+  label and gains a page id only when exactly one page the owner can open carries that path — zero matches, or
+  several, leave it a file.
 - **Re-checked on read, never trusted as stored.** `findingStateFor(freshScope, finding, document)` derives one of
   four states: `current` (page opens, head is the cited revision), `outdated` (page opens, head moved — the quote is
   from an older revision), `archived` (page opens, is archived), `withheld` (page gone, or the owner may no longer open

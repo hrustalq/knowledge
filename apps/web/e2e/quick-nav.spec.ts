@@ -7,11 +7,19 @@ import { expect, test, type APIRequestContext, type APIResponse, type Page } fro
  * Cyrillic queries find pages in another project, arrows/Enter work, and a
  * page created while the palette is open arrives without a reload.
  *
+ * #1609 adds the geometric proof that the palette is anchored: the field's
+ * bounding box is identical across empty → one row → many rows → no results →
+ * cleared (measured after each height transition settles), the dialog stays
+ * inside the viewport, and a reader who asked for reduced motion still gets the
+ * height change without the tween.
+ *
  * Seeded through the REST routes the app itself reads — no workspace borrowed
  * from whoever ran the stack last, and no page invented in the browser.
  */
 const API = process.env.E2E_API_URL ?? 'http://localhost:3000'
 const RUN = Date.now().toString(36)
+/** How many "many results" pages the fixed-field walk fills the list with (well past `max-h-80`). */
+const MANY = 20
 
 let workspaceId = ''
 let platformProject = ''
@@ -53,6 +61,9 @@ test.beforeAll(async ({ request }) => {
   installing = await seedPage(request, platformProject, 'Installing the stack')
   deployment = await seedPage(request, platformProject, 'Deployment guide', installing)
   await seedPage(request, operationsProject, 'Установка окружения')
+  // The "many rows" state of the fixed-field walk: one shared word floods the
+  // list past its 320 px cap, so the height transition has somewhere to go.
+  for (let i = 0; i < MANY; i += 1) await seedPage(request, operationsProject, `Many results ${RUN} ${i}`)
 })
 
 test.afterAll(async ({ request }) => {
@@ -86,6 +97,144 @@ async function openQuickNav(page: Page) {
     await expect(dialog).toBeVisible({ timeout: 1000 })
   }).toPass({ timeout: 15_000 })
   return dialog
+}
+
+function dialogOf(page: Page) {
+  return page.getByRole('dialog', { name: 'Go to…' })
+}
+
+/** A viewport-space box, as `getBoundingClientRect` reports it. */
+interface Box {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * The field's box once the results block has stopped resizing. The height
+ * transition runs for 0.22 s, so it gets that time first — a stable pair
+ * sampled before the tween starts is not a settled state — and then three
+ * consecutive equal dialog heights (0.01 px apart) must agree.
+ */
+async function settledField(page: Page): Promise<Box> {
+  await page.waitForTimeout(320)
+  let previous = Number.NaN
+  let equal = 0
+  await expect
+    .poll(
+      async () => {
+        const height = (await dialogOf(page).boundingBox())?.height ?? 0
+        equal = Math.abs(height - previous) < 0.01 ? equal + 1 : 0
+        previous = height
+        return equal >= 2
+      },
+      { timeout: 5_000, intervals: [60, 60, 80, 100] },
+    )
+    .toBe(true)
+  const field = await page.getByRole('combobox').boundingBox()
+  expect(field).not.toBeNull()
+  return field!
+}
+
+/** The top edge is anchored at both widths: a resized list may move the bottom, never the frame. */
+async function expectInsideViewport(page: Page) {
+  const { width, height } = page.viewportSize()!
+  const box = (await dialogOf(page).boundingBox())!
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(box.y).toBeGreaterThanOrEqual(0)
+  expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5)
+  expect(box.y + box.height).toBeLessThanOrEqual(height + 0.5)
+}
+
+async function dialogHeight(page: Page): Promise<number> {
+  return (await dialogOf(page).boundingBox())!.height
+}
+
+/*
+ * The palette's height on every animation frame. Sampling starts before a
+ * query changes and stops after the block settles, so a value strictly between
+ * the two heights proves the tween ran; the reduced-motion case must have none.
+ */
+async function startHeightSampler(page: Page) {
+  await page.evaluate(() => {
+    const dialog = document.querySelector('[data-slot="dialog-content"]')
+    if (!dialog) throw new Error('the palette is not open')
+    const samples: number[] = []
+    let running = true
+    ;(window as unknown as { __quickNavFrames: { samples: number[]; stop: () => void } }).__quickNavFrames = {
+      samples,
+      stop: () => (running = false),
+    }
+    const tick = () => {
+      samples.push(dialog.getBoundingClientRect().height)
+      if (running) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+}
+
+async function stopHeightSampler(page: Page): Promise<number[]> {
+  return page.evaluate(() => {
+    const store = (window as unknown as { __quickNavFrames: { samples: number[]; stop: () => void } }).__quickNavFrames
+    store.stop()
+    return store.samples
+  })
+}
+
+/**
+ * Walk the states #1609 names — empty, one row, many rows, no results, cleared
+ * — and prove the field's box is identical at every settle while the results
+ * block's height is what actually changes (and animates, on the way from one
+ * row to many).
+ */
+async function holdFieldStill(page: Page) {
+  const input = page.getByRole('combobox')
+
+  await expect(page.getByText('Destinations', { exact: true })).toBeVisible()
+  const empty = await settledField(page)
+  await expectInsideViewport(page)
+
+  await input.fill('deployment')
+  await expect(page.getByRole('option', { name: /Deployment guide/ })).toBeVisible()
+  await expect(page.getByRole('option')).toHaveCount(1)
+  const one = await settledField(page)
+  await expectInsideViewport(page)
+  const oneHeight = await dialogHeight(page)
+
+  await startHeightSampler(page)
+  await input.fill('many')
+  await expect(page.getByRole('option')).toHaveCount(MANY)
+  const many = await settledField(page)
+  await expectInsideViewport(page)
+  const manyHeight = await dialogHeight(page)
+  const frames = await stopHeightSampler(page)
+
+  // The list kept its own scroll: the capped content is taller than its box.
+  const list = page.getByRole('listbox')
+  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+
+  await input.fill('zzzzzzzz')
+  await expect(page.getByText('No pages or destinations match.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('option')).toHaveCount(0)
+  const none = await settledField(page)
+  await expectInsideViewport(page)
+  const noneHeight = await dialogHeight(page)
+
+  await input.fill('')
+  await expect(page.getByText('Destinations', { exact: true })).toBeVisible()
+  const cleared = await settledField(page)
+  await expectInsideViewport(page)
+
+  expect(one).toEqual(empty)
+  expect(many).toEqual(empty)
+  expect(none).toEqual(empty)
+  expect(cleared).toEqual(empty)
+  // And the height really was the results block's, not a fixed box.
+  expect(manyHeight).toBeGreaterThan(oneHeight + 40)
+  expect(manyHeight).toBeGreaterThan(noneHeight + 40)
+  // With animation on, the block passes through intermediate heights.
+  expect(frames.some((height) => height > oneHeight + 2 && height < manyHeight - 2)).toBe(true)
 }
 
 test.describe('desktop 1440', () => {
@@ -202,6 +351,13 @@ test.describe('desktop 1440', () => {
     await input.fill('fresh')
     await expect(page.getByRole('option', { name: new RegExp(title) })).toBeVisible({ timeout: 10_000 })
   })
+
+  test('the field holds still while the results resize, and the dialog stays inside the viewport', async ({ page }) => {
+    await page.goto('/merge-requests')
+    await openQuickNav(page)
+    await expect(page.getByRole('combobox')).toBeFocused()
+    await holdFieldStill(page)
+  })
 })
 
 test.describe('phone 390', () => {
@@ -231,5 +387,45 @@ test.describe('phone 390', () => {
     await expect(input).toHaveAttribute('aria-activedescendant', /.+/)
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(new RegExp(`/documents/${deployment}$`))
+  })
+
+  test('the field holds still while the results resize, and the dialog stays inside the viewport', async ({ page }) => {
+    await page.goto('/merge-requests')
+    await openQuickNav(page)
+    await expect(page.getByRole('combobox')).toBeFocused()
+    await holdFieldStill(page)
+  })
+})
+
+test.describe('reduced motion', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+
+  test('the results still change height and the field still does not move', async ({ page }) => {
+    await page.goto('/merge-requests')
+    await openQuickNav(page)
+    const input = page.getByRole('combobox')
+    await expect(page.getByText('Destinations', { exact: true })).toBeVisible()
+    const empty = await settledField(page)
+
+    await input.fill('deployment')
+    await expect(page.getByRole('option')).toHaveCount(1)
+    const one = await settledField(page)
+    const oneHeight = await dialogHeight(page)
+
+    await startHeightSampler(page)
+    await input.fill('many')
+    await expect(page.getByRole('option')).toHaveCount(MANY)
+    const many = await settledField(page)
+    const manyHeight = await dialogHeight(page)
+    const frames = await stopHeightSampler(page)
+
+    // The tween is off, not the height change: the results block still grows
+    // (and the dialog with it), without a height between the two states.
+    expect(manyHeight).toBeGreaterThan(oneHeight + 40)
+    expect(many).toEqual(empty)
+    expect(one).toEqual(empty)
+    expect(frames.length).toBeGreaterThan(1)
+    expect(frames.every((height) => height <= oneHeight + 0.5 || height >= manyHeight - 0.5)).toBe(true)
+    await expectInsideViewport(page)
   })
 })

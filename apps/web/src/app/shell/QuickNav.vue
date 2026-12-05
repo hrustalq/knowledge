@@ -142,8 +142,9 @@ function isShown(item: NavItem): boolean {
 const destinations = computed<QuickNavDestination[]>(() => {
   const rail: NavItem[] = [
     HOME_NAV,
-    // The person's own library, decided by `/me`, never a workspace switch.
-    ...(auth.me?.notesEnabled === true ? [NOTES_NAV] : []),
+    // The person's own library and its recordings tab: `/me`'s switch or the
+    // workspace's `memos` section, the same pair the rail draws (#1596).
+    ...(auth.me?.notesEnabled === true || features.isOn('memos') ? [NOTES_NAV] : []),
     ...PRIMARY_NAV.filter(isShown),
     ...KNOWLEDGE_NAV.filter(isShown),
     SETTINGS_NAV,

@@ -57,7 +57,7 @@ const rows: Row[] = [
     archivedAt: null,
     pendingMergeRequestId: null,
     restrictedBy: [],
-    path: pathOf('44444444-4444-4444-8444-444444444441'),
+    path: `${pathOf(INSTALLING_ID)}44444444-4444-4444-8444-444444444442/`,
   },
   {
     id: '44444444-4444-4444-8444-444444444443',

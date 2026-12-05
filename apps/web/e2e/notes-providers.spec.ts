@@ -183,7 +183,10 @@ test.afterEach(async ({ page }) => {
 
 test.beforeAll(async ({ request }) => {
   const me = await expectOk(await request.get(`${API}/v1/me`), 'GET /v1/me')
-  switchWasEnabled = ((await me.json()) as { notesEnabled?: boolean }).notesEnabled === true
+  // Observed, never assumed: an answer without the field leaves the state
+  // unknown, and the teardown then writes nothing.
+  const notesEnabled = ((await me.json()) as { notesEnabled?: boolean }).notesEnabled
+  switchWasEnabled = typeof notesEnabled === 'boolean' ? notesEnabled : null
   await switchNotes(request, true)
 
   // The workspace this gate owns, with its purpose step answered: a fresh
@@ -194,10 +197,13 @@ test.beforeAll(async ({ request }) => {
 
 test.afterAll(async ({ request }) => {
   // The workspace this run created is its own to remove, and its teardown is the
-  // project's too. The switch goes back to the state this run observed, never
-  // unconditionally off.
+  // project's too — a failed delete is the run's to report, not to swallow. The
+  // switch goes back to the state this run observed, never unconditionally off.
   if (ownedWorkspace) {
-    await request.delete(`${API}/v1/workspaces/${ownedWorkspace.workspaceId}?confirm=${encodeURIComponent(ownedWorkspace.name)}`)
+    await expectOk(
+      await request.delete(`${API}/v1/workspaces/${ownedWorkspace.workspaceId}?confirm=${encodeURIComponent(ownedWorkspace.name)}`),
+      'DELETE /v1/workspaces/:id',
+    )
   }
   if (switchWasEnabled === false) await switchNotes(request, false)
 })

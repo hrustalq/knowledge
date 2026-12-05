@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **Your active-session lists gain a search field once they hold more than ten sessions (#1601).**
+  The profile's “Where you are signed in” card and the admin console's user page filter the rows by
+  device, sign-in method, provider and IP as you type, case-insensitively; ten or fewer sessions
+  render exactly as before, a no-match line offers Clear, and the headings keep the total.
+
 - **The API-key list gains a search field once it holds more than eight keys (#1600).**
   `/settings/ai/connect` filters the “Your keys” rows by key name, prefix, workspace and pinned
   project as you type, is case-insensitive and tolerant of a slip; the heading keeps the total,

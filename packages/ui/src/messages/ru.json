@@ -64,6 +64,10 @@
       "signedIn": "Вход {when}",
       "unknownDevice": "Неизвестное устройство",
       "onDevice": "{browser}, {os}",
+      "searchLabel": "Поиск сеансов",
+      "search": "Устройство, IP, способ входа или провайдер",
+      "noMatch": "Подходящих сеансов нет.",
+      "clearSearch": "Сбросить",
       "method": {
         "password": "Пароль",
         "oidc": "Единый вход (OIDC)",

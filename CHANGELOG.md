@@ -17,6 +17,12 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The API-key list gains a search field once it holds more than eight keys (#1600).**
+  `/settings/ai/connect` filters the “Your keys” rows by key name, prefix, workspace and pinned
+  project as you type, is case-insensitive and tolerant of a slip; the heading keeps the total,
+  and a no-match line offers Clear. Eight or fewer keys render exactly as before, and revoking a
+  filtered key keeps the filter and the remaining matches.
+
 - **⌘P opens a quick navigator over pages and destinations (#1602).** One chord — and the
   topbar's *Go to…* button, for platforms that reserve it — opens a title index of every page
   the caller may open in the active workspace, across all projects, with the project and parent

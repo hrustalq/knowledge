@@ -166,7 +166,10 @@ test.describe('desktop 1440', () => {
     // The project and trail meta is drawn, not only the title.
     await expect(cyrillicRow).toContainText(`Operations ${RUN}`)
 
-    await input.fill('istn')
+    // `istn` is out: #1604's threshold 0.4 rejects it, and 0.5 — the value it
+    // needs — would also admit the out-of-order `ba` → "ab". `stakc` is a real
+    // transposition the same title carries.
+    await input.fill('stakc')
     const latinRow = page.getByRole('option', { name: /Installing the stack/ })
     await expect(latinRow).toBeVisible()
     await expect(latinRow).toContainText(`Platform ${RUN}`)

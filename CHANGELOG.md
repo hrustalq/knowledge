@@ -25,6 +25,19 @@ in the pull request that introduces them — see
   under the tree's own visibility rule, is fetched once per workspace per session and is
   invalidated by document events, never per keystroke.
 
+### Changed
+
+- **Local-scoped searches run on Fuse.js (#1604).** The ⌘P palette and the assistant's `/` menu
+  share one wrapper over `fuse.js@7.5.0`. The menu tolerates a typo (`/modle` finds `/model`,
+  `/agnt` finds `/agent`), finds a command by a word from its own description, and finds a model
+  by its provider (`/model gemini`); the palette's Latin and Cyrillic matching and its highlight
+  are unchanged. One behaviour moved: `istn` no longer finds "Installing the stack" — the house
+  threshold is 0.4, which keeps `устн`, `stakc` and `instaling` matching and still rejects `ba`
+  → "ab", while the 0.5 that `istn` needs would admit it. `fuse.js` loads with the palette and
+  the assistant route, not in the initial bundle.
+
+  **Operations:** `fuse.js` added to `@knowledge/web`.
+
 ## [0.66.0] — 2026-12-05
 
 ### Added

@@ -8705,6 +8705,8 @@
   "notes": {
     "title": "Notes",
     "subtitle": "Everything you recorded or pasted, across every workspace.",
+    "mergedTitle": "Notes & recordings",
+    "tabsLabel": "Notes and recordings",
     "search": "Search your notes",
     "searchPlaceholder": "Search your own words…",
     "searchClear": "Clear search",

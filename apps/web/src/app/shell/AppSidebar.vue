@@ -20,9 +20,12 @@ import { HOME_NAV, KNOWLEDGE_NAV, NAV_CURRENT, NAV_IDLE, NOTES_NAV, PRIMARY_NAV,
 const { t } = useI18n()
 const isWorkspaceAdmin = usePermission('workspace:admin')
 const features = useFeaturesStore()
-// The notes row is the person's, not the workspace's: `/me` decides, never a
-// feature switch (docs/features/88 § Auth).
+// The notes row is the person's own library or the workspace's recordings,
+// whichever is available: `/notes` is the merged page (#1596), so the row is
+// drawn when `/me` reports `notesEnabled` or the workspace runs `memos` — never
+// from a single switch (docs/features/88 § Auth).
 const auth = useAuthStore()
+const notesNav = computed(() => auth.me?.notesEnabled === true || features.isOn('memos'))
 
 const route = useRoute()
 const router = useRouter()
@@ -89,9 +92,10 @@ watch(inKnowledge, (inside) => {
 
     <nav class="space-y-px px-2" :aria-label="t('nav.primary')">
       <SidebarNavLink :item="HOME_NAV" />
-      <!-- The person's own library: drawn only when `/me` says notes are on,
-           because every notes route answers 404 otherwise. -->
-      <SidebarNavLink v-if="auth.me?.notesEnabled === true" :item="NOTES_NAV" />
+      <!-- The person's own library, and its recordings tab: drawn when `/me`
+           says notes are on or the workspace runs recordings, because every
+           notes route answers 404 otherwise. -->
+      <SidebarNavLink v-if="notesNav" :item="NOTES_NAV" />
 
       <template v-if="knowledgeLinks.length">
         <button

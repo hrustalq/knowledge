@@ -441,8 +441,10 @@ test('both languages render, their headings differ, and neither leaks a raw key'
     })
 
   for (const [locale, expected, transcript] of [
-    ['en', 'Notes', 'Transcript'],
-    ['ru', 'Заметки', 'Расшифровка'],
+    // `/notes` is the merged page (#1596): with the workspace's recordings on,
+    // the head names both sections.
+    ['en', 'Notes & recordings', 'Transcript'],
+    ['ru', 'Заметки и записи', 'Расшифровка'],
   ] as const) {
     await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
 

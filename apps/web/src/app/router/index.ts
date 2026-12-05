@@ -50,6 +50,10 @@ export function createRouter() {
       ...insights.routes,
       ...captures.routes,
       ...memos.routes,
+      // The merged notes/recordings page (#1596): one page over two modules'
+      // libraries. Only app/ composes modules (docs/architecture/11), so the
+      // record lives here while notes' routes.ts keeps `/notes/:id`.
+      { path: '/notes', component: () => import('@/app/shell/NotesMemosPage.vue') },
       // The person's own library (#1452): a top-level route with no workspace,
       // beside the workspace-scoped lists rather than inside one.
       ...notes.routes,

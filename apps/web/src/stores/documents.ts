@@ -665,9 +665,11 @@ export const useDocumentsStore = defineStore('documents', {
     },
 
     async rescope() {
-      // The ⌘P title index is workspace-scoped (#1602): a switch (or a project
-      // switch that lands a new scope) must ask for the rows again.
-      this.invalidateNav()
+      // The ⌘P title index is workspace-wide and keyed by `workspaceId`, so a
+      // project switch has nothing to invalidate here; a workspace switch is a
+      // full reload (`stores/workspaces.ts`), which rebuilds the cache anyway.
+      // Invalidating on every rescope refetched the whole index for the same
+      // workspace (#1602 review).
       const wantList = this.loaded
       const wantTree = this.treeLoaded
       const wantGraph = this.graphLoaded

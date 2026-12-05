@@ -73,7 +73,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       aria-haspopup="dialog"
       :aria-label="t('nav.quickNav.open')"
       :title="t('nav.quickNav.open')"
-      @click="quickNav.openQuickNav()"
+      @click="quickNav.openQuickNav(true)"
     >
       <ArrowUpRight class="size-4" aria-hidden="true" />
       <kbd class="hidden rounded border bg-muted px-1 font-mono text-micro md:inline">{{ t('nav.quickNav.kbd') }}</kbd>

@@ -45,7 +45,7 @@ const rows: Row[] = [
     archivedAt: null,
     pendingMergeRequestId: null,
     restrictedBy: [],
-    path: pathOf('44444444-4444-4444-8444-444444444411'),
+    path: pathOf('44444444-4444-4444-8444-444444444441'),
   },
   {
     id: '44444444-4444-4444-8444-444444444442',
@@ -200,12 +200,24 @@ function memberScope(denied: string[] = [NODE_SECRET]): AccessScope {
   } as unknown as AccessScope;
 }
 
+/** A guest: only what its grants reach, and the denial still applies. */
+function guestScope(): AccessScope {
+  return { ...memberScope(), guest: true, granted: new Set(['project-a']) } as unknown as AccessScope
+}
+
 describe('DocumentsService.listNav', () => {
   it('omits a restricted page for a member and keeps it for its owner', async () => {
     const { svc } = build();
     expect((await svc.listNav(memberScope())).pages.map((p) => p.title)).toEqual(['Deployment', 'Installing the stack']);
     // The owner holds a grant, so its node is not in `denied`.
     expect((await svc.listNav(memberScope([]))).pages.map((p) => p.title)).toEqual(['Deployment', 'Installing the stack', 'Salaries']);
+  });
+
+  it('gives a guest only the pages its project grant reaches', async () => {
+    const { svc } = build();
+    // `visibilityWhere`'s guest branch is an OR of project membership and path
+    // containment; both are implemented by the fake, and this drives the first.
+    expect((await svc.listNav(guestScope())).pages.map((p) => p.title)).toEqual(['Installing the stack']);
   });
 
   it('keeps archived pages, pages behind a merge request and other tenants out', async () => {

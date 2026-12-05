@@ -1895,6 +1895,27 @@ export class DocumentsService {
   }
 
   /**
+   * The scope every page-enumerating read shares (#76, #73): one workspace's
+   * listed, live pages the caller may open. `getTree` and the ⌘P title index
+   * (#1602) must answer the same set, so both build it here rather than
+   * re-spelling the literal — a predicate added to one must reach the other.
+   */
+  private listedScope(
+    access: AccessScope,
+    opts: { projectId?: string; includeArchived?: boolean } = {},
+  ): Prisma.DocumentWhereInput {
+    return {
+      workspaceId: access.workspaceId,
+      ...(opts.projectId ? { projectId: opts.projectId } : {}),
+      ...(opts.includeArchived ? {} : { archivedAt: null }),
+      // A page that is still only a merge request joins the tree when it merges (#73).
+      ...LISTED_PAGE,
+      // Pages the caller may not open are left out of every level (#76).
+      AND: [visibilityWhere(access)],
+    };
+  }
+
+  /**
    * Feature 08 (docs/features/08): the document tree. Scoped to one project
    * when `projectId` is given; without it the tree spans the whole workspace,
    * which is what the web falls back to before its projects store resolves.
@@ -1924,14 +1945,7 @@ export class DocumentsService {
     // Pages the caller may not open are left out of every level, child counts
     // included (#76). A guest's granted page whose parent they cannot open then
     // surfaces as a root by that same orphan rule.
-    const scope = {
-      workspaceId,
-      ...(projectId ? { projectId } : {}),
-      ...(opts.includeArchived ? {} : { archivedAt: null }),
-      // A page that is still only a merge request joins the tree when it merges (#73).
-      ...LISTED_PAGE,
-      AND: [visibilityWhere(access)],
-    };
+    const scope = this.listedScope(access, { projectId, includeArchived: opts.includeArchived });
     const lazy = typeof opts.depth === 'number';
     const parentId = opts.parentId ?? null;
     const levelOf = await this.permissions.rowLevels(access);
@@ -1979,12 +1993,7 @@ export class DocumentsService {
   async listNav(access: AccessScope): Promise<DocumentNavResponse> {
     const { workspaceId } = access;
     const rows = await this.prisma.document.findMany({
-      where: {
-        workspaceId,
-        ...LISTED_PAGE,
-        archivedAt: null,
-        AND: [visibilityWhere(access)],
-      },
+      where: this.listedScope(access),
       select: { id: true, title: true, projectId: true, parentId: true },
       // Ties on title (two pages called "Overview") resolve the same way every
       // request, so a later refetch does not reorder the list under a pointer.

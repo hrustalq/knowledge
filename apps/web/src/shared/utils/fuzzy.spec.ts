@@ -41,6 +41,20 @@ describe('fuzzyMatch', () => {
     expect(fuzzySegments('Установка', cyrillic.ranges)[0]).toEqual({ text: 'Уст', hit: true })
   })
 
+  it('survives an astral character before the match', () => {
+    // A title is allowed an emoji, and an emoji is two UTF-16 code units:
+    // the folded index map must advance by unit, not by code point.
+    const match = fuzzyMatch('notes', '🚀 Release notes')
+    expect(match).not.toBeNull()
+    expect(match!.ranges).toEqual([[11, 16]])
+    expect(fuzzySegments('🚀 Release notes', match!.ranges)).toEqual([
+      { text: '🚀 Release ', hit: false },
+      { text: 'notes', hit: true },
+    ])
+    // The emoji itself is matchable too, and stays one range on the whole glyph.
+    expect(fuzzyMatch('🚀', '🚀 Release notes')!.ranges).toEqual([[0, 2]])
+  })
+
   it('scores a prefix above a word start above a loose subsequence', () => {
     const prefix = fuzzyMatch('stack', 'Stack')!.score
     const wordStart = fuzzyMatch('stack', 'Installing the stack')!.score

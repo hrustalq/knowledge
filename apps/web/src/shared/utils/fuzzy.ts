@@ -47,7 +47,10 @@ function fold(text: string): Folded {
     const folded = char.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase()
     for (const part of folded) {
       value += part
-      at.push(offset)
+      // `at` is indexed by *code unit* of `value`, while the loop above walks
+      // code points: an astral character (an emoji in a title) is two units
+      // and must map both of them to its source, or every later range shifts.
+      for (let unit = 0; unit < part.length; unit++) at.push(offset)
     }
     offset += char.length
   }
@@ -78,6 +81,9 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
 
     const start = hay.at[i]!
     const original = text[start]!
+    // The range covers the whole code point: an astral character is two code
+    // units, and slicing only the high surrogate would paint half a glyph.
+    const width = (text.codePointAt(start) ?? 0) > 0xffff ? 2 : 1
     let bonus = CHAR_SCORE
     if (i === 0) bonus += PREFIX_BONUS
     if (i === 0 || SEPARATOR.test(hay.value[i - 1]!)) bonus += WORD_START_BONUS
@@ -91,7 +97,7 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
 
     // A folded character can come from more than one original code unit
     // (`İ` lowercases to `i` + a combining dot); merge rather than overlap.
-    const end = start + original.length
+    const end = start + width
     const tail = ranges[ranges.length - 1]
     if (tail && start <= tail[1]) tail[1] = Math.max(tail[1], end)
     else ranges.push([start, end])

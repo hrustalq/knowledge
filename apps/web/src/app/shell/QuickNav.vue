@@ -47,12 +47,11 @@ const open = computed({
 })
 
 /*
- * Return focus to whatever opened the palette. Deliberately no trigger id: the
- * opener may be the topbar button or any focused element on the route after
- * ⌘P, and the element focused at open time is both. (`SearchSheetFrame` names
- * its trigger because the sheet is never opened from elsewhere.)
+ * Return focus to whatever opened the palette: the topbar button when its
+ * click opened it (Safari does not focus a button on click, so the store
+ * records that case), otherwise the element focused before ⌘P.
  */
-const focusReturn = createFocusReturn('')
+const focusReturn = createFocusReturn('global-quick-nav-trigger', () => nav.openedFromTrigger)
 const query = ref('')
 const recents = ref<string[]>([])
 const inputEl = ref<HTMLInputElement | null>(null)
@@ -63,6 +62,9 @@ watch(
   (isOpen) => {
     if (!isOpen) return
     focusReturn.remember()
+    // A fresh open is a fresh search: the previous query and its highlight are
+    // not something the next ⌘P should inherit.
+    query.value = ''
     // Read at each open: the page under the palette may have recorded a new
     // recent since the last time it was shown.
     recents.value = recentPageIds()
@@ -154,7 +156,9 @@ watch(active, (index) => {
 })
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.isComposing) return
+  // `keyCode === 229` is Safari's other spelling of "a composition is open";
+  // without it the Enter that commits a composed word would navigate away.
+  if (e.isComposing || e.keyCode === 229) return
   const count = rows.value.length
   if (e.key === 'ArrowDown') {
     e.preventDefault()
@@ -216,7 +220,7 @@ watch(
           type="text"
           role="combobox"
           aria-autocomplete="list"
-          :aria-expanded="rows.length > 0"
+          aria-expanded="true"
           :aria-controls="listId"
           :aria-activedescendant="active >= 0 ? `${listId}-${active}` : undefined"
           :aria-label="t('nav.quickNav.placeholder')"
@@ -229,8 +233,10 @@ watch(
       </div>
 
       <div :id="listId" role="listbox" :aria-label="t('nav.quickNav.title')" class="max-h-80 overflow-y-auto p-1 pb-2">
-        <template v-for="section in indexed" :key="section.key">
-          <p class="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">{{ t(section.headingKey) }}</p>
+        <!-- A listbox may contain options and groups only: each heading labels
+             its group and is hidden from AT, so no phantom item is announced. -->
+        <div v-for="section in indexed" :key="section.key" role="group" :aria-label="t(section.headingKey)">
+          <p aria-hidden="true" class="px-2 pb-1 pt-2 text-xs font-medium text-muted-foreground">{{ t(section.headingKey) }}</p>
           <button
             v-for="entry in section.rows"
             :id="`${listId}-${entry.index}`"
@@ -255,12 +261,12 @@ watch(
               <span v-if="entry.row.meta" class="block truncate text-xs text-muted-foreground">{{ entry.row.meta }}</span>
             </span>
           </button>
-        </template>
-
-        <p v-if="rows.length === 0" class="py-6 text-center text-sm text-muted-foreground">
-          {{ t('nav.quickNav.noResults') }}
-        </p>
+        </div>
       </div>
+
+      <p v-if="rows.length === 0" class="py-6 text-center text-sm text-muted-foreground">
+        {{ t('nav.quickNav.noResults') }}
+      </p>
     </DialogContent>
   </Dialog>
 </template>

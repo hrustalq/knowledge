@@ -17,6 +17,7 @@ const session = (overrides: Partial<SessionRow> & Pick<SessionRow, 'id'>): Sessi
 const FIREFOX_MACOS = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:131.0) Gecko/20100101 Firefox/131.0'
 const CHROME_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
 const SAFARI_IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+const FIREFOX_WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0'
 
 /** The component's own labels: `describeUserAgent` spelled, then the `METHOD` map. */
 const METHOD: Record<string, string> = {
@@ -62,7 +63,14 @@ const vault = session({
   authMethod: 'ldap',
   providerName: 'Corp AD',
 })
-const all = [laptop, office, phone, vault]
+const desk = session({
+  id: 'deadbeef-0000-4000-8000-000000000005',
+  userAgent: FIREFOX_WINDOWS,
+  authMethod: 'oidc',
+  providerName: 'Okta',
+  ip: '203.0.113.30',
+})
+const all = [laptop, office, phone, vault, desk]
 const search = (query: string) => filterSessions(all, query, labels).map((s) => s.id)
 
 describe('active-session list search (#1601)', () => {
@@ -78,10 +86,14 @@ describe('active-session list search (#1601)', () => {
     expect(needsSessionSearch(2, 100)).toBe(false)
   })
 
-  it('finds a row by the browser and by the OS the device sentence names', () => {
-    expect(search('firefox')).toEqual([laptop.id])
+  it('finds every row whose device sentence names the browser, not just the first', () => {
+    expect(search('firefox')).toEqual([laptop.id, desk.id])
+    expect(search('safari')).toEqual([phone.id])
+  })
+
+  it('finds every row whose device sentence names the OS', () => {
+    expect(search('windows')).toEqual([office.id, desk.id])
     expect(search('macos')).toEqual([laptop.id])
-    expect(search('windows')).toEqual([office.id])
     expect(search('ios')).toEqual([phone.id])
   })
 
@@ -89,24 +101,25 @@ describe('active-session list search (#1601)', () => {
     expect(search('unknown')).toEqual([vault.id])
   })
 
-  it('finds a row by IP, sign-in method and provider name', () => {
-    expect(search('203.0.113')).toEqual([office.id])
+  it('finds every row by IP, sign-in method and provider name', () => {
+    expect(search('203.0.113')).toEqual([office.id, desk.id])
     expect(search('192.0.2.44')).toEqual([phone.id])
-    expect(search('oidc')).toEqual([office.id])
+    expect(search('oidc')).toEqual([office.id, desk.id])
     expect(search('ldap')).toEqual([vault.id])
-    expect(search('okta')).toEqual([office.id])
+    expect(search('okta')).toEqual([office.id, desk.id])
     expect(search('keycloak')).toEqual([phone.id])
   })
 
   it('ignores case and surrounding padding', () => {
-    expect(search('  FIREFOX  ')).toEqual([laptop.id])
-    expect(search('  OKTA ')).toEqual([office.id])
+    expect(search('  FIREFOX  ')).toEqual([laptop.id, desk.id])
+    expect(search('  OKTA ')).toEqual([office.id, desk.id])
   })
 
   it('requires every word of a multi-word query to match the same row', () => {
     expect(search('firefox macos')).toEqual([laptop.id])
-    expect(search('okta windows')).toEqual([office.id])
-    expect(search('firefox windows')).toEqual([])
+    expect(search('okta windows')).toEqual([office.id, desk.id])
+    expect(search('firefox windows')).toEqual([desk.id])
+    expect(search('firefox macos windows')).toEqual([])
   })
 
   it('does not search what the row never shows', () => {
@@ -115,9 +128,10 @@ describe('active-session list search (#1601)', () => {
     expect(search('2026')).toEqual([])
   })
 
-  it('keeps the current session in the results like any other row', () => {
-    expect(search('firefox')).toContain(laptop.id)
+  it('keeps the current session beside every other match', () => {
     expect(laptop.current).toBe(true)
+    expect(search('firefox')).toEqual([laptop.id, desk.id])
+    expect(search('windows')).not.toContain(laptop.id)
   })
 
   it('answers every row, in the given order, for a blank query', () => {

@@ -12,6 +12,7 @@ import { PageTabs, panelId, tabId, usePageTabs, type PageTab } from '@knowledge/
 import { usePermission } from '@/stores/permissions'
 import { ConnectorList } from '@/entities/connector'
 import ConnectionList from '@/modules/connectors/components/ConnectionList.vue'
+import PersonalConnections from '@/modules/connectors/components/PersonalConnections.vue'
 import ConnectorRuns from '@/modules/connectors/components/ConnectorRuns.vue'
 import ConnectorLinks from '@/modules/connectors/components/ConnectorLinks.vue'
 import SourceCrawlSettings from '@/modules/connectors/components/SourceCrawlSettings.vue'
@@ -60,7 +61,13 @@ const showCrawlSettings = computed(() => canManage.value && features.isOn('sourc
         <ConnectorList :can-manage="canManage" />
         <SourceCrawlSettings v-if="showCrawlSettings" :workspace-id="getWorkspaceId()" />
       </div>
-      <ConnectionList v-else-if="tab === 'connections'" :can-manage="canManage" />
+      <div v-else-if="tab === 'connections'" class="space-y-8">
+        <!-- The person's own recording grants (#1595) sit above the workspace
+             accounts: a Zoom or Slack grant is the caller's, not the tenant's,
+             so the rows are not the admin list's to gate. -->
+        <PersonalConnections />
+        <ConnectionList :can-manage="canManage" />
+      </div>
       <ConnectorRuns v-else-if="tab === 'runs'" :can-manage="canManage" />
       <ConnectorLinks v-else :can-manage="canManage" />
     </div>

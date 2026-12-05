@@ -1,19 +1,17 @@
 import { expect, test, type Page } from '@playwright/test'
-import type { MePermissionsResponse, NoteSlackLinkResponse, NoteZoomLinkResponse } from '@knowledge/contracts'
-import { expectOk, seedWorkspace, switchNotes } from './fixtures/notes'
+import { asMember, expectOk, seedWorkspace, switchNotes } from './fixtures/notes'
 
 /*
  * The person's notes switch on /settings/features (#1594, docs/features/88 § The
  * second opt-in is the person's): the block as an admin and as a member meet it,
  * at 1440 and 390, the write's effect on `/me` and the rail, the two in-app
- * links that now point here, and the page the switch left.
+ * links that now point here, and the old page URL that redirects here.
  *
  * **The member view is forced in the browser, not by a second API mode.**
- * `AUTH_MODE=none` is an admin principal, so no route can lower the grants: the
- * server renders with the real ones and the client hydrates that store. This
- * spec therefore empties the hydrated grant slot before the app boots and
- * answers `/v1/me/permissions` with `{}` — every action false, a valid
- * `MePermissionsResponse` — which is what the router guard's re-read asks for.
+ * `AUTH_MODE=none` is an admin principal, so no route can lower the grants; the
+ * shared `asMember` fixture (#1595 moved it out of this file) empties the
+ * hydrated grant slot before the app boots and answers `/v1/me/permissions`
+ * with every action false, which is what the router guard's re-read asks for.
  * The admin cases run on the real grants, unchanged.
  *
  * **The ceiling is a boot flag, so it is its own run.** `.env.example` ships
@@ -32,21 +30,6 @@ const RUN = Date.now().toString(36)
 /** The API this run talks to was booted with `NOTES_ENABLED=false`. */
 const CEILING = process.env.E2E_NOTES_CEILING === '1'
 
-const HINT = 'This server has no Zoom or Slack app configured, so there is nothing to connect here.'
-const UNAVAILABLE: NoteZoomLinkResponse | NoteSlackLinkResponse = {
-  available: false,
-  connected: false,
-  accountLabel: null,
-  expiresAt: null,
-}
-/**
- * The all-false grants answer. `{}` is what the wire accepts — the store reads
- * every action as `grants?.[action] ?? false` — while `MePermissionsResponse`
- * is a full record, so the empty body is cast rather than padded with keys the
- * API would never need to send.
- */
-const MEMBER_GRANTS = {} as MePermissionsResponse
-
 /** A note id the switch-off state never reads: with notes off the page draws its way out from `/me` alone. */
 const UNREAD_NOTE = '00000000-0000-4000-8000-000000000000'
 
@@ -59,36 +42,6 @@ let navigations: string[] = []
 
 /** The block's own checkbox: the page has other checkboxes for an admin (the purpose uses, the section list). */
 const notesSwitch = (page: Page) => page.locator('section[aria-labelledby="notes-switch"]').getByRole('checkbox')
-
-/**
- * Draw the page as a member (#1594). The two levers are one mechanism: the
- * hydrated grant slot is emptied before the app boots (the `__PINIA__` /
- * `__QUERIES__` write is the only moment the state can be touched), and the
- * route the guard then reads answers `{}`.
- */
-async function asMember(page: Page): Promise<void> {
-  await page.addInitScript(() => {
-    let pinia: Record<string, unknown> | undefined
-    Object.defineProperty(window, '__PINIA__', {
-      configurable: true,
-      get: () => pinia,
-      set: (state: Record<string, unknown>) => {
-        state.permissions = { grants: null, loadedFor: null }
-        pinia = state
-      },
-    })
-    let queries: { queries?: Array<{ queryKey?: unknown[] }> } | undefined
-    Object.defineProperty(window, '__QUERIES__', {
-      configurable: true,
-      get: () => queries,
-      set: (state: { queries?: Array<{ queryKey?: unknown[] }> }) => {
-        state.queries = (state.queries ?? []).filter((q) => !JSON.stringify(q.queryKey ?? []).includes('/v1/me/permissions'))
-        queries = state
-      },
-    })
-  })
-  await page.route('**/v1/me/permissions*', (route) => route.fulfill({ json: MEMBER_GRANTS }))
-}
 
 /** The ⌘P palette, opened by its chord (a click before hydration does nothing, so retry while the dialog is shut). */
 async function openPalette(page: Page) {
@@ -275,22 +228,15 @@ test.describe('the write', () => {
     await switchNotes(request, true)
   })
 
-  test('the switch left /settings/notes, and the page still draws its provider state', async ({ page, request }) => {
+  test('the old /settings/notes URL redirects to /settings/features', async ({ page, request }) => {
     await switchNotes(request, true)
-    // Either provider answer is the API's: this case is about the page's own
-    // section surviving the switch's departure, not about the cards' flows
-    // (`notes-providers.spec.ts` owns those).
-    for (const id of ['zoom', 'slack'] as const) {
-      await page.route(`**/v1/${id}`, (route) =>
-        route.request().method() === 'GET' ? route.fulfill({ json: UNAVAILABLE }) : route.continue(),
-      )
-    }
-
+    // The page's two halves left it in #1594 and #1595: a bookmark lands on the
+    // page that owns the switch, and the provider rows are the Connections
+    // gate's subject (`notes-providers.spec.ts`).
     await page.goto('/settings/notes')
-    await expect(page.getByRole('heading', { name: 'Notes', level: 1 })).toBeVisible()
-    await expect(page.getByRole('checkbox')).toHaveCount(0)
-    await expect(page.getByText('Your notes are in the sidebar, under Notes.')).toHaveCount(0)
-    await expect(page.getByText(HINT)).toBeVisible()
+    await expect(page).toHaveURL(/\/settings\/features$/)
+    await expect(page.getByRole('heading', { name: 'Features', level: 1 })).toBeVisible()
+    await expect(notesSwitch(page)).toBeVisible()
   })
 })
 

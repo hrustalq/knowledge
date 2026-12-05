@@ -1,14 +1,15 @@
 <script setup lang="ts">
 /**
- * One provider on `/settings/notes` (#1494, docs/features/88 § Ingestion): its
- * name, whether this person's grant is there, and the three things they can do
- * about it — connect (or reconnect), test, disconnect.
+ * One personal connection row on the Connections tab (#1494, #1595,
+ * docs/features/88 § Ingestion): its name, whether this person's grant is
+ * there, and the three things they can do about it — connect (or reconnect),
+ * test, disconnect.
  *
  * **One component, two rows.** Everything drawn here comes from props and `t()`,
  * so the Slack row is the same markup as the Zoom row and a third provider
- * would be a third call to the model, not a second card. It imports nothing from
- * another module: `openOauthTab` is the connector entity's, `confirm` is the UI
- * kit's, and both are what the dependency rule allows.
+ * would be a third call to the model, not a second card. It imports nothing
+ * from another feature module: `openOauthTab` is the connector entity's,
+ * `confirm` is the UI kit's, and the state machine is this module's own model.
  *
  * **No secret is rendered.** No token, no ciphertext, no account id and no
  * authorize URL is kept: the URL is fetched inside the click and handed straight
@@ -40,7 +41,7 @@ import {
   type ProviderAdapter,
   type ProviderSnapshot,
   type ProviderStep,
-} from '../model/providers'
+} from '../model/notes-providers'
 
 const props = defineProps<{
   provider: ProviderAdapter

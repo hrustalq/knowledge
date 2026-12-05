@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { CONNECTIONS_TAB } from './oauth-landing'
 
 /**
- * The provider card's model (#1494, docs/features/88 § Ingestion): the two
- * adapters' routes and the state machine the card draws.
+ * The personal connection rows' model (#1494, #1595, docs/features/88
+ * § Ingestion): the two adapters' routes and the state machine the card draws.
  *
  * The rows are this file's whole subject, so each transition is pinned where it
  * can be — `apps/web`'s vitest has no Vue plugin and no DOM, which is why the
@@ -25,7 +26,7 @@ const {
   providerAdapter,
   providerQuery,
   stepFromStatus,
-} = await import('./providers')
+} = await import('./notes-providers')
 
 const CONNECTED = { available: true, connected: true, accountLabel: 'owner@example.test', expiresAt: null }
 const DISCONNECTED = { available: true, connected: false, accountLabel: null, expiresAt: null }
@@ -52,6 +53,9 @@ describe('the two adapters', () => {
     await zoom.disconnect()
 
     expect(get.mock.calls.map((call) => call[0])).toEqual(['/v1/zoom', '/v1/zoom/authorize'])
+    // The authorize read signs the Connections tab as the return path (#1595):
+    // without it the API's own fallback is `/notes`, a page with no card.
+    expect(get.mock.calls[1]?.[1]).toEqual({ query: { returnTo: CONNECTIONS_TAB } })
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/v1/zoom/check'])
     expect(remove.mock.calls.map((call) => call[0])).toEqual(['/v1/zoom'])
   })
@@ -72,6 +76,7 @@ describe('the two adapters', () => {
     await slack.disconnect()
 
     expect(get.mock.calls.map((call) => call[0])).toEqual(['/v1/slack', '/v1/slack/authorize'])
+    expect(get.mock.calls[1]?.[1]).toEqual({ query: { returnTo: CONNECTIONS_TAB } })
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/v1/slack/check'])
     expect(remove.mock.calls.map((call) => call[0])).toEqual(['/v1/slack'])
   })

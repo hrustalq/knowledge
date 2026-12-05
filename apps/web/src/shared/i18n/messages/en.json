@@ -451,8 +451,7 @@
     "featuresHint": "Sections this workspace shows",
     "blueprintsHint": "Page trees a new project starts from",
     "editingHint": "How an edit reaches a page",
-    "memoryHint": "What agents remember between sessions, and how to connect one.",
-    "notesHint": "Your own notes library"
+    "memoryHint": "What agents remember between sessions, and how to connect one."
   },
   "connectors": {
     "pageSubtitle": "Keep pages in step with Confluence, Jira, Notion and markdown in git — in both directions.",
@@ -1152,7 +1151,8 @@
       "yourAccountsHint": "Connected in your other workspaces. Use one here without signing in or pasting anything again.",
       "checkingAccounts": "Checking for accounts you can reuse",
       "usedIn": "Used in {workspaces}",
-      "siteFirst": "Enter this workspace's site above first: an Atlassian token works on every site its account can reach."
+      "siteFirst": "Enter this workspace's site above first: an Atlassian token works on every site its account can reach.",
+      "personal": "Personal connections"
     },
     "link": {
       "kindLabel": "What to read",
@@ -8796,7 +8796,6 @@
     "offTitle": "Notes are off for you",
     "off": "Your notes library is a personal switch, and it is off. Turn it on to keep transcripts and recordings here.",
     "offAction": "Open the notes setting",
-    "settingsSubtitle": "A personal library only you can read.",
     "switch": "Notes",
     "switchHint": "Keep your own transcripts and recordings in one place, across every workspace. Only you can read them, and this switch is the only thing that decides it for you.",
     "switchWhere": "Your notes are in the sidebar, under Notes.",
@@ -8883,7 +8882,6 @@
       }
     },
     "providers": {
-      "title": "Recording apps",
       "zoom": "Zoom",
       "slack": "Slack",
       "connected": "Connected",

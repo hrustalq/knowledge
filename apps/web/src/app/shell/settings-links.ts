@@ -26,7 +26,6 @@ import {
   LockKeyhole,
   MessagesSquare,
   Milestone,
-  NotebookPen,
   Plug,
   Settings2,
   ShieldCheck,
@@ -67,9 +66,9 @@ export function settingsLinks(t: Translate, { workspaceAdmin, features }: Settin
     { to: '/settings/general', label: t('nav.general'), icon: Settings2, hint: t('settings.generalHint') },
     // Open to every role: the only section that acts on you rather than on the workspace.
     { to: '/settings/profile', label: t('nav.profile'), icon: UserRound, hint: t('settings.profileHint') },
-    // The person's own notes switch (#1452): open to every role, no workspace in
-    // it — the rail row it turns on is drawn from `/me`.
-    { to: '/settings/notes', label: t('nav.notes'), icon: NotebookPen, hint: t('settings.notesHint') },
+    // The person's notes switch left this rail with its page (#1594): it lives
+    // in /settings/features below, and the rail row it turns on is drawn from
+    // `/me`. The old /settings/notes URL is a redirect, not a destination.
     { to: '/settings/notifications', label: t('nav.notifications'), icon: Bell, hint: t('settings.notificationsHint') },
     // Open to every role: an export is a reader's act, and this lists your own.
     { to: '/settings/exports', label: t('nav.exports'), icon: Download, hint: t('settings.exportsHint') },

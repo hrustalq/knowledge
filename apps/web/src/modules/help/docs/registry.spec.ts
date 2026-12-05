@@ -29,16 +29,21 @@ describe('searchArticles', () => {
     expect(slugs('QUICKSTART')).toContain('quickstart')
   })
 
-  it('finds a term deep in a body and reports its section and excerpt', () => {
-    const ingestion = searchArticles('outbox').find((match) => match.article.slug === 'ingestion')
+  it('finds a body term through the prose, not the heading, and reports its section and excerpt', () => {
+    // `enqueues` sits in the prose under "The outbox"; the heading itself does
+    // not spell it, so the section link can only come from the body scan.
+    const ingestion = searchArticles('enqueues').find((match) => match.article.slug === 'ingestion')
     expect(ingestion).toBeDefined()
     expect(ingestion!.count).toBeGreaterThan(0)
     expect(ingestion!.headings.map((heading) => heading.text)).toContain('The outbox')
-    expect(ingestion!.excerpt).toContain('outbox')
+    expect(ingestion!.headings.some((heading) => heading.text.toLowerCase().includes('enqueues'))).toBe(false)
+    expect(ingestion!.excerpt).toContain('enqueues')
   })
 
   it('finds an article by a heading that its title does not carry', () => {
-    expect(slugs('Idempotence')).toContain('ingestion')
+    const ingestion = searchArticles('Idempotence').find((match) => match.article.slug === 'ingestion')
+    expect(ingestion).toBeDefined()
+    expect(ingestion!.headings).toContainEqual({ text: 'Idempotence', id: 'idempotence', level: 2 })
   })
 
   it('answers no hits for a word the documentation never uses', () => {

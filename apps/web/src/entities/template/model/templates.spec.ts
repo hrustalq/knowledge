@@ -62,7 +62,10 @@ describe('matchesTemplate', () => {
 })
 
 describe('templateSearchText', () => {
-  const adr = summary({ name: 'Запись архитектурного решения', description: null })
+  const adr = summary({
+    name: 'Запись архитектурного решения',
+    description: 'Record one decision and its consequences.',
+  })
   const guide = summary({
     ref: 'builtin:runbook',
     builtInKey: null,
@@ -75,8 +78,11 @@ describe('templateSearchText', () => {
       query,
     )
 
-  it('reads the name, the category label and the built-in key', () => {
+  it('reads the name, the description, the stored category, the category label and the built-in key', () => {
     expect(search('архитектурного').map((hit) => hit.item.ref)).toEqual(['builtin:adr'])
+    expect(search('consequences').map((hit) => hit.item.ref)).toEqual(['builtin:adr'])
+    // `architecture` is the stored category; the label is the Russian word above.
+    expect(search('architecture').map((hit) => hit.item.ref)).toEqual(['builtin:adr'])
     expect(search('руководство').map((hit) => hit.item.ref)).toEqual(['builtin:runbook'])
     expect(search('adr').map((hit) => hit.item.ref)).toEqual(['builtin:adr'])
   })

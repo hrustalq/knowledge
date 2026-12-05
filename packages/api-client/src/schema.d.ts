@@ -14212,6 +14212,7 @@ export interface components {
             tool: string;
             arguments: string;
             ok: boolean;
+            label?: string;
         };
         AssistantUiBlock: {
             component: components["schemas"]["AssistantUiComponent"];

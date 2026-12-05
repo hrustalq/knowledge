@@ -75,6 +75,15 @@ in the pull request that introduces them — see
 
   **Operations:** `fuse.js` added to `@knowledge/web`.
 
+### Fixed
+
+- **An answer's expanded tool list names what each call touched instead of printing the model's raw
+  JSON (#1598).** A page read shows the page's title, a search its query, a web fetch the host and
+  path, a repository call its file path; the raw arguments stay behind an *Arguments* disclosure for
+  debugging. Inline chips carry the same summary in their tooltip instead of the JSON, a thread
+  recorded before the change shows the call's verb alone rather than a block of JSON, and the failure
+  tone and cross are unchanged.
+
 ## [0.66.0] — 2026-12-05
 
 ### Added

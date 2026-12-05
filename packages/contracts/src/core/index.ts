@@ -1444,6 +1444,18 @@ export interface AssistantToolCall {
   arguments: string;
   /** False when the call was rejected (access control) or failed. */
   ok: boolean;
+  /**
+   * What the call touched, in words a reader can use — a page title, the
+   * query, the host and path of a fetched URL (#1598). Derived server-side
+   * where the tool result is known, capped at 120 characters, and names the
+   * target only: the UI composes it with the call's own verb, so it never
+   * repeats "read" or "searched".
+   *
+   * Optional because threads persisted before the field existed carry none,
+   * and because a tool with no known target has nothing human to say. Absent
+   * means the UI shows the verb alone, never the raw arguments.
+   */
+  label?: string;
 }
 export interface AssistantAskResponse {
   /** False when ASSISTANT_PROVIDER=none — UI degrades instead of erroring. */

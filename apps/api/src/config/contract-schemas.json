@@ -7040,6 +7040,9 @@
       },
       "ok": {
         "type": "boolean"
+      },
+      "label": {
+        "type": "string"
       }
     },
     "required": [

@@ -4,25 +4,52 @@ import { expect, test, type Page } from '@playwright/test'
 // `+N` control holds the rest, and a failed call the control hides turns the
 // control destructive so the failure is visible without opening it.
 //
+// Each row names what the call touched instead of printing the model's raw
+// arguments (#1598): a page's title, the query, a fetched URL's host and path,
+// a repository path. Arguments are still reachable behind the Arguments
+// disclosure, and a call the API could not name — an unknown tool, or a thread
+// persisted before labels existed — reads as its verb alone.
+//
 // The conversation is served from here — the thread read is route-mocked — so
 // the cases need no model, no provider and no seeded chat.
 const THREAD_ID = '6a1f8e63-7c2b-4b9e-8d3f-1c7a2d4e5f60'
 const WORKSPACE = '11111111-1111-4111-8111-111111111111'
 
-/** Execution order: two calls the footer draws, three it hides, the last one failed. */
-const LONG_QUERY =
-  'session cookie lifetime and rotation policy across the platform, including the browser tab, ' +
-  'the refresh window, the revocation path and every dependent service that reads the cookie'
-const TOOL_CALLS = [
-  { tool: 'search_knowledge', arguments: JSON.stringify({ query: LONG_QUERY, limit: 5 }), ok: true },
-  { tool: 'read_document', arguments: '{"documentId":"11111111-1111-4111-8111-111111110001"}', ok: true },
-  { tool: 'list_document_tree', arguments: '{"projectId":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}', ok: true },
-  { tool: 'web_search', arguments: '{"query":"session cookie lifetime"}', ok: true },
-  { tool: 'mark_outdated', arguments: '{"documentId":"11111111-1111-4111-8111-111111110001","reason":"session lifetime changed"}', ok: false },
+const QUERY = 'session cookie lifetime and rotation policy across the platform, the browser tab and the revocation path'
+const PAGE_TITLE = 'Session cookie lifetime'
+const FETCHED = 'docs.example.com/auth/session'
+const CODE_PATH = 'apps/api/src/auth/session.ts'
+
+interface MockCall {
+  tool: string
+  arguments: string
+  ok: boolean
+  /** The target the API names (#1598); absent for an unknown tool, a failed page read, an old thread. */
+  label?: string
+}
+
+/**
+ * Execution order: two calls the footer draws, four it hides, the fifth one a
+ * tool this build does not know and the last one failed. The failed call is
+ * labelled: a failure keeps its target, the destructive tone and the cross.
+ */
+const TOOL_CALLS: MockCall[] = [
+  { tool: 'search_knowledge', arguments: JSON.stringify({ query: QUERY, limit: 5 }), ok: true, label: QUERY },
+  { tool: 'read_document', arguments: '{"documentId":"11111111-1111-4111-8111-111111110001"}', ok: true, label: PAGE_TITLE },
+  { tool: 'web_fetch', arguments: '{"url":"https://docs.example.com/auth/session?utm_source=chat#rotation"}', ok: true, label: FETCHED },
+  { tool: 'code_read', arguments: JSON.stringify({ connectorId: 'connector-1', path: CODE_PATH }), ok: true, label: CODE_PATH },
+  { tool: 'mystery_tool', arguments: '{"target":"a target this build knows nothing about"}', ok: true },
+  { tool: 'mark_outdated', arguments: '{"documentId":"11111111-1111-4111-8111-111111110001","reason":"session lifetime changed"}', ok: false, label: PAGE_TITLE },
 ]
 
 /** Two calls: the threshold itself, where the footer is unchanged and shows no control. */
 const TWO_CALLS = TOOL_CALLS.slice(0, 2)
+
+/** A thread persisted before labels existed: no call carries one. */
+const OLD_THREAD_CALLS: MockCall[] = [
+  { tool: 'search_knowledge', arguments: '{"query":"session lifetime"}', ok: true },
+  { tool: 'read_document', arguments: '{"documentId":"11111111-1111-4111-8111-111111110001"}', ok: true },
+]
 
 const thread = {
   id: THREAD_ID,
@@ -37,7 +64,7 @@ const thread = {
 }
 
 /** Serve the conversation and open it: the roster read so the rail is honest, the detail read for the messages. */
-async function openThread(page: Page, toolCalls = TOOL_CALLS): Promise<void> {
+async function openThread(page: Page, toolCalls: MockCall[] = TOOL_CALLS): Promise<void> {
   const messages = [
     {
       id: 'message-1',
@@ -80,12 +107,13 @@ async function openThread(page: Page, toolCalls = TOOL_CALLS): Promise<void> {
 
 const moreControl = (page: Page) => page.locator('.kn-tool-more')
 const panel = (page: Page) => page.locator('[data-slot=popover-content]')
+const rows = (page: Page) => panel(page).locator('li')
 
 test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
 })
 
-test('two chips and a +3 control, with the hidden failure carried by the control', async ({ page }) => {
+test('two chips and a +4 control, with the hidden failure carried by the control', async ({ page }) => {
   await openThread(page)
 
   await expect(page.locator('.kn-msg footer .kn-tool-chip')).toHaveCount(2)
@@ -93,8 +121,8 @@ test('two chips and a +3 control, with the hidden failure carried by the control
     'Searched the workspace',
     'Read a page',
   ])
-  await expect(moreControl(page)).toHaveText('+3')
-  await expect(moreControl(page)).toHaveAccessibleName('3 more tool calls. Includes a failed call')
+  await expect(moreControl(page)).toHaveText('+4')
+  await expect(moreControl(page)).toHaveAccessibleName('4 more tool calls. Includes a failed call')
 
   // The failure is visible without opening the panel: the count is destructive
   // and carries the cross (#1534's "never hidden" rule).
@@ -115,6 +143,18 @@ test('two calls show no control at all', async ({ page }) => {
   await expect(moreControl(page)).toHaveCount(0)
 })
 
+test('an inline chip names its target in the tooltip, not the raw arguments', async ({ page }) => {
+  await openThread(page)
+
+  const chips = page.locator('.kn-msg footer .kn-tool-chip')
+  // The visible text stays the verb, so the footer keeps one row and one height.
+  await expect(chips.nth(0)).toContainText('Searched the workspace')
+  await expect(chips.nth(0)).toHaveAttribute('title', `Searched the workspace · «${QUERY}»`)
+  await expect(chips.nth(1)).toHaveAttribute('title', `Read a page · «${PAGE_TITLE}»`)
+  // No JSON anywhere on the default reading — attributes included.
+  await expect(page.locator('.kn-msg footer [title*="documentId"]')).toHaveCount(0)
+})
+
 test('the pointer opens the panel with every call in order, and leaving it closes the panel', async ({ page }) => {
   await openThread(page)
 
@@ -122,27 +162,40 @@ test('the pointer opens the panel with every call in order, and leaving it close
   await expect(panel(page)).toBeVisible()
 
   // Every call, in execution order — including the two already inline.
-  const rows = panel(page).locator('li')
-  await expect(rows).toHaveCount(5)
-  await expect(panel(page).locator('li')).toContainText([
+  await expect(rows(page)).toHaveCount(6)
+  await expect(rows(page)).toContainText([
     'Searched the workspace',
     'Read a page',
-    'Browsed the page tree',
-    'Searched the web',
+    'Read a web page',
+    'Read a source file',
+    'mystery tool',
     "Couldn't mark pages outdated",
   ])
 
-  // Every call's raw arguments, in order — not only the ends of the list, and
-  // one of them long enough that a row which failed to wrap would widen the
-  // panel the scrollWidth assertion below catches.
-  await expect(panel(page).locator('li span.font-mono')).toHaveText(TOOL_CALLS.map((c) => c.arguments))
+  // The second line names the target (#1598): the query, the page title, the
+  // fetched host and path, the repository path, and — on the failed call —
+  // its page. The unknown tool has no target to name and draws none.
+  await expect(panel(page).locator('.kn-tool-label')).toHaveText([QUERY, PAGE_TITLE, FETCHED, CODE_PATH, PAGE_TITLE])
+  // Visible, not merely in the DOM: the second line a reader sees is the name.
+  await expect(rows(page).nth(1).locator('.kn-tool-label')).toBeVisible()
+  await expect(rows(page).nth(4).locator('.kn-tool-label')).toHaveCount(0)
+  await expect(rows(page).nth(4)).toContainText('mystery tool')
+
+  // Raw JSON is never the default second line; it waits behind the Arguments
+  // disclosure, complete for every call.
+  const raw = rows(page).locator('details p')
+  await expect(raw).toHaveText(TOOL_CALLS.map((c) => c.arguments))
+  await expect(raw.nth(1)).toBeHidden()
+  await rows(page).nth(1).locator('summary').click()
+  await expect(raw.nth(1)).toBeVisible()
+  await expect(raw.nth(1)).toHaveText(TOOL_CALLS[1]!.arguments)
 
   // The failed row says so in the destructive tone, not only in its word.
-  await expect(rows.nth(4)).toHaveClass(/text-destructive/)
-  await expect(rows.nth(0)).not.toHaveClass(/text-destructive/)
+  await expect(rows(page).nth(5)).toHaveClass(/text-destructive/)
+  await expect(rows(page).nth(0)).not.toHaveClass(/text-destructive/)
 
   // The panel stays inside the viewport, and its own content never widens it:
-  // long arguments wrap instead of pushing the popover off-screen.
+  // long labels wrap instead of pushing the popover off-screen.
   const box = (await panel(page).boundingBox())!
   const viewport = page.viewportSize()!
   expect(box.x).toBeGreaterThanOrEqual(0)
@@ -156,13 +209,40 @@ test('the pointer opens the panel with every call in order, and leaving it close
   await expect(panel(page)).toBeHidden()
 })
 
+test('a thread persisted before labels shows the verb alone, never the JSON', async ({ page }) => {
+  await openThread(page, OLD_THREAD_CALLS)
+
+  const chips = page.locator('.kn-msg footer .kn-tool-chip')
+  await expect(chips).toHaveText(['Searched the workspace', 'Read a page'])
+  // The tooltip falls back to the verb, not to the arguments that are all the
+  // old row actually stored.
+  await expect(chips.nth(0)).toHaveAttribute('title', 'Searched the workspace')
+  await expect(chips.nth(1)).toHaveAttribute('title', 'Read a page')
+  await expect(page.locator('.kn-msg footer [title*="documentId"]')).toHaveCount(0)
+  await expect(moreControl(page)).toHaveCount(0)
+})
+
+test('the summary is translated alongside the verb', async ({ context, page, baseURL }) => {
+  await context.addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
+  await openThread(page)
+
+  const chips = page.locator('.kn-msg footer .kn-tool-chip')
+  await expect(chips).toHaveText(['Поиск выполнен', 'Страница прочитана'])
+  await expect(chips.nth(1)).toHaveAttribute('title', `Страница прочитана · «${PAGE_TITLE}»`)
+
+  await moreControl(page).hover()
+  await expect(rows(page).nth(3)).toContainText('Прочитал исходный файл')
+  await expect(rows(page).nth(3).locator('.kn-tool-label')).toHaveText(CODE_PATH)
+  await expect(rows(page).nth(3).locator('summary')).toHaveText('Аргументы')
+})
+
 test('the keyboard opens the panel, and Escape returns to the control', async ({ page }) => {
   await openThread(page)
 
   await moreControl(page).focus()
   await page.keyboard.press('Enter')
   await expect(panel(page)).toBeVisible()
-  await expect(panel(page).locator('li')).toHaveCount(5)
+  await expect(rows(page)).toHaveCount(6)
 
   await page.keyboard.press('Escape')
   await expect(panel(page)).toBeHidden()
@@ -181,6 +261,7 @@ test('a press toggles the panel', async ({ page }) => {
 // A phone has no hover: there the control is a button, and one tap opens the
 // same panel — `(hover: hover)` is what the component asks, so this context
 // exercises the touch branch the desktop cases never reach (#1066's split).
+// The panel keeps its bounds and its named rows at 390 (#1534, #1598).
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
 
@@ -188,7 +269,12 @@ test.describe('on a touch screen', () => {
     await openThread(page)
     await moreControl(page).tap()
     await expect(panel(page)).toBeVisible()
-    await expect(panel(page).locator('li')).toHaveCount(5)
+    await expect(rows(page)).toHaveCount(6)
+    await expect(rows(page).nth(1).locator('.kn-tool-label')).toHaveText(PAGE_TITLE)
+
+    const box = (await panel(page).boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(390 + 1)
 
     await moreControl(page).tap()
     await expect(panel(page)).toBeHidden()

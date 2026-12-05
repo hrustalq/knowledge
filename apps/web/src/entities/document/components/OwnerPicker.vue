@@ -17,6 +17,7 @@ import { Input } from '@knowledge/ui/input'
 import { UserAvatar } from '@/entities/person'
 import { UserChip } from '@/entities/person'
 import { useMembers } from '@/entities/person'
+import { createLocalSearch } from '@/shared/utils/local-search'
 
 const props = defineProps<{
   ownerId: string | null
@@ -47,13 +48,22 @@ watch(open, (v) => {
   if (!v) query.value = ''
 })
 
+// Somebody who left the workspace can no longer own a page, and the API
+// refuses them; the roster shows who can be picked, not who exists. The active
+// list is filtered first (#1605), then searched, so a disabled member never
+// matches.
+const active = computed(() => members.value.filter((m) => !m.disabled))
+const searchActive = computed(() =>
+  createLocalSearch(active.value, {
+    keys: [
+      { name: 'displayName', weight: 2 },
+      { name: 'email', weight: 1 },
+    ],
+  }),
+)
 const roster = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  // Somebody who left the workspace can no longer own a page, and the API
-  // refuses them; the roster shows who can be picked, not who exists.
-  const active = members.value.filter((m) => !m.disabled)
-  if (!q) return active
-  return active.filter((m) => m.displayName.toLowerCase().includes(q) || m.email.toLowerCase().includes(q))
+  const q = query.value.trim()
+  return q ? searchActive.value(q).map((hit) => hit.item) : active.value
 })
 
 function pick(id: string | null) {

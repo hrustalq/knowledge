@@ -16,6 +16,7 @@ import { CircleDot, ExternalLink, GitMerge, GitPullRequest, Plus, X } from 'luci
 import type { ConnectorWorkItemInfo, ListConnectorWorkItemsResponse } from '@knowledge/contracts'
 import { apiInfiniteQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
+import { createLocalSearch } from '@/shared/utils/local-search'
 import { Badge } from '@knowledge/ui/badge'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
@@ -37,14 +38,15 @@ const documents = useDocumentsStore()
  * Client-side over the loaded list rather than a search request per keystroke,
  * which is what `DocumentPickerWidget` settled on for the same job: attaching a
  * page is a bounded choice from this project, not a hunt through the corpus.
+ * The 50-row cap is applied after ranking (#1605), not to the loaded roster.
  */
+const pageSearch = computed(() => createLocalSearch(documents.items, { keys: [{ name: 'title' }] }))
+
 async function loadPages(q: string): Promise<AutocompleteOption[]> {
   if (!documents.loaded) await documents.fetchList()
-  const needle = q.trim().toLowerCase()
-  return documents.items
-    .filter((doc) => !needle || doc.title.toLowerCase().includes(needle))
-    .slice(0, 50)
-    .map((doc) => ({ value: doc.documentId, label: doc.title }))
+  const needle = q.trim()
+  const rows = needle ? pageSearch.value(needle).map((hit) => hit.item) : documents.items
+  return rows.slice(0, 50).map((doc) => ({ value: doc.documentId, label: doc.title }))
 }
 
 const query = useInfiniteQuery(

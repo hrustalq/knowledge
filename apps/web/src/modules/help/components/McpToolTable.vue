@@ -12,18 +12,28 @@ import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { Search } from 'lucide-vue-next'
 import { mcpTools } from '@/modules/help/docs/bundle'
+import { createLocalSearch } from '@/shared/utils/local-search'
 import { Input } from '@knowledge/ui/input'
 
 const { t } = useI18n()
 
 const query = ref('')
 
+// The tool name outweighs its description, so a name query leads the rows
+// whose prose happens to mention the word (#1605); an empty query keeps the
+// bundle's catalogue order.
+const searchTools = computed(() =>
+  createLocalSearch(mcpTools, {
+    keys: [
+      { name: 'name', weight: 2 },
+      { name: 'description', weight: 1 },
+    ],
+  }),
+)
+
 const shown = computed(() => {
-  const needle = query.value.trim().toLowerCase()
-  if (!needle) return mcpTools
-  return mcpTools.filter(
-    (tool) => tool.name.toLowerCase().includes(needle) || tool.description.toLowerCase().includes(needle),
-  )
+  const needle = query.value.trim()
+  return needle ? searchTools.value(needle).map((hit) => hit.item) : mcpTools
 })
 </script>
 

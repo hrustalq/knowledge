@@ -27,6 +27,15 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- **Every local list filter now tolerates a typo and folds accents (#1605).** The composer's
+  document picker, the model discovery dialog, the owner picker, the page picker, the template
+  gallery, the workflow rail, the connector page picker and the documentation search all run
+  through the same Fuse.js wrapper as the ⌘P palette: `cafe` finds "Café", `ё`/`е` fold alike,
+  and a one-letter slip still finds the row. Each list keeps its own fields, cap and empty
+  state; the template gallery's blank tile and the API reference's exact method query keep
+  their branches. The help articles are now ranked by match quality instead of by how many
+  times the word occurs.
+
 - **The Zoom and Slack notes providers live in the Connections tab (#1595).**
   `/settings/connectors?tab=connections` now carries a *Personal connections* group with the two recording apps:
   Connect / Reconnect, Test (the provider's own account name on success, the API's sentence on a refused grant),

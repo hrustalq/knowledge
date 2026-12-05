@@ -32,7 +32,8 @@ import { api } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { errorMessage } from '@/shared/api/errors'
 import { labelFor } from '@/shared/i18n/labels'
-import { groupTemplates, matchesTemplate, previewTemplate } from '@/entities/template'
+import { createLocalSearch } from '@/shared/utils/local-search'
+import { groupTemplates, previewTemplate, templateSearchText } from '@/entities/template'
 import { useTemplatesStore } from '@/entities/template'
 import { useDocumentsStore } from '@/stores/documents'
 import { useProjectsStore } from '@/stores/projects'
@@ -107,16 +108,30 @@ watch(
   { immediate: true },
 )
 
-const groups = computed(() =>
-  groupTemplates(
-    templates.offered.filter((tpl) => matchesTemplate(tpl, query.value, labelFor(t, 'category', tpl.category))),
-  ),
+/**
+ * One searcher over the offered list (#1605), rebuilt only when the catalogue
+ * or the locale does: the name and description a template carries, both
+ * category vocabularies (the stored value and the reader's label) and the
+ * built-in key, so `adr` finds ADR in either language. Empty query keeps the
+ * catalogue order `groupTemplates` already relies on.
+ */
+const searchOffered = computed(() =>
+  createLocalSearch(templates.offered, {
+    text: (tpl) => templateSearchText(tpl, labelFor(t, 'category', tpl.category)),
+  }),
 )
-const blankMatches = computed(
-  () =>
-    !inserting.value &&
-    t('templates.gallery.blank').toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase()),
-)
+const groups = computed(() => {
+  const q = query.value.trim()
+  return groupTemplates(q ? searchOffered.value(q).map((hit) => hit.item) : templates.offered)
+})
+// The blank tile is not a catalogue row, but its label takes a typo the same
+// way the templates beside it do.
+const blankSearch = computed(() => createLocalSearch([t('templates.gallery.blank')], { text: (label) => label }))
+const blankMatches = computed(() => {
+  if (inserting.value) return false
+  const q = query.value.trim()
+  return !q || blankSearch.value(q).length > 0
+})
 const selected = computed(() => templates.byRef(selectedRef.value))
 
 /** Below md the picker and the form are two steps, not two panes (#1060). */

@@ -38,13 +38,24 @@ export function offeredTemplates(templates: readonly TemplateSummary[]): Templat
   return templates.filter((t) => t.enabled && !t.archivedAt)
 }
 
+/**
+ * Everything a template search reads, joined: the name, the description, the
+ * stored category and its reader-facing label, and the built-in key (so `adr`
+ * finds ADR in any language). The gallery searches this text through
+ * `createLocalSearch` (#1605); `matchesTemplate` folds the same text for the
+ * settings roster's substring filter, so the two field lists cannot drift.
+ */
+export function templateSearchText(template: TemplateSummary, categoryLabel?: string): string {
+  return [template.name, template.description ?? '', template.category, categoryLabel ?? '', template.builtInKey ?? ''].join(
+    ' ',
+  )
+}
+
 /** Typed text against name, description, category and the built-in key (`adr` finds ADR in any language). */
 export function matchesTemplate(template: TemplateSummary, query: string, categoryLabel?: string): boolean {
   const needle = query.trim().toLocaleLowerCase()
   if (!needle) return true
-  const haystack = [template.name, template.description ?? '', template.category, categoryLabel ?? '', template.builtInKey ?? '']
-    .join(' ')
-    .toLocaleLowerCase()
+  const haystack = templateSearchText(template, categoryLabel).toLocaleLowerCase()
   return needle.split(/\s+/).every((word) => haystack.includes(word))
 }
 

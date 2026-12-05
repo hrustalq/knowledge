@@ -13,6 +13,7 @@
  * body anyway. Two dozen articles is a rounding error next to the editor.
  */
 import { slugifyHeading } from '@/core/markdown/render'
+import { createLocalSearch } from '@/shared/utils/local-search'
 
 const RAW = import.meta.glob('./content/*.md', { query: '?raw', import: 'default', eager: true }) as Record<
   string,
@@ -171,43 +172,63 @@ function countOccurrences(haystack: string, needle: string): number {
 }
 
 /**
- * Plain substring search across titles, summaries and bodies.
+ * The searchable text of one article: its title, summary, heading text and
+ * body. Built once per article at module load — the article set is authored and
+ * small, and every body is already in the docs chunk.
+ */
+function articleSearchText(article: DocArticle): string {
+  return [article.title, article.summary, headingsOf(article).map((heading) => heading.text).join('\n'), article.body].join(
+    '\n',
+  )
+}
+
+const articleSearch = createLocalSearch(articles, { text: articleSearchText })
+
+/**
+ * Fuzzy search across titles, summaries, headings and bodies (#1605).
  *
- * No ranking model and no index: two dozen documents means the honest answer is
- * "which of these mention this word, and where" — and a fuzzy matcher would
- * mostly succeed at returning articles that do not contain the term at all.
- * Ordered by hit count so the article *about* the term outranks the ones that
- * mention it in passing.
+ * The index is built once at module load, so a keystroke only searches; hits
+ * come back best first. `count`, the heading sub-links and the excerpt stay a
+ * literal case-insensitive scan, computed for display only — a fuzzy hit the
+ * text never spells out reports 0 and no excerpt, honestly. Ties keep the old
+ * order: most occurrences first, then title.
  */
 export function searchArticles(query: string): DocMatch[] {
   const needle = query.trim().toLowerCase()
-  if (!needle) return []
 
-  const matches: DocMatch[] = []
-
-  for (const article of articles) {
+  const ranked = articleSearch(query).map((hit) => {
+    const article = hit.item
     const body = article.body.toLowerCase()
+    // Occurrences in title + summary + body — the rail's relevance hint.
     const count =
       countOccurrences(article.title.toLowerCase(), needle) +
       countOccurrences(article.summary.toLowerCase(), needle) +
       countOccurrences(body, needle)
-    if (count === 0) continue
 
     // A heading matches when it says the word, or when the prose under it does
     // — the second is what makes the sub-links useful, since the word a reader
     // searched for is usually in a paragraph rather than in a title.
     const headings = headingsOf(article)
-    const hit = headings.filter((heading, i) => {
-      if (heading.text.toLowerCase().includes(needle)) return true
+    const hitHeadings = headings.filter((heading, i) => {
+      if (countOccurrences(heading.text.toLowerCase(), needle) > 0) return true
       const start = article.body.indexOf(heading.text)
       const next = headings[i + 1] ? article.body.indexOf(headings[i + 1].text) : article.body.length
       return start !== -1 && body.slice(start, next).includes(needle)
     })
 
-    matches.push({ article, count, headings: hit.slice(0, 4), excerpt: excerptAround(article.body, needle) })
-  }
+    return {
+      match: { article, count, headings: hitHeadings.slice(0, 4), excerpt: excerptAround(article.body, needle) },
+      score: hit.score,
+    }
+  })
 
-  return matches.sort((a, b) => b.count - a.count || a.article.title.localeCompare(b.article.title))
+  ranked.sort(
+    (a, b) =>
+      a.score - b.score ||
+      b.match.count - a.match.count ||
+      a.match.article.title.localeCompare(b.match.article.title),
+  )
+  return ranked.map((entry) => entry.match)
 }
 
 /** The line the first hit sits on, trimmed of markdown noise and clipped. */

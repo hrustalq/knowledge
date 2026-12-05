@@ -8,9 +8,11 @@ import {
   matchesTemplate,
   offeredTemplates,
   previewTemplate,
+  templateSearchText,
   templateSourceFields,
   unescapePlaceholders,
 } from './templates'
+import { createLocalSearch } from '@/shared/utils/local-search'
 
 const summary = (overrides: Partial<TemplateSummary>): TemplateSummary => ({
   ref: 'builtin:adr',
@@ -56,6 +58,32 @@ describe('matchesTemplate', () => {
 
   it('an empty query matches everything', () => {
     expect(matchesTemplate(adr, '  ')).toBe(true)
+  })
+})
+
+describe('templateSearchText', () => {
+  const adr = summary({ name: 'Запись архитектурного решения', description: null })
+  const guide = summary({
+    ref: 'builtin:runbook',
+    builtInKey: null,
+    name: 'Runbook',
+    description: null,
+    category: 'guide',
+  })
+  const search = (query: string) =>
+    createLocalSearch([adr, guide], { text: (tpl) => templateSearchText(tpl, tpl === adr ? 'Архитектура' : 'Руководство') })(
+      query,
+    )
+
+  it('reads the name, the category label and the built-in key', () => {
+    expect(search('архитектурного').map((hit) => hit.item.ref)).toEqual(['builtin:adr'])
+    expect(search('руководство').map((hit) => hit.item.ref)).toEqual(['builtin:runbook'])
+    expect(search('adr').map((hit) => hit.item.ref)).toEqual(['builtin:adr'])
+  })
+
+  it('finds the row with one letter dropped from its name', () => {
+    expect(search('архитектурног').map((hit) => hit.item.ref)).toEqual(['builtin:adr'])
+    expect(search('Runbok').map((hit) => hit.item.ref)).toEqual(['builtin:runbook'])
   })
 })
 

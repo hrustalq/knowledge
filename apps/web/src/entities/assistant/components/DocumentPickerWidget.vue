@@ -16,6 +16,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, nextTick, ref, watch } from 'vue'
 import { Check, FileText, FolderOpen } from 'lucide-vue-next'
 import { useDocumentsStore } from '@/stores/documents'
+import { createLocalSearch } from '@/shared/utils/local-search'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { ResponsivePopover } from '@knowledge/ui/popover'
@@ -82,20 +83,30 @@ function toggleDoc(doc: AppliedDocRef) {
   rememberRecent(doc)
 }
 
-// Recent items filtered/promoted to the top; the full list underneath,
-// both narrowed by the same substring query (a plain select, not semantic
-// search — good enough for browsing a workspace's page list by title).
-const filteredRecent = computed(() => {
-  const q = query.value.trim().toLowerCase()
+// Recent items promoted to the top; the full list underneath. Two searchers
+// over the two datasets (#1605): the recent/all split and its dedupe stay
+// intact, and the full list keeps its alphabetical order for equal scores.
+const recentKnown = computed(() => {
   const known = new Set(documents.items.map((d) => d.documentId))
-  return recent.value.filter((d) => known.has(d.documentId) && d.title.toLowerCase().includes(q))
+  return recent.value.filter((d) => known.has(d.documentId))
+})
+const recentSearch = computed(() => createLocalSearch(recentKnown.value, { keys: [{ name: 'title' }] }))
+const allSearch = computed(() => createLocalSearch(documents.items, { keys: [{ name: 'title' }] }))
+
+const filteredRecent = computed(() => {
+  const q = query.value.trim()
+  return q ? recentSearch.value(q).map((hit) => hit.item) : recentKnown.value
 })
 const filteredAll = computed(() => {
-  const q = query.value.trim().toLowerCase()
+  const q = query.value.trim()
   const recentIds = new Set(filteredRecent.value.map((d) => d.documentId))
-  return documents.items
-    .filter((d) => !recentIds.has(d.documentId) && d.title.toLowerCase().includes(q))
-    .sort((a, b) => a.title.localeCompare(b.title))
+  const ranked = q
+    ? allSearch.value(q).map((hit) => ({ doc: hit.item, score: hit.score }))
+    : documents.items.map((doc) => ({ doc, score: 0 }))
+  return ranked
+    .filter(({ doc }) => !recentIds.has(doc.documentId))
+    .sort((a, b) => a.score - b.score || a.doc.title.localeCompare(b.doc.title))
+    .map(({ doc }) => doc)
 })
 </script>
 

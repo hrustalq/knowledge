@@ -417,8 +417,10 @@ test('C · both locales render at both widths, and the heading differs', async (
   const seen: string[] = []
 
   for (const [locale, expected] of [
-    ['en', 'Notes'],
-    ['ru', 'Заметки'],
+    // `/notes` is the merged page (#1596): this gate's workspace has the
+    // recordings section on, so the head names both.
+    ['en', 'Notes & recordings'],
+    ['ru', 'Заметки и записи'],
   ] as const) {
     await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
 

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { asMember, expectOk, seedWorkspace, switchNotes } from './fixtures/notes'
 
 /*
@@ -56,6 +56,26 @@ async function openPalette(page: Page) {
 /** The document's and the viewport's widths — the brief's own overflow measurement. */
 async function overflow(page: Page): Promise<{ document: number; viewport: number }> {
   return page.evaluate(() => ({ document: document.documentElement.scrollWidth, viewport: window.innerWidth }))
+}
+
+/**
+ * The gate's workspace `memos` switch — the other half of the merged page's
+ * availability (#1596): `/notes` draws its rail row and its library for
+ * `notesEnabled || memosOn`, so a notes-off assertion is only meaningful with
+ * recordings off too. The rest of the workspace's switched-off list is kept.
+ */
+async function setMemos(request: APIRequestContext, on: boolean): Promise<void> {
+  const id = ownedWorkspace!.workspaceId
+  const current = (await (
+    await expectOk(await request.get(`${API}/v1/workspaces/${id}/features`), 'GET /v1/workspaces/:id/features')
+  ).json()) as { disabled: string[] }
+  const disabled = current.disabled.filter((feature) => feature !== 'memos')
+  await expectOk(
+    await request.put(`${API}/v1/workspaces/${id}/features`, {
+      data: { disabled: on ? disabled : [...disabled, 'memos'] },
+    }),
+    'PUT /v1/workspaces/:id/features',
+  )
 }
 
 test.beforeEach(async ({ context, page, baseURL }) => {
@@ -176,6 +196,9 @@ test.describe('the write', () => {
 
   test('the switch writes PATCH /v1/me/notes, and /me and the rail follow without a reload', async ({ page, request }) => {
     await switchNotes(request, false)
+    // Recordings off as well: with them on, the merged row outlives the
+    // person's switch (#1596), and the rail would not be proving `/me`.
+    await setMemos(request, false)
     await page.goto('/settings/features')
     const toggle = notesSwitch(page)
     await expect(toggle).not.toBeChecked()
@@ -202,10 +225,15 @@ test.describe('the write', () => {
     await expect(page.locator('a[href="/notes"]')).toHaveCount(0)
     await expect(page.getByText('Notes are off.')).toBeVisible()
     expect(navigations.length, 'a reload would navigate the page again').toBe(loads)
+
+    await setMemos(request, true)
   })
 
   test('the two notes links leave for /settings/features', async ({ page, request }) => {
     await switchNotes(request, false)
+    // The library's switch-off state draws only when the recordings are off
+    // too (#1596); otherwise `/notes` opens on the recordings tab.
+    await setMemos(request, false)
 
     // The library's switch-off state carries the link that turns notes on.
     await page.goto('/notes')
@@ -225,6 +253,7 @@ test.describe('the write', () => {
     await detail.click()
     await expect(page).toHaveURL(/\/settings\/features$/)
 
+    await setMemos(request, true)
     await switchNotes(request, true)
   })
 

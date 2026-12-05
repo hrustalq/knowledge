@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AssistantSource } from '@knowledge/contracts';
+import { AssistantClient } from '../src/assistant/assistant.client.js';
 import { TOOL_LABEL_CHARS, toolCallLabel } from '../src/assistant/assistant-tool-label.js';
 
 /**
@@ -51,18 +52,31 @@ describe('toolCallLabel', () => {
     }
   });
 
-  it('skips a web source a page tool happened to return, and a page with no title', () => {
+  it('skips a web source a page tool happened to return', () => {
     const web: AssistantSource = {
       kind: 'web',
       url: 'https://example.com/a',
       site: 'example.com',
       title: 'A web page',
     };
-    const untitled = { documentId: PAGE_ID, title: '' } as AssistantSource;
     expect(toolCallLabel('read_document', args({}), { sources: [web, PAGE] })).toBe(
       'Архитектура платежей',
     );
+  });
+
+  it('takes the first page source, and says nothing when that one has no title', () => {
+    const untitled = { documentId: PAGE_ID, title: '   ' } as AssistantSource;
+    const second: AssistantSource = {
+      documentId: '11111111-1111-4111-8111-111111110002',
+      title: 'Схема списаний',
+      factClass: 'inferred',
+    };
     expect(toolCallLabel('read_document', args({}), { sources: [untitled] })).toBeUndefined();
+    // The first page source decides: a later titled page is not substituted
+    // for it, because that page is not the one the call led with.
+    expect(
+      toolCallLabel('read_document', args({}), { sources: [untitled, second] }),
+    ).toBeUndefined();
   });
 
   it('names a search by the query the model wrote', () => {
@@ -118,7 +132,7 @@ describe('toolCallLabel', () => {
     expect(toolCallLabel('web_fetch', args({ url: 'https://' }), { sources: [] })).toBeUndefined();
   });
 
-  it('keeps the label on a failed call whose arguments name a target', () => {
+  it('names the query even when the call returned no sources', () => {
     expect(
       toolCallLabel('search_knowledge', args({ query: 'деплой' }), { sources: [] }),
     ).toBe('деплой');
@@ -140,5 +154,66 @@ describe('toolCallLabel', () => {
 
   it('returns undefined when a page tool returns no sources at all', () => {
     expect(toolCallLabel('read_document', args({ documentId: PAGE_ID }), {})).toBeUndefined();
+  });
+});
+
+/**
+ * The label at the layer that owns `ok` (#1598): a failed call keeps the target
+ * it named, and a call the round never offered carries no label at all — it
+ * never ran, so it has no target.
+ */
+describe('the trace the harness records', () => {
+  /** One round asking for these calls, then a closing answer. */
+  function clientAsking(names: string[]) {
+    const client = new AssistantClient({} as never);
+    let round = 0;
+    (client as unknown as { create: unknown }).create = async () => {
+      round += 1;
+      if (round === 1) {
+        return {
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: null,
+                tool_calls: names.map((name, n) => ({
+                  id: `c${n}`,
+                  type: 'function',
+                  function: { name, arguments: JSON.stringify({ query: 'деплой' }) },
+                })),
+              },
+            },
+          ],
+        };
+      }
+      return { choices: [{ message: { role: 'assistant', content: 'Готово.' } }] };
+    };
+    return client;
+  }
+
+  it('keeps the label of a failed call and leaves the refused one label-less', async () => {
+    const client = clientAsking(['search_knowledge', 'not_offered']);
+    const execute = vi.fn(async () => ({
+      content: '{"error":"upstream"}',
+      ok: false,
+      label: 'деплой',
+    }));
+    const { trace } = await client.runWithTools(
+      { config: { maxToolCalls: 6, model: 'fake' }, userId: 'u', operation: 'ask' } as never,
+      [{ role: 'user', content: 'q' }],
+      [
+        {
+          type: 'function' as const,
+          function: { name: 'search_knowledge', parameters: { type: 'object' } },
+        },
+      ],
+      execute,
+    );
+    expect(trace).toEqual([
+      { tool: 'search_knowledge', arguments: '{"query":"деплой"}', ok: false, label: 'деплой' },
+      { tool: 'not_offered', arguments: '{"query":"деплой"}', ok: false },
+    ]);
+    // The refused name never reached the executor.
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });

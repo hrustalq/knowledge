@@ -183,13 +183,17 @@ test('the pointer opens the panel with every call in order, and leaving it close
     "Couldn't mark pages outdated",
   ])
 
-  // The second line names the target (#1598): the query, the page title, the
-  // fetched host and path, the repository path, and — on the failed call —
-  // its page. The unknown tool has no target to name and draws none.
-  await expect(panel(page).locator('.kn-tool-label')).toHaveText([QUERY, PAGE_TITLE, FETCHED, CODE_PATH, PAGE_TITLE])
+  // The second line names the target (#1598), row by row: the query, the page
+  // title, the fetched host and path, the repository path, and — on the failed
+  // call — its page. The unknown tool has no target to name and draws none.
+  await expect(rows(page).nth(0).locator('.kn-tool-label')).toHaveText(QUERY)
+  await expect(rows(page).nth(1).locator('.kn-tool-label')).toHaveText(PAGE_TITLE)
+  await expect(rows(page).nth(2).locator('.kn-tool-label')).toHaveText(FETCHED)
+  await expect(rows(page).nth(3).locator('.kn-tool-label')).toHaveText(CODE_PATH)
+  await expect(rows(page).nth(4).locator('.kn-tool-label')).toHaveCount(0)
+  await expect(rows(page).nth(5).locator('.kn-tool-label')).toHaveText(PAGE_TITLE)
   // Visible, not merely in the DOM: the second line a reader sees is the name.
   await expect(rows(page).nth(1).locator('.kn-tool-label')).toBeVisible()
-  await expect(rows(page).nth(4).locator('.kn-tool-label')).toHaveCount(0)
   await expect(rows(page).nth(4)).toContainText('mystery tool')
 
   // Raw JSON is never the default second line; it waits behind the Arguments
@@ -284,8 +288,11 @@ test.describe('on a touch screen', () => {
     await expect(rows(page).nth(1).locator('.kn-tool-label')).toHaveText(PAGE_TITLE)
 
     const box = (await panel(page).boundingBox())!
+    const viewport = page.viewportSize()!
     expect(box.x).toBeGreaterThanOrEqual(0)
-    expect(box.x + box.width).toBeLessThanOrEqual(390 + 1)
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width + 1)
+    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1)
 
     await moreControl(page).tap()
     await expect(panel(page)).toBeHidden()

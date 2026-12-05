@@ -38,6 +38,14 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- **A page's Связи block renders every relation as a chip (#1599).** Each chip carries an icon for
+  the target's kind, the target's name and the edge type, and a provenance card on hover, focus or
+  tap with the extractor, its confidence and the snippet an inferred relation came from. A relation
+  to another page opens it; an entity target (a component, a concept) keeps the same card but does
+  not navigate and does not read as a link. Long names truncate inside the chip and stay readable in
+  the card, the chips wrap at phone widths with no horizontal scroll, and the twelve-relation
+  preview with its “and N more” control is unchanged.
+
 - **Every local list filter now tolerates a typo and folds accents (#1605).** The composer's
   document picker, the model discovery dialog, the owner picker, the page picker, the template
   gallery, the workflow rail, the connector page picker and the documentation search all run

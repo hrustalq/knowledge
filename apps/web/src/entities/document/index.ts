@@ -9,6 +9,7 @@ export { LazyC4Diagram, LazyC4Studio, LazyExportDialog } from './components/lazy
 export { default as MarkdownView } from './components/MarkdownView.vue'
 export { default as OwnerPicker } from './components/OwnerPicker.vue'
 export { default as RecentPageRow } from './components/RecentPageRow.vue'
+export { default as RelationChip } from './components/RelationChip.vue'
 export { default as TreeBranch } from './components/TreeBranch.vue'
 export { default as TreeRow } from './components/TreeRow.vue'
 export { default as VerificationBadge } from './components/VerificationBadge.vue'

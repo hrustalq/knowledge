@@ -399,6 +399,8 @@
     "revisionNumber": "Ревизия №{n}",
     "viewingRevision": "Просмотр ревизии {id} — пока вы читаете историю, комментарии отключены.",
     "provenance": "{extractor} · уверенность {confidence}",
+    "relationSnippet": "Фрагмент, из которого выведена связь",
+    "relationOpensPage": "Открыть страницу",
     "fromTemplate": "Из шаблона: {name} v{version}",
     "fromTemplateUnnamed": "Из шаблона, v{version}",
     "moreActions": "Ещё действия",

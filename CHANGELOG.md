@@ -27,6 +27,15 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- **The Zoom and Slack notes providers live in the Connections tab (#1595).**
+  `/settings/connectors?tab=connections` now carries a *Personal connections* group with the two recording apps:
+  Connect / Reconnect, Test (the provider's own account name on success, the API's sentence on a refused grant),
+  Disconnect behind its confirmation, and the one-line hint on a deployment with neither app. The rows are the
+  person's, not the workspace's, so they are not admin-gated; they appear while the person's notes switch is on,
+  exactly as the old card did. A connect returns to that tab and the row re-reads on focus, with no manual reload.
+  `/settings/notes` is gone — it redirects to `/settings/features`, its settings-nav row is removed, and
+  `docs/features/88-notes.md` names the new home. The copy is the same in English and Russian.
+
 - **Local-scoped searches run on Fuse.js (#1604).** The ⌘P palette and the assistant's `/` menu
   share one wrapper over `fuse.js@7.5.0`. The menu tolerates a typo (`/modle` finds `/model`,
   `/agnt` finds `/agent`), finds a command by a word from its own description, and finds a model

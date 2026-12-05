@@ -1,8 +1,8 @@
 import type { RouteRecordRaw } from 'vue-router'
 
 /**
- * The personal notes library, one note's reading page and the switch (#1452,
- * #1453, docs/features/88 § Auth).
+ * The personal notes library, one note's reading page and the old settings
+ * redirect (#1452, #1453, docs/features/88 § Auth).
  *
  * None of these routes carries `meta.feature`: notes is not a `WorkspaceFeature`,
  * and the rail has no selected workspace to read a switch from. Availability is
@@ -17,5 +17,8 @@ export const routes: RouteRecordRaw[] = [
 ]
 
 export const settingsRoutes: RouteRecordRaw[] = [
-  { path: 'notes', component: () => import('./pages/NotesSettingsPage.vue') },
+  // The page held only the person's switch and the Zoom/Slack cards; the switch
+  // moved to /settings/features (#1594) and the cards into the Connections tab
+  // (#1595). An old bookmark lands on the page the switch lives on.
+  { path: 'notes', redirect: '/settings/features' },
 ]

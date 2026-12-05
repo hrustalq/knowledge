@@ -1,13 +1,15 @@
 import type { NoteProviderCheckResponse, NoteSlackLinkResponse, NoteZoomLinkResponse } from '@knowledge/contracts'
 import { api } from '@/shared/api/client'
+import { CONNECTIONS_TAB } from './oauth-landing'
 
 /**
- * The two provider rows on `/settings/notes` (#1494, docs/features/88
- * § Ingestion): each grant's calls and the state machine its card draws.
+ * The two personal connection rows on the Connections tab of
+ * `/settings/connectors` (#1494, #1595, docs/features/88 § Ingestion): each
+ * grant's calls and the state machine its card draws.
  *
  * Plain TypeScript on purpose — no `ref`, no `useQuery`, no Vue import — so
- * `providers.spec.ts` runs under `apps/web`'s vitest with no Vue plugin. The
- * component owns the `ref`s and calls in here; every rule a reviewer would
+ * `notes-providers.spec.ts` runs under `apps/web`'s vitest with no Vue plugin.
+ * The component owns the `ref`s and calls in here; every rule a reviewer would
  * otherwise have to re-derive from a template is a function below.
  *
  * **The card never renders a secret.** No token, no authorize URL and no
@@ -66,6 +68,10 @@ const PROVIDERS: Record<ProviderId, { label: string; url: '/v1/zoom' | '/v1/slac
  * One provider's adapter. The route names are literals (`/v1/zoom`, `/v1/slack`)
  * rather than a template of `url`, so the generated client typechecks each call
  * against the operation it actually is.
+ *
+ * The authorize read names the return path it wants the API to sign: the
+ * Connections tab that draws the row (#1595). Without it the API falls back to
+ * `/notes`, a library page with no provider card on it.
  */
 export function providerAdapter(id: ProviderId): ProviderAdapter {
   const { label, url } = PROVIDERS[id]
@@ -75,7 +81,7 @@ export function providerAdapter(id: ProviderId): ProviderAdapter {
       label,
       url,
       status: () => api.get('/v1/zoom'),
-      authorize: async () => (await api.get('/v1/zoom/authorize')).url,
+      authorize: async () => (await api.get('/v1/zoom/authorize', { query: { returnTo: CONNECTIONS_TAB } })).url,
       check: () => api.post('/v1/zoom/check'),
       disconnect: async () => {
         await api.delete('/v1/zoom')
@@ -87,7 +93,7 @@ export function providerAdapter(id: ProviderId): ProviderAdapter {
     label,
     url,
     status: () => api.get('/v1/slack'),
-    authorize: async () => (await api.get('/v1/slack/authorize')).url,
+    authorize: async () => (await api.get('/v1/slack/authorize', { query: { returnTo: CONNECTIONS_TAB } })).url,
     check: () => api.post('/v1/slack/check'),
     disconnect: async () => {
       await api.delete('/v1/slack')

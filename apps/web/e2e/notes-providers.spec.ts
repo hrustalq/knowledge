@@ -279,6 +279,11 @@ test('the rows stack at 390 px with no horizontal scroll, and sit side by side o
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.reload()
   await expect(row(page, 'zoom')).toBeVisible()
+  const desktop = await overflow(page)
+  expect(
+    desktop.document,
+    `the connections page overflows at 1440px (${desktop.document} > ${desktop.viewport})`,
+  ).toBeLessThanOrEqual(desktop.viewport)
   for (const provider of ['zoom', 'slack'] as const) {
     const wide = await rowLayout(page, provider)
     // One line from `sm`: the actions sit beside the name, not under it.
@@ -342,12 +347,16 @@ test('connect opens the authorize tab, and the return reads connected without a 
   // is what separates that from a click that refetched and got the same answer.
   await expect(pill(page, 'zoom')).toHaveText(/Not connected/)
   expect(reads.zoom, 'the click must not re-read the status').toBe(1)
+  const loads = navigations.length
   status = { ...status, zoom: CONNECTED }
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await expect(pill(page, 'zoom')).toHaveText(/Connected/)
   await expect(row(page, 'zoom')).toContainText('Zoom Owner')
   await expect(row(page, 'zoom').getByRole('button', { name: 'Reconnect Zoom' })).toBeVisible()
+  // Two reads can also be a reload that re-read the stub: only a navigation
+  // count that did not move proves the return re-read the row in place.
   expect(reads.zoom, 'the return reads the status exactly once').toBe(2)
+  expect(navigations.length, 'a reload would navigate the page again').toBe(loads)
 
   await popup.close()
 })
@@ -468,10 +477,18 @@ test('with the person’s switch off the group is gone, and the page never claim
   const sent = page.waitForResponse((res) => res.request().method() === 'PATCH' && res.url().includes('/v1/me/notes'))
   await toggle.click()
   await sent
+  // The cache premise needs the trip back to be client-side: a reload would
+  // drop the query cache, and "no hint" would then prove nothing. A window
+  // property survives a route change and not a reload.
+  await page.evaluate(() => Reflect.set(window, '__knNotesWarm', 'kept'))
   try {
     await page.locator('a[href="/settings/connectors"]').first().click()
     await page.getByRole('tab', { name: 'Connections' }).click()
     await expect(page.getByRole('tab', { name: 'Connections' })).toHaveAttribute('aria-selected', 'true')
+    expect(
+      await page.evaluate(() => Reflect.get(window, '__knNotesWarm')),
+      'the return to Connections must be client-side, or the cached-answer premise is void',
+    ).toBe('kept')
     await expect(page.locator('[data-provider]')).toHaveCount(0)
     await expect(page.getByText(NOT_CONFIGURED)).toHaveCount(0)
   } finally {

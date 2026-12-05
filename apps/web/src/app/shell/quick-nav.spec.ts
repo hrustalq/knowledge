@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { buildQuickNav, QUICK_NAV_LIMIT, type NavPage, type QuickNavDestination } from './quick-nav'
+import { buildQuickNav, createQuickNavIndex, QUICK_NAV_LIMIT, type NavPage, type QuickNavDestination } from './quick-nav'
 
 /**
- * The palette's ranking and grouping (#1602). The matcher has its own spec;
- * this one pins the order an operator would notice: recents lead an empty
- * field, a word-start match outranks a loose one, a recent page wins an equal
- * score, and the whole list stays under fifty with pages before destinations.
+ * The palette's ranking and grouping (#1602, matcher swapped in #1604). The
+ * wrapper has its own spec; this one pins the order an operator would notice:
+ * recents lead an empty field, a word-start match outranks a loose one, a
+ * recent page wins an equal score, and the whole list stays under fifty with
+ * pages before destinations.
+ *
+ * The Latin proof is `stakc` → "Installing the stack": `istn` needs threshold
+ * 0.5, and 0.5 also admits the out-of-order `ba` → "ab" this spec rejects.
  */
 
 const page = (over: Partial<NavPage> & { documentId: string; title: string }): NavPage => ({
@@ -36,49 +40,71 @@ const projects = new Map([
 
 const destinations = [destination('Home', '/'), destination('Merge requests', '/merge-requests'), destination('Settings', '/settings')]
 
+interface Overrides {
+  pages?: NavPage[]
+  destinations?: QuickNavDestination[]
+  recentIds?: string[]
+  limit?: number
+}
+
+/** Build the palette once per case; the index is what the component computes over the data. */
+const build = (query: string, over: Overrides = {}) =>
+  buildQuickNav({
+    query,
+    index: createQuickNavIndex(over.pages ?? pages, over.destinations ?? destinations),
+    recentIds: over.recentIds ?? [],
+    projects,
+    ...(over.limit === undefined ? {} : { limit: over.limit }),
+  })
+
 const titles = (sections: ReturnType<typeof buildQuickNav>) => sections.flatMap((section) => section.rows.map((row) => row.title))
 
 describe('buildQuickNav', () => {
   it('leads an empty query with recents, then destinations, and no pages', () => {
-    const sections = buildQuickNav({ query: '', pages, recentIds: ['p-deploy', 'p-setup'], destinations, projects })
+    const sections = build('', { recentIds: ['p-deploy', 'p-setup'] })
     expect(sections.map((s) => s.key)).toEqual(['recents', 'destinations'])
     expect(sections[0]!.rows.map((r) => r.to)).toEqual(['/documents/p-deploy', '/documents/p-setup'])
     expect(sections[1]!.rows.map((r) => r.title)).toEqual(['Home', 'Merge requests', 'Settings'])
   })
 
   it('never leads with a blank panel when the index has not loaded', () => {
-    const sections = buildQuickNav({ query: '', pages: [], recentIds: ['p-setup'], destinations, projects })
+    const sections = build('', { pages: [], recentIds: ['p-setup'] })
     expect(sections.map((s) => s.key)).toEqual(['destinations'])
   })
 
-  it('finds a Cyrillic title from letters in order, not adjacent', () => {
-    const sections = buildQuickNav({ query: 'устн', pages, recentIds: [], destinations, projects })
+  it('finds a Cyrillic title from a typo that folds diacritics', () => {
+    const sections = build('устн')
     expect(titles(sections)).toContain('Установка окружения')
   })
 
-  it('finds a Latin title from letters in order, not adjacent', () => {
-    const sections = buildQuickNav({ query: 'istn', pages, recentIds: [], destinations, projects })
+  it('finds a Latin title from a transposition inside the threshold', () => {
+    const sections = build('stakc')
     expect(titles(sections)).toContain('Installing the stack')
   })
 
   it('does not match letters out of order', () => {
-    const sections = buildQuickNav({ query: 'ba', pages: [page({ documentId: 'p', title: 'ab' })], recentIds: [], destinations: [], projects })
+    const sections = build('ba', { pages: [page({ documentId: 'p', title: 'ab' })], destinations: [] })
     expect(sections).toEqual([])
   })
 
-  it('puts a word-start match above a loose subsequence', () => {
-    const sections = buildQuickNav({ query: 'depl', pages, recentIds: [], destinations: [], projects })
-    expect(titles(sections)).toEqual(['Deployment guide', 'Design principles'])
+  it('puts an exact and a word-start match above a loose subsequence', () => {
+    const stacked = [
+      page({ documentId: 'p-loose', title: 'Basalt crackers' }),
+      page({ documentId: 'p-word', title: 'Installing the stack' }),
+      page({ documentId: 'p-exact', title: 'Stack' }),
+    ]
+    const sections = build('stack', { pages: stacked, destinations: [] })
+    expect(titles(sections)).toEqual(['Stack', 'Installing the stack', 'Basalt crackers'])
   })
 
   it('puts a recently opened page above an equally scored one', () => {
     const twins = [page({ documentId: 'old', title: 'Release notes' }), page({ documentId: 'new', title: 'Release notes' })]
-    const sections = buildQuickNav({ query: 'release', pages: twins, recentIds: ['new'], destinations: [], projects })
+    const sections = build('release', { pages: twins, destinations: [], recentIds: ['new'] })
     expect(sections[0]!.rows.map((r) => r.to)).toEqual(['/documents/new', '/documents/old'])
   })
 
   it('carries the project and the full parent trail on a page row', () => {
-    const sections = buildQuickNav({ query: 'deploy', pages, recentIds: [], destinations: [], projects })
+    const sections = build('deploy')
     const row = sections[0]!.rows[0]!
     expect(row.meta).toBe('Infrastructure · Installing the stack')
   })
@@ -86,7 +112,7 @@ describe('buildQuickNav', () => {
   it('caps the palette at fifty rows, pages before destinations', () => {
     const manyPages = Array.from({ length: 60 }, (_, i) => page({ documentId: `p-${i}`, title: `Page ${String(i).padStart(2, '0')}` }))
     const manyDestinations = Array.from({ length: 10 }, (_, i) => destination(`Dest ${i}`))
-    const sections = buildQuickNav({ query: 'page', pages: manyPages, recentIds: [], destinations: manyDestinations, projects })
+    const sections = build('page', { pages: manyPages, destinations: manyDestinations })
     const rows = sections.flatMap((s) => s.rows)
     expect(rows).toHaveLength(QUICK_NAV_LIMIT)
     expect(rows.every((row) => row.kind === 'page')).toBe(true)
@@ -95,20 +121,18 @@ describe('buildQuickNav', () => {
   it('caps an empty field too, recents first', () => {
     const manyPages = Array.from({ length: 30 }, (_, i) => page({ documentId: `p-${i}`, title: `Page ${i}` }))
     const manyDestinations = Array.from({ length: 60 }, (_, i) => destination(`Dest ${i}`))
-    const sections = buildQuickNav({
-      query: '',
+    const sections = build('', {
       pages: manyPages,
-      recentIds: manyPages.map((p) => p.documentId),
       destinations: manyDestinations,
-      projects,
+      recentIds: manyPages.map((p) => p.documentId),
     })
     const rows = sections.flatMap((s) => s.rows)
     expect(sections[0]!.rows).toHaveLength(8)
     expect(rows).toHaveLength(QUICK_NAV_LIMIT)
   })
 
-  it('matches destinations by label and reports their ranges', () => {
-    const sections = buildQuickNav({ query: 'merge', pages, recentIds: [], destinations, projects })
+  it('matches destinations by label and reports their half-open ranges', () => {
+    const sections = build('merge')
     const last = sections.at(-1)!
     expect(last.key).toBe('destinations')
     expect(last.rows[0]!.title).toBe('Merge requests')

@@ -20,7 +20,7 @@ import { FileText, FolderKanban, Search } from 'lucide-vue-next'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@knowledge/ui/dialog'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
-import { fuzzySegments } from '@/shared/utils/fuzzy'
+import { fuzzySegments } from '@/shared/utils/local-search'
 import { recentPageIds } from '@/shared/utils/recent-pages'
 import { createFocusReturn } from '@/shared/utils/search-shortcut'
 import { useAuthStore } from '@/stores/auth'
@@ -30,7 +30,7 @@ import { useProjectsStore } from '@/stores/projects'
 import { useQuickNavStore } from '@/stores/quick-nav'
 import { HOME_NAV, KNOWLEDGE_NAV, NOTES_NAV, PRIMARY_NAV, SETTINGS_NAV, type NavItem } from './nav'
 import { settingsLinks } from './settings-links'
-import { buildQuickNav, type QuickNavDestination, type QuickNavRow } from './quick-nav'
+import { buildQuickNav, createQuickNavIndex, type QuickNavDestination, type QuickNavRow } from './quick-nav'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -120,12 +120,17 @@ const navQuery = useQuery(
 const pages = computed(() => navQuery.data.value?.pages ?? [])
 const projectNames = computed(() => new Map(projects.items.map((project) => [project.projectId, project.name])))
 
+/*
+ * The matcher index is rebuilt when the page title list, the destination list
+ * or the locale changes — never when the query does. Typing only searches.
+ */
+const index = computed(() => createQuickNavIndex(pages.value, destinations.value))
+
 const sections = computed(() =>
   buildQuickNav({
     query: query.value,
-    pages: pages.value,
+    index: index.value,
     recentIds: recents.value,
-    destinations: destinations.value,
     projects: projectNames.value,
   }),
 )

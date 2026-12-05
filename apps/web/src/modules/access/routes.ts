@@ -39,8 +39,12 @@ export const settingsRoutes: RouteRecordRaw[] = [
   // Sign-in and the audit trail (#75): workspace administration, so the
   // router refuses anyone else (#1299) and the API enforces admin.
   { path: 'security', component: () => import('./pages/SecuritySettingsPage.vue'), meta: { permission: 'workspace:admin' } },
-  // Which sections the workspace shows (#604): admin-only the same way.
-  { path: 'features', component: () => import('./pages/FeaturesSettingsPage.vue'), meta: { permission: 'workspace:admin' } },
+  // Which sections the workspace shows (#604), and the person's notes switch
+  // (#1594): open to every member. The page itself hides and refuses the
+  // workspace writes to a member (its `isWorkspaceAdmin` branch), because the
+  // notes switch inside it is the person's and must not be taken away by the
+  // route that used to be admin-only.
+  { path: 'features', component: () => import('./pages/FeaturesSettingsPage.vue') },
   // How an edit reaches a page (#958): admin-only the same way.
   { path: 'editing', component: () => import('./pages/EditingSettingsPage.vue'), meta: { permission: 'workspace:admin' } },
   // Accounts were a nav row here, then a tab of /settings/access, and are

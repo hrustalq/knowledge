@@ -59,7 +59,7 @@ type Translate = (key: string) => string
  * Every settings row this caller may open, in rail order.
  *
  * The order is the rail's own: the sections a member reaches first, then the
- * publishing surface, then access, then the admin-only four, and Docs last
+ * publishing surface, then access, then the admin-only rows, and Docs last
  * because it is where you go when one of the others did not explain itself.
  */
 export function settingsLinks(t: Translate, { workspaceAdmin, features }: SettingsLinkContext): SettingsLink[] {
@@ -99,13 +99,17 @@ export function settingsLinks(t: Translate, { workspaceAdmin, features }: Settin
     ...(!features.unavailable.includes('memory')
       ? [{ to: '/settings/memory', label: t('nav.memory'), icon: Brain, hint: t('settings.memoryHint') }]
       : []),
+    // Open to every member: the page carries the person's own notes switch
+    // (#1594) above its admin gate. One consequence is intended — the ⌘P
+    // palette gains this row for members too, since both surfaces read this
+    // one list.
+    { to: '/settings/features', label: t('nav.features'), icon: ToggleRight, hint: t('settings.featuresHint') },
     // Admin-only, so hidden from everyone else: unlike the rows above, the page
     // has nothing to show a member who cannot manage it.
     ...(workspaceAdmin
       ? [
           { to: '/settings/chat', label: t('nav.chatBots'), icon: MessagesSquare, hint: t('settings.chatBotsHint') },
           { to: '/settings/security', label: t('nav.security'), icon: LockKeyhole, hint: t('settings.securityHint') },
-          { to: '/settings/features', label: t('nav.features'), icon: ToggleRight, hint: t('settings.featuresHint') },
           { to: '/settings/editing', label: t('nav.editing'), icon: GitPullRequestArrow, hint: t('settings.editingHint') },
         ]
       : []),

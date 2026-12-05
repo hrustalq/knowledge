@@ -32,10 +32,10 @@ in the pull request that introduces them — see
   typo (`/modle` finds `/model`, `/agnt` finds `/agent`) and finds a command by a word from its
   own description, `/model gemini` finds a model by its provider, and the palette's Latin and
   Cyrillic matching plus its highlight are unchanged. `istn` no longer finds "Installing the
-  stack": the house threshold is 0.4, which keeps `устн` → «Установка окружения» and `stakc` →
-  "Stack" and rejects out-of-order letters, where the 0.5 that `istn` needs would admit `ba` →
-  "ab". The wrapper is the only matcher in both surfaces, and it lives in the palette and
-  assistant route chunks, not in the initial bundle.
+  stack": the house threshold is 0.4, which keeps `устн` → «Установка окружения», `stakc` →
+  "Stack" and a transposition like `instaling`, and still rejects the pure reordering `ba` →
+  "ab" — the 0.5 that `istn` needs would admit it. The wrapper is the only matcher in both
+  surfaces, and it lives in the palette and assistant route chunks, not in the initial bundle.
 
   **Operations:** `fuse.js` added to `@knowledge/web`.
 

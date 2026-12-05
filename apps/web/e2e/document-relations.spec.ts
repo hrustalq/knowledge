@@ -132,8 +132,11 @@ test('a page target links, an entity target does not, and both carry the card', 
   expect(await chips(page).nth(1).evaluate((el) => el.tagName)).toBe('SPAN')
   await expect(chips(page).nth(1)).toHaveAttribute('tabindex', '0')
 
-  // The long name truncates inside its chip instead of widening the rail.
+  // The long name truncates inside its chip instead of widening the rail — and
+  // the span measured is asserted to hold that name, so an unrelated overflow
+  // cannot pass for the truncation the chip promises.
   const longName = chips(page).nth(2).locator('span.truncate')
+  await expect(longName).toHaveText(LONG_NAME)
   expect(await longName.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
 
   // Hovering the page target opens the provenance card: extractor and
@@ -171,11 +174,13 @@ test('a page target links, an entity target does not, and both carry the card', 
   await expect(page).toHaveURL(new RegExp(`/documents/${targetId}$`))
   await expect(page.getByRole('heading', { level: 1, name: PAGE_TARGET })).toBeVisible()
 
-  // …and a press on an entity target stays where it is.
+  // …and a press on an entity target stays where it is. The whole URL is
+  // compared, not a prefix: a query or hash change is a navigation too.
   await page.goto(`/documents/${pageId}?tab=overview`)
   await expect(chips(page)).toHaveCount(3)
+  const beforeEntityPress = page.url()
   await chips(page).nth(1).click()
-  await expect(page).toHaveURL(new RegExp(`/documents/${pageId}`))
+  expect(page.url()).toBe(beforeEntityPress)
   await expect(page.getByRole('heading', { level: 1, name: 'Relation source page' })).toBeVisible()
 })
 
@@ -216,13 +221,11 @@ test('the chips wrap at 390 with no horizontal scroll', async ({ page }) => {
   expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
 
-  // The long name still truncates rather than forcing the chip wider.
-  expect(
-    await chips(page)
-      .nth(2)
-      .locator('span.truncate')
-      .evaluate((el) => el.scrollWidth > el.clientWidth),
-  ).toBe(true)
+  // The long name still truncates rather than forcing the chip wider — measured
+  // on the span that holds that name, not on whichever chip sits second.
+  const longName = chips(page).nth(2).locator('span.truncate')
+  await expect(longName).toHaveText(LONG_NAME)
+  expect(await longName.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
 })
 
 // A phone has no hover: there the chip is a popover's trigger, and one tap
@@ -235,13 +238,15 @@ test.describe('on a touch screen', () => {
     await openPage(page, relations())
     const panel = page.locator('[data-slot=popover-content]')
 
-    // An entity target: the tap opens the card and the page stays put.
+    // An entity target: the tap opens the card and the page stays put — the
+    // whole URL, so a query or hash change cannot pass as "did not navigate".
+    const opened = page.url()
     await chips(page).nth(1).tap()
     await expect(panel).toBeVisible()
     await expect(panel).toContainText('inferred · confidence 0.83')
     await expect(panel).toContainText(SNIPPET)
     await expect(panel.getByRole('link')).toHaveCount(0)
-    await expect(page).toHaveURL(new RegExp(`/documents/${pageId}`))
+    expect(page.url()).toBe(opened)
     // A second tap closes it, so only one card is open at a time below.
     await chips(page).nth(1).tap()
     await expect(panel).toBeHidden()
@@ -251,7 +256,7 @@ test.describe('on a touch screen', () => {
     await chips(page).nth(0).tap()
     await expect(panel).toBeVisible()
     await expect(panel).toContainText('frontmatter · confidence 1')
-    await expect(page).toHaveURL(new RegExp(`/documents/${pageId}`))
+    expect(page.url()).toBe(opened)
     await expect(panel.getByRole('link', { name: 'Open page' })).toHaveAttribute('href', `/documents/${targetId}`)
 
     await panel.getByRole('link', { name: 'Open page' }).click()

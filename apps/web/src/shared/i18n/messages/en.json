@@ -2122,7 +2122,8 @@
     "moreSourcesLabel": "{n} more source | {n} more sources",
     "moreToolsShort": "+{n}",
     "moreToolsLabel": "{n} more tool call | {n} more tool calls",
-    "moreToolsFailed": "Includes a failed call"
+    "moreToolsFailed": "Includes a failed call",
+    "toolArguments": "Arguments"
   },
   "review": {
     "noLineChanges": "No line changes.",

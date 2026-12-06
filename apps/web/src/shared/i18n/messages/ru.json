@@ -2122,7 +2122,8 @@
     "moreSourcesLabel": "Скрытых источников нет | Ещё {n} источник | Ещё {n} источника | Ещё {n} источников",
     "moreToolsShort": "+{n}",
     "moreToolsLabel": "Скрытых вызовов нет | Ещё {n} вызов | Ещё {n} вызова | Ещё {n} вызовов",
-    "moreToolsFailed": "Среди них есть ошибка"
+    "moreToolsFailed": "Среди них есть ошибка",
+    "toolArguments": "Аргументы"
   },
   "review": {
     "noLineChanges": "Изменений в строках нет.",

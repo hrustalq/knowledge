@@ -66,6 +66,7 @@ import { AiSkillsService } from '../ai/ai-skills.service.js';
 import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { AiPluginsService } from '../ai/ai-plugins.service.js';
 import { AssistantToolsService, FLOW_TOOLS } from './assistant.tools.js';
+import { toolCallLabel } from './assistant-tool-label.js';
 import { acceptsAnswer, FLOW_TOOL, openFlow } from './flow-chain.js';
 import { AssistantThreadsService } from './assistant-threads.service.js';
 import {
@@ -716,7 +717,7 @@ export class AssistantService {
             result.passages?.get(assistantSourceKey(source)) ?? source.snippet,
           );
         }
-        return { content: result.content, ok: result.ok };
+        return { content: result.content, ok: result.ok, label: toolCallLabel(name, JSON.stringify(args), result) };
       },
     );
 
@@ -1376,7 +1377,7 @@ export class AssistantService {
       /** Chat turns only: filed as `chat` in the analytics log (#79). */
       channel?: 'chat';
     },
-  ): Promise<{ content: string; ok: boolean }> {
+  ): Promise<{ content: string; ok: boolean; label?: string }> {
     const { thread, turn } = ctx;
     await this.events.publish({
       type: 'assistant.tool-call.started',
@@ -1486,7 +1487,7 @@ export class AssistantService {
       title: name,
       patch: { ok: result.ok },
     });
-    return { content: result.content, ok: result.ok };
+    return { content: result.content, ok: result.ok, label: toolCallLabel(name, JSON.stringify(args), result) };
   }
 
   /**

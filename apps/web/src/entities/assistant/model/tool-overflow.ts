@@ -35,9 +35,9 @@ export interface ToolOverflow {
  * Execution order is preserved and nothing is re-sorted: the footer is a
  * receipt of what happened first, and the panel continues it. A failed call in
  * the inline slice keeps its destructive chip; a failed call in `overflow` is
- * what `hiddenFailed` carries. Arguments ride along untouched — the panel shows
- * the same string the inline chip exposes through `title`, and clipping is the
- * row's job, not this rule's.
+ * what `hiddenFailed` carries. The calls ride along untouched — this rule reads
+ * neither a call's `label` nor its `arguments`, because naming the target
+ * (#1598) and clipping a row are the surfaces' jobs, not the split's.
  */
 export function toolOverflow(
   calls: readonly AssistantToolCall[],

@@ -49454,7 +49454,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.65.0",
+    "version": "0.66.0",
     "contact": {}
   },
   "tags": [],
@@ -65462,6 +65462,9 @@
           },
           "ok": {
             "type": "boolean"
+          },
+          "label": {
+            "type": "string"
           }
         },
         "required": [

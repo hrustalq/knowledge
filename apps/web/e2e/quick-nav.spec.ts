@@ -13,6 +13,11 @@ import { expect, test, type APIRequestContext, type APIResponse, type Page } fro
  * inside the viewport, and a reader who asked for reduced motion still gets the
  * height change without the tween.
  *
+ * #1620 adds the scope strip and the commands: four tabs with `All` selected on
+ * every open, each scope's row kinds, `create` running New page, the template
+ * gallery and the ⌘K sheet taking focus over from the palette, a Russian
+ * keyword in the Russian catalogue, and the strip's own keyboard path.
+ *
  * Seeded through the REST routes the app itself reads — no workspace borrowed
  * from whoever ran the stack last, and no page invented in the browser.
  */
@@ -190,8 +195,11 @@ async function stopHeightSampler(page: Page): Promise<number[]> {
  */
 async function holdFieldStill(page: Page) {
   const input = page.getByRole('combobox')
+  // The strip and the group headings share these words (#1620), so the
+  // section is asserted by its accessible group name, never by its text.
+  const destinationsGroup = page.getByRole('group', { name: 'Destinations' })
 
-  await expect(page.getByText('Destinations', { exact: true })).toBeVisible()
+  await expect(destinationsGroup).toBeVisible()
   const empty = await settledField(page)
   await expectInsideViewport(page)
 
@@ -215,14 +223,14 @@ async function holdFieldStill(page: Page) {
   expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
 
   await input.fill('zzzzzzzz')
-  await expect(page.getByText('No pages or destinations match.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Nothing matches.', { exact: true })).toBeVisible()
   await expect(page.getByRole('option')).toHaveCount(0)
   const none = await settledField(page)
   await expectInsideViewport(page)
   const noneHeight = await dialogHeight(page)
 
   await input.fill('')
-  await expect(page.getByText('Destinations', { exact: true })).toBeVisible()
+  await expect(destinationsGroup).toBeVisible()
   const cleared = await settledField(page)
   await expectInsideViewport(page)
 
@@ -284,11 +292,14 @@ test.describe('desktop 1440', () => {
       .poll(() => page.evaluate(() => (window as unknown as { __quickNavPrint: boolean | null }).__quickNavPrint))
       .toBe(true)
 
-    // Empty field: recents lead, destinations follow, and no page group yet.
+    // Empty field: recents lead, commands follow, destinations last, and no
+    // page group yet — the strip's tabs carry the same words, so the sections
+    // are asserted by their group names.
     await expect(page.getByText('Recent', { exact: true })).toBeVisible()
     await expect(page.getByRole('option', { name: /Deployment guide/ })).toBeVisible()
-    await expect(page.getByText('Destinations', { exact: true })).toBeVisible()
-    await expect(page.getByText('Pages', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Destinations' })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Actions' })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Pages' })).toHaveCount(0)
 
     // No double fire: the search sheet stayed shut.
     await expect(page.getByRole('dialog', { name: 'Search' })).toHaveCount(0)
@@ -323,15 +334,17 @@ test.describe('desktop 1440', () => {
     await expect(latinRow).toBeVisible()
     await expect(latinRow).toContainText(`Platform ${RUN}`)
 
-    // Arrow keys move the listbox highlight; the page group sits above the
-    // destinations, so ↑ returns to the page row Enter should open.
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('ArrowUp')
-    const activeId = await input.getAttribute('aria-activedescendant')
-    expect(activeId).toBeTruthy()
-    const activeRow = page.locator(`[id="${activeId}"]`)
-    await expect(activeRow).toHaveAttribute('aria-selected', 'true')
-    await expect(activeRow).toContainText('Installing the stack')
+    // Arrow keys move the listbox highlight. `All` leads with the commands
+    // (#1620), and a typo can reach one, so walk the highlight down to the page
+    // row — the row Enter must open.
+    const pageRow = page.getByRole('option', { name: /Installing the stack/ })
+    const pageRowId = (await pageRow.getAttribute('id'))!
+    expect(pageRowId).toBeTruthy()
+    for (let step = 0; step < 3; step += 1) {
+      if ((await input.getAttribute('aria-activedescendant')) === pageRowId) break
+      await page.keyboard.press('ArrowDown')
+    }
+    await expect(pageRow).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(new RegExp(`/documents/${installing}$`))
     await expect(page.getByRole('dialog', { name: 'Go to…' })).toHaveCount(0)
@@ -357,6 +370,150 @@ test.describe('desktop 1440', () => {
     await openQuickNav(page)
     await expect(page.getByRole('combobox')).toBeFocused()
     await holdFieldStill(page)
+  })
+})
+
+test.describe('scope strip and commands', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('four tabs, All on every open, and a switch keeps the query while narrowing the list', async ({ page }) => {
+    // A visit first: the Pages scope with an empty field is the recents list.
+    await page.goto(`/documents/${deployment}`)
+    await expect(page.getByRole('heading', { name: 'Deployment guide' }).first()).toBeVisible()
+    await openQuickNav(page)
+
+    await expect(page.getByRole('tablist')).toBeVisible()
+    await expect(page.getByRole('tab')).toHaveCount(4)
+    for (const name of ['All', 'Pages', 'Actions', 'Destinations']) {
+      await expect(page.getByRole('tab', { name, exact: true })).toBeVisible()
+    }
+    await expect(page.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tabpanel')).toBeVisible()
+
+    await page.getByRole('tab', { name: 'Pages', exact: true }).click()
+    await expect(page.getByRole('option', { name: /Deployment guide/ })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Actions' })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Destinations' })).toHaveCount(0)
+
+    await page.getByRole('tab', { name: 'All', exact: true }).click()
+    const input = page.getByRole('combobox')
+    await input.fill('deployment')
+    await expect(page.getByRole('option', { name: /Deployment guide/ })).toBeVisible()
+    const before = await input.boundingBox()
+
+    await page.getByRole('tab', { name: 'Destinations', exact: true }).click()
+    await expect(page.getByRole('tab', { name: 'Destinations', exact: true })).toHaveAttribute('aria-selected', 'true')
+    // The query survives the switch; only the list is narrowed.
+    await expect(input).toHaveValue('deployment')
+    await expect(page.getByRole('option', { name: /Deployment guide/ })).toHaveCount(0)
+    // #1609's anchored field holds across a tab switch too.
+    expect(await input.boundingBox()).toEqual(before)
+  })
+
+  test('the Actions scope lists the whole catalogue and names its empty state', async ({ page }) => {
+    await page.goto('/merge-requests')
+    await openQuickNav(page)
+    await page.getByRole('tab', { name: 'Actions', exact: true }).click()
+
+    await expect(page.getByRole('option')).toHaveCount(6)
+    await expect(page.getByRole('group', { name: 'Actions' })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Destinations' })).toHaveCount(0)
+    await expect(page.getByRole('option', { name: 'New page from template', exact: true })).toBeVisible()
+    await expect(page.getByRole('option', { name: 'Search content', exact: true })).toBeVisible()
+
+    await page.getByRole('combobox').fill('zzzzzzzz')
+    await expect(page.getByText('No actions match.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('option')).toHaveCount(0)
+  })
+
+  test('create finds New page and Enter lands on /create', async ({ page }) => {
+    await page.goto('/merge-requests')
+    await openQuickNav(page)
+    const input = page.getByRole('combobox')
+    await input.fill('create')
+
+    await expect(page.getByRole('group', { name: 'Actions' })).toBeVisible()
+    await expect(page.getByRole('option', { name: 'New page', exact: true })).toBeVisible()
+    // `create` leads with the command, not the project
+    const activeId = await input.getAttribute('aria-activedescendant')
+    expect(activeId).toBeTruthy()
+    await expect(page.locator(`[id="${activeId}"]`)).toHaveText('New page')
+
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/create$/)
+    await expect(page.getByRole('dialog', { name: 'Go to…' })).toHaveCount(0)
+  })
+
+  test('Merge requests runs from the palette and lands on /merge-requests', async ({ page }) => {
+    await page.goto('/')
+    await openQuickNav(page)
+    const input = page.getByRole('combobox')
+    await input.fill('merge')
+    await expect(page.getByRole('option', { name: 'Merge requests', exact: true })).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/merge-requests$/)
+    await expect(page.getByRole('dialog', { name: 'Go to…' })).toHaveCount(0)
+  })
+
+  test('New page from template opens the gallery with the palette gone', async ({ page }) => {
+    await page.goto('/')
+    await openQuickNav(page)
+    await page.getByRole('tab', { name: 'Actions', exact: true }).click()
+    await page.getByRole('option', { name: 'New page from template', exact: true }).click()
+
+    await expect(page.getByRole('dialog', { name: 'New page from template' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Go to…' })).toHaveCount(0)
+    // Never two dialogs at once: the palette handed over, it did not stack.
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+  })
+
+  test('Search content opens the search sheet with its input focused', async ({ page }) => {
+    await page.goto('/')
+    await openQuickNav(page)
+    await page.getByRole('tab', { name: 'Actions', exact: true }).click()
+    await page.getByRole('option', { name: 'Search content', exact: true }).click()
+
+    await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Search query' })).toBeFocused()
+    await expect(page.getByRole('dialog', { name: 'Go to…' })).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(1)
+  })
+
+  test('a Russian keyword finds the command in the Russian catalogue', async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
+    await page.goto('/merge-requests')
+    const dialog = page.getByRole('dialog', { name: 'Перейти…' })
+    await expect(async () => {
+      await page.keyboard.press('Control+p')
+      await expect(dialog).toBeVisible({ timeout: 1000 })
+    }).toPass({ timeout: 15_000 })
+
+    await expect(page.getByRole('tab', { name: 'Все', exact: true })).toHaveAttribute('aria-selected', 'true')
+    const input = page.getByRole('combobox')
+    await input.fill('создать')
+    await expect(page.getByRole('option', { name: 'Новая страница', exact: true })).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/create$/)
+  })
+
+  test('Tab reaches the strip, arrows change scope, and ↑ hands the field back', async ({ page }) => {
+    await page.goto('/merge-requests')
+    await openQuickNav(page)
+    await expect(page.getByRole('combobox')).toBeFocused()
+
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('tab', { name: 'All', exact: true })).toBeFocused()
+
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('tab', { name: 'Pages', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tab', { name: 'Pages', exact: true })).toBeFocused()
+
+    await page.keyboard.press('End')
+    await expect(page.getByRole('tab', { name: 'Destinations', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('group', { name: 'Destinations' })).toBeVisible()
+
+    await page.keyboard.press('ArrowUp')
+    await expect(page.getByRole('combobox')).toBeFocused()
   })
 })
 
@@ -395,6 +552,28 @@ test.describe('phone 390', () => {
     await expect(page.getByRole('combobox')).toBeFocused()
     await holdFieldStill(page)
   })
+
+  test('the scope strip fits the phone without clipping and switches scope', async ({ page }) => {
+    await page.goto('/merge-requests')
+    const dialog = page.getByRole('dialog', { name: 'Go to…' })
+    await expect(async () => {
+      await page.locator('#global-quick-nav-trigger').click()
+      await expect(dialog).toBeVisible({ timeout: 1000 })
+    }).toPass({ timeout: 15_000 })
+
+    const strip = page.getByRole('tablist')
+    await expect(strip.getByRole('tab')).toHaveCount(4)
+    const box = (await strip.boundingBox())!
+    expect(box.width).toBeLessThanOrEqual(390)
+    // At the default text size nothing is clipped: the tabs fit the strip, so
+    // it scrolls only when a reader enlarges the text.
+    expect(await strip.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+
+    await page.getByRole('tab', { name: 'Actions', exact: true }).click()
+    await expect(page.getByRole('tab', { name: 'Actions', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('group', { name: 'Actions' })).toBeVisible()
+    await expect(page.getByRole('option', { name: 'Search content', exact: true })).toBeVisible()
+  })
 })
 
 test.describe('reduced motion', () => {
@@ -404,7 +583,7 @@ test.describe('reduced motion', () => {
     await page.goto('/merge-requests')
     await openQuickNav(page)
     const input = page.getByRole('combobox')
-    await expect(page.getByText('Destinations', { exact: true })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Destinations' })).toBeVisible()
     const empty = await settledField(page)
 
     await input.fill('deployment')

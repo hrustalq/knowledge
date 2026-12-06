@@ -130,7 +130,7 @@ landing on the API and has no web surface yet.
 Real and usable:
 
 - `plan.md` — authoritative architecture document.
-- `features.md` (Russian) — the original feature wishlist; 16 of 17 items shipped.
+- `docs/features/00-wishlist.md` (Russian) — the original feature wishlist; 16 of 17 items shipped.
 - `docs/features/01..16` — per-feature design records with scope, API surface and
   deliberate deferrals.
 - `CLAUDE.md` — the agent operating manual; `docs/architecture/` — the working

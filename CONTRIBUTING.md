@@ -13,6 +13,33 @@ make dev     # infra + api :3000 (/docs) + web :5173 + ingestion worker
 make help    # everything else
 ```
 
+## Do not run the dev stack on the production host
+
+The Mac mini that serves `knowledge.hrustalq.dev` also holds a checkout of this
+repo, and the production stack there already owns the `knowledge` Docker Compose
+project (`~/Homelab/infra/knowledge/docker-compose.prod.yml`). `docker-compose.yml`
+declares no project name, so Compose derives one from the directory: a `make dev`
+inside a `knowledge/` checkout joins that project and **reconciles production**
+instead of starting a second stack. The next successful `make dev` there recreates
+MinIO from the dev config, and the live API loses S3 access — document reads start
+failing with `InvalidAccessKeyId`; Postgres would be recreated the same way. Dev
+cannot bind `:5173` either: the production web container owns it. `make setup`
+reaches the same point through `infra-up`; `infra-down`, `infra-restart` and
+`infra-nuke` stop or delete the datastores production runs on.
+
+`scripts/check-dev-compose.sh` (`make check-dev-safe`) runs before every one of
+those targets and refuses with exit 2 *before* any `docker compose` command:
+once when a container in the project was created from the production compose
+file, and once when a running datastore's config hash differs from this repo's
+while production app containers (`api`, `web`, `worker`, `git`) are present. A
+dev-only host with no production containers keeps working, including a datastore
+it has to recreate. `scripts/check-dev-compose.test.sh` proves both branches
+from saved `docker ps` listings, without a daemon.
+
+Run the dev stack on another machine, or give it its own Compose project name
+with distinct host ports and volumes — sharing the project name is what
+collides, not the images.
+
 ## Dependency install notes
 
 Bun 1.4.5 is the package manager — pinned by `packageManager`, and by

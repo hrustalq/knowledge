@@ -46,6 +46,7 @@ make collab-load        # shared-draft load test (AUTH_MODE=none, COLLAB_ENABLED
 make infra-up|down|logs        # docker compose: postgres, minio (+bucket init), redis, arcadedb
 make infra-up-opensearch       # + optional OpenSearch BM25 node (FULLTEXT_PROVIDER=opensearch)
 make infra-up-searxng          # + optional SearXNG node (WEB_SEARCH_URL + WEB_ACCESS_MODE)
+make check-dev-safe            # refuse infra/dev targets when 'knowledge' is the production Compose project (#1626)
 make db-migrate-new name=<x>   # create + apply a named Prisma migration
 make db-migrate-deploy         # apply committed migrations only (prod-style)
 make db-reset                  # DESTRUCTIVE: drop DB, replay migrations

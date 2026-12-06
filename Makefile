@@ -12,6 +12,8 @@ ADMIN := bun run --filter @knowledge/admin
 API_EXEC := bunx --no-install --cwd apps/api
 COMPOSE := docker compose
 ENV_FILES := .env apps/api/.env
+# The Bun version CI and the Dockerfiles pin; printed by `bun-check`.
+BUN_PIN := $(shell sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' package.json)
 
 # ---------------------------------------------------------------- meta
 
@@ -20,8 +22,30 @@ help: ## Show this help
 	@grep -hE '^[a-zA-Z0-9_/-]+:.*##' $(MAKEFILE_LIST) | \
 	    awk 'BEGIN {FS = ":.*##"} {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
+# ---------------------------------------------------------------- preflight
+
+# Both preflights are cheap and run before anything that could damage this host
+# (the Mac mini also serves production — see check-dev-safe) or fail obscurely
+# (Bun missing).
+.PHONY: bun-check
+bun-check: ## Check Bun is installed and print the version package.json pins
+	@if command -v bun >/dev/null 2>&1; then \
+	    echo "✔ bun $$(bun --version) — package.json pins $(BUN_PIN)"; \
+	else \
+	    echo "✖ bun not found on PATH — install it with 'brew install bun' ($(BUN_PIN) is what this repo pins)"; \
+	    exit 1; \
+	fi
+
+# Docker Compose derives the project name from the checkout's directory, so on
+# this host `make dev` would reconcile the production stack in the `knowledge`
+# project (#1626). The guard reads `docker ps` and refuses with exit 2 before any
+# mutating compose command runs.
+.PHONY: check-dev-safe
+check-dev-safe: ## Refuse dev/infra targets when `knowledge` is the production Compose project (#1626)
+	@scripts/check-dev-compose.sh
+
 .PHONY: setup
-setup: env-init ## First-time setup: env files, deps, infra, migrations, build
+setup: check-dev-safe bun-check env-init ## First-time setup: env files, deps, infra, migrations, build
 	bun install
 	$(MAKE) infra-up
 	$(MAKE) db-migrate
@@ -43,7 +67,7 @@ CA_BUNDLE := $(wildcard certs/extra-ca.pem)
 DEV_ENV := NODE_OPTIONS="$(strip $(DEV_NODE_OPTIONS))" $(if $(CA_BUNDLE),NODE_EXTRA_CA_CERTS="$(CURDIR)/$(CA_BUNDLE)")
 
 .PHONY: dev
-dev: infra-up ## Start EVERYTHING for dev: infra containers + api (:3000) + web (:5173) + admin (:5174, open :5173/admin) + worker, watch mode
+dev: check-dev-safe bun-check infra-up ## Start EVERYTHING for dev: infra containers + api (:3000) + web (:5173) + admin (:5174, open :5173/admin) + worker, watch mode
 	$(DEV_ENV) bunx --no-install turbo run dev dev:worker
 
 .PHONY: dev-api
@@ -101,7 +125,7 @@ kill: ## Kill all dev processes of this repo (api, web, admin, worker, mcp, turb
 	done; true
 
 .PHONY: kill-all
-kill-all: kill infra-down ## Kill dev processes AND stop infra containers
+kill-all: check-dev-safe kill infra-down ## Kill dev processes AND stop infra containers
 
 .PHONY: build
 build: ## Build all apps and packages
@@ -133,14 +157,14 @@ deps-graph: ## Render dependency graphs to apps/*/dependency-graph.svg (needs gr
 	$(WEB) depcruise:graph
 
 .PHONY: verify
-verify: db-generate lint typecheck deps test ## Pre-push gate: everything in `check` except build and its bundle budget (.husky/pre-push)
+verify: bun-check db-generate lint typecheck deps test ## Pre-push gate: everything in `check` except build and its bundle budget (.husky/pre-push)
 
 .PHONY: bundle-budget
 bundle-budget: ## Fail if a web entry's initial, uncompressed JS exceeds its budget (the reader per view: share, site)
 	$(WEB) check:bundle
 
 .PHONY: check
-check: lint typecheck deps test build bundle-budget ## Lint + typecheck + dependency rules + tests + build + bundle budget (CI gate)
+check: bun-check lint typecheck deps test build bundle-budget ## Lint + typecheck + dependency rules + tests + build + bundle budget (CI gate)
 
 .PHONY: backtest
 backtest: ## Retrieval/pipeline backtest. ARGS="--generate --limit 120" | "--report" | "--export-feedback --workspace <id> --out fb.ndjson" | "--feedback fb.ndjson --k 10" | "--captures --workspace <id>" | "--learner"
@@ -199,41 +223,41 @@ docs-reference: ## Regenerate the docs page's endpoint + MCP tables from openapi
 # ---------------------------------------------------------------- infra (docker)
 
 .PHONY: infra-up
-infra-up: ## Start postgres, minio (+bucket init), redis, arcadedb
+infra-up: check-dev-safe ## Start postgres, minio (+bucket init), redis, arcadedb
 	$(COMPOSE) up -d
 	$(COMPOSE) ps
 
 .PHONY: infra-up-opensearch
-infra-up-opensearch: ## Start infra INCLUDING the optional OpenSearch BM25 node (set FULLTEXT_PROVIDER=opensearch)
+infra-up-opensearch: check-dev-safe ## Start infra INCLUDING the optional OpenSearch BM25 node (set FULLTEXT_PROVIDER=opensearch)
 	$(COMPOSE) --profile opensearch up -d
 	$(COMPOSE) --profile opensearch ps
 
 .PHONY: infra-up-mailpit
-infra-up-mailpit: ## Start infra INCLUDING the optional Mailpit catcher (:1025 SMTP, :8025 inbox; set MAIL_TRANSPORT=smtp)
+infra-up-mailpit: check-dev-safe ## Start infra INCLUDING the optional Mailpit catcher (:1025 SMTP, :8025 inbox; set MAIL_TRANSPORT=smtp)
 	$(COMPOSE) --profile mailpit up -d
 	$(COMPOSE) --profile mailpit ps
 
 .PHONY: infra-up-keycloak
-infra-up-keycloak: ## Start infra INCLUDING the optional Keycloak OpenID provider (:8180; set AUTH_SSO_ENABLED + AUTH_MODE=api-key)
+infra-up-keycloak: check-dev-safe ## Start infra INCLUDING the optional Keycloak OpenID provider (:8180; set AUTH_SSO_ENABLED + AUTH_MODE=api-key)
 	$(COMPOSE) --profile keycloak up -d
 	$(COMPOSE) --profile keycloak ps
 
 .PHONY: infra-up-gotenberg
-infra-up-gotenberg: ## Start infra INCLUDING the optional Gotenberg PDF converter (:3100; set GOTENBERG_URL=http://localhost:3100)
+infra-up-gotenberg: check-dev-safe ## Start infra INCLUDING the optional Gotenberg PDF converter (:3100; set GOTENBERG_URL=http://localhost:3100)
 	$(COMPOSE) --profile gotenberg up -d
 	$(COMPOSE) --profile gotenberg ps
 
 .PHONY: infra-up-searxng
-infra-up-searxng: ## Start infra INCLUDING the optional SearXNG web-search node (set WEB_SEARCH_URL + WEB_ACCESS_MODE)
+infra-up-searxng: check-dev-safe ## Start infra INCLUDING the optional SearXNG web-search node (set WEB_SEARCH_URL + WEB_ACCESS_MODE)
 	$(COMPOSE) --profile searxng up -d
 	$(COMPOSE) --profile searxng ps
 
 .PHONY: infra-down
-infra-down: ## Stop infra containers (volumes kept)
+infra-down: check-dev-safe ## Stop infra containers (volumes kept)
 	$(COMPOSE) down
 
 .PHONY: infra-restart
-infra-restart: ## Restart infra containers
+infra-restart: check-dev-safe ## Restart infra containers
 	$(COMPOSE) restart
 
 .PHONY: infra-ps
@@ -245,7 +269,7 @@ infra-logs: ## Tail infra logs (S=service to filter, e.g. make infra-logs S=arca
 	$(COMPOSE) logs -f $(S)
 
 .PHONY: infra-nuke
-infra-nuke: ## DESTRUCTIVE: stop infra and delete ALL data volumes (pg, minio, arcade)
+infra-nuke: check-dev-safe ## DESTRUCTIVE: stop infra and delete ALL data volumes (pg, minio, arcade)
 	@read -p "This deletes ALL local data (Postgres, MinIO, ArcadeDB). Type 'yes' to continue: " a && [ "$$a" = "yes" ]
 	$(COMPOSE) down -v
 

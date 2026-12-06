@@ -451,15 +451,21 @@ test.describe('scope strip and commands', () => {
     await expect(page.getByRole('dialog', { name: 'Go to…' })).toHaveCount(0)
   })
 
-  test('Merge requests runs from the palette and lands on /merge-requests', async ({ page }) => {
-    await page.goto('/')
-    await openQuickNav(page)
-    const input = page.getByRole('combobox')
-    await input.fill('merge')
-    await expect(page.getByRole('option', { name: 'Merge requests', exact: true })).toBeVisible()
-    await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(/\/merge-requests$/)
-    await expect(page.getByRole('dialog', { name: 'Go to…' })).toHaveCount(0)
+  test('every command that navigates lands on its own route', async ({ page }) => {
+    const landing: [string, RegExp][] = [
+      ['New page', /\/create$/],
+      ['Import', /\/upload$/],
+      ['New project', /\/projects\/new$/],
+      ['Merge requests', /\/merge-requests$/],
+    ]
+    for (const [label, url] of landing) {
+      await page.goto('/')
+      await openQuickNav(page)
+      await page.getByRole('tab', { name: 'Actions', exact: true }).click()
+      await page.getByRole('option', { name: label, exact: true }).click()
+      await expect(page).toHaveURL(url)
+      await expect(page.getByRole('dialog', { name: 'Go to…' })).toHaveCount(0)
+    }
   })
 
   test('New page from template opens the gallery with the palette gone', async ({ page }) => {

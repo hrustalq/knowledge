@@ -202,7 +202,7 @@ most `SITE_MAX_DOMAINS` = 5 per site, unique across the deployment).
   front of Tailscale Funnel, so Caddy can issue no certificates.
 - **Trying it locally.** `make dev`'s web server refuses a custom host: Vite's
   dev server answers only hosts it knows (`localhost`, `.PUBLISH_BASE_DOMAIN`).
-  Run the built web instead (`pnpm --filter @knowledge/web build`, then
+  Run the built web instead (`bun run --filter @knowledge/web build`, then
   `NODE_ENV=production PORT=5174 node server` in `apps/web`), put
   `Caddyfile.sites.example` in front of it with `local_certs` in the global
   block, so Caddy's own CA stands in for ACME, and reach the host with

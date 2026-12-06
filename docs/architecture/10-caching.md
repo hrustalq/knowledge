@@ -265,7 +265,7 @@ In dev the plugin's `virtual:pwa-register` is a no-op stub, so no worker runs
 under `make dev`. Vitest stubs the virtual module in `vitest.config.ts`, and
 dependency-cruiser exempts `^virtual:` from `not-to-unresolvable`.
 
-**Testing it** takes a production build (`pnpm --filter @knowledge/web run build`,
+**Testing it** takes a production build (`bun run --filter @knowledge/web build`,
 then `NODE_ENV=production node server.js` from `apps/web`). Two things mislead:
 
 - Chrome's offline emulation does not apply to the worker's own `fetch`. To see

@@ -55,6 +55,15 @@ in the answer.
 
 - The **search sheet** in the top bar (`/` or `⌘K`) — as-you-type, scoped to the active
   workspace.
+- The **quick navigator** (`⌘P`, or the topbar's *Go to…* button) — a title index of every
+  page in the workspace, the commands you may run and the app's destinations, in sections
+  (Recent, Actions, Pages, Destinations) matched by a few letters. A strip under the field
+  narrows the list to **All**, **Pages**, **Actions** or **Destinations** without clearing
+  what you typed, and the actions run from the palette: new page, new page from template,
+  import, new project, merge requests and content search, each matched by its label and by
+  synonyms in either script (`create`, «создать», `upload`, «загрузить»). The palette itself
+  is not this endpoint: it never searches content — *Search content* hands that to `⌘K` —
+  never ranks by meaning, and costs one small request per session rather than one per query.
 - `/search` — the full page, with filters.
 - `knowledge_search` over MCP, with `projectIds` and `tags`.
 - The **assistant**, which uses the same service as a tool and cites what it read.

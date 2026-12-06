@@ -285,7 +285,7 @@ route shows the forbidden state to anyone else.
 
   Web: `modules/insights/model/page-view.spec.ts` (hidden tabs pause the timer, `pagehide`
   flushes).
-- e2e against live infra (`pnpm --filter @knowledge/api run test:e2e`, not in
+- e2e against live infra (`bun run --filter @knowledge/api test:e2e`, not in
   CI):
   - `analytics-beacon.e2e-spec.ts`: the guarded heartbeat;
   - `analytics-query.e2e-spec.ts`: rollups, scope and the read-signal filters;

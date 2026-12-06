@@ -12,7 +12,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, Pencil, RotateCcw, Sparkles, X } from 'lucide-vue-next'
-import type { AssistantFlowAnswer, AssistantMessageInfo, AssistantUiBlock } from '@knowledge/contracts'
+import type { AssistantFlowAnswer, AssistantMessageInfo, AssistantToolCall, AssistantUiBlock } from '@knowledge/contracts'
 import { assistantSourceHref, assistantSourceKey, isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { useHydratedMediaQuery } from '@knowledge/ui/use-hydrated'
@@ -388,6 +388,18 @@ function toolDone(tool: string, ok: boolean): string {
   return t(asks.value && v.asked ? v.asked : v.done)
 }
 
+/**
+ * The receipt's accessible text: the verb and, where the API named it, what the
+ * call touched (#1598) — `Read a page · «Архитектура платежей»`. The visible
+ * chip stays the verb alone, so the footer keeps one row and one height; the
+ * target rides in the tooltip and in the reader's announcement. A call the API
+ * could not name reads as the verb alone — never as its raw JSON.
+ */
+function toolSummary(tc: AssistantToolCall): string {
+  const verb = toolDone(tc.tool, tc.ok)
+  return tc.label ? `${verb} · «${tc.label}»` : verb
+}
+
 const copied = ref(false)
 let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -572,7 +584,7 @@ function saveEdit() {
           <span
             v-for="(tc, i) in toolSplit.inline"
             :key="`t-${i}`"
-            :title="tc.arguments"
+            :title="toolSummary(tc)"
             class="kn-tool-chip inline-flex min-w-0 items-center gap-1 text-caption"
             :class="tc.ok ? 'text-muted-foreground' : 'text-destructive'"
           >
@@ -611,10 +623,14 @@ function saveEdit() {
               :aria-label="toolsLabel"
               @open-auto-focus="onToolsPanelAutoFocus"
             >
-              <!-- Every call in the order the turn made them: icon, the done or
-                   failed label the inline chip uses, and the raw arguments that
-                   chip exposes through `title`. Scrolls inside the panel, so a
-                   long turn never grows past the viewport. -->
+              <!-- Every call in the order the turn made them: the icon, the done
+                   or failed verb, and what the call touched in words (#1598) —
+                   a page's title, the query, a host and path. The raw
+                   arguments the model supplied stay behind the Arguments
+                   disclosure rather than in the default second line, and a
+                   thread persisted before labels existed shows the verb alone.
+                   Scrolls inside the panel, so a long turn never grows past
+                   the viewport. -->
               <div
                 :ref="setToolsPanel"
                 class="max-h-[60vh] overflow-y-auto p-1"
@@ -638,10 +654,26 @@ function saveEdit() {
                         <X v-else class="size-2.5 shrink-0" />
                       </span>
                       <span
-                        v-if="tc.arguments"
-                        class="mt-0.5 line-clamp-2 break-all font-mono text-[0.6875rem] leading-snug text-muted-foreground"
-                        >{{ tc.arguments }}</span
+                        v-if="tc.label"
+                        class="kn-tool-label mt-0.5 line-clamp-2 break-words text-[0.6875rem] leading-snug text-muted-foreground"
+                        :title="tc.label"
+                        >{{ tc.label }}</span
                       >
+                      <!-- Debugging detail, not the default reading: the model's
+                           own arguments, reachable by keyboard and touch and by
+                           the row's `tc.arguments` title. The label line above
+                           keeps its own full-text title for a clamped name. -->
+                      <details v-if="tc.arguments" class="mt-0.5">
+                        <summary
+                          class="w-fit cursor-pointer text-[0.6875rem] leading-snug text-muted-foreground/80 select-none hover:text-muted-foreground"
+                        >
+                          {{ t('assistant.toolArguments') }}
+                        </summary>
+                        <p
+                          class="mt-1 line-clamp-3 break-all font-mono text-[0.6875rem] leading-snug text-muted-foreground"
+                          >{{ tc.arguments }}</p
+                        >
+                      </details>
                     </span>
                   </li>
                 </ul>

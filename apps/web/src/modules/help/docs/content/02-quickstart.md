@@ -9,7 +9,7 @@ summary: From a clean checkout to a page you can search, in six commands.
 ## Bring it up
 
 ```bash
-make setup      # env files → pnpm install → infra containers → migrations → build
+make setup      # env files → bun install → infra containers → migrations → build
 make dev        # infra + api :3000 + web :5173 + ingestion worker, all in watch mode
 ```
 

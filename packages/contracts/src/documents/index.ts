@@ -625,6 +625,27 @@ export interface DocumentTreeResponse {
   roots: DocumentTreeNode[];
 }
 
+// GET /v1/documents/nav?workspaceId=
+/**
+ * One page in the quick navigator's title index (#1602): enough to draw a
+ * searchable row and resolve its project and parent trail, and nothing else —
+ * the tree response carries branches, statuses and source sync per node, which
+ * is an order of magnitude heavier for a surface that only needs titles.
+ */
+export interface DocumentNavItem {
+  documentId: string;
+  title: string;
+  projectId: string | null;
+  /** Null for a root page. The trail is built client-side from these ids. */
+  parentId: string | null;
+}
+
+/** Every page the caller may open in the workspace, ordered by title. */
+export interface DocumentNavResponse {
+  workspaceId: string;
+  pages: DocumentNavItem[];
+}
+
 // GET /v1/documents/:id/ancestors
 /**
  * The chain from the top of the tree down to (but not including) a document.

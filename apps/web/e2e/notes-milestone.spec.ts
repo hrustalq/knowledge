@@ -417,8 +417,10 @@ test('C · both locales render at both widths, and the heading differs', async (
   const seen: string[] = []
 
   for (const [locale, expected] of [
-    ['en', 'Notes'],
-    ['ru', 'Заметки'],
+    // `/notes` is the merged page (#1596): this gate's workspace has the
+    // recordings section on, so the head names both.
+    ['en', 'Notes & recordings'],
+    ['ru', 'Заметки и записи'],
   ] as const) {
     await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
 
@@ -451,8 +453,8 @@ test('C · both locales render at both widths, and the heading differs', async (
 
   // Two headings for four renders: the language decides the copy, not the width.
   expect(new Set(seen).size, `the heading did not change with the locale: ${seen.join(' / ')}`).toBe(2)
-  expect(seen).toContain('Notes')
-  expect(seen).toContain('Заметки')
+  expect(seen).toContain('Notes & recordings')
+  expect(seen).toContain('Заметки и записи')
 })
 
 /* ------------------------------------------------------------------ case D */

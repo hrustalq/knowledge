@@ -143,6 +143,34 @@
     "toggleSidebar": "Toggle navigation",
     "searchPages": "Search pages",
     "searchPagesPlaceholder": "Search pages…",
+    "quickNav": {
+      "title": "Go to…",
+      "description": "Search pages, commands and destinations with a few letters.",
+      "placeholder": "Search pages, commands and destinations…",
+      "open": "Go to a page, command or destination (⌘P)",
+      "kbd": "⌘P",
+      "recent": "Recent",
+      "pages": "Pages",
+      "actions": "Actions",
+      "destinations": "Destinations",
+      "scopeLabel": "Search scope",
+      "scopeAll": "All",
+      "noResults": "Nothing matches.",
+      "noResultsPages": "No pages match.",
+      "noResultsActions": "No actions match.",
+      "noResultsDestinations": "No destinations match.",
+      "action": {
+        "searchContent": "Search content"
+      },
+      "keywords": {
+        "newPage": "create document, create a page, new document, blank page, создать документ, создать страницу, новая страница, пустая страница",
+        "newPageTemplate": "create from template, new from template, шаблон, из шаблона, создать из шаблона",
+        "import": "upload, import file, загрузить, загрузка, импорт, импортировать",
+        "newProject": "create project, new project, создать проект, новый проект",
+        "mergeRequests": "review, code review, pull request, ревью, код-ревью, запрос на слияние, слияние",
+        "searchContent": "search, find, full text, поиск, найти, полнотекстовый поиск"
+      }
+    },
     "logOut": "Log out",
     "noRole": "no role",
     "pages": "Pages",
@@ -388,6 +416,8 @@
     "revisionNumber": "Revision #{n}",
     "viewingRevision": "Viewing revision {id} — commenting is off while reading history.",
     "provenance": "{extractor} · confidence {confidence}",
+    "relationSnippet": "Snippet the relation was inferred from",
+    "relationOpensPage": "Open page",
     "fromTemplate": "From template: {name} v{version}",
     "fromTemplateUnnamed": "From a template, v{version}",
     "moreActions": "More actions",
@@ -440,8 +470,7 @@
     "featuresHint": "Sections this workspace shows",
     "blueprintsHint": "Page trees a new project starts from",
     "editingHint": "How an edit reaches a page",
-    "memoryHint": "What agents remember between sessions, and how to connect one.",
-    "notesHint": "Your own notes library"
+    "memoryHint": "What agents remember between sessions, and how to connect one."
   },
   "connectors": {
     "pageSubtitle": "Keep pages in step with Confluence, Jira, Notion and markdown in git — in both directions.",
@@ -1141,7 +1170,8 @@
       "yourAccountsHint": "Connected in your other workspaces. Use one here without signing in or pasting anything again.",
       "checkingAccounts": "Checking for accounts you can reuse",
       "usedIn": "Used in {workspaces}",
-      "siteFirst": "Enter this workspace's site above first: an Atlassian token works on every site its account can reach."
+      "siteFirst": "Enter this workspace's site above first: an Atlassian token works on every site its account can reach.",
+      "personal": "Personal connections"
     },
     "link": {
       "kindLabel": "What to read",
@@ -2109,7 +2139,8 @@
     "moreSourcesLabel": "{n} more source | {n} more sources",
     "moreToolsShort": "+{n}",
     "moreToolsLabel": "{n} more tool call | {n} more tool calls",
-    "moreToolsFailed": "Includes a failed call"
+    "moreToolsFailed": "Includes a failed call",
+    "toolArguments": "Arguments"
   },
   "review": {
     "noLineChanges": "No line changes.",
@@ -5486,6 +5517,10 @@
       "createFailed": "The key could not be created.",
       "active": "Active keys ({n})",
       "empty": "No keys yet. Create one for each client you connect.",
+      "searchLabel": "Search keys",
+      "search": "Name, prefix, workspace or project",
+      "noMatch": "No keys match your search.",
+      "clearSearch": "Clear search",
       "lastUsed": "used {when}",
       "neverUsed": "never used",
       "expires": "expires {when}",
@@ -8694,6 +8729,8 @@
   "notes": {
     "title": "Notes",
     "subtitle": "Everything you recorded or pasted, across every workspace.",
+    "mergedTitle": "Notes & recordings",
+    "tabsLabel": "Notes and recordings",
     "search": "Search your notes",
     "searchPlaceholder": "Search your own words…",
     "searchClear": "Clear search",
@@ -8785,7 +8822,6 @@
     "offTitle": "Notes are off for you",
     "off": "Your notes library is a personal switch, and it is off. Turn it on to keep transcripts and recordings here.",
     "offAction": "Open the notes setting",
-    "settingsSubtitle": "A personal library only you can read.",
     "switch": "Notes",
     "switchHint": "Keep your own transcripts and recordings in one place, across every workspace. Only you can read them, and this switch is the only thing that decides it for you.",
     "switchWhere": "Your notes are in the sidebar, under Notes.",
@@ -8872,7 +8908,6 @@
       }
     },
     "providers": {
-      "title": "Recording apps",
       "zoom": "Zoom",
       "slack": "Slack",
       "connected": "Connected",

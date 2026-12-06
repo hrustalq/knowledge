@@ -7,32 +7,43 @@
 # every byte of data comes from /api/v1/admin/* behind @PlatformAdmin().
 ARG NODE_IMAGE=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
 ARG CADDY_IMAGE=caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+# Copied out of the official image rather than installed by a script: the same
+# Bun the lockfile was generated on, no network at build time, digest-pinned.
+ARG BUN_IMAGE=oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
 
+# ---------------------------------------------------------------------- bun
+FROM ${BUN_IMAGE} AS bun
 # ------------------------------------------------------------------ builder
 FROM ${NODE_IMAGE} AS builder
-ENV PNPM_HOME=/pnpm \
-    PATH=/pnpm:$PATH \
-    COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
-    CI=true
-RUN corepack enable && corepack prepare pnpm@10.30.1 --activate
+ENV CI=true
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx && bun --version
 WORKDIR /app
 
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+# Every workspace manifest, because bun.lock lists all ten and a filtered
+# install refuses a checkout whose workspaces reference a workspace not on disk.
+COPY package.json bun.lock ./
 COPY apps/admin/package.json             apps/admin/
+COPY apps/api/package.json               apps/api/
+COPY apps/web/package.json               apps/web/
 COPY packages/api-client/package.json    packages/api-client/
 COPY packages/contracts/package.json     packages/contracts/
+COPY packages/observability/package.json packages/observability/
+COPY packages/workflow/package.json      packages/workflow/
+COPY packages/editor-schema/package.json packages/editor-schema/
 COPY packages/tsconfig/package.json      packages/tsconfig/
 COPY packages/ui/package.json            packages/ui/
 
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --filter "@knowledge/admin..."
+# `--filter @knowledge/admin` installs admin and its workspace dependency closure.
+RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile --filter '@knowledge/admin'
 
 COPY packages/ packages/
 COPY apps/admin/ apps/admin/
 
 # VITE_API_URL is inlined at build time; the default /api is the same host,
 # stripped by the front Caddy exactly as for the member app.
-RUN pnpm --filter @knowledge/admin run build
+RUN bun run --filter @knowledge/admin build
 
 # ------------------------------------------------------------------ runtime
 FROM ${CADDY_IMAGE} AS runtime

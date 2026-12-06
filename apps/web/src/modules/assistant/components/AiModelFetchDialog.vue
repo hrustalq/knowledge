@@ -14,6 +14,7 @@ import { api } from '@/shared/api/client'
 import { useApiMutation } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { getWorkspaceId } from '@/shared/api/api'
+import { createLocalSearch } from '@/shared/utils/local-search'
 import { Button } from '@knowledge/ui/button'
 import { Checkbox } from '@knowledge/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@knowledge/ui/dialog'
@@ -42,9 +43,11 @@ const filter = ref('')
 const ticked = ref(new Set<string>())
 
 const have = computed(() => new Set(props.existing))
+// A `string[]` dataset, so the wrapper's `text` option rather than a shim row.
+const searchCodes = computed(() => createLocalSearch(codes.value, { text: (code) => code, allWords: true }))
 const shown = computed(() => {
-  const needle = filter.value.trim().toLowerCase()
-  return needle ? codes.value.filter((code) => code.toLowerCase().includes(needle)) : codes.value
+  const needle = filter.value.trim()
+  return needle ? searchCodes.value(needle).map((hit) => hit.item) : codes.value
 })
 const canTick = computed(() => shown.value.filter((code) => !have.value.has(code)))
 

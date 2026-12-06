@@ -300,7 +300,7 @@ values are `snapshot`, `docs`, `candidates`, `reading`.
 have caught) and the spec:
 
 ```bash
-pnpm --filter @knowledge/api exec vitest run test/code-research.spec.ts
+bunx --no-install --cwd apps/api vitest run test/code-research.spec.ts
 ```
 
 covers path normalisation, glob translation, the pattern guard, tree listing

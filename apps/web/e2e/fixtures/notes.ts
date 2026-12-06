@@ -1,5 +1,5 @@
 import { expect, type APIRequestContext, type APIResponse, type Page } from '@playwright/test'
-import type { NoteDetail, NoteFindingGroup, NoteSegment, SpeakerMatch } from '@knowledge/contracts'
+import type { MePermissionsResponse, NoteDetail, NoteFindingGroup, NoteSegment, SpeakerMatch } from '@knowledge/contracts'
 import { execute, requireIds } from './db'
 
 /*
@@ -131,10 +131,51 @@ export function silentWav(seconds: number): Buffer {
 
 /* ---------------------------------------------------------------- the API */
 
-/** Fail with the route's own answer, so a red case names the call and its body rather than a timeout. */
+/** The fail-with-the-body assertion: a red case names the call and its answer rather than a timeout. */
 export async function expectOk(res: APIResponse, what: string): Promise<APIResponse> {
   if (!res.ok()) throw new Error(`${what} answered ${res.status()}: ${await res.text()}`)
   return res
+}
+
+/**
+ * The all-false grants answer for a browser forced into the member view.
+ * `{}` is what the wire accepts — the store reads every action as
+ * `grants?.[action] ?? false` — while `MePermissionsResponse` is a full record,
+ * so the empty body is cast rather than padded with keys the API never sends.
+ */
+export const MEMBER_GRANTS = {} as MePermissionsResponse
+
+/**
+ * Draw the app as a member. `AUTH_MODE=none` is an admin principal, so no route
+ * can lower the grants: the server rendered with the real ones and the client
+ * hydrates that store. Two levers, one mechanism — empty the hydrated
+ * permissions slot before the app boots (the `__PINIA__` write, plus dropping
+ * the `/v1/me/permissions` entry from the dehydrated query cache so the guard
+ * asks again) and answer that read with `MEMBER_GRANTS`. The member view is
+ * then real down to the router guard, not a component prop.
+ */
+export async function asMember(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    let pinia: Record<string, unknown> | undefined
+    Object.defineProperty(window, '__PINIA__', {
+      configurable: true,
+      get: () => pinia,
+      set: (state: Record<string, unknown>) => {
+        state.permissions = { grants: null, loadedFor: null }
+        pinia = state
+      },
+    })
+    let queries: { queries?: Array<{ queryKey?: unknown[] }> } | undefined
+    Object.defineProperty(window, '__QUERIES__', {
+      configurable: true,
+      get: () => queries,
+      set: (state: { queries?: Array<{ queryKey?: unknown[] }> }) => {
+        state.queries = (state.queries ?? []).filter((q) => !JSON.stringify(q.queryKey ?? []).includes('/v1/me/permissions'))
+        queries = state
+      },
+    })
+  })
+  await page.route('**/v1/me/permissions*', (route) => route.fulfill({ json: MEMBER_GRANTS }))
 }
 
 export async function switchNotes(request: APIRequestContext, enabled: boolean): Promise<void> {

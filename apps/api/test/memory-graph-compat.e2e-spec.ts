@@ -27,7 +27,7 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
  * Embeddings are the stub provider and no model is routed: nothing is called.
  *
  * Needs `make infra-up`. Not part of `make verify`:
- * `pnpm --filter @knowledge/api run test:e2e memory-graph-compat`.
+ * `bun run --filter @knowledge/api test:e2e memory-graph-compat`.
  */
 
 const WS_A = '10080000-0000-4008-8008-00000000000a';

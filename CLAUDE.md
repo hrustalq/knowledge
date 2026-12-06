@@ -6,7 +6,7 @@ Operating manual for agents working in this repository. Dynamic Knowledge Platfo
 
 Versions are read from the `package.json` files — never invent one, and never bump one without asking.
 
-- **Toolchain** — pnpm 10.30.1 (pinned by `packageManager` only: `corepack` does not exist on this Node), Node ≥ 22 (`engines`; CI runs 24), Turborepo 2.
+- **Toolchain** — Bun 1.4.5 as the package manager (pinned by `packageManager`; Node stays the runtime, and `bun test`/`bun build` are never used), Node ≥ 22 (`engines`; CI runs 24), Turborepo 2.
 - **API** — NestJS 12, Prisma 6 + PostgreSQL, BullMQ 6 on Redis, MinIO (versioned bucket `knowledge`), ArcadeDB (graph + vectors; no official JS driver, `ArcadeClient` speaks HTTP).
 - **Web and admin** — Vue 3.5, Vite 8 with SSR, Tailwind 4, TipTap 3, Pinia 4. **Tests** — vitest 4 (unit, API e2e), Playwright 1.65 (web).
 - **Packages** — `@knowledge/contracts`, `@knowledge/ui` and `@knowledge/api-client` are buildless, consumed from source (see *Gotchas*).
@@ -26,7 +26,7 @@ The root `Makefile` is the entry point — `make help` lists every target.
 
 ```bash
 make help               # every target, with its description
-make setup              # first-time: env files -> pnpm install -> infra -> migrations -> build
+make setup              # first-time: env files -> bun install -> infra -> migrations -> build
 make dev                # infra + api :3000 (Swagger /docs) + web :5173 + admin (open :5173/admin) + worker
 make kill               # kill this repo's dev processes; kill-all also stops infra
 make dev-worker         # only the BullMQ ingestion worker (already part of `make dev`)
@@ -46,6 +46,7 @@ make collab-load        # shared-draft load test (AUTH_MODE=none, COLLAB_ENABLED
 make infra-up|down|logs        # docker compose: postgres, minio (+bucket init), redis, arcadedb
 make infra-up-opensearch       # + optional OpenSearch BM25 node (FULLTEXT_PROVIDER=opensearch)
 make infra-up-searxng          # + optional SearXNG node (WEB_SEARCH_URL + WEB_ACCESS_MODE)
+make check-dev-safe            # refuse infra/dev targets when 'knowledge' is the production Compose project (#1626)
 make db-migrate-new name=<x>   # create + apply a named Prisma migration
 make db-migrate-deploy         # apply committed migrations only (prod-style)
 make db-reset                  # DESTRUCTIVE: drop DB, replay migrations
@@ -57,15 +58,15 @@ make api-client         # api-schema + docs-reference + openapi-typescript -> pa
 make docs-reference     # regenerate the docs reference JSON from the OpenAPI document
 ```
 
-Per workspace: `pnpm --filter @knowledge/api run dev`, `pnpm --filter @knowledge/web run typecheck`.
+Per workspace: `bun run --filter @knowledge/api dev`, `bun run --filter @knowledge/web typecheck`.
 
 ## Testing
 
 - `make verify` is the gate before every push, and `.husky/pre-push` runs it: `db-generate`, `lint`, `typecheck`, `deps`, `test`. `make check` is the same list plus `build` (which runs `prisma generate` itself) and the web bundle budget. **Never run `make check` with a dev server up**: its `build` rewrites `apps/api/dist` under the running `nest start --watch` and takes :3000 and :5173 down.
 - Unit specs are `apps/api/test/*.spec.ts`, run by vitest. The API's typecheck (`tsconfig.build.json`) excludes `test/`, so a spec is proven by its run, not by the typecheck.
-- `*.e2e-spec.ts` runs under `vitest.config.e2e.ts` against live infrastructure, is **not** in `make verify`, and is run with `pnpm --filter @knowledge/api run test:e2e`.
+- `*.e2e-spec.ts` runs under `vitest.config.e2e.ts` against live infrastructure, is **not** in `make verify`, and is run with `bun run --filter @knowledge/api test:e2e`.
 - Web component behaviour is Playwright in `apps/web/e2e/`, never a vitest `.vue` spec.
-- To narrow, name the files: `pnpm --filter @knowledge/api exec vitest run test/<file>.spec.ts` (a `-- <name>` filter still runs the whole suite), and `pnpm --filter @knowledge/web test:e2e <spec>` (after `--` the positional filter is discarded; `--list` proves what will run).
+- To narrow, name the files: `bunx --no-install --cwd apps/api vitest run test/<file>.spec.ts` (a `-- <name>` filter still runs the whole suite), and `bun run --filter @knowledge/web test:e2e <spec>` (after `--` the positional filter is discarded; `--list` proves what will run).
 - A docs-only change prints `FULL TURBO` from `make verify` and exits 0 — docs are not an input to lint, typecheck or test, so that is the correct verdict, not a skipped gate.
 
 ## Code style & non-negotiables
@@ -111,7 +112,7 @@ The full list is [`conventions.md`](docs/architecture/conventions.md#gotchas); t
 - `openapi-typescript` turns a `default:` in a Swagger decorator into a **required** field (describe it instead), and a nullable DTO field needs an explicit `type:` or the client type becomes `Record<string, never>`.
 - `@IsUUID()` rejects nil-style UUIDs, and the demo workspace id is one of them.
 - A buildless package consumed from source may not use relative cross-file imports or TS-only runtime syntax (enums, parameter properties); it fails **only at runtime**, which is why `Dockerfile.api` imports every entry.
-- `pnpm dlx` can hang on an interactive prompt in a non-TTY run — use `pnpm exec`, and fix shadcn-vue's bogus `cn` import.
+- `bunx` installs a package it cannot find locally, so a bare `bunx prisma` from the root pulled Prisma 8 — always `bunx --no-install` for the repo's own CLIs. shadcn-vue's `add` can hang on an interactive prompt in a non-TTY run: run `bunx shadcn-vue add <component>` from `packages/ui`, and fix its bogus `cn` import.
 - `AUTH_MODE=none` makes every request the dev principal (the zero UUID): test ACLs and merge gates with a bootstrapped key, and remember `make auth-bootstrap` creates a **platform admin**.
 - Relation edges are never deleted on reindex or by a person — expire or retract them — and every edge type is validated against `RELATION_EDGE_TYPES`, because the name is SQL-interpolated.
 - A new `AUDIT_ACTIONS` value needs en/ru labels **and** a literal `action: '<value>'` in `src`; a ternary does not count.

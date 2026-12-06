@@ -7040,6 +7040,9 @@
       },
       "ok": {
         "type": "boolean"
+      },
+      "label": {
+        "type": "string"
       }
     },
     "required": [
@@ -12347,6 +12350,49 @@
       "depth",
       "nodes",
       "edges"
+    ]
+  },
+  "DocumentNavItem": {
+    "type": "object",
+    "properties": {
+      "documentId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "parentId": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "documentId",
+      "title",
+      "projectId",
+      "parentId"
+    ]
+  },
+  "DocumentNavResponse": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "pages": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/DocumentNavItem"
+        }
+      }
+    },
+    "required": [
+      "workspaceId",
+      "pages"
     ]
   },
   "DocumentPermissionsResponse": {

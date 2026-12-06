@@ -8,10 +8,66 @@ file covers only **process**: how a change travels from a branch to production.
 ## Setup
 
 ```bash
-make setup   # env files -> pnpm install -> infra -> migrations -> build
+make setup   # env files -> bun install -> infra -> migrations -> build
 make dev     # infra + api :3000 (/docs) + web :5173 + ingestion worker
 make help    # everything else
 ```
+
+## Do not run the dev stack on the production host
+
+The Mac mini that serves `knowledge.hrustalq.dev` also holds a checkout of this
+repo, and the production stack there already owns the `knowledge` Docker Compose
+project (`~/Homelab/infra/knowledge/docker-compose.prod.yml`). `docker-compose.yml`
+declares no project name, so Compose derives one from the directory: a `make dev`
+inside a `knowledge/` checkout joins that project and **reconciles production**
+instead of starting a second stack. The next successful `make dev` there recreates
+MinIO from the dev config (the running container is `3e822fc7…`; the dev file
+hashes to `11e3b8f1…`), and the live API loses S3 access — the issue records the
+failure as `InvalidAccessKeyId` on document reads. Postgres drifts too
+(`7903d9c6…` against `7f36ab31…`), so it is recreated with it. Dev
+cannot bind `:5173` either: the production web container owns it. `make setup`
+reaches the same point through `infra-up`; `infra-down`, `infra-restart` and
+`infra-nuke` stop or delete the datastores production runs on.
+
+`scripts/check-dev-compose.sh` (`make check-dev-safe`) runs before every one of
+them — the optional `infra-up-*` profiles included — and refuses with exit 2
+*before* any `docker compose` command: once when a container in the project was
+created from the production compose file, and once when a running datastore's
+config hash differs from this repo's while production app containers (`api`,
+`web`, `worker`, `git`) are present. A dev-only host with no production
+containers keeps working, including a datastore it has to recreate.
+`scripts/check-dev-compose.test.sh` proves both branches from saved `docker ps`
+listings, without a daemon.
+
+Run the dev stack on another machine, or give it its own Compose project name
+with distinct host ports and volumes — sharing the project name is what
+collides, not the images.
+
+## Dependency install notes
+
+Bun 1.4.5 is the package manager — pinned by `packageManager`, and by
+`oven-sh/setup-bun` in CI and the `oven/bun` image in every Dockerfile. Node stays
+the runtime: nothing here runs `bun test`, `bun build` or `bun` as the server.
+`bun.lock` is the only lockfile, and three decisions in the root `package.json`
+are deliberate:
+
+- **`overrides`: `@fast-csv/*>@types/node` pinned to `^24`.** exceljs's fast-csv
+  declares `@types/node@14` as a runtime dependency; left alone it becomes the
+  hoisted `@types/node` that every buildless package typechecks against, and
+  `@types/node@14` has no `import.meta.dirname`. Pin it to the version the apps use.
+- **`trustedDependencies`** is the allowlist of packages whose install scripts
+  run: `@prisma/client`, `@prisma/engines`, `msgpackr-extract`, `prisma`,
+  `vue-demi`. Bun blocks every other postinstall, which is why `bun pm untrusted`
+  is expected to answer exactly two names:
+  - `@scarf/scarf` — its install script is download telemetry, collected from CI
+    and image builds (#1111).
+  - `onnxruntime-node` (1.31.1, #1557) — the tarball already carries every CPU
+    binary this deployment's platforms need; the postinstall only downloads the
+    CUDA execution-provider binaries, which neither the image nor the runner
+    uses. A GPU build would move it into `trustedDependencies` in the same change.
+
+Both are recorded here rather than as a comment in a lockfile because Bun's lock
+is generated: a note added to `bun.lock` would vanish on the next install.
 
 ## Branch policy
 

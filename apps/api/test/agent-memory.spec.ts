@@ -28,7 +28,7 @@ describe('background agent memory', () => {
     };
     const memory = {
       ground: vi.fn(async () => ({
-        text: '<memories tool="agent-memory">Use pnpm.</memories>',
+        text: '<memories tool="agent-memory">Use bun.</memories>',
         personal: false,
       })),
       remember: vi.fn(async () => undefined),
@@ -89,7 +89,7 @@ describe('background agent memory', () => {
       Array<{ content: string }>,
     ];
     expect(messages.at(-1)!.content).toContain(
-      '<memories tool="agent-memory">Use pnpm.</memories>',
+      '<memories tool="agent-memory">Use bun.</memories>',
     );
     expect(messages.at(-1)!.content).toContain(
       'Check the project constraints.',

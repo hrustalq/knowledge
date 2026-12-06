@@ -17,7 +17,14 @@ export const WORKFLOW_WIZARD_KEY = 'kn_wf_wizard'
 /** Try-it values per spec page, third-party credentials included, in sessionStorage (entities/api-operation). */
 export const TRY_ENV_PREFIX = 'kn_try:'
 
-const LOCAL_KEYS = new Set([CONNECTOR_SETUP_KEY, PROJECT_WIZARD_KEY, WORKFLOW_WIZARD_KEY])
+/**
+ * Pages opened on this device, most recent first (the ⌘P quick navigator's
+ * empty state, #1602). Ids only: a stored title goes stale the moment someone
+ * renames the page, so the palette resolves titles through the nav index.
+ */
+export const RECENT_PAGES_KEY = 'kn_recent_pages'
+
+const LOCAL_KEYS = new Set([CONNECTOR_SETUP_KEY, PROJECT_WIZARD_KEY, WORKFLOW_WIZARD_KEY, RECENT_PAGES_KEY])
 const forgetters = new Set<() => void>()
 
 /** Run `forget` at sign-out: what a module holds in memory for the signed-in person. */

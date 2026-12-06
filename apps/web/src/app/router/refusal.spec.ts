@@ -11,14 +11,16 @@ const as = (...held: WorkspaceAction[]) =>
 
 describe('refusal', () => {
   it('sends a member without workspace:admin from an admin-only settings page to /403', () => {
-    for (const path of ['/settings/security', '/settings/features', '/settings/editing', '/settings/chat', '/analytics']) {
+    for (const path of ['/settings/security', '/settings/editing', '/settings/chat', '/analytics']) {
       expect(refusal(router.resolve(path), auth, features, as('workspace:view', 'workspace:contribute')), path).toEqual({ path: '/403' })
       expect(refusal(router.resolve(path), auth, features, as('workspace:admin')), path).toBeNull()
     }
   })
 
   it('leaves a page every member reads open', () => {
-    for (const path of ['/settings/ai', '/settings/connectors', '/settings/publishing', '/settings/general']) {
+    // `/settings/features` is here because it carries the person's own notes
+    // switch (#1594); its workspace form gates itself in the page.
+    for (const path of ['/settings/ai', '/settings/connectors', '/settings/publishing', '/settings/general', '/settings/features']) {
       expect(refusal(router.resolve(path), auth, features, as('workspace:view')), path).toBeNull()
     }
   })

@@ -187,6 +187,13 @@ function estimateFor(
 export interface ToolExecutionResult {
   content: string;
   ok?: boolean;
+  /**
+   * A human name for what this call touched (#1598) — a page title, the query,
+   * a host and path. The executor derives it where the tool's own result is
+   * known (`assistant-tool-label.ts`); absent means the transcript shows the
+   * call's verb alone, never the raw arguments.
+   */
+  label?: string;
 }
 
 /** `callId` is the model's id for this call — what lets a streamed preview and its execution be matched up. */
@@ -730,6 +737,10 @@ export class AssistantClient {
           tool: call.name,
           arguments: call.arguments.slice(0, 500),
           ok: result.ok ?? true,
+          // The target, when the executor could name one (#1598). Omitted
+          // rather than set to `undefined`: a persisted row then simply has
+          // no key, which is what older threads look like too.
+          ...(result.label ? { label: result.label } : {}),
         });
         convo.push({
           role: 'tool',

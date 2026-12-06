@@ -9,23 +9,29 @@
 # unbundled Node and imports @knowledge/observability at runtime. So packages/*
 # must still ship as .ts outside node_modules.
 ARG NODE_IMAGE=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
+# Copied out of the official image rather than installed by a script: the same
+# Bun the lockfile was generated on, no network at build time, digest-pinned.
+ARG BUN_IMAGE=oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
 
+# ---------------------------------------------------------------------- bun
+FROM ${BUN_IMAGE} AS bun
 # --------------------------------------------------------------------- base
 FROM ${NODE_IMAGE} AS base
-ENV PNPM_HOME=/pnpm \
-    PATH=/pnpm:$PATH \
-    COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
-    CI=true
-RUN corepack enable && corepack prepare pnpm@10.30.1 --activate
+ENV CI=true
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx && bun --version
 WORKDIR /app
 
 # ------------------------------------------------------------------ builder
 FROM base AS builder
 ENV NODE_OPTIONS=--max-old-space-size=2560
 
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+# Every workspace manifest, because bun.lock lists all ten and a filtered
+# install refuses a checkout whose workspaces reference a workspace not on disk.
+COPY package.json bun.lock ./
 COPY apps/web/package.json apps/web/
 COPY apps/api/package.json apps/api/
+COPY apps/admin/package.json apps/admin/
 COPY packages/api-client/package.json    packages/api-client/
 COPY packages/contracts/package.json     packages/contracts/
 COPY packages/observability/package.json packages/observability/
@@ -34,8 +40,9 @@ COPY packages/editor-schema/package.json packages/editor-schema/
 COPY packages/tsconfig/package.json      packages/tsconfig/
 COPY packages/ui/package.json            packages/ui/
 
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --filter "@knowledge/web..."
+# `--filter @knowledge/web` installs web and its workspace dependency closure.
+RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile --filter '@knowledge/web'
 
 COPY packages/ packages/
 COPY apps/web/ apps/web/
@@ -53,14 +60,15 @@ ENV VITE_API_URL=${VITE_API_URL} \
 # vite build --outDir dist/client && vite build --ssr src/entry-server.ts --outDir dist/server
 # NOTE: `typecheck` (vue-tsc) is deliberately NOT run here — it is the most
 # expensive step in the repo and belongs in CI, not in every image build.
-RUN pnpm --filter @knowledge/web run build
+RUN bun run --filter @knowledge/web build
 
 # --------------------------------------------------------------- prod deps
 FROM base AS prod-deps
 ENV NODE_ENV=production
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY package.json bun.lock ./
 COPY apps/web/package.json apps/web/
 COPY apps/api/package.json apps/api/
+COPY apps/admin/package.json apps/admin/
 COPY packages/api-client/package.json    packages/api-client/
 COPY packages/contracts/package.json     packages/contracts/
 COPY packages/observability/package.json packages/observability/
@@ -69,8 +77,8 @@ COPY packages/editor-schema/package.json packages/editor-schema/
 COPY packages/tsconfig/package.json      packages/tsconfig/
 COPY packages/ui/package.json            packages/ui/
 
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --prod --frozen-lockfile --filter "@knowledge/web..."
+RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
+    bun install --production --frozen-lockfile --filter '@knowledge/web'
 
 # ------------------------------------------------------------------ runtime
 FROM base AS runtime
@@ -89,7 +97,7 @@ COPY --from=prod-deps --chown=node:node /app/node_modules           ./node_modul
 COPY --from=prod-deps --chown=node:node /app/packages              ./packages
 COPY --from=prod-deps --chown=node:node /app/apps/web/node_modules ./apps/web/node_modules
 
-COPY --chown=node:node package.json pnpm-workspace.yaml ./
+COPY --chown=node:node package.json ./
 COPY --chown=node:node packages/ ./packages/
 # server.js is unbundled Node and imports @knowledge/observability at runtime.
 COPY --chown=node:node apps/web/package.json apps/web/server.js ./apps/web/

@@ -215,10 +215,10 @@ describe('MemoryRetainService (#986)', () => {
     expect(chatter.prisma.memoryUnit.deleteMany).toHaveBeenCalled();
     expect(chatter.graph.deleteMemoryUnits).toHaveBeenCalledWith(WS, ['old-1']);
 
-    const preference = JSON.stringify({ items: [{ item: 'I1', facts: [{ text: 'Alice prefers pnpm.', type: 'experience' }] }] });
+    const preference = JSON.stringify({ items: [{ item: 'I1', facts: [{ text: 'Alice prefers bun.', type: 'experience' }] }] });
     const durable = service({ routed: true, answer: preference });
     expect((await durable.retain([item()], { durableOnly: true })).units).toBe(1);
-    expect(durable.created.units[0]!.text).toBe('Alice prefers pnpm.');
+    expect(durable.created.units[0]!.text).toBe('Alice prefers bun.');
 
     const ordinary = service({ routed: true, answer: empty });
     expect((await ordinary.retain([item({ content: 'Thanks.' })])).units).toBe(1);
@@ -229,15 +229,15 @@ describe('MemoryRetainService (#986)', () => {
     // The fixture memorist follows the prompt: told durable-only, it keeps the preference; otherwise both facts.
     const memorist = (prompt: string) =>
       JSON.stringify({
-        items: [{ item: 'I1', facts: [{ text: 'Alice prefers pnpm over npm.', type: 'world' }, ...(prompt.includes(DURABLE_ONLY_RULE) ? [] : [{ text: 'The build finished at 14:02.', type: 'experience' }])] }],
+        items: [{ item: 'I1', facts: [{ text: 'Alice prefers bun over npm.', type: 'world' }, ...(prompt.includes(DURABLE_ONLY_RULE) ? [] : [{ text: 'The build finished at 14:02.', type: 'experience' }])] }],
       });
-    const content = 'Request:\nUse pnpm from now on, I prefer it over npm. Is the build done?\n\nOutcome:\nNoted. The build finished at 14:02.';
+    const content = 'Request:\nUse bun from now on, I prefer it over npm. Is the build done?\n\nOutcome:\nNoted. The build finished at 14:02.';
     const durable = service({ routed: true, answer: memorist });
     await durable.retain([item({ content })], { durableOnly: true });
-    expect(durable.created.units.map((u) => u.text)).toEqual(['Alice prefers pnpm over npm.']);
+    expect(durable.created.units.map((u) => u.text)).toEqual(['Alice prefers bun over npm.']);
     const all = service({ routed: true, answer: memorist });
     await all.retain([item({ content })]);
-    expect(all.created.units.map((u) => u.text)).toEqual(['Alice prefers pnpm over npm.', 'The build finished at 14:02.']);
+    expect(all.created.units.map((u) => u.text)).toEqual(['Alice prefers bun over npm.', 'The build finished at 14:02.']);
   });
 
   it('durable without an extraction model keeps the verbatim fallback', async () => {

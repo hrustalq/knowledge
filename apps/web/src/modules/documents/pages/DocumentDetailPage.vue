@@ -17,7 +17,7 @@ import { formatDate, formatDateTime } from '@/shared/utils/format'
 import { errorMessage, isRestrictedRefusal } from '@/shared/api/errors'
 import { labelFor } from '@/shared/i18n/labels'
 import { hasWorkingCopy } from '@/entities/rich-editor'
-import { type ContentAt, documentContentQuery, documentDetailQuery, readFrontmatter } from '@/entities/document'
+import { type ContentAt, documentContentQuery, documentDetailQuery, readFrontmatter, RelationChip } from '@/entities/document'
 import { headingOutline, parsePageRef, splitTitleHeading, type LineSpan } from '@knowledge/editor-schema/markdown'
 import { relocateLines } from '@/core/anchor-match'
 import { usePageView } from '@/entities/insight'
@@ -83,6 +83,7 @@ import type {
 import { getWorkspaceId, relativeTime, statusVariant } from '@/shared/api/api'
 import { whenIdle } from '@/shared/utils/hydration'
 import { singleFlight } from '@/shared/utils/single-flight'
+import { recordRecentPage } from '@/shared/utils/recent-pages'
 import { EXPORT_FORMATS, isOpenIssueStatus, type ExportFormat } from '@knowledge/contracts'
 import { api, apiQueryOptions, fetchApi, useApiMutation } from '@/shared/api/queries'
 import { CollabDraftBadge } from '@/entities/rich-editor'
@@ -287,6 +288,19 @@ const cachedDetail = () =>
 const detail = ref<DocumentDetailResponse | null>(cachedDetail())
 const relations = ref<ListDocumentRelationsResponse['relations'] | null>(null)
 const error = ref<string | null>(null)
+/**
+ * A page that opened is a recent page (#1602), for the palette's empty state.
+ * Watched rather than recorded in `load()`: an SSR-prefetched detail is
+ * already here on the hydrating render, and that visit counts too. A page that
+ * refused the caller never reaches `detail`, so it is never recorded.
+ */
+watch(
+  () => detail.value?.document.documentId,
+  (id) => {
+    if (id) recordRecentPage(id)
+  },
+  { immediate: true },
+)
 /**
  * The API refused this page because it is restricted and the caller was not
  * granted (#76). Not an error — nothing broke — so it gets its own calm state
@@ -1285,16 +1299,8 @@ watch(visibility, (now, before) => {
               <p class="mb-1.5 text-xs text-muted-foreground">
                 {{ t('documents.relationsCount') }} <span class="text-foreground">{{ relations.length }}</span>
               </p>
-              <div class="flex flex-wrap gap-1.5">
-                <span
-                  v-for="(r, i) in visibleRelations"
-                  :key="i"
-                  class="inline-flex items-baseline gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs"
-                  :title="t('documents.provenance', { extractor: r.provenance.extractor, confidence: r.provenance.confidence })"
-                >
-                  <span class="text-muted-foreground">{{ r.type }}</span>
-                  <span class="font-medium">{{ r.to.name }}</span>
-                </span>
+              <div class="kn-relations flex flex-wrap items-center gap-1.5">
+                <RelationChip v-for="r in visibleRelations" :key="`${r.type}:${r.to.key}`" :relation="r" />
                 <button
                   v-if="relations.length > RELATION_PREVIEW"
                   class="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"

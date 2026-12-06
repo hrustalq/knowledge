@@ -128,7 +128,7 @@ const unscored = computed(() => (summary.value ? summary.value.totalPages - summ
             <h3 id="quality-distribution" class="text-sm font-medium">{{ t('quality.distribution.title') }}</h3>
             <p class="text-xs text-muted-foreground">{{ t('quality.distribution.hint') }}</p>
           </div>
-          <QualityDistribution :counts="summary.distribution" :threshold="summary.lowThreshold" class="max-w-md" />
+          <QualityDistribution :counts="summary.distribution" :threshold="summary.lowThreshold" />
         </section>
       </div>
 

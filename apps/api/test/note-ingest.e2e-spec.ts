@@ -32,7 +32,7 @@ import type { StorageService } from '../src/storage/storage.service.js';
  * cannot strangle the deliveries that come after it.
  *
  * Needs `make infra-up` and a migrated database; not part of `make verify`:
- * `pnpm --filter @knowledge/api exec vitest run --config ./vitest.config.e2e.ts test/note-ingest.e2e-spec.ts`
+ * `bunx --no-install --cwd apps/api vitest run --config ./vitest.config.e2e.ts test/note-ingest.e2e-spec.ts`
  */
 
 /** The segments every transcript delivery carries: a phone and an email, so masking is proven at the wire. */

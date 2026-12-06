@@ -42,13 +42,13 @@ import { useFeaturesStore } from '@/stores/features'
 import { usePermission } from '@/stores/permissions'
 import { Button } from '@knowledge/ui/button'
 import { Badge } from '@knowledge/ui/badge'
+import { Input } from '@knowledge/ui/input'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { Collapse } from '@knowledge/ui/collapse'
 import { Checkbox } from '@knowledge/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -57,6 +57,7 @@ import {
   AlertDialogTitle,
 } from '@knowledge/ui/alert-dialog'
 import { CONNECT_SETUP_PATH } from '../model/connect-setup-path'
+import { createKeySearch, needsKeySearch } from '../model/key-filter'
 import ChoiceCards from '../components/connect/ChoiceCards.vue'
 
 const { t } = useI18n()
@@ -96,6 +97,8 @@ function projectName(id: string): string {
 }
 
 const revoking = ref<ApiKeyInfo | null>(null)
+/** One revoke in flight: the dialog stays open until the request settles, and cannot be fired twice. */
+const revokingNow = ref(false)
 
 /**
  * Where what a key proposed is reviewed (issue #235): the captures inbox
@@ -109,7 +112,8 @@ function capturesOf(key: ApiKeyInfo): string | null {
 
 async function revoke() {
   const key = revoking.value
-  if (!key) return
+  if (!key || revokingNow.value) return
+  revokingNow.value = true
   try {
     await api.delete('/v1/me/api-keys/{keyId}', { path: { keyId: key.id } })
     keys.value = keys.value.filter((k) => k.id !== key.id)
@@ -122,6 +126,7 @@ async function revoke() {
   } catch (e) {
     toast.error((e as Error).message || t('connect.keys.revokeFailed'))
   } finally {
+    revokingNow.value = false
     revoking.value = null
   }
 }
@@ -129,6 +134,36 @@ async function revoke() {
 function workspaceName(id: string | null): string {
   if (!id) return t('connect.keys.allWorkspaces')
   return workspaces.items.find((w) => w.workspaceId === id)?.name ?? id.slice(0, 8)
+}
+
+/* -------------------------------------------------------------- key search */
+
+/*
+ * The list grows a field past eight keys (#1600). The index is built once per
+ * keys/rosters change — Fuse compiles a bitap index at construction — and a
+ * keystroke only calls it. Synchronous on purpose: a person's own keys are a
+ * bounded list, and a debounce would make Clear and Escape land a delay later.
+ */
+const keyQuery = ref('')
+const keySearchShown = computed(() => needsKeySearch(keys.value.length))
+const keySearch = computed(() => {
+  // Both helpers read a Pinia roster; touching the lists here rebuilds the
+  // index when a project or workspace name lands after the keys did.
+  void workspaces.items
+  void projects.items
+  return createKeySearch(keys.value, { workspaceName, projectName })
+})
+const visibleKeys = computed(() => {
+  // A list that shrank to the threshold hides the field; the query it held must
+  // stop narrowing then, or the section shows a blank list with no way back.
+  const query = keySearchShown.value ? keyQuery.value.trim() : ''
+  return query ? keySearch.value(query) : keys.value
+})
+const noKeyMatches = computed(() => keySearchShown.value && keyQuery.value.trim() !== '' && !visibleKeys.value.length)
+
+/** Back to every row; the field stays in place for the next query. */
+function clearKeyQuery() {
+  keyQuery.value = ''
 }
 
 /* ------------------------------------------------------------------ skills */
@@ -276,37 +311,61 @@ const canManageFeatures = usePermission('workspace:admin')
         <p v-if="!keys.length" class="mt-3 rounded-lg border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
           {{ t('connect.keys.empty') }}
         </p>
-        <ul v-else class="mt-3 divide-y rounded-lg border">
-          <li v-for="k in keys" :key="k.id" class="flex items-start gap-3 px-3 py-2.5">
-            <KeyRound class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="truncate text-sm font-medium">{{ k.name }}</span>
-                <Badge :variant="k.scope === 'read' ? 'secondary' : 'outline'">{{ t(`connect.keys.scopes.${k.scope}`) }}</Badge>
-                <Badge v-if="k.workspaceId" variant="outline">{{ workspaceName(k.workspaceId) }}</Badge>
-                <Badge v-for="id in k.projectIds ?? []" :key="id" variant="outline" class="font-normal">{{ projectName(id) }}</Badge>
-                <Badge v-if="k.toolsets" variant="secondary">{{ t('connect.keys.mcpOnly') }}</Badge>
-                <!-- An OAuth grant (#1352): the client signed in through the browser; revoked like a key. -->
-                <Badge v-if="k.oauth" variant="secondary">{{ t('connect.oauth.via') }}</Badge>
-                <!-- A Connect wizard setup key (#1371): installers only, for an hour; it drops out of this list once spent. -->
-                <Badge v-if="k.install" variant="secondary">{{ t('connect.keys.install') }}</Badge>
+        <template v-else>
+          <!-- Past eight keys the list narrows by the words each row shows (#1600). -->
+          <div v-if="keySearchShown" class="mt-3 flex flex-wrap items-center gap-2">
+            <label for="kn-connect-key-search" class="text-xs font-medium">{{ t('connect.keys.searchLabel') }}</label>
+            <Input
+              id="kn-connect-key-search"
+              v-model="keyQuery"
+              type="search"
+              class="w-full sm:w-72"
+              :placeholder="t('connect.keys.search')"
+              @keydown.esc="clearKeyQuery"
+            />
+          </div>
+          <p v-if="noKeyMatches" role="status" class="mt-3 rounded-lg border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
+            {{ t('connect.keys.noMatch') }}
+            <button
+              type="button"
+              class="ml-1 rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-3 focus-visible:ring-ring"
+              @click="clearKeyQuery"
+            >
+              {{ t('connect.keys.clearSearch') }}
+            </button>
+          </p>
+          <ul v-else class="mt-3 divide-y rounded-lg border">
+            <li v-for="k in visibleKeys" :key="k.id" class="flex items-start gap-3 px-3 py-2.5">
+              <KeyRound class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="truncate text-sm font-medium">{{ k.name }}</span>
+                  <Badge :variant="k.scope === 'read' ? 'secondary' : 'outline'">{{ t(`connect.keys.scopes.${k.scope}`) }}</Badge>
+                  <Badge v-if="k.workspaceId" variant="outline">{{ workspaceName(k.workspaceId) }}</Badge>
+                  <Badge v-for="id in k.projectIds ?? []" :key="id" variant="outline" class="font-normal">{{ projectName(id) }}</Badge>
+                  <Badge v-if="k.toolsets" variant="secondary">{{ t('connect.keys.mcpOnly') }}</Badge>
+                  <!-- An OAuth grant (#1352): the client signed in through the browser; revoked like a key. -->
+                  <Badge v-if="k.oauth" variant="secondary">{{ t('connect.oauth.via') }}</Badge>
+                  <!-- A Connect wizard setup key (#1371): installers only, for an hour; it drops out of this list once spent. -->
+                  <Badge v-if="k.install" variant="secondary">{{ t('connect.keys.install') }}</Badge>
+                </div>
+                <p v-if="k.toolsets" class="mt-0.5 text-caption text-muted-foreground">
+                  {{ t('connect.keys.toolsets', { list: k.toolsets.map((key) => t(`connect.toolsets.${key}.label`)).join(', ') }) }}
+                </p>
+                <p class="mt-0.5 text-caption text-muted-foreground">
+                  <template v-if="!k.oauth"><code class="font-mono">{{ k.prefix }}…</code> · </template>{{ k.lastUsedAt ? t('connect.keys.lastUsed', { when: formatRelative(k.lastUsedAt) }) : t('connect.keys.neverUsed') }}
+                  · {{ k.expiresAt ? t('connect.keys.expires', { when: formatDate(k.expiresAt) }) : t('connect.keys.noExpiry') }}
+                  <template v-if="capturesOf(k)">
+                    · <RouterLink :to="capturesOf(k)!" class="text-primary underline underline-offset-2">{{ t('connect.keys.captures') }}</RouterLink>
+                  </template>
+                </p>
               </div>
-              <p v-if="k.toolsets" class="mt-0.5 text-caption text-muted-foreground">
-                {{ t('connect.keys.toolsets', { list: k.toolsets.map((key) => t(`connect.toolsets.${key}.label`)).join(', ') }) }}
-              </p>
-              <p class="mt-0.5 text-caption text-muted-foreground">
-                <template v-if="!k.oauth"><code class="font-mono">{{ k.prefix }}…</code> · </template>{{ k.lastUsedAt ? t('connect.keys.lastUsed', { when: formatRelative(k.lastUsedAt) }) : t('connect.keys.neverUsed') }}
-                · {{ k.expiresAt ? t('connect.keys.expires', { when: formatDate(k.expiresAt) }) : t('connect.keys.noExpiry') }}
-                <template v-if="capturesOf(k)">
-                  · <RouterLink :to="capturesOf(k)!" class="text-primary underline underline-offset-2">{{ t('connect.keys.captures') }}</RouterLink>
-                </template>
-              </p>
-            </div>
-            <Button variant="ghost" size="sm" class="shrink-0 text-destructive hover:text-destructive" @click="revoking = k">
-              {{ t('connect.keys.revoke') }}
-            </Button>
-          </li>
-        </ul>
+              <Button variant="ghost" size="sm" class="shrink-0 text-destructive hover:text-destructive" @click="revoking = k">
+                {{ t('connect.keys.revoke') }}
+              </Button>
+            </li>
+          </ul>
+        </template>
       </section>
 
       <!-- Set a client up again, or on a new machine (#1347); the skill commands one by one (#1343). -->
@@ -471,9 +530,12 @@ const canManageFeatures = usePermission('workspace:admin')
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{{ t('common.cancel') }}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" @click="revoke">
+          <!-- A plain Button, not AlertDialogAction: that one closes on press and
+               nulls the target before `revoke` reads it. This stays open until
+               the request settles (the captures delete does the same). -->
+          <Button variant="destructive" :disabled="revokingNow" @click="revoke">
             {{ t('connect.keys.revoke') }}
-          </AlertDialogAction>
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

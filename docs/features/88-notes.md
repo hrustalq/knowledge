@@ -477,7 +477,8 @@ note with `source: 'slack'` as the sharer's principal — `externalId` the file'
 command has none, and a command's text over 3 000 characters is refused in the reply, never truncated — and a share
 from a person with no grant is 200 with nothing.
 
-The card on `/settings/notes` is the only user of these routes: `POST /v1/zoom/check` and `/v1/slack/check` read the
+The Zoom and Slack rows in the **Personal connections** group on the Connections tab of `/settings/connectors`
+(#1595) are the only user of these routes: `POST /v1/zoom/check` and `/v1/slack/check` read the
 account back through the stored grant and answer `{ ok, accountLabel, message }` — `ok: false` for a refused or
 lapsed token, never a 5XX — so a person can prove the grant still works without leaving the app.
 

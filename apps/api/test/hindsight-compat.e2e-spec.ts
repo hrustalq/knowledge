@@ -28,7 +28,7 @@ import type { GraphService } from '../src/graph/graph.service.js';
  * model is called: what is asserted is the wire, the store and the boundary.
  *
  * Needs `make infra-up`. Not part of `make verify`:
- * `pnpm --filter @knowledge/api run test:e2e hindsight-compat`.
+ * `bun run --filter @knowledge/api test:e2e hindsight-compat`.
  */
 
 const WS_A = '98600000-0000-4986-8986-00000000000a';

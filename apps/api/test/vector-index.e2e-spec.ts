@@ -16,7 +16,7 @@ import type { Env } from '../src/config/env.js';
  *
  *   docker run -d --name arcade-304 -p 2481:2480 \
  *     -e JAVA_OPTS="-Darcadedb.server.rootPassword=playwithdata" arcadedata/arcadedb:26.10.2
- *   ARCADE_VECTOR_TEST_URL=http://localhost:2481 pnpm --filter @knowledge/api exec \
+ *   ARCADE_VECTOR_TEST_URL=http://localhost:2481 bunx --no-install --cwd apps/api \
  *     vitest run --config ./vitest.config.e2e.ts test/vector-index.e2e-spec.ts
  *
  * Skipped when ARCADE_VECTOR_TEST_URL is unset.

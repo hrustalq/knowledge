@@ -24,7 +24,7 @@ import { getWorkspaceId } from '@/shared/api/api'
 import { useDocumentsStore } from '@/stores/documents'
 import { useAssistantStore } from '../model/assistant.store'
 import { MODE_AGENT_KEYS } from '../model/use-mode'
-import { ARG_COMMANDS, COMPOSER_COMMANDS, slashState } from '../model/slash-commands'
+import { ARG_COMMANDS, commandCandidates, COMPOSER_COMMANDS, createArgRanking, createCommandRanking, slashState } from '../model/slash-commands'
 
 export interface CommandRun {
   command: ChatCommandName
@@ -95,7 +95,18 @@ watch(
     dismissed.value = false
   },
 )
-const state = computed(() => (dismissed.value ? null : slashState(props.draft, offered.value)))
+
+// Rebuilt when the offered list or the locale changes, never per keystroke.
+const commandRanking = computed(() =>
+  createCommandRanking(commandCandidates(offered.value, isLocale(locale.value) ? locale.value : 'en')),
+)
+
+const state = computed(() => {
+  const next = dismissed.value ? null : slashState(props.draft, offered.value)
+  // A term the matcher cannot place is not a command: the menu stays shut and
+  // the composer sends the draft as typed, exactly as before typo tolerance.
+  return next?.step === 'command' && !commandRanking.value(next.query).length ? null : next
+})
 
 const describe = (command: ChatCommandName) => CHAT_COMMANDS[command].description[isLocale(locale.value) ? locale.value : 'en']
 
@@ -109,11 +120,41 @@ watch(
 
 const MAX_PAGES = 8
 
+/**
+ * The argument step's command, as a string: a computed over the state object
+ * would change identity on every keystroke, and the index must not.
+ */
+const argCommand = computed(() => (state.value?.step === 'arg' ? state.value.command : null))
+
+/** Every row of the current argument list, before the typed query narrows it. */
+const argRows = computed<Option[]>(() => {
+  const command = argCommand.value
+  if (!command) return []
+  if (command === 'model') {
+    return [
+      { key: 'default', label: t('chat.workspaceDefault'), hint: modelData.value?.defaultModel, run: { command, value: null } },
+      ...models.value.map((m) => ({ key: m.id, label: m.code, hint: m.providerName, run: { command, value: m.id } })),
+    ]
+  }
+  if (command === 'agent-key') {
+    return [
+      { key: 'default', label: t('chat.agent.default'), hint: t('chat.agent.defaultHint'), run: { command, value: '' } },
+      { key: 'auto', label: t('chat.agent.auto'), hint: t('chat.agent.autoHint'), run: { command, value: 'auto' } },
+      ...customAgents.value.map((a) => ({ key: a.key, label: a.name, hint: a.description, run: { command, value: a.key } })),
+    ]
+  }
+  if (command === 'skill') return skills.value.map((sk) => ({ key: sk.id, label: sk.name, hint: sk.description, run: { command, value: sk.id } }))
+  return documents.items.map((d) => ({ key: d.documentId, label: d.title, run: { command, value: d.documentId, label: d.title } }))
+})
+
+// Rebuilt when the command or its dataset changes, never per keystroke.
+const argRanking = computed(() => createArgRanking(argRows.value))
+
 const options = computed<Option[]>(() => {
   const s = state.value
   if (!s) return []
   if (s.step === 'command') {
-    return s.matches.map((command) => ({
+    return commandRanking.value(s.query).map((command) => ({
       key: command,
       label: `/${command}`,
       hint: describe(command),
@@ -125,25 +166,8 @@ const options = computed<Option[]>(() => {
           : { run: { command, ...(command === 'capture' ? { value: latestReply.value?.id ?? null } : {}) } }),
     }))
   }
-  const { command, query } = s
-  const all: Option[] =
-    command === 'model'
-      ? [
-          { key: 'default', label: t('chat.workspaceDefault'), hint: modelData.value?.defaultModel, run: { command, value: null } },
-          ...models.value.map((m) => ({ key: m.id, label: m.code, hint: m.providerName, run: { command, value: m.id } })),
-        ]
-      : command === 'agent-key'
-        ? [
-            { key: 'default', label: t('chat.agent.default'), hint: t('chat.agent.defaultHint'), run: { command, value: '' } },
-            { key: 'auto', label: t('chat.agent.auto'), hint: t('chat.agent.autoHint'), run: { command, value: 'auto' } },
-            ...customAgents.value.map((a) => ({ key: a.key, label: a.name, hint: a.description, run: { command, value: a.key } })),
-          ]
-        : command === 'skill'
-          ? skills.value.map((sk) => ({ key: sk.id, label: sk.name, hint: sk.description, run: { command, value: sk.id } }))
-          : documents.items.map((d) => ({ key: d.documentId, label: d.title, run: { command, value: d.documentId, label: d.title } }))
-  const needle = query.trim().toLowerCase()
-  const matching = all.filter((o) => o.label.toLowerCase().includes(needle))
-  return command === 'page' ? matching.slice(0, MAX_PAGES) : matching
+  const ranked = argRanking.value(s.query)
+  return s.command === 'page' ? ranked.slice(0, MAX_PAGES) : ranked
 })
 
 const loading = computed(() => state.value?.step === 'arg' && state.value.command === 'page' && !documents.loaded)

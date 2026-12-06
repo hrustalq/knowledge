@@ -1599,6 +1599,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/documents/nav": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Title index of every page the caller may open, for the ⌘P quick navigator */
+        get: operations["DocumentsController_nav"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/documents/{id}": {
         parameters: {
             query?: never;
@@ -14195,6 +14212,7 @@ export interface components {
             tool: string;
             arguments: string;
             ok: boolean;
+            label?: string;
         };
         AssistantUiBlock: {
             component: components["schemas"]["AssistantUiComponent"];
@@ -15424,6 +15442,16 @@ export interface components {
             nodes: components["schemas"]["DocumentGraphNode"][];
             edges: components["schemas"]["DocumentGraphEdge"][];
             resolvedAsOf?: components["schemas"]["ResolvedAsOf"];
+        };
+        DocumentNavItem: {
+            documentId: string;
+            title: string;
+            projectId: string | null;
+            parentId: string | null;
+        };
+        DocumentNavResponse: {
+            workspaceId: string;
+            pages: components["schemas"]["DocumentNavItem"][];
         };
         DocumentPermissionsResponse: {
             "document:view": boolean;
@@ -25240,6 +25268,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkspaceGraphResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    DocumentsController_nav: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentNavResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

@@ -4,4 +4,4 @@
 # commit rather than being deferred to CI. It has to: the release bump is chosen
 # from `git log <lastTag>..dev`, and a malformed subject is only discoverable at
 # release time, when the author has moved on.
-pnpm exec commitlint --edit "$1"
+bunx commitlint --edit "$1"

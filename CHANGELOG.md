@@ -13,6 +13,101 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.67.0] — 2026-12-07
+
+### Added
+
+- **The ⌘P quick navigator gains sections, scope tabs and runnable commands (#1620).** Each
+  result group is separated by a hairline and the strip under the field narrows the list to
+  *All · Pages · Actions · Destinations* without clearing the query. Six commands run from
+  the palette — new page, new page from template, import, new project, merge requests and
+  content search — matched by their label and by synonyms in either script (`create` finds
+  *New page*, «создать» finds «Новая страница»), gated exactly like the buttons they stand
+  for, and an action that opens another surface hands focus to it instead of back to the
+  topbar trigger.
+
+- **Your active-session lists gain a search field once they hold more than ten sessions (#1601).**
+  The profile's “Where you are signed in” card and the admin console's user page filter the rows by
+  device, sign-in method, provider and IP as you type, case-insensitively; ten or fewer sessions
+  render exactly as before, a no-match line offers Clear, and the headings keep the total.
+
+- **The API-key list gains a search field once it holds more than eight keys (#1600).**
+  `/settings/ai/connect` filters the “Your keys” rows by key name, prefix, workspace and pinned
+  project as you type, is case-insensitive and tolerant of a slip; the heading keeps the total,
+  and a no-match line offers Clear. Eight or fewer keys render exactly as before, and revoking a
+  filtered key keeps the filter and the remaining matches.
+
+- **⌘P opens a quick navigator over pages and destinations (#1602).** One chord — and the
+  topbar's *Go to…* button, for platforms that reserve it — opens a title index of every page
+  the caller may open in the active workspace, across all projects, with the project and parent
+  trail on each row and fuzzy matching in Latin or Cyrillic (`устн` finds «Установка
+  окружения»). Recent pages lead an empty field. `GET /v1/documents/nav` answers the index
+  under the tree's own visibility rule, is fetched once per workspace per session and is
+  invalidated by document events, never per keystroke.
+
+### Changed
+
+- **Dense knowledge graphs keep physics, drawing, camera and hit testing in one dedicated worker.**
+  Graphs with at least 500 projected nodes use OffscreenCanvas when available; smaller graphs retain the direct
+  Canvas2D path. Pointer input is coalesced, node positions stay off the message channel, previews and keyboard
+  links remain in Vue, stale replies are rejected, and a failed worker recovers through a fresh main-thread canvas.
+
+- **A page's Связи block renders every relation as a chip (#1599).** Each chip carries an icon for
+  the target's kind, the target's name and the edge type, and a provenance card on hover, focus or
+  tap with the extractor, its confidence and the snippet an inferred relation came from. A relation
+  to another page opens it; an entity target (a component, a concept) keeps the same card but does
+  not navigate and does not read as a link. Long names truncate inside the chip and stay readable in
+  the card, the chips wrap at phone widths with no horizontal scroll, and the twelve-relation
+  preview with its “and N more” control is unchanged.
+
+- **Every local list filter now tolerates a typo and folds accents (#1605).** The composer's
+  document picker, the model discovery dialog, the owner picker, the page picker, the template
+  gallery, the workflow rail, the connector page picker and the documentation search all run
+  through the same Fuse.js wrapper as the ⌘P palette: `cafe` finds "Café", `ё`/`е` fold alike,
+  and a one-letter slip still finds the row. Each list keeps its own fields, cap and empty
+  state; the template gallery's blank tile and the API reference's exact method query keep
+  their branches. The help articles are now ranked by match quality instead of by how many
+  times the word occurs.
+
+- **The Zoom and Slack notes providers live in the Connections tab (#1595).**
+  `/settings/connectors?tab=connections` now carries a *Personal connections* group with the two recording apps:
+  Connect / Reconnect, Test (the provider's own account name on success, the API's sentence on a refused grant),
+  Disconnect behind its confirmation, and the one-line hint on a deployment with neither app. The rows are the
+  person's, not the workspace's, so they are not admin-gated; they appear while the person's notes switch is on,
+  exactly as the old card did. A connect returns to that tab and the row re-reads on focus, with no manual reload.
+  `/settings/notes` is gone — it redirects to `/settings/features`, its settings-nav row is removed, and
+  `docs/features/88-notes.md` names the new home. The copy is the same in English and Russian.
+
+- **Local-scoped searches run on Fuse.js (#1604).** The ⌘P palette and the assistant's `/` menu
+  share one wrapper over `fuse.js@7.5.0`. The menu tolerates a typo (`/modle` finds `/model`,
+  `/agnt` finds `/agent`), finds a command by a word from its own description, and finds a model
+  by its provider (`/model gemini`); the palette's Latin and Cyrillic matching and its highlight
+  are unchanged. One behaviour moved: `istn` no longer finds "Installing the stack" — the house
+  threshold is 0.4, which keeps `устн`, `stakc` and `instaling` matching and still rejects `ba`
+  → "ab", while the 0.5 that `istn` needs would admit it. `fuse.js` loads with the palette and
+  the assistant route, not in the initial bundle.
+
+  **Operations:** `fuse.js` added to `@knowledge/web`.
+
+### Fixed
+
+- **`make dev`, `make setup` and every infra-mutating target (`infra-up*`, `infra-down`,
+  `infra-restart`, `infra-nuke`) refuse to run on the host that serves
+  production (#1626).** Compose derives the project name from the checkout directory, so on the Mac
+  mini a `make dev` joins the `knowledge` project the production compose file owns and tries to
+  reconcile it — recreating MinIO with the dev root user, which breaks the API's S3 access. A new
+  `check-dev-safe` preflight reads the project's containers and exits 2, before any `docker compose`
+  command, when one was created from the production file or when a running datastore's config hash
+  differs from `docker-compose.yml` while production app containers are present. A dev-only host
+  keeps working. Fixture tests: `scripts/check-dev-compose.test.sh`.
+
+- **An answer's expanded tool list names what each call touched instead of printing the model's raw
+  JSON (#1598).** A page read shows the page's title, a search its query, a web fetch the host and
+  path, a repository call its file path; the raw arguments stay behind an *Arguments* disclosure for
+  debugging. Inline chips carry the same summary in their tooltip instead of the JSON, a thread
+  recorded before the change shows the call's verb alone rather than a block of JSON, and the failure
+  tone and cross are unchanged.
+
 ## [0.66.0] — 2026-12-05
 
 ### Added
@@ -8894,7 +8989,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.66.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.67.0...HEAD
+[0.67.0]: https://github.com/hrustalq/knowledge/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/hrustalq/knowledge/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/hrustalq/knowledge/compare/v0.64.0...v0.65.0
 [0.64.0]: https://github.com/hrustalq/knowledge/compare/v0.63.0...v0.64.0

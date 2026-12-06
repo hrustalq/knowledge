@@ -207,7 +207,7 @@ function onDeleted() {
   <PageLayout v-if="!notesOn" variant="detail" :title="t('notes.title')">
     <PageState state="empty" :icon="NotebookPen" :title="t('notes.offTitle')" :description="t('notes.off')">
       <template #actions>
-        <RouterLink to="/settings/notes" class="text-primary text-sm font-medium underline-offset-4 hover:underline">
+        <RouterLink to="/settings/features" class="text-primary text-sm font-medium underline-offset-4 hover:underline">
           {{ t('notes.offAction') }}
         </RouterLink>
       </template>

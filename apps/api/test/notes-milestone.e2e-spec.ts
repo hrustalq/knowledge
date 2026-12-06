@@ -48,7 +48,7 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
  * every row and both graph stores' objects this file wrote.
  *
  * Needs `make infra-up` and a migrated database; not part of `make verify`:
- * `pnpm --filter @knowledge/api exec vitest run --config ./vitest.config.e2e.ts test/notes-milestone.e2e-spec.ts`
+ * `bunx --no-install --cwd apps/api vitest run --config ./vitest.config.e2e.ts test/notes-milestone.e2e-spec.ts`
  */
 
 type ChatRequest = {

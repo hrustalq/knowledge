@@ -4,7 +4,7 @@
  *
  * Checked here rather than by the root config because these are Vue files and
  * only a workspace that installs `vue` can parse them. Run via
- * `pnpm --filter @knowledge/ui run depcruise` (part of `make deps`).
+ * `bun run --filter @knowledge/ui depcruise` (part of `make deps`).
  */
 module.exports = {
   forbidden: [

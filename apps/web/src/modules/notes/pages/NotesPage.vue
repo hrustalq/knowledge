@@ -7,7 +7,7 @@
  * `meta.feature` and calls `GET /v1/notes` with no `workspaceId`: the API scopes
  * the list by owner alone. It exists only when `me.notesEnabled` is true (the
  * server's ceiling AND the person's own switch); with either off, every notes
- * route 404s, so a direct visit explains itself and links to `/settings/notes`
+ * route 404s, so a direct visit explains itself and links to `/settings/features`
  * rather than showing a raw refusal.
  *
  * Two narrowings, both server-side: `status`, and `unfiled` — a chip, never the
@@ -124,7 +124,7 @@ function clearFilters() {
     >
       <template #actions>
         <RouterLink
-          to="/settings/notes"
+          to="/settings/features"
           class="text-primary text-sm font-medium underline-offset-4 hover:underline"
         >
           {{ t('notes.offAction') }}

@@ -338,7 +338,7 @@ function onPreviewChanged() {
       </div>
     </div>
 
-    <div v-else-if="tab === 'quality'" :id="panelId('quality')" role="tabpanel" :aria-labelledby="tabId('quality')">
+    <div v-else-if="tab === 'quality'" :id="panelId('quality')" role="tabpanel" :aria-labelledby="tabId('quality')" class="flex min-w-0 flex-col gap-4">
       <QualityPanel
         :workspace-id="workspaceId"
         :project-id="projectId"

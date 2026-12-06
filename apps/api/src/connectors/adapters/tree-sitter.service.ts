@@ -8,9 +8,9 @@ import { Language, Parser, type Tree } from 'web-tree-sitter';
  *
  * ## Why the WASM binding and not the native one
  *
- * `tree-sitter` proper declares `"install": "node-gyp-build"`, and pnpm 10
- * blocks dependency build scripts unless a package is listed in
- * `pnpm-workspace.yaml`'s `onlyBuiltDependencies` — so the native route would
+ * `tree-sitter` proper declares `"install": "node-gyp-build"`, and Bun blocks
+ * dependency build scripts unless a package is listed in the root
+ * `package.json`'s `trustedDependencies` — so the native route would
  * install *silently unbuilt* and fail at first parse. It would also need
  * python3/make/g++ in `Dockerfile.api`, whose base stage carries only openssl
  * and ca-certificates, on a box that already caps the builder at 2560 MB

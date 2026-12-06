@@ -1,9 +1,15 @@
 <script setup lang="ts">
 /**
- * /settings/features (#604, #934): what this workspace is for, and which
- * sections it shows. Admin-only, like the PUTs behind it. The purpose is
- * advice: ticking a use previews the sections it suggests in the list below,
- * and the list stays the admin's to change before anything is saved.
+ * /settings/features (#604, #934): what this workspace is for, which sections it
+ * shows — and, since #1594, the person's own notes switch.
+ *
+ * Open to every member: the notes switch is the person's (docs/features/88 § The
+ * second opt-in is the person's), so it renders above the admin gate for
+ * everyone. The purpose, the sections and the voice switch stay the admin's;
+ * the page hides them from a member exactly as before, and the API refuses the
+ * writes either way. The purpose is advice: ticking a use previews the sections
+ * it suggests in the list below, and the list stays the admin's to change before
+ * anything is saved.
  */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -14,6 +20,7 @@ import { Textarea } from '@knowledge/ui/textarea'
 import { usePermission } from '@/stores/permissions'
 import { useFeaturesStore } from '@/stores/features'
 import FeatureSections from '../components/FeatureSections.vue'
+import NotesSwitch from '../components/NotesSwitch.vue'
 import PurposeUses from '../components/PurposeUses.vue'
 import VoiceRecognitionPanel from '../components/VoiceRecognitionPanel.vue'
 import { usePurposeDraft } from '../model/purpose-draft'
@@ -71,6 +78,12 @@ async function save() {
       <h1 class="font-display text-2xl font-bold tracking-tight">{{ t('features.title') }}</h1>
       <p class="kn-measure mt-0.5 text-sm text-muted-foreground">{{ t('features.subtitle') }}</p>
     </div>
+
+    <!-- The person's own switch, above the admin branch: a member must reach it.
+         Everything below stays the admin's — the branch is the gate for a member,
+         and the API refuses the PUTs either way. -->
+    <NotesSwitch />
+
     <p v-if="!isWorkspaceAdmin" class="text-sm text-muted-foreground">{{ t('features.adminOnly') }}</p>
 
     <form v-else class="space-y-8" @submit.prevent="save">

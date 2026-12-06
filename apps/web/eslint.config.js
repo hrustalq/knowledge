@@ -5,9 +5,9 @@
 // else.
 //
 // Existing violations live in eslint-suppressions.json — a shrink-only
-// baseline like `make deps-baseline`: `pnpm lint:i18n-baseline` prunes fixed
-// entries, and a NEW violation fails `make verify`. Never re-run
-// `--suppress-all` to hide one; translate it.
+// baseline like `make deps-baseline`: `bun run --filter @knowledge/web
+// lint:i18n-baseline` prunes fixed entries, and a NEW violation fails
+// `make verify`. Never re-run `--suppress-all` to hide one; translate it.
 import vueI18n from '@intlify/eslint-plugin-vue-i18n'
 import tseslint from 'typescript-eslint'
 import vueParser from 'vue-eslint-parser'

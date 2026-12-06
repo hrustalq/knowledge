@@ -9524,6 +9524,70 @@
         ]
       }
     },
+    "/v1/documents/nav": {
+      "get": {
+        "operationId": "DocumentsController_nav",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentNavResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Title index of every page the caller may open, for the ⌘P quick navigator",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/v1/documents/{id}": {
       "get": {
         "operationId": "DocumentsController_get",
@@ -49390,7 +49454,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.65.0",
+    "version": "0.66.0",
     "contact": {}
   },
   "tags": [],
@@ -65398,6 +65462,9 @@
           },
           "ok": {
             "type": "boolean"
+          },
+          "label": {
+            "type": "string"
           }
         },
         "required": [
@@ -70705,6 +70772,49 @@
           "depth",
           "nodes",
           "edges"
+        ]
+      },
+      "DocumentNavItem": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "documentId",
+          "title",
+          "projectId",
+          "parentId"
+        ]
+      },
+      "DocumentNavResponse": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentNavItem"
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "pages"
         ]
       },
       "DocumentPermissionsResponse": {

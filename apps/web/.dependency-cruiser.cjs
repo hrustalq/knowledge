@@ -4,12 +4,12 @@
  * docs/architecture/11-web-modules.md (#566).
  *
  * Existing violations are grandfathered in
- * `.dependency-cruiser-known-violations.json` (see `pnpm depcruise:baseline`).
+ * `.dependency-cruiser-known-violations.json` (see `bun run depcruise:baseline`).
  * The baseline is shrink-only: a fixed violation drops out of it and can never
  * come back, and a *new* violation of an already-baselined rule still fails.
  *
- * Paths are relative to this directory — run via `pnpm --filter @knowledge/web
- * run depcruise`, which sets the cwd.
+ * Paths are relative to this directory — run via `bun run --filter @knowledge/web
+ * depcruise`, which sets the cwd.
  */
 
 module.exports = {

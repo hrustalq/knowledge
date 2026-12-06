@@ -25,8 +25,9 @@ policy, commit format and the release runbook. Changelog entries follow
 
 ## Feature documentation
 
-Features 01–17 come from the original list in [`../features.md`](../features.md);
-18 onward were specified as the platform grew.
+Features 01–17 come from the original wishlist in
+[`features/00-wishlist.md`](features/00-wishlist.md); 18 onward were specified as
+the platform grew.
 
 | #   | Feature                                                                                                | Doc                                                                    | Status                      |
 | --- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | --------------------------- |

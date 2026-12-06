@@ -460,9 +460,12 @@ for (const [width, height] of WIDTHS) {
 
       await page.goto('/notes')
       await expect(page.locator(`a[href="/notes/${noteId}"]`)).toContainText(NOTE_TITLE)
-      // The visible tab read its own list, and the hidden one read nothing.
+      // Two facts, one count: the visible tab read its own list exactly once
+      // (so the zero below is not vacuous), and the hidden one read nothing. An
+      // exact one is what the measurement shows, and a second read of the
+      // visible list would be a refetch no case here asks for.
       const notesOnScreen = reads.notes()
-      expect(notesOnScreen, 'the notes tab never read its own list').toBeGreaterThan(0)
+      expect(notesOnScreen, 'the notes tab did not read its own list exactly once').toBe(1)
       expect(reads.memos(), 'the hidden recordings list was fetched on the notes tab').toBe(0)
 
       await page.getByRole('tab', { name: 'Memos' }).click()
@@ -470,7 +473,7 @@ for (const [width, height] of WIDTHS) {
       // The other way round: the recordings read once, and the now-hidden notes
       // list was not read again (`v-if` unmounts the body; nothing polls it).
       expect(reads.notes(), 'switching tabs re-read the hidden notes list').toBe(notesOnScreen)
-      expect(reads.memos(), 'the recordings tab never read its own list').toBeGreaterThan(0)
+      expect(reads.memos(), 'the recordings tab did not read its own list exactly once').toBe(1)
     })
 
     /* ------------------------------------------------------- availability */

@@ -295,7 +295,7 @@ test.describe('desktop 1440', () => {
     // Empty field: recents lead, commands follow, destinations last, and no
     // page group yet — the strip's tabs carry the same words, so the sections
     // are asserted by their group names.
-    await expect(page.getByText('Recent', { exact: true })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Recent' })).toBeVisible()
     await expect(page.getByRole('option', { name: /Deployment guide/ })).toBeVisible()
     await expect(page.getByRole('group', { name: 'Destinations' })).toBeVisible()
     await expect(page.getByRole('group', { name: 'Actions' })).toBeVisible()
@@ -408,6 +408,13 @@ test.describe('scope strip and commands', () => {
     await expect(page.getByRole('option', { name: /Deployment guide/ })).toHaveCount(0)
     // #1609's anchored field holds across a tab switch too.
     expect(await input.boundingBox()).toEqual(before)
+
+    // And this scope really lists destinations: with the field cleared, the
+    // rail's own row is there and neither a command nor a page is.
+    await input.fill('')
+    await expect(page.getByRole('option', { name: 'Settings', exact: true })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Actions' })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Pages' })).toHaveCount(0)
   })
 
   test('the Actions scope lists the whole catalogue and names its empty state', async ({ page }) => {
@@ -463,6 +470,12 @@ test.describe('scope strip and commands', () => {
 
     await expect(page.getByRole('dialog', { name: 'New page from template' })).toBeVisible()
     await expect(page.getByRole('dialog', { name: 'Go to…' })).toHaveCount(0)
+    // The issue's sentence, observed: focus lands in the new surface and not back
+    // on the palette's opener. (The gallery's own focus trap would also rescue a
+    // stolen focus, so this pins the outcome, not the suppression's mechanism.)
+    await expect(page.locator('#global-quick-nav-trigger')).not.toBeFocused()
+    const gallery = page.getByRole('dialog', { name: 'New page from template' })
+    expect(await gallery.evaluate((el) => el.contains(document.activeElement))).toBe(true)
     // Never two dialogs at once: the palette handed over, it did not stack.
     await expect(page.getByRole('dialog')).toHaveCount(1)
   })
@@ -573,6 +586,12 @@ test.describe('phone 390', () => {
     await expect(page.getByRole('tab', { name: 'Actions', exact: true })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('group', { name: 'Actions' })).toBeVisible()
     await expect(page.getByRole('option', { name: 'Search content', exact: true })).toBeVisible()
+
+    // Enlarged text may make the strip scroll — it must never clip a label:
+    // the content stays reachable through the strip's own horizontal scroll.
+    await page.addStyleTag({ content: 'html { font-size: 32px }' })
+    expect(await strip.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+    expect(await strip.evaluate((el) => getComputedStyle(el).overflowX)).toBe('auto')
   })
 })
 

@@ -154,12 +154,7 @@
       "actions": "Действия",
       "destinations": "Разделы",
       "scopeLabel": "Область поиска",
-      "scope": {
-        "all": "Все",
-        "pages": "Страницы",
-        "actions": "Действия",
-        "destinations": "Разделы"
-      },
+      "scopeAll": "Все",
       "noResults": "Ничего не найдено.",
       "noResultsPages": "Страницы не найдены.",
       "noResultsActions": "Действия не найдены.",

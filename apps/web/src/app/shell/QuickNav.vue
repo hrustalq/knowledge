@@ -90,12 +90,16 @@ const uid = useId()
 const panelId = `${uid}-panel`
 const tabId = (id: QuickNavScope) => `${uid}-tab-${id}`
 
-/** The strip's tabs, in reading order. No counts: the list is capped, so a count would lie. */
+/**
+ * The strip's tabs, in reading order. No counts: the list is capped, so a count
+ * would lie. A tab and the section heading under it name the same group, so
+ * they share a key — only `All` is a word of its own.
+ */
 const SCOPES: readonly { id: QuickNavScope; labelKey: string }[] = [
-  { id: 'all', labelKey: 'nav.quickNav.scope.all' },
-  { id: 'pages', labelKey: 'nav.quickNav.scope.pages' },
-  { id: 'actions', labelKey: 'nav.quickNav.scope.actions' },
-  { id: 'destinations', labelKey: 'nav.quickNav.scope.destinations' },
+  { id: 'all', labelKey: 'nav.quickNav.scopeAll' },
+  { id: 'pages', labelKey: 'nav.quickNav.pages' },
+  { id: 'actions', labelKey: 'nav.quickNav.actions' },
+  { id: 'destinations', labelKey: 'nav.quickNav.destinations' },
 ]
 
 /** The no-results line names the active scope; `All` stays neutral. */

@@ -154,12 +154,7 @@
       "actions": "Actions",
       "destinations": "Destinations",
       "scopeLabel": "Search scope",
-      "scope": {
-        "all": "All",
-        "pages": "Pages",
-        "actions": "Actions",
-        "destinations": "Destinations"
-      },
+      "scopeAll": "All",
       "noResults": "Nothing matches.",
       "noResultsPages": "No pages match.",
       "noResultsActions": "No actions match.",

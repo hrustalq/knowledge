@@ -268,9 +268,16 @@ describe('buildQuickNav actions', () => {
     expect(flat[QUICK_NAV_ACTION_LIMIT]!.kind).toBe('page')
   })
 
-  it('keeps the six commands when a query matches nothing else', () => {
+  it('pins the two bounds the issue fixed to the values the code uses', () => {
+    // The cases below assert against these constants, so this one is what stops
+    // the cap and the total from drifting away from 6 commands and 50 rows.
+    expect(QUICK_NAV_ACTION_LIMIT).toBe(6)
+    expect(QUICK_NAV_LIMIT).toBe(50)
+  })
+
+  it('answers a query that only matches commands with just those commands', () => {
     const sections = build('create', { scope: 'actions' })
-    expect(sections).toHaveLength(1)
-    expect(sections[0]!.rows.every((row) => row.kind === 'action')).toBe(true)
+    expect(sections.map((s) => s.key)).toEqual(['actions'])
+    expect(sections[0]!.rows.map((row) => row.key)).toEqual(['action:new-page', 'action:new-project'])
   })
 })

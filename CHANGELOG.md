@@ -91,6 +91,16 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **`make dev`, `make setup` and every infra-mutating target (`infra-up*`, `infra-down`,
+  `infra-restart`, `infra-nuke`) refuse to run on the host that serves
+  production (#1626).** Compose derives the project name from the checkout directory, so on the Mac
+  mini a `make dev` joins the `knowledge` project the production compose file owns and tries to
+  reconcile it — recreating MinIO with the dev root user, which breaks the API's S3 access. A new
+  `check-dev-safe` preflight reads the project's containers and exits 2, before any `docker compose`
+  command, when one was created from the production file or when a running datastore's config hash
+  differs from `docker-compose.yml` while production app containers are present. A dev-only host
+  keeps working. Fixture tests: `scripts/check-dev-compose.test.sh`.
+
 - **An answer's expanded tool list names what each call touched instead of printing the model's raw
   JSON (#1598).** A page read shows the page's title, a search its query, a web fetch the host and
   path, a repository call its file path; the raw arguments stay behind an *Arguments* disclosure for

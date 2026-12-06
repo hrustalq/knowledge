@@ -47,6 +47,11 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- **Dense knowledge graphs keep physics, drawing, camera and hit testing in one dedicated worker.**
+  Graphs with at least 500 projected nodes use OffscreenCanvas when available; smaller graphs retain the direct
+  Canvas2D path. Pointer input is coalesced, node positions stay off the message channel, previews and keyboard
+  links remain in Vue, stale replies are rejected, and a failed worker recovers through a fresh main-thread canvas.
+
 - **A page's Связи block renders every relation as a chip (#1599).** Each chip carries an icon for
   the target's kind, the target's name and the edge type, and a provenance card on hover, focus or
   tap with the extractor, its confidence and the snippet an inferred relation came from. A relation

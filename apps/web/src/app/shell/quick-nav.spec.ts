@@ -146,7 +146,9 @@ describe('buildQuickNav', () => {
 
   it('caps the palette at fifty rows, pages before destinations', () => {
     const manyPages = Array.from({ length: 60 }, (_, i) => page({ documentId: `p-${i}`, title: `Page ${String(i).padStart(2, '0')}` }))
-    const manyDestinations = Array.from({ length: 10 }, (_, i) => destination(`Dest ${i}`))
+    // The destinations match the same word, so "pages first" is what keeps them
+    // off the list — with a query that skips them the case would prove nothing.
+    const manyDestinations = Array.from({ length: 10 }, (_, i) => destination(`Page ${i} link`, `/page-${i}`))
     const sections = build('page', { pages: manyPages, actions: [], destinations: manyDestinations })
     expect(rows(sections)).toHaveLength(QUICK_NAV_LIMIT)
     expect(rows(sections).every((row) => row.kind === 'page')).toBe(true)

@@ -385,8 +385,11 @@ function runAction(id: string) {
   const runner = runners[id]
   if (!runner) return
   takeover = TAKEOVER.has(id) ? runner : null
-  if (!takeover) runner()
+  // Close first, always: a command that navigates keeps the palette's existing
+  // close-then-push order, and a takeover is run by the dialog's own close
+  // handler, once the palette is gone.
   nav.close()
+  if (!takeover) runner()
 }
 
 function activate(row: QuickNavRow) {

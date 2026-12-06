@@ -17,6 +17,15 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The ⌘P quick navigator gains sections, scope tabs and runnable commands (#1620).** Each
+  result group is separated by a hairline and the strip under the field narrows the list to
+  *All · Pages · Actions · Destinations* without clearing the query. Six commands run from
+  the palette — new page, new page from template, import, new project, merge requests and
+  content search — matched by their label and by synonyms in either script (`create` finds
+  *New page*, «создать» finds «Новая страница»), gated exactly like the buttons they stand
+  for, and an action that opens another surface hands focus to it instead of back to the
+  topbar trigger.
+
 - **Your active-session lists gain a search field once they hold more than ten sessions (#1601).**
   The profile's “Where you are signed in” card and the admin console's user page filter the rows by
   device, sign-in method, provider and IP as you type, case-insensitively; ten or fewer sessions

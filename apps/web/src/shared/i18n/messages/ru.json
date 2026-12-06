@@ -145,14 +145,31 @@
     "searchPagesPlaceholder": "Поиск по страницам…",
     "quickNav": {
       "title": "Перейти…",
-      "description": "Поиск по страницам и разделам с нескольких букв.",
-      "placeholder": "Поиск по страницам и разделам…",
-      "open": "Перейти к странице или разделу (⌘P)",
+      "description": "Поиск по страницам, действиям и разделам с нескольких букв.",
+      "placeholder": "Поиск по страницам, действиям и разделам…",
+      "open": "Перейти к странице, действию или разделу (⌘P)",
       "kbd": "⌘P",
       "recent": "Недавние",
       "pages": "Страницы",
+      "actions": "Действия",
       "destinations": "Разделы",
-      "noResults": "Ничего не найдено."
+      "scopeLabel": "Область поиска",
+      "scopeAll": "Все",
+      "noResults": "Ничего не найдено.",
+      "noResultsPages": "Страницы не найдены.",
+      "noResultsActions": "Действия не найдены.",
+      "noResultsDestinations": "Разделы не найдены.",
+      "action": {
+        "searchContent": "Поиск по содержимому"
+      },
+      "keywords": {
+        "newPage": "создать документ, создать страницу, новая страница, пустая страница, create document, create a page, blank page",
+        "newPageTemplate": "шаблон, из шаблона, создать из шаблона, create from template, new from template",
+        "import": "загрузить, загрузка, импорт, импортировать, upload, import file",
+        "newProject": "создать проект, новый проект, create project, new project",
+        "mergeRequests": "ревью, код-ревью, запрос на слияние, слияние, review, code review, pull request",
+        "searchContent": "поиск, найти, полнотекстовый поиск, search, find, full text"
+      }
     },
     "logOut": "Выйти",
     "noRole": "без роли",

@@ -145,14 +145,31 @@
     "searchPagesPlaceholder": "Search pages…",
     "quickNav": {
       "title": "Go to…",
-      "description": "Search pages and destinations with a few letters.",
-      "placeholder": "Search pages and destinations…",
-      "open": "Go to a page or destination (⌘P)",
+      "description": "Search pages, commands and destinations with a few letters.",
+      "placeholder": "Search pages, commands and destinations…",
+      "open": "Go to a page, command or destination (⌘P)",
       "kbd": "⌘P",
       "recent": "Recent",
       "pages": "Pages",
+      "actions": "Actions",
       "destinations": "Destinations",
-      "noResults": "No pages or destinations match."
+      "scopeLabel": "Search scope",
+      "scopeAll": "All",
+      "noResults": "Nothing matches.",
+      "noResultsPages": "No pages match.",
+      "noResultsActions": "No actions match.",
+      "noResultsDestinations": "No destinations match.",
+      "action": {
+        "searchContent": "Search content"
+      },
+      "keywords": {
+        "newPage": "create document, create a page, new document, blank page, создать документ, создать страницу, новая страница, пустая страница",
+        "newPageTemplate": "create from template, new from template, шаблон, из шаблона, создать из шаблона",
+        "import": "upload, import file, загрузить, загрузка, импорт, импортировать",
+        "newProject": "create project, new project, создать проект, новый проект",
+        "mergeRequests": "review, code review, pull request, ревью, код-ревью, запрос на слияние, слияние",
+        "searchContent": "search, find, full text, поиск, найти, полнотекстовый поиск"
+      }
     },
     "logOut": "Log out",
     "noRole": "no role",

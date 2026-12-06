@@ -26,7 +26,7 @@ make dev     # infra + api :3000 + web :5173 + admin :5174 + ingestion worker
 
 - Web: <http://localhost:5173>
 - API docs (Swagger): <http://localhost:3000/docs>
-- Admin console: <http://localhost:5173/admin> (the admin app itself serves `:5174`)
+- Admin console: <http://localhost:5173/admin> (the web app proxies `/admin` to the admin app on `:5174`)
 
 `make dev` refuses to start on a host where the `knowledge` Compose project is
 production; see [Troubleshooting](#troubleshooting).

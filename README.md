@@ -35,7 +35,7 @@ through branches and merge requests.
 ### [Collaboration and notifications](features.md)
 - Comments and threads
 - Activity feed
-- Notifications
+- Email and in-app notifications
 - Real-time co-editing
 - Chat bots
 ### [AI, agents and memory](features.md)
@@ -45,7 +45,7 @@ through branches and merge requests.
 - Learning loop
 - MCP tools and skills
 ### [Integrations and import](features.md)
-- Connectors
+- External system connectors
 - Document import
 - GitHub integration
 - Tracker handoff
@@ -54,7 +54,7 @@ through branches and merge requests.
 - Admin console
 - Usage analytics
 - Share links and sites
-- Export
+- ZIP, HTML and PDF export
 - Enterprise SSO and SCIM
 
 ## Quick start
@@ -63,12 +63,12 @@ Requires Bun, Node >= 22, Docker Compose and `make`.
 
 ```bash
 make setup   # env files -> bun install -> infra -> migrations -> build
-make dev     # infra + api :3000 + web :5173 + admin :5174 + worker
+make dev     # infra + api :3000 + web :5173 + admin :5174 (open :5173/admin) + worker
 ```
 
 - Web: <http://localhost:5173>
 - API docs: <http://localhost:3000/docs>
-- Admin: <http://localhost:5173/admin>
+- Admin: <http://localhost:5173/admin> (the web app proxies `/admin` to the admin app on `:5174`)
 - Full setup guide: [configuration.md](configuration.md)
 
 ## Documentation

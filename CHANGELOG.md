@@ -91,7 +91,8 @@ in the pull request that introduces them — see
 
 ### Fixed
 
-- **`make dev`, `make setup` and every `infra-*` target refuse to run on the host that serves
+- **`make dev`, `make setup` and every infra-mutating target (`infra-up*`, `infra-down`,
+  `infra-restart`, `infra-nuke`) refuse to run on the host that serves
   production (#1626).** Compose derives the project name from the checkout directory, so on the Mac
   mini a `make dev` joins the `knowledge` project the production compose file owns and tries to
   reconcile it — recreating MinIO with the dev root user, which breaks the API's S3 access. A new

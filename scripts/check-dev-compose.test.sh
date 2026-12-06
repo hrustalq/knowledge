@@ -57,6 +57,12 @@ fake_docker() {
     cat >"$dir/docker" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$DEV_FAKE_DOCKER_LOG"
+case " $* " in
+    *" up "*|*" down "*|*" restart "*|*" stop "*|*" rm "*|*" kill "*|*" create "*|*" start "*|*" run "*|*" exec "*)
+        printf 'fake docker: mutating command refused: %s\n' "$*" >&2
+        exit 3
+        ;;
+esac
 hash_arg=
 for arg in "$@"; do
     case "$arg" in
@@ -114,10 +120,12 @@ run_guard() {
     CODE=$?
 }
 
-# only_read_calls passes when every docker invocation in this case asked for a
-# config hash — no up/down/restart/stop/rm/ps reached a docker binary.
+# only_read_calls passes when every docker invocation in this case was a bare
+# `compose … config --hash=<service>` — no up/down/restart/stop/rm, and no
+# mutating verb hiding beside a --hash argument.
 only_read_calls() {
-    [ ! -s "$CALLS" ] || ! grep -qv -- '--hash=' "$CALLS"
+    [ ! -s "$CALLS" ] && return 0
+    ! grep -qvE '^compose .* config --hash=[a-z]+$' "$CALLS"
 }
 
 say() { printf '%s\n' "$*"; }
@@ -155,6 +163,22 @@ row knowledge-arcadedb-1 arcadedb running "$ARCADE_DEV" "$DEV_FILE" >>"$FIXTURE"
 run_guard "$FIXTURE" "$FAKE_BIN"
 ok 'clean dev project → exit 0' [ "$CODE" -eq 0 ]
 ok 'says it is safe to proceed' grep -q 'safe to proceed' "$OUT"
+ok 'reads config only — no mutating compose call' only_read_calls
+
+# ---------------------------------------------------------------- case 2b
+say '— production app containers present, every datastore in step'
+FIXTURE="$TMP/prod-clean.tsv"
+: >"$FIXTURE"
+row knowledge-api-1 api running f3cf40715d71 "$DEV_FILE" >>"$FIXTURE"
+row knowledge-web-1 web running 7c0e6b694ebe "$DEV_FILE" >>"$FIXTURE"
+row knowledge-postgres-1 postgres running "$PG_DEV" "$DEV_FILE" >>"$FIXTURE"
+row knowledge-minio-1 minio running "$MINIO_DEV" "$DEV_FILE" >>"$FIXTURE"
+row knowledge-redis-1 redis running "$REDIS_DEV" "$DEV_FILE" >>"$FIXTURE"
+row knowledge-arcadedb-1 arcadedb running "$ARCADE_DEV" "$DEV_FILE" >>"$FIXTURE"
+
+run_guard "$FIXTURE" "$FAKE_BIN"
+ok 'prod app + matching hashes → exit 0' [ "$CODE" -eq 0 ]
+ok 'hashed every datastore' [ "$(grep -c -- '--hash=' "$CALLS")" -eq 4 ]
 ok 'reads config only — no mutating compose call' only_read_calls
 
 # ---------------------------------------------------------------- case 3

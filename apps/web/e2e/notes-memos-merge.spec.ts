@@ -177,9 +177,6 @@ async function expectNoSidewaysScroll(page: Page, width: number): Promise<void> 
   )
 }
 
-/** The URL's `tab` parameter, or null when the default tab wrote none. */
-const tabParam = (page: Page): string | null => new URL(page.url()).searchParams.get('tab')
-
 /* ---------------------------------------------------------------- the setup */
 
 /** The active workspace and project, as the server render (cookie) and the client (`localStorage`) both resolve them. */
@@ -282,7 +279,7 @@ for (const [width, height] of WIDTHS) {
       }
 
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Notes & recordings')
-      expect(tabParam(page), 'the default tab wrote ?tab=').toBeNull()
+      await expect(page, 'the default tab wrote ?tab=').not.toHaveURL(/[?&]tab=/)
 
       const notesTab = page.getByRole('tab', { name: 'Notes' })
       const memosTab = page.getByRole('tab', { name: 'Memos' })
@@ -306,7 +303,7 @@ for (const [width, height] of WIDTHS) {
       // The default tab clears the parameter, and each switch replaces: Back
       // leaves the page rather than walking the tabs tried on the way here.
       await notesTab.click()
-      expect(tabParam(page), 'the default tab did not clear ?tab=').toBeNull()
+      await expect(page, 'the default tab did not clear ?tab=').not.toHaveURL(/[?&]tab=/)
       await memosTab.click()
       await expect(page).toHaveURL(/\?tab=memos$/)
       await page.goBack()
@@ -326,8 +323,13 @@ for (const [width, height] of WIDTHS) {
       await expect(search).toBeVisible()
 
       // Search is the owner's own index (`/v1/notes/search`), not page search:
-      // a typed token reaches the row the browse list already showed.
-      const searched = page.waitForResponse((res) => apiPath(new URL(res.url())) === '/v1/notes/search')
+      // a typed token reaches the row the browse list already showed, and the
+      // answer is the one the typed token asked for — an ignored field would
+      // otherwise leave the browse list on screen and pass.
+      const searched = page.waitForResponse((res) => {
+        const url = new URL(res.url())
+        return apiPath(url) === '/v1/notes/search' && url.searchParams.get('q') === NOTE_TOKEN
+      })
       await search.fill(NOTE_TOKEN)
       expect((await searched).ok(), 'GET /v1/notes/search refused the query').toBe(true)
       await expect(row).toContainText(NOTE_TITLE)

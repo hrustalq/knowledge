@@ -24,7 +24,7 @@ import type { GraphService } from '../src/graph/graph.service.js';
  *    personal bank, and retains its outcome to the project bank.
  *
  * Needs `make infra-up`. Not part of `make verify`:
- * `pnpm --filter @knowledge/api run test:e2e agent-memory-runtime`.
+ * `bun run --filter @knowledge/api test:e2e agent-memory-runtime`.
  */
 
 const WS = '11670000-0000-4167-8167-000000000001';

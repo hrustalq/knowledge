@@ -77,8 +77,8 @@ function destinationFor(fd: number, sync: boolean): DestinationStream {
  *
  * pino-pretty is imported directly and used as a stream rather than through
  * pino's `transport` option: that spawns a worker thread which resolves the
- * module by name, and name resolution from a worker is exactly what pnpm's
- * strict, non-hoisted node_modules layout makes unreliable.
+ * module by name, and name resolution from a worker is exactly what an
+ * isolated, non-hoisted node_modules layout makes unreliable.
  */
 function prettyStream(fd: number): DestinationStream {
   return pinoPretty({

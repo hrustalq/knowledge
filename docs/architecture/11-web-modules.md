@@ -294,7 +294,7 @@ forbids. Both now take registrations instead:
 | a component several modules use, without a domain       | `@knowledge/ui` if a second app would render it too (`packages/ui/src/layout/` for page chrome, its own folder for a primitive), else `shared/` |
 | a composite block the shell mounts                      | `widgets/<w>/`, exported from its `index.ts`                 |
 | a component the shell mounts from a module              | the module, exported from its `index.ts`                     |
-| a shadcn-vue primitive                                  | `packages/ui/src/<name>/` (`pnpm exec shadcn-vue add <name>` from `packages/ui` writes there; fix its `cn` import, [`conventions.md` Gotchas](conventions.md#gotchas)) |
+| a shadcn-vue primitive                                  | `packages/ui/src/<name>/` (`bunx shadcn-vue add <name>` from `packages/ui` writes there; fix its `cn` import, [`conventions.md` Gotchas](conventions.md#gotchas)) |
 | a composable for one feature                            | `modules/<m>/model/`                                         |
 | a composable several modules use, with a domain         | `entities/<d>/model/`                                        |
 | a composable with no domain (`useCopy`)                 | `shared/composables/`                                        |

@@ -3,9 +3,13 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-API := pnpm --filter @knowledge/api
-WEB := pnpm --filter @knowledge/web
-ADMIN := pnpm --filter @knowledge/admin
+API := bun run --filter @knowledge/api
+WEB := bun run --filter @knowledge/web
+ADMIN := bun run --filter @knowledge/admin
+# Runs a binary from apps/api's own node_modules (the local Prisma CLI), with
+# that package as the working directory. `--no-install` keeps a missing CLI a
+# failure instead of a download of whatever version npm currently serves.
+API_EXEC := bunx --no-install --cwd apps/api
 COMPOSE := docker compose
 ENV_FILES := .env apps/api/.env
 
@@ -18,10 +22,10 @@ help: ## Show this help
 
 .PHONY: setup
 setup: env-init ## First-time setup: env files, deps, infra, migrations, build
-	pnpm install
+	bun install
 	$(MAKE) infra-up
 	$(MAKE) db-migrate
-	pnpm build
+	bun run build
 	@echo "✔ Setup complete. Run 'make dev' — starts infra + api + web + worker."
 
 # ---------------------------------------------------------------- dev
@@ -40,35 +44,35 @@ DEV_ENV := NODE_OPTIONS="$(strip $(DEV_NODE_OPTIONS))" $(if $(CA_BUNDLE),NODE_EX
 
 .PHONY: dev
 dev: infra-up ## Start EVERYTHING for dev: infra containers + api (:3000) + web (:5173) + admin (:5174, open :5173/admin) + worker, watch mode
-	$(DEV_ENV) pnpm exec turbo run dev dev:worker
+	$(DEV_ENV) bunx --no-install turbo run dev dev:worker
 
 .PHONY: dev-api
 dev-api: ## Run only the NestJS API in watch mode
-	$(DEV_ENV) $(API) run dev
+	$(DEV_ENV) $(API) dev
 
 .PHONY: dev-web
 dev-web: ## Run only the SSR frontend in dev mode
-	$(DEV_ENV) $(WEB) run dev
+	$(DEV_ENV) $(WEB) dev
 
 .PHONY: dev-admin
 dev-admin: ## Run only the admin console (#1236) on :5174; open it as :5173/admin (needs dev-web for /login)
-	$(DEV_ENV) $(ADMIN) run dev
+	$(DEV_ENV) $(ADMIN) dev
 
 .PHONY: dev-worker
 dev-worker: ## Run only the ingestion worker in watch mode (already part of 'make dev')
-	$(DEV_ENV) $(API) run dev:worker
+	$(DEV_ENV) $(API) dev:worker
 
 .PHONY: dev-learner
 dev-learner: ## Run the learner (#305) in watch mode; idles unless LEARNER_ENABLED=true (needs infra up)
-	$(DEV_ENV) $(API) run dev:learner
+	$(DEV_ENV) $(API) dev:learner
 
 .PHONY: dev-git
 dev-git: ## Run the git remote (#636) on :3002 in watch mode; 404s unless GIT_REMOTE_ENABLED=true (needs infra up + git)
-	$(DEV_ENV) $(API) run dev:git
+	$(DEV_ENV) $(API) dev:git
 
 .PHONY: dev-mcp
 dev-mcp: ## Run the MCP server (stdio) in watch mode (needs infra up)
-	$(DEV_ENV) $(API) run dev:mcp
+	$(DEV_ENV) $(API) dev:mcp
 
 .PHONY: ca-add
 ca-add: ## Add a host's missing TLS intermediate to certs/extra-ca.pem: make ca-add host=confluence.rolf.ru
@@ -101,39 +105,39 @@ kill-all: kill infra-down ## Kill dev processes AND stop infra containers
 
 .PHONY: build
 build: ## Build all apps and packages
-	pnpm build
+	bun run build
 
 .PHONY: lint
 lint: ## Lint all workspaces
-	pnpm lint
+	bun run lint
 
 .PHONY: typecheck
 typecheck: ## Typecheck all workspaces
-	pnpm typecheck
+	bun run typecheck
 
 .PHONY: test
-test: ## Run the vitest unit suites (e2e needs infra: $(API) run test:e2e)
-	pnpm test
+test: ## Run the vitest unit suites (e2e needs infra: $(API) test:e2e)
+	bun run test
 
 .PHONY: deps
 deps: ## Validate the dependency graph (process boundaries, layering, cycles)
-	pnpm run depcruise
+	bun run depcruise
 
 .PHONY: deps-baseline
 deps-baseline: ## Re-record apps/web's known violations (shrink-only: never grows)
-	$(WEB) run depcruise:baseline
+	$(WEB) depcruise:baseline
 
 .PHONY: deps-graph
 deps-graph: ## Render dependency graphs to apps/*/dependency-graph.svg (needs graphviz)
-	$(API) run depcruise:graph
-	$(WEB) run depcruise:graph
+	$(API) depcruise:graph
+	$(WEB) depcruise:graph
 
 .PHONY: verify
 verify: db-generate lint typecheck deps test ## Pre-push gate: everything in `check` except build and its bundle budget (.husky/pre-push)
 
 .PHONY: bundle-budget
 bundle-budget: ## Fail if a web entry's initial, uncompressed JS exceeds its budget (the reader per view: share, site)
-	$(WEB) run check:bundle
+	$(WEB) check:bundle
 
 .PHONY: check
 check: lint typecheck deps test build bundle-budget ## Lint + typecheck + dependency rules + tests + build + bundle budget (CI gate)
@@ -142,27 +146,27 @@ check: lint typecheck deps test build bundle-budget ## Lint + typecheck + depend
 backtest: ## Retrieval/pipeline backtest. ARGS="--generate --limit 120" | "--report" | "--export-feedback --workspace <id> --out fb.ndjson" | "--feedback fb.ndjson --k 10" | "--captures --workspace <id>" | "--learner"
 	@# Runs the built output rather than the source: Node's type stripping emits
 	@# no decorator metadata, and Nest's DI needs it to construct SearchService.
-	$(API) run build
-	$(API) exec node dist/scripts/backtest.main.js $(ARGS)
+	$(API) build
+	cd apps/api && node dist/scripts/backtest.main.js $(ARGS)
 
 .PHONY: tune
 tune: ## Propose search knobs (rrfK, trust weights) and capture thresholds from the backtest datasets; writes no setting (#305). ARGS="--workspace <id>" | "--feedback fb.ndjson"
-	$(API) run build
-	$(API) exec node dist/scripts/backtest.main.js --tune $(ARGS)
+	$(API) build
+	cd apps/api && node dist/scripts/backtest.main.js --tune $(ARGS)
 
 .PHONY: collab-load
 collab-load: ## Shared-draft load test against running APIs (#80). ARGS="--docs 50 --peers 5 --seconds 60 --api http://localhost:3000,http://localhost:3001"
-	$(API) exec node test/collab-load.ts $(ARGS)
+	cd apps/api && node test/collab-load.ts $(ARGS)
 
 .PHONY: graph-live-backfill
 graph-live-backfill: ## One-time (#83, #81): stamp each page's live revision and valid time in ArcadeDB/OpenSearch. ARGS="--workspace <id>" | "--dry-run"
-	$(API) run build
-	$(API) exec node dist/scripts/graph-live-backfill.main.js $(ARGS)
+	$(API) build
+	cd apps/api && node dist/scripts/graph-live-backfill.main.js $(ARGS)
 
 .PHONY: page-links-backfill
 page-links-backfill: ## One-time (#673): record the links on every page's indexed head, for backlinks. ARGS="--workspace <id>" | "--dry-run"
-	$(API) run build
-	$(API) exec node dist/scripts/page-links-backfill.main.js $(ARGS)
+	$(API) build
+	cd apps/api && node dist/scripts/page-links-backfill.main.js $(ARGS)
 
 .PHONY: clean
 clean: ## Remove build artifacts and turbo cache
@@ -177,20 +181,20 @@ clean-all: clean ## Also remove node_modules everywhere
 
 .PHONY: api-schema
 api-schema: ## Generate the OpenAPI schema from the NestJS app -> apps/api/openapi.json (no server needed)
-	$(API) run generate:contract-schemas
-	$(API) run build
+	$(API) generate:contract-schemas
+	$(API) build
 	node --env-file=apps/api/.env apps/api/dist/scripts/generate-openapi.main.js --out apps/api/openapi.json
 
 .PHONY: api-client
 api-client: api-schema docs-reference ## Regenerate the typed client both web apps share: schema -> openapi-typescript -> packages/api-client/src/schema.d.ts
-	pnpm --filter @knowledge/api-client run generate
-	$(WEB) run typecheck
-	$(ADMIN) run typecheck
+	bun run --filter @knowledge/api-client generate
+	$(WEB) typecheck
+	$(ADMIN) typecheck
 	@echo "✔ typed client regenerated — commit apps/api/openapi.json + packages/api-client/src/schema.d.ts + reference.generated.json"
 
 .PHONY: docs-reference
 docs-reference: ## Regenerate the docs page's endpoint + MCP tables from openapi.json, the controllers and mcp.service.ts
-	$(WEB) run generate:docs
+	$(WEB) generate:docs
 
 # ---------------------------------------------------------------- infra (docker)
 
@@ -249,43 +253,43 @@ infra-nuke: ## DESTRUCTIVE: stop infra and delete ALL data volumes (pg, minio, a
 
 .PHONY: db-migrate
 db-migrate: ## Apply pending migrations to the local DB (creates one if schema drifted)
-	$(API) exec prisma migrate dev
+	$(API_EXEC) prisma migrate dev
 
 .PHONY: db-migrate-new
 db-migrate-new: ## Prepare a named migration: make db-migrate-new name=add_tags
 	@[ -n "$(name)" ] || (echo "Usage: make db-migrate-new name=<migration_name>"; exit 1)
-	$(API) exec prisma migrate dev --name $(name)
+	$(API_EXEC) prisma migrate dev --name $(name)
 
 .PHONY: db-migrate-deploy
 db-migrate-deploy: ## Apply committed migrations only (no generation) — prod-style
-	$(API) exec prisma migrate deploy
+	$(API_EXEC) prisma migrate deploy
 
 .PHONY: db-migrate-status
 db-migrate-status: ## Show migration status vs local DB
-	$(API) exec prisma migrate status
+	$(API_EXEC) prisma migrate status
 
 .PHONY: db-generate
 db-generate: ## Regenerate the Prisma client from schema.prisma
-	$(API) exec prisma generate
+	$(API_EXEC) prisma generate
 
 .PHONY: db-reset
 db-reset: ## DESTRUCTIVE: drop & recreate DB, replay all migrations
-	$(API) exec prisma migrate reset --force
+	$(API_EXEC) prisma migrate reset --force
 
 .PHONY: db-studio
 db-studio: ## Open Prisma Studio on the local DB
-	$(API) exec prisma studio
+	$(API_EXEC) prisma studio
 
 .PHONY: mail-test
 mail-test: ## Send one message through MAIL_TRANSPORT and report the result: make mail-test to=you@x.dev
 	@[ -n "$(to)" ] || (echo "Usage: make mail-test to=<email>"; exit 1)
-	$(API) run build >/dev/null
+	$(API) build >/dev/null
 	node --env-file=apps/api/.env apps/api/dist/scripts/send-test-mail.main.js --to $(to)
 
 .PHONY: auth-bootstrap
 auth-bootstrap: ## Phase 5: create user + API key + workspace membership: make auth-bootstrap email=you@x.dev [workspace_id=<uuid>] [role=admin] [operator=true]
 	@[ -n "$(email)" ] || (echo "Usage: make auth-bootstrap email=<email> [workspace_id=] [role=] [operator=]"; exit 1)
-	$(API) run build >/dev/null
+	$(API) build >/dev/null
 	node --env-file=apps/api/.env apps/api/dist/scripts/bootstrap-auth.main.js --email $(email) \
 	    $(if $(workspace_id),--workspace-id $(workspace_id),) $(if $(role),--role $(role),) $(if $(operator),--operator $(operator),)
 

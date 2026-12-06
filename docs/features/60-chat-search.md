@@ -336,7 +336,7 @@ chat window.
     read key, under the caller's scope.
 
   The buffer's guard spec, `chat-buffer.spec.ts`, is unchanged.
-- e2e against live infra (`pnpm --filter @knowledge/api run test:e2e`, not in
+- e2e against live infra (`bun run --filter @knowledge/api test:e2e`, not in
   CI; needs the embeddings provider `apps/api/.env` names):
   - `chat-search.e2e-spec.ts`: real people with real keys, five bindings. A
     restricted project's chat is found by its grantee and hidden from a member

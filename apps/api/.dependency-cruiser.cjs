@@ -20,8 +20,8 @@
  * thing that can express "not even indirectly", which is what these invariants
  * actually are.
  *
- * Paths are relative to this directory — run via `pnpm --filter @knowledge/api
- * run depcruise`, which sets the cwd.
+ * Paths are relative to this directory — run via `bun run --filter @knowledge/api
+ * depcruise`, which sets the cwd.
  */
 
 /** Feature directories: everything that is not the base/leaf layer. */

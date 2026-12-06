@@ -8,10 +8,36 @@ file covers only **process**: how a change travels from a branch to production.
 ## Setup
 
 ```bash
-make setup   # env files -> pnpm install -> infra -> migrations -> build
+make setup   # env files -> bun install -> infra -> migrations -> build
 make dev     # infra + api :3000 (/docs) + web :5173 + ingestion worker
 make help    # everything else
 ```
+
+## Dependency install notes
+
+Bun 1.4.5 is the package manager — pinned by `packageManager`, and by
+`oven-sh/setup-bun` in CI and the `oven/bun` image in every Dockerfile. Node stays
+the runtime: nothing here runs `bun test`, `bun build` or `bun` as the server.
+`bun.lock` is the only lockfile, and three decisions in the root `package.json`
+are deliberate:
+
+- **`overrides`: `@fast-csv/*>@types/node` pinned to `^24`.** exceljs's fast-csv
+  declares `@types/node@14` as a runtime dependency; left alone it becomes the
+  hoisted `@types/node` that every buildless package typechecks against, and
+  `@types/node@14` has no `import.meta.dirname`. Pin it to the version the apps use.
+- **`trustedDependencies`** is the allowlist of packages whose install scripts
+  run: `@prisma/client`, `@prisma/engines`, `msgpackr-extract`, `prisma`,
+  `vue-demi`. Bun blocks every other postinstall, which is why `bun pm untrusted`
+  is expected to answer exactly two names:
+  - `@scarf/scarf` — its install script is download telemetry, collected from CI
+    and image builds (#1111).
+  - `onnxruntime-node` (1.31.1, #1557) — the tarball already carries every CPU
+    binary this deployment's platforms need; the postinstall only downloads the
+    CUDA execution-provider binaries, which neither the image nor the runner
+    uses. A GPU build would move it into `trustedDependencies` in the same change.
+
+Both are recorded here rather than as a comment in a lockfile because Bun's lock
+is generated: a note added to `bun.lock` would vanish on the next install.
 
 ## Branch policy
 

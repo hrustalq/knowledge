@@ -18,7 +18,7 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
  * vitest worker cannot carry it into another spec.
  *
  * Needs `make infra-up` and a migrated database; not part of `make verify`:
- * `pnpm --filter @knowledge/api exec vitest run --config ./vitest.config.e2e.ts test/admin-notes-enabled.e2e-spec.ts`
+ * `bunx --no-install --cwd apps/api vitest run --config ./vitest.config.e2e.ts test/admin-notes-enabled.e2e-spec.ts`
  */
 describe('the admin notes read with the ceiling on (e2e, #1517)', () => {
   const nonce = randomBytes(4).toString('hex');

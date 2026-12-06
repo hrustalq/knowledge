@@ -6,7 +6,7 @@
 # which only takes promotions from `dev` (CONTRIBUTING.md#release).
 version: 2
 updates:
-  - package-ecosystem: npm # pnpm workspace: root package.json + pnpm-lock.yaml
+  - package-ecosystem: bun # Bun workspace: root package.json + bun.lock
     directory: /
     target-branch: dev
     schedule:

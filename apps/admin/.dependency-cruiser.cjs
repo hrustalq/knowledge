@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * Rules for the admin console (#1236). Run via `pnpm --filter @knowledge/admin
- * run depcruise` (part of `make deps`).
+ * Rules for the admin console (#1236). Run via `bun run --filter @knowledge/admin
+ * depcruise` (part of `make deps`).
  *
  * The layers are apps/web's (docs/architecture/11), so a file goes where it
  * would go there:

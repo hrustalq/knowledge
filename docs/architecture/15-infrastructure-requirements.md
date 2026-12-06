@@ -109,13 +109,13 @@ The MCP server is not a process: `POST /v1/mcp` is served by `api`, and
 | --- | --- | --- |
 | OS | macOS (Apple Silicon, reference: 15.3.1) or Linux x86_64/arm64 | The repo is developed on macOS; the Dockerfiles build Linux images and nothing in the toolchain is platform-specific. Windows is untested (WSL2 should work). |
 | Node.js | **>= 22** (`package.json` `engines`); 22.15+ recommended | `make dev` probes for `--use-system-ca` and adds it only when Node supports the flag (22.15+). Without it, a connector pointed at a TLS endpoint signed by a corporate CA fails with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. |
-| pnpm | **10.30.1**, exactly | Pinned by `packageManager`; no `corepack` on this Node install, so install pnpm directly. A different pnpm resolves a different lockfile layout. |
+| Bun | **1.4.5**, exactly | The package manager, pinned by `packageManager` and by `oven-sh/setup-bun` in CI. A different Bun resolves a different lockfile layout. Node stays the runtime — `bun test`/`bun build` are never used. |
 | Docker | Docker Desktop or Colima, with Docker Compose v2 | Four datastores plus optional nodes. Colima is what production used on the Mac mini; either is fine locally. |
 | make | GNU Make 3.x | The root `Makefile` is the entry point, and `SHELL := /bin/bash` — bash is required (macOS `/bin/sh` is not enough). |
 | git | 2.x | `make setup` runs `husky`; the git remote feature shells out to `git` at runtime in dev. |
 | Free disk | see 3.2 | |
 
-Measured on the reference workstation: Node v22.22.0, pnpm 10.30.1, GNU Make
+Measured on the reference workstation: Node v22.22.0, Bun 1.4.5, GNU Make
 3.81, git 2.39.5, macOS 15.3.1.
 
 ### 3.2 Disk
@@ -125,7 +125,7 @@ The weight is `node_modules` and Docker images.
 
 | Item | Size | Basis |
 | --- | --- | --- |
-| pnpm install + store | ~3 GiB | estimate: `pnpm-lock.yaml` resolves 1,717 package entries; a monorepo of this size installs to 2–3 GiB |
+| bun install + cache | ~4.5 GiB | measured: 1.8 GiB of `node_modules` plus 2.7 GiB in `~/.bun/install/cache`, which keeps every tarball for re-installs |
 | Default dev image set | 0.54 GB compressed | measured: `postgres:17-alpine` 117 MB, `redis:8-alpine` 43 MB, `pgsty/minio` 55 MB, `pgsty/mc` 19 MB, `arcadedb:26.11.1` 302 MB |
 | Default + every dev profile | 2.39 GB compressed, total | measured: the above plus `opensearch:2` 1,040 MB, `gotenberg:8` 697 MB, `searxng:latest` 103 MB, `mailpit:v1.33` 14 MB |
 | Unpacked images | 2–3× compressed | estimate: the compose file's own figure for Gotenberg is "~2.5 GB" against 697 MB compressed here (3.6×), so 2–3× is the conservative band for the rest |
@@ -177,9 +177,9 @@ Everything except the app ports is bound to `127.0.0.1`, not `0.0.0.0`.
 `make setup` is safe to re-run (it never overwrites an existing `.env`) and does
 five things in order: `env-init` copies
 `.env.example` → `.env` and `apps/api/.env` (never overwrites an existing file),
-`pnpm install`, `make infra-up` (docker compose up for postgres, minio + bucket
+`bun install`, `make infra-up` (docker compose up for postgres, minio + bucket
 init, redis, arcadedb), `make db-migrate` (`prisma migrate dev`), and
-`pnpm build`.
+`bun run build`.
 
 `make dev` runs `infra-up` and then `turbo run dev dev:worker`, which starts the
 API in watch mode on 3000, the web app on 5173, the admin console on 5174 and the
@@ -643,11 +643,11 @@ those are the five things to put in a backup today.
 | [`Caddyfile`](../../Caddyfile) | Routes (`/api/*` strip, `/.well-known/oauth-*`, `/<bucket>/*` → MinIO with the signed Host, `/git/*`, `/admin/*`, SSR fallback), `auto_https off`, plain HTTP `:80`, and the `EDGE_SECRET` header-trust block. |
 | [`.env.production.example`](../../.env.production.example) | Required vs optional keys, `AUTH_MODE=api-key`, `AUTH_SSO_ENABLED=false`, `MAIL_TRANSPORT=log`, `COMPOSE_PROFILES=gotenberg,opensearch`, `FULLTEXT_PROVIDER=opensearch`, `WEB_SEARCH_URL`, `WEB_ACCESS_MODE=open`, `EMBEDDINGS_PROVIDER=openai-compatible`, `EMBEDDINGS_MODEL=bge-m3`, `EMBEDDINGS_DIM=1024`, `SEARCH_MIN_COSINE=0.4`, `SETTINGS_ENCRYPTION_KEY`, the GitHub App and Figma/Plaud blocks, `S3_PUBLIC_ENDPOINT`, `API_PUBLIC_URL`. |
 | [`.env.example`](../../.env.example) | The dev defaults: `EMBEDDINGS_PROVIDER=stub` at 384 with its measured 49% recall@1, `AUTH_MODE=none`, `MAIL_TRANSPORT=log`, `FULLTEXT_PROVIDER=none`, `WEB_ACCESS_MODE=off`, `ASSISTANT_PROVIDER=none`, every optional feature off. |
-| [`Makefile`](../../Makefile) | `setup` = env-init → pnpm install → infra-up → db-migrate → build; `dev` = infra-up + `turbo run dev dev:worker`; the `--use-system-ca` probe and its 22.15 floor; the port numbers (3000, 5173, 5174, 3002); the `infra-up-*` profile targets; `make smoke`'s endpoint list. |
-| [`package.json`](../../package.json) | `engines.node >= 22`; `packageManager: pnpm@10.30.1`. |
+| [`Makefile`](../../Makefile) | `setup` = env-init → bun install → infra-up → db-migrate → build; `dev` = infra-up + `turbo run dev dev:worker`; the `--use-system-ca` probe and its 22.15 floor; the port numbers (3000, 5173, 5174, 3002); the `infra-up-*` profile targets; `make smoke`'s endpoint list. |
+| [`package.json`](../../package.json) | `engines.node >= 22`; `packageManager: bun@1.4.5`; `workspaces`, `overrides`, `trustedDependencies`. |
 | [`Dockerfile.api`](../../Dockerfile.api) | Node 24.21.0 bookworm-slim; one image for api and worker (`dist/main`, `dist/worker.main`) and a `git-runtime` stage for `dist/git.main`; `ffmpeg`/`ffprobe`/`git` in the runtime; `--max-old-space-size=2560` only in the builder; healthcheck on `/`; `EXPOSE 3000` / `3002`; `PORT=3000`, `LOG_DIR=/app/logs`. |
 | [`Dockerfile.web`](../../Dockerfile.web) | Node 24 SSR runtime, `PORT=5173`, no Prisma/openssl, healthcheck on `/favicon.svg`. |
-| [`Dockerfile.admin`](../../Dockerfile.admin) | Static SPA served by Caddy on `:8080`, `/healthz`, built with the same pnpm pin. |
+| [`Dockerfile.admin`](../../Dockerfile.admin) | Static SPA served by Caddy on `:8080`, `/healthz`, built with the same Bun pin. |
 | [`deploy/postgres-roles.sh`](../../deploy/postgres-roles.sh) | The owner/app/superuser split, idempotency, and why an `initdb` script would not do. |
 | [`deploy/edge/worker.js`](../../deploy/edge/worker.js) | The public edge: the Mac mini Funnel origin (`eldars-mac-mini.tail92dbf3.ts.net`), the three `X-Knowledge-*` headers, `X-Edge-Host` as retained-k3s routing, WebSocket pass-through, `redirect: 'manual'`. |
 | [`.github/workflows/images.yml`](../../.github/workflows/images.yml) | Four `linux/amd64` images, GHCR tags by ref and SHA, the api-git build sharing the api's layers, registry-based build cache. |
@@ -659,4 +659,4 @@ those are the five things to put in a backup today.
 | `~/Projects/homelab/k8s/README.md` | Platform services and their roles (Argo CD, sealed-secrets, MetalLB, Traefik + Gateway, monitoring with 15-day Prometheus, Tailscale operator), `ignoreDifferences` on replicas, the local-path and HTTPRoute sync-wave rules, the sealed-secrets key-backup warning, GHCR pull with a read-only PAT. |
 | `~/Projects/homelab/README.md` | Node specs: `k3s-server` 6c/16G/300G, `k3s-gpu` 4c/8G/150G with the RTX 5070; single NVMe; off-box backups still an open item. |
 | Docker Hub and GHCR registry APIs, read 2026-11-24 | The compressed image sizes in §3.2 (postgres 117 MB, redis 43 MB, minio 55 MB, mc 19 MB, ArcadeDB 302 MB, OpenSearch 1,040 MB, Caddy 25 MB, Gotenberg 697 MB, SearXNG 103 MB, mailpit 14 MB, `knowledge-api` 446 MB, `knowledge-api-git` 446 MB, `knowledge-web` 167 MB, `knowledge-admin` 25 MB). |
-| The reference workstation (`uname`, `node --version`, `pnpm --version`, `make --version`, `git --version`, `du`) | macOS 15.3.1, Node v22.22.0, pnpm 10.30.1, GNU Make 3.81, git 2.39.5; a 64 MB working tree with 28 MB of `.git`; no `node_modules` yet, hence the install size is an estimate. |
+| The reference workstation (`uname`, `node --version`, `bun --version`, `make --version`, `git --version`, `du`) | macOS 15.3.1, Node v22.22.0, Bun 1.4.5, GNU Make 3.81, git 2.39.5; a 64 MB working tree with 28 MB of `.git`. |

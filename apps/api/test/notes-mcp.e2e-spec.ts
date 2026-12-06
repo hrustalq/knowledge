@@ -28,7 +28,7 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
  * `afterAll` deletes every row and every note this file wrote.
  *
  * Needs `make infra-up` and a migrated database; not part of `make verify`:
- * `pnpm --filter @knowledge/api exec vitest run --config ./vitest.config.e2e.ts test/notes-mcp.e2e-spec.ts`
+ * `bunx --no-install --cwd apps/api vitest run --config ./vitest.config.e2e.ts test/notes-mcp.e2e-spec.ts`
  */
 
 /** What one JSON-RPC answer carries: the SDK's tool result, flattened for assertions. */

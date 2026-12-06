@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 /*
  * The database levers the browser gates share (#1573, docs/features/88 §
@@ -10,6 +11,10 @@ import { execFileSync } from 'node:child_process'
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// Playwright runs with cwd = apps/web, so the API package is addressed from
+// this file rather than from the working directory.
+const API_DIR = fileURLToPath(new URL('../../../api', import.meta.url))
 
 /**
  * Run one statement against the gate's database, through the API package's
@@ -31,7 +36,8 @@ export function execute(sql: string): void {
     )
   }
   try {
-    execFileSync('pnpm', ['--filter', '@knowledge/api', 'exec', 'prisma', 'db', 'execute', '--stdin', '--url', url], {
+    execFileSync('bunx', ['--no-install', 'prisma', 'db', 'execute', '--stdin', '--url', url], {
+      cwd: API_DIR,
       input: sql,
       encoding: 'utf8',
       stdio: ['pipe', 'pipe', 'pipe'],

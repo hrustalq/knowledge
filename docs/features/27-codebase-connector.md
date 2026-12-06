@@ -128,9 +128,9 @@ request to read either from.
 `tree-sitter` package. It is the same parser and the same grammars; only the
 binding differs. Three things decided it:
 
-1. `tree-sitter` declares `"install": "node-gyp-build"`, and pnpm 10 blocks
-   dependency build scripts unless the package is listed in
-   `pnpm-workspace.yaml`'s `onlyBuiltDependencies`. It would install _silently
+1. `tree-sitter` declares `"install": "node-gyp-build"`, and Bun blocks
+   dependency build scripts unless the package is listed in the root
+   `package.json`'s `trustedDependencies`. It would install _silently
    unbuilt_ and fail at the first parse.
 2. `Dockerfile.api`'s base stage carries `openssl` and `ca-certificates` and
    nothing else, so node-gyp would need a full C++ toolchain added to an image
@@ -138,7 +138,7 @@ binding differs. Three things decided it:
    concurrent `tsc` runs can exhaust it.
 3. The WASM packages ship prebuilt with no lifecycle scripts at all, so they need
    no allowlist entry and no Dockerfile change — only that they are declared as
-   `dependencies`, since the `prod-deps` stage runs `pnpm install --prod` and
+   `dependencies`, since the `prod-deps` stage runs `bun install --production` and
    would strip a devDependency.
 
 Both wasm paths are resolved at runtime with `import.meta.resolve` rather than

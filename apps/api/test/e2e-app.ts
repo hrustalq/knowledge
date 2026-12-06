@@ -31,7 +31,7 @@ import type { Env } from '../src/config/env.js';
  *   — the framework skips a parser already applied, so the order is the point.
  *
  * e2e specs run against live infra (`make infra-up`, apps/api/.env) and are
- * not part of `make verify` or CI: `pnpm --filter @knowledge/api run test:e2e`.
+ * not part of `make verify` or CI: `bun run --filter @knowledge/api test:e2e`.
  */
 export async function createE2eApp(extraImports: unknown[] = []): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({

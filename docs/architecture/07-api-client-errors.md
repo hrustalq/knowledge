@@ -24,8 +24,8 @@ in the app.
 | Step                   | What happens                                                                                                                  |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `make api-schema`      | `apps/api` builds, then `node --env-file=apps/api/.env apps/api/dist/scripts/generate-openapi.main.js --out apps/api/openapi.json` |
-| `make docs-reference`  | `pnpm --filter @knowledge/web run generate:docs` → `apps/web/scripts/generate-docs-reference.mjs` → `apps/web/src/modules/help/docs/reference.generated.json` |
-| `generate`             | `pnpm --filter @knowledge/api-client run generate` → `openapi-typescript ../../apps/api/openapi.json -o src/schema.d.ts`              |
+| `make docs-reference`  | `bun run --filter @knowledge/web generate:docs` → `apps/web/scripts/generate-docs-reference.mjs` → `apps/web/src/modules/help/docs/reference.generated.json` |
+| `generate`             | `bun run --filter @knowledge/api-client generate` → `openapi-typescript ../../apps/api/openapi.json -o src/schema.d.ts`              |
 | `typecheck`            | `vue-tsc` over both web apps, against the schema that was just emitted                                                        |
 
 All three generated artifacts — `apps/api/openapi.json`,

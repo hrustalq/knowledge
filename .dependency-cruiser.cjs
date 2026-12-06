@@ -19,7 +19,7 @@
  * The trap is that this fails *only at runtime*: `make check` passes clean
  * either way. These rules are the check that `tsc` cannot be.
  *
- * Run from the repo root via `pnpm depcruise:packages`.
+ * Run from the repo root via `bun run depcruise:packages`.
  */
 
 module.exports = {

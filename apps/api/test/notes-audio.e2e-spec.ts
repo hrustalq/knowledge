@@ -33,7 +33,7 @@ import type { StorageService } from '../src/storage/storage.service.js';
  * (#1433), not by this code.
  *
  * Needs `make infra-up` and a migrated database; not part of `make verify`:
- * `pnpm --filter @knowledge/api exec vitest run --config ./vitest.config.e2e.ts test/notes-audio.e2e-spec.ts`
+ * `bunx --no-install --cwd apps/api vitest run --config ./vitest.config.e2e.ts test/notes-audio.e2e-spec.ts`
  */
 
 const run = promisify(execFile);

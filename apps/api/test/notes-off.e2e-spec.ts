@@ -26,7 +26,7 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
  * uses, because `/v1/me/notes/ingest-keys` is not behind the ceiling.
  *
  * Needs `make infra-up` and a migrated database; not part of `make verify`:
- * `pnpm --filter @knowledge/api exec vitest run --config ./vitest.config.e2e.ts test/notes-off.e2e-spec.ts`
+ * `bunx --no-install --cwd apps/api vitest run --config ./vitest.config.e2e.ts test/notes-off.e2e-spec.ts`
  */
 
 /** The five notes tools the toolset carries; `knowledge_capture_note` is a different toolset and stays. */

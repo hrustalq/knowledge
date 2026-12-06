@@ -238,7 +238,7 @@ All have defaults. None needs setting to use the feature.
   the re-stamp, the activity feed, MCP search and reads, connector mirroring
   through the real `ConnectorAclService` with a stand-in adapter, and an access
   request from 409 to approval.
-  `pnpm --filter @knowledge/api run test:e2e -- page-permissions`.
+  `bun run --filter @knowledge/api test:e2e -- page-permissions`.
 - `make backtest ARGS="--generate --as <userId>"` measures known-item recall
   through one person's scope, leaving out the pages they cannot open. On the
   demo workspace (487 pages, 3 restricted, the first 30 asked), the unfiltered

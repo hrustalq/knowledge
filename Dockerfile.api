@@ -13,17 +13,21 @@
 # and Node REFUSES to strip any file whose realpath contains a node_modules
 # segment. So the workspace symlink layout must survive into the final image:
 # packages/* at a real path, reached via apps/api/node_modules/@knowledge/* ->
-# ../../../../packages/*. This is why `pnpm deploy --prod` cannot be used here
-# (it relinks workspace packages into the virtual store, whose realpath IS under
-# node_modules) and why --node-linker=hoisted and any bundling step are out.
+# ../../../../packages/*. Bun's filtered install links a workspace dependency
+# to the real package directory (`apps/api/node_modules/@knowledge/contracts` ->
+# `../../../../packages/contracts`), so the layout survives — and any bundling
+# step or hoisted relink into a store under node_modules stays banned.
 ARG NODE_IMAGE=node:24.21.0-bookworm-slim@sha256:d6aa754f16b3197301076f047b5def2f02ea1dbbc2ca920407d46d7ec7f87b20
+# The package manager is copied out of the official image rather than installed
+# with a script: same Bun the lockfile was generated on, no network at build
+# time, and a digest pin so a release input cannot move under us.
+ARG BUN_IMAGE=oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
 
+# ---------------------------------------------------------------------- bun
+FROM ${BUN_IMAGE} AS bun
 # --------------------------------------------------------------------- base
 FROM ${NODE_IMAGE} AS base
-ENV PNPM_HOME=/pnpm \
-    PATH=/pnpm:$PATH \
-    COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
-    CI=true
+ENV CI=true
 # Installed in `base`, not just `runtime`, on purpose. @prisma/engines picks its
 # query engine during postinstall/generate, and with no libssl present it warns
 # "failed to detect the libssl/openssl version" and falls back to openssl-1.1.x
@@ -33,21 +37,27 @@ ENV PNPM_HOME=/pnpm \
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openssl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-# corepack ships with Node through 24 (removed in 25+). Version pinned from the
-# root package.json "packageManager" field.
-RUN corepack enable && corepack prepare pnpm@10.30.1 --activate
+# The package manager for every install below. `bunx` is the same binary, named
+# as the hooks and the CI steps call it; `bun --version` fails the build here
+# rather than at the first install if the copied binary cannot run on this libc.
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx && bun --version
 WORKDIR /app
 
 # ------------------------------------------------------------------ builder
 FROM base AS builder
 ENV NODE_OPTIONS=--max-old-space-size=2560
 
-# Manifests first so edits under src/ never bust the install layer.
-# apps/web/package.json is copied despite web being filtered out: pnpm-workspace.yaml
-# globs apps/*, and a missing importer makes --frozen-lockfile call the lockfile stale.
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+# Manifests first so edits under src/ never bust the install layer. Every
+# workspace manifest is copied, not only the ones this image builds: bun.lock
+# lists all ten, and a filtered install refuses a checkout where a workspace on
+# disk depends on a workspace that is not (`@knowledge/web` ->
+# `packages/api-client`). The manifests of the apps filtered out are inert.
+COPY package.json bun.lock ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY apps/admin/package.json apps/admin/
+COPY packages/api-client/package.json    packages/api-client/
 COPY packages/contracts/package.json     packages/contracts/
 COPY packages/observability/package.json packages/observability/
 COPY packages/workflow/package.json      packages/workflow/
@@ -55,15 +65,18 @@ COPY packages/editor-schema/package.json packages/editor-schema/
 COPY packages/tsconfig/package.json      packages/tsconfig/
 COPY packages/ui/package.json            packages/ui/
 
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --filter "@knowledge/api..."
+# `--filter @knowledge/api` installs that workspace and its dependency closure
+# (contracts, observability, workflow, editor-schema, tsconfig) — Bun resolves
+# the closure from the lockfile; it has no `pkg...` selector and needs none.
+RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile --filter '@knowledge/api'
 
 COPY packages/ packages/
 COPY apps/api/ apps/api/
 
 # prisma generate && nest build -> dist/{main,worker.main,mcp.main}.js
 # plus dist/i18n/**/*.json via the `assets` rule in apps/api/nest-cli.json.
-RUN pnpm --filter @knowledge/api run build
+RUN bun run --filter @knowledge/api build
 
 # --------------------------------------------------------------- prod deps
 # Production closure only. Requires `prisma` to be a dependency (not a
@@ -71,9 +84,11 @@ RUN pnpm --filter @knowledge/api run build
 # `prisma generate` below and `prisma migrate deploy` at deploy time fail.
 FROM base AS prod-deps
 ENV NODE_ENV=production
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY package.json bun.lock ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY apps/admin/package.json apps/admin/
+COPY packages/api-client/package.json    packages/api-client/
 COPY packages/contracts/package.json     packages/contracts/
 COPY packages/observability/package.json packages/observability/
 COPY packages/workflow/package.json      packages/workflow/
@@ -81,14 +96,16 @@ COPY packages/editor-schema/package.json packages/editor-schema/
 COPY packages/tsconfig/package.json      packages/tsconfig/
 COPY packages/ui/package.json            packages/ui/
 
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --prod --frozen-lockfile --filter "@knowledge/api..."
+RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
+    bun install --production --frozen-lockfile --filter '@knowledge/api'
 
-# Generate into the tree we actually ship. The client and its native query
-# engine land under node_modules/.pnpm/@prisma+client@<hash>/... — never try to
-# COPY that hashed path between stages.
+# Generate into the tree we actually ship. Bun links the client and its native
+# query engine under node_modules/.bun/@prisma+client@<hash>/... — never try to
+# COPY that hashed path between stages. `--no-install` keeps this to the CLI in
+# apps/api/node_modules; a bunx that cannot find it must fail, not download
+# another Prisma major.
 COPY apps/api/prisma/ apps/api/prisma/
-RUN pnpm --filter @knowledge/api exec prisma generate
+RUN bunx --no-install --cwd apps/api prisma generate
 
 # ------------------------------------------------------------- voice-model
 # The voice embedding graph (#1557, docs/features/89 § Chosen model): built
@@ -144,9 +161,10 @@ COPY --from=prod-deps --chown=node:node /app/node_modules           ./node_modul
 COPY --from=prod-deps --chown=node:node /app/packages              ./packages
 COPY --from=prod-deps --chown=node:node /app/apps/api/node_modules ./apps/api/node_modules
 
-# Workspace-root markers plus the buildless .ts sources, which must live OUTSIDE
-# node_modules for Node's type stripping to accept them.
-COPY --chown=node:node package.json pnpm-workspace.yaml ./
+# Workspace-root marker plus the buildless .ts sources, which must live OUTSIDE
+# node_modules for Node's type stripping to accept them. The workspace globs now
+# live in package.json — there is no second workspace file to ship.
+COPY --chown=node:node package.json ./
 COPY --chown=node:node packages/ ./packages/
 COPY --chown=node:node apps/api/package.json ./apps/api/
 # Migrations must ship: the generated client embeds a schema copy but NOT the

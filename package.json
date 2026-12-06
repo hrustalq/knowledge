@@ -1,10 +1,14 @@
 {
   "name": "knowledge",
   "private": true,
-  "packageManager": "pnpm@10.30.1",
+  "packageManager": "bun@1.4.5",
   "engines": {
     "node": ">=22"
   },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "prepare": "husky || true",
     "dev": "turbo dev",
@@ -12,7 +16,7 @@
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
     "test": "turbo test",
-    "depcruise": "turbo depcruise && pnpm run depcruise:packages",
+    "depcruise": "turbo depcruise && bun run depcruise:packages",
     "depcruise:packages": "depcruise packages --output-type err-long",
     "db:generate": "turbo db:generate",
     "db:migrate": "turbo db:migrate"
@@ -26,5 +30,16 @@
   },
   "dependencies": {
     "xstate": "^5.33.4"
-  }
+  },
+  "overrides": {
+    "@fast-csv/format>@types/node": "^24.0.0",
+    "@fast-csv/parse>@types/node": "^24.0.0"
+  },
+  "trustedDependencies": [
+    "@prisma/client",
+    "@prisma/engines",
+    "msgpackr-extract",
+    "prisma",
+    "vue-demi"
+  ]
 }

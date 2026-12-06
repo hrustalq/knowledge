@@ -115,11 +115,11 @@ Other entries: `@knowledge/ui/cn` (`cn`, `nativeEl`) and
 
 | Task                  | How                                                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------------------- |
-| Add a shadcn-vue part | `pnpm exec shadcn-vue add <name>` here. It writes `src/<name>/`; then fix its `cn` import to `../cn` and drop the bogus `cn` dependency it adds ([`../../docs/architecture/conventions.md`](../../docs/architecture/conventions.md), Gotchas). The `./*` export covers the new folder. |
+| Add a shadcn-vue part | `bunx shadcn-vue add <name>` here. It writes `src/<name>/`; then fix its `cn` import to `../cn` and drop the bogus `cn` dependency it adds ([`../../docs/architecture/conventions.md`](../../docs/architecture/conventions.md), Gotchas). The `./*` export covers the new folder. |
 | Add a string          | `src/messages/en.json` **and** `ru.json`, under `ui.`. `messages.spec.ts` fails an unknown key, an unread key and a missing translation. |
 | Show a date or number | Take the formatted text, or a formatter, as a prop (`DailyBars`' `dayLabel`). ESLint refuses `new Intl.*` and a locale-less `toLocale*()` here: the app decides the locale. |
 | Need app state        | Declare an injection key beside `RAIL_MEMORY` in `src/layout/page-chrome.ts`; the app provides it.      |
-| Check                 | `pnpm --filter @knowledge/ui run typecheck`, `lint`, `test`, `depcruise` (all part of `make verify`).   |
+| Check                 | `bun run --filter @knowledge/ui typecheck`, `lint`, `test`, `depcruise` (all part of `make verify`).   |
 
 `depcruise` (`.dependency-cruiser.cjs`) fails an import of anything under
 `apps/` or of another `@knowledge/*` package.

@@ -177,8 +177,8 @@ describe('MemoryRuntimeService', () => {
       sourceId: 'turn-1',
       sourceKind: 'assistant-turn' as const,
       shareWithProject: true,
-      question: 'Use pnpm',
-      answer: 'I will use pnpm.',
+      question: 'Use bun',
+      answer: 'I will use bun.',
     };
     await svc.remember(turn);
     await svc.remember(turn);
@@ -252,8 +252,8 @@ describe('MemoryRuntimeService', () => {
       sourceId: 'turn-4',
       sourceKind: 'assistant-turn',
       shareWithProject: true,
-      question: 'I prefer pnpm',
-      answer: 'I will use pnpm.',
+      question: 'I prefer bun',
+      answer: 'I will use bun.',
     });
     expect(personal.retain.retain).toHaveBeenCalledOnce();
     expect(personal.retain.retain.mock.calls[0]![0]).toMatchObject({

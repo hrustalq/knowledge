@@ -183,7 +183,7 @@ step:
   axis. Measured here: one 712 KB graph plus an 83.4 MB fp32 external-data file, and the exported graph reproduced
   the PyTorch embedding at **cosine 1.000000 on all nine clips** — a parity check, not an approximation.
 - Cost beside the Node worker: **+84 MB** in the runtime image, **one native npm dependency**, and a build stage
-  that downloads the pinned weights and exports the graph (a few minutes per image build; `pnpm install` already
+  that downloads the pinned weights and exports the graph (a few minutes per image build; `bun install` already
   needs the network, so this adds no new class of dependency). Nothing is fetched from huggingface.co at runtime —
   a deployment that cannot reach it must still recognise a voice.
 - The alternative — spawning a Python sidecar — was rejected on cost: `torch` alone is 634 MB of site-packages, the

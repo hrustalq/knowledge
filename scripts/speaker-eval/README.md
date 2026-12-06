@@ -74,10 +74,10 @@ different measurement.
 
 ```bash
 SPEAKER_EVAL_DIR="$PWD/scripts/speaker-eval/corpus" \
-  pnpm --filter @knowledge/api exec vitest run test/speaker-eval.spec.ts --reporter=verbose
+  bunx --no-install --cwd apps/api vitest run test/speaker-eval.spec.ts --reporter=verbose
 ```
 
-`SPEAKER_EVAL_DIR` must be an absolute path (pnpm runs the spec with `apps/api`
+`SPEAKER_EVAL_DIR` must be an absolute path (the spec runs with `apps/api`
 as cwd). The report is rewritten at `scripts/speaker-eval/report.json`; the
 console prints the per-language and per-speaker tables. Without
 `SPEAKER_EVAL_DIR`, `make verify` runs only the always-on metric cases and the

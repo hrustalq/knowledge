@@ -45,6 +45,14 @@ const ROOT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const PAGE = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const ALICE = '44444444-4444-4444-8444-444444444444';
 const BOB = '55555555-5555-4555-8555-555555555555';
+const CAROL = '66666666-6666-4666-8666-666666666666';
+/** A restricted page in WS granted to Alice; its twin is granted to Bob instead. */
+const HIDDEN_A = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const HIDDEN_B = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const PROJECT_B = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+const WS2_PAGE = '99999999-9999-4999-8999-999999999999';
+const GROUP_WS = '77777777-7777-4777-8777-777777777777';
+const GROUP_WS2 = '88888888-8888-4888-8888-888888888888';
 
 const alice: Principal = {
   userId: ALICE,
@@ -80,11 +88,17 @@ const pick = (row: Row, select: Select): Row =>
       )
     : row;
 
+/** `restricted: true` / `false` / absent — the three shapes the code's `where` takes. */
+const restrictedMatches = (row: Row, restricted: unknown): boolean =>
+  restricted === true ? row.restricted === true : restricted === false ? row.restricted === false : true;
+
 /**
  * A Prisma fake that answers the predicates the code asks, with one counter per
  * method: a membership row is found by its `workspaceId_userId` pair (another
- * workspace's or another person's row cannot answer), and the scope's reads
- * filter by workspace and `restricted`, as the real queries do.
+ * workspace's or another person's row cannot answer), the groups and grants are
+ * filtered by person and workspace, and the scope's reads filter by workspace
+ * and `restricted`, as the real queries do. The fixture holds a row for the
+ * *other* person and workspace everywhere, so dropping a predicate fails a case.
  */
 function harness(opts: { ttlMs?: number } = {}) {
   const ttlMs = opts.ttlMs ?? 5000;
@@ -117,8 +131,43 @@ function harness(opts: { ttlMs?: number } = {}) {
       path: `/${ROOT}/${PAGE}/`,
       restricted: false,
     },
+    {
+      id: HIDDEN_A,
+      workspaceId: WS,
+      projectId: PROJECT,
+      path: `/${ROOT}/${HIDDEN_A}/`,
+      restricted: true,
+    },
+    {
+      id: HIDDEN_B,
+      workspaceId: WS,
+      projectId: PROJECT,
+      path: `/${ROOT}/${HIDDEN_B}/`,
+      restricted: true,
+    },
+    {
+      id: WS2_PAGE,
+      workspaceId: WS2,
+      projectId: PROJECT_B,
+      path: `/${WS2_PAGE}/`,
+      restricted: true,
+    },
   ];
-  const projects: Row[] = [{ id: PROJECT, workspaceId: WS, restricted: false }];
+  const projects: Row[] = [
+    { id: PROJECT, workspaceId: WS, restricted: false },
+    { id: PROJECT_B, workspaceId: WS2, restricted: true },
+  ];
+  // One row per person and workspace: a predicate that ignores either column
+  // would hand Alice a WS2 group, or Bob's grant, to somebody else.
+  const groupMembers: Row[] = [
+    { userId: BOB, groupId: GROUP_WS, group: { workspaceId: WS } },
+    { userId: ALICE, groupId: GROUP_WS2, group: { workspaceId: WS2 } },
+  ];
+  const grants: Row[] = [
+    { workspaceId: WS, resourceType: 'document', resourceId: HIDDEN_A, subjectType: 'user', subjectId: ALICE, level: 'view' },
+    { workspaceId: WS, resourceType: 'document', resourceId: HIDDEN_B, subjectType: 'user', subjectId: BOB, level: 'view' },
+    { workspaceId: WS2, resourceType: 'document', resourceId: WS2_PAGE, subjectType: 'user', subjectId: ALICE, level: 'view' },
+  ];
   const calls = {
     workspace: 0,
     member: 0,
@@ -170,15 +219,28 @@ function harness(opts: { ttlMs?: number } = {}) {
     userGroupMember: {
       findMany: vi.fn(async ({ where }: { where: { userId: string; group: { workspaceId: string } } }) => {
         calls.groups += 1;
-        // Nobody in this fixture is in a group; the predicate is still honoured.
-        return where.group.workspaceId === WS || where.group.workspaceId === WS2 ? [] : [];
+        return groupMembers
+          .filter((m) => m.userId === where.userId && (m.group as { workspaceId: string }).workspaceId === where.group.workspaceId)
+          .map((m) => ({ groupId: m.groupId }));
       }),
     },
     accessGrant: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
         calls.grants += 1;
-        // No grants in this fixture; a foreign workspace still returns nothing.
-        return where.workspaceId === WS || where.workspaceId === WS2 ? [] : [];
+        const ids = (where.resourceId as { in?: string[] } | undefined)?.in;
+        if (ids) return grants.filter((g) => g.resourceType === where.resourceType && ids.includes(g.resourceId as string));
+        // `computeScope`: this workspace, and a grant whose subject is the caller
+        // or one of their groups.
+        const subjects = (where.OR ?? []) as Array<{ subjectType: string; subjectId: string | { in: string[] } }>;
+        return grants.filter(
+          (g) =>
+            g.workspaceId === where.workspaceId &&
+            subjects.some(
+              (s) =>
+                s.subjectType === g.subjectType &&
+                (typeof s.subjectId === 'string' ? s.subjectId === g.subjectId : s.subjectId.in.includes(g.subjectId as string)),
+            ),
+        );
       }),
     },
     document: {
@@ -189,7 +251,7 @@ function harness(opts: { ttlMs?: number } = {}) {
       findMany: vi.fn(async ({ where, select }: { where: Record<string, unknown>; select?: Select }) => {
         calls.documents += 1;
         return docs
-          .filter((d) => d.workspaceId === where.workspaceId && (where.restricted ? d.restricted === true : true))
+          .filter((d) => d.workspaceId === where.workspaceId && restrictedMatches(d, where.restricted))
           .map((row) => pick(row, select));
       }),
     },
@@ -201,7 +263,7 @@ function harness(opts: { ttlMs?: number } = {}) {
       findMany: vi.fn(async ({ where, select }: { where: Record<string, unknown>; select?: Select }) => {
         calls.projects += 1;
         return projects
-          .filter((p) => p.workspaceId === where.workspaceId && (where.restricted ? p.restricted === true : true))
+          .filter((p) => p.workspaceId === where.workspaceId && restrictedMatches(p, where.restricted))
           .map((row) => pick(row, select));
       }),
     },
@@ -341,7 +403,7 @@ describe('the drops', () => {
     const keys: Array<[string, AccessCacheOwner]> = [
       [memberCacheKey(WS, ALICE), owner(WS, ALICE)],
       [scopeCacheKey(WS, ALICE, null), owner(WS, ALICE)],
-      [memberCacheKey(WS, BOB), owner(WS, BOB)],
+      [scopeCacheKey(WS, BOB, 'key-b'), owner(WS, BOB)],
       [memberCacheKey(WS2, ALICE), owner(WS2, ALICE)],
       [scopeCacheKey(WS2, ALICE, 'key-a'), owner(WS2, ALICE)],
     ];
@@ -379,6 +441,24 @@ describe('the drops', () => {
     // A drop of keys nothing holds, and an empty list, are no-ops.
     expect(() => cache.dropUsers(WS, [])).not.toThrow();
     expect(() => cache.dropWorkspace('99999999-9999-4999-8999-999999999999')).not.toThrow();
+  });
+});
+
+describe('the membership row', () => {
+  it('is the pair, not the person or the workspace alone: a stranger and a foreign workspace are refused', async () => {
+    const { access, calls } = harness();
+    const carol: Principal = {
+      ...alice,
+      userId: CAROL,
+      email: 'carol@x.test',
+      displayName: 'Carol',
+    };
+    await expect(request(() => access.requireRole(carol, WS, 'viewer'))).rejects.toBeInstanceOf(ForbiddenException);
+    // Bob is a member of WS and not of WS2. A `where` that dropped either half
+    // of the compound key would answer with Alice's row and let him through.
+    await expect(request(() => access.requireRole(bob, WS2, 'viewer'))).rejects.toBeInstanceOf(ForbiddenException);
+    await request(() => access.requireRole(alice, WS2, 'viewer'));
+    expect(calls.member).toBe(3);
   });
 });
 
@@ -553,17 +633,27 @@ describe('scopeFor through the cache', () => {
       documents: 1,
       projects: 1,
     });
+    // The fixture keeps Bob's grant, his group and a WS2 restricted node
+    // beside Alice's: a predicate dropped in any of the five reads shows here.
+    expect(first.groupIds).toEqual(new Set());
+    expect(first.granted).toEqual(new Set([HIDDEN_A]));
+    expect(first.denied).toEqual(new Set([HIDDEN_B]));
+
+    const forBob = await permissions.scopeFor(bob, WS);
+    expect(forBob.groupIds).toEqual(new Set([GROUP_WS]));
+    expect(forBob.granted).toEqual(new Set([HIDDEN_B]));
+    expect(forBob.denied).toEqual(new Set([HIDDEN_A]));
 
     const read = await permissions.scopeFor(readKey, WS);
     const write = await permissions.scopeFor(writeKey, WS);
     expect(read.readOnly).toBe(true);
     expect(write.readOnly).toBe(false);
     expect(read).not.toBe(write);
-    expect(calls.member).toBe(3);
+    expect(calls.member).toBe(4);
     // And each key's own answer is what a repeat read returns.
     expect(await permissions.scopeFor(readKey, WS)).toBe(read);
     expect(await permissions.scopeFor(writeKey, WS)).toBe(write);
-    expect(calls.member).toBe(3);
+    expect(calls.member).toBe(4);
   });
 });
 

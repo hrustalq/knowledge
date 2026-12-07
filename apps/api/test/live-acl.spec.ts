@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { KnowledgeEvent } from '@knowledge/contracts';
 import { LiveVisibility } from '../src/events/live-visibility.js';
+import { currentAccess, newAccessContext, runInAccessContext, type AccessContext } from '../src/auth/access-context.js';
 import { ActivityService } from '../src/activity/activity.service.js';
 import type { AccessScope } from '../src/permissions/access-scope.js';
 import type { Principal } from '../src/auth/principal.js';
@@ -98,6 +99,26 @@ describe('LiveVisibility', () => {
     live.observe(frame({ type: 'acl.changed' }));
     expect(await live.allows(frame({ documentId: SECRET }), [p(BOB)])).toEqual([true]);
     expect(permissions.scopeFor).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks outside the request memo, so a frame opened by a request still re-judges (#1650)', async () => {
+    const scopes: Record<string, AccessScope> = { [BOB]: scope(BOB, [SECRET]) };
+    const { live, permissions } = visibility(scopes);
+    const seen: (AccessContext | undefined)[] = [];
+    permissions.scopeFor.mockImplementation(async (principal: Principal) => {
+      seen.push(currentAccess());
+      return scopes[principal.userId];
+    });
+    await runInAccessContext(newAccessContext(), async () => {
+      expect(await live.allows(frame({ documentId: SECRET }), [p(BOB)])).toEqual([false]);
+      scopes[BOB] = scope(BOB, []); // granted a moment later
+      live.observe(frame({ type: 'acl.changed' }));
+      expect(await live.allows(frame({ documentId: SECRET }), [p(BOB)])).toEqual([true]);
+    });
+    // A connection outlives its opening request: answering from that request's
+    // memo would freeze the first frame's scope and defeat both the TTL and the
+    // `acl.changed` drop this cache is built on.
+    expect(seen).toEqual([undefined, undefined]);
   });
 
   describe('frames about a project (#1088)', () => {

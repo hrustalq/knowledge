@@ -1,0 +1,161 @@
+# 90 — Declarative access: route-declared policies and cached permission resolution
+
+Issue [#1649](https://github.com/hrustalq/knowledge/issues/1649), phases 0–4:
+[#1650](https://github.com/hrustalq/knowledge/issues/1650),
+[#1651](https://github.com/hrustalq/knowledge/issues/1651),
+[#1652](https://github.com/hrustalq/knowledge/issues/1652),
+[#1653](https://github.com/hrustalq/knowledge/issues/1653),
+[#1654](https://github.com/hrustalq/knowledge/issues/1654).
+
+**Status: phase 0 shipped** — the request-scoped memo. Phases 1–4 are open. This document is the
+feature's record: the problem, the rule every phase keeps, and one section per phase. Each phase
+extends its own section and leaves the others alone.
+
+## The problem
+
+ACL enforcement is correct, but the rules live in three places with different guarantees:
+
+- **`@Access` metadata + `AclGuard`** — the route declaration: workspace role, page or project
+  level, branch refs, history, `@Feature`, key narrowing, `@PlatformAdmin`, `@SessionOnly`. On the
+  epic's inventory roughly 600 declarations across the controllers.
+- **Inline checks in controller handlers** — `requireRole`, `requireProjectManage`,
+  `requireLevel`, `requireCreateUnder`, called inside a handler because the condition depends on
+  the request body or on the row that was just loaded.
+- **Hand-placed `guard.*` calls in the MCP tools** — correct by convention (`conventions.md`
+  mandates guard-first), not by construction.
+
+Two costs follow, and neither is a refusal that is wrong:
+
+- **Drift.** A rule buried in a handler is not visible on the route, cannot be asserted by the
+  guard's specs, and the next route copies the nearest inline check.
+- **Duplication.** `scopeFor` is about five PostgreSQL reads — membership, groups, grants,
+  restricted pages, restricted projects — and a guarded page request builds the same scope twice:
+  the guard's `requireResource` and the handler's own call. The membership row is re-read on every
+  request, however many times that request asks.
+
+`FeaturesService`, `AuthPolicyService` and `EditingPolicyService` cache per workspace for 30 s and
+delete only the writing process's entry, so a second API or worker process can serve a switched-off
+section or an old policy for up to 30 s.
+
+## The rule
+
+> **A check that decides a route is declared on the route and enforced by `AclGuard` before the
+> handler. A check that must run where no request exists (worker, sweeper, agent tool, socket)
+> stays an explicit call at the point of action — a method decorator there would hide enforcement
+> from non-HTTP callers. Permission facts may be cached process-locally, invalidated by the events
+> the app already publishes; nothing filtered by an `AccessScope` goes into shared Redis.**
+
+Three consequences, each of which a phase implements:
+
+- **Route checks are declared.** A condition known before the handler is metadata; a condition
+  that depends on the body or the loaded row becomes a named policy run by `AclGuard` after
+  `@Access`. No controller handler calls `access.require*` or `permissions.require*` except a
+  documented allowlist (a free-text id with no workspace to resolve, a probe).
+- **Non-HTTP checks are explicit.** A service, a sweeper, a processor, an MCP tool or a socket has
+  no request to read a declaration from. It gets a principal and enforces at the point of action;
+  hiding that behind a decorator would make the check invisible to the caller that has no request.
+- **The cache is process-local.** The browser's HTTP cache and the query cache are the only places
+  an answer that depends on who asks may live across requests; in the server it is a process-local
+  map keyed by person, workspace and API-key identity, invalidated at the write through the events
+  the app already publishes, with a short TTL as the backstop. Nothing filtered by an
+  `AccessScope` goes into shared Redis, and `workspaceExists` is never cached.
+
+## Phases
+
+| phase | issue | ships | state |
+| --- | --- | --- | --- |
+| 0 — request-scoped memo | [#1650](https://github.com/hrustalq/knowledge/issues/1650) | One membership read and one `AccessScope` per request per workspace, guard and handler sharing them through an `AsyncLocalStorage` memo. No cache, no TTL, no behaviour change. | shipped |
+| 1 — `@Policy` registry | [#1651](https://github.com/hrustalq/knowledge/issues/1651) | The conditional and row-dependent checks named as policies the guard runs after `@Access`; the inline controller calls removed or allowlisted, with a drift spec. | planned |
+| 2 — process-local access cache | [#1652](https://github.com/hrustalq/knowledge/issues/1652) | An `AccessCache` for the membership row and the scope, keyed `(userId, workspaceId, apiKeyId)`, `ACCESS_CACHE_TTL_MS` (default 5 s, `0` disables), invalidated in-process at every ACL write. | planned |
+| 3 — policy caches across processes | [#1653](https://github.com/hrustalq/knowledge/issues/1653) | `acl.changed` / `permissions.changed` reach every process through `EventsSubscriber.all()`; `access.policy_changed` drops the features, auth-policy and editing-policy caches. | planned |
+| 4 — MCP guard coverage | [#1654](https://github.com/hrustalq/knowledge/issues/1654) | A registry-level spec proving every registered tool's handler begins with a `guard.` call, with a reasoned allowlist. | planned |
+
+Phase 0 is behaviour-invisible groundwork. Phase 1 removes the inline checks, phase 2 makes the
+reads cheap, phase 3 closes the 30 s policy window, phase 4 is a test-only guard and can follow
+phase 1.
+
+## Phase 0 — the request-scoped memo (#1650)
+
+`apps/api/src/auth/access-context.ts` holds one `AsyncLocalStorage` store. The context is
+`{ members, scopes }`: two maps keyed `${userId}:${workspaceId}`, each holding the pending promise
+rather than its result, so two callers in one request await the same read instead of racing two.
+Two maps because the two reads select different columns — the member row carries
+`trusted_operator` and the capabilities, while the scope's own read carries the role alone — and
+this phase changes no query shape.
+
+- **Entered by a middleware, not a request-scoped provider.** `accessContextMiddleware` calls
+  `store.run(newAccessContext(), next)` on the two HTTP entrypoints, `main.ts` and `git.main.ts`.
+  A Nest request-scoped provider would make every consumer request-scoped with it; this way the
+  memo is invisible to the container. The git entrypoint authenticates in `GitAccessService`
+  rather than through `AuthGuard`, so nothing seeds the context — and nothing needs to.
+- **`AccessService.requireRole`** reads the membership row through `memoMember`, after
+  `requireKeyAllows`, the dev early return, `workspaceExists` and `AuthPolicyService.enforce`.
+  Those stay outside the memo and run on every call: a key, a tombstone and the sign-in policy are
+  re-decided each time, and their refusals still land. An admin still returns before the read.
+- **`PermissionService.scopeFor`** is `memoScope` over the existing computation. The guard's
+  `requireResource` and the handler's own `scopeFor` now share one computation; `scopeForUser` and
+  `scopeForDocument` inherit it, keyed by the person they answer for.
+- **A failed load is not memoised.** A rejected promise is deleted from its map before the caller
+  sees the error, so a transient PostgreSQL failure is retried by the next caller rather than
+  poisoning the rest of the request. A refusal thrown by `scopeFor` itself (not a member) is just
+  another rejection: dropped, and re-decided by the next call.
+- **No request, no memo.** The worker, the learner and the stdio MCP process never enter a
+  context, so `memoMember`/`memoScope` call the loader directly and their per-call reads are
+  unchanged. A per-tool-call memo for MCP is a later decision.
+
+What it does not change: no controller, decorator, guard metadata, cache TTL, environment
+variable or query shape. `test/access-context.spec.ts` pins the read counts, the failure path, the
+per-person key and the middleware; `test/live-acl.spec.ts` pins the one caller that must stay
+fresh (below).
+
+**Not a cache.** There is no TTL, no environment variable and no reuse across requests — phase 2
+adds the process cache on top of this seam, and phase 0 must stay invisible in production.
+
+## Phase 1 — the `@Policy` registry (#1651)
+
+Planned. Conditional and row-dependent route checks — the body- and row-dependent ones that
+currently sit in handlers — become named policies run by `AclGuard` after `@Access`, so the rule is
+visible on the route and testable once. The controller `require*` calls are removed or listed in a
+documented allowlist, and a drift spec fails on a new one. This section is rewritten by that phase.
+
+## Phase 2 — the process-local cache (#1652)
+
+Planned. An `AccessCache` for the membership row and the scope, keyed
+`(userId, workspaceId, apiKeyId)`, with `ACCESS_CACHE_TTL_MS` (default 5 s, `0` disables) as the
+backstop, and in-process invalidation at every ACL write through `AclEventsService`. The request
+memo of phase 0 stays the first layer; the cache is what makes the *next* request cheap.
+`workspaceExists` is never cached. This section is rewritten by that phase, with its `Operations`
+row below.
+
+## Phase 3 — policy caches across processes (#1653)
+
+Planned. `acl.changed` (workspace) and `permissions.changed` (person) invalidate through
+`EventsSubscriber.all()`, so every process drops its entries; `access.policy_changed`, published
+from the admin write sites, drops the features, auth-policy and editing-policy caches. The 30 s TTL
+remains the backstop.
+
+## Phase 4 — MCP guard coverage (#1654)
+
+Planned. A registry-level spec that fails for any registered tool whose handler does not begin with
+a `guard.` call, with an allowlist that carries a reason per entry. The declarative `access` field
+on a tool definition — `defineTool({ access })` — is a later decision, not this phase.
+
+## The visibility contract
+
+A revocation lands on the **next request**; the request is the unit the memo lives for. A request
+that outlives the revocation — an assistant turn, a streamed answer — holds the scope it opened
+with until it ends, and phase 2's `ACCESS_CACHE_TTL_MS` bounds the next one rather than that one.
+
+The one surface that keeps re-judging is the live stream. `LiveVisibility` caches a connection's
+scope per person for `ACL_CACHE_TTL_MS` and drops it on `acl.changed`, so the SSE stream and the
+WebSocket gateway see a grant change on the next frame; it therefore asks `scopeFor` through
+`withoutAccessContext`, because a connection outlives the request that opened it and answering from
+that request's memo would freeze the first frame's scope for the life of the stream.
+
+## Operations
+
+Phase 0 adds no variable and no migration — nothing for an operator to set, and no changelog entry,
+because it changes no behaviour.
+
+Phase 2 adds `ACCESS_CACHE_TTL_MS` (milliseconds, default `5`, `0` disables the cache); this table
+gains its row with that phase.

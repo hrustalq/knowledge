@@ -7,6 +7,8 @@ import { ResourceAccessService } from './resource-access.service.js';
 import { AclEventsService } from './acl-events.service.js';
 import { AccessRequestsService } from './access-requests.service.js';
 import { PermissionsResolver } from './permissions.resolver.js';
+import { AccessPolicyRegistry } from './access-policy.js';
+import { AccessPoliciesService } from './access-policies.service.js';
 import { EventsModule } from '../events/events.module.js';
 import { NotificationsCoreModule } from '../notifications/notifications-core.module.js';
 
@@ -24,7 +26,29 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
   // cycle — the notifications side reads permissions through the plain
   // functions in acl-read.ts, never through this module.
   imports: [PrismaModule, AuthCoreModule, EventsModule, NotificationsCoreModule],
-  providers: [GroupsService, PermissionService, ResourceAccessService, AclEventsService, AccessRequestsService, PermissionsResolver],
-  exports: [GroupsService, PermissionService, ResourceAccessService, AclEventsService, AccessRequestsService, PermissionsResolver],
+  providers: [
+    GroupsService,
+    PermissionService,
+    ResourceAccessService,
+    AclEventsService,
+    AccessRequestsService,
+    PermissionsResolver,
+    // The route-declared conditional checks (#1651): the registry `AclGuard`
+    // runs, and the ten request-shaped policies. The two that need a domain
+    // resolver register themselves from the module that owns it, which is what
+    // keeps this module from importing Projects* or Connectors*.
+    AccessPolicyRegistry,
+    AccessPoliciesService,
+  ],
+  exports: [
+    GroupsService,
+    PermissionService,
+    ResourceAccessService,
+    AclEventsService,
+    AccessRequestsService,
+    PermissionsResolver,
+    AccessPolicyRegistry,
+    AccessPoliciesService,
+  ],
 })
 export class PermissionsCoreModule {}

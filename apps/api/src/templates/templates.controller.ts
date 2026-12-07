@@ -7,8 +7,7 @@ import type {
   TemplateDetail,
 } from '@knowledge/contracts';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
-import { Access, CurrentPrincipal, ReadKeyOk } from '../auth/access.decorator.js';
-import { AccessService } from '../auth/access.service.js';
+import { Access, CurrentPrincipal, Policy, ReadKeyOk } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { TemplatesService } from './templates.service.js';
@@ -25,12 +24,12 @@ import { Returns } from '../common/returns.decorator.js';
 /**
  * Page templates (issue #69).
  *
- * Reads are `viewer`. Writes are `editor` at the guard, and **`admin`** once
- * the row turns out to be workspace-wide or a built-in override: those change
+ * Reads are `viewer`. Writes are `editor` at the guard, and **`admin` once
+ * the row turns out to be workspace-wide or a built-in override**: those change
  * what every project in the workspace is offered, the same bar as a workflow
- * definition. That half depends on the body or the row, which `@Access`
- * cannot see, so it is an explicit `requireRole` here — after the guard has
- * already proved membership.
+ * definition. That half depends on the body or the row, which `@Access` cannot
+ * see, so it is the `template-scope-admin` policy (#1651) — the guard runs it
+ * after the role check, on the same row it resolved.
  *
  * Every `:id` route resolves its workspace from the row (`template` source),
  * so a template id from another tenant is a 403 before the handler runs.
@@ -40,7 +39,6 @@ import { Returns } from '../common/returns.decorator.js';
 export class TemplatesController {
   constructor(
     private readonly templates: TemplatesService,
-    private readonly access: AccessService,
     private readonly permissions: PermissionService,
   ) {}
 
@@ -85,14 +83,12 @@ export class TemplatesController {
   @Post()
   @Returns('TemplateDetail')
   @Access('editor', 'body')
+  @Policy('template-scope-admin')
   @ApiOperation({
     summary: 'Create a template, or override a built-in (`builtInKey`)',
     description: 'A project template needs `editor`; a workspace-wide template or a built-in override needs `admin`.',
   })
-  async create(@Body() dto: CreateTemplateDto, @CurrentPrincipal() principal: Principal): Promise<TemplateDetail> {
-    if (!dto.projectId || dto.builtInKey !== undefined) {
-      await this.access.requireRole(principal, dto.workspaceId, 'admin');
-    }
+  create(@Body() dto: CreateTemplateDto, @CurrentPrincipal() principal: Principal): Promise<TemplateDetail> {
     return this.templates.create(dto, principal.userId);
   }
 
@@ -126,31 +122,31 @@ export class TemplatesController {
   @Patch(':id')
   @Returns('TemplateDetail')
   @Access('editor', 'template')
+  @Policy('template-scope-admin')
   @ApiOperation({ summary: 'Update a template; a changed source appends a version, a rename does not' })
-  async update(
+  update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTemplateDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<TemplateDetail> {
-    await this.requireScopeRole(id, principal);
     return this.templates.update(id, dto, principal.userId);
   }
 
   @Post(':id/archive')
   @Returns('TemplateDetail')
   @Access('editor', 'template')
+  @Policy('template-scope-admin')
   @ApiOperation({ summary: 'Archive a custom template: hidden from the gallery, still resolvable by its pages' })
-  async archive(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<TemplateDetail> {
-    await this.requireScopeRole(id, principal);
+  archive(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<TemplateDetail> {
     return this.templates.setArchived(id, true, principal.userId);
   }
 
   @Post(':id/unarchive')
   @Returns('TemplateDetail')
   @Access('editor', 'template')
+  @Policy('template-scope-admin')
   @ApiOperation({ summary: 'Bring an archived template back into the gallery' })
-  async unarchive(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<TemplateDetail> {
-    await this.requireScopeRole(id, principal);
+  unarchive(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<TemplateDetail> {
     return this.templates.setArchived(id, false, principal.userId);
   }
 
@@ -163,13 +159,5 @@ export class TemplatesController {
   async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<{ ok: true }> {
     await this.templates.remove(id, principal.userId);
     return { ok: true };
-  }
-
-  /** A workspace-wide row or a built-in override is `admin` to change; a project row is `editor` (the guard). */
-  private async requireScopeRole(id: string, principal: Principal): Promise<void> {
-    const scope = await this.templates.scopeOf(id);
-    if (!scope.projectId || scope.builtInKey) {
-      await this.access.requireRole(principal, scope.workspaceId, 'admin');
-    }
   }
 }

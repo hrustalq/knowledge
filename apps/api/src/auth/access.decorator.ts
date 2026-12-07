@@ -1,8 +1,10 @@
 import { SetMetadata, createParamDecorator, type ExecutionContext } from '@nestjs/common';
 import type { MemberCapability, WorkspaceFeature, WorkspaceRole } from '@knowledge/contracts';
+import type { PolicyName } from '../permissions/access-policy.js';
 import type { RowSource } from './workspace-sources.js';
 
 export const ACCESS_META = 'knowledge:access';
+export const POLICY_META = 'knowledge:policies';
 export const PUBLIC_META = 'knowledge:public';
 export const PLATFORM_ADMIN_META = 'knowledge:platform-admin';
 export const READ_KEY_OK_META = 'knowledge:read-key-ok';
@@ -61,6 +63,20 @@ export const Access = (
     ...(opts?.capture ? { capture: true as const } : {}),
     ...(opts?.capability ? { capability: opts.capability } : {}),
   } satisfies AccessSpec);
+
+/**
+ * The conditional half of a route's ACL (#1651): checks whose answer depends
+ * on the body or on the row the route loads, named instead of written inside
+ * the handler. `AclGuard` runs them after `@Access`'s role/resource and
+ * connector checks and before `@Feature`/history, in declaration order.
+ *
+ * Needs `@Access` on the same handler — the guard resolves the workspace
+ * through it, and without one the policy never runs (a spec fails on it).
+ * `AUTH_MODE=none` returns before the policies, as it skipped the inline
+ * checks they replace. The name is typed on `POLICY_NAMES`, so a typo does not
+ * compile.
+ */
+export const Policy = (...names: PolicyName[]) => SetMetadata(POLICY_META, names);
 
 /** Route reachable without authentication (health checks, login/signup/reset). */
 export const Public = () => SetMetadata(PUBLIC_META, true);

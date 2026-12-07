@@ -15,7 +15,7 @@ import type {
   ListGlossaryResponse,
   SuggestGlossaryTermsResponse,
 } from '@knowledge/contracts';
-import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Policy } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { GlossaryService } from './glossary.service.js';
 import {
@@ -36,6 +36,11 @@ import type { AccessScope } from '../permissions/access-scope.js';
  * `editor`, the same bar as editing the documents the vocabulary describes.
  * A defining page's title is page data, so every route reads it under the
  * caller's scope (#712).
+ *
+ * A write's extra bar depends on the row — a workspace term is the workspace's
+ * vocabulary and takes an admin, a project term takes edit on that project —
+ * so it is the `glossary-workspace-term-admin` policy (#1651), and term
+ * extraction's page read is `glossary-document-view`.
  */
 @ApiTags('glossary')
 @Controller('v1/glossary')
@@ -48,20 +53,6 @@ export class GlossaryController {
 
   private async termScope(principal: Principal, termId: string): Promise<AccessScope> {
     return this.permissions.scopeFor(principal, await this.access.workspaceOf('glossary-term', termId));
-  }
-
-  /**
-   * `termScope` for a write. A workspace term (#926) is the whole workspace's
-   * vocabulary, so changing or removing one takes a workspace admin; a
-   * project's term stays an editor's, as the route's `@Access` already checked.
-   */
-  private async writeScope(principal: Principal, termId: string): Promise<AccessScope> {
-    const workspaceId = await this.access.workspaceOf('glossary-term', termId);
-    const projectId = await this.glossary.projectOfTerm(termId);
-    if (projectId === null) await this.access.requireRole(principal, workspaceId, 'admin');
-    const scope = await this.permissions.scopeFor(principal, workspaceId);
-    await this.glossary.requireProjectWrite(scope, projectId);
-    return scope;
   }
 
   @Get()
@@ -84,6 +75,7 @@ export class GlossaryController {
   @Post()
   @Returns('GlossaryTerm')
   @Access('editor', 'body')
+  @Policy('glossary-workspace-term-admin')
   @ApiOperation({
     summary:
       'Add a term to a project (409 when that project already defines it). Without projectId it is a workspace term, ' +
@@ -93,7 +85,6 @@ export class GlossaryController {
     @Body() dto: CreateGlossaryTermDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<GlossaryTerm> {
-    if (!dto.projectId) await this.access.requireRole(principal, dto.workspaceId, 'admin');
     return this.glossary.create(
       { ...dto, projectId: dto.projectId ?? null },
       await this.permissions.scopeFor(principal, dto.workspaceId),
@@ -109,22 +100,16 @@ export class GlossaryController {
   @Post('suggest')
   @Returns('SuggestGlossaryTermsResponse')
   @Access('viewer', 'body')
+  @Policy('glossary-document-view')
   @ApiOperation({
     summary:
       'LLM term extraction over a page or a draft — proposals only, nothing is saved; ' +
       'enabled=false when the assistant provider is none',
   })
-  async suggest(
-    @Body() dto: SuggestGlossaryTermsDto,
-    @CurrentPrincipal() principal: Principal,
-  ): Promise<SuggestGlossaryTermsResponse> {
-    // The extractor reads the page, so the caller must be able to open it (#712).
-    // Here, not in the service: the glossarist agent calls `suggest` over pages
-    // its run scope already filtered.
-    if (dto.documentId) {
-      const scope = await this.permissions.scopeFor(principal, dto.workspaceId);
-      await this.permissions.requireLevel(scope, { type: 'document', id: dto.documentId }, 'view');
-    }
+  suggest(@Body() dto: SuggestGlossaryTermsDto, @CurrentPrincipal() principal: Principal): Promise<SuggestGlossaryTermsResponse> {
+    // The extractor reads the page, which is what `glossary-document-view`
+    // decided before the handler (#712); the glossarist agent calls `suggest`
+    // over pages its run scope already filtered.
     return this.glossary.suggest(dto, principal);
   }
 
@@ -139,13 +124,14 @@ export class GlossaryController {
   @Patch(':id')
   @Returns('GlossaryTerm')
   @Access('editor', 'glossary-term')
+  @Policy('glossary-workspace-term-admin')
   @ApiOperation({ summary: 'Edit a term, its aliases, its definition or its defining page' })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateGlossaryTermDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<GlossaryTerm> {
-    return this.glossary.update(id, dto, await this.writeScope(principal, id), principal?.userId);
+    return this.glossary.update(id, dto, await this.termScope(principal, id), principal?.userId);
   }
 
   @Post(':id/promote')
@@ -166,12 +152,9 @@ export class GlossaryController {
 
   @Delete(':id')
   @Access('editor', 'glossary-term')
+  @Policy('glossary-workspace-term-admin')
   @ApiOperation({ summary: 'Remove a term; pages that mention it simply stop linking it' })
-  async remove(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentPrincipal() principal: Principal,
-  ): Promise<{ deleted: true }> {
-    await this.writeScope(principal, id);
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<{ deleted: true }> {
     return this.glossary.remove(id, principal?.userId);
   }
 }

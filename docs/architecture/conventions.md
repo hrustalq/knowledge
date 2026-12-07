@@ -76,6 +76,7 @@ added here is added once, here, and summarised there only if it must hold in eve
 - A workspace-level route a guest may call opts in with `@Access(…, { guests: true })`, which promises the handler filters by scope.
 - Output posted where others read it (a thread, an agent run, a group chat) is retrieved under `PermissionService.audienceScope`, never the author's scope alone.
 - A refused page is a 403 `{ canRequestAccess, resourceType, resourceId }` for a member and a 404 for a guest. **Never put a title in either.**
+- **A conditional or row-dependent route check is a named `@Policy`, never a `require*` call in a handler.** `@Policy` needs `@Access` on the same handler, the policy lives in `permissions/access-policies.service.ts` (or, when it needs a domain resolver, in the module that owns it) and delegates to the same `require*` method the handler used, so the refusal is unchanged. `test/controller-inline-acl.spec.ts` fails on a new inline call; its only exceptions are the free-text bank id and the llms-txt role probe.
 
 ### Entity keys & hierarchy
 

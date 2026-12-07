@@ -128,6 +128,38 @@ Saved filters forced the first non-uuid param parse: `intId()` beside `uuid()`,
 because that resource is keyed by an autoincrementing integer
 ([05](05-merge-review.md)).
 
+### The policy layer beside `@Access` (#1651)
+
+`@Access` answers one question — the minimum workspace role, on a workspace the
+guard resolves first. A rule that depends on the request body or on the row the
+route loads is declared beside it as `@Policy('name')` and run by the same
+`AclGuard`, after the role (and connector/thread) check and before `@Feature`
+and history:
+
+```ts
+@Patch(':id/settings/workflows')
+@Access('editor', 'project')
+@Policy('project-manage')
+update(...) { ... }
+```
+
+The names are a closed tuple in `permissions/access-policy.ts`, so a typo does
+not compile; `test/access-policy-registry.spec.ts` proves every name is
+registered in the API graph and that an unregistered name throws instead of
+skipping the check. `AccessPolicyRegistry` and the ten request-shaped policies
+are provided by `PermissionsCoreModule`; the two that need a domain resolver
+register from the module that owns it — `project-scaffold-admin` from
+`ProjectScaffoldCoreModule`, `web-source-page-view` from `ConnectorsModule` — so
+the permissions module imports neither `Projects*` nor `Connectors*`.
+A policy receives the principal, the resolved `workspaceId`,
+`params`/`body`/`query` and the same `AccessService`/`PermissionService` the
+handler gets, so its `scopeFor` shares the request memo
+([90](../features/90-declarative-access.md)). It refuses with the very
+`require*` call the handler used, which is what keeps a member's 403 and a
+guest's 404 byte-identical. Controllers do not call `require*` themselves; the
+two exceptions and the drift spec are named in `conventions.md` § Page
+permissions.
+
 ## Roles
 
 `guest < viewer < editor < admin`, held in `workspace_members`

@@ -10,7 +10,7 @@ import {
   type WorkspaceAction,
   type WorkspaceRole,
 } from '@knowledge/contracts';
-import { ACCESS_META, PLATFORM_ADMIN_META, type AccessSpec } from '../src/auth/access.decorator.js';
+import { ACCESS_META, PLATFORM_ADMIN_META, POLICY_META, type AccessSpec } from '../src/auth/access.decorator.js';
 import { CACHE_POLICY_META } from '../src/common/http-cache.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
@@ -101,7 +101,7 @@ const RESOURCE_ROUTES: Record<Exclude<ResourceAction, 'project:manage-settings'>
   'document:manage': () => AccessController.prototype.updateDocumentAccess,
   // @History(): requireHistory on the page.
   'document:history': () => DocumentsController.prototype.listRevisions,
-  // The handler asks requireLevel(manage).
+  // `document-publish-manage` asks manage on the page (#1651).
   'document:publish': () => DocumentsController.prototype.publish,
   // The guard holds `branch` to edit (requireBranches).
   'branch:edit': () => DocumentsController.prototype.createRevision,
@@ -130,9 +130,11 @@ describe('each resource action agrees with its route', () => {
     });
   }
 
-  it('project:manage-settings is the guard of the routes that ask requireProjectManage', () => {
+  it('project:manage-settings is the guard of the routes that run the project-manage policy', () => {
     expect(PERMISSION_ACTIONS['project:manage-settings']).toEqual({ special: 'project-manage' });
-    expect(String(ProjectsController.prototype.setMethodology)).toContain('requireProjectManage');
+    // The rule moved from the handler onto the route (#1651): the policy asks
+    // the same `requireProjectManage`, and this is where the route declares it.
+    expect(Reflect.getMetadata(POLICY_META, ProjectsController.prototype.setMethodology)).toContain('project-manage');
   });
 });
 

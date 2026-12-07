@@ -55,11 +55,10 @@ import type {
   ProposeRelationsResponse,
   SourcePolicy,
 } from '@knowledge/contracts';
-import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Policy } from '../auth/access.decorator.js';
 import { t } from '../i18n/t.js';
 import type { Principal } from '../auth/principal.js';
 import { ActivityService } from '../activity/activity.service.js';
-import { AccessService } from '../auth/access.service.js';
 import { AiPluginsService } from './ai-plugins.service.js';
 import { AiProvidersService } from './ai-providers.service.js';
 import { AiModelsService, toModelSummary } from './ai-models.service.js';
@@ -131,7 +130,6 @@ export class AiController {
     private readonly aiConfig: AiConfigService,
     private readonly sourcePolicies: SourcePolicyService,
     private readonly activity: ActivityService,
-    private readonly access: AccessService,
     private readonly permissions: PermissionService,
   ) {}
 
@@ -714,6 +712,7 @@ export class AiController {
   @Post('agents/learnings')
   @Returns('AgentLearningSummary')
   @Access('editor', 'body')
+  @Policy('ai-learning-activation-admin')
   @ApiOperation({
     summary: 'Teach an agent something. Proposed unless an admin creates it active; only active learnings reach a prompt.',
   })
@@ -721,9 +720,8 @@ export class AiController {
     @Body() dto: CreateAgentLearningDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<AgentLearningSummary> {
-    // Active text reaches a prompt at once, so making it so is the admin's act
-    // here exactly as it is on PATCH.
-    if (dto.status === 'active') await this.access.requireRole(principal, dto.workspaceId, 'admin');
+    // Active text reaches a prompt at once; `ai-learning-activation-admin`
+    // makes creating it so the admin's act here exactly as it is on PATCH.
     const learning = await this.learnings.create(dto, principal);
     await this.activity.record({
       workspaceId: learning.workspaceId,

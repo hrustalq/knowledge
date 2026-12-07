@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { ConnectorWorkItemResponse, ListAnchorWorkItemsResponse, ProjectWorkItemRules, WorkItemRulesResponse } from '@knowledge/contracts';
-import { Access, CurrentPrincipal } from '../../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Policy } from '../../auth/access.decorator.js';
 import type { Principal } from '../../auth/principal.js';
 import { WorkItemHandoffService } from './work-item-handoff.service.js';
 import { WorkItemRulesService } from './work-item-rules.service.js';
@@ -13,7 +13,6 @@ import {
   WorkItemRulesQueryDto,
 } from './work-items.dto.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../../common/validation.js';
-import { PermissionService } from '../../permissions/permission.service.js';
 import { Returns } from '../../common/returns.decorator.js';
 
 /**
@@ -71,15 +70,13 @@ export class WorkItemsController {
  * A project's handoff rules (#923), over the workspace's. Anyone who may open
  * the project reads them (the workspace rules stay admin-only to read: this
  * shows one project's effective answer, not the workspace's configuration
- * screen); a workspace admin or the project's maintainer writes them.
+ * screen); a workspace admin or the project's maintainer writes them — the
+ * `project-manage` policy (#1651).
  */
 @ApiTags('projects')
 @Controller('v1/projects')
 export class ProjectWorkItemRulesController {
-  constructor(
-    private readonly rules: WorkItemRulesService,
-    private readonly permissions: PermissionService,
-  ) {}
+  constructor(private readonly rules: WorkItemRulesService) {}
 
   @Get(':id/settings/work-items')
   @Returns('ProjectWorkItemRules')
@@ -92,13 +89,12 @@ export class ProjectWorkItemRulesController {
   @Patch(':id/settings/work-items')
   @Returns('ProjectWorkItemRules')
   @Access('editor', 'project')
+  @Policy('project-manage')
   @ApiOperation({ summary: "Set a project's handoff rules (workspace admin or the project's maintainer); null inherits, off opts out" })
-  async update(
+  update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateProjectWorkItemRulesDto,
-    @CurrentPrincipal() principal: Principal,
   ): Promise<ProjectWorkItemRules> {
-    await this.permissions.requireProjectManage(principal, id);
     return this.rules.setProject(id, dto);
   }
 }

@@ -3,6 +3,8 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { effectiveGlossary } from '@knowledge/contracts';
 import { GlossaryService } from '../src/glossary/glossary.service.js';
 import { GlossaryController } from '../src/glossary/glossary.controller.js';
+import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
+import { AccessPoliciesService } from '../src/permissions/access-policies.service.js';
 
 /**
  * Workspace-level glossary terms (#926): a term with no project links in every
@@ -140,11 +142,33 @@ describe('GlossaryController: who writes a workspace term', () => {
   }
   const editor = { userId: 'u' } as never;
 
+  /** The policy as the guard runs it (#1651), over the same fake membership. */
+  function policy(workspaceTerm: boolean) {
+    const access = { requireRole: vi.fn(async () => undefined) };
+    const permissions = { scopeFor: vi.fn(async () => SCOPE), requireLevel: vi.fn(async () => undefined) };
+    const prisma = { glossaryTerm: { findUnique: vi.fn(async () => ({ projectId: workspaceTerm ? null : A })) } };
+    const registry = new AccessPolicyRegistry();
+    new AccessPoliciesService(registry, prisma as never, access as never, permissions as never, {} as never).onModuleInit();
+    const run = (over: { params?: Record<string, string>; body?: Record<string, unknown> }) =>
+      registry.run('glossary-workspace-term-admin', {
+        principal: editor,
+        req: {},
+        workspaceId: WS,
+        params: {},
+        body: {},
+        query: {},
+        access: access as never,
+        permissions: permissions as never,
+        ...over,
+      });
+    return { run, access, permissions };
+  }
+
   it('asks for a workspace admin to create, change or remove a workspace term', async () => {
-    const { ctrl, access } = controller(true);
-    await ctrl.create({ workspaceId: WS, term: 'Tenant', definition: 'd' } as never, editor);
-    await ctrl.update('t', {} as never, editor);
-    await ctrl.remove('t', editor);
+    const { run, access } = policy(true);
+    await run({ body: { workspaceId: WS } });
+    await run({ params: { id: 't' } });
+    await run({ params: { id: 't' } });
     expect(access.requireRole.mock.calls).toEqual([[editor, WS, 'admin'], [editor, WS, 'admin'], [editor, WS, 'admin']]);
   });
 
@@ -158,9 +182,12 @@ describe('GlossaryController: who writes a workspace term', () => {
   });
 
   it("asks edit on the term's project before a change or a removal (#1140)", async () => {
-    const { ctrl, glossary } = controller(false);
-    await ctrl.update('t', {} as never, editor);
-    await ctrl.remove('t', editor);
-    expect(glossary.requireProjectWrite.mock.calls).toEqual([[SCOPE, A], [SCOPE, A]]);
+    const { run, permissions } = policy(false);
+    await run({ params: { id: 't' } });
+    await run({ params: { id: 't' } });
+    expect(permissions.requireLevel.mock.calls).toEqual([
+      [SCOPE, { type: 'project', id: A }, 'edit'],
+      [SCOPE, { type: 'project', id: A }, 'edit'],
+    ]);
   });
 });

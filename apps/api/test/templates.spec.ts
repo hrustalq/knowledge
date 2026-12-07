@@ -20,6 +20,8 @@ import { BUILT_IN_TEMPLATES } from '../src/templates/built-in/index.js';
 import { TemplatesService } from '../src/templates/templates.service.js';
 import { TemplatesController } from '../src/templates/templates.controller.js';
 import { AccessService } from '../src/auth/access.service.js';
+import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
+import { AccessPoliciesService } from '../src/permissions/access-policies.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import { DocumentsService } from '../src/documents/documents.service.js';
 import { withLocale } from '../src/i18n/t.js';
@@ -648,17 +650,41 @@ describe('template access', () => {
     scopeOf: vi.fn(async () => ({ workspaceId: WS, projectId: null, builtInKey: null })),
   };
 
-  it('an editor may create a project template, not a workspace-wide one or a built-in override', async () => {
-    const controller = new TemplatesController(templates as never, accessAs('editor'));
-    await expect(controller.create({ workspaceId: WS, projectId: PROJECT, name: 'a', source: 'x' }, editor)).resolves.toEqual({});
-    await expect(controller.create({ workspaceId: WS, name: 'a', source: 'x' }, editor)).rejects.toThrow(/roleRequired/);
-    await expect(
-      controller.create({ workspaceId: WS, projectId: PROJECT, builtInKey: 'adr' }, editor),
-    ).rejects.toThrow(/roleRequired/);
-    await expect(controller.update(randomUUID(), { name: 'b' }, editor)).rejects.toThrow(/roleRequired/);
+  /** The policy as the guard runs it, over the same fake membership (#1651). */
+  function policyAs(role: 'viewer' | 'editor' | 'admin') {
+    const access = accessAs(role);
+    const registry = new AccessPolicyRegistry();
+    // Every row here is a workspace-wide template: that is the `scopeOf` the
+    // inline check used before the rule moved onto the route.
+    const prisma = { pageTemplate: { findUnique: vi.fn(async () => ({ projectId: null, builtInKey: null })) } };
+    new AccessPoliciesService(registry, prisma as never, access, {} as never, {} as never).onModuleInit();
+    const run = (over: { params?: Record<string, string>; body?: Record<string, unknown> }) =>
+      registry.run('template-scope-admin', {
+        principal: editor,
+        req: {},
+        workspaceId: WS,
+        params: {},
+        body: {},
+        query: {},
+        access,
+        permissions: {} as never,
+        ...over,
+      });
+    return { run };
+  }
 
-    const admin = new TemplatesController(templates as never, accessAs('admin'));
-    await expect(admin.create({ workspaceId: WS, name: 'a', source: 'x' }, editor)).resolves.toEqual({});
+  it('an editor may create a project template, not a workspace-wide one or a built-in override', async () => {
+    const editorPolicy = policyAs('editor');
+    await expect(editorPolicy.run({ body: { workspaceId: WS, projectId: PROJECT } })).resolves.toBeUndefined();
+    await expect(editorPolicy.run({ body: { workspaceId: WS } })).rejects.toThrow(/roleRequired/);
+    await expect(editorPolicy.run({ body: { workspaceId: WS, projectId: PROJECT, builtInKey: 'adr' } })).rejects.toThrow(/roleRequired/);
+    await expect(editorPolicy.run({ params: { id: randomUUID() } })).rejects.toThrow(/roleRequired/);
+
+    await expect(policyAs('admin').run({ body: { workspaceId: WS } })).resolves.toBeUndefined();
+
+    // The handler writes through the same service, with no check of its own left.
+    const controller = new TemplatesController(templates as never, {} as never);
+    await expect(controller.create({ workspaceId: WS, projectId: PROJECT, name: 'a', source: 'x' }, editor)).resolves.toEqual({});
   });
 
   it('resolves a :id route’s workspace from the row, so another tenant’s template is a 403', async () => {

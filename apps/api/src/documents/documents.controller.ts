@@ -56,7 +56,7 @@ import type {
 import { ConnectorLinksService } from '../connectors/connector-links.service.js';
 import { ConnectorProducer } from '../connectors/connector.producer.js';
 import { ConnectorsService, toRunInfo } from '../connectors/connectors.service.js';
-import { Access, CurrentPrincipal, History } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, History, Policy } from '../auth/access.decorator.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { PermissionsResolver } from '../permissions/permissions.resolver.js';
 import type { Principal } from '../auth/principal.js';
@@ -142,14 +142,12 @@ export class DocumentsController {
   @Post()
   @Returns('CreateDocumentResponse')
   @Access('editor', 'body')
+  @Policy('document-create-under')
   @ApiOperation({ summary: 'Create document (optionally inline content, auto-finalizes)' })
   async create(@Body() dto: CreateDocumentDto, @CurrentPrincipal() principal: Principal): Promise<CreateDocumentResponse> {
     // A page under a restricted node inherits it, so placing one there is
-    // editing that node (#76) — and a hidden parent id cannot be probed by it.
-    await this.permissions.requireCreateUnder(await this.permissions.scopeFor(principal, dto.workspaceId), {
-      projectId: dto.projectId,
-      ...(dto.parentId ? { parentId: dto.parentId } : {}),
-    });
+    // editing that node (#76) — `document-create-under` decided it, on the memo
+    // phase 0 holds, before the handler.
     // A person writing a page starts it private (#474) unless they say otherwise.
     return this.documents.createDocument({ ...dto, visibility: dto.visibility ?? 'private' }, principal?.userId);
   }
@@ -346,20 +344,13 @@ export class DocumentsController {
   @Post(':id/publish')
   @Returns('DocumentDetailResponse')
   @Access('editor', 'document')
+  @Policy('document-publish-manage')
   @ApiOperation({
     summary:
       'Open a private draft to the workspace (#474): lifts its restriction and drops the grants it was shared with; ' +
       'it keeps its parent\'s and project\'s restrictions. Needs manage on the page. A no-op on a published page',
   })
-  async publish(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentPrincipal() principal: Principal,
-  ): Promise<DocumentDetailResponse> {
-    await this.permissions.requireLevel(
-      await this.permissions.scopeForDocument(principal, id),
-      { type: 'document', id },
-      'manage',
-    );
+  publish(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<DocumentDetailResponse> {
     return this.documents.publishDraft(id, principal.userId);
   }
 

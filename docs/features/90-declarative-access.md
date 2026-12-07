@@ -7,9 +7,9 @@ Issue [#1649](https://github.com/hrustalq/knowledge/issues/1649), phases 0–4:
 [#1653](https://github.com/hrustalq/knowledge/issues/1653),
 [#1654](https://github.com/hrustalq/knowledge/issues/1654).
 
-**Status: phase 0 shipped** — the request-scoped memo. Phases 1–4 are open. This document is the
-feature's record: the problem, the rule every phase keeps, and one section per phase. Each phase
-extends its own section and leaves the others alone.
+**Status: phases 0–1 shipped** — the request-scoped memo and the `@Policy` registry. Phases 2–4
+are open. This document is the feature's record: the problem, the rule every phase keeps, and one
+section per phase. Each phase extends its own section and leaves the others alone.
 
 ## The problem
 
@@ -66,7 +66,7 @@ Three consequences, each of which a phase implements:
 | phase | issue | ships | state |
 | --- | --- | --- | --- |
 | 0 — request-scoped memo | [#1650](https://github.com/hrustalq/knowledge/issues/1650) | One `AccessScope` per request per workspace, shared by the guard and the handler through an `AsyncLocalStorage` memo, and the `requireRole` membership row memoised beside it. No cache and no TTL; the one change is that a request keeps the scope it opened with (§ The visibility contract). | shipped |
-| 1 — `@Policy` registry | [#1651](https://github.com/hrustalq/knowledge/issues/1651) | The conditional and row-dependent checks named as policies the guard runs after `@Access`; the inline controller calls removed or allowlisted, with a drift spec. | planned |
+| 1 — `@Policy` registry | [#1651](https://github.com/hrustalq/knowledge/issues/1651) | The conditional and row-dependent checks named as policies the guard runs after `@Access`; the inline controller calls removed or allowlisted, with a drift spec. | shipped |
 | 2 — process-local access cache | [#1652](https://github.com/hrustalq/knowledge/issues/1652) | An `AccessCache` for the membership row and the scope, keyed `(userId, workspaceId, apiKeyId)`, `ACCESS_CACHE_TTL_MS` (default 5 s, `0` disables), invalidated in-process at every ACL write. | planned |
 | 3 — policy caches across processes | [#1653](https://github.com/hrustalq/knowledge/issues/1653) | `acl.changed` / `permissions.changed` reach every process through `EventsSubscriber.all()`; `access.policy_changed` drops the features, auth-policy and editing-policy caches. | planned |
 | 4 — MCP guard coverage | [#1654](https://github.com/hrustalq/knowledge/issues/1654) | A registry-level spec proving every registered tool's handler begins with a `guard.` call, with a reasoned allowlist. | planned |
@@ -117,10 +117,73 @@ adds the process cache on top of this seam, and phase 0 must stay invisible in p
 
 ## Phase 1 — the `@Policy` registry (#1651)
 
-Planned. Conditional and row-dependent route checks — the body- and row-dependent ones that
-currently sit in handlers — become named policies run by `AclGuard` after `@Access`, so the rule is
-visible on the route and testable once. The controller `require*` calls are removed or listed in a
-documented allowlist, and a drift spec fails on a new one. This section is rewritten by that phase.
+The ~20 checks that depended on the body or on the row a route loads are now **named policies** the
+guard runs; no controller handler calls `requireRole`, `requireProjectManage`, `requireLevel` or
+`requireCreateUnder` any more. A check that decides a route is visible on the route and tested once,
+in `access-policies.spec.ts`, instead of once per handler.
+
+- **`permissions/access-policy.ts`** holds the closed side of it: `POLICY_NAMES` (a tuple),
+  `PolicyName` derived from it, `PolicyContext`, `AccessPolicy` and `AccessPolicyRegistry`.
+  `@Policy(...names)` in `auth/access.decorator.ts` sets `POLICY_META`, typed on `PolicyName` — a
+  typo is a compile error, and `run` throws `access policy <name> is not registered` rather than
+  skipping a check the route declared.
+- **`AclGuard` runs the declared names** after the role/resource check (and the connector/thread
+  visibility checks) and before `@Feature`/history, in declaration order. It reads the metadata
+  with `getAllAndOverride`, so a controller-level `@Policy` works later. Under `AUTH_MODE=none` the
+  guard returns before the policies, exactly as the inline checks were no-ops there. `@Policy` on a
+  handler without `@Access` is refused by a spec: the guard resolves the workspace through
+  `@Access`, so such a policy would never run.
+- **`PolicyContext` stays domain-free** — `principal`, `req`, the guard's `workspaceId`, the
+  optional resolved `resource`, `params`/`body`/`query`, and the same `access`/`permissions`
+  services the handler gets. That last pair is what keeps phase 0 load-bearing: a policy's
+  `scopeFor` after the guard's `requireResource` reads the request memo, not a second scope.
+- **Registration is per module instance.** `AccessPoliciesService` registers the ten policies that
+  need only `PrismaService`, `AccessService`, `PermissionService` and `NotificationsService` in
+  `onModuleInit` (`PermissionsCoreModule`). The two that need a domain resolver register from the
+  module that owns it: `project-scaffold-admin` from a provider in `ProjectScaffoldCoreModule`,
+  `web-source-page-view` from one in `ConnectorsModule`. A Nest module class has no lifecycle hook,
+  and `PermissionsCoreModule` must not import `Projects*` or `Connectors*` (cycle). `PermissionsCoreModule`
+  provides and exports the registry.
+- **Nothing about a refusal moved.** Every policy delegates to the `require*` method the handler
+  called, so a member's 403 keeps `{ canRequestAccess, resourceType, resourceId }` (or `level`/
+  `required` where the level was short), a guest's is the same 404, and a switched-off feature is
+  still a 404. The specs assert the body, not just the exception class.
+- **A policy may repeat a domain read the handler makes** — scaffold blueprint resolution, the
+  web-source tree page. The decision has to happen before the handler, and this phase adds no
+  request cache for it.
+
+The twelve names and the routes that declare them:
+
+| policy | routes | rule |
+| --- | --- | --- |
+| `template-scope-admin` | `POST /v1/templates`, `PATCH /v1/templates/:id`, `…/:id/archive`, `…/:id/unarchive` | admin for a workspace-wide row or a built-in override; a project row stays editor |
+| `glossary-workspace-term-admin` | `POST /v1/glossary`, `PATCH /v1/glossary/:id`, `DELETE /v1/glossary/:id` | admin for a workspace term; edit on the project for a project term |
+| `glossary-document-view` | `POST /v1/glossary/suggest` | view on `body.documentId`, which the extractor reads |
+| `project-scaffold-admin` | `POST /v1/projects/scaffold` | admin when a copied styleguide would be written (no `parentId`, no linked methodology) |
+| `knowledge-health-admin-bulk` | `POST /v1/knowledge-health/bulk` | admin for `archive`/`unarchive` |
+| `ai-learning-activation-admin` | `POST /v1/ai/agents/learnings` | admin when created `active` |
+| `project-manage` | projects methodology preview/set, captures parent, work-item rules, verification thresholds | workspace admin or the project's maintainer |
+| `document-create-under` | `POST /v1/documents`, `POST /v1/sources` | edit on the parent node, or on the project for a root page |
+| `document-publish-manage` | `POST /v1/documents/:id/publish` | manage on the page |
+| `workflow-root-edit` | `POST /v1/workflows/runs` | edit on `body.rootDocumentId` |
+| `notification-subject-view` | `PUT /v1/notifications/subscriptions` | view on the subject, only while `state: watching` |
+| `web-source-page-view` | the three connector tree-recipe writes | view on the page the recipe reads |
+
+Two handlers keep an explicit call, and `test/controller-inline-acl.spec.ts` fails on a third:
+`memory-banks.controller.ts` (a free-text bank id, so no `@Access` source resolves it and the
+handler asserts `requireEnabled` itself) and `llms-txt.controller.ts` (a role probe that filters the
+hub list, not a route gate). The same spec fails any new call of the four moved names outside those
+two files.
+
+Two consequences worth naming rather than discovering:
+
+- **The feature gate runs after the policy.** On the four controllers that carry both `@Feature`
+  and a policy (captures settings, knowledge-health bulk, workflow runs, web-source writes) a member
+  short of the policy's bar sees the policy's 403 where a switched-off section used to answer 404
+  first. The section stays hidden from everyone the policy admits, and the 403 names only the
+  caller's own shortfall.
+- **No caching yet.** The registry is a map looked up per request; phase 2 owns making the reads
+  cheap, and phase 1 adds no TTL, no environment variable and no shared store.
 
 ## Phase 2 — the process-local cache (#1652)
 

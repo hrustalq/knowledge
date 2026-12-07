@@ -8,7 +8,7 @@ import type {
   NotificationSubjectType,
   NotificationUnreadCountResponse,
 } from '@knowledge/contracts';
-import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Policy } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import {
   ListNotificationsQueryDto,
@@ -90,6 +90,7 @@ export class NotificationsController {
   @Put('subscriptions')
   @Returns('ListNotificationSubscriptionsResponse')
   @Access('viewer', 'body')
+  @Policy('notification-subject-view')
   @ApiOperation({
     summary:
       "Watch, mute or forget one subject. 'muted' is stored so involvement cannot re-subscribe you; 'default' removes the row (400 when the subject belongs to another workspace)",
@@ -99,11 +100,8 @@ export class NotificationsController {
     @CurrentPrincipal() principal: Principal,
   ): Promise<ListNotificationSubscriptionsResponse> {
     const scope = await this.permissions.scopeFor(principal, dto.workspaceId);
-    // Watching is what tells you a page's title on every edit, so it takes the page's own refusal (#773).
-    if (dto.state === 'watching') {
-      const resource = await this.notifications.subjectResource(dto.workspaceId, dto.subjectType, dto.subjectId);
-      await this.permissions.requireLevel(scope, resource, 'view');
-    }
+    // Watching is what tells you a page's title on every edit, so it takes the
+    // page's own refusal (#773) — `notification-subject-view` asked it first.
     return this.notifications.setSubscription(scope, dto.subjectType, dto.subjectId, dto.state);
   }
 

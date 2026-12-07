@@ -21,7 +21,7 @@ import type {
   WorkflowRunNodeInfo,
   WorkflowRunResponse,
 } from '@knowledge/contracts';
-import { Access, CurrentPrincipal, Feature } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Feature, Policy } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { WorkflowsService } from './workflows.service.js';
 import { WorkflowMaterializerService } from './workflow-materializer.service.js';
@@ -111,17 +111,14 @@ export class WorkflowsController {
   @Post('runs')
   @Returns('WorkflowRunInfo')
   @Access('editor', 'body')
+  @Policy('workflow-root-edit')
   @ApiOperation({
     summary: 'Start a run against a page (409 when one is already in flight for that page)',
   })
-  async startRun(
-    @Body() dto: StartWorkflowRunDto,
-    @CurrentPrincipal() principal: Principal,
-  ): Promise<WorkflowRunInfo> {
+  startRun(@Body() dto: StartWorkflowRunDto, @CurrentPrincipal() principal: Principal): Promise<WorkflowRunInfo> {
     // A run reads the page into its prompts and writes pages under it, so it
-    // takes edit on the page, as the MCP twin's `guard.doc` does (#1085).
-    const scope = await this.permissions.scopeFor(principal, dto.workspaceId);
-    await this.permissions.requireLevel(scope, { type: 'document', id: dto.rootDocumentId }, 'edit');
+    // takes edit on the page, as the MCP twin's `guard.doc` does (#1085) —
+    // `workflow-root-edit` asked it before the handler.
     return this.workflows.startRun(dto, principal.userId);
   }
 

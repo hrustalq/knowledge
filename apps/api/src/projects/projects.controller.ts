@@ -27,7 +27,7 @@ import type {
   ScaffoldProjectResponse,
 } from '@knowledge/contracts';
 import { ConfigService } from '@nestjs/config';
-import { Access, CurrentPrincipal, Feature } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Feature, Policy } from '../auth/access.decorator.js';
 import type { Env } from '../config/env.js';
 import type { Principal } from '../auth/principal.js';
 import {
@@ -101,17 +101,17 @@ export class ProjectsController {
    *
    * A styleguide is trusted prompt text that only an admin may write
    * (`PUT /v1/ai/styleguides`), so a blueprint carrying one needs an admin
-   * here too; templates and glossary terms are editor-level, as their routes are.
+   * here too — `project-scaffold-admin` decides it; templates and glossary
+   * terms are editor-level, as their routes are.
    */
   @Post('scaffold')
   @Returns('ScaffoldProjectResponse')
   @Access('editor', 'body')
+  @Policy('project-scaffold-admin')
   @ApiOperation({ summary: 'Create a project from a blueprint: pages, styleguide, templates and glossary in one go' })
   async scaffold(@Body() dto: ScaffoldProjectDto, @CurrentPrincipal() principal: Principal): Promise<ScaffoldProjectResponse> {
     const blueprint = await this.scaffolder.resolve(dto);
     const methodology = await this.scaffolder.methodologyFor(dto);
-    // A linked project copies no styleguide, so only a copy needs the admin.
-    if (!methodology && blueprint.conventions?.styleguide && !dto.parentId) await this.access.requireRole(principal, dto.workspaceId, 'admin');
     return this.scaffolder.scaffold(dto, blueprint, principal, methodology);
   }
 
@@ -170,34 +170,34 @@ export class ProjectsController {
   @Get(':id/methodology/preview')
   @Returns('MethodologyPreviewResponse')
   @Access('editor', 'project')
+  @Policy('project-manage')
   @ApiOperation({
     summary:
       'What linking a methodology would do: the sections of its tree the project lacks (by title, top level and one down) and how ' +
       "many pages each of its levels would count. Writes nothing. Workspace admin or the project's maintainer.",
   })
-  async previewMethodology(
+  previewMethodology(
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: MethodologyPreviewQueryDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<MethodologyPreviewResponse> {
-    await this.permissions.requireProjectManage(principal, id);
     return this.methodology.preview(id, query.blueprint, principal, query.locale);
   }
 
   @Put(':id/methodology')
   @Returns('ProjectMethodologyResponse')
   @Access('editor', 'project')
+  @Policy('project-manage')
   @ApiOperation({
     summary:
       'Link, switch or unlink (null) the project\'s methodology, and create the confirmed sections. Its templates, workflows, ' +
       "styleguide and glossary are read live; no page is deleted, moved or edited. Workspace admin or the project's maintainer.",
   })
-  async setMethodology(
+  setMethodology(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SetProjectMethodologyDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<ProjectMethodologyResponse> {
-    await this.permissions.requireProjectManage(principal, id);
     return this.methodology.set(id, dto, principal);
   }
 

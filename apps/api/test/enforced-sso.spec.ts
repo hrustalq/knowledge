@@ -20,6 +20,7 @@ import { FeaturesService } from '../src/auth/features.service.js';
 import { AuthGuard } from '../src/auth/auth.guard.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { PermissionService } from '../src/permissions/permission.service.js';
+import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
 import { AuthPolicyService, policyFailure } from '../src/auth/auth-policy.service.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
 import { hashPassword } from '../src/auth/password.js';
@@ -246,6 +247,8 @@ describe('enforced SSO through the real transports (#75 criterion 11)', () => {
         { provide: PermissionService, useValue: {} },
         // The probe route belongs to no section (#604), so the toggles are never read.
         { provide: FeaturesService, useValue: {} },
+        // The probe declares no @Policy (#1651); the registry is here because the guard injects it.
+        { provide: AccessPolicyRegistry, useValue: { run: vi.fn() } },
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: AclGuard },
       ],

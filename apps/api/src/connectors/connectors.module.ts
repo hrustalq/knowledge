@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Injectable, Module, type OnModuleInit } from '@nestjs/common';
 import { HarvestCoreModule } from '../chat/harvest-core.module.js';
 import { NotificationsCoreModule } from '../notifications/notifications-core.module.js';
 import { ConnectorHarvestSweeper } from './harvest/connector-harvest.sweeper.js';
@@ -26,8 +26,10 @@ import { ProjectWorkItemRulesController, WorkItemsController } from './handoff/w
 import { WorkItemSyncSweeper } from './handoff/work-item-sync.sweeper.js';
 import { TrackerRoutesController } from './handoff/tracker-routes.controller.js';
 import { PermissionsCoreModule } from '../permissions/permissions-core.module.js';
+import { AccessPolicyRegistry } from '../permissions/access-policy.js';
 import { WebSourcesController } from './web-sources.controller.js';
 import { ConnectorsCoreModule } from './connectors-core.module.js';
+import { WebSourcesService } from './web-sources.service.js';
 import { ConnectorsController } from './connectors.controller.js';
 import { GithubBrowseService } from './github/github-browse.service.js';
 import { GithubCoreModule } from './github/github-core.module.js';
@@ -41,6 +43,32 @@ import { DriftTriggerService } from './drift/drift-trigger.service.js';
 import { GithubAccessService } from './github/github-access.service.js';
 import { RepoGuidanceListener } from './guidance/repo-guidance.listener.js';
 import { RepoGuidanceService } from './guidance/repo-guidance.service.js';
+
+/**
+ * `web-source-page-view` (#1651): a tree-recipe preview, save or draft reads
+ * one crawled page's last version into its answer, so the caller must be able
+ * to open the page it reads — the same refusal any page read gets, after the
+ * connector's own visibility check. `WebSourcesService.treePage` resolves the
+ * page (and defaults to the root); registered here, in a provider, because a
+ * Nest module class has no lifecycle hook and `PermissionsCoreModule` cannot
+ * import this module without a cycle.
+ */
+@Injectable()
+export class WebSourceAccessPolicies implements OnModuleInit {
+  constructor(
+    private readonly registry: AccessPolicyRegistry,
+    private readonly sources: WebSourcesService,
+  ) {}
+
+  onModuleInit(): void {
+    this.registry.register('web-source-page-view', async ({ principal, params, body, permissions }) => {
+      const documentId = typeof body?.documentId === 'string' ? body.documentId : undefined;
+      const page = await this.sources.treePage(params.id, documentId);
+      const scope = await permissions.scopeFor(principal, page.row.workspaceId);
+      await permissions.requireLevel(scope, { type: 'document', id: page.link.documentId }, 'view');
+    });
+  }
+}
 
 /**
  * API side (docs/features/19). Holds the controllers and the conflict sweeper,
@@ -120,6 +148,7 @@ import { RepoGuidanceService } from './guidance/repo-guidance.service.js';
     RepoGuidanceListener,
     ConnectionsService,
     CredentialsService,
+    WebSourceAccessPolicies,
   ],
   exports: [ConnectorsCoreModule, ConnectorWorkItemsModule],
 })

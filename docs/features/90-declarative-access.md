@@ -31,8 +31,8 @@ Two costs follow, and neither is a refusal that is wrong:
 - **Duplication.** `scopeFor` is about five PostgreSQL reads — membership, groups, grants,
   restricted pages, restricted projects — and a guarded page request built the same scope twice:
   the guard's `requireResource` and the handler's own call, while the membership row was re-read
-  on every request, however many times that request asked. Phase 0 removed the second build and
-  the repeated membership read; phase 2 makes the remaining reads cheap.
+  on every request, however many times that request asked. Phase 0 removed the second build — and
+  with it the extra membership read that build carried; phase 2 makes the remaining reads cheap.
 
 `FeaturesService`, `AuthPolicyService` and `EditingPolicyService` cache per workspace for 30 s and
 delete only the writing process's entry, so a second API or worker process can serve a switched-off
@@ -65,7 +65,7 @@ Three consequences, each of which a phase implements:
 
 | phase | issue | ships | state |
 | --- | --- | --- | --- |
-| 0 — request-scoped memo | [#1650](https://github.com/hrustalq/knowledge/issues/1650) | One `AccessScope` per request per workspace, shared by the guard and the handler through an `AsyncLocalStorage` memo, and the `requireRole` membership row memoised beside it. No cache, no TTL, no behaviour change. | shipped |
+| 0 — request-scoped memo | [#1650](https://github.com/hrustalq/knowledge/issues/1650) | One `AccessScope` per request per workspace, shared by the guard and the handler through an `AsyncLocalStorage` memo, and the `requireRole` membership row memoised beside it. No cache and no TTL; the one change is that a request keeps the scope it opened with (§ The visibility contract). | shipped |
 | 1 — `@Policy` registry | [#1651](https://github.com/hrustalq/knowledge/issues/1651) | The conditional and row-dependent checks named as policies the guard runs after `@Access`; the inline controller calls removed or allowlisted, with a drift spec. | planned |
 | 2 — process-local access cache | [#1652](https://github.com/hrustalq/knowledge/issues/1652) | An `AccessCache` for the membership row and the scope, keyed `(userId, workspaceId, apiKeyId)`, `ACCESS_CACHE_TTL_MS` (default 5 s, `0` disables), invalidated in-process at every ACL write. | planned |
 | 3 — policy caches across processes | [#1653](https://github.com/hrustalq/knowledge/issues/1653) | `acl.changed` / `permissions.changed` reach every process through `EventsSubscriber.all()`; `access.policy_changed` drops the features, auth-policy and editing-policy caches. | planned |
@@ -161,8 +161,8 @@ the stream out of the request memo.
 ## Operations
 
 Phase 0 adds no variable and no migration — nothing for an operator to set, and no changelog entry:
-no refusal, response status or operator-visible behaviour changes. The one change is that a request
-holds the scope it opened with (§ The visibility contract).
+no refusal, response or status changes for a request that ends as it starts. The one difference is
+that a request keeps the scope it opened with (§ The visibility contract).
 
 Phase 2 adds `ACCESS_CACHE_TTL_MS` (milliseconds, default `5`, `0` disables the cache); this table
 gains its row with that phase.

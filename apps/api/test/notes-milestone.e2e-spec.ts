@@ -10,6 +10,7 @@ import type {
   NoteFindingView,
 } from '@knowledge/contracts';
 import request from 'supertest';
+import { AUDIT_SETTLE_GRACE_MS, NOTE_AUDIT_JOB, NOTE_RUN_PREFIX } from '../src/notes/notes.constants.js';
 import type { GraphService } from '../src/graph/graph.service.js';
 import type { NoteAuditSweeper } from '../src/notes/note-audit.sweeper.js';
 import type { PermissionService } from '../src/permissions/permission.service.js';
@@ -39,10 +40,10 @@ import type { PrismaService } from '../src/prisma/prisma.service.js';
  * character for character — a paraphrased quote is dropped by
  * `note-audit.read.ts`, so the fixture, never the assertion, normalises it.
  *
- * The settle is `NoteAuditSweeper`'s: its 60 s grace is why a case waits a
- * minute rather than a second, and `sweep()` is driven from the poll so the
- * next 30 s tick is not an extra wait. Each `it` owns a note, so a slow settle
- * never fails two cases at once.
+ * The settle is `NoteAuditSweeper`'s: once the audit job and its agent runs
+ * have finished, `sweep()` receives a clock just beyond the lease's 60 s grace.
+ * The real route/worker/persistence path still runs; only the production wait
+ * is skipped. Each `it` owns a note, so a slow settle never fails two cases at once.
  *
  * Per-run people (`@example.test`) and per-run workspaces; `afterAll` deletes
  * every row and both graph stores' objects this file wrote.
@@ -57,7 +58,7 @@ type ChatRequest = {
 };
 
 const INDEX_TIMEOUT_MS = 120_000;
-/** The sweeper's own grace is 60 s; the budget covers the two ticks after it. */
+/** The real fan-out and model work keep their budget; the settle grace itself uses an injected clock. */
 const AUDIT_TIMEOUT_MS = 240_000;
 
 /** Polls `read` until it answers, the analytics spec's helper. */
@@ -169,9 +170,9 @@ describe('the two-workspace notes audit, end to end (e2e, #1507)', () => {
   }
 
   /**
-   * The audit to its settled state. The lease is cleared by `NoteAuditSweeper`
-   * only after its 60 s grace, so this drives `sweep()` from the poll — the
-   * shipped mechanism, at the real clock — instead of waiting for the tick.
+   * The audit to its settled state. Only a finished audit job with no live job
+   * or agent run may use a clock beyond the grace: advancing it while fan-out
+   * is still possible would clear a live lease instead of testing the settle.
    */
   async function waitAudit(id: string): Promise<NoteDetail> {
     return until(
@@ -179,7 +180,24 @@ describe('the two-workspace notes audit, end to end (e2e, #1507)', () => {
         const note = await detail(id);
         if (note.audit?.status === 'failed') throw new Error(`the audit of ${id} failed`);
         if (note.audit?.status === 'ready') return note;
-        await auditSweeper.sweep();
+        const [{ auditClaimedAt }, job, runs, jobs] = await Promise.all([
+          prisma.note.findUniqueOrThrow({ where: { id }, select: { auditClaimedAt: true } }),
+          prisma.noteJob.findFirst({
+            where: { noteId: id, type: NOTE_AUDIT_JOB },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true },
+          }),
+          prisma.agentRun.count({
+            where: { subjectKey: `${NOTE_RUN_PREFIX}${id}`, status: { in: ['pending', 'running'] } },
+          }),
+          prisma.noteJob.count({
+            where: { noteId: id, type: NOTE_AUDIT_JOB, status: { in: ['queued', 'running'] } },
+          }),
+        ]);
+        if (!auditClaimedAt || !job || runs > 0 || jobs > 0) {
+          return undefined;
+        }
+        await auditSweeper.sweep(new Date(auditClaimedAt.getTime() + AUDIT_SETTLE_GRACE_MS + 1));
         return undefined;
       },
       `note ${id}'s audit to settle`,

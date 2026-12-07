@@ -1,0 +1,13 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.env.example",
+        "$TURBO_ROOT$/.env.production.example",
+        "$TURBO_ROOT$/scripts/env-to-github.mjs"
+      ]
+    }
+  }
+}

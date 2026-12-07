@@ -45,6 +45,17 @@ jobs:
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: ${{ runner.os }}-bun-
 
+      # Turbo's local task results. Job+SHA keys prevent competing writers;
+      # trusted dev/main pushes warm the prefix that PR merge refs can restore.
+      # The toolchain hash selects an archive; Turbo's own hashes validate its
+      # individual entries after source, configuration or dependency changes.
+      - name: Restore Turbo task cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-turbo-v1-check-${{ hashFiles('package.json', 'bun.lock') }}-${{ github.sha }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-turbo-v1-check-
+
       - run: bun install --frozen-lockfile
 
       # Prisma's generated client is what supplies apps/api's model types
@@ -100,6 +111,17 @@ jobs:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: ${{ runner.os }}-bun-
+
+      # Keep this job's archive separate from check's. It can reuse a prior
+      # check archive, but never waits for the concurrently running check job.
+      - name: Restore Turbo task cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-turbo-v1-coedit-e2e-${{ hashFiles('package.json', 'bun.lock') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-turbo-v1-coedit-e2e-
+            ${{ runner.os }}-${{ runner.arch }}-turbo-v1-check-
 
       - run: bun install --frozen-lockfile
 

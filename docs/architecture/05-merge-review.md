@@ -471,6 +471,7 @@ a time.
 | `POST /v1/merge-requests/:id/reopen`                   | editor ·merge-request| closed → open; merged is terminal              |
 | `PUT /v1/merge-requests/:id/reviewers`                 | editor ·merge-request| replace-set, members only                      |
 | `GET /v1/merge-requests/:id/diff?semantic=`            | viewer ·merge-request| merge-base compare, structural always          |
+| `GET /v1/merge-requests/:id/impact`                    | viewer ·merge-request| changed tags/relations + visible one-hop dependents per changed page |
 | `POST /v1/merge-requests/:id/approve`                  | editor ·merge-request| records the calling principal                  |
 | `POST /v1/merge-requests/:id/merge`                    | editor ·merge-request| 409 `draft` \| `approvals` \| `lint` \| `conflict` \| `diverged` \| `breaking-api` |
 | `GET /v1/merge-requests/:id/conflicts`                 | viewer ·merge-request| `behind`, conflicting pages the caller may open (hunks + marker text), `hiddenPages` |
@@ -515,6 +516,14 @@ for admins, **Override**), `ThreadCard.vue` (collapsible, starts collapsed when
 resolved; a lint thread shows its rule chip), `CommentComposer.vue` (split **Comment ▾** button
 whose second item is _Start thread_ — the `resolvable` flag), `mr-ui.ts` and
 `use-members.ts`.
+
+**Knowledge impact** reads `GET /v1/merge-requests/:id/impact`, not the semantic
+diff: each visible changed page carries its added/removed tags and typed relations,
+plus visible pages outside the request that backlink to it (`links-here`) or reference
+one of its changed spec operations (`calls-operation`). The page set is the same
+`comparisonPages()` result as Changes, including `mergedPages` after a merge. The tab
+exists only when a page has a fact or a dependent; no embedding-shift read or card
+remains.
 
 The filter rail (`SavedFilterRail.vue`) is **closed by default** — `kn_filterrail`
 via `getFilterRailOpen()`, unset meaning _closed_, the opposite polarity to the

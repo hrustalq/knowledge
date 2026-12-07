@@ -15,6 +15,13 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- The merge-request **Knowledge impact** tab names each changed tag and typed relation,
+  then links the visible pages outside the request that backlink to it or reference a
+  changed API operation. It appears only when there is impact to show, works from the
+  recorded page set after merge, and no longer reports an unhelpful embedding-shift score. (#1640)
+
 ### Fixed
 
 - Merged merge requests retain their reviewed pages, line diffs, inline comment anchors

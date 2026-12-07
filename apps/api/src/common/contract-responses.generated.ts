@@ -279,6 +279,7 @@ import type {
   MergeRequestConflictsResponse,
   MergeRequestDetailResponse,
   MergeRequestDiffResponse,
+  MergeRequestImpactResponse,
   MergeRequestThreadResponse,
   MethodologyPreviewResponse,
   MyDraftBranchResponse,
@@ -697,6 +698,7 @@ export interface ContractResponses {
   MergeRequestConflictsResponse: MergeRequestConflictsResponse;
   MergeRequestDetailResponse: MergeRequestDetailResponse;
   MergeRequestDiffResponse: MergeRequestDiffResponse;
+  MergeRequestImpactResponse: MergeRequestImpactResponse;
   MergeRequestThreadResponse: MergeRequestThreadResponse;
   MethodologyPreviewResponse: MethodologyPreviewResponse;
   MyDraftBranchResponse: MyDraftBranchResponse;

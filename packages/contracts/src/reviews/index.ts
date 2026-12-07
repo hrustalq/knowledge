@@ -134,6 +134,38 @@ export interface MergeRequestDiffResponse {
   hiddenPages: number;
 }
 
+export interface MergeRequestImpactFacts {
+  tagsAdded: string[];
+  tagsRemoved: string[];
+  relationsAdded: SemanticRelationChange[];
+  relationsRemoved: SemanticRelationChange[];
+}
+
+export interface MergeRequestAffectedPage {
+  documentId: string;
+  title: string;
+  projectId: string | null;
+  reasons: ('links-here' | 'calls-operation')[];
+  /** Changed operation keys this page references; present only for `calls-operation`. */
+  operationKeys?: string[];
+}
+
+export interface MergeRequestImpactPage {
+  documentId: string;
+  title: string;
+  facts: MergeRequestImpactFacts;
+  /** Visible pages outside this merge request, with their reasons merged into one row. */
+  affected: MergeRequestAffectedPage[];
+}
+
+// GET /v1/merge-requests/:id/impact
+export interface MergeRequestImpactResponse {
+  mergeRequestId: string;
+  /** The same visible changed-page set and order as the diff, including recorded pairs after merge. */
+  pages: MergeRequestImpactPage[];
+  hiddenPages: number;
+}
+
 export interface MergeMergeRequestResponse {
   mergeRequest: MergeRequestInfo;
   mergedRevision: RevisionInfo | null;

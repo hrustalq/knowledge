@@ -1788,8 +1788,6 @@
     "titlePlaceholder": "Title",
     "descriptionPlaceholder": "Description (markdown)",
     "structuralChanges": "Structural changes",
-    "entities": "Entities",
-    "noEntityChanges": "No entity changes.",
     "listSubtitle": "Review and merge proposed changes across this workspace.",
     "openedByAt": "opened {when} by {who}",
     "stateOpen": "Open",
@@ -1882,12 +1880,15 @@
     "noStructuralChanges": "No structural (frontmatter / JSON / YAML) changes.",
     "source": "source: {name}",
     "root": "(root)",
-    "noGraphProjection": "No graph projection to compare — both sides must be indexed.",
-    "relations": "Relations",
-    "noRelationChanges": "No relation changes.",
-    "embeddingShift": "Embedding shift",
-    "meaningful": "meaningful",
-    "minor": "minor",
+    "impact": {
+      "changedFacts": "Changed facts",
+      "affectedPages": "Affected pages",
+      "hiddenPages": "Impact from {n} changed page you cannot open is not shown. | Impact from {n} changed pages you cannot open is not shown.",
+      "reason": {
+        "links-here": "Links here",
+        "calls-operation": "References operation"
+      }
+    },
     "changeAdded": "added",
     "changeRemoved": "removed",
     "changeChanged": "changed",

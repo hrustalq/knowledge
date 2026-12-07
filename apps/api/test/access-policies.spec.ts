@@ -516,27 +516,27 @@ describe('web-source-page-view', () => {
 });
 
 describe('the registry', () => {
-  it('runs the declared names in order and refuses an unregistered one', async () => {
+  it('runs a registered policy and refuses an unregistered name', async () => {
     const h = harness();
     const seen: string[] = [];
     h.registry.register('project-manage', async () => {
       seen.push('project-manage');
     });
-    h.registry.register('document-publish-manage', async () => {
-      seen.push('document-publish-manage');
-    });
-    for (const name of ['project-manage', 'document-publish-manage'] as const) await h.registry.run(name, h.ctx());
-    expect(seen).toEqual(['project-manage', 'document-publish-manage']);
+    await h.registry.run('project-manage', h.ctx());
+    expect(seen).toEqual(['project-manage']);
     // Typed names are the compile-time half; the runtime half is a refusal, not
     // a silently skipped check.
     await expect(h.registry.run('template-scope-admin', h.ctx())).rejects.toThrow('access policy template-scope-admin is not registered');
   });
 
-  it('every shipped name registers exactly once', () => {
+  it('every shipped name is registered, with no duplicate and no extra', () => {
     const h = harness();
     staticPolicies(h);
     new ProjectScaffoldAccessPolicies(h.registry, { resolve: vi.fn(), methodologyFor: vi.fn() } as never).onModuleInit();
     new WebSourceAccessPolicies(h.registry, { treePage: vi.fn() } as never).onModuleInit();
+    // The length as well as the set: a duplicate would be swallowed by the set,
+    // and `register` is what actually refuses one (pinned in the registry spec).
+    expect(h.registry.names()).toHaveLength(POLICY_NAMES.length);
     expect(new Set(h.registry.names())).toEqual(new Set(POLICY_NAMES));
   });
 });

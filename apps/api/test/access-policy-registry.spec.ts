@@ -1,6 +1,8 @@
 import { NestFactory } from '@nestjs/core';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { AclGuard } from '../src/auth/acl.guard.js';
 import { ACCESS_META, POLICY_META } from '../src/auth/access.decorator.js';
+import type { Principal } from '../src/auth/principal.js';
 import { AccessPolicyRegistry, POLICY_NAMES, type PolicyContext, type PolicyName } from '../src/permissions/access-policy.js';
 import { AccessPoliciesService } from '../src/permissions/access-policies.service.js';
 import { ProjectScaffoldAccessPolicies } from '../src/projects/project-scaffold-core.module.js';
@@ -19,6 +21,8 @@ import { WebSourceAccessPolicies } from '../src/connectors/connectors.module.js'
  * `project-scaffold-admin` and `web-source-page-view` register from the module
  * that owns their resolver.
  */
+
+const WS = '11111111-1111-4111-8111-111111111111';
 
 type Wrapper = { metatype?: unknown };
 type Container = { getModules(): Map<string, { providers: Map<unknown, Wrapper>; controllers: Map<unknown, Wrapper> }> };
@@ -72,6 +76,45 @@ describe('every policy name is registered in the API module graph', () => {
     const registry = new AccessPolicyRegistry();
     registry.register('project-manage', async () => undefined);
     expect(() => registry.register('project-manage', async () => undefined)).toThrow('access policy project-manage is registered twice');
+  });
+
+  it('runs the declared names in the order the route declares them', async () => {
+    // The order is the guard's loop over POLICY_META, not the registry's map, so
+    // drive the guard: two names declared in one order must run in that order.
+    const calls: string[] = [];
+    const registry = new AccessPolicyRegistry();
+    registry.register('project-manage', async () => {
+      // The first one yields: a `Promise.all` over the names would let the second
+      // land first, so the assertion proves the guard awaits each in turn.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      calls.push('project-manage');
+    });
+    registry.register('document-publish-manage', async () => {
+      calls.push('document-publish-manage');
+    });
+    const reflector = {
+      getAllAndOverride: (key: string) => (key === POLICY_META ? ['project-manage', 'document-publish-manage'] : false),
+      get: (key: string) => (key === ACCESS_META ? { role: 'viewer', source: 'query', operator: false } : undefined),
+    };
+    const access = { requireRole: vi.fn(async () => undefined) };
+    const guard = new AclGuard(reflector as never, access as never, {} as never, {} as never, registry);
+    const principal: Principal = {
+      userId: 'u1',
+      email: 'u@x.test',
+      displayName: 'U',
+      avatarUrl: null,
+      mode: 'session',
+      isAdmin: false,
+      locale: 'en',
+    };
+    const ctx = {
+      getHandler: () => undefined,
+      getClass: () => undefined,
+      switchToHttp: () => ({ getRequest: () => ({ principal, method: 'GET', params: {}, query: { workspaceId: WS }, body: {} }) }),
+    };
+    await expect(guard.canActivate(ctx as never)).resolves.toBe(true);
+    expect(access.requireRole).toHaveBeenCalledOnce();
+    expect(calls).toEqual(['project-manage', 'document-publish-manage']);
   });
 });
 

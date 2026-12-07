@@ -215,6 +215,8 @@ describe('template-scope-admin', () => {
     // Scoped by the workspace the guard resolved, never by the id alone.
     const foreign = await refusal(h.registry.run('template-scope-admin', h.ctx({ workspaceId: OTHER_WS, params: { id: TEMPLATE_PROJECT } })));
     expect(foreign).toBeInstanceOf(NotFoundException);
+    // The policy's own 404, not a downstream workspace/member refusal that happens to be 404 too.
+    expect((foreign as NotFoundException).message).toMatch(/error\.template\.notFound/);
   });
 });
 
@@ -260,6 +262,7 @@ describe('glossary-workspace-term-admin', () => {
     expect((error as NotFoundException).message).toMatch(/error\.glossary\.notFound/);
     const foreign = await refusal(h.registry.run('glossary-workspace-term-admin', h.ctx({ workspaceId: OTHER_WS, params: { id: TERM_PROJECT } })));
     expect(foreign).toBeInstanceOf(NotFoundException);
+    expect((foreign as NotFoundException).message).toMatch(/error\.glossary\.notFound/);
   });
 });
 
@@ -416,6 +419,19 @@ describe('document-publish-manage', () => {
     });
     await expectGuest404(h.registry.run('document-publish-manage', h.ctx({ principal: guest, params: { id: CHILD } })));
   });
+
+  it('needs manage, not edit: a viewer who may open the page is still refused', async () => {
+    // On an unrestricted page a viewer reads and an editor manages, so this is
+    // the case that separates `manage` from `edit` — a page-level 403, not none.
+    const h = harness({ role: 'viewer' });
+    staticPolicies(h);
+    await expectMember403(h.registry.run('document-publish-manage', h.ctx({ params: { id: ROOT } })), {
+      resourceType: 'document',
+      resourceId: ROOT,
+      level: 'view',
+      required: 'manage',
+    });
+  });
 });
 
 describe('workflow-root-edit', () => {
@@ -434,6 +450,17 @@ describe('workflow-root-edit', () => {
       resourceId: CHILD,
     });
     await expectGuest404(h.registry.run('workflow-root-edit', h.ctx({ principal: guest, body: { workspaceId: WS, rootDocumentId: CHILD } })));
+  });
+
+  it('needs edit, not view: a viewer who may open the page is still refused', async () => {
+    const h = harness({ role: 'viewer' });
+    staticPolicies(h);
+    await expectMember403(h.registry.run('workflow-root-edit', h.ctx({ body: { workspaceId: WS, rootDocumentId: ROOT } })), {
+      resourceType: 'document',
+      resourceId: ROOT,
+      level: 'view',
+      required: 'edit',
+    });
   });
 });
 

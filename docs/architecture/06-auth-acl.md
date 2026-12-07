@@ -729,8 +729,10 @@ never bypasses: an admin's run is read by people who are not admins.
 | Workflow `search` step     | the run's owner   | the run's source page                                                                             |
 
 The assistant's read tools take the audience from `AssistantToolContext.audience`
-and ask `scopeFor` (then `audienceScope`) **on every tool call**, so a grant
-revoked mid-turn holds from the next call. A page outside the scope is "not
+and ask `scopeFor` (then `audienceScope`). The scope is computed **once per
+request** ([90](../features/90-declarative-access.md) phase 0), so a grant
+revoked mid-turn holds from the next request; `audienceScope` still re-reads the
+audience's own restrictions on every call. A page outside the scope is "not
 found" to the model. The write tools check the page level (`edit`), and
 creating a page needs edit on its parent, or on the project for a root page
 (`requireCreateUnder`, the same check REST and MCP make). A sentinel asked to

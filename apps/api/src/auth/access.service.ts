@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { userAvatarUrl } from '../common/avatar-url.js';
 import { DEV_PRINCIPAL, ROLE_ORDER, type Principal } from './principal.js';
 import { AuthPolicyService } from './auth-policy.service.js';
+import { memoMember } from './access-context.js';
 import { t } from '../i18n/t.js';
 import { WORKSPACE_SOURCES, workspaceOwnerOf, type RowSource } from './workspace-sources.js';
 
@@ -40,9 +41,15 @@ export class AccessService {
     // audited as break-glass; behind the key, which narrows first regardless.
     await this.policy.enforce(principal, workspaceId);
     if (principal.isAdmin) return; // platform admin — implicit admin + operator everywhere
-    const member = await this.prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId, userId: principal.userId } },
-    });
+    // One membership read per request (docs/features/90): the guard's
+    // `requireResource` and the handler ask the same question, and everything
+    // above stays outside the memo — a key, a tombstone and the sign-in policy
+    // are re-decided on every call.
+    const member = await memoMember(principal, workspaceId, () =>
+      this.prisma.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId: principal.userId } },
+      }),
+    );
     if (!member) throw new ForbiddenException(t('error.auth.notMember', { workspaceId }));
     // `allowGuest`: a route that filters its answer by page grants reads a
     // guest as a viewer of what they were granted (#76, `@Access({ guests })`).

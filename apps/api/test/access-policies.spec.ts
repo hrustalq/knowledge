@@ -68,21 +68,30 @@ function harness(opts: { role?: string; restrictedProject?: boolean; grants?: { 
     { id: CHILD, workspaceId: WS, title: 'Salaries', projectId: PROJECT, path: `/${ROOT}/${CHILD}/`, restricted: true },
   ];
   const projects = [{ id: PROJECT, name: 'People', workspaceId: WS, restricted: opts.restrictedProject ?? false }];
-  const templates: Record<string, { projectId: string | null; builtInKey: string | null }> = {
-    [TEMPLATE_PROJECT]: { projectId: PROJECT, builtInKey: null },
-    [TEMPLATE_WORKSPACE]: { projectId: null, builtInKey: null },
+  const templates: Record<string, { workspaceId: string; projectId: string | null; builtInKey: string | null }> = {
+    [TEMPLATE_PROJECT]: { workspaceId: WS, projectId: PROJECT, builtInKey: null },
+    [TEMPLATE_WORKSPACE]: { workspaceId: WS, projectId: null, builtInKey: null },
   };
-  const terms: Record<string, { projectId: string | null }> = {
-    [TERM_PROJECT]: { projectId: PROJECT },
-    [TERM_WORKSPACE]: { projectId: null },
+  const terms: Record<string, { workspaceId: string; projectId: string | null }> = {
+    [TERM_PROJECT]: { workspaceId: WS, projectId: PROJECT },
+    [TERM_WORKSPACE]: { workspaceId: WS, projectId: null },
   };
+  /**
+   * What PostgreSQL does with a predicate: apply it when the query carries it,
+   * ignore it when it does not. Never apply a filter the production line never
+   * asked for — a fake that scopes itself makes the foreign-workspace cases
+   * pass with the production filter deleted.
+   */
+  const scoped = <T extends { workspaceId: string }>(row: T, where: { workspaceId?: string }): T | null =>
+    where.workspaceId === undefined || where.workspaceId === row.workspaceId ? row : null;
   const prisma = {
-    workspace: { findUnique: vi.fn(async () => ({ deletedAt: null })) },
+    workspace: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id === WS ? { deletedAt: null } : null)) },
     workspaceMember: {
-      findUnique: vi.fn(async ({ where }: { where: { workspaceId_userId: { userId: string } } }) => ({
-        role: where.workspaceId_userId.userId === GUEST_ID ? 'guest' : role,
-        trustedOperator: false,
-      })),
+      findUnique: vi.fn(async ({ where }: { where: { workspaceId_userId: { workspaceId: string; userId: string } } }) =>
+        where.workspaceId_userId.workspaceId === WS
+          ? { role: where.workspaceId_userId.userId === GUEST_ID ? 'guest' : role, trustedOperator: false }
+          : null,
+      ),
     },
     userGroupMember: { findMany: vi.fn(async () => []) },
     accessGrant: {
@@ -92,27 +101,29 @@ function harness(opts: { role?: string; restrictedProject?: boolean; grants?: { 
     },
     document: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => docs.find((d) => d.id === where.id) ?? null),
-      findMany: vi.fn(async ({ where }: { where: { restricted?: boolean; id?: { in: string[] } } }) =>
+      findMany: vi.fn(async ({ where }: { where: { workspaceId?: string; restricted?: boolean; id?: { in: string[] } } }) =>
         where.restricted
-          ? docs.filter((d) => d.restricted)
-          : docs.filter((d) => where.id?.in.includes(d.id)),
+          ? docs.filter((d) => scoped(d, where) && d.restricted)
+          : docs.filter((d) => scoped(d, where) && where.id?.in.includes(d.id)),
       ),
     },
     project: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => projects.find((p) => p.id === where.id) ?? null),
-      findMany: vi.fn(async ({ where }: { where: { restricted?: boolean } }) =>
-        projects.filter((p) => where.restricted && p.restricted),
+      findMany: vi.fn(async ({ where }: { where: { workspaceId?: string; restricted?: boolean } }) =>
+        projects.filter((p) => scoped(p, where) && where.restricted && p.restricted),
       ),
     },
     pageTemplate: {
-      findUnique: vi.fn(async ({ where }: { where: { id: string; workspaceId: string } }) =>
-        where.workspaceId === WS ? templates[where.id] ?? null : null,
-      ),
+      findUnique: vi.fn(async ({ where }: { where: { id: string; workspaceId?: string } }) => {
+        const row = templates[where.id];
+        return row ? scoped(row, where) : null;
+      }),
     },
     glossaryTerm: {
-      findUnique: vi.fn(async ({ where }: { where: { id: string; workspaceId: string } }) =>
-        where.workspaceId === WS ? terms[where.id] ?? null : null,
-      ),
+      findUnique: vi.fn(async ({ where }: { where: { id: string; workspaceId?: string } }) => {
+        const row = terms[where.id];
+        return row ? scoped(row, where) : null;
+      }),
     },
   };
   const access = new AccessService(prisma as never, noAuthPolicy);
@@ -160,6 +171,13 @@ const expectMember403 = async (promise: Promise<void>, match: Record<string, unk
 const expectGuest404 = async (promise: Promise<void>) => {
   const error = await refusal(promise);
   expect(error).toBeInstanceOf(NotFoundException);
+  // The same 404 body the route answered: the catalogue key, and never the title.
+  expect((error as NotFoundException).getResponse()).toMatchObject({
+    statusCode: 404,
+    error: 'Not Found',
+    message: expect.stringMatching(/^error\.(document|project)\.notFound$/),
+  });
+  expect(JSON.stringify((error as NotFoundException).getResponse())).not.toContain('Salaries');
 };
 
 describe('template-scope-admin', () => {

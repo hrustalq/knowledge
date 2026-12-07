@@ -60,8 +60,11 @@ export class AccessPoliciesService implements OnModuleInit {
    */
   private async templateScopeAdmin({ principal, params, body, workspaceId, access }: PolicyContext): Promise<void> {
     if (params.id) {
+      // Scoped by workspace even though the guard already resolved it: a policy
+      // read that a later route declares with a body source must not act on
+      // another tenant's row (TemplatesService scopes every lookup the same way).
       const row = await this.prisma.pageTemplate.findUnique({
-        where: { id: params.id },
+        where: { id: params.id, workspaceId },
         select: { projectId: true, builtInKey: true },
       });
       if (!row) throw new NotFoundException(t('error.template.notFound', { ref: params.id }));
@@ -91,7 +94,13 @@ export class AccessPoliciesService implements OnModuleInit {
       if (!body?.projectId) await access.requireRole(principal, workspaceId, 'admin');
       return;
     }
-    const row = await this.prisma.glossaryTerm.findUnique({ where: { id: params.id }, select: { projectId: true } });
+    // Scoped by workspace though the guard resolved it from this row: the same
+    // read must not answer for another tenant's term if the route's @Access
+    // source ever changes.
+    const row = await this.prisma.glossaryTerm.findUnique({
+      where: { id: params.id, workspaceId },
+      select: { projectId: true },
+    });
     if (!row) throw new NotFoundException(t('error.glossary.notFound', { id: params.id }));
     if (row.projectId === null) {
       await access.requireRole(principal, workspaceId, 'admin');

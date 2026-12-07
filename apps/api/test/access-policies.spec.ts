@@ -30,6 +30,7 @@ const TEMPLATE_PROJECT = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const TEMPLATE_WORKSPACE = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const TERM_PROJECT = '12121212-1212-4212-8212-121212121212';
 const TERM_WORKSPACE = '13131313-1313-4313-8313-131313131313';
+const OTHER_WS = '14141414-1414-4414-8414-141414141414';
 
 const alice: Principal = {
   userId: ALICE,
@@ -103,8 +104,16 @@ function harness(opts: { role?: string; restrictedProject?: boolean; grants?: { 
         projects.filter((p) => where.restricted && p.restricted),
       ),
     },
-    pageTemplate: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => templates[where.id] ?? null) },
-    glossaryTerm: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => terms[where.id] ?? null) },
+    pageTemplate: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string; workspaceId: string } }) =>
+        where.workspaceId === WS ? templates[where.id] ?? null : null,
+      ),
+    },
+    glossaryTerm: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string; workspaceId: string } }) =>
+        where.workspaceId === WS ? terms[where.id] ?? null : null,
+      ),
+    },
   };
   const access = new AccessService(prisma as never, noAuthPolicy);
   const permissions = new PermissionService(
@@ -179,12 +188,15 @@ describe('template-scope-admin', () => {
     expect((error as ForbiddenException).message).toMatch(/error\.auth\.roleRequired/);
   });
 
-  it('404s a missing row with the catalogue key the service used', async () => {
+  it('404s a missing row, and a row from another workspace, with the catalogue key the service used', async () => {
     const h = harness();
     staticPolicies(h);
     const error = await refusal(h.registry.run('template-scope-admin', h.ctx({ params: { id: SECRET } })));
     expect(error).toBeInstanceOf(NotFoundException);
     expect((error as NotFoundException).message).toMatch(/error\.template\.notFound/);
+    // Scoped by the workspace the guard resolved, never by the id alone.
+    const foreign = await refusal(h.registry.run('template-scope-admin', h.ctx({ workspaceId: OTHER_WS, params: { id: TEMPLATE_PROJECT } })));
+    expect(foreign).toBeInstanceOf(NotFoundException);
   });
 });
 
@@ -222,12 +234,14 @@ describe('glossary-workspace-term-admin', () => {
     expect((error as ForbiddenException).message).toMatch(/error\.auth\.roleRequired/);
   });
 
-  it('404s a term that is gone, as `projectOfTerm` did', async () => {
+  it('404s a term that is gone, and one from another workspace, as `projectOfTerm` did', async () => {
     const h = harness();
     staticPolicies(h);
     const error = await refusal(h.registry.run('glossary-workspace-term-admin', h.ctx({ params: { id: SECRET } })));
     expect(error).toBeInstanceOf(NotFoundException);
     expect((error as NotFoundException).message).toMatch(/error\.glossary\.notFound/);
+    const foreign = await refusal(h.registry.run('glossary-workspace-term-admin', h.ctx({ workspaceId: OTHER_WS, params: { id: TERM_PROJECT } })));
+    expect(foreign).toBeInstanceOf(NotFoundException);
   });
 });
 

@@ -6,6 +6,7 @@ import { AclEventsService } from '../src/permissions/acl-events.service.js';
 import { EventsSubscriber } from '../src/events/events.subscriber.js';
 import { UsersService } from '../src/users/users.service.js';
 import { drainAfterCommit, runInTransaction } from '../src/prisma/transaction.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * permissions.changed (#1297). What is pinned here:
@@ -23,7 +24,7 @@ const BOB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 function publisher() {
   const publish = vi.fn(async (_e: unknown) => undefined);
-  return { publish, service: new AclEventsService({ publish } as never, {} as never) };
+  return { publish, service: new AclEventsService({ publish } as never, {} as never, noAccessCache()) };
 }
 
 describe('AclEventsService.permissionsChanged', () => {

@@ -27,6 +27,7 @@ import { ProjectsController } from '../src/projects/projects.controller.js';
 import { SearchController } from '../src/search/search.controller.js';
 import { WorkspacesController } from '../src/workspaces/workspaces.controller.js';
 import { noAuthPolicy } from './auth-policy-fakes.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * The permission catalogue (#1296): what `GET /v1/me/permissions` answers must
@@ -164,8 +165,8 @@ function rig(member: Member | null, policy: { publishMode?: 'review' | 'direct';
     })),
   };
   const config = { get: (k: string) => ({ AUTH_SIGNUP_ENABLED: policy.signup ?? true })[k] };
-  const access = new AccessService(prisma as never, noAuthPolicy);
-  const permissions = new PermissionService(prisma as never, access, {} as never, config as never, editing as never);
+  const access = new AccessService(prisma as never, noAuthPolicy, noAccessCache());
+  const permissions = new PermissionService(prisma as never, access, {} as never, config as never, editing as never, noAccessCache());
   const resolver = new PermissionsResolver(access, permissions, config as never, prisma as never);
   return { access, grants: (p: Principal = person()) => resolver.workspaceGrants(p, WS) };
 }
@@ -297,8 +298,8 @@ function resourceRig(
     policy: vi.fn(async () => ({ publishMode: { effective: 'review' }, historyAudience: { effective: world.historyAudience ?? 'everyone' } })),
   };
   const config = { get: () => true };
-  const access = new AccessService(prisma as never, noAuthPolicy);
-  const permissions = new PermissionService(prisma as never, access, {} as never, config as never, editing as never);
+  const access = new AccessService(prisma as never, noAuthPolicy, noAccessCache());
+  const permissions = new PermissionService(prisma as never, access, {} as never, config as never, editing as never, noAccessCache());
   const resolver = new PermissionsResolver(access, permissions, config as never, prisma as never);
   return {
     prisma,

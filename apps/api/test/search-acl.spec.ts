@@ -6,6 +6,7 @@ import { systemScope, type AccessScope } from '../src/permissions/access-scope.j
 import type { DocumentAclFilter } from '../src/common/document-acl.js';
 import type { ChunkHit } from '../src/graph/graph.service.js';
 import { matchesWhere, type WhereRow } from './prisma-where.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * Permission-aware search, #76 phase 3.
@@ -96,7 +97,7 @@ function build(opts: {
     SEARCH_ACL_MAX_FETCH: opts.maxFetch ?? 500,
   };
   const config = { get: vi.fn((key: string) => env[key]) };
-  const permissions = new PermissionService(prisma as never, {} as never, {} as never, config as never);
+  const permissions = new PermissionService(prisma as never, {} as never, {} as never, config as never, {} as never, noAccessCache());
   // A store that ignores the filter outright: whatever PG says is the answer.
   const graph = {
     entityKeysOf: vi.fn(async () => new Map<string, string[]>()),

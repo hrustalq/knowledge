@@ -8,6 +8,7 @@ import type { Principal } from '../src/auth/principal.js';
 import { ProjectScaffoldAccessPolicies } from '../src/projects/project-scaffold-core.module.js';
 import { WebSourceAccessPolicies } from '../src/connectors/connectors.module.js';
 import { noAuthPolicy } from './auth-policy-fakes.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * The `@Policy` registry (#1651): one allow and one deny per policy, driven
@@ -126,13 +127,14 @@ function harness(opts: { role?: string; restrictedProject?: boolean; grants?: { 
       }),
     },
   };
-  const access = new AccessService(prisma as never, noAuthPolicy);
+  const access = new AccessService(prisma as never, noAuthPolicy, noAccessCache());
   const permissions = new PermissionService(
     prisma as never,
     access,
     { record: vi.fn(async () => undefined) } as never,
     { get: () => 5000 } as never,
     { policy: vi.fn(async () => ({ historyAudience: { effective: 'everyone' } })) } as never,
+    noAccessCache(),
   );
   const registry = new AccessPolicyRegistry();
   const ctx = (over: Partial<PolicyContext> = {}): PolicyContext => ({

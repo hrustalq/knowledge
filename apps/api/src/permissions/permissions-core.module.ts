@@ -10,7 +10,9 @@ import { PermissionsResolver } from './permissions.resolver.js';
 import { AccessPolicyRegistry } from './access-policy.js';
 import { AccessPoliciesService } from './access-policies.service.js';
 import { EventsModule } from '../events/events.module.js';
+import { EventsSubscriberModule } from '../events/events-subscriber.module.js';
 import { NotificationsCoreModule } from '../notifications/notifications-core.module.js';
+import { AccessCacheInvalidator } from './access-cache-invalidator.js';
 
 /**
  * Controller-free half of page permissions (#76), loadable by every process.
@@ -25,7 +27,14 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
   // (`acl.changed`), and access requests notify managers and requesters. No
   // cycle — the notifications side reads permissions through the plain
   // functions in acl-read.ts, never through this module.
-  imports: [PrismaModule, AuthCoreModule, EventsModule, NotificationsCoreModule],
+  //
+  // EventsSubscriberModule (#1652): the access cache is process-local, so every
+  // process that checks ACLs must hear `acl.changed` / `permissions.changed` to
+  // drop its entries. Riding this module is what puts the invalidator in the
+  // API's, the worker's, the MCP's and the git process's graph without touching
+  // five entrypoints. The learner is the documented exception: it loads no
+  // PermissionsCoreModule and no Redis.
+  imports: [PrismaModule, AuthCoreModule, EventsModule, EventsSubscriberModule, NotificationsCoreModule],
   providers: [
     GroupsService,
     PermissionService,
@@ -39,6 +48,8 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
     // keeps this module from importing Projects* or Connectors*.
     AccessPolicyRegistry,
     AccessPoliciesService,
+    // The cross-process half of the access cache's invalidation (#1652).
+    AccessCacheInvalidator,
   ],
   exports: [
     GroupsService,
@@ -49,6 +60,7 @@ import { NotificationsCoreModule } from '../notifications/notifications-core.mod
     PermissionsResolver,
     AccessPolicyRegistry,
     AccessPoliciesService,
+    AccessCacheInvalidator,
   ],
 })
 export class PermissionsCoreModule {}

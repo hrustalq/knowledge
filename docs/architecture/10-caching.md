@@ -1,6 +1,6 @@
 # 10 — Caching
 
-What may be kept where, and what decides it. Five layers hold copies of an
+What may be kept where, and what decides it. Six layers hold copies of an
 answer, and each one is allowed a different kind:
 
 | Layer                                                     | Holds                                                        | Shared between people? |
@@ -8,15 +8,17 @@ answer, and each one is allowed a different kind:
 | [Query cache](#the-web-client-one-client-one-cache)       | Every answer the web app shows, per tab                      | No                     |
 | [Browser HTTP cache](#cache-control-on-every-response)    | Authenticated GETs (revalidated), revisions (for a year)     | No                     |
 | [Redis read cache](#the-redis-read-cache)                 | Scope-free answers: revision bytes, query embeddings, settings | Yes, every process     |
+| [Process-local access cache](#the-process-local-access-cache) | Membership rows and `AccessScope`s of the processes reading them | No, one process and one person |
 | [Service worker](#the-service-worker)                     | The build's code and an offline page                         | No, and no data at all |
 | Published-site render cache                               | Rendered public pages ([44](../features/44-docs-portal.md#the-render-cache)) | Yes, public content only |
 
-**The rule all five follow:** an answer that depends on who asks — anything
+**The rule all six follow:** an answer that depends on who asks — anything
 filtered by an `AccessScope`: pages, trees, search results, lists — is kept
-only by a cache that belongs to the person who asked. It never goes into Redis,
-a shared proxy or the service worker. PG makes the final visibility decision on
-every request ([06](06-auth-acl.md)), and a stale shared copy would leak a page
-past a restriction made after it was stored.
+only by a cache that belongs to the person who asked, or by one that keys every
+entry on who asked and drops it at the write (the access cache below). It never
+goes into Redis, a shared proxy or the service worker. PG makes the final
+visibility decision on every request ([06](06-auth-acl.md)), and a stale shared
+copy would leak a page past a restriction made after it was stored.
 
 The design was issue #472. Where the code went another way than the issue's
 plan, the section says so.
@@ -211,6 +213,54 @@ decrypted key ([`ai/secret-box.ts`](../../apps/api/src/ai/secret-box.ts)).
 Env, both defaulted: `READ_CACHE_ENABLED` (`false`) and
 `READ_CACHE_DEFAULT_TTL_MS` (`3600000`), for a family that names no TTL of its
 own. The cache stays off in production until it has been measured there.
+
+## The process-local access cache
+
+`AccessCacheService` (`apps/api/src/permissions/access-cache.service.ts`) keeps
+the two facts every guard reads, in this process's memory (#1652,
+[90](../features/90-declarative-access.md#phase-2--the-process-local-cache-1652)):
+
+| Key | Holds |
+| --- | --- |
+| `member:{workspaceId}:{userId}` | The `WorkspaceMember` row `requireRole` reads, or `null` — "not a member" is a fact, a rejection is not |
+| `scope:{workspaceId}:{userId}:{apiKeyId|session}` | One `AccessScope` |
+
+The scope key carries the API-key identity because `readOnly` comes from the key
+rather than the person: a read-only key and a write key of one person hold
+different scopes, and `session` stands in for a session, which has no key id.
+`get(key, owner, load)` is the whole surface — a hit inside
+`ACCESS_CACHE_TTL_MS` returns the stored value, a miss awaits `load()` and
+stores it with its owner beside it. The owner is what a drop matches on; a key
+string is never parsed. `ACCESS_CACHE_TTL_MS` defaults to `5000` and `0`
+disables the cache: every call loads and nothing is stored.
+
+**Two invalidation paths, both ahead of the code that can fail** (§ *Before
+caching something new* asks for the write site, and these are the two):
+
+- **In-process, at the write.** `AclEventsService.changed` drops every entry of
+  the workspace and `permissionsChanged` drops the named people *before* it
+  publishes or defers, so the writer's own next read is fresh even when Redis is
+  down.
+- **Cross-process, from the frame.** `AccessCacheInvalidator` subscribes
+  `EventsSubscriber.all()` and maps `acl.changed` → the workspace drop,
+  `permissions.changed` → that person's entries in that workspace. It ignores
+  every other frame, skips a frame missing what it names, and never throws into
+  the subscriber.
+
+**What it never holds:** anything from `workspaceExists` (a deleted workspace
+must 404 on the very next request, and that read is security-relevant), a
+refusal body, the features / auth-policy / editing-policy caches (their own
+event belongs to [90](../features/90-declarative-access.md) phase 3), or
+anything that leaves the process — no part of it is in Redis. The request memo
+of phase 0 stays the first layer: a request asks the cache at most once per
+fact, and the cache answers the requests after it.
+
+**The staleness ceiling:** a revocation lands on the next request when the event
+fires; if the frame is missed — Redis down, a process that started after it —
+at most `ACCESS_CACHE_TTL_MS` later. A read already in flight when the drop runs
+can store its answer after it, bounded by the same TTL. That is the trade: two
+reads (`scopeFor` is about five PG reads) become two hits in a five-second
+window, and the events are what keep the window from being the answer.
 
 ## The service worker
 

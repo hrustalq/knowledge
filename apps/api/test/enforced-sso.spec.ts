@@ -30,6 +30,7 @@ import { proveDomain } from '../src/auth/sso/sso-dns.js';
 import { SsoMaintenanceSweeper } from '../src/auth/sso/sso-maintenance.sweeper.js';
 import { LiveGateway } from '../src/events/live.gateway.js';
 import { ENFORCING_PROVIDER, enforcingPolicy, policyByWorkspace } from './auth-policy-fakes.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * Enforced SSO (#75 phase 4). What is pinned:
@@ -108,7 +109,7 @@ function accessWith(policy: AuthPolicyService, role: string | null = 'viewer') {
     workspaceMember: { findUnique: vi.fn(async () => (role ? { role, trustedOperator: false } : null)) },
     workspace: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id })) },
   };
-  return new AccessService(prisma as never, policy);
+  return new AccessService(prisma as never, policy, noAccessCache());
 }
 
 describe('AccessService.requireRole under enforced SSO', () => {

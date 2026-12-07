@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { NotificationsService, type DirectNotifyInput } from '../notifications/notifications.service.js';
 import { deferUntilCommit } from '../prisma/transaction.js';
+import { AccessCacheService } from './access-cache.service.js';
 import type { AccessResource } from './acl-read.js';
 
 /**
@@ -20,9 +21,14 @@ export class AclEventsService {
   constructor(
     private readonly events: EventsPublisher,
     private readonly notifications: NotificationsService,
+    private readonly cache: AccessCacheService,
   ) {}
 
   async changed(workspaceId: string, actor?: string): Promise<void> {
+    // This process's entries first (#1652): the writer's own next read is fresh
+    // even when the bus — Redis down, a lost frame — never delivers `acl.changed`
+    // back to it. The frame is what tells every *other* process.
+    this.cache.dropWorkspace(workspaceId);
     await this.events.publish({ type: 'acl.changed', workspaceId, ...(actor ? { actor } : {}) });
   }
 
@@ -40,6 +46,10 @@ export class AclEventsService {
   permissionsChanged(workspaceId: string, userIds: readonly string[]): void {
     const ids = [...new Set(userIds)];
     if (!ids.length) return;
+    // Those people's entries go before the frame is scheduled (#1652), the same
+    // order `changed` keeps: this process never waits for its own event, and a
+    // commit that rolls back has already cost only freshness it can re-read.
+    this.cache.dropUsers(workspaceId, ids);
     deferUntilCommit(() => Promise.all(ids.map((userId) => this.events.publish({ type: 'permissions.changed', workspaceId, userId }))));
   }
 

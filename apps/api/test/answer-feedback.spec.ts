@@ -8,6 +8,7 @@ import { AnswerVoteDto } from '../src/feedback/answer-feedback.dto.js';
 import { AccessService } from '../src/auth/access.service.js';
 import type { Principal } from '../src/auth/principal.js';
 import { noAuthPolicy } from './auth-policy-fakes.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * Votes and implicit signals (docs/features/38, issue #67 phase 2): one vote
@@ -350,7 +351,7 @@ describe("AccessService.workspaceOf('assistant-message')", () => {
         ),
       },
     };
-    const access = new AccessService(prisma as never, noAuthPolicy);
+    const access = new AccessService(prisma as never, noAuthPolicy, noAccessCache());
     expect(await access.workspaceOf('assistant-message', REPLY)).toBe(WS);
     await expect(access.workspaceOf('assistant-message', QUESTION)).rejects.toBeInstanceOf(NotFoundException);
   });

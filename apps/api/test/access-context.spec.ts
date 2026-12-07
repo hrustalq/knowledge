@@ -11,6 +11,7 @@ import {
 import { AccessService } from '../src/auth/access.service.js';
 import { PermissionService } from '../src/permissions/permission.service.js';
 import type { Principal } from '../src/auth/principal.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * The request-scoped access memo (issue #1650, docs/features/90 phase 0).
@@ -139,13 +140,14 @@ function harness() {
     },
   };
   const policy = { enforce: vi.fn(async () => undefined) };
-  const access = new AccessService(prisma as never, policy as never);
+  const access = new AccessService(prisma as never, policy as never, noAccessCache());
   const permissions = new PermissionService(
     prisma as never,
     access,
     { record: vi.fn(async () => undefined) } as never,
     { get: () => 5000 } as never,
     {} as never,
+    noAccessCache(),
   );
   return { calls, policy, state, prisma, access, permissions };
 }

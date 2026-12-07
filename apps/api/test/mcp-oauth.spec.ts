@@ -4,6 +4,7 @@ import { policyFailure } from '../src/auth/auth-policy.service.js';
 import { hashToken } from '../src/auth/auth-tokens.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { OAuthService, isCimdId, withParams } from '../src/oauth/oauth.service.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 vi.mock('../src/common/safe-fetch.js', () => ({ safeFetch: vi.fn() }));
 const { safeFetch } = await import('../src/common/safe-fetch.js');
@@ -63,7 +64,7 @@ function accessWith(role: 'viewer' | 'editor' | 'admin' | null) {
     workspaceMember: { findUnique: vi.fn(async () => (role ? { role, trustedOperator: false } : null)) },
     workspace: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id })) },
   };
-  return new AccessService(prisma as never, { enforce: async () => undefined } as never);
+  return new AccessService(prisma as never, { enforce: async () => undefined } as never, noAccessCache());
 }
 
 describe('a ko_ token resolves like the key its grant would be', () => {

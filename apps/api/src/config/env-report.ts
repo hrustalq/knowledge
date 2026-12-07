@@ -75,6 +75,7 @@ const GROUP_PREFIXES: Record<string, EnvGroup> = {
   MCP_OAUTH_: 'auth',
   AUDIT_: 'auth',
   ACL_: 'auth',
+  ACCESS_: 'auth',
   ACCESS_REQUEST_: 'auth',
 
   MAIL_: 'mail',

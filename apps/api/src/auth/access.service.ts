@@ -5,6 +5,7 @@ import { userAvatarUrl } from '../common/avatar-url.js';
 import { DEV_PRINCIPAL, ROLE_ORDER, type Principal } from './principal.js';
 import { AuthPolicyService } from './auth-policy.service.js';
 import { memoMember } from './access-context.js';
+import { AccessCacheService, memberCacheKey } from '../permissions/access-cache.service.js';
 import { t } from '../i18n/t.js';
 import { WORKSPACE_SOURCES, workspaceOwnerOf, type RowSource } from './workspace-sources.js';
 
@@ -19,6 +20,7 @@ export class AccessService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly policy: AuthPolicyService,
+    private readonly cache: AccessCacheService,
   ) {}
 
   async requireRole(
@@ -44,11 +46,15 @@ export class AccessService {
     // One membership read per request (docs/features/90): the guard's
     // `requireResource` and the handler ask the same question, and everything
     // above stays outside the memo — a key, a tombstone and the sign-in policy
-    // are re-decided on every call.
+    // are re-decided on every call. The process cache (#1652) sits inside the
+    // loader, so a request asks it at most once and the next one may not reach
+    // PostgreSQL at all.
     const member = await memoMember(principal, workspaceId, () =>
-      this.prisma.workspaceMember.findUnique({
-        where: { workspaceId_userId: { workspaceId, userId: principal.userId } },
-      }),
+      this.cache.get(memberCacheKey(workspaceId, principal.userId), { workspaceId, userId: principal.userId }, () =>
+        this.prisma.workspaceMember.findUnique({
+          where: { workspaceId_userId: { workspaceId, userId: principal.userId } },
+        }),
+      ),
     );
     if (!member) throw new ForbiddenException(t('error.auth.notMember', { workspaceId }));
     // `allowGuest`: a route that filters its answer by page grants reads a

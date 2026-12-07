@@ -5,6 +5,7 @@ import { AuditService } from './audit.service.js';
 import { AuthPolicyService } from './auth-policy.service.js';
 import { FeaturesService } from './features.service.js';
 import { EditingPolicyService } from './editing-policy.service.js';
+import { AccessCacheService } from '../permissions/access-cache.service.js';
 
 /**
  * Controller-free, guard-free half of the auth layer (docs/features/20).
@@ -27,7 +28,11 @@ import { EditingPolicyService } from './editing-policy.service.js';
   // in every process, so a background tool call meets the same rule.
   // FeaturesService (#604): the guard and the MCP tool wrapper read the same toggles.
   // EditingPolicyService (#958): the merge gate, the write path and MCP read one resolved policy.
-  providers: [AccessService, AuditService, AuthPolicyService, FeaturesService, EditingPolicyService],
-  exports: [AccessService, AuditService, AuthPolicyService, FeaturesService, EditingPolicyService],
+  // AccessCacheService (#1652): the process-local membership/scope cache. It lives
+  // here, not in PermissionsCoreModule, because `AccessService` is its first reader
+  // and PermissionsCoreModule already imports this module — the reverse edge would
+  // be a cycle. The class itself stays in permissions/, beside the scope it caches.
+  providers: [AccessService, AuditService, AuthPolicyService, FeaturesService, EditingPolicyService, AccessCacheService],
+  exports: [AccessService, AuditService, AuthPolicyService, FeaturesService, EditingPolicyService, AccessCacheService],
 })
 export class AuthCoreModule {}

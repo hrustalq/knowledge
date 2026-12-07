@@ -13,6 +13,20 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Merged merge requests retain their reviewed pages, line diffs, inline comment anchors
+  and API changes for both merge-commit and squash. Older requests recover the opening
+  page comparison from the merge revision's parents. (#1639)
+
+### Operations
+
+- Apply the additive nullable `merge_requests.merged_pages` migration before starting
+  the new API. It needs no backfill and remains compatible with the previous image
+  on code rollback; historical multi-page requests recover only their opening page.
+
 ## [0.67.0] — 2026-12-07
 
 ### Added

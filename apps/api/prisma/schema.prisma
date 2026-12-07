@@ -465,6 +465,8 @@ model MergeRequest {
   // merge-commit | squash — set when merged.
   strategy              String?
   mergedRevisionId      String?   @map("merged_revision_id") @db.Uuid
+  /// Immutable reviewed revision pairs; null for requests merged before #1639.
+  mergedPages           Json?     @map("merged_pages")
   /// MR_PROVENANCES: manual | agent | captured (issue #73). Who opened it, not
   /// who wrote the code: an agent-session capture is still authored by the
   /// key's owner, and the merge gates treat it exactly as theirs.

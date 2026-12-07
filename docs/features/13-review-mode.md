@@ -110,3 +110,12 @@ content is exactly what will be merged.
 - The popover is positioned against the canvas, not the viewport, so it
   scrolls with its passage; it does not flip when a passage sits at the very
   bottom of a long page.
+
+## Merged comparisons (#1639)
+
+Changes and API changes retain the reviewed revision pairs after merge-commit,
+squash or git-push merges. `MergeRequest.mergedPages` records every changed
+page's target/source heads atomically with the merged status; reads still apply
+current page visibility. Keeping these pairs also preserves inline line-comment
+anchors when the branches advance. Older requests without a snapshot recover
+only the opening page from the merge revision's ordered parents.

@@ -148,8 +148,9 @@ not compile; `test/access-policy-registry.spec.ts` proves every name is
 registered in the API graph and that an unregistered name throws instead of
 skipping the check. `AccessPolicyRegistry` and the ten request-shaped policies
 are provided by `PermissionsCoreModule`; the two that need a domain resolver
-(`project-scaffold-admin`, `web-source-page-view`) register from the module that
-owns it, so the permissions module imports neither `Projects*` nor `Connectors*`.
+register from the module that owns it — `project-scaffold-admin` from
+`ProjectScaffoldCoreModule`, `web-source-page-view` from `ConnectorsModule` — so
+the permissions module imports neither `Projects*` nor `Connectors*`.
 A policy receives the principal, the resolved `workspaceId`,
 `params`/`body`/`query` and the same `AccessService`/`PermissionService` the
 handler gets, so its `scopeFor` shares the request memo

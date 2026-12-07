@@ -19995,6 +19995,43 @@
       "mergedRevision"
     ]
   },
+  "MergeRequestAffectedPage": {
+    "type": "object",
+    "properties": {
+      "documentId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "reasons": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "links-here",
+            "calls-operation"
+          ]
+        }
+      },
+      "operationKeys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "documentId",
+      "title",
+      "projectId",
+      "reasons"
+    ]
+  },
   "MergeRequestApiChangesResponse": {
     "type": "object",
     "properties": {
@@ -20295,6 +20332,89 @@
     "required": [
       "mergeRequest",
       "compare",
+      "pages",
+      "hiddenPages"
+    ]
+  },
+  "MergeRequestImpactFacts": {
+    "type": "object",
+    "properties": {
+      "tagsAdded": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "tagsRemoved": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "relationsAdded": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SemanticRelationChange"
+        }
+      },
+      "relationsRemoved": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SemanticRelationChange"
+        }
+      }
+    },
+    "required": [
+      "tagsAdded",
+      "tagsRemoved",
+      "relationsAdded",
+      "relationsRemoved"
+    ]
+  },
+  "MergeRequestImpactPage": {
+    "type": "object",
+    "properties": {
+      "documentId": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "facts": {
+        "$ref": "#/components/schemas/MergeRequestImpactFacts"
+      },
+      "affected": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MergeRequestAffectedPage"
+        }
+      }
+    },
+    "required": [
+      "documentId",
+      "title",
+      "facts",
+      "affected"
+    ]
+  },
+  "MergeRequestImpactResponse": {
+    "type": "object",
+    "properties": {
+      "mergeRequestId": {
+        "type": "string"
+      },
+      "pages": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MergeRequestImpactPage"
+        }
+      },
+      "hiddenPages": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "mergeRequestId",
       "pages",
       "hiddenPages"
     ]

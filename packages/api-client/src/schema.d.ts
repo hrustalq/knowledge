@@ -2268,6 +2268,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/merge-requests/{id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Changed tags/relations and visible pages outside the merge request that link to it or reference its changed operations */
+        get: operations["MergeRequestsController_impact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/merge-requests/{id}/api-changes": {
         parameters: {
             query?: never;
@@ -17168,6 +17185,13 @@ export interface components {
             mergeRequest: components["schemas"]["MergeRequestInfo"];
             mergedRevision: components["schemas"]["RevisionInfo"] | null;
         };
+        MergeRequestAffectedPage: {
+            documentId: string;
+            title: string;
+            projectId: string | null;
+            reasons: ("links-here" | "calls-operation")[];
+            operationKeys?: string[];
+        };
         MergeRequestApiChangesResponse: {
             mergeRequestId: string;
             documentId: string;
@@ -17234,6 +17258,23 @@ export interface components {
             mergeRequest: components["schemas"]["MergeRequestInfo"];
             compare: components["schemas"]["CompareResponse"];
             pages: components["schemas"]["MergeRequestPage"][];
+            hiddenPages: number;
+        };
+        MergeRequestImpactFacts: {
+            tagsAdded: string[];
+            tagsRemoved: string[];
+            relationsAdded: components["schemas"]["SemanticRelationChange"][];
+            relationsRemoved: components["schemas"]["SemanticRelationChange"][];
+        };
+        MergeRequestImpactPage: {
+            documentId: string;
+            title: string;
+            facts: components["schemas"]["MergeRequestImpactFacts"];
+            affected: components["schemas"]["MergeRequestAffectedPage"][];
+        };
+        MergeRequestImpactResponse: {
+            mergeRequestId: string;
+            pages: components["schemas"]["MergeRequestImpactPage"][];
             hiddenPages: number;
         };
         MergeRequestInfo: {
@@ -27610,6 +27651,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MergeRequestDiffResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MergeRequestsController_impact: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeRequestImpactResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

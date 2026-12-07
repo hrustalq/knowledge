@@ -27,6 +27,8 @@ import type {
   MergeRequestApiChangesResponse,
   MergeRequestPage,
   MergeRequestDiffResponse,
+  MergeRequestImpactPage,
+  MergeRequestImpactResponse,
   MergeRequestInfo,
   MergeRequestThreadAnchor,
 } from '@knowledge/contracts'
@@ -93,8 +95,24 @@ const apiQuery = useQuery(
 const apiChanges = computed(
   () => (apiQuery.data.value as MergeRequestApiChangesResponse | undefined) ?? null,
 )
+
+// Asked for up front: the answer decides whether the tab exists at all.
+const impactQuery = useQuery(
+  computed(() => apiQueryOptions('/v1/merge-requests/{id}/impact', { path: { id: id.value } })),
+)
+const impact = computed(() => (impactQuery.data.value as MergeRequestImpactResponse | undefined) ?? null)
+const hasFacts = (page: MergeRequestImpactPage) =>
+  page.facts.tagsAdded.length > 0 ||
+  page.facts.tagsRemoved.length > 0 ||
+  page.facts.relationsAdded.length > 0 ||
+  page.facts.relationsRemoved.length > 0
+const impactPages = computed(() => impact.value?.pages.filter((page) => hasFacts(page) || page.affected.length > 0) ?? [])
 const visibleTabs = computed<readonly Tab[]>(() =>
-  apiChanges.value?.applicable ? TABS : TABS.filter((t) => t !== 'api'),
+  TABS.filter(
+    (key) =>
+      (key !== 'api' || apiChanges.value?.applicable) &&
+      (key !== 'impact' || impactPages.value.length > 0),
+  ),
 )
 
 // Validated against the keys only, never `pageTabs`: its counts come from the
@@ -138,19 +156,6 @@ const diffTotals = computed(() =>
 function threadsOn(documentId: string) {
   return threads.value.filter((t) => t.documentId === documentId)
 }
-
-const impactQuery = useQuery(
-  computed(() => ({
-    ...apiQueryOptions('/v1/merge-requests/{id}/diff', {
-      path: { id: id.value },
-      query: { semantic: 'true' },
-    }),
-    enabled: tab.value === 'impact',
-  })),
-)
-const semantic = computed(
-  () => (impactQuery.data.value as MergeRequestDiffResponse | undefined)?.compare.semantic ?? null,
-)
 
 /**
  * Review mode reads the page itself, at the revision being proposed — not the
@@ -643,44 +648,57 @@ function refresh() {
           </template>
         </div>
 
-        <!-- knowledge impact -->
+        <!-- knowledge impact: only pages with a changed fact or a dependent -->
         <div v-else-if="tab === 'impact'" class="space-y-4">
           <Skeleton v-if="impactQuery.isPending.value" class="h-24 w-full" />
-          <p v-else-if="!semantic" class="text-sm text-muted-foreground">
-            {{ t('mr.noGraphProjection') }}
-          </p>
-          <template v-else>
-            <div class="grid gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader><CardTitle class="text-sm">{{ t('mr.entities') }}</CardTitle></CardHeader>
-                <CardContent class="space-y-1 text-sm">
-                  <p v-if="semantic.entities.added.length === 0 && semantic.entities.removed.length === 0" class="text-muted-foreground">{{ t('mr.noEntityChanges') }}</p>
-                  <p v-for="e in semantic.entities.added" :key="`a-${e}`" class="font-mono text-xs text-panel-tip-ink">+ {{ e }}</p>
-                  <p v-for="e in semantic.entities.removed" :key="`r-${e}`" class="font-mono text-xs text-panel-caution-ink">− {{ e }}</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader><CardTitle class="text-sm">{{ t('mr.relations') }}</CardTitle></CardHeader>
-                <CardContent class="space-y-1 text-sm">
-                  <p v-if="semantic.relations.added.length === 0 && semantic.relations.removed.length === 0" class="text-muted-foreground">{{ t('mr.noRelationChanges') }}</p>
-                  <p v-for="(r, i) in semantic.relations.added" :key="`a-${i}`" class="font-mono text-xs text-panel-tip-ink">
-                    + {{ r.type }} → {{ r.targetKey }} <span class="text-muted-foreground">({{ r.extractor }}, {{ r.confidence }})</span>
-                  </p>
-                  <p v-for="(r, i) in semantic.relations.removed" :key="`r-${i}`" class="font-mono text-xs text-panel-caution-ink">
-                    − {{ r.type }} → {{ r.targetKey }} <span class="text-muted-foreground">({{ r.extractor }}, {{ r.confidence }})</span>
-                  </p>
-                </CardContent>
-              </Card>
-            </div>
-            <Card v-if="semantic.embeddingShift">
-              <CardContent class="pt-4 text-sm">
-                {{ t('mr.embeddingShift') }}
-                <span class="font-mono">{{ semantic.embeddingShift.score.toFixed(3) }}</span>
-                <Badge :variant="semantic.embeddingShift.meaningful ? 'default' : 'secondary'" class="ml-2">
-                  {{ semantic.embeddingShift.meaningful ? t('mr.meaningful') : t('mr.minor') }}
-                </Badge>
-              </CardContent>
-            </Card>
+          <template v-else-if="impact">
+            <p v-if="impact.hiddenPages" class="text-xs text-muted-foreground">
+              {{ t('mr.impact.hiddenPages', { n: impact.hiddenPages }, impact.hiddenPages) }}
+            </p>
+            <article v-for="page in impactPages" :key="page.documentId" class="rounded-lg border bg-card">
+              <h2 class="border-b px-4 py-3 text-sm font-medium">
+                <RouterLink :to="`/documents/${page.documentId}`" class="break-words text-primary hover:underline">
+                  {{ page.title || t('mr.untitledPage') }}
+                </RouterLink>
+              </h2>
+              <div class="space-y-4 px-4 py-3">
+                <section v-if="hasFacts(page)">
+                  <h3 class="mb-2 text-xs font-medium text-muted-foreground">{{ t('mr.impact.changedFacts') }}</h3>
+                  <ul class="space-y-1 text-sm">
+                    <li v-for="tag in page.facts.tagsAdded" :key="`tag-a-${tag}`" class="break-all font-mono text-xs text-panel-tip-ink">
+                      + {{ tag }}
+                    </li>
+                    <li v-for="tag in page.facts.tagsRemoved" :key="`tag-r-${tag}`" class="break-all font-mono text-xs text-panel-caution-ink">
+                      − {{ tag }}
+                    </li>
+                    <li v-for="r in page.facts.relationsAdded" :key="`rel-a-${r.type}-${r.targetKey}`" class="break-words font-mono text-xs text-panel-tip-ink">
+                      + {{ r.type }} → {{ r.targetKey }} <span class="text-muted-foreground">({{ r.extractor }})</span>
+                    </li>
+                    <li v-for="r in page.facts.relationsRemoved" :key="`rel-r-${r.type}-${r.targetKey}`" class="break-words font-mono text-xs text-panel-caution-ink">
+                      − {{ r.type }} → {{ r.targetKey }} <span class="text-muted-foreground">({{ r.extractor }})</span>
+                    </li>
+                  </ul>
+                </section>
+                <section v-if="page.affected.length">
+                  <h3 class="mb-1 text-xs font-medium text-muted-foreground">{{ t('mr.impact.affectedPages') }}</h3>
+                  <ul class="divide-y">
+                    <li v-for="affected in page.affected" :key="affected.documentId" class="py-2 first:pt-0 last:pb-0">
+                      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <RouterLink :to="`/documents/${affected.documentId}`" class="min-w-0 break-words text-sm font-medium text-primary hover:underline">
+                          {{ affected.title || t('mr.untitledPage') }}
+                        </RouterLink>
+                        <Badge v-for="reason in affected.reasons" :key="reason" variant="secondary">
+                          {{ t(`mr.impact.reason.${reason}`) }}
+                        </Badge>
+                      </div>
+                      <div v-if="affected.operationKeys?.length" class="mt-1 flex flex-wrap gap-1">
+                        <code v-for="key in affected.operationKeys" :key="key" class="break-all rounded bg-muted px-1.5 py-0.5 text-xs">{{ key }}</code>
+                      </div>
+                    </li>
+                  </ul>
+                </section>
+              </div>
+            </article>
           </template>
         </div>
         </div>

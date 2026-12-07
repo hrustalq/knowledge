@@ -12,10 +12,12 @@ import type {
   ListWorkspaceMergeRequestsResponse,
   MergeConflictHunk,
   MergeMergeRequestResponse,
+  MergeRequestAffectedPage,
   MergeRequestApiChangesResponse,
   MergeRequestCheckInfo,
   MergeRequestConflictsResponse,
   MergeRequestDiffResponse,
+  MergeRequestImpactResponse,
   MergeRequestInfo,
   MergeRequestProvenance,
   MergeRequestStatus,
@@ -513,6 +515,68 @@ export class MergeRequestsService {
       pages.find((p) => p.documentId === mr.documentId)?.compare ??
       (await compareOf(mr.documentId, opening ? opening.target.headRevisionId : mr.targetBranch.headRevisionId, sourceHead));
     return { mergeRequest: await this.toDetail(mr), compare, pages, hiddenPages: changed.length - shown.length };
+  }
+
+  /** Changed facts and visible one-hop dependents for the same page set as the diff (#1640). */
+  async impact(mergeRequestId: string, scope: AccessScope): Promise<MergeRequestImpactResponse> {
+    const mr = await this.getMrOrThrow(mergeRequestId);
+    const changed = await this.comparisonPages(mr);
+    const visible = await this.permissions.visibleDocumentIds(scope, changed.map((p) => p.documentId));
+    const shown = changed.filter((p) => visible.has(p.documentId));
+    const docs = await this.prisma.document.findMany({
+      where: { id: { in: changed.map((p) => p.documentId) } },
+      select: { id: true, title: true, kind: true, workspaceId: true },
+    });
+    const byId = new Map(docs.map((d) => [d.id, d]));
+    const changedIds = new Set(changed.map((p) => p.documentId));
+    const pages = await Promise.all(
+      shown.map(async (p) => {
+        const doc = byId.get(p.documentId)!;
+        const base = p.target.headRevisionId ? (p.mergeBase ?? p.target.headRevisionId) : null;
+        const spec = isApiSpecKind(doc.kind);
+        const [facts, backlinks, api] = await Promise.all([
+          this.compare.impactFacts(doc.workspaceId, p.documentId, base, p.source.headRevisionId),
+          this.documents.getBacklinks(p.documentId, scope),
+          spec ? this.apiDiffs.diff(p.documentId, base, p.source.headRevisionId) : Promise.resolve(null),
+        ]);
+        const affected = new Map<string, MergeRequestAffectedPage>();
+        const add = (page: { documentId: string; title: string; projectId?: string | null }, reason: MergeRequestAffectedPage['reasons'][number], operationKey?: string) => {
+          if (changedIds.has(page.documentId)) return;
+          const row = affected.get(page.documentId) ?? {
+            documentId: page.documentId,
+            title: page.title,
+            projectId: page.projectId ?? null,
+            reasons: [],
+          };
+          if (!row.reasons.includes(reason)) row.reasons.push(reason);
+          if (operationKey) row.operationKeys = [...new Set([...(row.operationKeys ?? []), operationKey])].sort();
+          affected.set(page.documentId, row);
+        };
+        for (const page of backlinks.backlinks) add(page, 'links-here');
+        const keys = [...new Set((api?.changes ?? []).map((c) => c.entityKey))].slice(0, 200);
+        const inbound = await this.entities.inboundPages(scope, keys);
+        for (const key of keys) {
+          for (const page of inbound.get(key) ?? []) add(page, 'calls-operation', key);
+        }
+        const affectedDocs = await this.prisma.document.findMany({
+          where: { id: { in: [...affected.keys()] } },
+          select: { id: true, title: true, projectId: true },
+        });
+        const affectedById = new Map(affectedDocs.map((d) => [d.id, d]));
+        return {
+          documentId: p.documentId,
+          title: doc.title,
+          facts,
+          affected: [...affected.values()]
+            .flatMap((row) => {
+              const affectedDoc = affectedById.get(row.documentId);
+              return affectedDoc ? [{ ...row, title: affectedDoc.title, projectId: affectedDoc.projectId }] : [];
+            })
+            .sort((a, b) => a.title.localeCompare(b.title)),
+        };
+      }),
+    );
+    return { mergeRequestId: mr.id, pages, hiddenPages: changed.length - shown.length };
   }
 
   /**

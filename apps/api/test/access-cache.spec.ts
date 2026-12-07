@@ -594,22 +594,25 @@ describe('AccessCacheInvalidator', () => {
     expect(await reasks(cache, aliceWS, owner(WS, ALICE))).toBe(false);
   });
 
-  it('never throws into the subscriber: an unknown frame and one missing its id drop nothing', async () => {
-    const { cache, bus } = wired();
+  it('never throws into the subscriber: an unknown, id-less or unreadable frame drops nothing', async () => {
+    const { cache, bus, invalidator } = wired();
     const aliceWS = memberCacheKey(WS, ALICE);
     await cache.get(aliceWS, owner(WS, ALICE), async () => 'warm');
+    // RxJS reports an observer's exception asynchronously, so `not.toThrow`
+    // around `bus.next` would prove nothing; the guard lives in `apply`, and
+    // that is what these call directly. `null` is a body a truncated JSON frame
+    // leaves, and it must be swallowed by the same guard.
+    const apply = (invalidator as unknown as { apply: (event: KnowledgeEvent | null) => void }).apply.bind(invalidator);
+    expect(() => apply({ type: 'document.updated', workspaceId: WS, at: '' })).not.toThrow();
+    expect(() => apply({ type: 'permissions.changed', workspaceId: WS, at: '' })).not.toThrow();
+    expect(() => apply({ type: 'acl.changed', workspaceId: '', at: '' })).not.toThrow();
+    expect(() => apply({ type: 'permissions.changed', at: '' } as unknown as KnowledgeEvent)).not.toThrow();
+    expect(() => apply(null)).not.toThrow();
 
-    expect(() => bus.next({ type: 'document.updated', workspaceId: WS, at: '' })).not.toThrow();
-    expect(() => bus.next({ type: 'permissions.changed', workspaceId: WS, at: '' })).not.toThrow();
-    expect(() => bus.next({ type: 'acl.changed', workspaceId: '', at: '' })).not.toThrow();
-    // A frame the bus could never type — a JSON body that parsed to a partial object.
-    expect(() =>
-      bus.next({
-        type: 'permissions.changed',
-        at: '',
-      } as unknown as KnowledgeEvent),
-    ).not.toThrow();
-
+    // Through the subscription the same frames reach the same guard, and none
+    // of them drops an entry.
+    bus.next({ type: 'document.updated', workspaceId: WS, at: '' });
+    bus.next({ type: 'permissions.changed', workspaceId: WS } as unknown as KnowledgeEvent);
     expect(await reasks(cache, aliceWS, owner(WS, ALICE))).toBe(false);
   });
 });
@@ -666,16 +669,24 @@ describe('scopeFor through the cache', () => {
     expect(forBob.granted).toEqual(new Set([HIDDEN_B]));
     expect(forBob.denied).toEqual(new Set([HIDDEN_A]));
 
+    // The same person in another workspace is another key, another group, grant
+    // and set of denied nodes — and it leaves the first workspace's answer alone.
+    const elsewhere = await permissions.scopeFor(alice, WS2);
+    expect(elsewhere.groupIds).toEqual(new Set([GROUP_WS2]));
+    expect(elsewhere.granted).toEqual(new Set([WS2_PAGE]));
+    expect(elsewhere.denied).toEqual(new Set([PROJECT_B]));
+    expect(await permissions.scopeFor(alice, WS)).toBe(first);
+
     const read = await permissions.scopeFor(readKey, WS);
     const write = await permissions.scopeFor(writeKey, WS);
     expect(read.readOnly).toBe(true);
     expect(write.readOnly).toBe(false);
     expect(read).not.toBe(write);
-    expect(calls.member).toBe(4);
+    expect(calls.member).toBe(5);
     // And each key's own answer is what a repeat read returns.
     expect(await permissions.scopeFor(readKey, WS)).toBe(read);
     expect(await permissions.scopeFor(writeKey, WS)).toBe(write);
-    expect(calls.member).toBe(4);
+    expect(calls.member).toBe(5);
   });
 });
 

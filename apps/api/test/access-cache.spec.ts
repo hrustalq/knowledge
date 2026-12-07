@@ -499,6 +499,28 @@ describe('a write invalidates this process', () => {
     expect(calls.member).toBe(3);
   });
 
+  it('permissions.changed drops the entry before it defers the publish, so a throwing publisher cannot keep it', async () => {
+    const { access, cache, state, calls } = harness();
+    // A publisher that throws synchronously is the only way to observe the
+    // order from outside: the drop must already have happened when the throw
+    // reaches the caller.
+    const throwing = new AclEventsService(
+      {
+        publish: () => {
+          throw new Error('redis down');
+        },
+      } as never,
+      {} as never,
+      cache,
+    );
+    await request(() => access.requireRole(alice, WS, 'viewer'));
+    expect(calls.member).toBe(1);
+    state.roles.set(`${WS}:${ALICE}`, 'editor');
+    expect(() => throwing.permissionsChanged(WS, [ALICE])).toThrow('redis down');
+    await request(() => access.requireRole(alice, WS, 'editor'));
+    expect(calls.member).toBe(2);
+  });
+
   it('drops before publishing, so a publisher that fails still leaves the entry gone', async () => {
     const { access, cache, state, calls, prisma } = harness();
     const failing = new AclEventsService(

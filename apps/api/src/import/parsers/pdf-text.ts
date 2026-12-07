@@ -1,4 +1,4 @@
-import { extractTextItems, getDocumentProxy, getMeta } from 'unpdf';
+import { type PDFInfo, extractTextItems, getDocumentProxy, getMeta } from 'unpdf';
 import { asBullet, countSections, countWords, tidy } from './parser.types.js';
 import { t } from '../../i18n/t.js';
 
@@ -135,9 +135,13 @@ export async function pdfToMarkdown(
   };
 }
 
-async function pdfMeta(pdf: Parameters<typeof getMeta>[0]): Promise<Record<string, unknown>> {
+/**
+ * The PDF's own declared metadata, typed as unpdf's `PDFInfo`. `getMeta` always
+ * spreads an info object, so there is no empty result to fall back to.
+ */
+async function pdfMeta(pdf: Parameters<typeof getMeta>[0]): Promise<PDFInfo> {
   const { info } = await getMeta(pdf);
-  return info ?? {};
+  return info;
 }
 
 /**

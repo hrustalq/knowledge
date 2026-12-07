@@ -150,7 +150,7 @@ services:
   # requester downloads. The allow-list keeps it to its own upload folder.
   # Loopback only, on 3100 because the API owns 3000.
   gotenberg:
-    image: gotenberg/gotenberg:8@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996
+    image: gotenberg/gotenberg:9@sha256:656d0a5d892ae228756cbbcddb7d17065ced9d2de7d030c91f72bcb77bb73fcf
     profiles: ["gotenberg"]
     ports: ["127.0.0.1:3100:3000"]
     command: ["gotenberg", "--chromium-allow-list=^file:///tmp/.*", "--api-timeout=300s"]
@@ -163,7 +163,7 @@ services:
   # keycloak/realm-knowledge.json seeds test users ada/ada (verified) and
   # eve/eve (unverified address). Admin console: admin/admin. Loopback only.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    image: quay.io/keycloak/keycloak:26.8@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
     profiles: ["keycloak"]
     command: ["start-dev", "--import-realm", "--http-port=8180"]
     ports: ["127.0.0.1:8180:8180"]

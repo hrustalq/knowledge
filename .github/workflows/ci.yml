@@ -89,12 +89,16 @@ jobs:
         run: bun run build
 
   # Browser end-to-end (#80): two Chrome contexts co-edit one page through the
-  # real stack. Its own job because `check` runs no services: this one starts
-  # the compose infra, the worker, the API (COLLAB_ENABLED=true, AUTH_MODE=none)
-  # and the web dev server, then runs Playwright against the runner's Chrome.
-  coedit-e2e:
+  # real stack. Its own job because `check` runs no services: each shard starts
+  # an isolated compose stack, the worker, the API and the production web build.
+  # API integration suites and entrypoint boot checks run once, on shard 1.
+  coedit-e2e-shard:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -118,7 +122,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
-          key: ${{ runner.os }}-${{ runner.arch }}-turbo-v1-coedit-e2e-${{ hashFiles('package.json', 'bun.lock') }}-${{ github.sha }}
+          key: ${{ runner.os }}-${{ runner.arch }}-turbo-v1-coedit-e2e-${{ matrix.shard }}-${{ hashFiles('package.json', 'bun.lock') }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-turbo-v1-coedit-e2e-
             ${{ runner.os }}-${{ runner.arch }}-turbo-v1-check-
@@ -161,6 +165,7 @@ jobs:
       # it reaches no provider. Before the processes below start, so nothing
       # else is consuming the queues it uses.
       - name: Hindsight compatibility
+        if: matrix.shard == 1
         run: |
           for i in $(seq 1 30); do curl -sf http://localhost:2480/api/v1/ready && break; sleep 2; done
           bun run --filter @knowledge/api test:e2e hindsight-compat
@@ -182,12 +187,15 @@ jobs:
       # chunking are the pipeline under test. The ubuntu runner image does not ship it, and this is the
       # first time those specs run in CI — without the install the suite dies at spawn ENOENT.
       - name: ffmpeg for the notes audio fixtures
+        if: matrix.shard == 1
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
       - name: Notes e2e
+        if: matrix.shard == 1
         run: bun run --filter @knowledge/api test:e2e notes- --no-file-parallelism
 
       - name: Note ingest e2e
+        if: matrix.shard == 1
         run: bun run --filter @knowledge/api test:e2e note-ingest
 
       # Workspace deletion (#479, #1522): the spec seeds two notes and proves a
@@ -197,6 +205,7 @@ jobs:
       # it, and a teardown that started deleting notes would ship green. It
       # needs only the infra and env this job already has.
       - name: Workspace delete e2e
+        if: matrix.shard == 1
         run: bun run --filter @knowledge/api test:e2e workspace-delete --no-file-parallelism
 
       # From each app's own directory: the API writes its i18n types relative to cwd.
@@ -248,6 +257,7 @@ jobs:
       # `initialize` on stdin) and still be alive 3 s later. Only the API is
       # covered by the steps above; the worker by the step before this one.
       - name: Boot the learner, the git remote and the MCP server
+        if: matrix.shard == 1
         run: |
           boot() { # name, ready pattern, stdin line
             local log="$RUNNER_TEMP/$1.log"
@@ -281,15 +291,12 @@ jobs:
           echo "::add-mask::$URL"
           echo "E2E_DATABASE_URL=$URL" >> "$GITHUB_ENV"
 
-      # One worker, because three notes specs share the person's notes switch:
-      # `notes-providers.spec.ts` turns it off inside its own case, and the 5.4
-      # and 8.5 gates each restore the state they observed — which on a fresh
-      # database is off. In parallel files that is one spec switching the
-      # library out from under another: measured on this branch, `notes` at
-      # three workers failed one case, and the same 32 tests at one worker all
-      # passed in 1.1 min.
+      # One browser worker per shard: Playwright partitions the full suite,
+      # while each hosted runner owns its database, queues and notes settings.
+      # The stateful notes specs therefore never overlap with another browser
+      # worker, and no test is dropped or moved into a separate required check.
       - name: Playwright
-        run: bun run --filter @knowledge/web test:e2e --workers=1
+        run: bun run --filter @knowledge/web test:e2e --workers=1 --shard=${{ matrix.shard }}/2
         env:
           CI: 'true'
 
@@ -301,7 +308,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: coedit-e2e
+          name: coedit-e2e-shard-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/worker.log
             ${{ runner.temp }}/learner.log
@@ -313,3 +320,13 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           retention-days: 7
+
+  # Preserve one stable workflow result that succeeds only when both browser
+  # shards pass. This also keeps the pre-sharding `coedit-e2e` check name.
+  coedit-e2e:
+    needs: coedit-e2e-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both browser shards
+        run: test "${{ needs.coedit-e2e-shard.result }}" = success

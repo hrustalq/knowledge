@@ -1,21 +1,4 @@
 {
-  "apps/admin": {
-    "src/modules/errors/model/error.ts": {
-      "no-nested-ternary": 1
-    },
-    "src/modules/errors/pages/ErrorsPage.vue": {
-      "knowledge/no-complex-conditional": 3
-    },
-    "src/modules/monitoring/pages/MonitoringPage.vue": {
-      "no-nested-ternary": 3
-    },
-    "src/modules/users/model/account.ts": {
-      "knowledge/no-complex-conditional": 6
-    },
-    "src/modules/users/pages/UsersPage.vue": {
-      "knowledge/no-complex-conditional": 3
-    }
-  },
   "apps/api": {
     "src/activity/activity.service.ts": {
       "knowledge/no-complex-conditional": 3

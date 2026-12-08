@@ -16,12 +16,11 @@ import {
   type PreviewConnectorScopeRequest,
   type UpdateConnectorScopeRequest,
 } from '@knowledge/contracts';
-import { globToRegExp } from '../common/glob.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MAX_PAGES } from './adapters/connection-providers.js';
 import { ConnectionsService } from './connections.service.js';
-import { SCOPE_MAX_RESOURCES, SCOPE_TYPES_BY_PROVIDER, scopeSettings } from './connector-scopes.constants.js';
+import { SCOPE_MAX_RESOURCES, SCOPE_TYPES_BY_PROVIDER, scopeMatcher, scopeSettings } from './connector-scopes.constants.js';
 
 /**
  * Repository scopes (#1663, docs/features/91): the admin surface that creates a
@@ -209,15 +208,7 @@ export class ConnectorScopesService {
       if (!listed.hasMore || rows.length > SCOPE_MAX_RESOURCES) break;
     }
 
-    const include = (input.include ?? []).map(globToRegExp);
-    const exclude = (input.exclude ?? []).map(globToRegExp);
-    const matched = rows.filter(
-      (resource) =>
-        (include.length === 0 || include.some((pattern) => pattern.test(resource.id))) &&
-        !exclude.some((pattern) => pattern.test(resource.id)) &&
-        (input.includeArchived === true || resource.archived !== true) &&
-        (input.includeForks !== false || resource.fork !== true),
-    );
+    const matched = rows.filter(scopeMatcher(input));
 
     const overCap = rows.length > SCOPE_MAX_RESOURCES;
     return {

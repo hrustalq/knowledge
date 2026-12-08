@@ -1,8 +1,10 @@
 import type {
   ConnectionProvider,
+  ConnectionResource,
   ConnectorScopeSettings,
   ConnectorScopeType,
 } from '@knowledge/contracts';
+import { globToRegExp } from '../common/glob.js';
 
 /**
  * What a repository scope will and will not accept (#1663, docs/features/91).
@@ -19,6 +21,56 @@ export const SCOPE_MAX_GLOBS = 50;
 export const SCOPE_MAX_GLOB_LENGTH = 200;
 /** A GitLab full path or a GitHub login; both are far shorter than this. */
 export const SCOPE_MAX_EXTERNAL_ID = 300;
+
+/**
+ * A run still `queued` this long after it was created has probably lost its
+ * job: the sweeper re-enqueues it under its own id, which a live job absorbs.
+ */
+export const SCOPE_QUEUED_STALE_MS = 15 * 60_000;
+
+/**
+ * The reconcile lease, measured on `connector_scopes.locked_at` and on a
+ * `connector_scope_runs.started_at`: a pass that outlives it is dead, and the
+ * sweeper fails it rather than letting it hold the scope forever.
+ */
+export const SCOPE_RUN_LEASE_MS = 15 * 60_000;
+
+/** Per-repository failures a run keeps. The rest are dropped rather than growing one row without bound. */
+export const SCOPE_MAX_RUN_ERRORS = 50;
+
+/**
+ * One listing page's upstream read. A fresh signal per page: one signal for the
+ * whole walk would abort a multi-page listing on its first few pages.
+ */
+export const SCOPE_PAGE_TIMEOUT_MS = 20_000;
+
+/** The four filters over a namespace listing, as a scope stores or a preview submits them. */
+export interface ScopeFilters {
+  include?: string[];
+  exclude?: string[];
+  includeArchived?: boolean;
+  includeForks?: boolean;
+}
+
+/**
+ * The one predicate the preview and the reconciler share, over `resource.id`
+ * (the full repository path).
+ *
+ * `include` is a whitelist when non-empty and no filter at all when empty;
+ * `exclude` always removes. Archived and fork resources are dropped unless
+ * explicitly asked for — a missing flag reads as false, never as "unknown,
+ * keep it". The two call sites disagree about nothing: the preview showing one
+ * set and the reconciler creating another would make the scope a lie.
+ */
+export function scopeMatcher(filters: ScopeFilters): (resource: ConnectionResource) => boolean {
+  const include = (filters.include ?? []).map(globToRegExp);
+  const exclude = (filters.exclude ?? []).map(globToRegExp);
+  return (resource) =>
+    (include.length === 0 || include.some((pattern) => pattern.test(resource.id))) &&
+    !exclude.some((pattern) => pattern.test(resource.id)) &&
+    (filters.includeArchived === true || resource.archived !== true) &&
+    (filters.includeForks !== false || resource.fork !== true);
+}
 
 /**
  * A scope inherits these into every child it creates, so a child is configured

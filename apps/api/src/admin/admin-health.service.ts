@@ -8,7 +8,7 @@ import { AGENT_QUEUE } from '../agents/agent.constants.js';
 import { API_TEST_RUN_QUEUE } from '../api-specs/api-test-run.producer.js';
 import type { Env } from '../config/env.js';
 import { PRODUCT_VERSION } from '../config/version.js';
-import { CONNECTOR_QUEUE } from '../connectors/connector.constants.js';
+import { CONNECTOR_QUEUE, CONNECTOR_SCOPE_QUEUE } from '../connectors/connector.constants.js';
 import { EMBEDS_QUEUE } from '../embeds/embeds.constants.js';
 import { EXPORT_QUEUE } from '../export/export.constants.js';
 import { GraphService } from '../graph/graph.service.js';
@@ -31,6 +31,7 @@ import { WORKFLOW_QUEUE } from '../workflows/workflow.constants.js';
 export const MONITORED_QUEUES = [
   INGESTION_QUEUE,
   CONNECTOR_QUEUE,
+  CONNECTOR_SCOPE_QUEUE,
   AGENT_QUEUE,
   WORKFLOW_QUEUE,
   MEMORY_QUEUE,

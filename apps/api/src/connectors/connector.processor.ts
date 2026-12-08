@@ -115,7 +115,9 @@ export class ConnectorProcessor extends WorkerHost {
    */
   private async refreshAcl(connectorId: string): Promise<void> {
     const connector = await this.prisma.connector.findUnique({ where: { id: connectorId } });
-    if (!connector || !connector.enabled || connector.aclMode === 'off') return;
+    // A scope-paused child has no repository upstream, so there is no access
+    // left to mirror. Its schedule resumes with the reconciler's resume.
+    if (!connector || !connector.enabled || connector.scopePaused || connector.aclMode === 'off') return;
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), this.timeoutMs);
     try {
@@ -150,6 +152,13 @@ export class ConnectorProcessor extends WorkerHost {
     const connector = await this.prisma.connector.findUnique({ where: { id: first.connectorId } });
     if (!connector) {
       await this.fail(runId, 'the connector was deleted');
+      return;
+    }
+    // Paused while this run waited in the queue: the repository left the
+    // scope upstream, so executing would write pages for something gone. The
+    // run is failed, not retried — a resume is the reconciler's decision.
+    if (connector.scopePaused) {
+      await this.fail(runId, t('error.connector.scopePaused'));
       return;
     }
 

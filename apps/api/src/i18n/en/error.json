@@ -544,6 +544,7 @@
     "urlCredentials": "{field} must not carry a username or token; add the token as the connector credential",
     "hostUnresolved": "{host} could not be resolved",
     "disabled": "This connector is disabled",
+    "scopePaused": "This connector is paused: its repository left the scope. Reconcile the scope to bring it back",
     "pullNotSupported": "{kind} connectors cannot pull",
     "pushNotSupported": "{kind} connectors cannot push",
     "figmaAllowlistInvalid": "Not a Figma team or project: {entries}",
@@ -605,7 +606,9 @@
     "typeMismatch": "A {provider} connection has no {scopeType} namespaces. Use {types}",
     "overCap": "This namespace holds more than {max} repositories. Narrow it with include or exclude globs and try again",
     "listingFailed": "The namespace could not be listed, so no scope was created: {reason}",
-    "duplicate": "This scope already exists ({id})"
+    "duplicate": "This scope already exists ({id})",
+    "disabled": "This repository scope is disabled. Enable it before reconciling",
+    "staleRun": "The reconcile was stopped: its worker did not finish within 15 minutes"
   },
   "routeNotFound": "Cannot {method} {path}",
   "validationFailed": "Validation failed",

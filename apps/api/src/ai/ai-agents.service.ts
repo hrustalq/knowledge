@@ -23,6 +23,7 @@ import {
   type ModelTier,
   RUNNABLE_AGENTS,
 } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import { mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
@@ -305,11 +306,6 @@ function scheduleWeekdaysInput(value: UpdateAiAgentDto['scheduleWeekdays']) {
   if (value === undefined) return undefined;
   if (value === null) return Prisma.DbNull;
   return [...new Set(value)].sort((a, b) => a - b);
-}
-
-/** Prisma ignores undefined too; keeping patches sparse preserves the shape its callers and test doubles see. */
-function definedProperties<T extends object>(value: T): Partial<T> {
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as Partial<T>;
 }
 
 /** What an admin may change on a methodology's agent: its switch and its model pin. */

@@ -13,6 +13,8 @@ import {
   type ConnectorRunItemStatus,
   type ConnectorSyncMode,
 } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
+import { when } from '@knowledge/utils/when';
 import { DocumentsService } from '../documents/documents.service.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
@@ -282,11 +284,13 @@ export class ConnectorItemsService {
           source ? { connectorId: source } : undefined,
         );
         if (item.linkId) {
-          const data: Prisma.ConnectorLinkUpdateInput = {
+          const data: Prisma.ConnectorLinkUpdateInput = definedProperties({
             contentHash: sha256(markdown),
             revisionId: revision.revisionId,
-          };
-          if (source) Object.assign(data, { pausedAt: new Date(), aheadCount: 0, aheadHash: null });
+            pausedAt: when(source, new Date()),
+            aheadCount: when(source, 0),
+            aheadHash: when(source, null),
+          });
           await this.prisma.connectorLink.update({ where: { id: item.linkId }, data });
         }
         return this.recordRevert(item);

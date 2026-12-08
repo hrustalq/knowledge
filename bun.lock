@@ -61,6 +61,7 @@
         "@knowledge/contracts": "workspace:*",
         "@knowledge/editor-schema": "workspace:*",
         "@knowledge/observability": "workspace:*",
+        "@knowledge/utils": "workspace:*",
         "@knowledge/workflow": "workspace:*",
         "@modelcontextprotocol/sdk": "^1.32.2",
         "@nestjs/bullmq": "^12.0.2",
@@ -344,6 +345,17 @@
         "vue": "^3.5.46",
         "vue-i18n": "^11.4.24",
         "vue-router": "^4.5.1",
+      },
+    },
+    "packages/utils": {
+      "name": "@knowledge/utils",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@knowledge/tsconfig": "workspace:*",
+        "oxlint": "^1.96.0",
+        "typescript": "npm:@typescript/typescript6@^6.0.2",
+        "typescript7": "npm:typescript@^7.0.2",
+        "vitest": "^4.1.11",
       },
     },
     "packages/workflow": {
@@ -819,6 +831,8 @@
     "@knowledge/tsconfig": ["@knowledge/tsconfig@workspace:packages/tsconfig"],
 
     "@knowledge/ui": ["@knowledge/ui@workspace:packages/ui"],
+
+    "@knowledge/utils": ["@knowledge/utils@workspace:packages/utils"],
 
     "@knowledge/web": ["@knowledge/web@workspace:apps/web"],
 
@@ -3519,6 +3533,8 @@
     "@knowledge/editor-schema/typescript": ["@typescript/typescript6@6.0.2", "", { "dependencies": { "@typescript/old": "npm:typescript@6.0.3" }, "bin": { "tsc6": "bin/tsc6" } }, "sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w=="],
 
     "@knowledge/observability/typescript": ["@typescript/typescript6@6.0.2", "", { "dependencies": { "@typescript/old": "npm:typescript@6.0.3" }, "bin": { "tsc6": "bin/tsc6" } }, "sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w=="],
+
+    "@knowledge/utils/typescript": ["@typescript/typescript6@6.0.2", "", { "dependencies": { "@typescript/old": "npm:typescript@6.0.3" }, "bin": { "tsc6": "bin/tsc6" } }, "sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w=="],
 
     "@knowledge/workflow/typescript": ["@typescript/typescript6@6.0.2", "", { "dependencies": { "@typescript/old": "npm:typescript@6.0.3" }, "bin": { "tsc6": "bin/tsc6" } }, "sha512-mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w=="],
 

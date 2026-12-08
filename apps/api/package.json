@@ -43,6 +43,7 @@
     "@knowledge/contracts": "workspace:*",
     "@knowledge/editor-schema": "workspace:*",
     "@knowledge/observability": "workspace:*",
+    "@knowledge/utils": "workspace:*",
     "@knowledge/workflow": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@nestjs/bullmq": "^12.0.2",

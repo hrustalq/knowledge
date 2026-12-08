@@ -41,6 +41,8 @@ import {
   type MethodologyLinkChangeSpec,
   type ProposeConfigurationResponse,
 } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
+import { when } from '@knowledge/utils/when';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccessService } from '../auth/access.service.js';
@@ -362,15 +364,15 @@ export class ConfiguratorService {
         const row = await this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key: spec.agentKey } } });
         // No schedule shape stored at all reads as "nothing today", the recipes' `hasSchedule`.
         const has = !!row && (row.scheduleKind !== null || row.scheduleMinutes !== null || row.scheduleTime !== null);
-        const before: Record<string, unknown> = {
+        // A change with no note keeps the one there; apply sends only a note it names.
+        const before = definedProperties({
           scheduleKind: has ? scheduleKindOf(row!.scheduleKind) : null,
           scheduleMinutes: has ? row!.scheduleMinutes : null,
           scheduleTime: has ? row!.scheduleTime : null,
           scheduleWeekdays: has ? weekdaysOf(row!.scheduleWeekdays) : null,
           scheduleTimezone: has ? row!.scheduleTimezone : null,
-        };
-        // A change with no note keeps the one there; apply sends only a note it names.
-        if (spec.scheduleNote !== null) before.scheduleNote = row?.scheduleNote ?? null;
+          scheduleNote: when(spec.scheduleNote !== null, row?.scheduleNote ?? null),
+        });
         const diff = diffRows(before, spec);
         let unavailable: ConfigurationUnavailableReason | null = null;
         if (name === null) unavailable = 'not-found';
@@ -477,8 +479,8 @@ export class ConfiguratorService {
         const sections = plan.sections.map((s) => (s.parentTitle ? `${s.parentTitle} › ${s.title}` : s.title));
         const diff: ConfigurationDiffRow[] = [
           { field: 'methodology', before: plan.linked ? blueprintText(plan.linked.name, spec.locale) : null, after: blueprintText(plan.blueprint.name, spec.locale) },
+          ...(when<ConfigurationDiffRow[]>(sections.length, [{ field: 'sections', before: null, after: sections }]) ?? []),
         ];
-        if (sections.length) diff.push({ field: 'sections', before: null, after: sections });
         return {
           target: plan.projectName,
           diff,

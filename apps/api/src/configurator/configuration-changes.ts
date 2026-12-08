@@ -18,6 +18,8 @@ import {
   type Locale,
   type WorkflowGraph,
 } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
+import { when } from '@knowledge/utils/when';
 import { validateGraph } from '@knowledge/workflow';
 import { readWorkflowSteps } from '../workflows/workflow-draft.service.js';
 import { parseTemplateSource, TemplateSourceError } from '../templates/template-source.js';
@@ -226,11 +228,11 @@ function toSpec(c: z.infer<typeof change>, timezone: string | null, locale: Loca
         event: c.event,
         projectId: c.projectId ?? null,
         // Which fields the event keeps is `mergeFilter`'s rule, applied when the change is assessed.
-        filter: given({
-          categories: c.categories?.length ? c.categories : undefined,
-          connectorIds: c.connectorIds?.length ? c.connectorIds : undefined,
-          branch: c.branch ?? undefined,
-          labels: c.labels?.length ? c.labels : undefined,
+        filter: definedProperties({
+          categories: when(c.categories?.length, c.categories ?? undefined),
+          connectorIds: when(c.connectorIds?.length, c.connectorIds ?? undefined),
+          branch: when(c.branch, c.branch ?? undefined),
+          labels: when(c.labels?.length, c.labels ?? undefined),
         }),
         note: c.note,
       };
@@ -259,9 +261,9 @@ function toSpec(c: z.infer<typeof change>, timezone: string | null, locale: Loca
       const { kind, projectId } = c;
       switch (c.setting) {
         case 'verification':
-          return { kind, projectId, setting: c.setting, values: given({ reviewIntervalDays: c.reviewIntervalDays, remindBeforeDays: c.remindBeforeDays, inactiveAfterDays: c.inactiveAfterDays, emptyMaxChars: c.emptyMaxChars }) };
+          return { kind, projectId, setting: c.setting, values: definedProperties({ reviewIntervalDays: c.reviewIntervalDays, remindBeforeDays: c.remindBeforeDays, inactiveAfterDays: c.inactiveAfterDays, emptyMaxChars: c.emptyMaxChars }) };
         case 'workItems':
-          return { kind, projectId, setting: c.setting, values: given({ issues: c.workItemIssues, conflicts: c.workItemConflicts, verification: c.workItemVerification }) };
+          return { kind, projectId, setting: c.setting, values: definedProperties({ issues: c.workItemIssues, conflicts: c.workItemConflicts, verification: c.workItemVerification }) };
         case 'breakingChanges':
           return { kind, projectId, setting: c.setting, values: { policy: c.policy } };
         case 'lintPolicy':
@@ -273,11 +275,6 @@ function toSpec(c: z.infer<typeof change>, timezone: string | null, locale: Loca
     case 'custom-agent':
       return { kind: c.kind, blueprintKey: c.blueprintKey, agentKey: c.agentKey.toLowerCase() };
   }
-}
-
-/** Only the keys the model named: a key left out stays as it is, so it must not reach the writer as null. */
-function given<T extends Record<string, unknown>>(values: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
-  return Object.fromEntries(Object.entries(values).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 }
 
 /**

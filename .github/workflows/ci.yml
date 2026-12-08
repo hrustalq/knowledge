@@ -186,35 +186,20 @@ jobs:
       # ffmpeg: notes-audio generates real recordings (3 s and 1800 s) because the worker's own ffprobe and
       # chunking are the pipeline under test. The ubuntu runner image does not ship it, and this is the
       # first time those specs run in CI — without the install the suite dies at spawn ENOENT.
-      # FFmpeg 9.1 includes the JPEG2000 RCE fix (CVE-2025-9951 affected <8.0) and the pre-9.1 security fixes.
-      # The immutable build and checksum avoid apt mirrors and moving release assets; cache hits need neither.
-      - name: Restore FFmpeg cache
-        id: ffmpeg-cache
-        if: matrix.shard == 1
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/ffmpeg
-          key: ${{ runner.os }}-${{ runner.arch }}-ffmpeg-n9.1-15-gf808c539ae
-
-      - name: Download FFmpeg
-        if: matrix.shard == 1 && steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        env:
-          FFMPEG_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-08-12-40/ffmpeg-n9.1-15-gf808c539ae-linux64-gpl-9.1.tar.xz
-          FFMPEG_SHA256: 292bfbbe3647d890b66d422167857c7e1edb10bb992a65f63340f1b20e885192
-        run: |
-          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 15 \
-            --output "$RUNNER_TEMP/ffmpeg.tar.xz" "$FFMPEG_URL"
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum --check
-          mkdir "$RUNNER_TEMP/ffmpeg-new"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg-new" --strip-components=1
-          mv "$RUNNER_TEMP/ffmpeg-new" "$RUNNER_TEMP/ffmpeg"
-
+      # Keep the distro behaviour the notes specs pin; 8.0.1 is outside CVE-2025-9951's RCE range (<8.0).
+      # The exact package and runner release key the cache, so only a cold cache touches the Ubuntu mirrors.
       - name: FFmpeg for the notes audio fixtures
         if: matrix.shard == 1
+        uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
+        with:
+          packages: ffmpeg=7:8.0.1-3ubuntu2
+          version: ubuntu26.04-ffmpeg8.0.1-v1
+
+      - name: Verify FFmpeg
+        if: matrix.shard == 1
         run: |
-          echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/ffmpeg/bin/ffmpeg" -version
-          "$RUNNER_TEMP/ffmpeg/bin/ffprobe" -version
+          ffmpeg -version
+          ffprobe -version
 
       - name: Notes e2e
         if: matrix.shard == 1

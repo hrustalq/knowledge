@@ -110,6 +110,7 @@ never inferred. `—` means that table records no status for the feature.
 | 69 | [Connections](docs/features/69-connections.md) | One account's upstream access shared by every compatible connector. | ✅ #564 |
 | 72 | [Source-backed pages](docs/features/72-source-backed-pages.md) | A web source syncs into read-only pages whose trust follows the sync. | ✅ #674 |
 | 74 | [Plaud import](docs/features/74-plaud-import.md) | Plaud recordings imported as memos from Plaud's own transcript. | ✅ #864 |
+| 91 | [Repository scopes and pipelines](docs/features/91-repo-scopes-and-pipelines.md) | GitLab group/subgroup and GitHub org discovery, a reconciling scope that keeps one connector per repository, and a per-binding pipeline of parsers and relation builders. | 🚧 #1661 plan |
 
 ## Platform, admin and operations
 

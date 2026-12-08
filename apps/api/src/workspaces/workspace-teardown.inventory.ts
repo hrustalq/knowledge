@@ -63,6 +63,9 @@ export const WORKSPACE_TEARDOWN = {
   SourceRecipe: 'workspace',
   ProjectTrackerRoute: 'workspace',
   Connector: 'workspace',
+  // The scope's runs cascade from it; both RESTRICT the connection below.
+  ConnectorScopeRun: 'workspace',
+  ConnectorScope: 'workspace',
   // RESTRICTed by connectors.connection_id, so after them.
   Connection: 'workspace',
   GithubInstallation: 'workspace',

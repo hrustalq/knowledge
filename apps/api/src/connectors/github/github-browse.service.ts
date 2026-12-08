@@ -331,6 +331,10 @@ interface RawRepo {
   html_url: string;
   pushed_at?: string | null;
   language?: string | null;
+  /** Rides on the payload for every repository (#1663): the scope filters read it. */
+  archived?: boolean;
+  /** Same: a fork is a repository like any other unless the scope says otherwise. */
+  fork?: boolean;
 }
 
 export function toRepo(raw: RawRepo): GithubRepoSummary {
@@ -344,6 +348,11 @@ export function toRepo(raw: RawRepo): GithubRepoSummary {
     htmlUrl: raw.html_url,
     pushedAt: raw.pushed_at ?? null,
     language: raw.language ?? null,
+    // Present and false when the payload omitted them, exactly as the token
+    // path's `githubRepoResource` spells it: a filter must not read "unknown"
+    // where the listing said nothing.
+    archived: raw.archived === true,
+    fork: raw.fork === true,
   };
 }
 

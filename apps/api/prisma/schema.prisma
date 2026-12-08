@@ -786,6 +786,7 @@ model Project {
   documents     Document[]
   glossaryTerms GlossaryTerm[]
   connectors    Connector[]
+  connectorScopes ConnectorScope[]
   trackerRoute  ProjectTrackerRoute?
   site          PublishedSite?
   commits       ProjectCommit[]
@@ -2473,12 +2474,22 @@ model Connector {
   /// like documents.parent_id: the page's teardown deletes the connector.
   ownerDocumentId String? @map("owner_document_id") @db.Uuid
 
+  /// The repository scope that discovered this binding (#1663, doc 91).
+  /// Provenance only: the connector is still the binding, and deleting the
+  /// scope leaves it an ordinary connector.
+  scopeId String? @map("scope_id") @db.Uuid
+  /// True only when the reconciler paused this child because its repository
+  /// left the scope. What lets it resume only what it paused, never a
+  /// connector a person disabled.
+  scopePaused Boolean @default(false) @map("scope_paused")
+
   createdBy String?  @map("created_by") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   project               Project                @relation(fields: [projectId], references: [id])
   connection            Connection?            @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+  scope                 ConnectorScope?        @relation(fields: [scopeId], references: [id], onDelete: SetNull)
   links                 ConnectorLink[]
   recipes               SourceRecipe[]
   runs                  ConnectorRun[]
@@ -2494,6 +2505,7 @@ model Connector {
   @@unique([workspaceId, name])
   @@index([workspaceId, kind])
   @@index([ownerDocumentId])
+  @@index([scopeId])
   @@map("connectors")
 }
 
@@ -2536,12 +2548,100 @@ model Connection {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   connectors Connector[]
+  scopes     ConnectorScope[]
 
   /// One row per installation or grant in a workspace. Token rows carry a
   /// null external_ref, which Postgres never counts as a duplicate.
   @@unique([workspaceId, provider, method, externalRef])
   @@index([credentialId])
   @@map("connections")
+}
+
+/// A repository scope (#1663, doc 91): a namespace — a GitLab group, a GitHub
+/// org or account — bound to a project. It is a parent row, never a second
+/// binding entity: the reconciler creates and pauses one `connectors` row per
+/// repository, and deleting the scope leaves those rows as ordinary
+/// connectors.
+model ConnectorScope {
+  id           String @id @default(uuid()) @db.Uuid
+  workspaceId  String @map("workspace_id") @db.Uuid
+  /// The account the scope reads through; the children inherit it.
+  connectionId String @map("connection_id") @db.Uuid
+  /// ConnectorKind — 'codebase' | 'markdown-git'.
+  kind         String
+  /// Where the children land, exactly as a connector's own destination fields.
+  projectId    String  @map("project_id") @db.Uuid
+  /// No FK, like connectors.parent_id: a page to nest the children under.
+  parentId     String? @map("parent_id") @db.Uuid
+  category     String  @default("other")
+
+  /// ConnectionProvider, derived from the connection. GitHub orgs/users and
+  /// GitLab groups are the two hierarchies that exist.
+  provider  String
+  /// ConnectorScopeType — 'group' | 'org' | 'user'.
+  scopeType String @map("scope_type")
+  /// The phase 1 namespace id: a GitLab full path, a GitHub login.
+  externalId String @map("external_id")
+
+  /// Walk subgroups. A no-op on a GitHub org, which is flat by construction.
+  recursive       Boolean @default(true)
+  /// Globs over the full repository path. Empty include = every repository.
+  include         Json    @default("[]")
+  exclude         Json    @default("[]")
+  includeArchived Boolean @default(false) @map("include_archived")
+  includeForks    Boolean @default(true) @map("include_forks")
+
+  /// The template copied into new children (phase 4). Null = today's derivation.
+  pipeline Json?
+  /// ConnectorScopeSettings: sync mode, conflict policy, interval, ACL mode, subdir.
+  settings Json @default("{}")
+
+  enabled             Boolean   @default(true)
+  syncIntervalMinutes Int?      @map("sync_interval_minutes")
+  /// The reconcile lease, like connector_harvests (session 2.2).
+  lockedAt            DateTime? @map("locked_at") @db.Timestamptz
+  lastReconciledAt    DateTime? @map("last_reconciled_at") @db.Timestamptz
+
+  createdBy String?  @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  connection Connection          @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+  project    Project             @relation(fields: [projectId], references: [id])
+  connectors Connector[]
+  runs       ConnectorScopeRun[]
+
+  /// One scope per namespace and project: two scopes over one group into two
+  /// projects are legitimate; two identical scopes are a mistake.
+  @@unique([connectionId, kind, scopeType, externalId, projectId])
+  @@index([workspaceId])
+  @@index([connectionId])
+  @@index([projectId])
+  @@map("connector_scopes")
+}
+
+/// One reconcile run of a scope. Written by session 2.2 only; the table exists
+/// here so the lease and the history land without a second migration.
+model ConnectorScopeRun {
+  id          String @id @default(uuid()) @db.Uuid
+  scopeId     String @map("scope_id") @db.Uuid
+  workspaceId String @map("workspace_id") @db.Uuid
+  /// 'queued' | 'running' | 'succeeded' | 'failed' (session 2.2).
+  status      String @default("queued")
+  added       Int    @default(0)
+  resumed     Int    @default(0)
+  paused      Int    @default(0)
+  unchanged   Int    @default(0)
+  /// Per-repository errors, and the listing's own failure. Null = none.
+  errors      Json?
+  startedAt   DateTime? @map("started_at") @db.Timestamptz
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  scope ConnectorScope @relation(fields: [scopeId], references: [id], onDelete: Cascade)
+
+  @@index([scopeId, createdAt])
+  @@map("connector_scope_runs")
 }
 
 /// The identity map between an external item and a page. Without it a second

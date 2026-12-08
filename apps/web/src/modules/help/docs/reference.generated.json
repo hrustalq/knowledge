@@ -2582,6 +2582,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/connections/{id}/namespaces",
+      "tag": "connections",
+      "summary": "One level of what this connection can browse: GitLab groups/subgroups, GitHub orgs and users",
+      "role": "admin",
+      "source": "connection",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/connections/{id}/resources",
       "tag": "connections",
       "summary": "What this connection can reach for a connector kind, newest activity first",

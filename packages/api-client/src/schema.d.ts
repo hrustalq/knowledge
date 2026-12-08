@@ -5230,6 +5230,23 @@ export interface paths {
         patch: operations["ConnectionsController_update"];
         trace?: never;
     };
+    "/v1/connections/{id}/namespaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One level of what this connection can browse: GitLab groups/subgroups, GitHub orgs and users */
+        get: operations["ConnectionsController_namespaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{id}/resources": {
         parameters: {
             query?: never;
@@ -14831,6 +14848,20 @@ export interface components {
         };
         /** @enum {string} */
         ConnectionMethod: "token" | "app" | "oauth";
+        ConnectionNamespace: {
+            id: string;
+            label: string;
+            /** @enum {string} */
+            type: "group" | "subgroup" | "org" | "user";
+            hasChildren: boolean;
+            projectCount: number | null;
+            url: string | null;
+        };
+        ConnectionNamespacesResponse: {
+            listable: boolean;
+            namespaces: components["schemas"]["ConnectionNamespace"][];
+            error: string | null;
+        };
         /** @enum {string} */
         ConnectionProvider: "github" | "gitlab" | "git" | "atlassian" | "confluence-server" | "notion" | "google" | "linear" | "zendesk" | "intercom" | "figma" | "web";
         ConnectionResource: {
@@ -14845,11 +14876,16 @@ export interface components {
             config: {
                 [key: string]: string;
             };
+            archived?: boolean;
+            fork?: boolean;
         };
         ConnectionResourcesResponse: {
             listable: boolean;
             resources: components["schemas"]["ConnectionResource"][];
             error: string | null;
+            page?: number;
+            hasMore?: boolean;
+            truncated?: boolean;
         };
         ConnectionResponse: {
             connection: components["schemas"]["ConnectionSummary"];
@@ -37341,11 +37377,64 @@ export interface operations {
             };
         };
     };
+    ConnectionsController_namespaces: {
+        parameters: {
+            query: {
+                kind: "confluence" | "confluence-server" | "jira" | "notion" | "markdown-git" | "codebase" | "google-drive" | "linear" | "zendesk" | "intercom" | "figma" | "web";
+                q?: unknown;
+                /** @description A namespace id from this route; omit for the roots */
+                parent?: unknown;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionNamespacesResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     ConnectionsController_resources: {
         parameters: {
             query: {
                 kind: "confluence" | "confluence-server" | "jira" | "notion" | "markdown-git" | "codebase" | "google-drive" | "linear" | "zendesk" | "intercom" | "figma" | "web";
                 q?: unknown;
+                /** @description 1-based, clamped to 1..10; only read with a namespace */
+                page?: unknown;
+                /** @description GitLab: read the subgroups too. A no-op on GitHub */
+                recursive?: unknown;
+                /** @description A namespace id from /namespaces; omit for the flat listing */
+                namespace?: unknown;
             };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */

@@ -23,6 +23,7 @@ import {
   type ModelTier,
   RUNNABLE_AGENTS,
 } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import { mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
@@ -118,43 +119,33 @@ export class AiAgentsService {
 
     await this.validate(workspaceId, dto.tools ?? undefined, dto.skillIds ?? undefined, dto.modelId ?? undefined);
 
+    // Turning a schedule on names its owner: unattended runs execute as this
+    // person and are capped by their role. There is no ambient identity to fall
+    // back on, so enabling without one is refused rather than quietly running as
+    // nobody.
+    let scheduleOwner: string | null | undefined;
+    if (dto.scheduleEnabled) scheduleOwner = userId ?? existing?.scheduleOwner ?? null;
+
     const data = {
-      ...(dto.name === undefined ? {} : { name: dto.name }),
-      ...(dto.description === undefined ? {} : { description: dto.description }),
-      ...(dto.instructions === undefined ? {} : { instructions: dto.instructions }),
-      ...(dto.tools === undefined ? {} : { tools: dto.tools ?? undefined }),
-      ...(dto.skillIds === undefined ? {} : { skillIds: dto.skillIds ?? undefined }),
-      ...(dto.memoryPolicy === undefined
-        ? {}
-        : { memoryPolicy: dto.memoryPolicy === null ? Prisma.DbNull : resolveAgentMemoryPolicy(dto.memoryPolicy) as unknown as Prisma.InputJsonValue }),
-      ...(dto.modelId === undefined ? {} : { modelId: dto.modelId }),
-      ...(dto.temperature === undefined ? {} : { temperature: dto.temperature }),
-      ...(dto.maxToolCalls === undefined ? {} : { maxToolCalls: dto.maxToolCalls }),
-      ...(dto.timeoutMs === undefined ? {} : { timeoutMs: dto.timeoutMs }),
-      ...(dto.enabled === undefined ? {} : { enabled: dto.enabled }),
-      ...(dto.scheduleMinutes === undefined ? {} : { scheduleMinutes: dto.scheduleMinutes }),
-      ...(dto.scheduleKind === undefined ? {} : { scheduleKind: dto.scheduleKind }),
-      ...(dto.scheduleTime === undefined ? {} : { scheduleTime: dto.scheduleTime }),
-      ...(dto.scheduleWeekdays === undefined
-        ? {}
-        : {
-            scheduleWeekdays:
-              dto.scheduleWeekdays === null
-                ? Prisma.DbNull
-                : [...new Set(dto.scheduleWeekdays)].sort((a, b) => a - b),
-          }),
-      ...(dto.scheduleTimezone === undefined ? {} : { scheduleTimezone: dto.scheduleTimezone }),
-      ...(dto.scheduleNote === undefined ? {} : { scheduleNote: dto.scheduleNote }),
-      ...(dto.scheduleEnabled === undefined
-        ? {}
-        : {
-            scheduleEnabled: dto.scheduleEnabled,
-            // Turning a schedule on names its owner: unattended runs execute as
-            // this person and are capped by their role. There is no ambient
-            // identity to fall back on, so enabling without one is refused
-            // rather than quietly running as nobody.
-            ...(dto.scheduleEnabled ? { scheduleOwner: userId ?? existing?.scheduleOwner ?? null } : {}),
-          }),
+      name: dto.name,
+      description: dto.description,
+      instructions: dto.instructions,
+      tools: dto.tools ?? undefined,
+      skillIds: dto.skillIds ?? undefined,
+      memoryPolicy: memoryPolicyInput(dto.memoryPolicy),
+      modelId: dto.modelId,
+      temperature: dto.temperature,
+      maxToolCalls: dto.maxToolCalls,
+      timeoutMs: dto.timeoutMs,
+      enabled: dto.enabled,
+      scheduleMinutes: dto.scheduleMinutes,
+      scheduleKind: dto.scheduleKind,
+      scheduleTime: dto.scheduleTime,
+      scheduleWeekdays: scheduleWeekdaysInput(dto.scheduleWeekdays),
+      scheduleTimezone: dto.scheduleTimezone,
+      scheduleNote: dto.scheduleNote,
+      scheduleEnabled: dto.scheduleEnabled,
+      scheduleOwner,
     };
 
     if (data.scheduleEnabled && !data.scheduleOwner && !existing?.scheduleOwner) {
@@ -165,8 +156,10 @@ export class AiAgentsService {
     // A changed shape restarts the slot count (#70): moving 09:00 to 08:00 at
     // ten o'clock must not fire "the missed 08:00" the moment it is saved.
     const reshaped = SCHEDULE_SHAPE.some((field) => dto[field] !== undefined);
+    let scheduleChangedAt: Date | undefined;
+    if (reshaped) scheduleChangedAt = new Date();
 
-    const written = { ...data, ...(reshaped ? { scheduleChangedAt: new Date() } : {}) };
+    const written = definedProperties({ ...data, scheduleChangedAt });
     await this.prisma.aiAgent.upsert({
       where: { workspaceId_key: { workspaceId, key } },
       create: { workspaceId, key, builtIn: isBuiltIn, createdBy: userId ?? null, ...written },
@@ -301,6 +294,18 @@ export class AiAgentsService {
     }
     if (modelId) await this.models.assertInWorkspace(workspaceId, [modelId]);
   }
+}
+
+function memoryPolicyInput(value: UpdateAiAgentDto['memoryPolicy']) {
+  if (value === undefined) return undefined;
+  if (value === null) return Prisma.DbNull;
+  return resolveAgentMemoryPolicy(value) as unknown as Prisma.InputJsonValue;
+}
+
+function scheduleWeekdaysInput(value: UpdateAiAgentDto['scheduleWeekdays']) {
+  if (value === undefined) return undefined;
+  if (value === null) return Prisma.DbNull;
+  return [...new Set(value)].sort((a, b) => a - b);
 }
 
 /** What an admin may change on a methodology's agent: its switch and its model pin. */

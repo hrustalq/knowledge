@@ -6,6 +6,7 @@ export default {
     'no-unsafe-optional-chaining': 'error',
     'no-dupe-else-if': 'error',
     'no-unreachable': 'error',
+    'no-unneeded-ternary': 'error',
     'no-async-promise-executor': 'error',
     complexity: ['error', { max: 20, variant: 'modified' }],
     'max-depth': ['error', 4],

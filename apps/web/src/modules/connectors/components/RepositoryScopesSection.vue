@@ -68,10 +68,16 @@ function nodeOf(scope: ConnectorScopeSummary): ConnectionNamespace {
 }
 
 const editing = ref<string | null>(null)
-const editingRow = computed(() => rows.value.find((row) => row.scope.id === editing.value) ?? null)
 
 function stopEditing() {
   editing.value = null
+}
+/**
+ * A delete of another row is not this form's to close: an open edit keeps its
+ * unsaved filters until the person saves or backs out of it.
+ */
+function onDeleted(scopeId: string) {
+  if (editing.value === scopeId) stopEditing()
 }
 </script>
 
@@ -90,23 +96,25 @@ function stopEditing() {
     </p>
 
     <div class="space-y-3">
-      <RepositoryScopeForm
-        v-if="editingRow"
-        :connection="editingRow.connection"
-        :kind="editingRow.scope.kind"
-        :node="nodeOf(editingRow.scope)"
-        :scope="editingRow.scope"
-        @saved="stopEditing"
-        @cancel="stopEditing"
-      />
+      <!-- The edited row renders the same form in its own place, keyed by the row: a
+           switch from one scope to another mounts a fresh instance, never the last one's values. -->
       <template v-for="row in rows" :key="row.scope.id">
+        <RepositoryScopeForm
+          v-if="editing === row.scope.id"
+          :connection="row.connection"
+          :kind="row.scope.kind"
+          :node="nodeOf(row.scope)"
+          :scope="row.scope"
+          @saved="stopEditing"
+          @cancel="stopEditing"
+        />
         <RepositoryScopeCard
-          v-if="editing !== row.scope.id"
+          v-else
           :scope="row.scope"
           :connection="row.connection"
           :can-manage="props.canManage"
           @edit="editing = row.scope.id"
-          @deleted="stopEditing"
+          @deleted="onDeleted"
         />
       </template>
     </div>

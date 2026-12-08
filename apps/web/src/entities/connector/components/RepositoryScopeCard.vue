@@ -46,7 +46,7 @@ const props = defineProps<{
   connection: ConnectionSummary
   canManage: boolean
 }>()
-const emit = defineEmits<{ edit: []; deleted: [] }>()
+const emit = defineEmits<{ edit: []; deleted: [string] }>()
 
 const { t } = useI18n()
 const workspaceId = getWorkspaceId()
@@ -148,11 +148,12 @@ async function syncNow() {
       started++
     }
     toast.success(t('connectors.scopes.syncQueued', { count: started }, started))
-    void queryClient.invalidateQueries({ queryKey: ['/v1/connectors'] })
   } catch (e) {
     toast.error(errorMessage(e, t))
   } finally {
     syncing.value = false
+    // Every child queued before a failure has a run now, so the list is stale either way.
+    void queryClient.invalidateQueries({ queryKey: ['/v1/connectors'] })
   }
 }
 
@@ -173,7 +174,7 @@ async function remove() {
     await api.delete('/v1/scopes/{id}', { path: { id: props.scope.id } })
     toast.success(t('connectors.scopes.deleted'))
     await refreshFamilies()
-    emit('deleted')
+    emit('deleted', props.scope.id)
   } catch (e) {
     toast.error(errorMessage(e, t))
   } finally {

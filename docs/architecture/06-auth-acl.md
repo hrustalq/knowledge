@@ -418,9 +418,10 @@ pure function of the principal and the effective policy, which is why the policy
 `PUT` can ask it of its own caller before saving (409 `policyLocksYouOut`). The
 effective policy is the sparse `workspace_settings` columns clamped by the
 instance: with SSO off nothing is enforced, whatever a row says, because nobody
-could satisfy it. It is cached in-process for 30 s and invalidated on a local
-write. `AuthPolicyService` lives in `AuthCoreModule`, beside `AccessService`,
-for that reason. A principal with neither a session nor a key (an agent run
+could satisfy it. It is cached in-process for 30 s as a backstop: a write drops
+the writer's copy and publishes `access.policy_changed`, so every other process
+drops its own at once. `AuthPolicyService` lives in `AuthCoreModule`, beside
+`AccessService`, for that reason. A principal with neither a session nor a key (an agent run
 executing as its owner) is not judged. A platform admin passes, audited as
 `auth.sso_bypassed` once an hour per credential and workspace.
 
@@ -932,9 +933,10 @@ at all: the web server answers it only for an internal peer with no
   acted on again.
 - Mail is outbound only: no bounce handling, so a dead address stays unverified
   rather than being flagged.
-- The sign-in policy is cached in-process for 30 s. After an admin turns
-  enforcement on, another API instance or the worker may let a password session
-  through for up to that long. The instance that saved it enforces at once.
+- The sign-in policy is cached in-process for 30 s as a backstop. After an admin
+  turns enforcement on, another API instance or the worker drops its copy from
+  `access.policy_changed` and enforces at once; only a missed frame lets a
+  password session through for up to that long.
 - SSO has no SAML single logout and no SP key rotation. LDAP trusts the system
   CAs plus `NODE_EXTRA_CA_CERTS`, with no per-provider CA. See
   [features/54 §Limits](../features/54-enterprise-auth.md#limits).

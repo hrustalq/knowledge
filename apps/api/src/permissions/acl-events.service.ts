@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { AccessPolicyCache } from '@knowledge/contracts';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { NotificationsService, type DirectNotifyInput } from '../notifications/notifications.service.js';
 import { deferUntilCommit } from '../prisma/transaction.js';
@@ -62,6 +63,27 @@ export class AclEventsService {
    */
   platformAdminChanged(userId: string): void {
     this.cache.dropUser(userId);
+  }
+
+  /**
+   * Tell every other process that one of a workspace's policy caches moved
+   * (#1653, docs/features/90 phase 3): the section switches, the sign-in
+   * policy, or the editing policy. `policy` names which of the three
+   * `ACCESS_POLICY_CACHES` the frame retires; nothing else about the change
+   * rides along — no page, no title, nobody's name.
+   *
+   * **Publish only.** The writing process's own entry is dropped by the
+   * service that wrote it (`FeaturesService.set` / `setPurpose`,
+   * `AuthPolicyService.put`, `EditingPolicyService.set`) — the drop is the
+   * writer's, the frame is this method's. That is why the three services are
+   * not dependencies here: it would close a cycle for no behavioural gain.
+   *
+   * Awaited, because `EventsPublisher.publish` swallows a Redis failure and
+   * is non-fatal, so a caller can publish after its write and before it
+   * answers without the frame being able to fail the request.
+   */
+  async policyChanged(workspaceId: string, policy: AccessPolicyCache): Promise<void> {
+    await this.events.publish({ type: 'access.policy_changed', workspaceId, policy });
   }
 
   /**

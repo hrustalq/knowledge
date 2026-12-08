@@ -24,6 +24,10 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- A workspace's section switches, sign-in policy and editing policy now reach every API,
+  worker, MCP and git process at once instead of after up to 30 seconds: each admin write
+  publishes `access.policy_changed`, and every process drops the named cache from the frame.
+  A missed event still waits out the 30 s TTL, which is unchanged. (#1653)
 - Merged merge requests retain their reviewed pages, line diffs, inline comment anchors
   and API changes for both merge-commit and squash. Older requests recover the opening
   page comparison from the merge revision's parents. (#1639)

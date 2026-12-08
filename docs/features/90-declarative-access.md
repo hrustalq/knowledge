@@ -7,8 +7,9 @@ Issue [#1649](https://github.com/hrustalq/knowledge/issues/1649), phases 0–4:
 [#1653](https://github.com/hrustalq/knowledge/issues/1653),
 [#1654](https://github.com/hrustalq/knowledge/issues/1654).
 
-**Status: phases 0–2 shipped** — the request-scoped memo, the `@Policy` registry and the
-process-local access cache. Phases 3–4 are open. This document is the feature's record: the
+**Status: phases 0–3 shipped** — the request-scoped memo, the `@Policy` registry, the
+process-local access cache and the policy caches' cross-process invalidation. Phase 4 is
+open. This document is the feature's record: the
 problem, the rule every phase keeps, and one section per phase. Each phase extends its own
 section and leaves the others alone.
 
@@ -37,7 +38,7 @@ Two costs follow, and neither is a refusal that is wrong:
 
 `FeaturesService`, `AuthPolicyService` and `EditingPolicyService` cache per workspace for 30 s and
 delete only the writing process's entry, so a second API or worker process can serve a switched-off
-section or an old policy for up to 30 s.
+section or an old policy for up to 30 s (phase 3 closes this, below).
 
 ## The rule
 
@@ -69,7 +70,7 @@ Three consequences, each of which a phase implements:
 | 0 — request-scoped memo | [#1650](https://github.com/hrustalq/knowledge/issues/1650) | One `AccessScope` per request per workspace, shared by the guard and the handler through an `AsyncLocalStorage` memo, and the `requireRole` membership row memoised beside it. No cache and no TTL; the one change is that a request keeps the scope it opened with (§ The visibility contract). | shipped |
 | 1 — `@Policy` registry | [#1651](https://github.com/hrustalq/knowledge/issues/1651) | The conditional and row-dependent checks named as policies the guard runs after `@Access`; the inline controller calls removed or allowlisted, with a drift spec. | shipped |
 | 2 — process-local access cache | [#1652](https://github.com/hrustalq/knowledge/issues/1652) | An `AccessCache` for the membership row and the scope, keyed `(userId, workspaceId, apiKeyId)`, `ACCESS_CACHE_TTL_MS` (default 5 s, `0` disables), invalidated at every ACL write in this process and from `acl.changed` / `permissions.changed` in every other. | shipped |
-| 3 — policy caches across processes | [#1653](https://github.com/hrustalq/knowledge/issues/1653) | `acl.changed` / `permissions.changed` reach every process through `EventsSubscriber.all()`; `access.policy_changed` drops the features, auth-policy and editing-policy caches. | planned |
+| 3 — policy caches across processes | [#1653](https://github.com/hrustalq/knowledge/issues/1653) | `acl.changed` / `permissions.changed` reach every process through `EventsSubscriber.all()`; `access.policy_changed` drops the features, auth-policy and editing-policy caches. | shipped |
 | 4 — MCP guard coverage | [#1654](https://github.com/hrustalq/knowledge/issues/1654) | A registry-level spec proving every registered tool's handler begins with a `guard.` call, with a reasoned allowlist. | planned |
 
 Phase 0 is behaviour-invisible groundwork. Phase 1 removes the inline checks, phase 2 makes the
@@ -252,10 +253,46 @@ tombstone, `scopeFor`'s counts and the four entrypoint graphs.
 
 ## Phase 3 — policy caches across processes (#1653)
 
-Planned. `acl.changed` (workspace) and `permissions.changed` (person) invalidate through
-`EventsSubscriber.all()`, so every process drops its entries; `access.policy_changed`, published
-from the admin write sites, drops the features, auth-policy and editing-policy caches. The 30 s TTL
-remains the backstop.
+`FeaturesService`, `AuthPolicyService` and `EditingPolicyService` each kept a
+per-workspace answer for 30 s and dropped only the writing process's copy, so a
+second API or the worker could serve a switched-off section, an old sign-in
+policy or an old editing policy for up to that long. This phase closes the
+window with one event.
+
+- **The event.** `access.policy_changed` carries
+  `policy: AccessPolicyCache` — `'features' | 'auth' | 'editing'`, the closed
+  tuple `ACCESS_POLICY_CACHES` in `packages/contracts` — and nothing else: no
+  title, no page, nothing an `AccessScope` filters. It is a workspace
+  broadcast, like `acl.changed`, and `notificationCategoryFor` maps it to no
+  category on purpose: an admin editing a policy is not news for an inbox.
+- **The four publishers**, each after its write and before the handler
+  answers: `PUT /v1/workspaces/:id/features` and `…/purpose` publish
+  `features`, `…/editing-policy` publishes `editing`, and
+  `PUT /v1/workspaces/:id/auth-policy` publishes `auth`.
+  `AclEventsService.policyChanged` is the one publisher, and it publishes
+  only: the writing process's own entry was already dropped by
+  `FeaturesService.set` / `setPurpose`, `AuthPolicyService.put` and
+  `EditingPolicyService.set`, so the three services are not its dependencies.
+- **The invalidator's mapping.** `AccessCacheInvalidator` applies the frame in
+  every process that loads `PermissionsCoreModule` — the API, the worker, MCP
+  and git: `features` → `FeaturesService.invalidate`, `auth` →
+  `AuthPolicyService.invalidate` (with the id; the no-arg form clears every
+  workspace), `editing` → `EditingPolicyService.invalidate`. A frame with no
+  workspace, or a `policy` outside the tuple, is logged and skipped, never
+  thrown into the subscriber.
+- **Each service still drops its own copy**, before it publishes — so the
+  writer's own next read is fresh even when Redis is down, and the frame is
+  for the other processes only.
+- **The 30 s TTL is unchanged.** `FEATURES_TTL_MS` and `POLICY_TTL_MS` stay
+  30 000 ms, and are now only the backstop for a missed frame.
+- **What is deliberately not cached:** nothing new. No value travels on the
+  frame, no key of phase 2 moves, and none of these answers goes to Redis —
+  the frame names a local cache to drop, it carries no state.
+
+`test/access-policy-events.spec.ts` pins the vocabulary, the frame, two
+service instances over one database (the acceptance case), the
+one-cache-only drop, the guard, the TTL backstop, the four publishers and the
+writer's own fresh read.
 
 ## Phase 4 — MCP guard coverage (#1654)
 
@@ -270,6 +307,8 @@ lives for, and phase 2's cache is dropped before the frame is published. If the 
 Redis down, a process that started after it — at most `ACCESS_CACHE_TTL_MS` passes before the next
 request re-reads. A request that outlives the revocation — an assistant turn, a streamed answer —
 holds the scope it opened with until it ends; the TTL bounds the next one rather than that one.
+The three policy caches follow the same rule with their own event: `access.policy_changed` retires
+one of them in every process, and its 30 s TTL bounds only a missed frame.
 
 The one surface that keeps re-judging is the live stream. `LiveVisibility` caches a connection's
 scope per person for `ACL_CACHE_TTL_MS` and drops it on `acl.changed`, so the SSE stream and the

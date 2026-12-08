@@ -698,7 +698,17 @@ describe('AccessCacheInvalidator', () => {
   function wired() {
     const cache = new AccessCacheService({ get: () => 5000 } as never);
     const bus = new Subject<KnowledgeEvent>();
-    const invalidator = new AccessCacheInvalidator({ all: () => bus.asObservable() } as never, cache);
+    // The three policy caches (#1653) enter the graph here, so the invalidator
+    // is constructible with nothing but their `invalidate` hooks. The policy
+    // frames themselves are pinned in access-policy-events.spec.ts.
+    const policyStub = () => ({ invalidate: vi.fn() }) as never;
+    const invalidator = new AccessCacheInvalidator(
+      { all: () => bus.asObservable() } as never,
+      cache,
+      policyStub(),
+      policyStub(),
+      policyStub(),
+    );
     invalidator.onModuleInit();
     return { cache, bus, invalidator };
   }

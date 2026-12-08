@@ -28,7 +28,8 @@ export const publishModeOf = (stored: string | null | undefined): PublishMode =>
  * How a workspace wants edits to reach a page (#958): publish mode, history
  * audience, required approvals. One resolved answer read at the point of each
  * write, merge and history read, cached as `FeaturesService` caches: a write
- * drops this process's copy, others catch up within POLICY_TTL_MS.
+ * drops this process's copy and publishes `access.policy_changed`, so other
+ * processes drop theirs from the frame; `POLICY_TTL_MS` is the backstop.
  */
 @Injectable()
 export class EditingPolicyService {
@@ -39,6 +40,17 @@ export class EditingPolicyService {
     private readonly config: ConfigService<Env, true>,
     private readonly audit: AuditService,
   ) {}
+
+  /**
+   * Drop this process's cached policy for one workspace. Called by `set` and
+   * by `AccessCacheInvalidator` when another process publishes
+   * `access.policy_changed` for `'editing'` — the frame is what makes a merge
+   * gate in another API, the worker or the git process read the new mode at
+   * once instead of after `POLICY_TTL_MS`.
+   */
+  invalidate(workspaceId: string): void {
+    this.cache.delete(workspaceId);
+  }
 
   policy(workspaceId: string): Promise<EditingPolicyResponse> {
     return this.cache.get(workspaceId, async () => {
@@ -66,7 +78,7 @@ export class EditingPolicyService {
       create: { workspaceId, ...data, updatedBy: actorId },
       update: { ...data, updatedBy: actorId },
     });
-    this.cache.delete(workspaceId);
+    this.invalidate(workspaceId);
     void this.audit.record({ workspaceId, actor: actorId, action: 'workspace.editing_policy_updated', params: data, target: workspaceId, ok: true });
     return this.policy(workspaceId);
   }

@@ -256,11 +256,28 @@ caching something new* asks for the write site, and these are the two):
   every other frame, skips a frame missing what it names, and never throws into
   the subscriber.
 
+**The three policy caches are a sibling, not a tenant.** `FeaturesService`,
+`AuthPolicyService` and `EditingPolicyService` keep their own 30 s caches
+(`FEATURES_TTL_MS`, `POLICY_TTL_MS`), and `access.policy_changed` retires one
+of them (#1653): `policy` is `features`, `auth` or `editing` — the closed tuple
+`ACCESS_POLICY_CACHES` in `packages/contracts` — and the frame is a workspace
+broadcast like `acl.changed`, carrying nothing else. The four admin write sites
+publish it after their write and before they answer — `PUT :id/features`,
+`PUT :id/purpose` and `PUT :id/editing-policy` publish `features`/`features`/
+`editing`, and `PUT :id/auth-policy` publishes `auth` — and each service drops
+its own copy first, so the frame is for the other processes only.
+`AccessCacheInvalidator` calls that service's `invalidate(workspaceId)` in every
+process that loads `PermissionsCoreModule` (the API, the worker, MCP and git).
+The 30 s TTL stays the backstop for a missed frame, and nothing about these
+answers leaves the process: the frame names a cache to drop, it carries no
+value, so there is no Redis entry and no second cache either.
+
 **What it never holds:** anything from `workspaceExists` (a deleted workspace
 must 404 on the very next request, and that read is security-relevant), a
-refusal body, the features / auth-policy / editing-policy caches (their own
-event belongs to [90](../features/90-declarative-access.md) phase 3), or
-anything that leaves the process — no part of it is in Redis. The request memo
+refusal body, the three policy caches — the features, auth-policy and
+editing-policy services keep their own 30 s caches and their own
+`access.policy_changed` frame (below) — or anything that leaves the process —
+no part of it is in Redis. The request memo
 of phase 0 stays the first layer: a request asks the cache at most once per
 fact, and the cache answers the requests after it.
 

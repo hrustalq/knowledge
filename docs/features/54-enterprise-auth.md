@@ -138,10 +138,11 @@ Platform admins pass as break-glass, and each crossing writes
 `auth.sso_bypassed` (once an hour per credential and workspace). Unattended work
 (an agent run, a workflow node, a chat turn executing as its owner) carries no
 session or key and is not judged: whoever started it already passed. The policy
-is cached in-process for 30 seconds, so a second API instance or the worker may
-lag a change by that much. Saving a policy that would lock out the admin saving
-it answers 409 `policyLocksYouOut`. Saving enforced SSO with no live provider
-answers 400.
+is cached in-process for 30 seconds as a backstop: a write publishes
+`access.policy_changed`, so another API instance or the worker drops its copy at
+once, and only a missed frame waits out the TTL. Saving a policy that would lock
+out the admin saving it answers 409 `policyLocksYouOut`. Saving enforced SSO with
+no live provider answers 400.
 
 **Domains.** A workspace claims an email domain and proves it with a DNS TXT
 record at `_knowledge-challenge.<domain>`. The record is checked on demand and
@@ -348,8 +349,9 @@ it only picks a login button.
 - **One session per browser.** Enforced SSO in workspace A refuses a session
   opened by workspace B's provider, and the person signs in again through A's.
   There is no multi-session switcher.
-- **The policy cache** lets another process enforce a changed policy up to 30
-  seconds late.
+- **The policy cache** bounds a *missed* `access.policy_changed` frame: another
+  process enforces a changed policy at once when the frame lands, and up to 30
+  seconds late when it does not.
 - **Login error toasts** follow the API's `Accept-Language` / `kn_lang`, which a
   cross-origin request from the login page does not always carry, so a Russian
   UI can show an English toast. Password login shares this.

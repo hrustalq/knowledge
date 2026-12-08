@@ -12,7 +12,7 @@
  */
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useQuery } from '@tanstack/vue-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import { refDebounced } from '@vueuse/core'
 import { Loader2, Lock, Plus, Search, X } from 'lucide-vue-next'
 import {
@@ -37,6 +37,8 @@ import { getWorkspaceId, relativeTime } from '@/shared/api/api'
 import { INTERCOM_REGIONS } from '@/entities/connector/model/connection-providers'
 import { useProjectsStore } from '@/stores/projects'
 import ConnectionBranchSelect from './ConnectionBranchSelect.vue'
+import ConnectionNamespaceTree from './ConnectionNamespaceTree.vue'
+import { crumbs } from '../model/namespace-tree'
 
 const props = defineProps<{ connection: ConnectionSummary; projectId?: string }>()
 const emit = defineEmits<{ linked: [ConnectionLinkResult[]]; skip: [] }>()
@@ -54,16 +56,54 @@ const isRepo = computed(() => kind.value === 'codebase' || kind.value === 'markd
 
 const search = ref('')
 const q = refDebounced(search, 300)
-const namespace = ref<string | null>(null)
-const query = useQuery(
-  computed(() =>
-    apiQueryOptions('/v1/connections/{id}/resources', { path: { id: props.connection.id }, query: { kind: kind.value, q: q.value } }),
-  ),
+/** The tree's choice: null is **All repositories**, today's namespace-less flat listing. */
+const selected = ref<string | null>(null)
+/**
+ * What the namespaces read says about the tree. `null` while it decides, and
+ * after a transport failure, so the two panes render with the tree's own error
+ * and the list beside them stays usable; `false` is a kind with no tree, which
+ * keeps today's single flat listing.
+ */
+const treeListable = ref<boolean | null>(null)
+const twoPane = computed(() => isRepo.value && treeListable.value !== false)
+const trail = computed(() => (selected.value ? crumbs(selected.value) : []))
+
+/**
+ * The selected node's repositories, page by page. The API reads `page` only
+ * with a namespace, so **All repositories** asks today's flat, one-page
+ * listing; the next page exists only where the server answered `hasMore`.
+ */
+const resourcesQuery = useInfiniteQuery(
+  computed(() => {
+    const namespace = selected.value
+    return {
+      // The url template first, so an invalidation by family prefix still reaches this entry.
+      queryKey: ['/v1/connections/{id}/resources', { path: { id: props.connection.id }, query: { kind: kind.value, namespace, q: q.value } }, 'pages'] as const,
+      queryFn: ({ signal, pageParam }: { signal: AbortSignal; pageParam: number }) => {
+        const query: { kind: ConnectorKind; q: string; namespace?: string; page?: number } = { kind: kind.value, q: q.value }
+        if (namespace) {
+          query.namespace = namespace
+          query.page = pageParam
+        }
+        return api.get('/v1/connections/{id}/resources', { path: { id: props.connection.id }, query, signal })
+      },
+      initialPageParam: 1,
+      getNextPageParam: (last: ConnectionResourcesResponse) => (last.hasMore ? (last.page ?? 1) + 1 : undefined),
+    }
+  }),
 )
-const listing = computed(() => query.data.value as ConnectionResourcesResponse | undefined)
-const listable = computed(() => listing.value?.listable ?? true)
-const namespaces = computed(() => [...new Set((listing.value?.resources ?? []).map((r) => r.namespace).filter((n): n is string => !!n))])
-const resources = computed(() => (listing.value?.resources ?? []).filter((r) => !namespace.value || r.namespace === namespace.value))
+const pages = computed(() => (resourcesQuery.data.value?.pages ?? []) as ConnectionResourcesResponse[])
+/** A node's list accumulates the pages asked for; the flat listing is one page by construction. */
+const resources = computed(() => pages.value.flatMap((page) => page.resources))
+const firstPage = computed(() => pages.value[0])
+const listable = computed(() => firstPage.value?.listable ?? true)
+const listError = computed(() => firstPage.value?.error ?? null)
+/** The page cap stopped a listing that had more — a sentence, not an error. */
+const truncated = computed(() => pages.value.some((page) => page.truncated === true))
+const hasMore = computed(() => selected.value !== null && resourcesQuery.hasNextPage.value)
+function loadMore() {
+  if (hasMore.value && !resourcesQuery.isFetchingNextPage.value) void resourcesQuery.fetchNextPage()
+}
 
 /** The connectors already reading through this connection — the pairs that exist. */
 const connectors = useQuery(apiQueryOptions('/v1/connectors', { query: { workspaceId } }))
@@ -126,7 +166,8 @@ function addTyped() {
 
 watch(kind, () => {
   picks.splice(0)
-  namespace.value = null
+  selected.value = null
+  treeListable.value = null
   search.value = ''
 })
 // A kind with no listing opens with one entry to fill in, not an empty screen.
@@ -205,54 +246,75 @@ async function link() {
       </ul>
     </details>
 
-    <!-- A listable kind: search, the account / group switcher, then the list. -->
+    <!-- A listable kind: the namespace tree beside the list, or today's flat listing alone. -->
     <template v-if="listable">
-      <div class="space-y-2">
-        <label class="relative block">
-          <span class="sr-only">{{ t('connectors.link.search') }}</span>
-          <Search class="text-muted-foreground pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2" aria-hidden="true" />
-          <Input v-model="search" type="search" class="ps-8" :placeholder="t('connectors.link.search')" />
-        </label>
-        <div v-if="namespaces.length > 1" class="flex flex-wrap gap-1.5" role="group" :aria-label="t('connectors.link.namespaceLabel')">
-          <button
-            v-for="ns in [null, ...namespaces]"
-            :key="ns ?? '*'"
-            type="button"
-            :aria-pressed="namespace === ns"
-            class="focus-visible:ring-ring max-w-full truncate rounded-md border px-2.5 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
-            :class="namespace === ns ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-muted'"
-            @click="namespace = ns"
-          >
-            {{ ns ?? t('connectors.link.allNamespaces') }}
-          </button>
-        </div>
-      </div>
+      <div :class="twoPane ? 'grid gap-3 sm:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]' : 'space-y-3'">
+        <ConnectionNamespaceTree
+          v-if="isRepo"
+          :key="`${connection.id}:${kind}`"
+          v-model:selected="selected"
+          :connection-id="connection.id"
+          :kind="kind"
+          @listable="treeListable = $event"
+        />
 
-      <div class="max-h-64 overflow-y-auto rounded-lg border">
-        <div v-if="query.isPending.value" class="text-muted-foreground flex items-center gap-2 p-3 text-sm">
-          <Loader2 class="size-4 animate-spin" aria-hidden="true" /> {{ t('connectors.link.loading') }}
+        <div class="min-w-0 space-y-2">
+          <label class="relative block">
+            <span class="sr-only">{{ t('connectors.link.search') }}</span>
+            <Search class="text-muted-foreground pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2" aria-hidden="true" />
+            <Input v-model="search" type="search" class="ps-8" :placeholder="t('connectors.link.search')" />
+          </label>
+
+          <!-- The selected node's path, with **All repositories** as its root and the way back. -->
+          <nav v-if="twoPane" :aria-label="t('connectors.link.tree.breadcrumb')" class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-1 text-xs">
+            <button type="button" class="hover:text-foreground underline-offset-2 hover:underline" @click="selected = null">
+              {{ t('connectors.link.tree.allRepositories') }}
+            </button>
+            <template v-for="(crumb, i) in trail" :key="i">
+              <span aria-hidden="true">/</span>
+              <span class="truncate" :class="i === trail.length - 1 ? 'text-foreground font-medium' : ''" :title="crumb">{{ crumb }}</span>
+            </template>
+          </nav>
+
+          <div class="rounded-lg border">
+            <div class="max-h-64 overflow-y-auto">
+              <div v-if="resourcesQuery.isPending.value" class="text-muted-foreground flex items-center gap-2 p-3 text-sm">
+                <Loader2 class="size-4 animate-spin" aria-hidden="true" /> {{ t('connectors.link.loading') }}
+              </div>
+              <p v-else-if="listError" class="text-destructive p-3 text-xs" role="alert">{{ listError }}</p>
+              <p v-else-if="!resources.length" class="text-muted-foreground p-3 text-sm">
+                {{ q ? t('connectors.link.none') : t('connectors.link.tree.noRepositories') }}
+              </p>
+              <ul v-else class="divide-y">
+                <li v-for="r in resources" :key="r.id">
+                  <label class="hover:bg-muted/60 flex cursor-pointer items-start gap-2.5 px-3 py-2">
+                    <Checkbox :model-value="picked(r)" class="mt-0.5" @update:model-value="toggle(r)" />
+                    <span class="min-w-0 flex-1">
+                      <span class="flex min-w-0 items-center gap-1.5 text-sm">
+                        <span class="truncate" :class="{ 'font-mono text-xs': isRepo }" :title="r.label">{{ r.label }}</span>
+                        <Lock v-if="r.private" class="text-muted-foreground size-3 shrink-0" :aria-label="t('connectors.link.private')" />
+                      </span>
+                      <span class="text-muted-foreground block truncate text-xs">
+                        <template v-if="r.defaultBranch">{{ r.defaultBranch }}</template>
+                        <template v-if="r.defaultBranch && r.updatedAt"> · </template>
+                        <template v-if="r.updatedAt">{{ relativeTime(r.updatedAt) }}</template>
+                        <template v-if="r.description && !r.defaultBranch"> {{ r.description }}</template>
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              </ul>
+            </div>
+            <!-- Paging exists only under a namespace: the flat listing is one page by construction. -->
+            <div v-if="hasMore" class="border-t p-2 text-center">
+              <Button size="sm" variant="ghost" :disabled="resourcesQuery.isFetchingNextPage.value" @click="loadMore">
+                <Loader2 v-if="resourcesQuery.isFetchingNextPage.value" class="size-4 animate-spin" aria-hidden="true" />
+                {{ t('connectors.link.tree.loadMore') }}
+              </Button>
+            </div>
+          </div>
+          <p v-if="truncated" class="text-muted-foreground text-xs" role="status">{{ t('connectors.link.tree.truncated') }}</p>
         </div>
-        <p v-else-if="listing?.error" class="text-destructive p-3 text-xs" role="alert">{{ listing.error }}</p>
-        <p v-else-if="!resources.length" class="text-muted-foreground p-3 text-sm">{{ t('connectors.link.none') }}</p>
-        <ul v-else class="divide-y">
-          <li v-for="r in resources" :key="r.id">
-            <label class="hover:bg-muted/60 flex cursor-pointer items-start gap-2.5 px-3 py-2">
-              <Checkbox :model-value="picked(r)" class="mt-0.5" @update:model-value="toggle(r)" />
-              <span class="min-w-0 flex-1">
-                <span class="flex min-w-0 items-center gap-1.5 text-sm">
-                  <span class="truncate" :class="{ 'font-mono text-xs': isRepo }" :title="r.label">{{ r.label }}</span>
-                  <Lock v-if="r.private" class="text-muted-foreground size-3 shrink-0" :aria-label="t('connectors.link.private')" />
-                </span>
-                <span class="text-muted-foreground block truncate text-xs">
-                  <template v-if="r.defaultBranch">{{ r.defaultBranch }}</template>
-                  <template v-if="r.defaultBranch && r.updatedAt"> · </template>
-                  <template v-if="r.updatedAt">{{ relativeTime(r.updatedAt) }}</template>
-                  <template v-if="r.description && !r.defaultBranch"> {{ r.description }}</template>
-                </span>
-              </span>
-            </label>
-          </li>
-        </ul>
       </div>
     </template>
 

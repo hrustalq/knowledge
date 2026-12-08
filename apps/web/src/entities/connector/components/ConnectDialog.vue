@@ -291,7 +291,7 @@ function close() {
 
 <template>
   <Dialog :open="open" @update:open="(v: boolean) => emit('update:open', v)">
-    <DialogContent class="max-sm:h-dvh max-sm:max-w-none max-sm:overflow-y-auto max-sm:rounded-none sm:max-w-xl">
+    <DialogContent :class="['max-sm:h-dvh max-sm:max-w-none max-sm:overflow-y-auto max-sm:rounded-none', step === 'resources' ? 'sm:max-w-3xl' : 'sm:max-w-xl']">
       <DialogHeader>
         <DialogTitle>{{ t('connectors.connections.addTitle') }}</DialogTitle>
         <DialogDescription>{{ t('connectors.connections.addBody') }}</DialogDescription>

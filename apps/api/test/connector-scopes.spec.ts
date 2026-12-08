@@ -653,6 +653,15 @@ describe('GitHub, the App path and the two flags (#1676)', () => {
     ]);
     const archived = await scopes.preview(CONN_APP, { kind: 'codebase', scopeType: 'org', externalId: 'acme', includeArchived: true }, 'u-1');
     expect(archived.resources.map((r) => r.id)).toEqual(['acme/live', 'acme/legacy', 'acme/forked']);
+    // The fork switch reads the installation's flag exactly as it reads a token's.
+    const noForks = await scopes.preview(CONN_APP, { kind: 'codebase', scopeType: 'org', externalId: 'acme', includeForks: false }, 'u-1');
+    expect(noForks.resources.map((r) => r.id)).toEqual(['acme/live']);
+    const archivedNoForks = await scopes.preview(
+      CONN_APP,
+      { kind: 'codebase', scopeType: 'org', externalId: 'acme', includeArchived: true, includeForks: false },
+      'u-1',
+    );
+    expect(archivedNoForks.resources.map((r) => r.id)).toEqual(['acme/live', 'acme/legacy']);
     // The App listing is read as the person configuring the scope, not as the installation.
     expect(repositories).toHaveBeenCalledWith(WS, 'u-1', '42', '', 1000);
   });

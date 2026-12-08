@@ -1061,6 +1061,168 @@ export interface ConnectionLinksResponse {
   results: ConnectionLinkResult[];
 }
 
+// ---------------------------------------------------------------------------
+// Repository scopes (#1663, docs/features/91): a namespace bound to a project.
+// It discovers and reconciles one connector per repository; it never becomes a
+// second binding entity.
+// ---------------------------------------------------------------------------
+
+/**
+ * The provider hierarchies a scope can name: a GitLab group, a GitHub
+ * organisation or a personal account. A scope's `scopeType` must be one its
+ * provider actually has — GitLab `group`, GitHub `org` or `user` — and the API
+ * refuses the rest rather than storing a namespace nothing can list.
+ */
+export const CONNECTOR_SCOPE_TYPES = ['group', 'org', 'user'] as const;
+export type ConnectorScopeType = (typeof CONNECTOR_SCOPE_TYPES)[number];
+
+/** The kinds with a repository tree behind them; the API refuses the rest. */
+export const CONNECTOR_SCOPE_KINDS = ['codebase', 'markdown-git'] as const;
+export type ConnectorScopeKind = (typeof CONNECTOR_SCOPE_KINDS)[number];
+
+/**
+ * What every child a scope creates inherits, plus the scope's own schedule.
+ * The defaults are `auto` / `manual` / `null` / `off` / `null`, so a scope
+ * created without a settings object behaves exactly like a hand-made connector.
+ */
+export interface ConnectorScopeSettings {
+  /** Default mode for runs the children start (docs/features/26). */
+  syncMode: ConnectorSyncMode;
+  /** What a conflicting child pull does: `manual` opens a merge request. */
+  conflict: ConnectorConflictPolicy;
+  /** Minutes between reconciles; null = manual only, like a connector. */
+  syncIntervalMinutes: number | null;
+  /** Access mirroring for the children (#76). */
+  aclMode: ConnectorAclMode;
+  /**
+   * The child's `config.subdir`, copied verbatim. `{repo}` expands to the
+   * repository's short name when a child is created (session 2.2).
+   */
+  subdir: string | null;
+}
+
+/**
+ * A repository scope as the Connections tab reads it. `scopeName` does not
+ * exist here on purpose: a scope has no name column, and `externalId` is
+ * already its identity in the provider's tree.
+ *
+ * The three counts are computed over `connectors.scope_id`, in grouped
+ * queries — never one read per row, because the tab lists every scope.
+ */
+export interface ConnectorScopeSummary {
+  id: string;
+  workspaceId: string;
+  connectionId: string;
+  kind: ConnectorScopeKind;
+  projectId: string;
+  parentId: string | null;
+  category: DocumentCategory;
+  provider: ConnectionProvider;
+  scopeType: ConnectorScopeType;
+  /** The phase 1 namespace id: a GitLab `full_path`, a GitHub login. */
+  externalId: string;
+  /** Walk subgroups. A no-op on a GitHub org, which is flat by construction. */
+  recursive: boolean;
+  /** Globs over the full repository path; empty include = every repository. */
+  include: string[];
+  exclude: string[];
+  includeArchived: boolean;
+  includeForks: boolean;
+  /** Phase 4's template; null = today's derivation. Nothing reads it yet. */
+  pipeline: Record<string, unknown> | null;
+  settings: ConnectorScopeSettings;
+  enabled: boolean;
+  /** The scope's own schedule; null = manual only. */
+  syncIntervalMinutes: number | null;
+  /** The reconcile lease (session 2.2); null = nobody is reconciling it. */
+  lockedAt: string | null;
+  lastReconciledAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Every child connector, paused or not. */
+  connectorCount: number;
+  /** Children the reconciler paused (`scope_paused`), not ones a person disabled. */
+  pausedCount: number;
+  /** Children with no `lastSyncedAt` yet — what the card's "N never synced" shows. */
+  neverSyncedCount: number;
+}
+
+/** Workspace and connection come from the `:id` path, so they are absent here. */
+export interface PreviewConnectorScopeRequest {
+  kind: ConnectorScopeKind;
+  scopeType: ConnectorScopeType;
+  /** A namespace id from `GET /v1/connections/:id/namespaces`. */
+  externalId: string;
+  /** Defaults to true; stored as given. */
+  recursive?: boolean;
+  include?: string[];
+  exclude?: string[];
+  /** Defaults to false: an archived repository is not linked unless asked for. */
+  includeArchived?: boolean;
+  /** Defaults to true: a fork is a repository like any other. */
+  includeForks?: boolean;
+}
+
+export interface CreateConnectorScopeRequest extends PreviewConnectorScopeRequest {
+  projectId: string;
+  /** A page to nest the children under; no FK, like a connector's own. */
+  parentId?: string | null;
+  /** Defaults to `other`, as a connector's does. */
+  category?: DocumentCategory;
+  /** Absent fields take the defaults: auto / manual / null / off / null. */
+  settings?: Partial<ConnectorScopeSettings>;
+  /** Defaults to true. */
+  enabled?: boolean;
+  /** The scope's own schedule; defaults to null (manual only). */
+  syncIntervalMinutes?: number | null;
+}
+
+/**
+ * The mutable half of a scope: everything but its namespace, its connection
+ * and its project. Moving a scope between projects is deliberately not a field
+ * — recreate it instead (doc 91, § Reconciliation).
+ */
+export interface UpdateConnectorScopeRequest {
+  include?: string[];
+  exclude?: string[];
+  includeArchived?: boolean;
+  includeForks?: boolean;
+  recursive?: boolean;
+  settings?: Partial<ConnectorScopeSettings>;
+  enabled?: boolean;
+  syncIntervalMinutes?: number | null;
+}
+
+/**
+ * A no-write answer to "what would this scope link?".
+ *
+ * `total` is the upstream count before any filter, capped at `SCOPE_MAX_RESOURCES + 1`
+ * — a lower bound once `overCap`. `matched` is after include/exclude and the
+ * archived/fork rules. Over the cap nothing is truncated: `overCap` is true,
+ * `resources` is empty, and `error` says to narrow with include/exclude.
+ */
+export interface ConnectorScopePreviewResponse {
+  /** False when this kind has no namespace tree at all. */
+  listable: boolean;
+  total: number;
+  matched: number;
+  overCap: boolean;
+  /** The matched resources; empty over the cap, where they would be a lie. */
+  resources: ConnectionResource[];
+  /** Upstream's refusal, or the over-cap sentence. */
+  error: string | null;
+}
+// GET /v1/connections/:id/scopes
+export interface ListConnectorScopesResponse {
+  workspaceId: string;
+  connectionId: string;
+  scopes: ConnectorScopeSummary[];
+}
+export interface ConnectorScopeResponse {
+  scope: ConnectorScopeSummary;
+}
+
 // GET /v1/connectors?workspaceId=
 export interface ConnectorSummary {
   id: string;
@@ -1095,6 +1257,12 @@ export interface ConnectorSummary {
   /** Access mirroring (#76); the details are on `GET /v1/connectors/:id/acl`. */
   aclMode: ConnectorAclMode;
   aclSyncedAt: string | null;
+  /** The repository scope that discovered this connector (#1663); null = linked by hand. */
+  scopeId: string | null;
+  /** The scope's `externalId` — its namespace path; null when unscoped. */
+  scopeName: string | null;
+  /** True only when the reconciler paused this child, never when a person disabled it. */
+  scopePaused: boolean;
   hasWebhookSecret: boolean;
   /** Absolute path to POST external events at; null when no secret is set. */
   webhookPath: string | null;
@@ -1568,6 +1736,14 @@ export interface GithubRepoSummary {
   /** ISO-8601, for "most recently pushed first" ordering in the list. */
   pushedAt: string | null;
   language: string | null;
+  /**
+   * The App listing's archived flag (#1663). Optional because the payload has
+   * not always carried it: a scope filter reads a missing value as false, and
+   * a caller that has no flag must not pretend the repository is live.
+   */
+  archived?: boolean;
+  /** The App listing's fork flag (#1663); same optionality, same reading. */
+  fork?: boolean;
 }
 
 export interface GithubBranchSummary {

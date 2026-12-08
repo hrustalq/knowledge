@@ -106,6 +106,8 @@ const ROWS = {
   export: { subject: 'export', missing: 'error.export.notFound', find: own((db) => db.exportJob) },
   connector: { subject: 'connector', missing: 'error.connector.notFound', find: own((db) => db.connector) },
   'connector-run': { param: 'runId', subject: 'connectorRun', missing: 'error.connector.runNotFound', find: own((db) => db.connectorRun) },
+  // A repository scope (#1663): its own workspace column, so `/v1/scopes/:id` is a 403 cross-tenant.
+  'connector-scope': { subject: 'connectorScope', missing: 'error.connectorScope.notFound', find: own((db) => db.connectorScope) },
   connection: { subject: 'connection', missing: 'error.connection.notFound', find: own((db) => db.connection) },
   'chat-integration': { subject: 'chatIntegration', missing: 'error.chat.integrationNotFound', find: own((db) => db.chatIntegration) },
   'chat-binding': { subject: 'chatBinding', missing: 'error.chat.bindingNotFound', find: own((db) => db.chatChannelBinding) },

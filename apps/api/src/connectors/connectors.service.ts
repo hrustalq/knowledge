@@ -781,12 +781,15 @@ export class ConnectorsService {
 
   private async toSummary(row: Connector): Promise<ConnectorSummary> {
     const info = connectorKindInfo(row.kind);
-    const [linkCount, lastRun, connection] = await Promise.all([
+    const [linkCount, lastRun, connection, scope] = await Promise.all([
       this.prisma.connectorLink.count({ where: { connectorId: row.id } }),
       this.prisma.connectorRun.findFirst({ where: { connectorId: row.id }, orderBy: { createdAt: 'desc' } }),
       row.connectionId
         ? this.prisma.connection.findUnique({ where: { id: row.connectionId }, select: { credentialRow: { select: { secretHint: true } } } })
         : null,
+      // A scope has no name column: its namespace path is its identity, so that
+      // is what the connector card shows (#1663). Unscoped connectors read nothing.
+      row.scopeId ? this.prisma.connectorScope.findUnique({ where: { id: row.scopeId }, select: { externalId: true } }) : null,
     ]);
 
     return {
@@ -812,6 +815,9 @@ export class ConnectorsService {
       syncIntervalMinutes: row.syncIntervalMinutes,
       aclMode: row.aclMode as ConnectorAclMode,
       aclSyncedAt: row.aclSyncedAt?.toISOString() ?? null,
+      scopeId: row.scopeId,
+      scopeName: scope?.externalId ?? null,
+      scopePaused: row.scopePaused,
       hasWebhookSecret: row.webhookSecret !== null,
       webhookPath: row.webhookSecret ? `/v1/connectors/${row.id}/webhook` : null,
       capabilities: info?.capabilities ?? { pull: false, push: false, webhook: false, tree: false },

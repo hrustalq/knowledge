@@ -89,6 +89,8 @@ import type {
   ConnectorRunEventResponse,
   ConnectorRunItemResponse,
   ConnectorRunResponse,
+  ConnectorScopePreviewResponse,
+  ConnectorScopeResponse,
   ConnectorTestResponse,
   ConnectorWorkItemResponse,
   ContextResponse,
@@ -218,6 +220,7 @@ import type {
   ListConnectorLinksResponse,
   ListConnectorRunItemsResponse,
   ListConnectorRunsResponse,
+  ListConnectorScopesResponse,
   ListConnectorWorkItemsResponse,
   ListConnectorsResponse,
   ListDocumentRelationsResponse,
@@ -509,6 +512,8 @@ export interface ContractResponses {
   ConnectorRunEventResponse: ConnectorRunEventResponse;
   ConnectorRunItemResponse: ConnectorRunItemResponse;
   ConnectorRunResponse: ConnectorRunResponse;
+  ConnectorScopePreviewResponse: ConnectorScopePreviewResponse;
+  ConnectorScopeResponse: ConnectorScopeResponse;
   ConnectorTestResponse: ConnectorTestResponse;
   ConnectorWorkItemResponse: ConnectorWorkItemResponse;
   ContextResponse: ContextResponse;
@@ -638,6 +643,7 @@ export interface ContractResponses {
   ListConnectorLinksResponse: ListConnectorLinksResponse;
   ListConnectorRunItemsResponse: ListConnectorRunItemsResponse;
   ListConnectorRunsResponse: ListConnectorRunsResponse;
+  ListConnectorScopesResponse: ListConnectorScopesResponse;
   ListConnectorWorkItemsResponse: ListConnectorWorkItemsResponse;
   ListConnectorsResponse: ListConnectorsResponse;
   ListDocumentRelationsResponse: ListDocumentRelationsResponse;

@@ -220,16 +220,28 @@ export class ConnectionsService {
     return this.credentials.get(id, userId);
   }
 
-  /** Refused while connectors dial through it — they would be left with nothing. */
+  /**
+   * Refused while connectors dial through it — they would be left with nothing —
+   * and while a repository scope reads through it (#1663): a scope whose
+   * connection is gone would reconcile against nothing. A scope's own children
+   * are connectors, so a connection holding a scope names the scopes first.
+   */
   async remove(id: string): Promise<void> {
     const row = await this.require(id);
-    const users = await this.prisma.connector.findMany({ where: { connectionId: id }, select: { name: true }, orderBy: { name: 'asc' } });
-    if (users.length) {
+    const [users, scopes] = await Promise.all([
+      this.prisma.connector.findMany({ where: { connectionId: id }, select: { name: true }, orderBy: { name: 'asc' } }),
+      this.prisma.connectorScope.findMany({ where: { connectionId: id }, select: { externalId: true }, orderBy: { externalId: 'asc' } }),
+    ]);
+    if (users.length || scopes.length) {
       const connectors = users.map((c) => c.name);
+      const namespaces = scopes.map((s) => s.externalId);
       throw new ConflictException({
         statusCode: 409,
-        message: t('error.connection.inUse', { connectors: connectors.join(', ') }),
+        message: namespaces.length
+          ? t('error.connection.scopeInUse', { scopes: namespaces.join(', ') })
+          : t('error.connection.inUse', { connectors: connectors.join(', ') }),
         connectors,
+        scopes: namespaces,
       });
     }
     await this.prisma.connection.delete({ where: { id: row.id } });
@@ -523,8 +535,8 @@ function onCredential(credential: Credential) {
 
 /**
  * One repository of a GitHub App installation as the picker's resource. The
- * installation's listing carries no archived/fork flag (doc 30's summary does
- * not), so those stay unset here while the token path fills them.
+ * installation's listing carries archived and fork (#1663), so a scope's filter
+ * reads a token resource and an App resource the same way.
  */
 function appResource(r: GithubRepoSummary): ConnectionResource {
   return {
@@ -537,6 +549,8 @@ function appResource(r: GithubRepoSummary): ConnectionResource {
     updatedAt: r.pushedAt,
     url: r.htmlUrl,
     config: { repoUrl: r.htmlUrl },
+    archived: r.archived === true,
+    fork: r.fork === true,
   };
 }
 

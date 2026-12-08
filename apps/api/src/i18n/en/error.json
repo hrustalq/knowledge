@@ -508,6 +508,7 @@
     "notToken": "Only a token connection takes a new token",
     "otherAccount": "That token belongs to {account}, not {expected}. Add it as a new connection instead",
     "inUse": "Still used by {connectors}. Move or delete those connectors first",
+    "scopeInUse": "Still used by the repository scopes {scopes}. Delete those scopes first; their connectors stay as ordinary connectors",
     "siteRequired": "Say which site this connection is for",
     "refused": "The token was not accepted: {reason}",
     "githubNotConnected": "Connect a GitHub account first",
@@ -597,6 +598,14 @@
       "noStartToken": "Google Drive did not return a change feed start token",
       "noToken": "Google did not issue an access token for this service account"
     }
+  },
+  "connectorScope": {
+    "notFound": "Repository scope {id} not found",
+    "noTree": "{provider} has no repository namespaces, so there is nothing to scope",
+    "typeMismatch": "A {provider} connection has no {scopeType} namespaces. Use {types}",
+    "overCap": "This namespace holds more than {max} repositories. Narrow it with include or exclude globs and try again",
+    "listingFailed": "The namespace could not be listed, so no scope was created: {reason}",
+    "duplicate": "This scope already exists ({id})"
   },
   "routeNotFound": "Cannot {method} {path}",
   "validationFailed": "Validation failed",

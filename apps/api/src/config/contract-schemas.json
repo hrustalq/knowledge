@@ -10706,6 +10706,228 @@
       "message"
     ]
   },
+  "ConnectorScopeKind": {
+    "type": "string",
+    "enum": [
+      "codebase",
+      "markdown-git"
+    ]
+  },
+  "ConnectorScopePreviewResponse": {
+    "type": "object",
+    "properties": {
+      "listable": {
+        "type": "boolean"
+      },
+      "total": {
+        "type": "number"
+      },
+      "matched": {
+        "type": "number"
+      },
+      "overCap": {
+        "type": "boolean"
+      },
+      "resources": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectionResource"
+        }
+      },
+      "error": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "listable",
+      "total",
+      "matched",
+      "overCap",
+      "resources",
+      "error"
+    ]
+  },
+  "ConnectorScopeResponse": {
+    "type": "object",
+    "properties": {
+      "scope": {
+        "$ref": "#/components/schemas/ConnectorScopeSummary"
+      }
+    },
+    "required": [
+      "scope"
+    ]
+  },
+  "ConnectorScopeSettings": {
+    "type": "object",
+    "properties": {
+      "syncMode": {
+        "$ref": "#/components/schemas/ConnectorSyncMode"
+      },
+      "conflict": {
+        "$ref": "#/components/schemas/ConnectorConflictPolicy"
+      },
+      "syncIntervalMinutes": {
+        "type": "number",
+        "nullable": true
+      },
+      "aclMode": {
+        "$ref": "#/components/schemas/ConnectorAclMode"
+      },
+      "subdir": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "syncMode",
+      "conflict",
+      "syncIntervalMinutes",
+      "aclMode",
+      "subdir"
+    ]
+  },
+  "ConnectorScopeSummary": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "workspaceId": {
+        "type": "string"
+      },
+      "connectionId": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/ConnectorScopeKind"
+      },
+      "projectId": {
+        "type": "string"
+      },
+      "parentId": {
+        "type": "string",
+        "nullable": true
+      },
+      "category": {
+        "$ref": "#/components/schemas/DocumentCategory"
+      },
+      "provider": {
+        "$ref": "#/components/schemas/ConnectionProvider"
+      },
+      "scopeType": {
+        "$ref": "#/components/schemas/ConnectorScopeType"
+      },
+      "externalId": {
+        "type": "string"
+      },
+      "recursive": {
+        "type": "boolean"
+      },
+      "include": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "exclude": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "includeArchived": {
+        "type": "boolean"
+      },
+      "includeForks": {
+        "type": "boolean"
+      },
+      "pipeline": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        ],
+        "nullable": true
+      },
+      "settings": {
+        "$ref": "#/components/schemas/ConnectorScopeSettings"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "syncIntervalMinutes": {
+        "type": "number",
+        "nullable": true
+      },
+      "lockedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "lastReconciledAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdBy": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      },
+      "connectorCount": {
+        "type": "number"
+      },
+      "pausedCount": {
+        "type": "number"
+      },
+      "neverSyncedCount": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "id",
+      "workspaceId",
+      "connectionId",
+      "kind",
+      "projectId",
+      "parentId",
+      "category",
+      "provider",
+      "scopeType",
+      "externalId",
+      "recursive",
+      "include",
+      "exclude",
+      "includeArchived",
+      "includeForks",
+      "pipeline",
+      "settings",
+      "enabled",
+      "syncIntervalMinutes",
+      "lockedAt",
+      "lastReconciledAt",
+      "createdBy",
+      "createdAt",
+      "updatedAt",
+      "connectorCount",
+      "pausedCount",
+      "neverSyncedCount"
+    ]
+  },
+  "ConnectorScopeType": {
+    "type": "string",
+    "enum": [
+      "group",
+      "org",
+      "user"
+    ]
+  },
   "ConnectorSummary": {
     "type": "object",
     "properties": {
@@ -10780,6 +11002,17 @@
         "type": "string",
         "nullable": true
       },
+      "scopeId": {
+        "type": "string",
+        "nullable": true
+      },
+      "scopeName": {
+        "type": "string",
+        "nullable": true
+      },
+      "scopePaused": {
+        "type": "boolean"
+      },
       "hasWebhookSecret": {
         "type": "boolean"
       },
@@ -10834,6 +11067,9 @@
       "syncIntervalMinutes",
       "aclMode",
       "aclSyncedAt",
+      "scopeId",
+      "scopeName",
+      "scopePaused",
       "hasWebhookSecret",
       "webhookPath",
       "capabilities",
@@ -15018,6 +15254,12 @@
       "language": {
         "type": "string",
         "nullable": true
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "fork": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -17863,6 +18105,28 @@
       "connectorId",
       "runs",
       "nextCursor"
+    ]
+  },
+  "ListConnectorScopesResponse": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "connectionId": {
+        "type": "string"
+      },
+      "scopes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectorScopeSummary"
+        }
+      }
+    },
+    "required": [
+      "workspaceId",
+      "connectionId",
+      "scopes"
     ]
   },
   "ListConnectorWorkItemsResponse": {

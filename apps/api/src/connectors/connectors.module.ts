@@ -31,6 +31,8 @@ import { WebSourcesController } from './web-sources.controller.js';
 import { ConnectorsCoreModule } from './connectors-core.module.js';
 import { WebSourcesService } from './web-sources.service.js';
 import { ConnectorsController } from './connectors.controller.js';
+import { ConnectorScopesController } from './connector-scopes.controller.js';
+import { ConnectorScopesService } from './connector-scopes.service.js';
 import { GithubBrowseService } from './github/github-browse.service.js';
 import { GithubCoreModule } from './github/github-core.module.js';
 import { GithubOauthService } from './github/github-oauth.service.js';
@@ -125,6 +127,8 @@ export class WebSourceAccessPolicies implements OnModuleInit {
     // #564: workspace connections and the link screen.
     ConnectionsController,
     CredentialsController,
+    // #1663: repository scopes — admin-only, API-side.
+    ConnectorScopesController,
   ],
   providers: [
     WebhookReplay,
@@ -148,6 +152,8 @@ export class WebSourceAccessPolicies implements OnModuleInit {
     RepoGuidanceListener,
     ConnectionsService,
     CredentialsService,
+    // #1663: reads through ConnectionsService, so it lives beside it.
+    ConnectorScopesService,
     WebSourceAccessPolicies,
   ],
   exports: [ConnectorsCoreModule, ConnectorWorkItemsModule],

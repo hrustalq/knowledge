@@ -29,7 +29,9 @@ const stateOf = (row: { disabledFeatures: string[]; purposeUses?: string[]; purp
  * Which sections a workspace switched off (#604). Read on every request to a
  * toggleable route and every call of a toggleable MCP tool, so it is cached
  * the way `AuthPolicyService` caches a policy: a write here drops this
- * process's copy, and other processes catch up within FEATURES_TTL_MS.
+ * process's copy and publishes `access.policy_changed`, so every other process
+ * drops theirs from the frame; `FEATURES_TTL_MS` is the backstop when a frame
+ * is missed.
  */
 @Injectable()
 export class FeaturesService {
@@ -40,6 +42,16 @@ export class FeaturesService {
     private readonly config: ConfigService<Env, true>,
     private readonly audit: AuditService,
   ) {}
+
+  /**
+   * Drop this process's cached answer for one workspace. Called by `set` and
+   * `setPurpose` below, and by `AccessCacheInvalidator` when another process
+   * publishes `access.policy_changed` for `'features'`. Never by a reader — a
+   * read asks `state`, which loads a fresh answer once the entry is gone.
+   */
+  invalidate(workspaceId: string): void {
+    this.cache.delete(workspaceId);
+  }
 
   /**
    * Sections this server does not run, whatever a workspace chose: an env
@@ -93,7 +105,7 @@ export class FeaturesService {
       create: { workspaceId, disabledFeatures, updatedBy: actorId },
       update: { disabledFeatures, updatedBy: actorId },
     });
-    this.cache.delete(workspaceId);
+    this.invalidate(workspaceId);
     const moved = switched(before.disabled, disabledFeatures);
     if (moved) {
       void this.audit.record({ workspaceId, actor: actorId, action: 'workspace.features_updated', params: moved, target: workspaceId, ok: true });
@@ -143,7 +155,7 @@ export class FeaturesService {
       updatedBy: actorId,
     };
     await this.prisma.workspaceSettings.upsert({ where: { workspaceId }, create: { workspaceId, ...data }, update: data });
-    this.cache.delete(workspaceId);
+    this.invalidate(workspaceId);
     // Every save is recorded, a Skip included: it stamps the question as asked. The description is the admin's prose, not a setting.
     void this.audit.record({
       workspaceId,

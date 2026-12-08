@@ -290,6 +290,19 @@ export interface ActivityCalendarResponse {
   longestStreak: number;
 }
 
+/**
+ * The three per-workspace policy caches a process keeps for 30 s (#1653,
+ * docs/features/90 phase 3), and the whole payload of
+ * `access.policy_changed`: which of them the frame retires.
+ *
+ * The runtime tuple is what `AccessCacheInvalidator` validates a frame
+ * against, so the vocabulary is never spelled out twice — a fourth cache
+ * added here is one the invalidator already accepts, and one it has no
+ * branch for is a compile error there.
+ */
+export const ACCESS_POLICY_CACHES = ['features', 'auth', 'editing'] as const;
+export type AccessPolicyCache = (typeof ACCESS_POLICY_CACHES)[number];
+
 // GET /v1/events?workspaceId= — SSE `data:` payload (feature 04)
 export interface KnowledgeEvent {
   /** 'revision.indexed' | 'revision.failed' | 'revision.dependent-reindex' | activity actions. */
@@ -328,6 +341,15 @@ export interface KnowledgeEvent {
    * the client either toasts every watched-page edit or none of them.
    */
   reason?: string;
+  /**
+   * Which policy cache the frame retires (#1653, docs/features/90 phase 3).
+   *
+   * Present only on `access.policy_changed`: an admin wrote a workspace's
+   * features, its sign-in policy or its editing policy, and every process
+   * drops that one cached answer instead of waiting out its 30 s TTL. A
+   * workspace broadcast like `acl.changed` — no `userId`, no page, no title.
+   */
+  policy?: AccessPolicyCache;
   at: string;
 }
 
@@ -586,6 +608,11 @@ export const KNOWN_EVENT_TYPES = [
   // else about the change, and tells their open tabs to re-read /v1/me and
   // their grants.
   'permissions.changed',
+  // A workspace's features, sign-in policy or editing policy was written
+  // (#1653). A write-side frame: `policy` names the one process-local cache it
+  // retires, and it carries no title, no page and nothing an `AccessScope`
+  // filters.
+  'access.policy_changed',
   'attachment.created',
   'attachment.deleted',
   // A turn in progress, for a client rendering the assistant's own work

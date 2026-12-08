@@ -27,6 +27,7 @@ import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { FeaturesService } from '../auth/features.service.js';
 import { EditingPolicyService } from '../auth/editing-policy.service.js';
+import { AclEventsService } from '../permissions/acl-events.service.js';
 import {
   AddMemberDto,
   CreateWorkspaceDto,
@@ -53,6 +54,7 @@ export class WorkspacesController {
     private readonly workspaces: WorkspacesService,
     private readonly features: FeaturesService,
     private readonly editing: EditingPolicyService,
+    private readonly events: AclEventsService,
   ) {}
 
   @Get()
@@ -97,6 +99,9 @@ export class WorkspacesController {
     @Body() dto: UpdateWorkspaceFeaturesDto,
   ): Promise<WorkspaceFeaturesResponse> {
     await this.features.set(id, dto.disabled, principal.userId);
+    // After the write, before this handler's own re-read: every other process
+    // drops its copy of the features cache from this frame (#1653).
+    await this.events.policyChanged(id, 'features');
     return this.getFeatures(id);
   }
 
@@ -114,12 +119,16 @@ export class WorkspacesController {
   @Returns('WorkspacePurposeResponse')
   @Access('admin', 'workspace')
   @ApiOperation({ summary: 'Save the purpose and the confirmed section list in one write (workspace admin); no uses and an untouched list is Skip' })
-  setPurpose(
+  async setPurpose(
     @CurrentPrincipal() principal: Principal,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateWorkspacePurposeDto,
   ): Promise<WorkspacePurposeResponse> {
-    return this.features.setPurpose(id, dto, principal.userId);
+    const view = await this.features.setPurpose(id, dto, principal.userId);
+    // The purpose writes the same disabled list the features cache holds, so
+    // the frame retires that cache (#1653).
+    await this.events.policyChanged(id, 'features');
+    return view;
   }
 
   // Editing policy (#958). Every member and guest reads it: the app needs the
@@ -136,12 +145,14 @@ export class WorkspacesController {
   @Returns('EditingPolicyResponse')
   @Access('admin', 'workspace')
   @ApiOperation({ summary: 'Set the editing policy (workspace admin); a field left out is unchanged, null inherits' })
-  setEditingPolicy(
+  async setEditingPolicy(
     @CurrentPrincipal() principal: Principal,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateEditingPolicyDto,
   ): Promise<EditingPolicyResponse> {
-    return this.editing.set(id, dto, principal.userId);
+    const view = await this.editing.set(id, dto, principal.userId);
+    await this.events.policyChanged(id, 'editing');
+    return view;
   }
 
   @Patch(':id')

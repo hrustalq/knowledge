@@ -61,8 +61,9 @@ reads as nothing (`isWorkspaceFeature` filters it).
 
 `FeaturesService` (`auth/features.service.ts`, in `AuthCoreModule` so every
 process has it) reads the column through a 30 s per-workspace cache, as
-`AuthPolicyService` does. A write drops this process's copy; other processes
-catch up within the TTL.
+`AuthPolicyService` does. A write drops this process's copy and publishes
+`access.policy_changed` (`policy: 'features'`), so every other process drops
+theirs from the frame; the 30 s TTL is the backstop when a frame is missed.
 
 ## Surfaces
 

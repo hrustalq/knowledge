@@ -413,8 +413,8 @@ async function link() {
     </p>
 
     <!-- Each pick and where it lands. Picks are listed in the order they were made.
-         They stay mounted-but-hidden while a scope sub-view is open; their state lives
-         in `picks`, so Back returns to every row exactly as it was left. -->
+         They are hidden while a scope sub-view is open: the rows unmount, but their
+         state lives in `picks`, so Back returns to every row exactly as it was left. -->
     <section v-if="picks.length && !scopeOpen" class="space-y-3">
       <h3 class="text-sm font-medium">{{ t('connectors.link.destinations') }}</h3>
       <div v-for="(p, i) in picks" :key="p.key" class="space-y-2.5 rounded-lg border p-3">

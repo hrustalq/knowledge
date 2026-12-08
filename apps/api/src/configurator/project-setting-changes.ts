@@ -91,7 +91,10 @@ export class ProjectSettingChanges {
         // `resolveLintPolicy` with the value as the project's own: the clamp the merge gate applies.
         const clamp = (value: unknown) => {
           const r = resolveLintPolicy({ workspaceId, projectId, ceiling: own.ceiling, workspacePolicy: workspace.requested, projectPolicy: value as string, linterEnabled: own.linterEnabled });
-          return { value: r.effective, held: r.source === 'agent-disabled' ? ('agent-off' as const) : r.source === 'ceiling' ? ('ceiling' as const) : null };
+          let held: ConfigurationAppliedValue['held'] = null;
+          if (r.source === 'agent-disabled') held = 'agent-off';
+          else if (r.source === 'ceiling') held = 'ceiling';
+          return { value: r.effective, held };
         };
         return {
           policy: {

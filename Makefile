@@ -132,8 +132,12 @@ build: ## Build all apps and packages
 	bun run build
 
 .PHONY: lint
-lint: ## Lint all workspaces
+lint: ## Lint all workspaces and reject new complex conditionals
 	bun run lint
+
+.PHONY: lint-conditionals-baseline
+lint-conditionals-baseline: ## Drop fixed conditional-style baseline entries (never adds or grows)
+	bun run lint:conditionals:baseline
 
 .PHONY: typecheck
 typecheck: ## Typecheck all workspaces

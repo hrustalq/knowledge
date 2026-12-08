@@ -211,7 +211,8 @@ function fakePrisma(seed: Seed = {}) {
     project: {
       findFirst: vi.fn(async ({ where }: { where: { id: string; workspaceId?: string } }) => {
         const row = projects.find((p) => p.id === where.id && (!where.workspaceId || p.workspaceId === where.workspaceId));
-        return row ? { id: row.id } : null;
+        if (!row) return null;
+        return { id: row.id };
       }),
     },
     connectorScope: {
@@ -256,7 +257,8 @@ function fakePrisma(seed: Seed = {}) {
     connector: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const row = connectors.find((c) => c.id === where.id);
-        return row ? { ...row } : null;
+        if (!row) return null;
+        return { ...row };
       }),
       findMany: vi.fn(
         async ({ where, select }: { where?: { connectionId?: string; scopeId?: string | null }; select?: Record<string, boolean> } = {}) =>

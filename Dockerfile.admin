@@ -38,7 +38,15 @@ COPY packages/ui/package.json            packages/ui/
 RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --filter '@knowledge/admin'
 
-COPY packages/ packages/
+# The source COPY below is this image's build closure, not the whole workspace:
+# @knowledge/admin's dependency closure plus the shared tsconfig every package's
+# tsconfig.json extends (vite reads it while transforming). An edit to a package
+# it never reads (editor-schema) must not invalidate these layers; add a package
+# when admin gains a workspace dependency on it.
+COPY packages/api-client/ packages/api-client/
+COPY packages/contracts/  packages/contracts/
+COPY packages/tsconfig/   packages/tsconfig/
+COPY packages/ui/         packages/ui/
 COPY apps/admin/ apps/admin/
 
 # VITE_API_URL is inlined at build time; the default /api is the same host,

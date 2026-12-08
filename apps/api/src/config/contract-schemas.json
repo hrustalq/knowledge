@@ -9685,6 +9685,68 @@
       "oauth"
     ]
   },
+  "ConnectionNamespace": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string",
+        "enum": [
+          "group",
+          "subgroup",
+          "org",
+          "user"
+        ]
+      },
+      "hasChildren": {
+        "type": "boolean"
+      },
+      "projectCount": {
+        "type": "number",
+        "nullable": true
+      },
+      "url": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "label",
+      "type",
+      "hasChildren",
+      "projectCount",
+      "url"
+    ]
+  },
+  "ConnectionNamespacesResponse": {
+    "type": "object",
+    "properties": {
+      "listable": {
+        "type": "boolean"
+      },
+      "namespaces": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectionNamespace"
+        }
+      },
+      "error": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "listable",
+      "namespaces",
+      "error"
+    ]
+  },
   "ConnectionProvider": {
     "type": "string",
     "enum": [
@@ -9739,6 +9801,12 @@
         "additionalProperties": {
           "type": "string"
         }
+      },
+      "archived": {
+        "type": "boolean"
+      },
+      "fork": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -9768,6 +9836,15 @@
       "error": {
         "type": "string",
         "nullable": true
+      },
+      "page": {
+        "type": "number"
+      },
+      "hasMore": {
+        "type": "boolean"
+      },
+      "truncated": {
+        "type": "boolean"
       }
     },
     "required": [

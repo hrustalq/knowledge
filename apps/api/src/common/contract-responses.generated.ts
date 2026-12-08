@@ -78,6 +78,7 @@ import type {
   ConfigurationProposal,
   ConnectionBranchesResponse,
   ConnectionLinksResponse,
+  ConnectionNamespacesResponse,
   ConnectionResourcesResponse,
   ConnectionResponse,
   ConnectionsWaitResponse,
@@ -497,6 +498,7 @@ export interface ContractResponses {
   ConfigurationProposal: ConfigurationProposal;
   ConnectionBranchesResponse: ConnectionBranchesResponse;
   ConnectionLinksResponse: ConnectionLinksResponse;
+  ConnectionNamespacesResponse: ConnectionNamespacesResponse;
   ConnectionResourcesResponse: ConnectionResourcesResponse;
   ConnectionResponse: ConnectionResponse;
   ConnectionsWaitResponse: ConnectionsWaitResponse;

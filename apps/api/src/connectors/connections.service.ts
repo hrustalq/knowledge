@@ -7,12 +7,16 @@ import {
   connectorResourceKey,
   type ConnectionBranchesResponse,
   type ConnectionLinkResult,
+  type ConnectionNamespace,
+  type ConnectionNamespacesResponse,
   type ConnectionProvider,
+  type ConnectionResource,
   type ConnectionResourcesResponse,
   type ConnectionSummary,
   type ConnectorKind,
   type CreateConnectionLinksRequest,
   type CreateTokenConnectionRequest,
+  type GithubRepoSummary,
   type ListConnectionsResponse,
   type UpdateConnectionRequest,
 } from '@knowledge/contracts';
@@ -24,7 +28,7 @@ import type { Env } from '../config/env.js';
 import { FigmaOauthService } from '../embeds/figma-oauth.service.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { identify, listBranches, listResources, type ProbeContext } from './adapters/connection-providers.js';
+import { identify, listBranches, listNamespaces, listResources, MAX_PAGES, PER_PAGE, type ProbeContext } from './adapters/connection-providers.js';
 import { connectionSecret } from './connection-binding.js';
 import { ConnectorsService } from './connectors.service.js';
 import { CredentialsService } from './credentials.service.js';
@@ -264,30 +268,108 @@ export class ConnectionsService {
     }
   }
 
-  async resources(id: string, kind: ConnectorKind, q: string, userId: string): Promise<ConnectionResourcesResponse> {
+  /**
+   * One level of the namespace tree this connection can browse: GitLab groups
+   * and subgroups, GitHub orgs plus the caller's own account. Never throws — an
+   * upstream refusal is the envelope's `error`, exactly as `resources` answers
+   * one, and a level that could only be read in part carries it beside the nodes
+   * it did find. `listable: false` is the same refusal a kind without a listing
+   * gets, so the picker stays on its flat list.
+   */
+  async namespaces(id: string, kind: ConnectorKind, parent: string, q: string, userId: string): Promise<ConnectionNamespacesResponse> {
+    const row = await this.requireForKind(id, kind);
+    try {
+      if (row.method === 'app') return await this.appNamespaces(row, parent, q, userId);
+      if (row.method !== 'token') return { listable: false, namespaces: [], error: null };
+      const level = await listNamespaces(
+        row.provider as ConnectionProvider,
+        kind,
+        row.site,
+        await this.probeContext(row),
+        parent,
+        q,
+      );
+      if (!level) return { listable: false, namespaces: [], error: null };
+      return { listable: true, namespaces: level.namespaces, error: level.error };
+    } catch (err) {
+      return { listable: true, namespaces: [], error: (err as Error).message.slice(0, 300) };
+    }
+  }
+
+  /**
+   * An App connection's whole tree: the installation itself, as one node. GitHub
+   * accounts are flat, so a `parent` names a level that cannot exist and is
+   * answered empty rather than with the repositories of some other account.
+   */
+  private async appNamespaces(row: Connection, parent: string, q: string, userId: string): Promise<ConnectionNamespacesResponse> {
+    if (parent) return { listable: true, namespaces: [], error: null };
+    const { installations } = await this.browse.installations(row.workspaceId, userId);
+    const account = installations.find((a) => a.installationId === (row.externalRef ?? ''));
+    if (!account) return { listable: true, namespaces: [], error: 'That installation is not one your GitHub account can browse.' };
+    const node: ConnectionNamespace = {
+      id: account.accountLogin,
+      label: account.accountLogin,
+      type: account.accountType === 'Organization' ? 'org' : 'user',
+      hasChildren: false,
+      projectCount: null,
+      url: `https://github.com/${account.accountLogin}`,
+    };
+    const needle = q.trim().toLowerCase();
+    const keep = !needle || node.id.toLowerCase().includes(needle) || node.label.toLowerCase().includes(needle);
+    return { listable: true, namespaces: keep ? [node] : [], error: null };
+  }
+
+  /**
+   * What this connection can reach for a connector kind. Without `namespace`
+   * this is the flat listing it has always been. With it: the repositories under
+   * one namespace node, one page at a time, where `hasMore` says another page
+   * exists inside the cap and `truncated` says the cap stopped a listing that
+   * had more. Never throws — an upstream refusal is the envelope's `error`.
+   */
+  async resources(
+    id: string,
+    kind: ConnectorKind,
+    q: string,
+    userId: string,
+    options: { namespace?: string; recursive?: boolean; page?: number } = {},
+  ): Promise<ConnectionResourcesResponse> {
     const row = await this.requireForKind(id, kind);
     try {
       if (row.method === 'app') {
-        const listed = await this.browse.repositories(row.workspaceId, userId, row.externalRef ?? '', q, 200);
+        if (!options.namespace) {
+          const listed = await this.browse.repositories(row.workspaceId, userId, row.externalRef ?? '', q, 200);
+          return { listable: true, error: listed.ok ? null : (listed.error ?? null), resources: listed.repositories.map(appResource) };
+        }
+        // The installation's own listing is paged in process: `repositories` has
+        // already read every page it is allowed to, and one owner is a slice of it.
+        const listed = await this.browse.repositories(row.workspaceId, userId, row.externalRef ?? '', '', MAX_PAGES * PER_PAGE);
+        const page = Math.min(Math.max(Math.trunc(options.page ?? 1) || 1, 1), MAX_PAGES);
+        const needle = q.trim().toLowerCase();
+        const kept = listed.repositories
+          .filter((r) => r.ownerLogin === options.namespace)
+          .filter((r) => !needle || r.fullName.toLowerCase().includes(needle) || (r.description?.toLowerCase().includes(needle) ?? false));
+        const start = (page - 1) * PER_PAGE;
+        const more = kept.length > start + PER_PAGE;
         return {
           listable: true,
+          resources: kept.slice(start, start + PER_PAGE).map(appResource),
+          page,
+          hasMore: more && page < MAX_PAGES,
+          truncated: more && page >= MAX_PAGES,
           error: listed.ok ? null : (listed.error ?? null),
-          resources: listed.repositories.map((r) => ({
-            id: r.fullName,
-            label: r.fullName,
-            description: r.description,
-            namespace: r.ownerLogin,
-            private: r.private,
-            defaultBranch: r.defaultBranch,
-            updatedAt: r.pushedAt,
-            url: r.htmlUrl,
-            config: { repoUrl: r.htmlUrl },
-          })),
         };
       }
       if (row.method !== 'token') return { listable: false, resources: [], error: null };
-      const resources = await listResources(row.provider as ConnectionProvider, kind, row.site, await this.probeContext(row), q);
-      return { listable: resources !== null, resources: resources ?? [], error: null };
+      const listed = await listResources(row.provider as ConnectionProvider, kind, row.site, await this.probeContext(row), q, options);
+      if (!listed) return { listable: false, resources: [], error: null };
+      return {
+        listable: true,
+        resources: listed.resources,
+        page: listed.page,
+        hasMore: listed.hasMore,
+        truncated: listed.truncated,
+        error: null,
+      };
     } catch (err) {
       return { listable: true, resources: [], error: (err as Error).message.slice(0, 300) };
     }
@@ -430,6 +512,25 @@ function onCredential(credential: Credential) {
     accountId: credential.accountId,
     accountLabel: credential.accountLabel,
     accountAvatarUrl: credential.accountAvatarUrl,
+  };
+}
+
+/**
+ * One repository of a GitHub App installation as the picker's resource. The
+ * installation's listing carries no archived/fork flag (doc 30's summary does
+ * not), so those stay unset here while the token path fills them.
+ */
+function appResource(r: GithubRepoSummary): ConnectionResource {
+  return {
+    id: r.fullName,
+    label: r.fullName,
+    description: r.description,
+    namespace: r.ownerLogin,
+    private: r.private,
+    defaultBranch: r.defaultBranch,
+    updatedAt: r.pushedAt,
+    url: r.htmlUrl,
+    config: { repoUrl: r.htmlUrl },
   };
 }
 

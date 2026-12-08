@@ -33,7 +33,13 @@ const props = withDefaults(
   }>(),
   { parent: null, depth: 0 },
 )
-const selected = defineModel<string | null>('selected', { required: true })
+/**
+ * The selected node itself, not its id: the link step needs the node's `type`
+ * and `label` to offer **Link this group/org** and to name the scope it opens,
+ * and a second lookup by id would go stale the moment **All repositories**
+ * resets the choice (#1690, decision 2). Every level shares this one model.
+ */
+const selected = defineModel<ConnectionNamespace | null>('selected', { required: true })
 const emit = defineEmits<{ listable: [boolean] }>()
 
 const { t } = useI18n()
@@ -83,7 +89,7 @@ const expanded = ref(new Set<string>())
 
 /** Selecting a row also opens it where it has children; collapsing keeps it selected. */
 function choose(node: ConnectionNamespace) {
-  selected.value = node.id
+  selected.value = node
   if (!drawsExpander(node)) return
   const next = new Set(expanded.value)
   if (next.has(node.id)) next.delete(node.id)
@@ -121,10 +127,10 @@ function choose(node: ConnectionNamespace) {
           <button
             type="button"
             :aria-expanded="drawsExpander(node) ? expanded.has(node.id) : undefined"
-            :aria-current="selected === node.id ? 'true' : undefined"
+            :aria-current="selected?.id === node.id ? 'true' : undefined"
             :title="drawsExpander(node) ? (expanded.has(node.id) ? t('connectors.link.tree.collapse') : t('connectors.link.tree.expand')) : undefined"
             class="focus-visible:ring-ring flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-start text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
-            :class="selected === node.id ? 'bg-primary/10 text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+            :class="selected?.id === node.id ? 'bg-primary/10 text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
             :style="{ paddingInlineStart: `${8 + depth * 12}px` }"
             @click="choose(node)"
           >

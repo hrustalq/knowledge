@@ -21,7 +21,11 @@ import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import { BookOpenText, CircleAlert, GitPullRequest, Link2, RefreshCw, ScrollText, Send, ShieldCheck, Tag } from 'lucide-vue-next'
 import { CHANGELOG_CONFIG_KEY, connectorKindInfo, wikiEnabled } from '@knowledge/contracts'
 import type {
+  ConnectorConflictPolicy,
   ConnectorResponse,
+  ConnectorScopeResponse,
+  ConnectorScopeSummary,
+  ConnectorSyncMode,
   ListConnectorLinksResponse,
   ListConnectorRunsResponse,
 } from '@knowledge/contracts'
@@ -66,6 +70,33 @@ const detail = useQuery(
   computed(() => apiQueryOptions('/v1/connectors/{id}', { path: { id: connectorId.value } })),
 )
 const connector = computed(() => (detail.data.value as ConnectorResponse | undefined)?.connector)
+
+/**
+ * The scope a reconcile discovered this connector through (#1690). The rail's
+ * card reads the scope itself: its settings are what the children it creates
+ * get, and nothing on the connector can stand in for them. Enabled only when
+ * scoped, and only for an admin — the route is admin-only, like the rest of a
+ * scope's configuration.
+ */
+const scope = useQuery(
+  computed(() => ({
+    ...apiQueryOptions('/v1/scopes/{id}', { path: { id: connector.value?.scopeId ?? '' } }),
+    enabled: canManage.value && connector.value?.scopeId !== null && connector.value?.scopeId !== undefined,
+  })),
+)
+const inherit = computed<ConnectorScopeSummary | null>(() => (scope.data.value as ConnectorScopeResponse | undefined)?.scope ?? null)
+
+/** The scope's own words for the settings it hands its children — the same keys the setup form's selects use. */
+const SYNC_MODE_LABEL: Record<ConnectorSyncMode, string> = {
+  auto: 'connectors.syncModeAuto',
+  review: 'connectors.syncModeReview',
+  step: 'connectors.syncModeStep',
+}
+const CONFLICT_LABEL: Record<ConnectorConflictPolicy, string> = {
+  manual: 'connectors.conflictManual',
+  'external-wins': 'connectors.conflictExternal',
+  'local-wins': 'connectors.conflictLocal',
+}
 
 /**
  * Work items are only a thing on a connector whose kind has them, so the tab
@@ -172,6 +203,17 @@ watch(connectorId, () => {
     <template #status>
       <Badge variant="outline">{{ connectorKindInfo(connector.kind)?.label ?? connector.kind }}</Badge>
       <Badge v-if="!connector.enabled" variant="outline">{{ t('connectors.disabled') }}</Badge>
+      <!-- Provenance (#1690): the same two badges the list carries, so the page says
+           what the row said before it was opened. -->
+      <Badge
+        v-if="connector.scopeId !== null"
+        variant="outline"
+        :title="connector.scopeName ?? undefined"
+        :aria-label="t('connectors.scopes.badgeAria', { scope: connector.scopeName ?? '' })"
+      >
+        {{ t('connectors.scopes.badge') }}
+      </Badge>
+      <Badge v-if="connector.scopePaused" variant="outline">{{ t('connectors.scopes.paused') }}</Badge>
     </template>
 
     <template #actions>
@@ -255,6 +297,43 @@ watch(connectorId, () => {
             <CircleAlert class="mt-0.5 size-3.5 shrink-0" />
             {{ connector.lastRun.error.message }}
           </p>
+        </div>
+
+        <!-- What a reconcile supplies, read from the scope itself (#1690). No
+             Override action: the pipeline half of inheritance is phase 7. -->
+        <div v-if="canManage && connector.scopeId !== null && inherit" class="rounded-lg border p-4">
+          <h2 class="mb-3 text-sm font-medium">{{ t('connectors.scopes.inherited', { scope: connector.scopeName ?? inherit.externalId }) }}</h2>
+          <dl class="space-y-2 text-sm">
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t('connectors.syncMode') }}</dt>
+              <dd>{{ t(SYNC_MODE_LABEL[inherit.settings.syncMode]) }}</dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t('connectors.conflict') }}</dt>
+              <dd>{{ t(CONFLICT_LABEL[inherit.settings.conflict]) }}</dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t('connectors.acl.title') }}</dt>
+              <dd>{{ t(`connectors.acl.mode.${inherit.settings.aclMode}`) }}</dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t('connectors.scopes.subdir') }}</dt>
+              <dd class="min-w-0 truncate font-mono text-xs" :title="inherit.settings.subdir ?? undefined">
+                {{ inherit.settings.subdir ?? t('connectors.scopes.subdirRoot') }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t('connectors.fieldSchedule') }}</dt>
+              <dd>
+                {{
+                  inherit.syncIntervalMinutes
+                    ? t('connectors.everyMinutes', { count: inherit.syncIntervalMinutes }, inherit.syncIntervalMinutes)
+                    : t('connectors.manualOnly')
+                }}
+              </dd>
+            </div>
+          </dl>
+          <p class="text-muted-foreground mt-3 text-xs">{{ t('connectors.scopes.inheritedHint') }}</p>
         </div>
 
         <GithubAccessCard v-if="canManage && onGithub" :connector-id="connectorId" />

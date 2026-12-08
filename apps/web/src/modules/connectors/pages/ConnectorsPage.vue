@@ -12,6 +12,7 @@ import { PageTabs, panelId, tabId, usePageTabs, type PageTab } from '@knowledge/
 import { usePermission } from '@/stores/permissions'
 import { ConnectorList } from '@/entities/connector'
 import ConnectionList from '@/modules/connectors/components/ConnectionList.vue'
+import RepositoryScopesSection from '@/modules/connectors/components/RepositoryScopesSection.vue'
 import PersonalConnections from '@/modules/connectors/components/PersonalConnections.vue'
 import ConnectorRuns from '@/modules/connectors/components/ConnectorRuns.vue'
 import ConnectorLinks from '@/modules/connectors/components/ConnectorLinks.vue'
@@ -67,6 +68,9 @@ const showCrawlSettings = computed(() => canManage.value && features.isOn('sourc
              so the rows are not the admin list's to gate. -->
         <PersonalConnections />
         <ConnectionList :can-manage="canManage" />
+        <!-- The scopes those accounts discover and keep in step (#1690): after
+             the account list, because a scope belongs to one of its rows. -->
+        <RepositoryScopesSection :can-manage="canManage" />
       </div>
       <ConnectorRuns v-else-if="tab === 'runs'" :can-manage="canManage" />
       <ConnectorLinks v-else :can-manage="canManage" />

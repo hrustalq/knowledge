@@ -1,6 +1,8 @@
 export { default as ConnectDialog } from './components/ConnectDialog.vue'
 export { default as ConnectionAccount } from './components/ConnectionAccount.vue'
 export { default as ConnectorList } from './components/ConnectorList.vue'
+export { default as RepositoryScopeCard } from './components/RepositoryScopeCard.vue'
+export { default as RepositoryScopeForm } from './components/RepositoryScopeForm.vue'
 export { default as ConnectorRail } from './components/ConnectorRail.vue'
 export { default as TokenDialog } from './components/TokenDialog.vue'
 export { providerMeta } from './model/connection-providers'

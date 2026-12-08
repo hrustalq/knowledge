@@ -14,16 +14,19 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 import { refDebounced } from '@vueuse/core'
-import { Loader2, Lock, Plus, Search, X } from 'lucide-vue-next'
+import { Loader2, Lock, Plus, Search, X, ArrowLeft } from 'lucide-vue-next'
 import {
   CONNECTOR_RESOURCE_KEYS,
   connectionKindsFor,
   connectorKindInfo,
   type ConnectionLinkResult,
+  type ConnectionNamespace,
   type ConnectionResource,
   type ConnectionResourcesResponse,
   type ConnectionSummary,
   type ConnectorKind,
+  type ConnectorScopeKind,
+  type ConnectorScopeSummary,
   type ListConnectorsResponse,
 } from '@knowledge/contracts'
 import { api } from '@/shared/api/client'
@@ -38,6 +41,8 @@ import { INTERCOM_REGIONS } from '@/entities/connector/model/connection-provider
 import { useProjectsStore } from '@/stores/projects'
 import ConnectionBranchSelect from './ConnectionBranchSelect.vue'
 import ConnectionNamespaceTree from './ConnectionNamespaceTree.vue'
+import RepositoryScopeCard from './RepositoryScopeCard.vue'
+import RepositoryScopeForm from './RepositoryScopeForm.vue'
 import { crumbs } from '../model/namespace-tree'
 
 const props = defineProps<{ connection: ConnectionSummary; projectId?: string }>()
@@ -57,7 +62,7 @@ const isRepo = computed(() => kind.value === 'codebase' || kind.value === 'markd
 const search = ref('')
 const q = refDebounced(search, 300)
 /** The tree's choice: null is **All repositories**, today's namespace-less flat listing. */
-const selected = ref<string | null>(null)
+const selected = ref<ConnectionNamespace | null>(null)
 /**
  * What the namespaces read says about the tree. `null` while it decides, and
  * after a transport failure, so the two panes render with the tree's own error
@@ -66,7 +71,7 @@ const selected = ref<string | null>(null)
  */
 const treeListable = ref<boolean | null>(null)
 const twoPane = computed(() => isRepo.value && treeListable.value !== false)
-const trail = computed(() => (selected.value ? crumbs(selected.value) : []))
+const trail = computed(() => (selected.value ? crumbs(selected.value.id) : []))
 
 /**
  * The selected node's repositories, page by page. The API reads `page` only
@@ -75,7 +80,7 @@ const trail = computed(() => (selected.value ? crumbs(selected.value) : []))
  */
 const resourcesQuery = useInfiniteQuery(
   computed(() => {
-    const namespace = selected.value
+    const namespace = selected.value?.id ?? null
     return {
       // The url template first, so an invalidation by family prefix still reaches this entry.
       queryKey: ['/v1/connections/{id}/resources', { path: { id: props.connection.id }, query: { kind: kind.value, namespace, q: q.value } }, 'pages'] as const,
@@ -164,11 +169,67 @@ function addTyped() {
   picks.push({ key: `typed-${picks.length}-${Date.now()}`, label: '', resource: null, config: seed(), branch: '', destinations: [destination()] })
 }
 
+// --- the scope sub-view: the selected namespace bound to a project, instead of hand-picked rows ---
+
+/** The node **Link this group/org** was pressed for: the form is open for it. */
+const scopeNode = ref<ConnectionNamespace | null>(null)
+/** The scope being edited from this step's card. */
+const scopeEdit = ref<ConnectorScopeSummary | null>(null)
+/** The scope just created here — its card replaces the form until Back (decision 1). */
+const scopeCard = ref<ConnectorScopeSummary | null>(null)
+const scopeOpen = computed(() => scopeNode.value !== null || scopeEdit.value !== null || scopeCard.value !== null)
+/** The form's read-only namespace header: the chosen node, or the scope's own id when editing. */
+const scopeFormNode = computed(() => (scopeEdit.value ? namespaceOf(scopeEdit.value) : scopeNode.value))
+/**
+ * The form's kind is a scope kind. The tree it opens from renders only for
+ * `codebase` / `markdown-git`, which are exactly the scope kinds; an edit
+ * always carries the stored one.
+ */
+const scopeFormKind = computed<ConnectorScopeKind>(() => {
+  if (scopeEdit.value) return scopeEdit.value.kind
+  return kind.value === 'markdown-git' ? 'markdown-git' : 'codebase'
+})
+
+/** A stored scope as the namespace object the form reads — its own id and kind, never a guess. */
+function namespaceOf(scope: ConnectorScopeSummary): ConnectionNamespace {
+  return { id: scope.externalId, label: scope.externalId, type: scope.scopeType, hasChildren: false, projectCount: null, url: null }
+}
+
+function openScope() {
+  if (!selected.value) return
+  scopeEdit.value = null
+  scopeCard.value = null
+  scopeNode.value = selected.value
+}
+/**
+ * Back to the tree and the list, with every piece of state they had: the picks
+ * live outside this branch, so nothing here rebuilt them.
+ */
+function closeScope() {
+  scopeNode.value = null
+  scopeEdit.value = null
+  scopeCard.value = null
+}
+function scopeCreated(scope: ConnectorScopeSummary) {
+  scopeNode.value = null
+  scopeCard.value = scope
+}
+function scopeSaved(scope: ConnectorScopeSummary) {
+  scopeEdit.value = null
+  scopeCard.value = scope
+}
+function scopeEditOpen(scope: ConnectorScopeSummary) {
+  scopeCard.value = null
+  scopeNode.value = null
+  scopeEdit.value = scope
+}
+
 watch(kind, () => {
   picks.splice(0)
   selected.value = null
   treeListable.value = null
   search.value = ''
+  closeScope()
 })
 // A kind with no listing opens with one entry to fill in, not an empty screen.
 watch(listable, (yes) => {
@@ -246,17 +307,44 @@ async function link() {
       </ul>
     </details>
 
+    <!-- A namespace bound to a project: the form, then that scope's card, in place of the tree + list.
+         The dialog stays open (decision 1): a card here is the end of this sub-view, never its `done` step. -->
+    <template v-if="scopeCard">
+      <RepositoryScopeCard :scope="scopeCard" :connection="connection" :can-manage="true" @edit="scopeEditOpen(scopeCard)" @deleted="closeScope" />
+      <div>
+        <Button variant="outline" size="sm" @click="closeScope">
+          <ArrowLeft class="size-3.5" aria-hidden="true" /> {{ t('connectors.scopes.backToRepositories') }}
+        </Button>
+      </div>
+    </template>
+    <RepositoryScopeForm
+      v-else-if="scopeFormNode"
+      :connection="connection"
+      :kind="scopeFormKind"
+      :node="scopeFormNode"
+      :project-id="projectId"
+      :scope="scopeEdit ?? undefined"
+      @created="scopeCreated"
+      @saved="scopeSaved"
+      @cancel="closeScope"
+    />
+
     <!-- A listable kind: the namespace tree beside the list, or today's flat listing alone. -->
-    <template v-if="listable">
+    <template v-else-if="listable">
       <div :class="twoPane ? 'grid gap-3 sm:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]' : 'space-y-3'">
-        <ConnectionNamespaceTree
-          v-if="isRepo"
-          :key="`${connection.id}:${kind}`"
-          v-model:selected="selected"
-          :connection-id="connection.id"
-          :kind="kind"
-          @listable="treeListable = $event"
-        />
+        <div v-if="isRepo" class="min-w-0 space-y-2">
+          <ConnectionNamespaceTree
+            :key="`${connection.id}:${kind}`"
+            v-model:selected="selected"
+            :connection-id="connection.id"
+            :kind="kind"
+            @listable="treeListable = $event"
+          />
+          <!-- The other half of the picker: the whole node as a scope, rather than its rows one by one. -->
+          <Button v-if="selected" size="sm" variant="outline" class="w-full" @click="openScope">
+            {{ selected.type === 'user' ? t('connectors.scopes.linkAccount') : t('connectors.scopes.linkNamespace') }}
+          </Button>
+        </div>
 
         <div class="min-w-0 space-y-2">
           <label class="relative block">
@@ -324,8 +412,10 @@ async function link() {
       <RouterLink to="/settings/projects" class="underline underline-offset-2">{{ t('connectors.link.createProject') }}</RouterLink>
     </p>
 
-    <!-- Each pick and where it lands. Picks are listed in the order they were made. -->
-    <section v-if="picks.length" class="space-y-3">
+    <!-- Each pick and where it lands. Picks are listed in the order they were made.
+         They stay mounted-but-hidden while a scope sub-view is open; their state lives
+         in `picks`, so Back returns to every row exactly as it was left. -->
+    <section v-if="picks.length && !scopeOpen" class="space-y-3">
       <h3 class="text-sm font-medium">{{ t('connectors.link.destinations') }}</h3>
       <div v-for="(p, i) in picks" :key="p.key" class="space-y-2.5 rounded-lg border p-3">
         <div class="flex min-w-0 items-center gap-2">
@@ -398,7 +488,7 @@ async function link() {
     </button>
 
     <p v-if="error" class="text-destructive text-xs" role="alert">{{ error }}</p>
-    <div class="flex flex-wrap items-center justify-end gap-2">
+    <div v-if="!scopeOpen" class="flex flex-wrap items-center justify-end gap-2">
       <Button variant="ghost" @click="emit('skip')">{{ t('connectors.link.skip') }}</Button>
       <Button :disabled="!ready || saving" @click="link">
         <Loader2 v-if="saving" class="size-4 animate-spin" aria-hidden="true" />

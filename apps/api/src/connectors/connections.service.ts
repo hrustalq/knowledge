@@ -352,9 +352,10 @@ export class ConnectionsService {
         const start = (page - 1) * PER_PAGE;
         const more = kept.length > start + PER_PAGE;
         // `repositories` is capped at this same 10 × 100 window, so a listing that
-        // fills it is the only signal a further page exists — the last page then
-        // says truncated rather than claiming that is everything.
-        const saturated = kept.length >= window;
+        // fills it is the only signal a further page exists. The raw listing, not
+        // the owner's slice: a source cut at the window may hide this owner's rows
+        // past it, and the last page must not claim it read everything.
+        const saturated = listed.repositories.length >= window;
         return {
           listable: true,
           resources: kept.slice(start, start + PER_PAGE).map(appResource),

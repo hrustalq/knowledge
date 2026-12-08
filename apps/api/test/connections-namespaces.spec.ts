@@ -376,7 +376,8 @@ describe('GitHub namespaces (#1671)', () => {
       ['acme/legacy', true, false],
       ['acme/forked', false, true],
     ]);
-    expect(asked[0]).toBe(`${GITHUB}/orgs/acme/repos?type=all&sort=pushed&per_page=100&page=1`);
+    // One org read: the user path is the answer to a 404, never a second request.
+    expect(asked).toEqual([`${GITHUB}/orgs/acme/repos?type=all&sort=pushed&per_page=100&page=1`]);
   });
 
   it('reads a personal login on the user path when GitHub has no such org', async () => {
@@ -442,6 +443,8 @@ describe('an App connection is one flat node (#1671)', () => {
     const third = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', page: 3 });
     expect(third).toMatchObject({ page: 3, hasMore: true, truncated: false });
     expect(third.resources).toHaveLength(100);
+    // The rows are the page's own slice, not the first hundred relabelled.
+    expect(third.resources[0]?.id).toBe('acme/repo-200');
 
     // The installation listing is capped at the same 10 x 100 window, so a full
     // one is the only signal there is more: the last page must not claim it read
@@ -449,12 +452,28 @@ describe('an App connection is one flat node (#1671)', () => {
     const tenth = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', page: 10 });
     expect(tenth).toMatchObject({ page: 10, hasMore: false, truncated: true });
     expect(tenth.resources).toHaveLength(100);
+    expect(tenth.resources[0]?.id).toBe('acme/repo-900');
     expect(many).toHaveBeenCalledWith(WS, 'u1', '42', '', 1000);
 
-    many.mockResolvedValueOnce({ ok: true, repositories: [repository(1), repository(2)] } as never);
-    const short = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', page: 10 });
-    expect(short).toMatchObject({ page: 10, hasMore: false, truncated: false });
-    expect(short.resources).toEqual([]);
+    // The signal is the raw listing, not the owner's slice: a source cut at the
+    // window may hide this owner's rows past it, so the last page still says so
+    // even when the owner's own slice ran out long before.
+    const mixed = Array.from({ length: 1000 }, (_, i) => ({ ...repository(i), ownerLogin: i < 500 ? 'acme' : 'beta' }));
+    many.mockResolvedValue({ ok: true, repositories: mixed } as never);
+    const past = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', page: 6 });
+    expect(past.resources).toEqual([]);
+    expect(past).toMatchObject({ page: 6, hasMore: false, truncated: false });
+    const pastLast = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', page: 10 });
+    expect(pastLast).toMatchObject({ page: 10, hasMore: false, truncated: true });
+
+    // A listing shorter than one page is served whole and claims nothing.
+    many.mockResolvedValue({ ok: true, repositories: [repository(1), repository(2)] } as never);
+    const shortFirst = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', page: 1 });
+    expect(shortFirst.resources.map((r) => r.id)).toEqual(['acme/repo-1', 'acme/repo-2']);
+    expect(shortFirst).toMatchObject({ page: 1, hasMore: false, truncated: false });
+    const shortLast = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', page: 10 });
+    expect(shortLast.resources).toEqual([]);
+    expect(shortLast).toMatchObject({ page: 10, hasMore: false, truncated: false });
   });
 });
 

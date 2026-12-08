@@ -6,6 +6,7 @@ import { AclEventsService } from '../src/permissions/acl-events.service.js';
 import { EventsSubscriber } from '../src/events/events.subscriber.js';
 import { UsersService } from '../src/users/users.service.js';
 import { drainAfterCommit, runInTransaction } from '../src/prisma/transaction.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * permissions.changed (#1297). What is pinned here:
@@ -23,7 +24,7 @@ const BOB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 function publisher() {
   const publish = vi.fn(async (_e: unknown) => undefined);
-  return { publish, service: new AclEventsService({ publish } as never, {} as never) };
+  return { publish, service: new AclEventsService({ publish } as never, {} as never, noAccessCache()) };
 }
 
 describe('AclEventsService.permissionsChanged', () => {
@@ -78,20 +79,24 @@ describe('EventsSubscriber.stream', () => {
 describe('UsersService.update', () => {
   function users(isAdmin: boolean) {
     const permissionsChanged = vi.fn();
+    // The person-wide drop (#1652): the cached scope carries `bypass` for a
+    // platform admin in workspaces they hold no membership in.
+    const platformAdminChanged = vi.fn();
     const row = { id: ADA, isAdmin, displayName: 'Ada', disabledAt: null, memberships: [{ workspaceId: WS }, { workspaceId: OTHER }] };
     const prisma = {
       user: { findUnique: vi.fn(async () => row), update: vi.fn(async ({ data }: { data: object }) => ({ ...row, ...data })) },
       session: { findFirst: vi.fn(async () => null) },
       withTransaction: async (fn: () => Promise<unknown>) => fn(),
     };
-    const service = new UsersService(prisma as never, {} as never, {} as never, {} as never, { record: vi.fn() } as never, { permissionsChanged } as never);
+    const service = new UsersService(prisma as never, {} as never, {} as never, {} as never, { record: vi.fn() } as never, { permissionsChanged, platformAdminChanged } as never);
     Object.assign(service, { toSummary: () => ({}) });
-    return { service, permissionsChanged };
+    return { service, permissionsChanged, platformAdminChanged };
   }
 
-  it('a platform-admin flip tells every workspace the person belongs to; anything else tells none', async () => {
+  it('a platform-admin flip drops that person everywhere and tells every workspace they belong to', async () => {
     const flipped = users(true);
     await flipped.service.update({ userId: BOB } as never, ADA, { isAdmin: false });
+    expect(flipped.platformAdminChanged.mock.calls).toEqual([[ADA]]);
     expect(flipped.permissionsChanged.mock.calls).toEqual([
       [WS, [ADA]],
       [OTHER, [ADA]],
@@ -99,6 +104,7 @@ describe('UsersService.update', () => {
 
     const same = users(true);
     await same.service.update({ userId: BOB } as never, ADA, { isAdmin: true, displayName: 'Ada L.' });
+    expect(same.platformAdminChanged).not.toHaveBeenCalled();
     expect(same.permissionsChanged).not.toHaveBeenCalled();
   });
 });

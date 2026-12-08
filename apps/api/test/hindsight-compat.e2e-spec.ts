@@ -3471,7 +3471,12 @@ describe('Hindsight compatibility (e2e, #986)', () => {
     it('keeps every management family owner-only and under project ACL, including chunks and archives', async () => {
       const personal = `personal-management-${nonce}`;
       const restricted = `restricted-management-${nonce}`;
-      const project = await prisma.project.create({ data: { workspaceId: WS_A, name: `Management restricted ${nonce}`, restricted: true } });
+      // Restricted through the product's own writer: `PUT /access` publishes
+      // `acl.changed`, which drops every process's cached scope (#1652). A
+      // direct `restricted: true` seed publishes nothing, so a scope cached for
+      // bob a moment earlier would still see an open project for a TTL.
+      const project = await prisma.project.create({ data: { workspaceId: WS_A, name: `Management restricted ${nonce}` } });
+      expect((await call(people.admin.key, 'PUT', `/v1/projects/${project.id}/access`, { restricted: true, grants: [] })).status).toBe(200);
       const rows = await Promise.all([
         prisma.memoryBank.create({ data: { workspaceId: WS_A, bankId: personal, name: personal, createdBy: people.admin.id, ownerId: people.admin.id } }),
         prisma.memoryBank.create({ data: { workspaceId: WS_A, bankId: restricted, name: restricted, createdBy: people.admin.id, projectId: project.id } }),

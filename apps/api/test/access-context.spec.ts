@@ -11,6 +11,7 @@ import {
 import { AccessService } from '../src/auth/access.service.js';
 import { PermissionService } from '../src/permissions/permission.service.js';
 import type { Principal } from '../src/auth/principal.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * The request-scoped access memo (issue #1650, docs/features/90 phase 0).
@@ -139,13 +140,14 @@ function harness() {
     },
   };
   const policy = { enforce: vi.fn(async () => undefined) };
-  const access = new AccessService(prisma as never, policy as never);
+  const access = new AccessService(prisma as never, policy as never, noAccessCache());
   const permissions = new PermissionService(
     prisma as never,
     access,
     { record: vi.fn(async () => undefined) } as never,
     { get: () => 5000 } as never,
     {} as never,
+    noAccessCache(),
   );
   return { calls, policy, state, prisma, access, permissions };
 }
@@ -176,11 +178,11 @@ describe('the request memo (#1650)', () => {
     const { permissions, calls } = harness();
     await runInAccessContext(newAccessContext(), async () => {
       await permissions.requireResource(alice, WS, { type: 'document', id: PAGE }, 'viewer', false);
-      // The guard still reads the membership twice, as before this change: the
-      // scope's own role-only select and `requireRole`'s full row are different
-      // queries, and phase 0 changes no query shape (docs/features/90). What the
-      // memo removes is the third read — the handler's duplicated scope.
-      expect(calls.member).toBe(2);
+      // One membership read (#1652): `scopeFor`'s computation now reads the
+      // same memoised cache entry `requireRole` does, so the guard and the
+      // scope share it. What the memo removes is the handler's duplicated
+      // scope computation.
+      expect(calls.member).toBe(1);
       const before = allReads(calls);
       const scope = await permissions.scopeFor(alice, WS);
       expect(allReads(calls)).toEqual(before);
@@ -195,11 +197,12 @@ describe('the request memo (#1650)', () => {
       await expect(permissions.scopeFor(alice, WS)).rejects.toThrow('P1017');
       const retried = await permissions.scopeFor(alice, WS);
       expect(retried).toMatchObject({ workspaceId: WS, userId: ALICE });
-      // The failed attempt and the retry each ran the whole computation; the
-      // third call is the first one served from the memo.
-      expect(calls.member).toBe(2);
+      // The failed attempt and the retry each recompute the scope, but the
+      // membership row they both read is not the rejection: it stays cached
+      // (#1652), so the retry reuses it.
+      expect(calls.member).toBe(1);
       expect(await permissions.scopeFor(alice, WS)).toBe(retried);
-      expect(calls.member).toBe(2);
+      expect(calls.member).toBe(1);
     });
   });
 

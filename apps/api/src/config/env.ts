@@ -216,6 +216,16 @@ export const envSchema = z.object({
    * at once; this bounds what a missed one costs.
    */
   ACL_CACHE_TTL_MS: z.coerce.number().int().min(0).default(5000),
+  /**
+   * How long this process trusts a cached membership row and `AccessScope`
+   * (#1652, docs/features/90 phase 2) before reading PostgreSQL again. Dropped
+   * at once by `acl.changed` / `permissions.changed` — locally at the write and
+   * in every other process from the bus — so this only bounds what a missed
+   * frame costs. `0` disables the cache. Not `ACL_CACHE_TTL_MS`: that one is
+   * the live stream's per-connection visibility cache.
+   */
+  ACCESS_CACHE_TTL_MS: z.coerce.number().int().min(0).default(5000),
+
   /** Days a pending access request waits on a manager before it expires (#76). */
   ACCESS_REQUEST_TTL_DAYS: z.coerce.number().int().positive().default(30),
   /**

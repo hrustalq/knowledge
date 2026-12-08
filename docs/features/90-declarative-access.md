@@ -7,9 +7,10 @@ Issue [#1649](https://github.com/hrustalq/knowledge/issues/1649), phases 0–4:
 [#1653](https://github.com/hrustalq/knowledge/issues/1653),
 [#1654](https://github.com/hrustalq/knowledge/issues/1654).
 
-**Status: phases 0–1 shipped** — the request-scoped memo and the `@Policy` registry. Phases 2–4
-are open. This document is the feature's record: the problem, the rule every phase keeps, and one
-section per phase. Each phase extends its own section and leaves the others alone.
+**Status: phases 0–2 shipped** — the request-scoped memo, the `@Policy` registry and the
+process-local access cache. Phases 3–4 are open. This document is the feature's record: the
+problem, the rule every phase keeps, and one section per phase. Each phase extends its own
+section and leaves the others alone.
 
 ## The problem
 
@@ -67,7 +68,7 @@ Three consequences, each of which a phase implements:
 | --- | --- | --- | --- |
 | 0 — request-scoped memo | [#1650](https://github.com/hrustalq/knowledge/issues/1650) | One `AccessScope` per request per workspace, shared by the guard and the handler through an `AsyncLocalStorage` memo, and the `requireRole` membership row memoised beside it. No cache and no TTL; the one change is that a request keeps the scope it opened with (§ The visibility contract). | shipped |
 | 1 — `@Policy` registry | [#1651](https://github.com/hrustalq/knowledge/issues/1651) | The conditional and row-dependent checks named as policies the guard runs after `@Access`; the inline controller calls removed or allowlisted, with a drift spec. | shipped |
-| 2 — process-local access cache | [#1652](https://github.com/hrustalq/knowledge/issues/1652) | An `AccessCache` for the membership row and the scope, keyed `(userId, workspaceId, apiKeyId)`, `ACCESS_CACHE_TTL_MS` (default 5 s, `0` disables), invalidated in-process at every ACL write. | planned |
+| 2 — process-local access cache | [#1652](https://github.com/hrustalq/knowledge/issues/1652) | An `AccessCache` for the membership row and the scope, keyed `(userId, workspaceId, apiKeyId)`, `ACCESS_CACHE_TTL_MS` (default 5 s, `0` disables), invalidated at every ACL write in this process and from `acl.changed` / `permissions.changed` in every other. | shipped |
 | 3 — policy caches across processes | [#1653](https://github.com/hrustalq/knowledge/issues/1653) | `acl.changed` / `permissions.changed` reach every process through `EventsSubscriber.all()`; `access.policy_changed` drops the features, auth-policy and editing-policy caches. | planned |
 | 4 — MCP guard coverage | [#1654](https://github.com/hrustalq/knowledge/issues/1654) | A registry-level spec proving every registered tool's handler begins with a `guard.` call, with a reasoned allowlist. | planned |
 
@@ -187,12 +188,67 @@ Two consequences worth naming rather than discovering:
 
 ## Phase 2 — the process-local cache (#1652)
 
-Planned. An `AccessCache` for the membership row and the scope, keyed
-`(userId, workspaceId, apiKeyId)`, with `ACCESS_CACHE_TTL_MS` (default 5 s, `0` disables) as the
-backstop, and in-process invalidation at every ACL write through `AclEventsService`. The request
-memo of phase 0 stays the first layer; the cache is what makes the *next* request cheap.
-`workspaceExists` is never cached. This section is rewritten by that phase, with its `Operations`
-row below.
+`permissions/access-cache.service.ts` holds one `Map` on the process. Two facts live in it, and
+nothing else:
+
+- **`member:{workspaceId}:{userId}`** — the `WorkspaceMember` row `requireRole` reads, or `null`.
+  "Not a member" is a fact bounded by the same TTL and dropped by the same events, so it is
+  cached; a *rejection* is not, so a transient PostgreSQL failure costs one call rather than a TTL.
+- **`scope:{workspaceId}:{userId}:{apiKeyId|session}`** — one `AccessScope`. The API key is part
+  of the key because `readOnly` comes from the key, not from the person: a read-only key and a
+  write key of one person hold different scopes and never answer for each other. A session has no
+  key id, so the literal `session` stands in its place.
+
+`get(key, owner, load)` is the whole surface: a hit inside `ACCESS_CACHE_TTL_MS` (default `5000`,
+`0` disables the cache) returns the stored value; a miss awaits `load()`, stores it with `owner`
+beside it and returns it. A drop matches on `owner`; no key string is ever parsed, and both ids are
+canonicalised to lower case, because a UUID reaches a route in any casing while PostgreSQL and the
+event frames spell it lower-case. `0` is the off switch — every call loads and nothing is stored,
+so the cache is invisible when disabled. Expired entries are swept on every 256th store, so under
+sustained traffic the map stays the TTL window instead of growing with every person the process
+ever answered for (a burst followed by idle keeps at most the last 255 stores). A load that started
+before a drop answers the request that opened it but is not stored — a generation counter rejects a
+value that overlapped a drop — so the next request re-reads.
+
+- **The memo stays first.** `memoMember` / `memoScope` are unchanged; the cache sits *inside* the
+  loader closure they are given, so a request still asks it at most once per fact. `computeScope`'s
+  membership read now goes through the same `memoMember` and `memberCacheKey` as `requireRole`, so
+  a guarded request reads the row once even cold and phase 0's "one read per request" holds. The
+  worker and the stdio MCP process have no memo and now ask the cache directly; the learner reads
+  its scope through `acl-read.ts` and never touches this cache.
+- **In-process, before publishing.** `AclEventsService.changed` drops the workspace and
+  `permissionsChanged` drops the named people *before* it publishes or defers, so the writer's
+  own next read is fresh even when Redis is down or the frame is lost. A platform-admin flag is
+  person-wide with no workspace to name: `platformAdminChanged` drops that person in every
+  workspace in the writing process, and every other process is bounded there by
+  `ACCESS_CACHE_TTL_MS`.
+- **Cross-process, from the frame.** `AccessCacheInvalidator` subscribes
+  `EventsSubscriber.all()` in `onModuleInit` and unsubscribes in `onModuleDestroy`; it maps
+  `acl.changed` → every entry of that workspace, and `permissions.changed` → that person's entries
+  in that workspace. Any other frame is skipped; a frame missing what it names is logged and
+  skipped. It never throws into the subscriber, because one exception would silence every later
+  invalidation in the process. A drop of keys nothing holds is a no-op, so a repeated frame is
+  harmless.
+- **Placement.** The cache is provided and exported by `AuthCoreModule` — its first reader is
+  `AccessService`, and `PermissionsCoreModule` already imports that module, so providing it there
+  would invert the edge into a cycle. The invalidator is provided by `PermissionsCoreModule`,
+  which imports `EventsSubscriberModule`; riding that module is what puts it in the API's, the
+  worker's, the MCP's and the git process's graph, with no `*.main.ts` change. `LearnerModule` is
+  the documented exception: it loads no `PermissionsCoreModule` and no Redis.
+- **`workspaceExists` is never cached.** A deleted workspace must 404 on the very next request,
+  and that read is security-relevant; it runs before the cache on every call.
+- **No shared Redis.** Nothing filtered by an `AccessScope` leaves the process, so there is no
+  second cache, no per-key TTL and no entry in `ReadCache`.
+
+The ceiling: a revocation lands on the next request when the event fires; if the event is missed
+(Redis down, a process that started after the frame), at most `ACCESS_CACHE_TTL_MS` later. A read
+already in flight when the drop runs answers the request that opened it but is not stored, so the
+next request reloads. A platform-admin change has no cross-process frame, because
+`permissions.changed` names a workspace and a membership: the writing process drops the person
+everywhere, and every other process is TTL-bound. `test/access-cache.spec.ts` pins the hit / miss /
+boundary / expiry / rejection path, the in-flight drop, the `0` switch, key isolation and id
+casing, all three drops, the drop-before-publish order, the invalidator's frames, the uncached
+tombstone, `scopeFor`'s counts and the four entrypoint graphs.
 
 ## Phase 3 — policy caches across processes (#1653)
 
@@ -209,17 +265,22 @@ on a tool definition — `defineTool({ access })` — is a later decision, not t
 
 ## The visibility contract
 
-A revocation lands on the **next request**; the request is the unit the memo lives for. A request
-that outlives the revocation — an assistant turn, a streamed answer — holds the scope it opened
-with until it ends, and phase 2's `ACCESS_CACHE_TTL_MS` bounds the next one rather than that one.
+A revocation lands on the **next request** when its event fires; the request is the unit the memo
+lives for, and phase 2's cache is dropped before the frame is published. If the event is missed —
+Redis down, a process that started after it — at most `ACCESS_CACHE_TTL_MS` passes before the next
+request re-reads. A request that outlives the revocation — an assistant turn, a streamed answer —
+holds the scope it opened with until it ends; the TTL bounds the next one rather than that one.
 
 The one surface that keeps re-judging is the live stream. `LiveVisibility` caches a connection's
 scope per person for `ACL_CACHE_TTL_MS` and drops it on `acl.changed`, so the SSE stream and the
 WebSocket gateway see a grant change on the next frame; it therefore asks `scopeFor` through
 `withoutAccessContext`, because a connection outlives the request that opened it and answering from
-that request's memo would freeze the first frame's scope for the life of the stream. That TTL is
-the stream's own, from [48](48-page-permissions.md) — this phase adds no variable and only keeps
-the stream out of the request memo.
+that request's memo would freeze the first frame's scope for the life of the stream. That bypasses
+the memo but not phase 2's cache, which is safe because the same `acl.changed` frame drops both.
+When the frame is missed, the stream's re-read can hit a phase-2 entry up to `ACCESS_CACHE_TTL_MS`
+old, so its ceiling is roughly the sum of the two TTLs; when the frame arrives, both drop at once.
+That TTL is the stream's own, from [48](48-page-permissions.md) — this phase adds no variable and
+only keeps the stream out of the request memo.
 
 ## Operations
 
@@ -227,5 +288,8 @@ Phase 0 adds no variable and no migration — nothing for an operator to set, an
 no refusal, response or status changes for a request that ends as it starts. The one difference is
 that a request keeps the scope it opened with (§ The visibility contract).
 
-Phase 2 adds `ACCESS_CACHE_TTL_MS` (milliseconds, default `5`, `0` disables the cache); this table
-gains its row with that phase.
+Phase 2 adds one variable and no migration:
+
+| variable | default | what it does |
+| --- | --- | --- |
+| `ACCESS_CACHE_TTL_MS` | `5000` | How long a process trusts a cached membership row and `AccessScope` before reading PostgreSQL again, in milliseconds. `acl.changed` and `permissions.changed` drop the entry at the write and in every process that hears the frame; this bounds what a missed frame costs. `0` disables the cache. Distinct from `ACL_CACHE_TTL_MS`, which is the live stream's per-connection cache. |

@@ -40,6 +40,7 @@ import { CreateApiKeyDto } from '../src/auth/api-keys.dto.js';
 import { GitAccessService } from '../src/git/git-access.service.js';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * MCP over HTTP and named API keys (docs/features/33).
@@ -88,7 +89,7 @@ function accessWith(role: 'guest' | 'viewer' | 'editor' | 'admin' | null, policy
     connector: { findUnique: vi.fn(async () => ({ workspaceId: WS_A })) },
     document: { findUnique: vi.fn(async () => ({ workspaceId: WS_A })) },
   };
-  return new AccessService(prisma as never, policy);
+  return new AccessService(prisma as never, policy, noAccessCache());
 }
 
 /**
@@ -1450,7 +1451,7 @@ function readableWorld(opts: { enabled?: boolean } = {}) {
   };
   const config = { get: (key: string) => env[key] };
   const aiReadable = new AiReadableService(prisma as never, documents as never, config as never);
-  const access = new AccessService(prisma as never, noAuthPolicy);
+  const access = new AccessService(prisma as never, noAuthPolicy, noAccessCache());
   return { aiReadable, access, documents, prisma };
 }
 

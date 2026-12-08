@@ -9,6 +9,7 @@ import { AgentExecutor } from '../src/agents/agent.executor.js';
 import { ApiSpecsController } from '../src/api-specs/api-specs.controller.js';
 import { ApiTestSuiteRequestsService } from '../src/api-specs/api-test-suite-requests.service.js';
 import { noAuthPolicy } from './auth-policy-fakes.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * QA test suites (#468): the capability gate (route and run), the cache in
@@ -23,7 +24,7 @@ const USER: Principal = { userId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', email:
 
 function access(member: { role: string; capabilities?: unknown } | null) {
   const prisma = { workspace: { findUnique: async () => ({ deletedAt: null }) }, workspaceMember: { findUnique: vi.fn(async () => (member ? { trustedOperator: false, capabilities: [], ...member } : null)) } };
-  return new AccessService(prisma as never, noAuthPolicy);
+  return new AccessService(prisma as never, noAuthPolicy, noAccessCache());
 }
 
 describe('the capability', () => {
@@ -134,7 +135,7 @@ describe('the tester run', () => {
     args[0] = prisma;
     args[3] = client;
     args[14] = { scopeFor: async () => ({ workspaceId: WS }), requireLevel: async () => 'view' };
-    args[22] = new AccessService(prisma as never, noAuthPolicy);
+    args[22] = new AccessService(prisma as never, noAuthPolicy, noAccessCache());
     args[23] = testSuites;
     const ex = new (AgentExecutor as unknown as new (...a: unknown[]) => AgentExecutor)(...args);
     const run = { id: 'run-1', workspaceId: WS, agentKey: 'tester', createdBy: USER.userId, locale: 'en', input: { apiTestSuite: { documentId: DOC, entityKey: KEY, revisionId: 'rev-1' } } } as unknown as AgentRun;

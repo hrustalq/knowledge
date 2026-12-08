@@ -13,6 +13,7 @@ import request from 'supertest';
 import { AUDIT_SETTLE_GRACE_MS, NOTE_AUDIT_JOB, NOTE_RUN_PREFIX } from '../src/notes/notes.constants.js';
 import type { GraphService } from '../src/graph/graph.service.js';
 import type { NoteAuditSweeper } from '../src/notes/note-audit.sweeper.js';
+import type { AclEventsService } from '../src/permissions/acl-events.service.js';
 import type { PermissionService } from '../src/permissions/permission.service.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 
@@ -85,6 +86,7 @@ describe('the two-workspace notes audit, end to end (e2e, #1507)', () => {
   let prisma: PrismaService;
   let graph: GraphService;
   let permissions: PermissionService;
+  let aclEvents: AclEventsService;
   let auditSweeper: NoteAuditSweeper;
   let model: Server;
   let sessionA: string;
@@ -247,12 +249,14 @@ describe('the two-workspace notes audit, end to end (e2e, #1507)', () => {
     const { SessionsService } = await import('../src/auth/sessions.service.js');
     const { NoteSettingsService } = await import('../src/notes/note-settings.service.js');
     const { PermissionService } = await import('../src/permissions/permission.service.js');
+    const { AclEventsService } = await import('../src/permissions/acl-events.service.js');
     const { NoteAuditSweeper } = await import('../src/notes/note-audit.sweeper.js');
     const { EMBEDDING_PROVIDER } = await import('../src/embedding/embedding.provider.js');
     app = await createE2eApp([IngestionWorkerModule, AgentWorkerModule, NotesWorkerModule]);
     prisma = app.get(PrismaService);
     graph = app.get(GraphService);
     permissions = app.get(PermissionService);
+    aclEvents = app.get(AclEventsService);
     auditSweeper = app.get(NoteAuditSweeper);
     // The worker builds the graph schema on its first ingestion job; doing it here keeps the first
     // create's index from racing that DDL.
@@ -436,6 +440,11 @@ describe('the two-workspace notes audit, end to end (e2e, #1507)', () => {
     // owner can still open, and the read would be right to keep quoting them.
     await prisma.project.update({ where: { id: projectB }, data: { restricted: true } });
     await permissions.recomputeRestrictedBy({ projectId: projectB });
+    // The third half of that writer: it publishes `acl.changed`, which is what
+    // drops the owner's cached scope (#1652). A scope read a moment earlier
+    // would otherwise keep the project open for a TTL and the re-audit below
+    // would still quote it.
+    await aclEvents.changed(wsB);
 
     const runsBefore = await prisma.agentRun.count({ where: { subjectKey: `note:${id}` } });
     await http().post(`/v1/notes/${id}/re-audit`).set(as(sessionA)).expect(ok(201));

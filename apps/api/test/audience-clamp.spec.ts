@@ -8,6 +8,7 @@ import {
 } from '../src/permissions/access-scope.js';
 import { PermissionService } from '../src/permissions/permission.service.js';
 import { matchesWhere, type WhereRow } from './prisma-where.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * The audience clamp (issue #76, phase 4).
@@ -117,7 +118,7 @@ describe('PermissionService.audienceScope', () => {
       },
       project: { findMany: vi.fn(async () => [{ id: NODES[0]! }]) },
     };
-    return new PermissionService(prisma as never, {} as never, {} as never, {} as never);
+    return new PermissionService(prisma as never, {} as never, {} as never, {} as never, {} as never, noAccessCache());
   }
 
   it('clamps to the destination page’s own restrictions', async () => {

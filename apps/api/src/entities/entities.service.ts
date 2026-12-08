@@ -11,7 +11,7 @@ import type {
 import { EntityAliasService } from '../graph/entity-alias.service.js';
 import { GraphService, type WorkspaceRelationGraph } from '../graph/graph.service.js';
 import type { TemporalPoint } from '../graph/temporal.js';
-import { bfs, buildAdjacency, docIdOf, docNode, isDocNode, shortestPath } from '../graph/graph-walk.js';
+import { bfs, buildAdjacency, docIdOf, isDocNode, shortestPath } from '../graph/graph-walk.js';
 import { t } from '../i18n/t.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import type { AccessScope } from '../permissions/access-scope.js';

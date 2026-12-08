@@ -1,3 +1,5 @@
+import { ASCII_CONTROL } from './ascii-controls.js';
+
 /**
  * A return path that is echoed into a redirect must be a path on our own web
  * app and nothing else. Anything absolute, protocol-relative (`//evil`) or
@@ -10,7 +12,6 @@
  * (#75) and a published site's session route.
  */
 export function safeReturnTo(raw: string | null | undefined, fallback: string): string {
-  // eslint-disable-next-line no-control-regex
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || /[\\\s\u0000-\u001f\u007f]/.test(raw)) return fallback;
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || /[\\\s]/.test(raw) || ASCII_CONTROL.test(raw)) return fallback;
   return raw;
 }

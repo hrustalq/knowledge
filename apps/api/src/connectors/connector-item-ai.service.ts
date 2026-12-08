@@ -80,7 +80,7 @@ export class ConnectorItemAiService {
     if (markdown.length === 0) throw new ConflictException(t('error.connector.aiEmpty'));
 
     await this.storage.putObjectText(item.stagedKey, markdown, 'text/markdown');
-    const draft: ItemDraft = { ...((item.draft as ItemDraft | null) ?? {}), aiOp: op };
+    const draft: ItemDraft = { ...(item.draft as ItemDraft | null), aiOp: op };
     const updated = await this.prisma.connectorRunItem.update({
       where: { id: item.id },
       data: { contentHash: sha256(markdown), draft: draft as unknown as Prisma.InputJsonValue },

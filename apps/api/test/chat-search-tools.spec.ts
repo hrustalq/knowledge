@@ -66,7 +66,7 @@ describe('search_chat', () => {
     const query = (name: string) =>
       (tools.definitions({ chat: true }).find((d) => d.function.name === name)?.function.parameters as never as {
         properties: { query: { description: string } };
-      }).properties.query.description;
+      } | undefined)?.properties.query.description;
     expect(query('search_chat')).toBe(SEARCH_QUERY_RULE);
     expect(query('search_knowledge')).toBe(SEARCH_QUERY_RULE);
   });

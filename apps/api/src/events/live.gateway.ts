@@ -119,7 +119,9 @@ export class LiveGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
    */
   recheck(): Promise<void> {
     return this.ticker.exclusive(async () => {
-      for (const [socket, st] of [...this.state]) {
+      // Each pass checks the sockets present at its start, even across awaited reads.
+      const sockets = [...this.state];
+      for (const [socket, st] of sockets) {
         const locale = this.localeOf(socket);
         const credential = await credentialStanding(this.tokenAuth, st.principal);
         if (credential === 'unknown') {
@@ -132,7 +134,8 @@ export class LiveGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
           this.handleDisconnect(socket);
           continue;
         }
-        for (const workspaceId of [...st.subscriptions.keys()]) {
+        const workspaceIds = [...st.subscriptions.keys()];
+        for (const workspaceId of workspaceIds) {
           const standing = await withLocale(locale, () => workspaceStands(this.access, st.principal, workspaceId));
           if (standing === 'ok') continue;
           if (standing === 'unknown') {

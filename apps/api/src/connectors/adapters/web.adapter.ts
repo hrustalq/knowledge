@@ -310,7 +310,7 @@ export function readSpec(
   }
   const kind = specKindOf(value);
   if (!kind) return null;
-  const syntax: ApiSpecSyntax = /json$/.test(contentType) || path.endsWith('.json') || body.trimStart().startsWith('{') ? 'json' : 'yaml';
+  const syntax: ApiSpecSyntax = contentType.endsWith('json') || path.endsWith('.json') || body.trimStart().startsWith('{') ? 'json' : 'yaml';
   const info = (value as { info?: { title?: unknown } }).info;
   const title = typeof info?.title === 'string' && info.title.trim() ? info.title.trim().slice(0, 200) : null;
   return { kind, syntax, title };

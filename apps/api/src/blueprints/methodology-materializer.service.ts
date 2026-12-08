@@ -110,7 +110,7 @@ export class MethodologyMaterializerService {
     for (const wf of blueprint.workflows ?? []) {
       const name = ownedName(wf.name, blueprintId);
       declared.add(name);
-      const trigger = { ...DEFAULT_TRIGGER, ...(wf.trigger ?? {}) };
+      const trigger = { ...DEFAULT_TRIGGER, ...wf.trigger };
       const row = rows.find((r) => r.name === name);
       if (!row) {
         await this.workflows.create({ workspaceId, name, description: wf.description, graph: wf.graph, trigger, blueprintId }, actorId);

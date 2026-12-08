@@ -185,6 +185,13 @@ describe('rendering', () => {
     );
   });
 
+  it('preserves literal placeholder text beside a link', () => {
+    const literal = '\uE0000\uE000';
+    expect(markdownForSlack(`${literal} [guide](/guide)`, () => null, 'https://kb.test')).toBe(
+      `${literal} <https://kb.test/guide|guide>`,
+    );
+  });
+
   it('reads plain text back the way it was written', () => {
     expect(slackPlainText('a &amp; b <https://x.test>')).toBe('a & b https://x.test');
   });

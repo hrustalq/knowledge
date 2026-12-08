@@ -1,3 +1,4 @@
+import { ASCII_CONTROLS } from '../common/ascii-controls.js';
 import { marked, type Token } from 'marked';
 import type { SiteSearchTag } from '@knowledge/contracts';
 import { readFrontmatterTags, tagEntityKey } from '../common/relations.js';
@@ -96,6 +97,7 @@ function stripTags(html: string): string {
   return html.replace(/<[^>]*>/g, ' ');
 }
 
+const CONTROL_RUN = new RegExp(`[${ASCII_CONTROLS}]+`, 'g');
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' };
 
 /**
@@ -110,8 +112,7 @@ function clean(text: string): string {
     .replace(/\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi, ' ')
     // Emphasis the lexer could not pair (`****Title`) is left as text.
     .replace(/\*{2,}/g, ' ')
-    // eslint-disable-next-line no-control-regex -- removing them is the point (see above)
-    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(CONTROL_RUN, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }

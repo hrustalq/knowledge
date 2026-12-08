@@ -79,7 +79,7 @@ const URL_TRAILING_RE = /[.,;:!?)\]}]+$/;
 const MAX_URL_CHARS = 2_048;
 
 /** Bracket and quote a token can be wrapped in: `(docs/x.md)`, `"README.md"`, `«путь»`. */
-const TOKEN_LEADING_RE = /^[("'«\[]+/;
+const TOKEN_LEADING_RE = /^[("'«[]+/;
 const TOKEN_TRAILING_RE = /[)"'»\].,;:!?]+$/;
 
 /** One mention as the transcript carries it, before any page is looked up. */

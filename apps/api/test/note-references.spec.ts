@@ -393,7 +393,7 @@ describe('replaceMentionedReferences', () => {
     const events: string[] = [];
     const tx = {
       noteReference: {
-        deleteMany: vi.fn(async (args: { where: Record<string, unknown> }) => {
+        deleteMany: vi.fn(async (_args: { where: Record<string, unknown> }) => {
           events.push('delete');
           return { count: 1 };
         }),

@@ -2260,6 +2260,9 @@
     "draftNumbered": "Draft {n}"
   },
   "count": {
+    "openMergeRequests": "{n} open",
+    "closedMergeRequests": "{n} closed",
+    "noMergeRequests": "none",
     "messages": "{n} message | {n} messages",
     "items": "{n} item | {n} items",
     "threads": "{n} thread | {n} threads",

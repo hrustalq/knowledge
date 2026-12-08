@@ -532,7 +532,7 @@ export class AssistantService {
     );
     const parsed = parseModelJson(raw);
     const issues: AssistantIssue[] = Array.isArray(parsed?.issues)
-      ? (parsed?.issues as Array<Record<string, unknown>>)
+      ? (parsed.issues as Array<Record<string, unknown>>)
           .filter((i) => typeof i?.message === 'string')
           .slice(0, 15)
           .map((i) => ({
@@ -1119,17 +1119,15 @@ export class AssistantService {
       threadId,
       'user',
       dto.content,
-      {
-        ...(dto.answer
-          ? {
-              answer: {
-                flow: dto.answer.flow,
-                questionId: dto.answer.questionId,
-                value: dto.answer.value,
-              },
-            }
-          : {}),
-      },
+      dto.answer
+        ? {
+            answer: {
+              flow: dto.answer.flow,
+              questionId: dto.answer.questionId,
+              value: dto.answer.value,
+            },
+          }
+        : {},
     );
     await this.threads.autoTitle(threadId, dto.content);
 

@@ -90,6 +90,10 @@ export function notificationLink(entry: NotificationEntry): string | null {
     return typeof entry.metadata.memoId === 'string' ? `/memos/${entry.metadata.memoId}` : '/memos'
   }
   if (entry.type.startsWith('chat.harvest.') || entry.type === 'connector.harvest.proposed') return '/captures'
+  return accessOrDocumentLink(entry)
+}
+
+function accessOrDocumentLink(entry: NotificationEntry): string | null {
   // A manager answers a request from the inbox tab; a requester is sent to the
   // page itself, which shows the answer (or the request card, while refused).
   if (entry.type === 'access.requested') return '/settings/access?tab=requests'

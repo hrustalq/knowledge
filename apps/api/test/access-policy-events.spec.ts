@@ -52,7 +52,7 @@ function database(rows: Record<string, Row> = {}) {
   return {
     row: (workspaceId: string): Row | null => table.get(workspaceId) ?? null,
     write(workspaceId: string, data: Row): void {
-      table.set(workspaceId, { ...(table.get(workspaceId) ?? {}), ...data });
+      table.set(workspaceId, { ...table.get(workspaceId), ...data });
     },
   };
 }

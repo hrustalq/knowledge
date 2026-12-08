@@ -292,7 +292,7 @@ describe('testChain', () => {
 
   it('runs setup, negative cases before positive ones, then teardown', () => {
     expect(chain.setup.map((s) => s.stepId)).toEqual(['login', 'invoice', 'kyc']);
-    expect(chain.cases.map((c) => c.case.kind)).toEqual([...chain.cases.map((c) => c.case.kind)].sort((a, b) => (a === 'negative' ? -1 : b === 'negative' ? 1 : 0)));
+    expect(chain.cases.map((c) => c.case.kind)).toEqual(chain.cases.map((c) => c.case.kind).sort((a, b) => (a === 'negative' ? -1 : b === 'negative' ? 1 : 0)));
     expect(chain.teardown.map((s) => s.stepId)).toEqual(['teardown-1']);
   });
 

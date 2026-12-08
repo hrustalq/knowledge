@@ -1,3 +1,4 @@
+import { ASCII_CONTROLS } from '../common/ascii-controls.js';
 import {
   BadRequestException,
   Injectable,
@@ -28,8 +29,7 @@ export interface MemoryCaller {
 export type MemoryRole = 'viewer' | 'editor';
 
 // A bank id is the client's free text, so it travels in URLs and logs: bounded, and printable.
-// eslint-disable-next-line no-control-regex
-const BANK_ID_RE = /^[^\u0000-\u001f\u007f]{1,200}$/;
+const BANK_ID_RE = new RegExp(`^[^${ASCII_CONTROLS}]{1,200}$`);
 
 /**
  * The one place a memory request becomes a workspace and a bank (#986).

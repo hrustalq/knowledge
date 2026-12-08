@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { VOICE_EMBEDDING_DIM, VOICE_SINGLE_VOICE_MIN } from '../src/voice/voice.constants.js';
+import { VOICE_EMBEDDING_DIM } from '../src/voice/voice.constants.js';
 import { VoiceProcessor } from '../src/voice/voice.processor.js';
 import { StorageService } from '../src/storage/storage.service.js';
 

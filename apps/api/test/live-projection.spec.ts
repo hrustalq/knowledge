@@ -116,7 +116,7 @@ describe('GraphService.setLiveRevision (#83)', () => {
     const { graph, commands } = graphWith({});
     await graph.setLiveRevision(WS, DOC, 'r2');
 
-    const updates = commands.filter((c) => /^UPDATE/.test(c.sql));
+    const updates = commands.filter((c) => c.sql.startsWith('UPDATE'));
     const firstLower = updates.findIndex((c) => /live = false/.test(c.sql));
     const lastRaise = updates.map((c) => /live = true/.test(c.sql)).lastIndexOf(true);
     expect(firstLower).toBeGreaterThan(lastRaise);
@@ -126,7 +126,7 @@ describe('GraphService.setLiveRevision (#83)', () => {
       expect(c.params).toMatchObject({ workspaceId: WS, documentId: DOC, revisionId: 'r2' });
     }
     // Explicit and curated edges are document-level: never retired.
-    for (const c of updates.filter((u) => !/^UPDATE Chunk/.test(u.sql))) {
+    for (const c of updates.filter((u) => !u.sql.startsWith('UPDATE Chunk'))) {
       expect(c.sql).toContain("extractor IN ['frontmatter', 'inferred', 'spec']");
     }
     expect(updates.some((c) => /^UPDATE Chunk SET live = false .*revisionId <> :revisionId/.test(c.sql))).toBe(true);
@@ -135,7 +135,7 @@ describe('GraphService.setLiveRevision (#83)', () => {
   it('rewrites only chunks whose flag changes, counting a legacy unflagged row as live (#1289)', async () => {
     const { graph, commands } = graphWith({});
     await graph.setLiveRevision(WS, DOC, 'r2');
-    const chunkSql = commands.filter((c) => /^UPDATE Chunk/.test(c.sql)).map((c) => c.sql);
+    const chunkSql = commands.filter((c) => c.sql.startsWith('UPDATE Chunk')).map((c) => c.sql);
     // `live <> true` would skip a null row in ArcadeDB and leave a retired revision served.
     expect(chunkSql.find((s) => /SET live = true/.test(s))).toMatch(/ifnull\(live, false\) = false$/);
     expect(chunkSql.find((s) => /SET live = false/.test(s))).toMatch(/ifnull\(live, true\) = true$/);

@@ -84,6 +84,34 @@ export interface Projection {
   orphanCount: number
 }
 
+function sharedPageEdges(edges: GraphEdgeInput[]) {
+  // Group page ids by the entity they share, then link every pair in a group.
+  const byEntity = new Map<string, string[]>()
+  for (const e of edges) {
+    const bucket = byEntity.get(e.to)
+    if (bucket) bucket.push(e.from)
+    else byEntity.set(e.to, [e.from])
+  }
+  const pairs = new Map<string, GraphEdgeInput & { shared: number }>()
+  for (const [, docs] of byEntity) {
+    const uniq = [...new Set(docs)]
+    // A hub entity mentioned by thirty pages would otherwise contribute 435
+    // links that say nothing except "this is a common word".
+    if (uniq.length > 12) continue
+    for (let i = 0; i < uniq.length; i++) {
+      for (let j = i + 1; j < uniq.length; j++) {
+        const a = uniq[i]!
+        const b = uniq[j]!
+        const key = a < b ? `${a} ${b}` : `${b} ${a}`
+        const found = pairs.get(key)
+        if (found) found.shared += 1
+        else pairs.set(key, { from: a, to: b, type: 'SHARES', extractor: 'derived', confidence: 1, shared: 1 })
+      }
+    }
+  }
+  return [...pairs.values()]
+}
+
 /**
  * Apply the filters, then — when entities are hidden — rebuild page-to-page
  * links out of the entities those pages shared.
@@ -113,31 +141,7 @@ export function project(nodes: GraphNodeInput[], edges: GraphEdgeInput[], opts: 
     kept = kept.filter((e) => visible(e.to))
     outNodes = nodes.filter((n) => visible(n.id))
   } else {
-    // Group page ids by the entity they share, then link every pair in a group.
-    const byEntity = new Map<string, string[]>()
-    for (const e of kept) {
-      const bucket = byEntity.get(e.to)
-      if (bucket) bucket.push(e.from)
-      else byEntity.set(e.to, [e.from])
-    }
-    const pairs = new Map<string, GraphEdgeInput & { shared: number }>()
-    for (const [, docs] of byEntity) {
-      const uniq = [...new Set(docs)]
-      // A hub entity mentioned by thirty pages would otherwise contribute 435
-      // links that say nothing except "this is a common word".
-      if (uniq.length > 12) continue
-      for (let i = 0; i < uniq.length; i++) {
-        for (let j = i + 1; j < uniq.length; j++) {
-          const a = uniq[i]!
-          const b = uniq[j]!
-          const key = a < b ? `${a} ${b}` : `${b} ${a}`
-          const found = pairs.get(key)
-          if (found) found.shared += 1
-          else pairs.set(key, { from: a, to: b, type: 'SHARES', extractor: 'derived', confidence: 1, shared: 1 })
-        }
-      }
-    }
-    kept = [...pairs.values()]
+    kept = sharedPageEdges(kept)
     outNodes = nodes.filter((n) => n.kind === 'document' && visible(n.id))
   }
 

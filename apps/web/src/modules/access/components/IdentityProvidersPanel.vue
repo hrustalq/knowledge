@@ -130,6 +130,26 @@ function startCreate() {
   open.value = true
 }
 
+function samlForm(p: IdentityProviderView) {
+  return {
+    idpEntityId: p.saml?.idpEntityId ?? '',
+    ssoUrl: p.saml?.ssoUrl ?? '',
+    idpCert: p.saml?.idpCert ?? '',
+    allowIdpInitiated: p.saml?.allowIdpInitiated ?? false,
+  }
+}
+
+function ldapForm(p: IdentityProviderView) {
+  return {
+    ldapUrl: p.ldap?.url ?? '',
+    startTls: p.ldap?.startTls ?? true,
+    bindDn: p.ldap?.bindDn ?? '',
+    bindPassword: '',
+    baseDn: p.ldap?.baseDn ?? '',
+    userFilter: p.ldap?.userFilter ?? '',
+  }
+}
+
 function startEdit(p: IdentityProviderView) {
   editing.value = p
   Object.assign(form, {
@@ -149,18 +169,10 @@ function startEdit(p: IdentityProviderView) {
     enabled: p.enabled,
     showOnLogin: p.showOnLogin,
     platformWide: p.platformWide,
-    idpEntityId: p.saml?.idpEntityId ?? '',
-    ssoUrl: p.saml?.ssoUrl ?? '',
-    idpCert: p.saml?.idpCert ?? '',
-    allowIdpInitiated: p.saml?.allowIdpInitiated ?? false,
+    ...samlForm(p),
     emailAttribute: p.saml?.emailAttribute ?? p.ldap?.emailAttribute ?? '',
     nameAttribute: p.saml?.nameAttribute ?? p.ldap?.nameAttribute ?? '',
-    ldapUrl: p.ldap?.url ?? '',
-    startTls: p.ldap?.startTls ?? true,
-    bindDn: p.ldap?.bindDn ?? '',
-    bindPassword: '',
-    baseDn: p.ldap?.baseDn ?? '',
-    userFilter: p.ldap?.userFilter ?? '',
+    ...ldapForm(p),
   })
   clearSecret.value = false
   open.value = true

@@ -11,30 +11,34 @@ import { AclEventsService } from '../src/permissions/acl-events.service.js';
 import { AccessCacheService, memberCacheKey, scopeCacheKey, type AccessCacheOwner } from '../src/permissions/access-cache.service.js';
 import { AccessCacheInvalidator } from '../src/permissions/access-cache-invalidator.js';
 import { EventsSubscriber } from '../src/events/events.subscriber.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * The process-local access cache (#1652, docs/features/90 phase 2).
  *
  * What is pinned:
- * 1. **The TTL.** A hit inside it, a miss after it, and a load that rejects
- *    leaves nothing behind.
+ * 1. **The TTL.** A hit inside it, a miss at the 5 000 ms boundary, a load that
+ *    rejects leaves nothing behind, and a load that overlapped a drop stores
+ *    nothing.
  * 2. **`ACCESS_CACHE_TTL_MS=0` disables it** — every call loads, nothing stored.
- * 3. **Key isolation.** The membership and scope keys never collide, and a
- *    read-only key and a write key of one person hold their own scopes.
+ * 3. **Key isolation.** The membership and scope keys never collide, a
+ *    read-only key and a write key of one person hold their own scopes, and a
+ *    mixed-case UUID keys as its canonical lower-case form.
  * 4. **`dropWorkspace`** clears every entry of one workspace, both kinds.
- * 5. **`dropUsers`** clears exactly those people in that workspace.
+ * 5. **`dropUsers` / `dropUser`** clear exactly that person — in one workspace,
+ *    or in every one.
  * 6. **A write invalidates in-process**, before it publishes: the writer's own
- *    next read sees the new role, and a rejecting publisher still leaves the
- *    entry dropped.
+ *    next `requireRole` and `scopeFor` see the new role/grant, and a rejecting
+ *    publisher still leaves the entry dropped.
  * 7. **`permissions.changed` drops one person**, not their neighbours.
  * 8. **The invalidator** applies the same rules from the bus, ignores what it
  *    cannot read, and stops on destroy.
  * 9. **`workspaceExists` is never cached** — a tombstone 404s on the next call.
  * 10. **`scopeFor` computes once per key identity**, and a second key computes.
- * 11. **Expired entries are swept** on a store counter, so the map stays the
+ * 11. **Expired entries are swept** on a 256-store cadence, so the map stays the
  *     TTL window instead of everyone the process ever answered for.
- * 12. **Every ACL-checking entrypoint** loads the invalidator and one
- *     `EventsSubscriber`; `learner` is the documented exception.
+ * 12. **Every ACL-checking entrypoint** registers the invalidator and exactly
+ *     one `EventsSubscriber`; `learner` is the documented exception.
  *
  * The counters live on the fake Prisma, and every `findUnique` honours the
  * `where` it was given, so a row for another workspace or user cannot answer.
@@ -219,30 +223,32 @@ function harness(opts: { ttlMs?: number } = {}) {
       ),
     },
     userGroupMember: {
-      findMany: vi.fn(async ({ where }: { where: { userId: string; group: { workspaceId: string } } }) => {
+      findMany: vi.fn(async ({ where, select }: { where: { userId: string; group: { workspaceId: string } }; select?: Select }) => {
         calls.groups += 1;
         return groupMembers
           .filter((m) => m.userId === where.userId && (m.group as { workspaceId: string }).workspaceId === where.group.workspaceId)
-          .map((m) => ({ groupId: m.groupId }));
+          .map((m) => pick({ groupId: m.groupId }, select));
       }),
     },
     accessGrant: {
-      findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
+      findMany: vi.fn(async ({ where, select }: { where: Record<string, unknown>; select?: Select }) => {
         calls.grants += 1;
         const ids = (where.resourceId as { in?: string[] } | undefined)?.in;
-        if (ids) return grants.filter((g) => g.resourceType === where.resourceType && ids.includes(g.resourceId as string));
+        if (ids) return grants.filter((g) => g.resourceType === where.resourceType && ids.includes(g.resourceId as string)).map((g) => pick(g, select));
         // `computeScope`: this workspace, and a grant whose subject is the caller
         // or one of their groups.
         const subjects = (where.OR ?? []) as Array<{ subjectType: string; subjectId: string | { in: string[] } }>;
-        return grants.filter(
-          (g) =>
-            g.workspaceId === where.workspaceId &&
-            subjects.some(
-              (s) =>
-                s.subjectType === g.subjectType &&
-                (typeof s.subjectId === 'string' ? s.subjectId === g.subjectId : s.subjectId.in.includes(g.subjectId as string)),
-            ),
-        );
+        return grants
+          .filter(
+            (g) =>
+              g.workspaceId === where.workspaceId &&
+              subjects.some(
+                (s) =>
+                  s.subjectType === g.subjectType &&
+                  (typeof s.subjectId === 'string' ? s.subjectId === g.subjectId : s.subjectId.in.includes(g.subjectId as string)),
+              ),
+          )
+          .map((g) => pick(g, select));
       }),
     },
     document: {
@@ -297,6 +303,9 @@ function harness(opts: { ttlMs?: number } = {}) {
     permissions,
     events,
     publish,
+    grants,
+    projects,
+    docs,
   };
 }
 
@@ -340,8 +349,9 @@ describe('AccessCacheService.get', () => {
       });
       expect(load).toHaveBeenCalledTimes(2);
 
-      // Expired again, and this time the load fails: the value it would have
-      // replaced is gone too, so the next call is a real load and can succeed.
+      // Expired again, and this time the load fails: the expired entry is
+      // deleted before the load, and nothing is stored for a rejection, so the
+      // next call is a real load and can succeed.
       vi.advanceTimersByTime(5001);
       load.mockRejectedValueOnce(new Error('P1017 connection reset'));
       await expect(cache.get(key, who, load)).rejects.toThrow('P1017');
@@ -363,7 +373,9 @@ describe('AccessCacheService.get', () => {
   });
 
   it('loads every time and stores nothing with ACCESS_CACHE_TTL_MS=0', async () => {
-    const cache = new AccessCacheService({ get: () => 0 } as never);
+    // Also pins the helper every hand-built spec now uses: if it stopped
+    // meaning TTL 0, those specs would silently start caching.
+    const cache = noAccessCache();
     const key = memberCacheKey(WS, ALICE);
     let value = 1;
     const load = vi.fn(async () => value);
@@ -371,6 +383,50 @@ describe('AccessCacheService.get', () => {
     value = 2;
     expect(await cache.get(key, owner(WS, ALICE), load)).toBe(2);
     expect(load).toHaveBeenCalledTimes(2);
+    expect((cache as unknown as { entries: Map<string, unknown> }).entries.size).toBe(0);
+  });
+
+  it('serves the hit until the TTL is reached, then loads at exactly 5 000 ms', async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = new AccessCacheService({ get: () => 5000 } as never);
+      const key = memberCacheKey(WS, ALICE);
+      let loads = 0;
+      const load = vi.fn(async () => (loads += 1));
+      expect(await cache.get(key, owner(WS, ALICE), load)).toBe(1);
+
+      vi.advanceTimersByTime(4999);
+      expect(await cache.get(key, owner(WS, ALICE), load)).toBe(1);
+      expect(load).toHaveBeenCalledTimes(1);
+
+      // The implementation is `Date.now() - at < ttl`: exactly at the TTL the
+      // entry is stale, so an off-by-one that served it would fail here.
+      vi.advanceTimersByTime(1);
+      expect(await cache.get(key, owner(WS, ALICE), load)).toBe(2);
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not store a load that overlapped a drop: the next call re-reads', async () => {
+    const cache = new AccessCacheService({ get: () => 5000 } as never);
+    const key = memberCacheKey(WS, ALICE);
+    let release!: (value: string) => void;
+    const load = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const pending = cache.get(key, owner(WS, ALICE), load);
+    cache.dropWorkspace(WS);
+    release('loaded before the drop');
+    expect(await pending).toBe('loaded before the drop');
+
+    // The value answered the request that had already opened the load, but the
+    // drop's purpose was to retire it: the next request must not inherit it.
+    expect(await reasks(cache, key, owner(WS, ALICE))).toBe(true);
   });
 });
 
@@ -396,6 +452,18 @@ describe('the keys', () => {
     expect(await cache.get(read, who, second)).toEqual({ readOnly: true });
     expect(await cache.get(write, who, second)).toEqual({ readOnly: false });
     expect(second).not.toHaveBeenCalled();
+  });
+
+  it('canonicalises the ids, so a mixed-case UUID is still dropped by the event', async () => {
+    const cache = new AccessCacheService({ get: () => 5000 } as never);
+    const upper = WS.toUpperCase();
+    const key = memberCacheKey(upper, ALICE.toUpperCase());
+    expect(key).toBe(`member:${WS}:${ALICE}`);
+    await cache.get(key, owner(upper, ALICE.toUpperCase()), async () => 'warm');
+    // The frame spells the workspace the way PostgreSQL stores it; an entry
+    // keyed on the caller's casing would survive it.
+    cache.dropWorkspace(WS);
+    expect(await reasks(cache, key, owner(WS, ALICE))).toBe(true);
   });
 });
 
@@ -444,6 +512,28 @@ describe('the drops', () => {
     expect(() => cache.dropUsers(WS, [])).not.toThrow();
     expect(() => cache.dropWorkspace('99999999-9999-4999-8999-999999999999')).not.toThrow();
   });
+
+  it('dropUser clears that person in every workspace and leaves the neighbour', async () => {
+    const cache = new AccessCacheService({ get: () => 5000 } as never);
+    const aliceWS = memberCacheKey(WS, ALICE);
+    const aliceScope = scopeCacheKey(WS, ALICE, 'key-a');
+    const aliceElsewhere = memberCacheKey(WS2, ALICE);
+    const bobWS = memberCacheKey(WS, BOB);
+    const entries: Array<[string, AccessCacheOwner]> = [
+      [aliceWS, owner(WS, ALICE)],
+      [aliceScope, owner(WS, ALICE)],
+      [aliceElsewhere, owner(WS2, ALICE)],
+      [bobWS, owner(WS, BOB)],
+    ];
+    for (const [key, who] of entries) await cache.get(key, who, async () => 'warm');
+
+    cache.dropUser(ALICE);
+
+    expect(await reasks(cache, aliceWS, owner(WS, ALICE))).toBe(true);
+    expect(await reasks(cache, aliceScope, owner(WS, ALICE))).toBe(true);
+    expect(await reasks(cache, aliceElsewhere, owner(WS2, ALICE))).toBe(true);
+    expect(await reasks(cache, bobWS, owner(WS, BOB))).toBe(false);
+  });
 });
 
 describe('the memory ceiling', () => {
@@ -460,9 +550,14 @@ describe('the memory ceiling', () => {
       expect(entries.size).toBe(256);
 
       vi.advanceTimersByTime(5001);
-      for (let i = 0; i < 256; i += 1) {
+      for (let i = 0; i < 255; i += 1) {
         await cache.get(`member:${WS}:next-${i}`, owner(WS, `next-${i}`), async () => i);
       }
+      // 255 stores do not sweep: the cadence is 256, not "every store".
+      expect(entries.size).toBe(511);
+      expect(entries.has(`member:${WS}:0`)).toBe(true);
+
+      await cache.get(`member:${WS}:next-255`, owner(WS, `next-255`), async () => 255);
       // The sweep runs on the 256th store: every value from before the TTL is
       // gone, and the map is exactly the window that is still usable.
       expect(entries.size).toBe(256);
@@ -483,6 +578,9 @@ describe('the membership row', () => {
       email: 'carol@x.test',
       displayName: 'Carol',
     };
+    await expect(request(() => access.requireRole(carol, WS, 'viewer'))).rejects.toBeInstanceOf(ForbiddenException);
+    // "Not a member" is a cached fact: the second refusal answers without a
+    // second read, like a member row would.
     await expect(request(() => access.requireRole(carol, WS, 'viewer'))).rejects.toBeInstanceOf(ForbiddenException);
     // Bob is a member of WS and not of WS2. A `where` that dropped either half
     // of the compound key would answer with Alice's row and let him through.
@@ -510,6 +608,25 @@ describe('a write invalidates this process', () => {
     // The fresh row is cached in its turn.
     await request(() => access.requireRole(alice, WS, 'editor'));
     expect(calls.member).toBe(2);
+  });
+
+  it('recomputes a warmed scope after AclEventsService.changed, so a new grant lands on the next request', async () => {
+    const { permissions, events, grants, calls } = harness();
+    const first = await request(() => permissions.scopeFor(bob, WS));
+    expect(first.denied).toEqual(new Set([HIDDEN_A]));
+    expect(first.granted).toEqual(new Set([HIDDEN_B]));
+
+    // The grant lands in PG; the cached scope still denies the page.
+    grants.push({ workspaceId: WS, resourceType: 'document', resourceId: HIDDEN_A, subjectType: 'user', subjectId: BOB, level: 'view' });
+    const stale = await request(() => permissions.scopeFor(bob, WS));
+    expect(stale).toBe(first);
+    expect(stale.denied).toEqual(new Set([HIDDEN_A]));
+
+    await events.changed(WS);
+    const fresh = await request(() => permissions.scopeFor(bob, WS));
+    expect(fresh.denied).toEqual(new Set());
+    expect(fresh.granted).toEqual(new Set([HIDDEN_A, HIDDEN_B]));
+    expect(calls.grants).toBe(2);
   });
 
   it('permissions.changed drops that person only: another member still reads the cached row', async () => {
@@ -633,11 +750,17 @@ describe('AccessCacheInvalidator', () => {
     // that is what these call directly. `null` is a body a truncated JSON frame
     // leaves, and it must be swallowed by the same guard.
     const apply = (invalidator as unknown as { apply: (event: KnowledgeEvent | null) => void }).apply.bind(invalidator);
+    const dropWorkspace = vi.spyOn(cache, 'dropWorkspace');
+    const dropUsers = vi.spyOn(cache, 'dropUsers');
     expect(() => apply({ type: 'document.updated', workspaceId: WS, at: '' })).not.toThrow();
     expect(() => apply({ type: 'permissions.changed', workspaceId: WS, at: '' })).not.toThrow();
     expect(() => apply({ type: 'acl.changed', workspaceId: '', at: '' })).not.toThrow();
     expect(() => apply({ type: 'permissions.changed', at: '' } as unknown as KnowledgeEvent)).not.toThrow();
     expect(() => apply(null)).not.toThrow();
+    // The id-presence checks are load-bearing: without them an id-less frame
+    // would call a drop with '' and still look harmless on the fixture.
+    expect(dropWorkspace).not.toHaveBeenCalled();
+    expect(dropUsers).not.toHaveBeenCalled();
 
     // Through the subscription the same frames reach the same guard, and none
     // of them drops an entry.
@@ -712,11 +835,15 @@ describe('scopeFor through the cache', () => {
     expect(read.readOnly).toBe(true);
     expect(write.readOnly).toBe(false);
     expect(read).not.toBe(write);
-    expect(calls.member).toBe(5);
+    // Five scope computations, but the membership row is shared by person and
+    // workspace: the session, the read key and the write key all reuse Alice's.
+    expect(calls.member).toBe(3);
+    expect(calls.groups).toBe(5);
     // And each key's own answer is what a repeat read returns.
     expect(await permissions.scopeFor(readKey, WS)).toBe(read);
     expect(await permissions.scopeFor(writeKey, WS)).toBe(write);
-    expect(calls.member).toBe(5);
+    expect(calls.member).toBe(3);
+    expect(calls.groups).toBe(5);
   });
 });
 
@@ -741,20 +868,30 @@ describe('the entrypoints', () => {
     ['mcp', async () => (await import('../src/mcp/mcp.module.js')).McpModule],
     ['git', async () => (await import('../src/git/git.module.js')).GitModule],
   ])(
-    'loads the invalidator and one subscriber in the %s process',
+    'registers the invalidator and exactly one subscriber in the %s process',
     async (_name, root) => {
       const app = await NestFactory.createApplicationContext(await root(), {
+        // The graph only. Instantiating would open a Redis subscriber, and the
+        // stdio MCP entrypoint is designed to boot without Redis — the reason
+        // `EventsSubscriber` no longer awaits its first subscribe. What this
+        // pins is that the module wiring reaches every ACL-checking process.
         preview: true,
         logger: false,
         abortOnError: false,
       });
       try {
-        const metatypes = new Set<unknown>();
+        let invalidators = 0;
+        let subscribers = 0;
         for (const mod of (app as unknown as { container: Container }).container.getModules().values()) {
-          for (const provider of mod.providers.values()) metatypes.add(provider.metatype);
+          for (const provider of mod.providers.values()) {
+            if (provider.metatype === AccessCacheInvalidator) invalidators += 1;
+            else if (provider.metatype === EventsSubscriber) subscribers += 1;
+          }
         }
-        expect(metatypes).toContain(AccessCacheInvalidator);
-        expect(metatypes).toContain(EventsSubscriber);
+        // Counted, not a Set: two providers of the subscriber would collapse to
+        // one member and pass, which is the duplicate connection this guards.
+        expect(invalidators).toBe(1);
+        expect(subscribers).toBe(1);
       } finally {
         await app.close();
       }

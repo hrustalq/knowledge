@@ -8,7 +8,7 @@ answer, and each one is allowed a different kind:
 | [Query cache](#the-web-client-one-client-one-cache)       | Every answer the web app shows, per tab                      | No                     |
 | [Browser HTTP cache](#cache-control-on-every-response)    | Authenticated GETs (revalidated), revisions (for a year)     | No                     |
 | [Redis read cache](#the-redis-read-cache)                 | Scope-free answers: revision bytes, query embeddings, settings | Yes, every process     |
-| [Process-local access cache](#the-process-local-access-cache) | Membership rows and `AccessScope`s of the processes reading them | No, one process and one person |
+| [Process-local access cache](#the-process-local-access-cache) | Membership rows and `AccessScope`s of the processes reading them | No — process-local; every entry keyed on workspace, person and API-key identity |
 | [Service worker](#the-service-worker)                     | The build's code and an offline page                         | No, and no data at all |
 | Published-site render cache                               | Rendered public pages ([44](../features/44-docs-portal.md#the-render-cache)) | Yes, public content only |
 
@@ -228,14 +228,18 @@ the two facts every guard reads, in this process's memory (#1652,
 The scope key carries the API-key identity because `readOnly` comes from the key
 rather than the person: a read-only key and a write key of one person hold
 different scopes, and `session` stands in for a session, which has no key id.
-`get(key, owner, load)` is the whole surface — a hit inside
-`ACCESS_CACHE_TTL_MS` returns the stored value, a miss awaits `load()` and
-stores it with its owner beside it. The owner is what a drop matches on; a key
-string is never parsed. `ACCESS_CACHE_TTL_MS` defaults to `5000` and `0`
-disables the cache: every call loads and nothing is stored. Expired entries are
-swept on every 256th store, so the map holds what the last TTL window asked for
-rather than every person the process ever answered for — without the sweep a TTL
-would only be noticed when that exact key was read again.
+Both ids are canonicalised to lower case: a UUID reaches a route in any casing,
+while PostgreSQL and the event frames spell it lower-case, and an entry keyed on
+the caller's casing could never be dropped by an event. `get(key, owner, load)`
+is the whole surface — a hit inside `ACCESS_CACHE_TTL_MS` returns the stored
+value, a miss awaits `load()` and stores it with its owner beside it. The owner
+is what a drop matches on; a key string is never parsed. `ACCESS_CACHE_TTL_MS`
+defaults to `5000` and `0` disables the cache: every call loads and nothing is
+stored. Expired entries are swept on every 256th store, so under sustained
+traffic the map holds what the last TTL window asked for rather than every
+person the process ever answered for; a process that answers a burst and goes
+idle keeps at most the last 255 stores until its next one. Without the sweep a
+TTL would only be noticed when that exact key was read again.
 
 **Two invalidation paths, both ahead of the code that can fail** (§ *Before
 caching something new* asks for the write site, and these are the two):
@@ -243,7 +247,9 @@ caching something new* asks for the write site, and these are the two):
 - **In-process, at the write.** `AclEventsService.changed` drops every entry of
   the workspace and `permissionsChanged` drops the named people *before* it
   publishes or defers, so the writer's own next read is fresh even when Redis is
-  down.
+  down. A platform-admin flag is person-wide with no workspace to name:
+  `platformAdminChanged` drops that person in every workspace in the writing
+  process, and every other process is bounded there by `ACCESS_CACHE_TTL_MS`.
 - **Cross-process, from the frame.** `AccessCacheInvalidator` subscribes
   `EventsSubscriber.all()` and maps `acl.changed` → the workspace drop,
   `permissions.changed` → that person's entries in that workspace. It ignores
@@ -259,11 +265,13 @@ of phase 0 stays the first layer: a request asks the cache at most once per
 fact, and the cache answers the requests after it.
 
 **The staleness ceiling:** a revocation lands on the next request when the event
-fires; if the frame is missed — Redis down, a process that started after it —
-at most `ACCESS_CACHE_TTL_MS` later. A read already in flight when the drop runs
-can store its answer after it, bounded by the same TTL. That is the trade: two
-reads (`scopeFor` is about five PG reads) become two hits in a five-second
-window, and the events are what keep the window from being the answer.
+fires; if the frame is missed — Redis down, a process that started after it — at
+most `ACCESS_CACHE_TTL_MS` later. A read already in flight when the drop runs
+answers the request that opened it but is not stored — a generation counter
+rejects a value that overlapped a drop — so the next request re-reads. That is
+the trade: the two facts (`scopeFor` is about five PG reads) become two hits in
+a five-second window, and the events are what keep the window from being the
+answer.
 
 ## The service worker
 

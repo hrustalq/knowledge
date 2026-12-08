@@ -54,6 +54,17 @@ export class AclEventsService {
   }
 
   /**
+   * The platform-admin flag is person-wide (#1652): drop this process's entries
+   * for that person in every workspace. `permissions.changed` carries a
+   * workspace and can only name a membership, so a workspace they visit as
+   * admin alone has no frame to send; every other process is bounded there by
+   * `ACCESS_CACHE_TTL_MS`, as it is for any frame it does not hear.
+   */
+  platformAdminChanged(userId: string): void {
+    this.cache.dropUser(userId);
+  }
+
+  /**
    * Tell people they can now open something. `title` is the node's name, which
    * they may read from now on; the row links to the page itself.
    */

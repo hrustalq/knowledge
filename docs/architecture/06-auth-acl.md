@@ -219,7 +219,11 @@ the ids of every restricted node on the page's chain, outermost first.
 once per request — `denied` (restricted nodes the caller holds no grant on) and
 `granted` (nodes they hold any grant on) — and a page is visible iff
 `restricted_by && denied` is empty (GIN index), plus, for a guest, a granted id
-on its chain. It has three spellings — `canSee` (memory), `visibilityWhere`
+on its chain. The answer may come from the process-local cache described in
+[10](10-caching.md#the-process-local-access-cache): an `acl.changed` /
+`permissions.changed` frame drops it, a missed frame bounds it at
+`ACCESS_CACHE_TTL_MS`, and `workspaceExists` is still read uncached on every
+request. It has three spellings — `canSee` (memory), `visibilityWhere`
 (Prisma) and `visibilitySql` (raw) — kept adjacent and pinned against each
 other in `test/permissions.spec.ts`. **Every service method that returns pages
 takes a required `AccessScope`**, so a new call site cannot forget it.

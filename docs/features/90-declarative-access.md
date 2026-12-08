@@ -201,23 +201,32 @@ nothing else:
 
 `get(key, owner, load)` is the whole surface: a hit inside `ACCESS_CACHE_TTL_MS` (default `5000`,
 `0` disables the cache) returns the stored value; a miss awaits `load()`, stores it with `owner`
-beside it and returns it. A drop matches on `owner`; no key string is ever parsed. `0` is the off
-switch — every call loads and nothing is stored, so the cache is invisible when disabled. Expired
-entries are swept on every 256th store, so the map stays the TTL window instead of growing with
-every person the process ever answered for.
+beside it and returns it. A drop matches on `owner`; no key string is ever parsed, and both ids are
+canonicalised to lower case, because a UUID reaches a route in any casing while PostgreSQL and the
+event frames spell it lower-case. `0` is the off switch — every call loads and nothing is stored,
+so the cache is invisible when disabled. Expired entries are swept on every 256th store, so under
+sustained traffic the map stays the TTL window instead of growing with every person the process
+ever answered for (a burst followed by idle keeps at most the last 255 stores). A load that started
+before a drop answers the request that opened it but is not stored — a generation counter rejects a
+value that overlapped a drop — so the next request re-reads.
 
 - **The memo stays first.** `memoMember` / `memoScope` are unchanged; the cache sits *inside* the
-  loader closure they are given, so a request still asks it at most once per fact and phase 0's
-  "one read per request" holds. The worker and the stdio MCP process have no memo and now ask the
-  cache directly; the learner reads its scope through `acl-read.ts` and never touches this cache.
+  loader closure they are given, so a request still asks it at most once per fact. `computeScope`'s
+  membership read now goes through the same `memoMember` and `memberCacheKey` as `requireRole`, so
+  a guarded request reads the row once even cold and phase 0's "one read per request" holds. The
+  worker and the stdio MCP process have no memo and now ask the cache directly; the learner reads
+  its scope through `acl-read.ts` and never touches this cache.
 - **In-process, before publishing.** `AclEventsService.changed` drops the workspace and
   `permissionsChanged` drops the named people *before* it publishes or defers, so the writer's
-  own next read is fresh even when Redis is down or the frame is lost.
+  own next read is fresh even when Redis is down or the frame is lost. A platform-admin flag is
+  person-wide with no workspace to name: `platformAdminChanged` drops that person in every
+  workspace in the writing process, and every other process is bounded there by
+  `ACCESS_CACHE_TTL_MS`.
 - **Cross-process, from the frame.** `AccessCacheInvalidator` subscribes
   `EventsSubscriber.all()` in `onModuleInit` and unsubscribes in `onModuleDestroy`; it maps
   `acl.changed` → every entry of that workspace, and `permissions.changed` → that person's entries
-  in that workspace. Any other frame, and a frame missing what it names, is logged and skipped —
-  it never throws into the subscriber, because one exception would silence every later
+  in that workspace. Any other frame is skipped; a frame missing what it names is logged and
+  skipped. It never throws into the subscriber, because one exception would silence every later
   invalidation in the process. A drop of keys nothing holds is a no-op, so a repeated frame is
   harmless.
 - **Placement.** The cache is provided and exported by `AuthCoreModule` — its first reader is
@@ -233,9 +242,12 @@ every person the process ever answered for.
 
 The ceiling: a revocation lands on the next request when the event fires; if the event is missed
 (Redis down, a process that started after the frame), at most `ACCESS_CACHE_TTL_MS` later. A read
-already in flight when the drop runs can store its answer after it, and the same TTL bounds that.
-`test/access-cache.spec.ts` pins the hit / miss / expiry / rejection path, the `0` switch, key
-isolation, both drops, the drop-before-publish order, the invalidator's frames, the uncached
+already in flight when the drop runs answers the request that opened it but is not stored, so the
+next request reloads. A platform-admin change has no cross-process frame, because
+`permissions.changed` names a workspace and a membership: the writing process drops the person
+everywhere, and every other process is TTL-bound. `test/access-cache.spec.ts` pins the hit / miss /
+boundary / expiry / rejection path, the in-flight drop, the `0` switch, key isolation and id
+casing, all three drops, the drop-before-publish order, the invalidator's frames, the uncached
 tombstone, `scopeFor`'s counts and the four entrypoint graphs.
 
 ## Phase 3 — policy caches across processes (#1653)
@@ -265,6 +277,8 @@ WebSocket gateway see a grant change on the next frame; it therefore asks `scope
 `withoutAccessContext`, because a connection outlives the request that opened it and answering from
 that request's memo would freeze the first frame's scope for the life of the stream. That bypasses
 the memo but not phase 2's cache, which is safe because the same `acl.changed` frame drops both.
+When the frame is missed, the stream's re-read can hit a phase-2 entry up to `ACCESS_CACHE_TTL_MS`
+old, so its ceiling is roughly the sum of the two TTLs; when the frame arrives, both drop at once.
 That TTL is the stream's own, from [48](48-page-permissions.md) — this phase adds no variable and
 only keeps the stream out of the request memo.
 

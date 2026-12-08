@@ -41,6 +41,10 @@ const SWEEP_EVERY = 256;
  * A `null` membership row is a fact and is cached like any other value; a
  * rejected load is not, so a transient PostgreSQL failure costs one call
  * instead of the whole TTL.
+ *
+ * A drop bumps a generation. A load that started before the drop returns its
+ * value to the caller that asked, but is not stored: the next call loads again
+ * instead of inheriting an answer the drop was meant to retire.
  */
 @Injectable()
 export class AccessCacheService {
@@ -48,6 +52,8 @@ export class AccessCacheService {
   private readonly ttlMs: number;
   /** Stores since the last sweep — see `SWEEP_EVERY` and `sweepExpired`. */
   private stores = 0;
+  /** Bumped by every drop; a load spanning one must not store its value. */
+  private generation = 0;
 
   constructor(config: ConfigService<Env, true>) {
     this.ttlMs = config.get('ACCESS_CACHE_TTL_MS', { infer: true });
@@ -60,7 +66,8 @@ export class AccessCacheService {
    * `owner` is what a drop matches on; it is never derived from `key`. A
    * rejected `load()` propagates and stores nothing — not even the expired
    * entry it replaced. With `ACCESS_CACHE_TTL_MS=0` every call loads and
-   * nothing is stored, so the cache is invisible when disabled.
+   * nothing is stored, so the cache is invisible when disabled. A value whose
+   * load overlapped a drop is returned but not stored.
    */
   async get<T>(key: string, owner: AccessCacheOwner, load: () => Promise<T>): Promise<T> {
     if (this.ttlMs === 0) return load();
@@ -71,8 +78,17 @@ export class AccessCacheService {
       // must leave no entry behind at all.
       this.entries.delete(key);
     }
+    // Read before the await: a drop that lands while the load is in flight is
+    // exactly the answer the drop was retiring, so it must not be stored.
+    const generation = this.generation;
     const value = await load();
-    this.entries.set(key, { ...owner, value, at: Date.now() });
+    if (generation !== this.generation) return value;
+    this.entries.set(key, {
+      workspaceId: owner.workspaceId.toLowerCase(),
+      userId: owner.userId.toLowerCase(),
+      value,
+      at: Date.now(),
+    });
     if (++this.stores >= SWEEP_EVERY) {
       this.stores = 0;
       this.sweepExpired();
@@ -82,8 +98,10 @@ export class AccessCacheService {
 
   /** Every entry of one workspace, both kinds — what `acl.changed` invalidates. */
   dropWorkspace(workspaceId: string): void {
+    this.generation += 1;
+    const id = workspaceId.toLowerCase();
     for (const [key, entry] of this.entries) {
-      if (entry.workspaceId === workspaceId) this.entries.delete(key);
+      if (entry.workspaceId === id) this.entries.delete(key);
     }
   }
 
@@ -93,9 +111,25 @@ export class AccessCacheService {
    * workspace, and the same person's entry in another workspace, survive.
    */
   dropUsers(workspaceId: string, userIds: readonly string[]): void {
-    const users = new Set(userIds);
+    this.generation += 1;
+    const workspace = workspaceId.toLowerCase();
+    const users = new Set(userIds.map((id) => id.toLowerCase()));
     for (const [key, entry] of this.entries) {
-      if (entry.workspaceId === workspaceId && users.has(entry.userId)) this.entries.delete(key);
+      if (entry.workspaceId === workspace && users.has(entry.userId)) this.entries.delete(key);
+    }
+  }
+
+  /**
+   * Every workspace's entries for one person — a person-wide change, such as a
+   * platform-admin flag, has no workspace to name. Cross-process invalidation
+   * has no frame for this shape, so another process is bounded by the TTL;
+   * `AclEventsService.platformAdminChanged` owns that call.
+   */
+  dropUser(userId: string): void {
+    this.generation += 1;
+    const id = userId.toLowerCase();
+    for (const [key, entry] of this.entries) {
+      if (entry.userId === id) this.entries.delete(key);
     }
   }
 
@@ -117,10 +151,13 @@ export class AccessCacheService {
  * `member:{workspaceId}:{userId}` — the membership row the workspace gate reads.
  *
  * Exported so no caller spells the key differently. A drop matches on the
- * owner stored beside the value, so the format is not parsed anywhere.
+ * owner stored beside the value, so the format is not parsed anywhere. Both ids
+ * are lower-cased: a UUID reaches a route in any casing, while PostgreSQL and
+ * the event frames spell it canonical lower-case, and an entry keyed on the
+ * caller's casing could never be dropped by an event.
  */
 export function memberCacheKey(workspaceId: string, userId: string): string {
-  return `member:${workspaceId}:${userId}`;
+  return `member:${workspaceId.toLowerCase()}:${userId.toLowerCase()}`;
 }
 
 /**
@@ -129,8 +166,9 @@ export function memberCacheKey(workspaceId: string, userId: string): string {
  * The key identity is part of the key because `readOnly` comes from the key
  * rather than the user: a read-only key and a write key of one person hold
  * different scopes and must not answer for each other. A session has no key
- * id, so the literal `session` stands in its place.
+ * id, so the literal `session` stands in its place. The ids are lower-cased for
+ * the reason `memberCacheKey` gives.
  */
 export function scopeCacheKey(workspaceId: string, userId: string, apiKeyId: string | null): string {
-  return `scope:${workspaceId}:${userId}:${apiKeyId ?? 'session'}`;
+  return `scope:${workspaceId.toLowerCase()}:${userId.toLowerCase()}:${apiKeyId?.toLowerCase() ?? 'session'}`;
 }

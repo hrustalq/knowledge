@@ -79,20 +79,24 @@ describe('EventsSubscriber.stream', () => {
 describe('UsersService.update', () => {
   function users(isAdmin: boolean) {
     const permissionsChanged = vi.fn();
+    // The person-wide drop (#1652): the cached scope carries `bypass` for a
+    // platform admin in workspaces they hold no membership in.
+    const platformAdminChanged = vi.fn();
     const row = { id: ADA, isAdmin, displayName: 'Ada', disabledAt: null, memberships: [{ workspaceId: WS }, { workspaceId: OTHER }] };
     const prisma = {
       user: { findUnique: vi.fn(async () => row), update: vi.fn(async ({ data }: { data: object }) => ({ ...row, ...data })) },
       session: { findFirst: vi.fn(async () => null) },
       withTransaction: async (fn: () => Promise<unknown>) => fn(),
     };
-    const service = new UsersService(prisma as never, {} as never, {} as never, {} as never, { record: vi.fn() } as never, { permissionsChanged } as never);
+    const service = new UsersService(prisma as never, {} as never, {} as never, {} as never, { record: vi.fn() } as never, { permissionsChanged, platformAdminChanged } as never);
     Object.assign(service, { toSummary: () => ({}) });
-    return { service, permissionsChanged };
+    return { service, permissionsChanged, platformAdminChanged };
   }
 
-  it('a platform-admin flip tells every workspace the person belongs to; anything else tells none', async () => {
+  it('a platform-admin flip drops that person everywhere and tells every workspace they belong to', async () => {
     const flipped = users(true);
     await flipped.service.update({ userId: BOB } as never, ADA, { isAdmin: false });
+    expect(flipped.platformAdminChanged.mock.calls).toEqual([[ADA]]);
     expect(flipped.permissionsChanged.mock.calls).toEqual([
       [WS, [ADA]],
       [OTHER, [ADA]],
@@ -100,6 +104,7 @@ describe('UsersService.update', () => {
 
     const same = users(true);
     await same.service.update({ userId: BOB } as never, ADA, { isAdmin: true, displayName: 'Ada L.' });
+    expect(same.platformAdminChanged).not.toHaveBeenCalled();
     expect(same.permissionsChanged).not.toHaveBeenCalled();
   });
 });

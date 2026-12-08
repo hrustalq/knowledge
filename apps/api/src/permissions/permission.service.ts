@@ -14,8 +14,8 @@ import type { Env } from '../config/env.js';
 import type { DocumentAclFilter } from '../common/document-acl.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccessService } from '../auth/access.service.js';
-import { memoScope } from '../auth/access-context.js';
-import { AccessCacheService, scopeCacheKey } from './access-cache.service.js';
+import { memoMember, memoScope } from '../auth/access-context.js';
+import { AccessCacheService, memberCacheKey, scopeCacheKey } from './access-cache.service.js';
 import { AuditService } from '../auth/audit.service.js';
 import { EditingPolicyService } from '../auth/editing-policy.service.js';
 import { ROLE_ORDER, type Principal } from '../auth/principal.js';
@@ -104,8 +104,10 @@ export class PermissionService {
   }
 
   /**
-   * The computation behind `scopeFor`. Three small reads: the membership,
-   * their groups, and the restricted nodes against their grants.
+   * The computation behind `scopeFor`. The membership arrives through the same
+   * memo and cache key `requireRole` uses — so a guarded request reads it once,
+   * cold or warm — then their groups, then the restricted nodes against their
+   * grants.
    */
   private async computeScope(principal: Principal, workspaceId: string): Promise<AccessScope> {
     // A capture key reads like a read key; `requireResource` lifts it for the
@@ -124,10 +126,16 @@ export class PermissionService {
         granted: new Set(),
       };
     }
-    const member = await this.prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId, userId: principal.userId } },
-      select: { role: true },
-    });
+    // No `select`: `requireRole` reads `trustedOperator` and the capabilities
+    // from the row it gets out of the same entry, so a role-only row written
+    // here would hand the guard a row with those columns missing.
+    const member = await memoMember(principal, workspaceId, () =>
+      this.cache.get(memberCacheKey(workspaceId, principal.userId), { workspaceId, userId: principal.userId }, () =>
+        this.prisma.workspaceMember.findUnique({
+          where: { workspaceId_userId: { workspaceId, userId: principal.userId } },
+        }),
+      ),
+    );
     if (!member && !principal.isAdmin) throw new ForbiddenException(t('error.auth.notMember', { workspaceId }));
     const role = (member?.role as WorkspaceRole | undefined) ?? null;
 

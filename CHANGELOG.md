@@ -37,7 +37,11 @@ in the pull request that introduces them — see
   or git process trusts a cached membership row and `AccessScope`. A grant or role change
   drops it at once — locally at the write and in every other process from the existing
   ACL events — so expect no migration and no visible change; the knob is the ceiling for a
-  missed event, and `0` restores a PostgreSQL read per check.
+  missed event, and `0` restores a PostgreSQL read per check. A platform-admin flag change
+  drops the person in the writing process; other processes wait out that TTL, because the
+  frame it sends names a workspace membership. The subscriber this needs now rides every
+  ACL-checking graph and no longer holds a process's boot while Redis is unreachable, so
+  the stdio MCP entrypoint starts without Redis as documented.
 
 ## [0.67.0] — 2026-12-07
 

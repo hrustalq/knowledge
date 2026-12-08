@@ -265,9 +265,6 @@ function fakePrisma(seed: Seed = {}) {
             .filter((c) => where?.scopeId === undefined || c.scopeId === where.scopeId)
             .map((c) => pick(c, select)),
       ),
-      count: vi.fn(async ({ where }: { where?: { connectorId?: string } } = {}) =>
-        connectors.filter((c) => !where?.connectorId || c.id === where.connectorId).length,
-      ),
       updateMany: vi.fn(async ({ where, data }: { where: { scopeId: string }; data: Record<string, unknown> }) => {
         let count = 0;
         for (const c of connectors) {
@@ -530,7 +527,7 @@ describe('preview (#1676)', () => {
     // A Confluence connection has no repository namespace to scope.
     await expect(
       scopes.create(CONN_G, { kind: 'confluence' as never, scopeType: 'org', externalId: 'acme', projectId: PROJECT }, null),
-    ).rejects.toThrow(/error\.connector/);
+    ).rejects.toThrow(/error\.connector\.connectionMismatch/);
   });
 });
 

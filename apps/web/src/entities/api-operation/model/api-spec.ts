@@ -1,3 +1,4 @@
+import { isRecord } from '@knowledge/utils/is-record'
 /**
  * Reading an API spec for the reference view (#78, phase 3). Pure, so it is
  * unit-tested and has no opinion about rendering.
@@ -16,9 +17,6 @@ type Json = Record<string, unknown>
 /** How deep the schema tree opens before it stops. */
 export const SCHEMA_DEPTH = 6
 
-export function isObject(v: unknown): v is Json {
-  return typeof v === 'object' && v !== null && !Array.isArray(v)
-}
 
 function str(v: unknown): string | null {
   if (typeof v === 'number') return String(v)
@@ -33,7 +31,7 @@ export function resolvePointer(doc: unknown, pointer: string): unknown {
   for (const raw of segments) {
     const key = raw.replace(/~1/g, '/').replace(/~0/g, '~')
     if (Array.isArray(node)) node = node[Number(key)]
-    else if (isObject(node)) node = node[key]
+    else if (isRecord(node)) node = node[key]
     else return null
     if (node === undefined) return null
   }
@@ -45,7 +43,7 @@ export function deref(doc: unknown, node: unknown, chain: readonly string[] = []
   let ref: string | null = null
   let current = node
   const seen = new Set(chain)
-  while (isObject(current) && typeof current.$ref === 'string') {
+  while (isRecord(current) && typeof current.$ref === 'string') {
     ref = current.$ref
     if (seen.has(ref)) return { node: null, ref, cycle: true }
     seen.add(ref)
@@ -96,7 +94,7 @@ export interface SchemaCount {
 /** The root of a schema as nodes — its properties, or its items' properties. */
 export function schemaTree(doc: unknown, schema: unknown, chain: readonly string[] = [], depth = 0): SchemaNode[] {
   const { node, ref, cycle } = deref(doc, schema, chain)
-  if (cycle || !isObject(node)) return []
+  if (cycle || !isRecord(node)) return []
   const nextChain = ref ? [...chain, ref] : chain
   // allOf merges into one object; oneOf / anyOf show each variant.
   if (Array.isArray(node.allOf)) {
@@ -114,7 +112,7 @@ export function schemaTree(doc: unknown, schema: unknown, chain: readonly string
     return schemaTree(doc, node.items, nextChain, depth)
   }
   const required = new Set(Array.isArray(node.required) ? node.required.map(String) : [])
-  const props = isObject(node.properties) ? node.properties : {}
+  const props = isRecord(node.properties) ? node.properties : {}
   return Object.entries(props).map(([name, value]) => child(doc, name, value, required.has(name), nextChain, depth))
 }
 
@@ -128,7 +126,7 @@ function child(
   refOverride: string | null = null,
 ): SchemaNode {
   const { node, ref, cycle } = deref(doc, value, chain)
-  const n = isObject(node) ? node : {}
+  const n = isRecord(node) ? node : {}
   const opens = !cycle && hasChildren(doc, n, ref ? [...chain, ref] : chain)
   const truncated = opens && depth + 1 >= SCHEMA_DEPTH
   // A recursion is counted from a fresh walk: the ref it repeats is the one it would open.
@@ -165,7 +163,7 @@ export function expandRecursive(doc: unknown, node: SchemaNode): SchemaNode[] {
 /** How much a node holds, without walking below its first level. */
 function countOf(doc: unknown, schema: unknown, chain: readonly string[], array = false): SchemaCount | null {
   const { node, ref, cycle } = deref(doc, schema, chain)
-  if (cycle || !isObject(node)) return null
+  if (cycle || !isRecord(node)) return null
   const next = ref ? [...chain, ref] : chain
   for (const key of ['oneOf', 'anyOf'] as const) {
     if (Array.isArray(node[key]) && node[key].length) return { kind: 'variants', n: node[key].length, array }
@@ -173,7 +171,7 @@ function countOf(doc: unknown, schema: unknown, chain: readonly string[], array 
   if (node.type === 'array' || (node.items !== undefined && !node.properties)) {
     return array ? null : countOf(doc, node.items, next, true)
   }
-  let n = isObject(node.properties) ? Object.keys(node.properties).length : 0
+  let n = isRecord(node.properties) ? Object.keys(node.properties).length : 0
   if (Array.isArray(node.allOf)) {
     for (const part of node.allOf) {
       const c = countOf(doc, part, next)
@@ -184,11 +182,11 @@ function countOf(doc: unknown, schema: unknown, chain: readonly string[], array 
 }
 
 function hasChildren(doc: unknown, node: Json, chain: readonly string[]): boolean {
-  if (isObject(node.properties) && Object.keys(node.properties).length > 0) return true
+  if (isRecord(node.properties) && Object.keys(node.properties).length > 0) return true
   if (Array.isArray(node.allOf) || Array.isArray(node.oneOf) || Array.isArray(node.anyOf)) return true
   if (node.items !== undefined) {
     const { node: items, cycle } = deref(doc, node.items, chain)
-    return cycle || (isObject(items) && hasChildren(doc, items, chain))
+    return cycle || (isRecord(items) && hasChildren(doc, items, chain))
   }
   return false
 }
@@ -196,17 +194,17 @@ function hasChildren(doc: unknown, node: Json, chain: readonly string[]): boolea
 /** `string<date-time>`, `array<User>`, `integer | null`. */
 export function typeLabel(doc: unknown, schema: unknown, chain: readonly string[] = []): string {
   const { node, ref } = deref(doc, schema, chain)
-  if (!isObject(node)) return refName(ref) ?? 'any'
+  if (!isRecord(node)) return refName(ref) ?? 'any'
   if (Array.isArray(node.oneOf)) return 'oneOf'
   if (Array.isArray(node.anyOf)) return 'anyOf'
   if (Array.isArray(node.allOf)) return refName(ref) ?? 'object'
   const type = Array.isArray(node.type) ? node.type.join(' | ') : str(node.type)
   if (type === 'array') {
     const items = deref(doc, node.items, chain)
-    return `array<${refName(items.ref) ?? (isObject(items.node) ? typeLabel(doc, items.node, chain) : 'any')}>`
+    return `array<${refName(items.ref) ?? (isRecord(items.node) ? typeLabel(doc, items.node, chain) : 'any')}>`
   }
   const format = str(node.format)
-  const base = type ?? (isObject(node.properties) ? 'object' : 'any')
+  const base = type ?? (isRecord(node.properties) ? 'object' : 'any')
   return `${ref && base === 'object' ? (refName(ref) ?? base) : base}${format ? `<${format}>` : ''}`
 }
 
@@ -265,7 +263,7 @@ export interface OperationView {
 /** One operation, read out of the spec by the pointer its row carries. */
 export function operationView(doc: Json, op: ApiOperationInfo): OperationView | null {
   const raw = deref(doc, resolvePointer(doc, op.pointer)).node
-  if (!isObject(raw)) return null
+  if (!isRecord(raw)) return null
   const base = {
     protocol: op.protocol,
     method: op.method,
@@ -280,10 +278,10 @@ export function operationView(doc: Json, op: ApiOperationInfo): OperationView | 
   }
   // Path-level parameters apply unless the operation redeclares the same name + in.
   const pathItem = resolvePointer(doc, op.pointer.slice(0, op.pointer.lastIndexOf('/')))
-  const own = asArray(raw.parameters).map((p) => deref(doc, p).node).filter(isObject)
-  const inherited = asArray(isObject(pathItem) ? pathItem.parameters : undefined)
+  const own = asArray(raw.parameters).map((p) => deref(doc, p).node).filter(isRecord)
+  const inherited = asArray(isRecord(pathItem) ? pathItem.parameters : undefined)
     .map((p) => deref(doc, p).node)
-    .filter(isObject)
+    .filter(isRecord)
     .filter((p) => !own.some((o) => o.name === p.name && o.in === p.in))
   const parameters = [...inherited, ...own].map((p) => ({
     name: str(p.name) ?? '',
@@ -297,23 +295,23 @@ export function operationView(doc: Json, op: ApiOperationInfo): OperationView | 
     enumValues: enumOf(doc, p.schema),
   }))
   const body = deref(doc, raw.requestBody).node
-  const responses = isObject(raw.responses)
+  const responses = isRecord(raw.responses)
     ? Object.entries(raw.responses).map(([status, r]) => {
         const res = deref(doc, r).node
         return {
           status,
-          description: isObject(res) ? str(res.description) : null,
-          contents: contentsOf(isObject(res) ? res.content : undefined),
+          description: isRecord(res) ? str(res.description) : null,
+          contents: contentsOf(isRecord(res) ? res.content : undefined),
         }
       })
     : []
   const security = (Array.isArray(raw.security) ? raw.security : asArray(doc.security))
-    .filter(isObject)
+    .filter(isRecord)
     .flatMap((s) => Object.keys(s))
   return {
     ...base,
     parameters,
-    requestBody: isObject(body)
+    requestBody: isRecord(body)
       ? { required: body.required === true, description: str(body.description), contents: contentsOf(body.content) }
       : null,
     responses,
@@ -325,9 +323,9 @@ export function operationView(doc: Json, op: ApiOperationInfo): OperationView | 
 /** An example the spec states. Unlike a sample's filler, never invented from the type. */
 function paramExample(doc: Json, p: Json): string | null {
   const schema = deref(doc, p.schema).node
-  const examples = isObject(p.examples) ? Object.values(p.examples).find(isObject)?.value : undefined
+  const examples = isRecord(p.examples) ? Object.values(p.examples).find(isRecord)?.value : undefined
   // A 3.0 schema's `example` arrives as 3.1 `examples: [...]` after the server's upgrade.
-  const own = isObject(schema)
+  const own = isRecord(schema)
     ? [schema.example, Array.isArray(schema.examples) ? schema.examples[0] : undefined, schema.default, Array.isArray(schema.enum) ? schema.enum[0] : undefined]
     : []
   const candidates = [p.example, examples, ...own]
@@ -337,7 +335,7 @@ function paramExample(doc: Json, p: Json): string | null {
 
 function enumOf(doc: Json, schema: unknown): string[] {
   const node = deref(doc, schema).node
-  return isObject(node) && Array.isArray(node.enum) ? node.enum.slice(0, 50).map(String) : []
+  return isRecord(node) && Array.isArray(node.enum) ? node.enum.slice(0, 50).map(String) : []
 }
 
 function asyncMessages(doc: Json, raw: Json, op: ApiOperationInfo): MessageView[] {
@@ -345,14 +343,14 @@ function asyncMessages(doc: Json, raw: Json, op: ApiOperationInfo): MessageView[
   // operation, else on its channel. A channel row's pointer is the channel.
   const out: unknown[] = []
   const message = deref(doc, raw.message).node
-  if (isObject(message)) out.push(...(Array.isArray(message.oneOf) ? message.oneOf : [message]))
+  if (isRecord(message)) out.push(...(Array.isArray(message.oneOf) ? message.oneOf : [message]))
   const channel = deref(doc, raw.channel).node
-  const named = isObject(raw.messages) ? raw.messages : isObject(channel) && isObject(channel.messages) ? channel.messages : null
+  const named = isRecord(raw.messages) ? raw.messages : isRecord(channel) && isRecord(channel.messages) ? channel.messages : null
   if (named) out.push(...(Array.isArray(named) ? named : Object.values(named)))
-  if (out.length === 0 && op.method === null && isObject(raw.messages)) out.push(...Object.values(raw.messages))
+  if (out.length === 0 && op.method === null && isRecord(raw.messages)) out.push(...Object.values(raw.messages))
   return out
     .map((m) => deref(doc, m).node)
-    .filter(isObject)
+    .filter(isRecord)
     .map((m) => ({
       name: str(m.name) ?? str(m.title),
       summary: str(m.summary),
@@ -362,18 +360,18 @@ function asyncMessages(doc: Json, raw: Json, op: ApiOperationInfo): MessageView[
 }
 
 function contentsOf(content: unknown): ContentView[] {
-  if (!isObject(content)) return []
+  if (!isRecord(content)) return []
   return Object.entries(content).map(([mediaType, media]) => ({
     mediaType,
-    schema: isObject(media) ? media.schema : undefined,
-    example: isObject(media) ? (media.example ?? firstExample(media.examples)) : undefined,
+    schema: isRecord(media) ? media.schema : undefined,
+    example: isRecord(media) ? (media.example ?? firstExample(media.examples)) : undefined,
   }))
 }
 
 function firstExample(examples: unknown): unknown {
-  if (!isObject(examples)) return undefined
+  if (!isRecord(examples)) return undefined
   const first = Object.values(examples)[0]
-  return isObject(first) ? first.value : undefined
+  return isRecord(first) ? first.value : undefined
 }
 
 function asArray(v: unknown): unknown[] {
@@ -395,10 +393,10 @@ export function groupByTag<T extends { tags: string[] }>(ops: T[]): Array<{ tag:
 /** Server URLs: OpenAPI's array, or AsyncAPI's map (`host` in 3.x, `url` in 2.x). */
 export function serversOf(doc: Json): string[] {
   const s = doc.servers
-  if (Array.isArray(s)) return s.filter(isObject).map((x) => str(x.url)).filter((u): u is string => !!u)
-  if (isObject(s)) {
+  if (Array.isArray(s)) return s.filter(isRecord).map((x) => str(x.url)).filter((u): u is string => !!u)
+  if (isRecord(s)) {
     return Object.values(s)
-      .filter(isObject)
+      .filter(isRecord)
       .map((x) => str(x.url) ?? [str(x.protocol), str(x.host)].filter(Boolean).join('://'))
       .filter((u): u is string => !!u)
   }

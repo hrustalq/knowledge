@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AssistantWebSource, WebAccessDenial, WebAccessMode } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import type { Env } from '../config/env.js';
 import { SourcePolicyService } from '../ai/source-policy.service.js';
 import { readCapped } from '../common/read-capped.js';
@@ -107,7 +108,7 @@ export class WebResearchService {
       // SearXNG scrapes upstream engines and can be rate-limited or blocked by
       // them: free in money, not free in reliability. The model is told which
       // it is, so it can fall back to the workspace rather than retry blindly.
-      this.logger.warn(`web_search failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(`web_search failed: ${errorText(err)}`);
       return fail(t('error.web.searchFailed'));
     }
 
@@ -233,7 +234,7 @@ export class WebResearchService {
       // Counted off the stream, in bytes; a cut mid-sequence leaves one replacement char the extractor never minds.
       bytes = (await readCapped(response, maxBytes)).bytes;
     } catch (err) {
-      return fail(t('error.web.fetchFailed', { error: err instanceof Error ? err.message : String(err) }));
+      return fail(t('error.web.fetchFailed', { error: errorText(err) }));
     }
 
     // What arrived decides how it is read (docs/features/29), because the two
@@ -275,7 +276,7 @@ export class WebResearchService {
         }
       } catch (err) {
         return fail(
-          t('error.web.fetchPdf', { error: err instanceof Error ? err.message : String(err) }),
+          t('error.web.fetchPdf', { error: errorText(err) }),
         );
       }
     } else {

@@ -8,6 +8,7 @@ import type {
   WorkItemHandoffInput,
   WorkItemSourceKind,
 } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { ActivityService } from '../../activity/activity.service.js';
 import type { Principal } from '../../auth/principal.js';
 import { asLocale } from '../../i18n/locale.js';
@@ -163,7 +164,7 @@ export class WorkItemHandoffService {
   async putRoute(projectId: string, input: PutTrackerRouteInput, actorId: string): Promise<TrackerRouteInfo> {
     const project = await this.prisma.project.findUniqueOrThrow({ where: { id: projectId }, select: { workspaceId: true } });
     const { row, tracker } = await this.requireTracker(project.workspaceId, input.connectorId);
-    const boardUrl = input.boardUrl?.trim() || null;
+    const boardUrl = blankToNull(input.boardUrl);
     let board: { nodeId: string; fieldId: string } | null = null;
     if (boardUrl) {
       if (!tracker.resolveBoard) throw new BadRequestException(t('error.workItem.boardNeedsGithub'));
@@ -172,7 +173,7 @@ export class WorkItemHandoffService {
     const data = {
       connectorId: row.id,
       externalProject: input.externalProject?.trim().toUpperCase() || null,
-      issueType: input.issueType?.trim() || null,
+      issueType: blankToNull(input.issueType),
       boardUrl,
       boardNodeId: board?.nodeId ?? null,
       boardFieldId: board?.fieldId ?? null,

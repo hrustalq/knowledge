@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { stringArray } from '@knowledge/utils/string-array';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { t } from '../i18n/t.js';
 import { FILE_DOCUMENT_PREFIX } from './memory-files.js';
@@ -100,7 +101,7 @@ export function resolveObservationScopes(tags: string[], requested?: Observation
 }
 
 const cleanNames = (names: unknown[]): string[] =>
-  [...new Set(names.filter((x): x is string => typeof x === 'string').map((x) => x.trim().slice(0, MAX_ENTITY_CHARS)).filter(Boolean))].slice(0, MAX_ENTITIES);
+  [...new Set(stringArray(names).map((x) => x.trim().slice(0, MAX_ENTITY_CHARS)).filter(Boolean))].slice(0, MAX_ENTITIES);
 
 const dateOf = (value: unknown): Date | null => {
   if (typeof value !== 'string' || !value) return null;

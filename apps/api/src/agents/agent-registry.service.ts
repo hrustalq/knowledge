@@ -10,6 +10,7 @@ import {
   type AiPurpose,
   type ModelTier,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiConfigService, type ResolvedAiConfig } from '../ai/ai-config.service.js';
@@ -202,6 +203,6 @@ export class AgentRegistryService {
  */
 function readStrings(value: unknown): string[] | null {
   if (!Array.isArray(value)) return null;
-  const strings = value.filter((v): v is string => typeof v === 'string');
+  const strings = stringArray(value);
   return strings.length === value.length ? strings : null;
 }

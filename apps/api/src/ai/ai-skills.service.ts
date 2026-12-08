@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { stringArray } from '@knowledge/utils/string-array';
 import { projectScope, scopeWhere } from '../projects/methodology-scope.js';
 import { ConfigService } from '@nestjs/config';
 import type { AiSkill } from '@prisma/client';
@@ -343,7 +344,7 @@ function matchesTrigger(skill: AiSkill, haystack: string): boolean {
 
 /** `triggers` is Json (the schema uses no Postgres arrays) — read it defensively. */
 function readTriggers(raw: unknown): string[] {
-  return Array.isArray(raw) ? raw.filter((t): t is string => typeof t === 'string') : [];
+  return stringArray(raw);
 }
 
 function normalizeTriggers(triggers: string[] | undefined): string[] {

@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { CHAT_COMMANDS, SUPPORTED_LOCALES, type ChatCommandName, type Locale } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import { CITE_MARKER_RE } from '../../assistant/citations.js';
 import {
   ChatPlatformError,
@@ -340,7 +341,7 @@ export class TelegramAdapter implements ChatAdapter {
     await this.registerCommands(ctx).catch((err: unknown) =>
       // The menu is a convenience: the bot answers without it, so a refusal
       // must not read as a deaf webhook.
-      this.logger.warn({ msg: 'telegram setMyCommands refused', error: err instanceof Error ? err.message : String(err) }),
+      this.logger.warn({ msg: 'telegram setMyCommands refused', error: errorText(err) }),
     );
     await this.call(ctx, 'setWebhook', {
       url,

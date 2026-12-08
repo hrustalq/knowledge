@@ -28,6 +28,7 @@ import {
   type TestIdentityProviderResponse,
   type WorkspaceRole,
 } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { ApiRequestError } from '@/shared/api/http'
 import { errorMessage } from '@/shared/api/errors'
@@ -192,8 +193,8 @@ function protocolFields() {
       ssoUrl: form.ssoUrl.trim(),
       idpCert: form.idpCert.trim(),
       allowIdpInitiated: form.allowIdpInitiated,
-      emailAttribute: form.emailAttribute.trim() || null,
-      nameAttribute: form.nameAttribute.trim() || null,
+      emailAttribute: blankToNull(form.emailAttribute),
+      nameAttribute: blankToNull(form.nameAttribute),
     }
   }
   if (form.kind === 'ldap') {
@@ -201,11 +202,11 @@ function protocolFields() {
     return {
       ldapUrl: form.ldapUrl.trim(),
       startTls: plainLdap.value && form.startTls,
-      bindDn: form.bindDn.trim() || null,
+      bindDn: blankToNull(form.bindDn),
       baseDn: form.baseDn.trim(),
-      userFilter: form.userFilter.trim() || null,
-      emailAttribute: form.emailAttribute.trim() || null,
-      nameAttribute: form.nameAttribute.trim() || null,
+      userFilter: blankToNull(form.userFilter),
+      emailAttribute: blankToNull(form.emailAttribute),
+      nameAttribute: blankToNull(form.nameAttribute),
       ...(bindPassword !== undefined ? { bindPassword } : {}),
     }
   }
@@ -227,7 +228,7 @@ function body() {
     allowedDomains: split(form.allowedDomains, /[\s,]+/),
     jitEnabled: form.jitEnabled,
     defaultRole: form.defaultRole === NO_ROLE ? null : form.defaultRole,
-    groupsClaim: form.groupsClaim.trim() || null,
+    groupsClaim: blankToNull(form.groupsClaim),
     groupSyncMode: form.groupSyncMode,
     sessionTtlHours: Number.isFinite(ttl) && ttl > 0 ? ttl : null,
     enabled: form.enabled,

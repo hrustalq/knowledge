@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { AUTHORABLE_RELATION_TYPES, normalizeRelationType } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import { normalizeRelationTarget } from '../common/relations.js';
 import type {
   ExtractionBilling,
@@ -148,7 +149,7 @@ export class OpenAICompatibleExtractor implements RelationExtractor {
       // rather than only in worker output nobody reads.
       this.bill(billing, zeroTokens(), startedAt, {
         ok: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: errorText(err),
       });
       throw err;
     }

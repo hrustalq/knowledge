@@ -1,3 +1,4 @@
+import { isRecord } from '@knowledge/utils/is-record';
 import { dereference, normalize, upgrade, validate } from '@scalar/openapi-parser';
 import {
   channelEntityKey,
@@ -6,6 +7,7 @@ import {
   type ApiSpecKind,
 } from '@knowledge/contracts';
 
+import { stringArray } from '@knowledge/utils/string-array';
 /**
  * Parsing an API spec (#78): parse, validate, dereference internal `$ref`s and
  * up-convert, with no Nest and no I/O so the finalize check (API) and the
@@ -76,7 +78,7 @@ export async function parseApiSpec(raw: string, kind: ApiSpecKind, limits: ApiSp
   let input: Record<string, unknown>;
   try {
     const value: unknown = normalize(raw);
-    if (!isObject(value)) throw new Error('The document is not a YAML or JSON object');
+    if (!isRecord(value)) throw new Error('The document is not a YAML or JSON object');
     input = value;
   } catch (e) {
     throw new ApiSpecError([{ message: (e as Error).message.split('\n')[0] }]);
@@ -103,7 +105,7 @@ export function readApiSpecDocument(raw: string, kind: ApiSpecKind): { document:
   } catch (e) {
     throw new ApiSpecError([{ message: (e as Error).message.split('\n')[0] }]);
   }
-  if (!isObject(value)) throw new ApiSpecError([{ message: 'The document is not a YAML or JSON object' }]);
+  if (!isRecord(value)) throw new ApiSpecError([{ message: 'The document is not a YAML or JSON object' }]);
   // The version as written, before the upgrade rewrites it.
   const specVersion = str(value.openapi) ?? str(value.swagger) ?? str(value.asyncapi) ?? '';
   if (kind === 'asyncapi') return { document: value, specVersion };
@@ -150,21 +152,21 @@ async function parseOpenApi(input: Record<string, unknown>): Promise<ParsedApiSp
   if (resolved.errors?.length) throw new ApiSpecError(issuesOf(resolved.errors));
   const document = (resolved.schema ?? specification) as Record<string, unknown>;
 
-  const info = isObject(document.info) ? document.info : {};
+  const info = isRecord(document.info) ? document.info : {};
   const operations: ParsedOperation[] = [];
-  const paths = isObject(document.paths) ? document.paths : {};
+  const paths = isRecord(document.paths) ? document.paths : {};
   for (const [path, item] of Object.entries(paths)) {
-    if (!isObject(item)) continue;
+    if (!isRecord(item)) continue;
     for (const method of HTTP_METHODS) {
       const op = item[method];
-      if (!isObject(op)) continue;
+      if (!isRecord(op)) continue;
       operations.push({
         protocol: 'http',
         method: method.toUpperCase(),
         path,
         operationId: str(op.operationId),
         summary: str(op.summary) ?? firstLine(str(op.description)),
-        tags: Array.isArray(op.tags) ? op.tags.filter((t): t is string => typeof t === 'string') : [],
+        tags: stringArray(op.tags),
         deprecated: op.deprecated === true,
         pointer: `/paths/${escapePointer(path)}/${method}`,
         raw: op,
@@ -197,12 +199,12 @@ function parseAsyncApi(input: Record<string, unknown>): ParsedApiSpec {
     throw new ApiSpecError([{ message: `AsyncAPI ${specVersion} is not supported; use 2.x or 3.x`, path: '/asyncapi' }]);
   }
   const issues: ApiSpecIssue[] = [];
-  if (!isObject(input.info)) issues.push({ message: 'must have required property info', path: '/info' });
+  if (!isRecord(input.info)) issues.push({ message: 'must have required property info', path: '/info' });
   else if (!str(input.info.title)) issues.push({ message: 'must have required property title', path: '/info' });
-  if (input.channels !== undefined && !isObject(input.channels)) {
+  if (input.channels !== undefined && !isRecord(input.channels)) {
     issues.push({ message: 'must be object', path: '/channels' });
   }
-  if (major === 3 && input.operations !== undefined && !isObject(input.operations)) {
+  if (major === 3 && input.operations !== undefined && !isRecord(input.operations)) {
     issues.push({ message: 'must be object', path: '/operations' });
   }
   if (issues.length) throw new ApiSpecError(issues);
@@ -211,14 +213,14 @@ function parseAsyncApi(input: Record<string, unknown>): ParsedApiSpec {
   if (resolved.errors?.length) throw new ApiSpecError(issuesOf(resolved.errors));
   const document = (resolved.schema ?? input) as Record<string, unknown>;
   const info = document.info as Record<string, unknown>;
-  const channels = isObject(document.channels) ? document.channels : {};
+  const channels = isRecord(document.channels) ? document.channels : {};
 
   const operations: ParsedOperation[] = [];
   if (major === 2) {
     // 2.x: the channel key is the address; `publish` / `subscribe` sit on it.
     for (const [address, channel] of Object.entries(channels)) {
-      if (!isObject(channel)) continue;
-      const actions = (['publish', 'subscribe'] as const).filter((a) => isObject(channel[a]));
+      if (!isRecord(channel)) continue;
+      const actions = (['publish', 'subscribe'] as const).filter((a) => isRecord(channel[a]));
       for (const action of actions) {
         const op = channel[action] as Record<string, unknown>;
         operations.push(asyncOperation(address, action, op, channel, `/channels/${escapePointer(address)}/${action}`));
@@ -231,10 +233,10 @@ function parseAsyncApi(input: Record<string, unknown>): ParsedApiSpec {
     // A dereferenced channel is a copy, not the object under `channels`, so
     // "this channel has an operation" is matched by address.
     const used = new Set<string>();
-    const ops = isObject(document.operations) ? document.operations : {};
+    const ops = isRecord(document.operations) ? document.operations : {};
     for (const [id, op] of Object.entries(ops)) {
-      if (!isObject(op)) continue;
-      const channel = isObject(op.channel) ? op.channel : {};
+      if (!isRecord(op)) continue;
+      const channel = isRecord(op.channel) ? op.channel : {};
       const address = str(channel.address) ?? channelIdOf(channels, channel) ?? id;
       used.add(address);
       operations.push({
@@ -243,7 +245,7 @@ function parseAsyncApi(input: Record<string, unknown>): ParsedApiSpec {
       });
     }
     for (const [id, channel] of Object.entries(channels)) {
-      if (!isObject(channel) || used.has(str(channel.address) ?? id)) continue;
+      if (!isRecord(channel) || used.has(str(channel.address) ?? id)) continue;
       operations.push(asyncOperation(str(channel.address) ?? id, null, channel, channel, `/channels/${escapePointer(id)}`));
     }
   }
@@ -268,7 +270,7 @@ function asyncOperation(
   pointer: string,
 ): ParsedOperation {
   const tags = Array.isArray(op.tags)
-    ? op.tags.map((t) => (isObject(t) ? str(t.name) : str(t))).filter((t): t is string => !!t)
+    ? op.tags.map((t) => (isRecord(t) ? str(t.name) : str(t))).filter((t): t is string => !!t)
     : [];
   return {
     protocol: 'async',
@@ -285,7 +287,7 @@ function asyncOperation(
 }
 
 function relationsOf(input: Record<string, unknown>): unknown[] {
-  const info = isObject(input.info) ? input.info : {};
+  const info = isRecord(input.info) ? input.info : {};
   const raw = input['x-knowledge-relations'] ?? info['x-knowledge-relations'];
   return Array.isArray(raw) ? raw : [];
 }
@@ -305,9 +307,6 @@ function issuesOf(errors: Array<{ message?: string; path?: string | string[] }> 
   return out.length ? out : [{ message: 'Invalid API spec' }];
 }
 
-export function isObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 function str(v: unknown): string | null {
   if (typeof v === 'number') return String(v);

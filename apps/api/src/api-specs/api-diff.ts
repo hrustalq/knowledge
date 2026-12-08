@@ -5,7 +5,9 @@ import {
   type ApiSpecChange,
   type ApiSpecDiffSummary,
 } from '@knowledge/contracts';
-import { isObject, keyOperations, type ParsedApiSpec, type ParsedOperation } from './api-spec.parser.js';
+import { stringArray } from '@knowledge/utils/string-array';
+import { isRecord } from '@knowledge/utils/is-record';
+import { keyOperations, type ParsedApiSpec, type ParsedOperation } from './api-spec.parser.js';
 
 /**
  * The spec diff (#78, phase 6): two parsed revisions in, classified changes
@@ -113,7 +115,7 @@ function parametersOf(op: ParsedOperation): { named: Map<string, Param>; path: P
   for (const list of [op.parent.parameters, op.raw.parameters]) {
     if (!Array.isArray(list)) continue;
     for (const p of list) {
-      if (!isObject(p) || typeof p.name !== 'string' || typeof p.in !== 'string') continue;
+      if (!isRecord(p) || typeof p.name !== 'string' || typeof p.in !== 'string') continue;
       merged.set(`${p.in}:${p.in === 'header' ? p.name.toLowerCase() : p.name}`, p);
     }
   }
@@ -124,7 +126,7 @@ function parametersOf(op: ParsedOperation): { named: Map<string, Param>; path: P
       key,
       label: `${String(p.in)}.${String(p.name)}`,
       required: p.required === true || p.in === 'path',
-      schema: isObject(p.schema) ? p.schema : null,
+      schema: isRecord(p.schema) ? p.schema : null,
     };
     if (p.in === 'path') byName.set(String(p.name), param);
     else named.set(key, param);
@@ -171,8 +173,8 @@ function diffParamSchema(out: Changes, op: Keyed, label: string, a: Obj | null, 
 // ---------------------------------------------------------------------------
 
 function diffRequestBody(out: Changes, old: Keyed, op: Keyed): void {
-  const a = isObject(old.raw.requestBody) ? old.raw.requestBody : null;
-  const b = isObject(op.raw.requestBody) ? op.raw.requestBody : null;
+  const a = isRecord(old.raw.requestBody) ? old.raw.requestBody : null;
+  const b = isRecord(op.raw.requestBody) ? op.raw.requestBody : null;
   if (!b) return;
   if (b.required === true && a?.required !== true) {
     out.add('request-body-required', op, 'body', a ? 'optional' : null, 'required');
@@ -183,8 +185,8 @@ function diffRequestBody(out: Changes, old: Keyed, op: Keyed): void {
 }
 
 function diffResponses(out: Changes, old: Keyed, op: Keyed): void {
-  const a = isObject(old.raw.responses) ? old.raw.responses : {};
-  const b = isObject(op.raw.responses) ? op.raw.responses : {};
+  const a = isRecord(old.raw.responses) ? old.raw.responses : {};
+  const b = isRecord(op.raw.responses) ? op.raw.responses : {};
   for (const status of Object.keys(a)) {
     if (!(status in b)) out.add('response-status-removed', op, status, status, null);
   }
@@ -193,20 +195,20 @@ function diffResponses(out: Changes, old: Keyed, op: Keyed): void {
       out.add('response-status-added', op, status, null, status);
       continue;
     }
-    const sa = isObject(a[status]) ? bodySchema(a[status] as Obj) : null;
-    const sb = isObject(res) ? bodySchema(res) : null;
+    const sa = isRecord(a[status]) ? bodySchema(a[status] as Obj) : null;
+    const sb = isRecord(res) ? bodySchema(res) : null;
     if (sa && sb) diffSchema(out, op, 'response', `${status} body`, sa, sb);
   }
 }
 
 /** The JSON schema of a request body or response: `application/json` first, else the first media type. */
 function bodySchema(holder: Obj): Obj | null {
-  const content = isObject(holder.content) ? holder.content : null;
+  const content = isRecord(holder.content) ? holder.content : null;
   if (!content) return null;
   const types = Object.keys(content);
   const pick = types.find((t) => /json/iu.test(t)) ?? types[0];
   const media = pick ? content[pick] : null;
-  return isObject(media) && isObject(media.schema) ? media.schema : null;
+  return isRecord(media) && isRecord(media.schema) ? media.schema : null;
 }
 
 /**
@@ -233,7 +235,7 @@ function diffSecurity(out: Changes, before: ParsedApiSpec, after: ParsedApiSpec,
 
 function securityOf(raw: Obj, document: Obj): string[][] {
   const list = Array.isArray(raw.security) ? raw.security : Array.isArray(document.security) ? document.security : [];
-  return list.filter(isObject).map((alt) => Object.keys(alt).sort());
+  return list.filter(isRecord).map((alt) => Object.keys(alt).sort());
 }
 
 // ---------------------------------------------------------------------------
@@ -251,14 +253,14 @@ function payloadOf(op: ParsedOperation): Obj | null {
   const candidates: unknown[] = [];
   const push = (m: unknown) => {
     if (Array.isArray(m)) candidates.push(...m);
-    else if (isObject(m) && Array.isArray(m.oneOf)) candidates.push(...m.oneOf);
-    else if (isObject(m) && !('payload' in m) && !('headers' in m)) candidates.push(...Object.values(m));
+    else if (isRecord(m) && Array.isArray(m.oneOf)) candidates.push(...m.oneOf);
+    else if (isRecord(m) && !('payload' in m) && !('headers' in m)) candidates.push(...Object.values(m));
     else candidates.push(m);
   };
   push(op.raw.message);
   push(op.raw.messages);
-  if (candidates.every((c) => !isObject(c))) push(op.parent.messages);
-  for (const c of candidates) if (isObject(c) && isObject(c.payload)) return c.payload;
+  if (candidates.every((c) => !isRecord(c))) push(op.parent.messages);
+  for (const c of candidates) if (isRecord(c) && isRecord(c.payload)) return c.payload;
   return null;
 }
 
@@ -287,8 +289,8 @@ function diffSchema(out: Changes, op: Keyed, side: Side, at: string, a: Obj, b: 
     }
     if (side === 'request') diffEnum(out, op, path, sx, sy);
 
-    const px = isObject(sx.properties) ? sx.properties : {};
-    const py = isObject(sy.properties) ? sy.properties : {};
+    const px = isRecord(sx.properties) ? sx.properties : {};
+    const py = isRecord(sy.properties) ? sy.properties : {};
     const rx = requiredOf(sx);
     const ry = requiredOf(sy);
     for (const name of Object.keys(px)) {
@@ -313,9 +315,9 @@ function diffSchema(out: Changes, op: Keyed, side: Side, at: string, a: Obj, b: 
       shared.push(name);
     }
     for (const name of shared) {
-      if (isObject(px[name]) && isObject(py[name])) walk(px[name] as Obj, py[name] as Obj, `${path}.${name}`, depth + 1);
+      if (isRecord(px[name]) && isRecord(py[name])) walk(px[name] as Obj, py[name] as Obj, `${path}.${name}`, depth + 1);
     }
-    if (isObject(sx.items) && isObject(sy.items)) walk(sx.items, sy.items, `${path}[]`, depth + 1);
+    if (isRecord(sx.items) && isRecord(sy.items)) walk(sx.items, sy.items, `${path}[]`, depth + 1);
   };
   walk(a, b, at, 0);
 }
@@ -323,12 +325,12 @@ function diffSchema(out: Changes, op: Keyed, side: Side, at: string, a: Obj, b: 
 /** `allOf` members folded into one object schema, one level deep. */
 function flatten(s: Obj): Obj {
   if (!Array.isArray(s.allOf)) return s;
-  const properties: Obj = { ...(isObject(s.properties) ? s.properties : {}) };
+  const properties: Obj = { ...(isRecord(s.properties) ? s.properties : {}) };
   const required = new Set(requiredOf(s));
   let type = s.type;
   for (const part of s.allOf) {
-    if (!isObject(part)) continue;
-    if (isObject(part.properties)) Object.assign(properties, part.properties);
+    if (!isRecord(part)) continue;
+    if (isRecord(part.properties)) Object.assign(properties, part.properties);
     for (const r of requiredOf(part)) required.add(r);
     type ??= part.type;
   }
@@ -336,16 +338,16 @@ function flatten(s: Obj): Obj {
 }
 
 function requiredOf(s: Obj): Set<string> {
-  return new Set(Array.isArray(s.required) ? s.required.filter((r): r is string => typeof r === 'string') : []);
+  return new Set(stringArray(s.required));
 }
 
 /** The schema's type, with 3.1's `null` member dropped: `['string', 'null']` is a nullable string. */
 function typeOf(s: Obj): string | null {
   const t = Array.isArray(s.type) ? s.type.filter((x) => x !== 'null') : s.type ? [s.type] : [];
-  const named = t.filter((x): x is string => typeof x === 'string').sort();
+  const named = stringArray(t).sort();
   if (named.length) return named.join('|');
-  if (isObject(s.properties)) return 'object';
-  if (isObject(s.items)) return 'array';
+  if (isRecord(s.properties)) return 'object';
+  if (isRecord(s.items)) return 'array';
   return null;
 }
 

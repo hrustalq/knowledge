@@ -151,6 +151,7 @@
         "@knowledge/editor-schema": "workspace:*",
         "@knowledge/observability": "workspace:*",
         "@knowledge/ui": "workspace:*",
+        "@knowledge/utils": "workspace:*",
         "@knowledge/workflow": "workspace:*",
         "@tanstack/vue-query": "^5.108.4",
         "@tanstack/vue-virtual": "^3.13.57",

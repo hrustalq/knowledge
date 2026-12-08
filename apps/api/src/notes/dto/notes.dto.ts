@@ -23,6 +23,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { NOTE_AUDIT_MODES, NOTE_SOURCES, NOTE_STATUSES, type NoteAuditMode, type NoteSource, type NoteStatus } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { vmsg } from '../../common/validation.js';
 
 /** One stretch of speech as the caller sends it. Masked before it is stored; `speaker` is a label, never a person id. */
@@ -88,7 +89,7 @@ export class SaveNoteParticipantDto {
     nullable: true,
     description: 'The address the list gave; trimmed, a blank value means none. A verified member of this note’s workspace becomes `userId`',
   })
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || null : value))
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? blankToNull(value) : value))
   @IsOptional()
   @IsEmail()
   email?: string | null;

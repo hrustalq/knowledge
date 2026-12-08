@@ -211,7 +211,11 @@ await import('@knowledge/contracts/permissions'); \
 await import('@knowledge/observability'); \
 await import('@knowledge/observability/express'); \
 await import('@knowledge/utils'); \
+await import('@knowledge/utils/blank-to-null'); \
 await import('@knowledge/utils/defined-properties'); \
+await import('@knowledge/utils/error-text'); \
+await import('@knowledge/utils/is-record'); \
+await import('@knowledge/utils/string-array'); \
 await import('@knowledge/utils/when'); \
 await import('@knowledge/workflow'); \
 await import('@knowledge/editor-schema'); \

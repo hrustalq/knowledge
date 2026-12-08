@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import type { Env } from '../config/env.js';
 import { WORKSPACE_FEATURES, isWorkspaceFeature, isWorkspaceUse, suggestedDisabled, type WorkspaceFeature, type WorkspacePurposeResponse, type WorkspaceUse } from '@knowledge/contracts';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -149,7 +150,7 @@ export class FeaturesService {
     const before = await this.stored(workspaceId);
     const data = {
       purposeUses: [...new Set(input.uses)],
-      purposeDescription: input.description?.trim() || null,
+      purposeDescription: blankToNull(input.description),
       purposeAskedAt: new Date(),
       disabledFeatures: [...new Set(input.disabled)],
       updatedBy: actorId,

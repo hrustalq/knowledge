@@ -8,6 +8,7 @@ import {
   type Locale,
   type StyleRule,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import type { Principal } from '../auth/principal.js';
 import { FeaturesService } from '../auth/features.service.js';
 import { AgentRegistryService } from '../agents/agent-registry.service.js';
@@ -145,7 +146,7 @@ export class BlueprintDeriveService {
     return rows.map((r) => ({
       term: r.term,
       definition: r.definition,
-      ...(Array.isArray(r.aliases) && r.aliases.length ? { aliases: r.aliases.filter((a): a is string => typeof a === 'string') } : {}),
+      ...(Array.isArray(r.aliases) && r.aliases.length ? { aliases: stringArray(r.aliases) } : {}),
     }));
   }
 

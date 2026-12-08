@@ -17,6 +17,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { ArrowLeft, CircleAlert, CircleCheck, Figma, Github, Link2, Loader2, Plus } from 'lucide-vue-next'
 import { connectionKindsFor, connectorKindInfo, type ConnectionLinkResult, type ConnectionMethod, type ConnectionProvider, type ConnectionSummary, type CredentialSummary, type CredentialsResponse, type GithubInstallationsResponse, type ListConnectionsResponse } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/client'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
@@ -155,7 +156,7 @@ async function saveToken() {
   saving.value = true
   tokenError.value = null
   try {
-    const siteValue = meta.value?.site?.kind === 'region' ? INTERCOM_REGIONS[region.value] : site.value.trim() || null
+    const siteValue = meta.value?.site?.kind === 'region' ? INTERCOM_REGIONS[region.value] : blankToNull(site.value)
     const res = await api.post('/v1/connections', {
       body: { workspaceId, provider: provider.value, site: siteValue, credential: secret.value.trim() },
     })
@@ -198,7 +199,7 @@ async function useCredential(c: CredentialSummary) {
   useError.value = null
   try {
     const res = await api.post('/v1/connections', {
-      body: { workspaceId, provider: provider.value, credentialId: c.id, site: needsSite(c) ? site.value.trim() || null : null },
+      body: { workspaceId, provider: provider.value, credentialId: c.id, site: needsSite(c) ? blankToNull(site.value) : null },
     })
     await queryClient.invalidateQueries({ queryKey: ['/v1/connections'] })
     void queryClient.invalidateQueries({ queryKey: ['/v1/me/credentials'] })

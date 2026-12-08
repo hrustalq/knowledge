@@ -29,6 +29,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { KeyRound, Pencil, Plus, Server, Trash2, Undo2 } from 'lucide-vue-next'
 import type { ApiTestEnvironment, ListApiTestEnvironmentsResponse, SaveApiTestEnvironmentRequest } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/client'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
@@ -109,7 +110,7 @@ function body(): SaveApiTestEnvironmentRequest {
   for (const r of draft.added) if (r.name.trim()) secrets[r.name.trim()] = r.value
   return {
     name: draft.name.trim(),
-    server: draft.server.trim() || null,
+    server: blankToNull(draft.server),
     projectId: draft.projectId || null,
     secretOrigins: originLines(),
     inputs: Object.fromEntries(draft.inputs.filter((r) => r.name.trim()).map((r) => [r.name.trim(), r.value])),

@@ -12,6 +12,7 @@ import {
   type RotateAgentTriggerSecretResponse,
   isTriggerableAgent,
 } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import type { Env } from '../config/env.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -194,7 +195,7 @@ export class AgentTriggersService {
       ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
       ...(filter ? { filter: filter as Prisma.InputJsonValue } : {}),
       ...(dto.cooldownMinutes !== undefined ? { cooldownMinutes: dto.cooldownMinutes } : {}),
-      ...(dto.note !== undefined ? { note: dto.note?.trim() || null } : {}),
+      ...(dto.note !== undefined ? { note: blankToNull(dto.note) } : {}),
     };
   }
 }

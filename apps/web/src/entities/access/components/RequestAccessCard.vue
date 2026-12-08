@@ -17,6 +17,7 @@ import type {
   AccessResourceType,
   RequestableAccessLevel,
 } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { errorMessage } from '@/shared/api/errors'
@@ -68,7 +69,7 @@ async function send() {
         resourceType: props.resourceType,
         resourceId: props.resourceId,
         level: level.value,
-        message: message.value.trim() || null,
+        message: blankToNull(message.value),
       },
     })
     toast.success(t('access.request.sent'))

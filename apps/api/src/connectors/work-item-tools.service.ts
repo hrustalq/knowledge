@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions';
 import { connectorKindInfo } from '@knowledge/contracts';
 import type { ConnectorWorkItemInfo } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { AccessService } from '../auth/access.service.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { canSeeProject, type AccessScope } from '../permissions/access-scope.js';
@@ -273,7 +274,7 @@ export class WorkItemToolsService {
       title,
       ...(typeof args.body === 'string' ? { body: args.body.slice(0, MAX_COMMENT_CHARS) } : {}),
       ...(Array.isArray(args.labels)
-        ? { labels: args.labels.filter((l): l is string => typeof l === 'string').slice(0, 20) }
+        ? { labels: stringArray(args.labels).slice(0, 20) }
         : {}),
       ...(typeof args.documentId === 'string' && args.documentId.trim()
         ? { documentId: args.documentId.trim() }

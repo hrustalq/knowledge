@@ -27,6 +27,7 @@ import {
   type SiteVersionSummary,
   type PublishedSiteStatus,
 } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { ActivityService } from '../activity/activity.service.js';
 import { AiConfigService } from '../ai/ai-config.service.js';
 import type { Env } from '../config/env.js';
@@ -249,7 +250,7 @@ export class SitesService {
           name,
           slug,
           kind: input.kind,
-          sourceBranch: input.sourceBranch?.trim() || null,
+          sourceBranch: blankToNull(input.sourceBranch),
           createdBy: actorId ?? AUTHOR_ID_STUB,
         },
       });
@@ -268,8 +269,8 @@ export class SitesService {
     const data: Prisma.SiteVersionUpdateInput = {};
     if (input.name !== undefined) data.name = input.name.trim();
     if (input.kind !== undefined) data.kind = input.kind;
-    const branchChanged = input.sourceBranch !== undefined && (input.sourceBranch?.trim() || null) !== version.sourceBranch;
-    if (branchChanged) data.sourceBranch = input.sourceBranch?.trim() || null;
+    const branchChanged = input.sourceBranch !== undefined && (blankToNull(input.sourceBranch)) !== version.sourceBranch;
+    if (branchChanged) data.sourceBranch = blankToNull(input.sourceBranch);
     const updated = await this.prisma.siteVersion.update({ where: { id: versionId }, data });
     if (branchChanged) await this.rebuild(versionId);
     this.record(version.site, 'site.version.updated', actorId, { version: version.slug, changed: Object.keys(data) });

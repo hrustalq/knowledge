@@ -22,6 +22,7 @@ import { shallowRef } from 'vue'
 import type { RouteLocationNormalized, RouteRecordNormalized, Router } from 'vue-router'
 import type { Pinia } from 'pinia'
 import type { QueryClient } from '@tanstack/vue-query'
+import { stringArray } from '@knowledge/utils/string-array'
 import { prefetchDocument } from '@/entities/document'
 import { whenIdle } from '@/shared/utils/hydration'
 import { useAuthStore } from '@/stores/auth'
@@ -171,7 +172,7 @@ export function likelyRoutes(visits: string[], seed: string[], keep: (p: string)
 function readVisits(key: string): string[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
-    return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === 'string') : []
+    return stringArray(parsed)
   } catch {
     return []
   }

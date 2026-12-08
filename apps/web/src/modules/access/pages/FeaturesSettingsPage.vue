@@ -14,6 +14,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { errorMessage } from '@/shared/api/errors'
 import { Button } from '@knowledge/ui/button'
 import { Textarea } from '@knowledge/ui/textarea'
@@ -57,7 +58,7 @@ async function save() {
   saving.value = true
   try {
     if (purposeDirty.value) {
-      await features.savePurpose({ uses: draft.uses.value, description: description.value.trim() || null, disabled: draft.off.value })
+      await features.savePurpose({ uses: draft.uses.value, description: blankToNull(description.value), disabled: draft.off.value })
       storedDescription.value = description.value = description.value.trim()
     } else {
       await features.save(draft.off.value)

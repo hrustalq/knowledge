@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { CircleDashed, CircleCheck, CircleX, Plug, Plus, RefreshCw, Trash2 } from 'lucide-vue-next'
 import type { AiPluginSummary, ListAiPluginsResponse } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/client'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { getWorkspaceId, relativeTime } from '@/shared/api/api'
@@ -93,7 +94,7 @@ async function submit() {
     name: f.name.trim(),
     transport: f.transport,
     url: f.url.trim(),
-    authHeader: f.authHeader.trim() || null,
+    authHeader: blankToNull(f.authHeader),
     ...(f.authValue ? { authValue: f.authValue } : {}),
     enabled: f.enabled,
   }

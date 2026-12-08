@@ -1,6 +1,7 @@
 import matter from 'gray-matter';
 import { isStructuredKind } from '@knowledge/contracts';
 
+import { stringArray } from '@knowledge/utils/string-array';
 /**
  * Reading and rewriting a markdown page's frontmatter.
  *
@@ -146,7 +147,7 @@ export interface ComponentFrontmatter {
 /** One string or a list of them; anything else is nothing. */
 function stringList(value: unknown): string[] {
   const items = Array.isArray(value) ? value : value === undefined ? [] : [value];
-  return items.filter((v): v is string => typeof v === 'string').map((v) => v.trim()).filter(Boolean);
+  return stringArray(items).map((v) => v.trim()).filter(Boolean);
 }
 
 /**

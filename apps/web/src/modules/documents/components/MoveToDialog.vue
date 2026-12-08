@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@knowledge/ui/dialog'
 import { Input } from '@knowledge/ui/input'
+import { errorText } from '@knowledge/utils/error-text'
 import { useDocumentsStore } from '@/stores/documents'
 
 const props = defineProps<{ documentId: string; title: string }>()
@@ -86,7 +87,7 @@ async function submit() {
     open.value = false
     emit('moved')
   } catch (err) {
-    emit('failed', err instanceof Error ? err.message : String(err))
+    emit('failed', errorText(err))
   } finally {
     submitting.value = false
   }

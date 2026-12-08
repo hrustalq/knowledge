@@ -17,6 +17,7 @@ import { useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import type { ExportCapabilitiesResponse, ExportFormat } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/client'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
@@ -79,7 +80,7 @@ async function submit() {
   if (!available(format.value)) return
   submitting.value = true
   try {
-    const body = { format: format.value, branch: branch.value.trim() || null }
+    const body = { format: format.value, branch: blankToNull(branch.value) }
     if (props.target.kind === 'document') {
       await api.post('/v1/documents/{id}/exports', {
         path: { id: props.target.documentId },

@@ -22,6 +22,7 @@ import type {
   WorkItemStatusMap,
 } from '@knowledge/contracts'
 import { DEFAULT_WORK_ITEM_STATUS_MAPS, WORK_ITEM_STATUSES, trackerKindOf } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/client'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
@@ -69,9 +70,9 @@ async function saveRoute(route?: TrackerRouteInfo) {
       path: { id: projectId },
       body: {
         connectorId: props.connector.id,
-        externalProject: (route?.externalProject ?? draft.externalProject).trim() || null,
-        issueType: (route?.issueType ?? draft.issueType).trim() || null,
-        boardUrl: (route?.boardUrl ?? draft.boardUrl).trim() || null,
+        externalProject: blankToNull((route?.externalProject ?? draft.externalProject)),
+        issueType: blankToNull((route?.issueType ?? draft.issueType)),
+        boardUrl: blankToNull((route?.boardUrl ?? draft.boardUrl)),
       },
     })
     toast.success(t('workItems.settings.routeSaved', { project: projectName(projectId) }))

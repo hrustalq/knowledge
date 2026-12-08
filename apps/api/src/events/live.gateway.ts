@@ -17,6 +17,7 @@ import {
   type LiveServerMessage,
   type LiveTrackingConfig,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { AccessService } from '../auth/access.service.js';
 import { TokenAuthService } from '../auth/token-auth.service.js';
 import type { Principal } from '../auth/principal.js';
@@ -277,8 +278,8 @@ export class LiveGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
           await this.access.requireRole(st.principal, msg.workspaceId, 'viewer');
           bindTrace({ workspaceId: msg.workspaceId });
           const tracking: LiveTrackingConfig = {
-            events: Array.isArray(msg.tracking?.events) ? msg.tracking.events.filter((e) => typeof e === 'string').slice(0, 64) : undefined,
-            documents: Array.isArray(msg.tracking?.documents) ? msg.tracking.documents.filter((d) => typeof d === 'string').slice(0, 256) : undefined,
+            events: Array.isArray(msg.tracking?.events) ? stringArray(msg.tracking.events).slice(0, 64) : undefined,
+            documents: Array.isArray(msg.tracking?.documents) ? stringArray(msg.tracking.documents).slice(0, 256) : undefined,
           };
           st.subscriptions.set(msg.workspaceId, tracking);
           this.send(socket, { type: 'subscribed', workspaceId: msg.workspaceId, tracking });

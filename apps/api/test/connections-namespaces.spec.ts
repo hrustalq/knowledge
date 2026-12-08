@@ -406,6 +406,41 @@ describe('an App connection is one flat node (#1671)', () => {
       error: null,
     });
   });
+
+  it('pages the installation listing in process, and says truncated when its window is full', async () => {
+    const repository = (i: number) => ({
+      fullName: `acme/repo-${i}`,
+      name: `repo-${i}`,
+      ownerLogin: 'acme',
+      private: true,
+      description: null,
+      defaultBranch: 'main',
+      htmlUrl: `https://github.com/acme/repo-${i}`,
+      pushedAt: '2026-01-01T00:00:00.000Z',
+      language: null,
+    });
+    const many = vi.fn(async () => ({ ok: true, repositories: Array.from({ length: 1000 }, (_, i) => repository(i)) }));
+    const { service } = setup({ provider: 'github', site: null, method: 'app', externalRef: '42' }, () => undefined, {
+      repositories: many,
+    });
+
+    const third = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', page: 3 });
+    expect(third).toMatchObject({ page: 3, hasMore: true, truncated: false });
+    expect(third.resources).toHaveLength(100);
+
+    // The installation listing is capped at the same 10 x 100 window, so a full
+    // one is the only signal there is more: the last page must not claim it read
+    // everything.
+    const tenth = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', page: 10 });
+    expect(tenth).toMatchObject({ page: 10, hasMore: false, truncated: true });
+    expect(tenth.resources).toHaveLength(100);
+    expect(many).toHaveBeenCalledWith(WS, 'u1', '42', '', 1000);
+
+    many.mockResolvedValueOnce({ ok: true, repositories: [repository(1), repository(2)] } as never);
+    const short = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', page: 10 });
+    expect(short).toMatchObject({ page: 10, hasMore: false, truncated: false });
+    expect(short.resources).toEqual([]);
+  });
 });
 
 describe('kinds without a tree, and the flat listing (#1671)', () => {

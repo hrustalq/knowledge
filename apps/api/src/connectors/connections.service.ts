@@ -342,7 +342,8 @@ export class ConnectionsService {
         }
         // The installation's own listing is paged in process: `repositories` has
         // already read every page it is allowed to, and one owner is a slice of it.
-        const listed = await this.browse.repositories(row.workspaceId, userId, row.externalRef ?? '', '', MAX_PAGES * PER_PAGE);
+        const window = MAX_PAGES * PER_PAGE;
+        const listed = await this.browse.repositories(row.workspaceId, userId, row.externalRef ?? '', '', window);
         const page = Math.min(Math.max(Math.trunc(options.page ?? 1) || 1, 1), MAX_PAGES);
         const needle = q.trim().toLowerCase();
         const kept = listed.repositories
@@ -350,12 +351,16 @@ export class ConnectionsService {
           .filter((r) => !needle || r.fullName.toLowerCase().includes(needle) || (r.description?.toLowerCase().includes(needle) ?? false));
         const start = (page - 1) * PER_PAGE;
         const more = kept.length > start + PER_PAGE;
+        // `repositories` is capped at this same 10 × 100 window, so a listing that
+        // fills it is the only signal a further page exists — the last page then
+        // says truncated rather than claiming that is everything.
+        const saturated = kept.length >= window;
         return {
           listable: true,
           resources: kept.slice(start, start + PER_PAGE).map(appResource),
           page,
           hasMore: more && page < MAX_PAGES,
-          truncated: more && page >= MAX_PAGES,
+          truncated: page >= MAX_PAGES && (more || saturated),
           error: listed.ok ? null : (listed.error ?? null),
         };
       }

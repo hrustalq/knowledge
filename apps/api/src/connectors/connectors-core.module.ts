@@ -22,6 +22,8 @@ import { FigmaOauthService } from '../embeds/figma-oauth.service.js';
 import { NotificationsCoreModule } from '../notifications/notifications-core.module.js';
 import { VerificationCoreModule } from '../verification/verification-core.module.js';
 import { ConnectorQueueModule } from './connector-queue.module.js';
+import { ConnectorScopeReconciler } from './connector-scopes.reconciler.js';
+import { ConnectorScopeRunsService } from './connector-scopes.runs.js';
 import { WebSourcesService } from './web-sources.service.js';
 import { SourceRecipesService } from './source-recipes.service.js';
 import { SourceSettingsService } from './source-settings.service.js';
@@ -80,6 +82,10 @@ import { AssistantClientModule } from '../assistant/assistant-client.module.js';
     WebSourcesService,
     SourceRecipesService,
     SourceSettingsService,
+    // #1663, session 2.2: starting and reading scope runs, and the pass itself.
+    // Core, not API-side: the sweeper starts due runs from the worker.
+    ConnectorScopeRunsService,
+    ConnectorScopeReconciler,
   ],
   exports: [
     ConnectorsService,
@@ -98,6 +104,9 @@ import { AssistantClientModule } from '../assistant/assistant-client.module.js';
     FigmaOauthService,
     WebSourcesService,
     SourceSettingsService,
+    // The reconcile run service and the sweeper that starts due scopes.
+    ConnectorScopeRunsService,
+    ConnectorScopeReconciler,
   ],
 })
 export class ConnectorsCoreModule {}

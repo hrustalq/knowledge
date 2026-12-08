@@ -1,7 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { Queue } from 'bullmq';
-import { CONNECTOR_QUEUE } from './connector.constants.js';
+import { CONNECTOR_QUEUE, CONNECTOR_SCOPE_QUEUE } from './connector.constants.js';
 
 /**
  * A scoped pass that does **not** advance the run (docs/features/26).
@@ -25,9 +25,17 @@ export interface ConnectorAclJobData {
   connectorId: string;
 }
 
+/** One `connector_scope_runs` row to reconcile (#1663, session 2.2). Job name `scope.reconcile`. */
+export interface ConnectorScopeJobData {
+  runId: string;
+}
+
 @Injectable()
 export class ConnectorProducer {
-  constructor(@InjectQueue(CONNECTOR_QUEUE) private readonly queue: Queue<ConnectorJobData | ConnectorAclJobData>) {}
+  constructor(
+    @InjectQueue(CONNECTOR_QUEUE) private readonly queue: Queue<ConnectorJobData | ConnectorAclJobData>,
+    @InjectQueue(CONNECTOR_SCOPE_QUEUE) private readonly scopeQueue: Queue<ConnectorScopeJobData>,
+  ) {}
 
   /**
    * jobId = connector_runs.id, so a double-enqueue collapses into one job.
@@ -83,6 +91,21 @@ export class ConnectorProducer {
       'acl',
       { connectorId },
       { jobId: `acl-${connectorId}`, attempts: 1, removeOnComplete: true, removeOnFail: true },
+    );
+  }
+
+  /**
+   * One reconcile run (#1663, session 2.2). jobId = `connector_scope_runs.id`,
+   * so a double click, two API processes and the sweeper's healing re-enqueue
+   * collapse into one job while a copy is still waiting. A failed job is kept
+   * (`removeOnFail: false`): the run row already says why, and a retry would
+   * list the same upstream against a credential that is still broken.
+   */
+  async enqueueScope(runId: string): Promise<void> {
+    await this.scopeQueue.add(
+      'scope.reconcile',
+      { runId },
+      { jobId: runId, attempts: 1, removeOnComplete: true, removeOnFail: false },
     );
   }
 }

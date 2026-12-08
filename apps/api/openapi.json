@@ -29577,6 +29577,152 @@
         ]
       }
     },
+    "/v1/scopes/{id}/reconcile": {
+      "post": {
+        "operationId": "ConnectorScopesController_reconcile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopeRunResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Queue a reconcile of this scope; a second call while one is in flight returns it",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/scopes/{id}/runs": {
+      "get": {
+        "operationId": "ConnectorScopesController_listRuns",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` from the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Page size, 1–100. Defaults to 30 for runs, 50 for links",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListConnectorScopeRunsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reconcile runs of this scope, newest first, with counts and errors",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/v1/scopes/{id}": {
       "get": {
         "operationId": "ConnectorScopesController_get",
@@ -70015,6 +70161,107 @@
           "scope"
         ]
       },
+      "ConnectorScopeRunError": {
+        "type": "object",
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "externalId",
+          "message"
+        ]
+      },
+      "ConnectorScopeRunResponse": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/ConnectorScopeRunSummary"
+          }
+        },
+        "required": [
+          "run"
+        ]
+      },
+      "ConnectorScopeRunStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed"
+        ]
+      },
+      "ConnectorScopeRunSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConnectorScopeRunStatus"
+          },
+          "added": {
+            "type": "number"
+          },
+          "resumed": {
+            "type": "number"
+          },
+          "paused": {
+            "type": "number"
+          },
+          "unchanged": {
+            "type": "number"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ConnectorScopeRunError"
+                }
+              }
+            ],
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "finishedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scopeId",
+          "workspaceId",
+          "status",
+          "added",
+          "resumed",
+          "paused",
+          "unchanged",
+          "errors",
+          "startedAt",
+          "finishedAt",
+          "createdAt"
+        ]
+      },
       "ConnectorScopeSettings": {
         "type": "object",
         "properties": {
@@ -77359,6 +77606,33 @@
         },
         "required": [
           "connectorId",
+          "runs",
+          "nextCursor"
+        ]
+      },
+      "ListConnectorScopeRunsResponse": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorScopeRunSummary"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "workspaceId",
+          "scopeId",
           "runs",
           "nextCursor"
         ]

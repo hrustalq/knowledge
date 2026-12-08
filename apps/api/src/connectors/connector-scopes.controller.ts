@@ -1,15 +1,19 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
   ConnectorScopePreviewResponse,
   ConnectorScopeResponse,
+  ConnectorScopeRunResponse,
+  ListConnectorScopeRunsResponse,
   ListConnectorScopesResponse,
 } from '@knowledge/contracts';
 import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
+import { ConnectorPageQueryDto } from './connectors.dto.js';
 import { ConnectorScopesService } from './connector-scopes.service.js';
+import { ConnectorScopeRunsService } from './connector-scopes.runs.js';
 import {
   CreateConnectorScopeDto,
   PreviewConnectorScopeDto,
@@ -29,7 +33,10 @@ import {
 @ApiTags('connections')
 @Controller('v1')
 export class ConnectorScopesController {
-  constructor(private readonly scopes: ConnectorScopesService) {}
+  constructor(
+    private readonly scopes: ConnectorScopesService,
+    private readonly runs: ConnectorScopeRunsService,
+  ) {}
 
   @Post('connections/:id/scopes/preview')
   @Returns('ConnectorScopePreviewResponse')
@@ -61,6 +68,28 @@ export class ConnectorScopesController {
     @CurrentPrincipal() principal?: Principal,
   ): Promise<ConnectorScopeResponse> {
     return { scope: await this.scopes.create(id, dto, principal?.userId ?? null) };
+  }
+
+  /*
+   * Both routes are declared **before** `@Get('scopes/:id')`: Nest matches in
+   * declaration order, so `:id` would otherwise claim the literal `runs`.
+   * `reconcile` queues; the run it answers is the poll target, and a second
+   * press while one is queued or running returns that same run.
+   */
+  @Post('scopes/:id/reconcile')
+  @Returns('ConnectorScopeRunResponse')
+  @Access('admin', 'connector-scope')
+  @ApiOperation({ summary: 'Queue a reconcile of this scope; a second call while one is in flight returns it' })
+  async reconcile(@Param('id', ParseUUIDPipe) id: string): Promise<ConnectorScopeRunResponse> {
+    return { run: await this.runs.start(id) };
+  }
+
+  @Get('scopes/:id/runs')
+  @Returns('ListConnectorScopeRunsResponse')
+  @Access('admin', 'connector-scope')
+  @ApiOperation({ summary: 'Reconcile runs of this scope, newest first, with counts and errors' })
+  listRuns(@Param('id', ParseUUIDPipe) id: string, @Query() query: ConnectorPageQueryDto): Promise<ListConnectorScopeRunsResponse> {
+    return this.runs.list(id, query);
   }
 
   @Get('scopes/:id')

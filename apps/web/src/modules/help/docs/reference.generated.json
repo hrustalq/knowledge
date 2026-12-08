@@ -2671,6 +2671,26 @@
       "platformAdmin": false
     },
     {
+      "method": "POST",
+      "path": "/v1/scopes/{id}/reconcile",
+      "tag": "connections",
+      "summary": "Queue a reconcile of this scope; a second call while one is in flight returns it",
+      "role": "admin",
+      "source": "connector-scope",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/scopes/{id}/runs",
+      "tag": "connections",
+      "summary": "Reconcile runs of this scope, newest first, with counts and errors",
+      "role": "admin",
+      "source": "connector-scope",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "GET",
       "path": "/v1/code-usages",
       "tag": "connectors",

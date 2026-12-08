@@ -10759,6 +10759,107 @@
       "scope"
     ]
   },
+  "ConnectorScopeRunError": {
+    "type": "object",
+    "properties": {
+      "externalId": {
+        "type": "string",
+        "nullable": true
+      },
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "externalId",
+      "message"
+    ]
+  },
+  "ConnectorScopeRunResponse": {
+    "type": "object",
+    "properties": {
+      "run": {
+        "$ref": "#/components/schemas/ConnectorScopeRunSummary"
+      }
+    },
+    "required": [
+      "run"
+    ]
+  },
+  "ConnectorScopeRunStatus": {
+    "type": "string",
+    "enum": [
+      "queued",
+      "running",
+      "succeeded",
+      "failed"
+    ]
+  },
+  "ConnectorScopeRunSummary": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "scopeId": {
+        "type": "string"
+      },
+      "workspaceId": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/ConnectorScopeRunStatus"
+      },
+      "added": {
+        "type": "number"
+      },
+      "resumed": {
+        "type": "number"
+      },
+      "paused": {
+        "type": "number"
+      },
+      "unchanged": {
+        "type": "number"
+      },
+      "errors": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorScopeRunError"
+            }
+          }
+        ],
+        "nullable": true
+      },
+      "startedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "finishedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "scopeId",
+      "workspaceId",
+      "status",
+      "added",
+      "resumed",
+      "paused",
+      "unchanged",
+      "errors",
+      "startedAt",
+      "finishedAt",
+      "createdAt"
+    ]
+  },
   "ConnectorScopeSettings": {
     "type": "object",
     "properties": {
@@ -18103,6 +18204,33 @@
     },
     "required": [
       "connectorId",
+      "runs",
+      "nextCursor"
+    ]
+  },
+  "ListConnectorScopeRunsResponse": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "scopeId": {
+        "type": "string"
+      },
+      "runs": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectorScopeRunSummary"
+        }
+      },
+      "nextCursor": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "workspaceId",
+      "scopeId",
       "runs",
       "nextCursor"
     ]

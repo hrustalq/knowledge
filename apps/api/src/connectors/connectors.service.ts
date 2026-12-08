@@ -71,8 +71,17 @@ export interface CreateConnectorInput {
   syncIntervalMinutes?: number | null;
   webhookSecret?: string | null;
   enabled?: boolean;
+  /**
+   * The repository scope that discovered this connector (#1663). Provenance
+   * only; the reconciler is the single writer. Null = linked by hand.
+   */
+  scopeId?: string | null;
+  /** Access mirroring (#76) at creation, copied from a scope's settings. */
+  aclMode?: ConnectorAclMode;
 }
-export type UpdateConnectorInput = Partial<Omit<CreateConnectorInput, 'workspaceId' | 'kind' | 'credential' | 'connectionId'>> & {
+export type UpdateConnectorInput = Partial<
+  Omit<CreateConnectorInput, 'workspaceId' | 'kind' | 'credential' | 'connectionId' | 'scopeId' | 'aclMode'>
+> & {
   /** `null` clears the stored credential; absent keeps it. */
   credential?: string | null;
   /** Switch to this connection (#564); absent keeps the current one. */
@@ -231,6 +240,8 @@ export class ConnectorsService {
         syncIntervalMinutes: input.syncIntervalMinutes ?? null,
         webhookSecret: this.encrypt(input.webhookSecret ?? null, { id, workspaceId: input.workspaceId }),
         enabled: input.enabled ?? true,
+        aclMode: input.aclMode ?? 'off',
+        scopeId: input.scopeId ?? null,
         locale: currentLocale(),
         createdBy: userId ?? null,
       },
@@ -467,6 +478,10 @@ export class ConnectorsService {
     options: { externalIds?: string[]; actorId?: string; mode?: ConnectorSyncMode } = {},
   ): Promise<ConnectorRun> {
     if (!row.enabled) throw new BadRequestException(t('error.connector.disabled'));
+    // A scope pause is a suppression of syncing, not a second `enabled`: the
+    // repository left the namespace upstream, and syncing it would write pages
+    // for something deleted. Only the reconciler resumes it.
+    if (row.scopePaused) throw new BadRequestException(t('error.connector.scopePaused'));
     this.assertKindEnabled(row.kind);
 
     const adapter = this.adapterFor(row);
@@ -527,7 +542,9 @@ export class ConnectorsService {
    * that is already queued.
    */
   async queueWebhookRefs(row: Connector, externalIds: string[]): Promise<ConnectorRun | null> {
-    if (!row.enabled || (row.kind === 'web' && !this.webSourcesEnabled)) return null;
+    // A scope-paused child gets no webhook run either: the repository is gone
+    // upstream, so a delivery would only produce a run the processor fails.
+    if (!row.enabled || row.scopePaused || (row.kind === 'web' && !this.webSourcesEnabled)) return null;
 
     // Under the run lock (#815): two webhooks at once must merge, not both create.
     return withSubjectLock(this.prisma, connectorRunLockKey(row.id), async () => {

@@ -1223,6 +1223,60 @@ export interface ConnectorScopeResponse {
   scope: ConnectorScopeSummary;
 }
 
+/**
+ * A reconcile run's lifecycle (#1663, session 2.2). `succeeded` may still carry
+ * per-repository errors: those are creates that failed while the listing and the
+ * rest of the pass worked. `failed` means the listing or the pass itself could
+ * not run, and then nothing was written.
+ */
+export const CONNECTOR_SCOPE_RUN_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const;
+export type ConnectorScopeRunStatus = (typeof CONNECTOR_SCOPE_RUN_STATUSES)[number];
+
+/**
+ * One thing a run could not do. `externalId` is the repository whose create
+ * failed; null when the listing or the pass itself failed — the case where no
+ * child moved at all.
+ */
+export interface ConnectorScopeRunError {
+  externalId: string | null;
+  message: string;
+}
+
+/**
+ * One reconcile run, as the runs table reads it.
+ *
+ * The counts describe what this pass changed, not what the scope holds:
+ * `added` includes an adopted hand-linked connector, and `unchanged` covers a
+ * child that still matches, one owned by another scope and one a person
+ * disabled. `errors` is null when the pass had none, and capped at 50.
+ */
+export interface ConnectorScopeRunSummary {
+  id: string;
+  scopeId: string;
+  workspaceId: string;
+  status: ConnectorScopeRunStatus;
+  added: number;
+  resumed: number;
+  paused: number;
+  unchanged: number;
+  errors: ConnectorScopeRunError[] | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+}
+// GET /v1/scopes/:id/runs
+export interface ListConnectorScopeRunsResponse {
+  workspaceId: string;
+  scopeId: string;
+  /** Newest first; the cursor is the last row's id, as every runs feed pages. */
+  runs: ConnectorScopeRunSummary[];
+  nextCursor: string | null;
+}
+// POST /v1/scopes/:id/reconcile
+export interface ConnectorScopeRunResponse {
+  run: ConnectorScopeRunSummary;
+}
+
 // GET /v1/connectors?workspaceId=
 export interface ConnectorSummary {
   id: string;

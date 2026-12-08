@@ -5368,6 +5368,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/scopes/{id}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a reconcile of this scope; a second call while one is in flight returns it */
+        post: operations["ConnectorScopesController_reconcile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scopes/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reconcile runs of this scope, newest first, with counts and errors */
+        get: operations["ConnectorScopesController_listRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/scopes/{id}": {
         parameters: {
             query?: never;
@@ -15243,6 +15277,29 @@ export interface components {
         ConnectorScopeResponse: {
             scope: components["schemas"]["ConnectorScopeSummary"];
         };
+        ConnectorScopeRunError: {
+            externalId: string | null;
+            message: string;
+        };
+        ConnectorScopeRunResponse: {
+            run: components["schemas"]["ConnectorScopeRunSummary"];
+        };
+        /** @enum {string} */
+        ConnectorScopeRunStatus: "queued" | "running" | "succeeded" | "failed";
+        ConnectorScopeRunSummary: {
+            id: string;
+            scopeId: string;
+            workspaceId: string;
+            status: components["schemas"]["ConnectorScopeRunStatus"];
+            added: number;
+            resumed: number;
+            paused: number;
+            unchanged: number;
+            errors: components["schemas"]["ConnectorScopeRunError"][] | null;
+            startedAt: string | null;
+            finishedAt: string | null;
+            createdAt: string;
+        };
         ConnectorScopeSettings: {
             syncMode: components["schemas"]["ConnectorSyncMode"];
             conflict: components["schemas"]["ConnectorConflictPolicy"];
@@ -16929,6 +16986,12 @@ export interface components {
         ListConnectorRunsResponse: {
             connectorId: string;
             runs: components["schemas"]["ConnectorRunInfo"][];
+            nextCursor: string | null;
+        };
+        ListConnectorScopeRunsResponse: {
+            workspaceId: string;
+            scopeId: string;
+            runs: components["schemas"]["ConnectorScopeRunSummary"][];
             nextCursor: string | null;
         };
         ListConnectorScopesResponse: {
@@ -38020,6 +38083,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectorScopeResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_reconcile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopeRunResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_listRuns: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` from the previous page */
+                cursor?: string;
+                /** @description Page size, 1–100. Defaults to 30 for runs, 50 for links */
+                limit?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListConnectorScopeRunsResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

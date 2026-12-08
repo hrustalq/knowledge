@@ -44,10 +44,10 @@ export class FeaturesService {
   ) {}
 
   /**
-   * Drop this process's cached answer for one workspace. Called by the writers
-   * below, and by `AccessCacheInvalidator` when another process publishes
-   * `access.policy_changed` for `'features'`. Never by a reader — a read asks
-   * `state`, which loads a fresh answer once the entry is gone.
+   * Drop this process's cached answer for one workspace. Called by `set` and
+   * `setPurpose` below, and by `AccessCacheInvalidator` when another process
+   * publishes `access.policy_changed` for `'features'`. Never by a reader — a
+   * read asks `state`, which loads a fresh answer once the entry is gone.
    */
   invalidate(workspaceId: string): void {
     this.cache.delete(workspaceId);

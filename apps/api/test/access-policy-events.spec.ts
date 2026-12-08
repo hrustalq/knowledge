@@ -73,9 +73,15 @@ function prismaFor(db: Db, count: () => void) {
         return select ? Object.fromEntries(Object.keys(select).map((column) => [column, row[column] ?? null])) : row;
       }),
       upsert: vi.fn(async ({ where, create, update }: { where: { workspaceId: string }; create: Row; update: Row }) => {
-        db.write(where.workspaceId, { ...create, ...update });
+        // Prisma's own branch: `create` only when the row is absent, never on
+        // top of an existing one — a create-only column must not reappear.
+        db.write(where.workspaceId, db.row(where.workspaceId) ? update : create);
       }),
     },
+    // No case seeds a provider: SSO is off on the instance, so `apply` clamps
+    // `ssoEnforced` to false and `put`'s `view` asks for the list without
+    // touching the cached policy. Deliberately outside `count` — that counter
+    // measures the one read the policy cache memoises.
     identityProvider: { findMany: vi.fn(async () => []) },
   };
 }

@@ -7,9 +7,9 @@ Issue [#1649](https://github.com/hrustalq/knowledge/issues/1649), phases 0–4:
 [#1653](https://github.com/hrustalq/knowledge/issues/1653),
 [#1654](https://github.com/hrustalq/knowledge/issues/1654).
 
-**Status: phases 0–3 shipped** — the request-scoped memo, the `@Policy` registry, the
-process-local access cache and the policy caches' cross-process invalidation. Phase 4 is
-open. This document is the feature's record: the
+**Status: phases 0–4 shipped** — the request-scoped memo, the `@Policy` registry, the
+process-local access cache, the policy caches' cross-process invalidation and the MCP guard
+coverage spec. This document is the feature's record: the
 problem, the rule every phase keeps, and one section per phase. Each phase extends its own
 section and leaves the others alone.
 
@@ -71,7 +71,7 @@ Three consequences, each of which a phase implements:
 | 1 — `@Policy` registry | [#1651](https://github.com/hrustalq/knowledge/issues/1651) | The conditional and row-dependent checks named as policies the guard runs after `@Access`; the inline controller calls removed or allowlisted, with a drift spec. | shipped |
 | 2 — process-local access cache | [#1652](https://github.com/hrustalq/knowledge/issues/1652) | An `AccessCache` for the membership row and the scope, keyed `(userId, workspaceId, apiKeyId)`, `ACCESS_CACHE_TTL_MS` (default 5 s, `0` disables), invalidated at every ACL write in this process and from `acl.changed` / `permissions.changed` in every other. | shipped |
 | 3 — policy caches across processes | [#1653](https://github.com/hrustalq/knowledge/issues/1653) | `acl.changed` / `permissions.changed` reach every process through `EventsSubscriber.all()`; `access.policy_changed` drops the features, auth-policy and editing-policy caches. | shipped |
-| 4 — MCP guard coverage | [#1654](https://github.com/hrustalq/knowledge/issues/1654) | A registry-level spec proving every registered tool's handler begins with a `guard.` call, with a reasoned allowlist. | planned |
+| 4 — MCP guard coverage | [#1654](https://github.com/hrustalq/knowledge/issues/1654) | A registry-level spec failing any registered tool whose handler reaches its first `svc.*` call before a `guard.*` one, with a two-entry allowlist carrying a reason each; the scan and the runtime registry hold the same names. | shipped |
 
 Phase 0 is behaviour-invisible groundwork. Phase 1 removes the inline checks, phase 2 makes the
 reads cheap, phase 3 closes the 30 s policy window, phase 4 is a test-only guard and can follow
@@ -296,9 +296,50 @@ writer's own fresh read.
 
 ## Phase 4 — MCP guard coverage (#1654)
 
-Planned. A registry-level spec that fails for any registered tool whose handler does not begin with
-a `guard.` call, with an allowlist that carries a reason per entry. The declarative `access` field
-on a tool definition — `defineTool({ access })` — is a later decision, not this phase.
+`apps/api/test/mcp-tool-acl.spec.ts` proves every registered tool's handler reaches a guard
+before it reaches a service, so the hand-placed `guard.*` call is checked instead of trusted.
+
+- **The rule.** A handler is guarded when its **first `svc.*` call** runs after a `guard.*` call —
+  not necessarily as the literal first token. The shipped idiom binds the guard's result
+  (`const workspaceId = await guard.doc(documentId, 'viewer')`) or passes it as an argument
+  (`svc.projects.list({ workspaceId }, await guard.pages(workspaceId))`, whose arguments evaluate
+  before the call). The issue's literal "the handler body must begin with `await guard.<method>(`"
+  fails 25 shipped handlers: most bind the guard's result to a `const` rather than making it the
+  bare first statement, some hand it to their first service call as an argument, two open with an
+  argument check, two with a local helper, and `knowledge_whoami` has no guard at all. The spec
+  enforces the convention, and the PR names the divergence.
+- **What it scans.** Every non-spec `.ts` under `apps/api/src/mcp` — 29 files, 99 registrations.
+  Wider than `tools/*.ts` on purpose: `capture-tools.ts` and `draft-tools.ts` register from the
+  parent directory and account for 7 + 2 of the 99.
+- **How.** The TypeScript compiler API, not a regex over handler text — an `inputSchema` block
+  carries nested braces, commas and template strings a text scan mis-slices.
+  `ts.createSourceFile` per file, then the third argument of every
+  `server.registerTool('<name>', …, handler)`. A handler that is not a block-bodied function
+  fails closed; a handler with no `guard.*` call at all fails; a handler whose first `svc.*` call
+  has neither a `guard.*` before it nor one inside its own arguments fails. The parser and the
+  rule are one pure function, `violations(files)`, so the synthetic cases — an unguarded handler,
+  `await svc.x(); await guard.y();`, `svc.x(await guard.pages(ws))`, an expression-bodied handler
+  — drive the same checker the shipped handlers go through.
+- **The allowlist, two entries with a reason each.** `knowledge_whoami` returns the caller's
+  identity and reach: no workspace resolves before it, and no scoped service is reached.
+  `knowledge_request_access` must resolve the page's workspace through
+  `svc.access.workspaceOfDocument` before it can guard that workspace — the resolver returns the
+  id alone, `guard.pages(workspaceId)` is the very next line, and the REST twin is the same
+  documented probe. Every violation must be allowlisted, and every allowlist entry must still
+  match a current violation, so an entry cannot outlive the code that needed it.
+- **Source and runtime agree, both ways.** `buildServer` registers through `trackTools`, so the
+  spec builds a server for `DEV_PRINCIPAL` — an `Array(80)` of one callable Proxy stands in for
+  every service, because `svc.aiReadable.enabled()` is the only dependency read at registration —
+  and compares `Object.keys(server._registeredTools)` with the scanned names: 99 = 99, the two
+  draft tools included. A source name that never registers, a registered tool the scan does not
+  read, and a duplicate registration each fail.
+- **Load-bearing.** Deleting `await guard.notes('read')` from `knowledge_list_notes` — whose next
+  statement is `svc.notes.list(...)` — turns the real case red; restoring it turns it green.
+
+No production source changed: the registry is enumerable through `buildServer` +
+`_registeredTools` today, so the optional test seam in `mcp.service.ts` was not needed. The
+declarative `access` field on a tool definition — `defineTool({ access })` — is a later
+decision, not this phase.
 
 ## The visibility contract
 

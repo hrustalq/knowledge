@@ -79,8 +79,11 @@ const excludeText = ref(props.scope?.exclude.join('\n') ?? '')
 const recursive = ref(props.scope?.recursive ?? true)
 const includeArchived = ref(props.scope?.includeArchived ?? false)
 const includeForks = ref(props.scope?.includeForks ?? true)
-/** Empty is manual only — the one value the API spells as null. */
-const intervalText = ref(props.scope?.syncIntervalMinutes === null || props.scope?.syncIntervalMinutes === undefined ? '' : String(props.scope.syncIntervalMinutes))
+/** Empty is manual only — the one value the API spells as null. A number input hands back a number. */
+const intervalText = ref<string | number>(
+  props.scope?.syncIntervalMinutes === null || props.scope?.syncIntervalMinutes === undefined ? '' : String(props.scope.syncIntervalMinutes),
+)
+const intervalRaw = computed(() => (typeof intervalText.value === 'number' ? String(intervalText.value) : intervalText.value.trim()))
 
 const membership = computed<ScopeMembership>(() => ({
   kind: kind.value,
@@ -97,13 +100,13 @@ const membershipKey = computed(() => scopeMembershipKey(membership.value))
 const baseKey = computed(() => (props.scope ? scopeMembershipKey(scopeMembershipOf(props.scope)) : null))
 
 const intervalMinutes = computed<number | null>(() => {
-  const text = intervalText.value.trim()
+  const text = intervalRaw.value
   if (text === '') return null
   const minutes = Number(text)
   if (!Number.isInteger(minutes) || minutes < 5 || minutes > 10080) return null
   return minutes
 })
-const intervalInvalid = computed(() => intervalText.value.trim() !== '' && intervalMinutes.value === null)
+const intervalInvalid = computed(() => intervalRaw.value !== '' && intervalMinutes.value === null)
 
 const projectName = computed(() => projects.items.find((p) => p.projectId === projectId.value)?.name ?? projectId.value)
 

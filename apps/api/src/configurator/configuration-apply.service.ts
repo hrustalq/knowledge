@@ -135,18 +135,19 @@ export class ConfigurationApplyService {
       case 'agent-schedule': {
         // Shape and note only, never `scheduleEnabled`: a new schedule stays off,
         // and whoever turns it on becomes the owner its runs execute as.
+        const update = {
+          workspaceId,
+          scheduleKind: spec.scheduleKind,
+          scheduleMinutes: spec.scheduleMinutes,
+          scheduleTime: spec.scheduleTime,
+          scheduleWeekdays: spec.scheduleWeekdays,
+          scheduleTimezone: spec.scheduleTimezone,
+        };
+        if (spec.scheduleNote !== null) Object.assign(update, { scheduleNote: spec.scheduleNote });
         const agent = await this.agents.update(
           workspaceId,
           spec.agentKey,
-          {
-            workspaceId,
-            scheduleKind: spec.scheduleKind,
-            scheduleMinutes: spec.scheduleMinutes,
-            scheduleTime: spec.scheduleTime,
-            scheduleWeekdays: spec.scheduleWeekdays,
-            scheduleTimezone: spec.scheduleTimezone,
-            ...(spec.scheduleNote === null ? {} : { scheduleNote: spec.scheduleNote }),
-          },
+          update,
           actor,
         );
         this.afterCommit(workspaceId, actor, 'ai.agent.updated', agent.id ?? undefined, { key: agent.key, ...via });

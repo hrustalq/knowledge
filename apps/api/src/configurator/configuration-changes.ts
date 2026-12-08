@@ -226,12 +226,12 @@ function toSpec(c: z.infer<typeof change>, timezone: string | null, locale: Loca
         event: c.event,
         projectId: c.projectId ?? null,
         // Which fields the event keeps is `mergeFilter`'s rule, applied when the change is assessed.
-        filter: {
-          ...(c.categories?.length ? { categories: c.categories } : {}),
-          ...(c.connectorIds?.length ? { connectorIds: c.connectorIds } : {}),
-          ...(c.branch ? { branch: c.branch } : {}),
-          ...(c.labels?.length ? { labels: c.labels } : {}),
-        },
+        filter: given({
+          categories: c.categories?.length ? c.categories : undefined,
+          connectorIds: c.connectorIds?.length ? c.connectorIds : undefined,
+          branch: c.branch ?? undefined,
+          labels: c.labels?.length ? c.labels : undefined,
+        }),
         note: c.note,
       };
     case 'connector-drift-check':

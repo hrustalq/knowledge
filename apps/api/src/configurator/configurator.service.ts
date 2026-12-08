@@ -362,22 +362,21 @@ export class ConfiguratorService {
         const row = await this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key: spec.agentKey } } });
         // No schedule shape stored at all reads as "nothing today", the recipes' `hasSchedule`.
         const has = !!row && (row.scheduleKind !== null || row.scheduleMinutes !== null || row.scheduleTime !== null);
-        const before = {
+        const before: Record<string, unknown> = {
           scheduleKind: has ? scheduleKindOf(row!.scheduleKind) : null,
           scheduleMinutes: has ? row!.scheduleMinutes : null,
           scheduleTime: has ? row!.scheduleTime : null,
           scheduleWeekdays: has ? weekdaysOf(row!.scheduleWeekdays) : null,
           scheduleTimezone: has ? row!.scheduleTimezone : null,
-          // A change with no note keeps the one there; apply sends only a note it names.
-          ...(spec.scheduleNote === null ? {} : { scheduleNote: row?.scheduleNote ?? null }),
         };
+        // A change with no note keeps the one there; apply sends only a note it names.
+        if (spec.scheduleNote !== null) before.scheduleNote = row?.scheduleNote ?? null;
         const diff = diffRows(before, spec);
-        const unavailable =
-          name === null ? 'not-found'
-          : !RUNNABLE_AGENTS.has(spec.agentKey) ? 'agent-unsupported'
-          : !this.schedulesOn ? 'schedules-off'
-          : diff.every((d) => same(d.before, d.after)) ? 'already-configured'
-          : null;
+        let unavailable: ConfigurationUnavailableReason | null = null;
+        if (name === null) unavailable = 'not-found';
+        else if (!RUNNABLE_AGENTS.has(spec.agentKey)) unavailable = 'agent-unsupported';
+        else if (!this.schedulesOn) unavailable = 'schedules-off';
+        else if (diff.every((d) => same(d.before, d.after))) unavailable = 'already-configured';
         return { target: name ?? spec.agentKey, diff, unavailable, normalized: spec };
       }
 
@@ -393,12 +392,11 @@ export class ConfiguratorService {
           where: { workspaceId, agentKey: spec.agentKey, event: spec.event, projectId: spec.projectId },
           select: { filter: true },
         });
-        const unavailable =
-          name === null || !projectOk || !connectorsOk ? 'not-found'
-          : !isTriggerableAgent(spec.agentKey) || !agentTriggerEventsFor(spec.agentKey).includes(spec.event) ? 'agent-unsupported'
-          : !this.triggersOn ? 'triggers-off'
-          : existing.some((row) => same(filterOf(row.filter), filter)) ? 'already-configured'
-          : null;
+        let unavailable: ConfigurationUnavailableReason | null = null;
+        if (name === null || !projectOk || !connectorsOk) unavailable = 'not-found';
+        else if (!isTriggerableAgent(spec.agentKey) || !agentTriggerEventsFor(spec.agentKey).includes(spec.event)) unavailable = 'agent-unsupported';
+        else if (!this.triggersOn) unavailable = 'triggers-off';
+        else if (existing.some((row) => same(filterOf(row.filter), filter))) unavailable = 'already-configured';
         return {
           target: name ?? spec.agentKey,
           diff: created({ event: spec.event, projectId: spec.projectId, ...filter, note: spec.note }),
@@ -410,11 +408,10 @@ export class ConfiguratorService {
       case 'connector-drift-check': {
         const row = await this.prisma.connector.findFirst({ where: { id: spec.connectorId, workspaceId } });
         const before = row ? driftCheckMode(row.config as Record<string, unknown>) : null;
-        const unavailable =
-          !row ? 'not-found'
-          : !DRIFT_KINDS.has(row.kind) ? 'connector-unsupported'
-          : before === spec.mode ? 'already-configured'
-          : null;
+        let unavailable: ConfigurationUnavailableReason | null = null;
+        if (!row) unavailable = 'not-found';
+        else if (!DRIFT_KINDS.has(row.kind)) unavailable = 'connector-unsupported';
+        else if (before === spec.mode) unavailable = 'already-configured';
         return { target: row?.name ?? spec.connectorId, diff: [{ field: 'mode', before, after: spec.mode }], unavailable, normalized: spec };
       }
 
@@ -425,8 +422,11 @@ export class ConfiguratorService {
         // `validateGraph` passed at propose and the graph is stored; what can change is whether its templates still exist.
         const broken = (await templateIssues(this.templates, workspaceId, spec.graph)).length > 0;
         const { autoStart, events, categories } = spec.trigger;
-        const unavailable =
-          !projectOk ? 'not-found' : sectionOff ? 'section-off' : taken ? 'name-taken' : broken ? 'invalid' : null;
+        let unavailable: ConfigurationUnavailableReason | null = null;
+        if (!projectOk) unavailable = 'not-found';
+        else if (sectionOff) unavailable = 'section-off';
+        else if (taken) unavailable = 'name-taken';
+        else if (broken) unavailable = 'invalid';
         return {
           target: spec.name,
           diff: created({
@@ -452,11 +452,10 @@ export class ConfiguratorService {
             throw e;
           },
         );
-        const unavailable =
-          !projectOk ? 'not-found'
-          : sectionOff ? 'section-off'
-          : taken ? 'name-taken'
-          : null;
+        let unavailable: ConfigurationUnavailableReason | null = null;
+        if (!projectOk) unavailable = 'not-found';
+        else if (sectionOff) unavailable = 'section-off';
+        else if (taken) unavailable = 'name-taken';
         return {
           target: spec.name,
           diff: created({ name: spec.name, description: spec.description, projectId: spec.projectId, source: spec.source }),
@@ -476,12 +475,13 @@ export class ConfiguratorService {
         const plan = await this.linkPlan(workspaceId, spec);
         if (!plan) return { target: spec.projectId, diff: [], unavailable: 'not-found', normalized: spec };
         const sections = plan.sections.map((s) => (s.parentTitle ? `${s.parentTitle} › ${s.title}` : s.title));
+        const diff: ConfigurationDiffRow[] = [
+          { field: 'methodology', before: plan.linked ? blueprintText(plan.linked.name, spec.locale) : null, after: blueprintText(plan.blueprint.name, spec.locale) },
+        ];
+        if (sections.length) diff.push({ field: 'sections', before: null, after: sections });
         return {
           target: plan.projectName,
-          diff: [
-            { field: 'methodology', before: plan.linked ? blueprintText(plan.linked.name, spec.locale) : null, after: blueprintText(plan.blueprint.name, spec.locale) },
-            ...(sections.length ? [{ field: 'sections', before: null, after: sections }] : []),
-          ],
+          diff,
           unavailable: plan.linked?.key === spec.blueprintKey ? 'already-configured' : null,
           normalized: spec,
         };
@@ -491,10 +491,9 @@ export class ConfiguratorService {
         const declared = await this.declaredAgent(workspaceId, spec);
         if (!declared) return { target: spec.agentKey, diff: [], unavailable: 'not-found', normalized: spec };
         const row = await this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key: spec.agentKey } } });
-        const unavailable =
-          row?.instructions === declared.instructions && !row.blueprintId ? 'already-configured'
-          : row || (LEARNING_TARGETS as readonly string[]).includes(spec.agentKey) ? 'name-taken'
-          : null;
+        let unavailable: ConfigurationUnavailableReason | null = null;
+        if (row?.instructions === declared.instructions && !row.blueprintId) unavailable = 'already-configured';
+        else if (row || (LEARNING_TARGETS as readonly string[]).includes(spec.agentKey)) unavailable = 'name-taken';
         return {
           target: declared.name,
           diff: created({

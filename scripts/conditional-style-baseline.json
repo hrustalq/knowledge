@@ -391,19 +391,6 @@
     "src/components/components.dto.ts": {
       "no-nested-ternary": 1
     },
-    "src/configurator/configuration-apply.service.ts": {
-      "knowledge/no-complex-conditional": 1
-    },
-    "src/configurator/configuration-changes.ts": {
-      "knowledge/no-complex-conditional": 4
-    },
-    "src/configurator/configurator.service.ts": {
-      "knowledge/no-complex-conditional": 2,
-      "no-nested-ternary": 14
-    },
-    "src/configurator/project-setting-changes.ts": {
-      "no-nested-ternary": 1
-    },
     "src/conflicts/conflicts.service.ts": {
       "knowledge/no-complex-conditional": 5
     },
@@ -1043,9 +1030,6 @@
     },
     "test/communities.spec.ts": {
       "knowledge/no-complex-conditional": 1
-    },
-    "test/configurator.spec.ts": {
-      "no-nested-ternary": 1
     },
     "test/connections-api.spec.ts": {
       "no-nested-ternary": 2

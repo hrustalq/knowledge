@@ -1246,6 +1246,7 @@
       "preview": "Preview",
       "previewing": "Previewing…",
       "previewResult": "{matched} of {total} repositories",
+      "previewAnnouncement": "Preview: {matched} of {total} repositories",
       "previewMore": "+{count} more",
       "previewEmpty": "This namespace has no repositories yet. The scope can still be created — it links what appears later.",
       "creating": "Creating…",

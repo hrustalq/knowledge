@@ -1246,6 +1246,7 @@
       "preview": "Предпросмотр",
       "previewing": "Предпросмотр…",
       "previewResult": "{matched} из {total} репозиториев",
+      "previewAnnouncement": "Предпросмотр: {matched} из {total} репозиториев",
       "previewMore": "+{count} ещё",
       "previewEmpty": "В этом пространстве пока нет репозиториев. Область всё равно можно создать — она свяжет то, что появится позже.",
       "creating": "Создание…",

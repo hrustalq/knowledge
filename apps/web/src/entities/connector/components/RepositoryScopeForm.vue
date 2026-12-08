@@ -121,22 +121,26 @@ const shown = computed(() => (preview.value ? previewNames(preview.value) : null
 
 async function runPreview() {
   if (previewing.value) return
+  // Snapshot before the request: the answer describes *this* membership, and a field
+  // edited while the request is in flight must not inherit the answer's key.
+  const snapshot = membership.value
+  const key = scopeMembershipKey(snapshot)
   previewing.value = true
   previewError.value = null
   try {
     const body: PreviewConnectorScopeRequest = {
-      kind: kind.value,
-      scopeType: scopeTypeOf(props.node),
-      externalId: props.node.id,
-      include: membership.value.include,
-      exclude: membership.value.exclude,
-      includeArchived: membership.value.includeArchived,
-      includeForks: membership.value.includeForks,
+      kind: snapshot.kind,
+      scopeType: snapshot.scopeType,
+      externalId: snapshot.externalId,
+      include: snapshot.include,
+      exclude: snapshot.exclude,
+      includeArchived: snapshot.includeArchived,
+      includeForks: snapshot.includeForks,
     }
-    if (isGitlab.value) body.recursive = recursive.value
+    if (isGitlab.value) body.recursive = snapshot.recursive
     const res = await api.post('/v1/connections/{id}/scopes/preview', { path: { id: props.connection.id }, body })
     preview.value = res
-    previewedKey.value = membershipKey.value
+    previewedKey.value = key
   } catch (e) {
     // A preview that never answered cannot gate anything: drop the last answer too.
     preview.value = null
@@ -146,6 +150,19 @@ async function runPreview() {
     previewing.value = false
   }
 }
+
+/**
+ * What an assistive technology hears once a preview answers. The visible block only
+ * exists while there is an answer, so a live region inside it would mount already
+ * populated and announce nothing — this one is always in the DOM.
+ */
+const announcement = computed(() => {
+  if (previewError.value) return previewError.value
+  if (!preview.value) return ''
+  const parts = [t('connectors.scopes.previewAnnouncement', { matched: preview.value.matched, total: preview.value.total })]
+  if (preview.value.error) parts.push(preview.value.error)
+  return parts.join('. ')
+})
 
 // --- create / save ---
 
@@ -238,7 +255,7 @@ async function submit() {
         <span class="text-sm font-medium">{{ t('connectors.link.project') }}</span>
         <p v-if="editing" class="rounded-md border px-3 py-2 text-sm">{{ projectName }}</p>
         <Select v-else v-model="projectId">
-          <SelectTrigger class="w-full"><SelectValue :placeholder="t('connectors.link.pickProject')" /></SelectTrigger>
+          <SelectTrigger class="w-full" :aria-label="t('connectors.link.project')"><SelectValue :placeholder="t('connectors.link.pickProject')" /></SelectTrigger>
           <SelectContent>
             <SelectItem v-for="project in projects.items" :key="project.projectId" :value="project.projectId">{{ project.name }}</SelectItem>
           </SelectContent>
@@ -281,8 +298,10 @@ async function submit() {
       </label>
     </div>
 
-    <!-- What the server says the membership matches, in its own words when it refuses. -->
-    <div v-if="preview || previewError" class="rounded-lg border p-3" role="status" aria-live="polite">
+    <!-- What the server says the membership matches, in its own words when it refuses.
+         The announcement lives in the always-mounted region above; this block is the visible half. -->
+    <p class="sr-only" role="status">{{ announcement }}</p>
+    <div v-if="preview || previewError" class="rounded-lg border p-3">
       <p v-if="previewError" class="text-destructive text-sm" role="alert">{{ previewError }}</p>
       <template v-else-if="preview">
         <p class="text-sm font-medium">{{ t('connectors.scopes.previewResult', { matched: preview.matched, total: preview.total }) }}</p>

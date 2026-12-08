@@ -319,7 +319,10 @@ function fakePrisma(seed: Seed = {}) {
           rows = ordered;
           if (cursor) {
             const at = rows.findIndex((r) => r.id === cursor.id);
-            rows = at < 0 ? [] : rows.slice(at + (skip ?? 1));
+            // Prisma includes the cursor row unless `skip` excludes it, so the
+            // default is 0: a production call that drops `skip: 1` then pages
+            // the cursor row twice and the feed case goes red.
+            rows = at < 0 ? [] : rows.slice(at + (skip ?? 0));
           }
           if (take !== undefined) rows = rows.slice(0, take);
           return rows.map((r) => pick(r, select));
@@ -636,25 +639,54 @@ describe('the run body (#1683)', () => {
           connectorRow({ id: 'c-disabled-match', name: 'acme/site · Product', enabled: false, scopeId: SCOPE, config: { repoUrl: `${GITLAB}/acme/site` } }),
           // Left the filter, but a person disabled it earlier: never paused.
           connectorRow({ id: 'c-disabled-gone', name: 'acme/gone · Product', enabled: false, scopeId: SCOPE, config: { repoUrl: `${GITLAB}/acme/gone` } }),
-          // The scope paused it and the repository returned: resumed, enabled untouched.
-          connectorRow({ id: 'c-paused-back', name: 'acme/api · Product', enabled: true, scopePaused: true, scopeId: SCOPE, config: { repoUrl: `${GITLAB}/acme/api` } }),
+          // The scope paused it, a person then disabled it, and the repository
+          // returned: never resumed either — only `enabled` could revive it.
+          connectorRow({
+            id: 'c-disabled-paused-back',
+            name: 'acme/legacy · Product',
+            enabled: false,
+            scopePaused: true,
+            scopeId: SCOPE,
+            config: { repoUrl: `${GITLAB}/acme/legacy` },
+          }),
+          // The scope paused it and the repository returned: resumed, and only
+          // `scope_paused` moves — everything else is what it was.
+          connectorRow({
+            id: 'c-paused-back',
+            name: 'acme/api · Product',
+            enabled: true,
+            scopePaused: true,
+            scopeId: SCOPE,
+            syncMode: 'review',
+            lastSyncedAt: new Date('2026-02-01T00:00:00.000Z'),
+            config: { repoUrl: `${GITLAB}/acme/api`, branch: 'main' },
+          }),
         ],
       }),
       (url) =>
         url.pathname === '/api/v4/groups/acme/projects'
-          ? { body: [project('acme/site'), project('acme/api')], headers: { 'x-next-page': '', 'x-total-pages': '1' } }
+          ? { body: [project('acme/site'), project('acme/api'), project('acme/legacy')], headers: { 'x-next-page': '', 'x-total-pages': '1' } }
           : undefined,
     );
 
     await h.reconciler.run(RUN_1);
 
     const run = h.runs.find((r) => r.id === RUN_1)!;
-    expect(run).toMatchObject({ status: 'succeeded', added: 0, paused: 0, resumed: 1, unchanged: 2 });
+    expect(run).toMatchObject({ status: 'succeeded', added: 0, paused: 0, resumed: 1, unchanged: 3 });
     const byId = new Map(h.connectors.map((c) => [c.id, c]));
     expect(byId.get('c-disabled-match')).toMatchObject({ enabled: false, scopePaused: false });
     expect(byId.get('c-disabled-gone')).toMatchObject({ enabled: false, scopePaused: false });
-    // Resume clears only `scope_paused`.
-    expect(byId.get('c-paused-back')).toMatchObject({ enabled: true, scopePaused: false });
+    // A disabled child the scope had paused is not resumed when its repository returns.
+    expect(byId.get('c-disabled-paused-back')).toMatchObject({ enabled: false, scopePaused: true });
+    // Resume clears `scope_paused` only: enabled, settings, config and the last
+    // sync all survive it.
+    expect(byId.get('c-paused-back')).toMatchObject({
+      enabled: true,
+      scopePaused: false,
+      syncMode: 'review',
+      lastSyncedAt: new Date('2026-02-01T00:00:00.000Z'),
+      config: { repoUrl: `${GITLAB}/acme/api`, branch: 'main' },
+    });
   });
 
   it('adopts a hand-linked connector once and leaves another scope’s row alone', async () => {
@@ -702,6 +734,49 @@ describe('the run body (#1683)', () => {
     expect(h.connectors).toHaveLength(before);
   });
 
+  it('keys adoption by repoUrl and subdir: a different subdir is a different connector', async () => {
+    const h = harness(
+      world({
+        scopes: [
+          scopeRow({
+            settings: { syncMode: 'auto', conflict: 'manual', syncIntervalMinutes: null, aclMode: 'off', subdir: 'docs/{repo}' },
+          }),
+        ],
+        connectors: [
+          // Same repository, a different subdir: not this scope's identity.
+          connectorRow({
+            id: 'c-wrong-subdir',
+            name: 'acme/site · Product',
+            scopeId: null,
+            config: { repoUrl: `${GITLAB}/acme/site`, subdir: 'src' },
+          }),
+          // Same repository and the subdir the scope's template computes.
+          connectorRow({
+            id: 'c-right-subdir',
+            name: 'acme/api · Product',
+            scopeId: null,
+            config: { repoUrl: `${GITLAB}/acme/api`, subdir: 'docs/api' },
+          }),
+        ],
+      }),
+      (url) =>
+        url.pathname === '/api/v4/groups/acme/projects'
+          ? { body: [project('acme/site'), project('acme/api')], headers: { 'x-next-page': '', 'x-total-pages': '1' } }
+          : undefined,
+    );
+
+    await h.reconciler.run(RUN_1);
+
+    // The right subdir is adopted in place; the wrong one keeps its owner and
+    // gains a sibling, because the key includes the subdir.
+    expect(h.connectors.find((c) => c.id === 'c-right-subdir')).toMatchObject({ scopeId: SCOPE, config: { subdir: 'docs/api' } });
+    expect(h.connectors.find((c) => c.id === 'c-wrong-subdir')).toMatchObject({ scopeId: null, config: { subdir: 'src' } });
+    const sites = h.connectors.filter((c) => (c.config as Record<string, string>).repoUrl === `${GITLAB}/acme/site`);
+    expect(sites).toHaveLength(2);
+    expect(sites.find((c) => c.id !== 'c-wrong-subdir')).toMatchObject({ scopeId: SCOPE, config: { subdir: 'docs/site' } });
+    expect(h.runs.find((r) => r.id === RUN_1)).toMatchObject({ status: 'succeeded', added: 2, unchanged: 0 });
+  });
+
   it('keeps going when one repository cannot be created: the pass is succeeded with the error in errors', async () => {
     const h = harness(world(), (url) =>
       url.pathname === '/api/v4/groups/acme/projects'
@@ -746,6 +821,8 @@ describe('a failed listing changes nothing (#1683)', () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]!.externalId).toBeNull();
     expect(errors[0]!.message).toContain('403');
+    // The upstream body rides along, which is what makes the row diagnosable.
+    expect(errors[0]!.message).toContain('Forbidden');
     // Nothing was written: no child moved, no connector appeared.
     expect(h.connectors).toEqual(before);
     expect(h.connectors[0]).toMatchObject({ scopePaused: false, enabled: true });
@@ -988,6 +1065,9 @@ describe('the runs feed (#1683)', () => {
             createdAt: new Date('2026-01-02T00:00:00.000Z'),
           }),
           runRow({ id: 'r-new', status: 'failed', errors: [{ externalId: null, message: '403' }], createdAt: new Date('2026-01-03T00:00:00.000Z') }),
+          // Another scope's run, newest of all: the scope filter is what keeps
+          // it out, so the case fails if the production `where` loses it.
+          runRow({ id: 'r-other', scopeId: 'other-scope', status: 'failed', createdAt: new Date('2026-01-04T00:00:00.000Z') }),
         ],
       }),
     );

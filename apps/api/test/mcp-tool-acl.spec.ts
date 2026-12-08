@@ -17,9 +17,11 @@ import { McpService } from '../src/mcp/mcp.service.js';
  * (`svc.projects.list({ workspaceId }, await guard.pages(workspaceId))`, whose
  * arguments evaluate before the call). The issue's literal wording — "the
  * handler body must begin with `await guard.<method>(`" — fails 25 shipped
- * handlers that name their target first (`const workspaceId = await
- * svc.access.workspaceOfDocument(documentId)`), so the convention is what this
- * spec enforces. The PR names the divergence.
+ * handlers: most bind the guard's result to a `const` rather than making it the
+ * bare first statement, some hand it to their first service call as an argument,
+ * two open with an argument check, two with a local helper, and
+ * `knowledge_whoami` has no guard at all. The convention is what this spec
+ * enforces. The PR names the divergence.
  *
  * **The scope** is every non-spec `.ts` under `src/mcp`, not only `tools/*.ts`:
  * `capture-tools.ts` and `draft-tools.ts` register from the parent directory and
@@ -163,7 +165,7 @@ function sourcesUnder(dir: string): SourceText[] {
 /**
  * Every tool name the runtime registry holds for a caller offered everything.
  *
- * A callable Proxy stands in for all 59 services a tool can reach:
+ * A callable Proxy stands in for all 61 services a tool can reach:
  * `svc.aiReadable.enabled()` is the only dependency read at registration (it
  * decides whether the AI-readable resources exist), and every other service is
  * read when a handler runs — these cases never call one. `instructions: ''`
@@ -225,9 +227,14 @@ describe('the rule itself', () => {
   ];
 
   it('fails a handler that calls no guard at all', () => {
-    const found = violations(source('async () => json({})'));
+    const found = violations(
+      source(`async () => {
+        return json({});
+      }`),
+    );
     expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ name: 'knowledge_synthetic', file: 'synthetic.ts' });
+    // The reason, not just "reported": a block-bodied body reaches the missing-guard branch.
+    expect(found[0]?.why).toBe('its handler calls no guard.* at all');
   });
 
   it('fails a service call made before the guard, even when the guard follows it', () => {
@@ -252,20 +259,23 @@ describe('the rule itself', () => {
   });
 
   it('visits every statement of a block, not only its first', () => {
-    // A walker that stopped at the first child would report this guarded handler as guard-less.
+    // The first two statements make no call: a walker that stopped at the first child would
+    // report this guarded handler as calling no guard at all.
     expect(
       violations(
         source(`async ({ workspaceId }) => {
+          const label = 'notes';
+          const limit = 10;
           const scope = await guard.pages(workspaceId);
-          const rows = await svc.notes.list(workspaceId);
-          return json({ rows, scope });
+          return json(await svc.notes.list(workspaceId, { label, limit, scope }));
         }`),
       ),
     ).toEqual([]);
   });
 
-  it('fails a handler that is not a block-bodied function', () => {
-    const found = violations(source('async () => svc.x()'));
+  it('fails a handler that is not a block-bodied function, before the guard rule can apply', () => {
+    // The issue's own fail-closed fixture: an expression-bodied handler is refused as registered.
+    const found = violations(source('async () => json({})'));
     expect(found).toHaveLength(1);
     expect(found[0]?.why).toBe('its handler is not a block-bodied function');
   });

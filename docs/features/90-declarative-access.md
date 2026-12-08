@@ -304,9 +304,10 @@ before it reaches a service, so the hand-placed `guard.*` call is checked instea
   (`const workspaceId = await guard.doc(documentId, 'viewer')`) or passes it as an argument
   (`svc.projects.list({ workspaceId }, await guard.pages(workspaceId))`, whose arguments evaluate
   before the call). The issue's literal "the handler body must begin with `await guard.<method>(`"
-  fails 25 shipped handlers, whose first statement names the target
-  (`const workspaceId = await svc.access.workspaceOfDocument(documentId)`); the spec enforces the
-  convention, and the PR names the divergence.
+  fails 25 shipped handlers: most bind the guard's result to a `const` rather than making it the
+  bare first statement, some hand it to their first service call as an argument, two open with an
+  argument check, two with a local helper, and `knowledge_whoami` has no guard at all. The spec
+  enforces the convention, and the PR names the divergence.
 - **What it scans.** Every non-spec `.ts` under `apps/api/src/mcp` — 29 files, 99 registrations.
   Wider than `tools/*.ts` on purpose: `capture-tools.ts` and `draft-tools.ts` register from the
   parent directory and account for 7 + 2 of the 99.
@@ -327,11 +328,11 @@ before it reaches a service, so the hand-placed `guard.*` call is checked instea
   documented probe. Every violation must be allowlisted, and every allowlist entry must still
   match a current violation, so an entry cannot outlive the code that needed it.
 - **Source and runtime agree, both ways.** `buildServer` registers through `trackTools`, so the
-  spec builds a server for `DEV_PRINCIPAL` — an 80-argument `Proxy` stands in for every service,
-  because `svc.aiReadable.enabled()` is the only dependency read at registration — and compares
-  `Object.keys(server._registeredTools)` with the scanned names: 99 = 99, the two draft tools
-  included. A source name that never registers, a registered tool the scan does not read, and a
-  duplicate registration each fail.
+  spec builds a server for `DEV_PRINCIPAL` — an `Array(80)` of one callable Proxy stands in for
+  every service, because `svc.aiReadable.enabled()` is the only dependency read at registration —
+  and compares `Object.keys(server._registeredTools)` with the scanned names: 99 = 99, the two
+  draft tools included. A source name that never registers, a registered tool the scan does not
+  read, and a duplicate registration each fail.
 - **Load-bearing.** Deleting `await guard.notes('read')` from `knowledge_list_notes` — whose next
   statement is `svc.notes.list(...)` — turns the real case red; restoring it turns it green.
 

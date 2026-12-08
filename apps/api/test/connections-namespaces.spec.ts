@@ -147,6 +147,9 @@ describe('GitLab namespaces (#1671)', () => {
       `${GITLAB}/api/v4/groups?top_level_only=true&min_access_level=10&per_page=100&page=1`,
     ]);
     expect(asked.some((u) => u.includes('/subgroups?per_page=100'))).toBe(false);
+    // The leaf is proved too: false has to come from an empty probe, not from a
+    // missing one, and a probe is the only way this level can say `false`.
+    expect(asked).toContain(`${GITLAB}/api/v4/groups/empty/subgroups?per_page=1`);
   });
 
   it('answers ?parent= with its direct children and nothing deeper', async () => {
@@ -175,7 +178,7 @@ describe('GitLab namespaces (#1671)', () => {
   it('narrows a level with a case-insensitive substring over id and label, in process', async () => {
     const { service, asked } = setup({}, (url) => {
       if (url.pathname === '/api/v4/groups') {
-        return { body: [group('acme', 1, null, 'Acme Platform'), group('beta', 2, null, 'Beta')] };
+        return { body: [group('acme', 1, null, 'Acme Platform'), group('zeta', 2, null, 'Delta Team')] };
       }
       if (url.pathname.endsWith('/subgroups') && url.searchParams.get('per_page') === '1') return { body: [] };
     });
@@ -183,11 +186,13 @@ describe('GitLab namespaces (#1671)', () => {
     // Matches `acme`'s label, not its id.
     const byLabel = await service.namespaces(CONN, 'codebase', '', 'PLATFORM', 'u1');
     expect(byLabel.namespaces.map((n) => n.id)).toEqual(['acme']);
-    // Nothing is filtered upstream: the roots call carries no search parameter.
-    expect(asked.every((u) => !u.includes('search='))).toBe(true);
 
-    const byId = await service.namespaces(CONN, 'codebase', '', 'bet', 'u1');
-    expect(byId.namespaces.map((n) => n.id)).toEqual(['beta']);
+    // Matches `zeta`'s id, not its label ('Delta Team' has no `zet`).
+    const byId = await service.namespaces(CONN, 'codebase', '', 'zet', 'u1');
+    expect(byId.namespaces.map((n) => n.id)).toEqual(['zeta']);
+
+    // Nothing is filtered upstream, on either read: the roots call carries no search parameter.
+    expect(asked.every((u) => !u.includes('search='))).toBe(true);
   });
 
   it('answers a parent already at the depth cap with an empty level and a sentence, without a request', async () => {
@@ -242,17 +247,22 @@ describe('GitLab repositories under a namespace (#1671)', () => {
 
   it('flattens the group and every descendant subgroup when recursive, and only the group when not', async () => {
     const { service, asked } = setup({}, tree);
+    const groupOnly = `${GITLAB}/api/v4/groups/acme/projects?archived=false&with_shared=false&simple=true&order_by=last_activity_at&per_page=100&page=1`;
 
-    const flat = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme' });
+    // The wire always sends a boolean, so both ways of saying "not recursive"
+    // must produce the same URL: an explicit false and an absent option.
+    const flat = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', recursive: false });
     expect(flat.listable).toBe(true);
     expect(flat.resources.map((r) => r.id)).toEqual(['acme/site']);
-    expect(asked[0]).toBe(
-      `${GITLAB}/api/v4/groups/acme/projects?archived=false&with_shared=false&simple=true&order_by=last_activity_at&per_page=100&page=1`,
-    );
+    expect(asked[0]).toBe(groupOnly);
+
+    const absent = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme' });
+    expect(absent.resources.map((r) => r.id)).toEqual(['acme/site']);
+    expect(asked[1]).toBe(groupOnly);
 
     const deep = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'acme', recursive: true });
     expect(deep.resources.map((r) => r.id)).toEqual(['acme/site', 'acme/platform/core', 'acme/platform/api/client']);
-    expect(asked[1]).toBe(
+    expect(asked[2]).toBe(
       `${GITLAB}/api/v4/groups/acme/projects?include_subgroups=true&archived=false&with_shared=false&simple=true&order_by=last_activity_at&per_page=100&page=1`,
     );
     expect(deep).toMatchObject({ page: 1, hasMore: false, truncated: false });
@@ -272,10 +282,15 @@ describe('GitLab repositories under a namespace (#1671)', () => {
     const third = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'big', page: 3 });
     expect(third).toMatchObject({ page: 3, hasMore: true, truncated: false });
     expect(third.resources).toHaveLength(100);
+    // The page asked for is the page read, not page 1 relabelled.
+    expect(asked[0]).toContain('page=3');
+    expect(third.resources[0]?.id).toBe('big/repo-3-0');
 
     const last = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'big', page: 10 });
     expect(last).toMatchObject({ page: 10, hasMore: false, truncated: true });
     expect(last.resources).toHaveLength(100);
+    expect(asked[1]).toContain('page=10');
+    expect(last.resources[0]?.id).toBe('big/repo-10-0');
 
     // 12 upstream pages exist but the cap is 10: asking for 99 is asking for page 10.
     const clamped = await service.resources(CONN, 'codebase', '', 'u1', { namespace: 'big', page: 99 });

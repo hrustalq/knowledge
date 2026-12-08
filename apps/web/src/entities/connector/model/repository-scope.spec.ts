@@ -41,8 +41,12 @@ describe('repository scope model (#1690)', () => {
   })
 
   it('fingerprints the membership, insensitive to glob order', () => {
-    const reordered: ScopeMembership = { ...membership, include: ['acme/platform/**'], exclude: ['**/archive/**'] }
-    expect(scopeMembershipKey(reordered)).toBe(scopeMembershipKey(membership))
+    // Two globs on each side, listed in opposite orders: a single-element list
+    // would pass whether or not the fingerprint sorts.
+    const unordered: ScopeMembership = { ...membership, include: ['acme/platform/**', 'acme/shared/**'], exclude: ['**/archive/**', '**/legacy/**'] }
+    const reordered: ScopeMembership = { ...unordered, include: ['acme/shared/**', 'acme/platform/**'], exclude: ['**/legacy/**', '**/archive/**'] }
+    expect(scopeMembershipKey(unordered)).not.toBe(scopeMembershipKey(membership))
+    expect(scopeMembershipKey(reordered)).toBe(scopeMembershipKey(unordered))
   })
 
   it('fingerprints every membership field', () => {
@@ -91,8 +95,11 @@ describe('repository scope model (#1690)', () => {
       expect(canCreateScope({ projectId: 'p', currentKey: 'k', previewedKey: 'k', preview: { overCap: false, error: 'read:org' } })).toBe(false)
     })
 
-    it('allows an empty namespace: it can gain repositories later', () => {
+    it('allows a namespace that matched nothing: the gate reads the refusal, not the size', () => {
+      // The gate never reads `matched` — only `overCap` and the server's error — so
+      // an empty namespace is enabled by construction; previewNames is what shows it empty.
       expect(canCreateScope({ projectId: 'p', currentKey: 'k', previewedKey: 'k', preview })).toBe(true)
+      expect(previewNames({ matched: 0, resources: [] })).toEqual({ names: [], more: 0 })
     })
 
     it('needs no preview for an edit whose membership did not change', () => {
@@ -144,9 +151,5 @@ describe('repository scope model (#1690)', () => {
     const small = previewNames({ matched: 5, resources: resources.slice(0, 5) })
     expect(small.names).toHaveLength(5)
     expect(small.more).toBe(0)
-
-    const capped = previewNames({ matched: 0, resources: [] })
-    expect(capped.names).toEqual([])
-    expect(capped.more).toBe(0)
   })
 })

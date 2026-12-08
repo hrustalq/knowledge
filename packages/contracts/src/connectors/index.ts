@@ -966,13 +966,69 @@ export interface ConnectionResource {
   url: string | null;
   /** The connector config keys this resource fills in. */
   config: Record<string, string>;
+  /**
+   * Repositories only: upstream says the repository is archived. Absent for
+   * every other kind, and absent — not false — when the payload never carried
+   * the flag, so a caller must read a missing value as "unknown", not "live".
+   */
+  archived?: boolean;
+  /**
+   * Repositories only: GitHub says the repository is a fork. GitLab's payload
+   * carries no such flag, so a GitLab resource never has it.
+   */
+  fork?: boolean;
 }
-// GET /v1/connections/:id/resources?kind=&q=
+// GET /v1/connections/:id/resources?kind=&namespace=&recursive=&q=&page=
 export interface ConnectionResourcesResponse {
   /** False when this kind has no listing: the link screen shows its typed fields instead. */
   listable: boolean;
   resources: ConnectionResource[];
   /** Upstream's refusal, in its words, when the listing failed. */
+  error: string | null;
+  /** The page answered, 1-based. Absent on the flat listing, which is one page by construction. */
+  page?: number;
+  /** True when another page exists inside the page cap; the caller may ask for `page + 1`. */
+  hasMore?: boolean;
+  /** True only when the page cap (not the end of the listing) stopped a listing that had more. */
+  truncated?: boolean;
+}
+
+/**
+ * One node of a provider's hierarchy — a GitLab group or subgroup, a GitHub org
+ * or a personal account — as the connect flow's tree browses it, one level at a
+ * time. A node the platform cannot see is not here at all.
+ */
+export interface ConnectionNamespace {
+  /**
+   * The node's identity *and* its address: the GitLab `full_path`
+   * (`acme/platform`) or the GitHub login (`acme`). A caller passes it back
+   * verbatim as `parent` to read the next level down.
+   */
+  id: string;
+  label: string;
+  /** `group` and `subgroup` are GitLab; `org` and `user` are GitHub accounts. */
+  type: 'group' | 'subgroup' | 'org' | 'user';
+  /**
+   * Proved upstream, never guessed: a leaf must never draw an expander, and a
+   * node already at the depth cap reports false because nothing below it is
+   * reachable in this read.
+   */
+  hasChildren: boolean;
+  /**
+   * How many repositories the node holds. Always null today: neither provider
+   * returns it without an extra request, and the field is contract-ready for
+   * the scope preview rather than filled with an invented zero.
+   */
+  projectCount: number | null;
+  url: string | null;
+}
+// GET /v1/connections/:id/namespaces?kind=&parent=&q=
+export interface ConnectionNamespacesResponse {
+  /** False when this kind has no namespace tree: the link screen shows its flat listing instead. */
+  listable: boolean;
+  /** One level — the roots when `parent` is absent, that node's direct children otherwise. */
+  namespaces: ConnectionNamespace[];
+  /** Upstream's refusal, in its words. A level that could only be read in part carries it too. */
   error: string | null;
 }
 // GET /v1/connections/:id/branches?repo=

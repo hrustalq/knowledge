@@ -28823,6 +28823,105 @@
         ]
       }
     },
+    "/v1/connections/{id}/namespaces": {
+      "get": {
+        "operationId": "ConnectionsController_namespaces",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "confluence",
+                "confluence-server",
+                "jira",
+                "notion",
+                "markdown-git",
+                "codebase",
+                "google-drive",
+                "linear",
+                "zendesk",
+                "intercom",
+                "figma",
+                "web"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "parent",
+            "required": false,
+            "in": "query",
+            "description": "A namespace id from this route; omit for the roots",
+            "schema": {}
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionNamespacesResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One level of what this connection can browse: GitLab groups/subgroups, GitHub orgs and users",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/v1/connections/{id}/resources": {
       "get": {
         "operationId": "ConnectionsController_resources",
@@ -28861,6 +28960,27 @@
             "name": "q",
             "required": false,
             "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "1-based, clamped to 1..10; only read with a namespace",
+            "schema": {}
+          },
+          {
+            "name": "recursive",
+            "required": false,
+            "in": "query",
+            "description": "GitLab: read the subgroups too. A no-op on GitHub",
+            "schema": {}
+          },
+          {
+            "name": "namespace",
+            "required": false,
+            "in": "query",
+            "description": "A namespace id from /namespaces; omit for the flat listing",
             "schema": {}
           },
           {
@@ -68171,6 +68291,68 @@
           "oauth"
         ]
       },
+      "ConnectionNamespace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "group",
+              "subgroup",
+              "org",
+              "user"
+            ]
+          },
+          "hasChildren": {
+            "type": "boolean"
+          },
+          "projectCount": {
+            "type": "number",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "type",
+          "hasChildren",
+          "projectCount",
+          "url"
+        ]
+      },
+      "ConnectionNamespacesResponse": {
+        "type": "object",
+        "properties": {
+          "listable": {
+            "type": "boolean"
+          },
+          "namespaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionNamespace"
+            }
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "listable",
+          "namespaces",
+          "error"
+        ]
+      },
       "ConnectionProvider": {
         "type": "string",
         "enum": [
@@ -68225,6 +68407,12 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "fork": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -68254,6 +68442,15 @@
           "error": {
             "type": "string",
             "nullable": true
+          },
+          "page": {
+            "type": "number"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [

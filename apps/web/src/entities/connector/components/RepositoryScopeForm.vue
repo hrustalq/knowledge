@@ -155,13 +155,13 @@ async function runPreview() {
  * What an assistive technology hears once a preview answers. The visible block only
  * exists while there is an answer, so a live region inside it would mount already
  * populated and announce nothing — this one is always in the DOM.
+ *
+ * Only the successful count belongs here: a refusal is rendered with `role="alert"`,
+ * which announces itself, and reading it here too would say it twice.
  */
 const announcement = computed(() => {
-  if (previewError.value) return previewError.value
-  if (!preview.value) return ''
-  const parts = [t('connectors.scopes.previewAnnouncement', { matched: preview.value.matched, total: preview.value.total })]
-  if (preview.value.error) parts.push(preview.value.error)
-  return parts.join('. ')
+  if (!preview.value || previewError.value) return ''
+  return t('connectors.scopes.previewAnnouncement', { matched: preview.value.matched, total: preview.value.total })
 })
 
 // --- create / save ---

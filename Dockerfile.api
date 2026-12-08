@@ -71,7 +71,14 @@ COPY packages/ui/package.json            packages/ui/
 RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --filter '@knowledge/api'
 
-COPY packages/ packages/
+# The source COPY below is this image's build closure, not the whole workspace:
+# apps/api's dependency closure (no tsconfig: tsc reads only apps/api's own).
+# An edit to a package it neither builds nor imports (packages/ui) must not
+# invalidate these layers; add a package when apps/api gains a dependency.
+COPY packages/contracts/     packages/contracts/
+COPY packages/editor-schema/ packages/editor-schema/
+COPY packages/observability/ packages/observability/
+COPY packages/workflow/      packages/workflow/
 COPY apps/api/ apps/api/
 
 # prisma generate && nest build -> dist/{main,worker.main,mcp.main}.js
@@ -113,7 +120,13 @@ RUN bunx --no-install --cwd apps/api prisma generate
 # clone. The CPU wheel index is the point: the default index pulls the CUDA
 # build (gigabytes) into a stage that needs only the CPU. torchaudio 2.11.1 is
 # not on that index; 2.11.0 is the nearest release it carries.
-FROM python:3.12-slim AS voice-model
+# Pinned by the multi-arch index digest, like the Node and Bun inputs above: the
+# tag alone moves, and a moving base would rebuild this multi-GB torch stage on
+# an unrelated release. Refresh deliberately with
+# `docker buildx imagetools inspect python:3.12-slim` and copy its `Digest:`
+# line — the index digest, not a per-arch manifest — beside the tag. No bot
+# updates this file; Dependabot covers docker-compose only.
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS voice-model
 ARG TORCH_VERSION=2.15.0
 ARG TORCHAUDIO_VERSION=2.11.0
 ARG SPEECHBRAIN_VERSION=1.1.2
@@ -163,9 +176,15 @@ COPY --from=prod-deps --chown=node:node /app/apps/api/node_modules ./apps/api/no
 
 # Workspace-root marker plus the buildless .ts sources, which must live OUTSIDE
 # node_modules for Node's type stripping to accept them. The workspace globs now
-# live in package.json — there is no second workspace file to ship.
+# live in package.json — there is no second workspace file to ship. Only the
+# packages this image loads are copied (the import check below is the proof);
+# an unrelated packages/ui edit must not invalidate these layers. Add a package
+# here when a runtime import appears.
 COPY --chown=node:node package.json ./
-COPY --chown=node:node packages/ ./packages/
+COPY --chown=node:node packages/contracts/     ./packages/contracts/
+COPY --chown=node:node packages/editor-schema/ ./packages/editor-schema/
+COPY --chown=node:node packages/observability/ ./packages/observability/
+COPY --chown=node:node packages/workflow/      ./packages/workflow/
 COPY --chown=node:node apps/api/package.json ./apps/api/
 # Migrations must ship: the generated client embeds a schema copy but NOT the
 # migrations directory, so `prisma migrate deploy` would have nothing to apply.

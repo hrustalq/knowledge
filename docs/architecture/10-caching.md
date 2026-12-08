@@ -232,7 +232,10 @@ different scopes, and `session` stands in for a session, which has no key id.
 `ACCESS_CACHE_TTL_MS` returns the stored value, a miss awaits `load()` and
 stores it with its owner beside it. The owner is what a drop matches on; a key
 string is never parsed. `ACCESS_CACHE_TTL_MS` defaults to `5000` and `0`
-disables the cache: every call loads and nothing is stored.
+disables the cache: every call loads and nothing is stored. Expired entries are
+swept on every 256th store, so the map holds what the last TTL window asked for
+rather than every person the process ever answered for — without the sweep a TTL
+would only be noticed when that exact key was read again.
 
 **Two invalidation paths, both ahead of the code that can fail** (§ *Before
 caching something new* asks for the write site, and these are the two):

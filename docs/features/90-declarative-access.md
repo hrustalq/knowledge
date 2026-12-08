@@ -202,7 +202,9 @@ nothing else:
 `get(key, owner, load)` is the whole surface: a hit inside `ACCESS_CACHE_TTL_MS` (default `5000`,
 `0` disables the cache) returns the stored value; a miss awaits `load()`, stores it with `owner`
 beside it and returns it. A drop matches on `owner`; no key string is ever parsed. `0` is the off
-switch — every call loads and nothing is stored, so the cache is invisible when disabled.
+switch — every call loads and nothing is stored, so the cache is invisible when disabled. Expired
+entries are swept on every 256th store, so the map stays the TTL window instead of growing with
+every person the process ever answered for.
 
 - **The memo stays first.** `memoMember` / `memoScope` are unchanged; the cache sits *inside* the
   loader closure they are given, so a request still asks it at most once per fact and phase 0's

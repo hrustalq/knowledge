@@ -31,7 +31,9 @@ import { EventsSubscriber } from '../src/events/events.subscriber.js';
  *    cannot read, and stops on destroy.
  * 9. **`workspaceExists` is never cached** — a tombstone 404s on the next call.
  * 10. **`scopeFor` computes once per key identity**, and a second key computes.
- * 11. **Every ACL-checking entrypoint** loads the invalidator and one
+ * 11. **Expired entries are swept** on a store counter, so the map stays the
+ *     TTL window instead of everyone the process ever answered for.
+ * 12. **Every ACL-checking entrypoint** loads the invalidator and one
  *     `EventsSubscriber`; `learner` is the documented exception.
  *
  * The counters live on the fake Prisma, and every `findUnique` honours the
@@ -441,6 +443,34 @@ describe('the drops', () => {
     // A drop of keys nothing holds, and an empty list, are no-ops.
     expect(() => cache.dropUsers(WS, [])).not.toThrow();
     expect(() => cache.dropWorkspace('99999999-9999-4999-8999-999999999999')).not.toThrow();
+  });
+});
+
+describe('the memory ceiling', () => {
+  it('sweeps expired entries on the store counter, so a one-off visitor does not stay forever', async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = new AccessCacheService({ get: () => 5000 } as never);
+      // The map is the cache's own state: the point of the sweep is what it
+      // holds, which no public read can observe once the TTL has passed.
+      const entries = (cache as unknown as { entries: Map<string, unknown> }).entries;
+      for (let i = 0; i < 256; i += 1) {
+        await cache.get(`member:${WS}:${i}`, owner(WS, `${i}`), async () => i);
+      }
+      expect(entries.size).toBe(256);
+
+      vi.advanceTimersByTime(5001);
+      for (let i = 0; i < 256; i += 1) {
+        await cache.get(`member:${WS}:next-${i}`, owner(WS, `next-${i}`), async () => i);
+      }
+      // The sweep runs on the 256th store: every value from before the TTL is
+      // gone, and the map is exactly the window that is still usable.
+      expect(entries.size).toBe(256);
+      expect(entries.has(`member:${WS}:0`)).toBe(false);
+      expect(entries.has(`member:${WS}:next-0`)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

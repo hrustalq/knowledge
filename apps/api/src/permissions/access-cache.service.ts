@@ -15,6 +15,13 @@ interface AccessCacheEntry extends AccessCacheOwner {
 }
 
 /**
+ * Stores between sweeps of the expired entries. An expired entry is otherwise
+ * only noticed when its own key is read again, so a process that met a person
+ * once would keep both of their entries for its whole life.
+ */
+const SWEEP_EVERY = 256;
+
+/**
  * The process-local cache for the two facts every guard reads (#1652,
  * docs/features/90 phase 2): a workspace's membership row and one caller's
  * `AccessScope`.
@@ -39,6 +46,8 @@ interface AccessCacheEntry extends AccessCacheOwner {
 export class AccessCacheService {
   private readonly entries = new Map<string, AccessCacheEntry>();
   private readonly ttlMs: number;
+  /** Stores since the last sweep — see `SWEEP_EVERY` and `sweepExpired`. */
+  private stores = 0;
 
   constructor(config: ConfigService<Env, true>) {
     this.ttlMs = config.get('ACCESS_CACHE_TTL_MS', { infer: true });
@@ -64,6 +73,10 @@ export class AccessCacheService {
     }
     const value = await load();
     this.entries.set(key, { ...owner, value, at: Date.now() });
+    if (++this.stores >= SWEEP_EVERY) {
+      this.stores = 0;
+      this.sweepExpired();
+    }
     return value;
   }
 
@@ -83,6 +96,19 @@ export class AccessCacheService {
     const users = new Set(userIds);
     for (const [key, entry] of this.entries) {
       if (entry.workspaceId === workspaceId && users.has(entry.userId)) this.entries.delete(key);
+    }
+  }
+
+  /**
+   * Drops every entry past its TTL. Called on the store counter, never on a
+   * read: `get` notices an expired entry only for the key it was asked about,
+   * so without this the map would keep everyone this process ever answered for,
+   * long after their values stopped being usable.
+   */
+  private sweepExpired(): void {
+    const cutoff = Date.now() - this.ttlMs;
+    for (const [key, entry] of this.entries) {
+      if (entry.at <= cutoff) this.entries.delete(key);
     }
   }
 }

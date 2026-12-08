@@ -20,6 +20,7 @@ import { Archive, ArchiveRestore, BadgeCheck, ChevronDown, ExternalLink, MoreHor
 import { toast } from 'vue-sonner'
 import type { DocumentDetailResponse, VerificationFlag } from '@knowledge/contracts'
 import { VERIFICATION_NOTE_MAX_CHARS } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/queries'
 import { relativeTime } from '@/shared/api/api'
 import { formatDate, formatDateTime } from '@/shared/utils/format'
@@ -74,7 +75,7 @@ const mayComment = usePermission('document:comment', () => props.detail.document
 const state = computed(() => doc.value.verification ?? 'unverified')
 const dotClass = computed(() => verificationDotClass(state.value))
 const archived = computed(() => !!doc.value.archivedAt)
-const note = computed(() => doc.value.verificationNote?.trim() || null)
+const note = computed(() => blankToNull(doc.value.verificationNote))
 
 /* ------------------------------------------------------------- sentence */
 

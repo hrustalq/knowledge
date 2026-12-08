@@ -4,6 +4,7 @@ import type { IdentityProvider } from '@prisma/client';
 import * as client from 'openid-client';
 import { createRemoteJWKSet, customFetch, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import type { OidcProviderConfig, TestIdentityProviderResponse } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { decryptSecret, parseKey } from '../../ai/secret-box.js';
 import { slots } from '../../ai/secret-slots.js';
 import { safeFetch } from '../../common/safe-fetch.js';
@@ -40,7 +41,7 @@ export function oidcConfigOf(provider: Pick<IdentityProvider, 'config'>): OidcPr
   return {
     issuer: typeof raw.issuer === 'string' ? raw.issuer : '',
     clientId: typeof raw.clientId === 'string' ? raw.clientId : '',
-    scopes: Array.isArray(raw.scopes) ? raw.scopes.filter((s): s is string => typeof s === 'string') : [],
+    scopes: stringArray(raw.scopes),
   };
 }
 

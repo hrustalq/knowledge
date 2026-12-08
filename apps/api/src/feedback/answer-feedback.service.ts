@@ -13,6 +13,8 @@ import type {
   AssistantSource,
 } from '@knowledge/contracts';
 import { isPageSource } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
+import { errorText } from '@knowledge/utils/error-text';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Principal } from '../auth/principal.js';
 import { t } from '../i18n/t.js';
@@ -126,7 +128,7 @@ export class AnswerFeedbackService {
       surface: input.surface ?? 'assistant',
       rating: input.rating,
       reason: input.reason ?? null,
-      comment: input.comment?.trim() || null,
+      comment: blankToNull(input.comment),
       query: (question?.content ?? '').slice(0, QUERY_MAX_CHARS),
       answerExcerpt: message.content.slice(0, EXCERPT_MAX_CHARS),
       citedDocumentIds: citedIds(sources) as object,
@@ -196,7 +198,7 @@ export class AnswerFeedbackService {
         ...model,
         rating: input.rating,
         reason: input.reason ?? null,
-        comment: input.comment?.trim() || null,
+        comment: blankToNull(input.comment),
         query: input.query.slice(0, QUERY_MAX_CHARS),
         answerExcerpt: input.answerExcerpt?.slice(0, EXCERPT_MAX_CHARS) ?? null,
         citedDocumentIds: (await this.citedInWorkspace(input.workspaceId, input.citedDocumentIds)) as object,
@@ -223,7 +225,7 @@ export class AnswerFeedbackService {
     const fields = {
       rating: input.rating,
       reason: input.reason ?? null,
-      comment: input.comment?.trim() || null,
+      comment: blankToNull(input.comment),
       query: input.query.slice(0, QUERY_MAX_CHARS),
       citedDocumentIds: (await this.citedInWorkspace(input.workspaceId, input.documentIds)) as object,
     };
@@ -285,7 +287,7 @@ export class AnswerFeedbackService {
         },
       })
       .catch((e: unknown) => {
-        this.logger.warn(`Answer signal not recorded (non-fatal): ${e instanceof Error ? e.message : String(e)}`);
+        this.logger.warn(`Answer signal not recorded (non-fatal): ${errorText(e)}`);
       });
   }
 
@@ -303,7 +305,7 @@ export class AnswerFeedbackService {
       });
       return usage ? { providerId: usage.providerId, model: usage.model || null } : UNKNOWN_MODEL;
     } catch (e) {
-      this.logger.warn(`Answer model lookup failed (non-fatal): ${e instanceof Error ? e.message : String(e)}`);
+      this.logger.warn(`Answer model lookup failed (non-fatal): ${errorText(e)}`);
       return UNKNOWN_MODEL;
     }
   }

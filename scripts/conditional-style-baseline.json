@@ -181,7 +181,7 @@
     },
     "src/assistant/assistant.client.ts": {
       "knowledge/no-complex-conditional": 7,
-      "no-nested-ternary": 2
+      "no-nested-ternary": 1
     },
     "src/assistant/assistant.controller.ts": {
       "knowledge/no-complex-conditional": 1

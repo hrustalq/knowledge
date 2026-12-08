@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
+import { isRecord } from '@knowledge/utils/is-record';
 import { t } from '../i18n/t.js';
 import { ScimError } from './scim-errors.js';
 
@@ -30,16 +31,15 @@ export const PATCH_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 
 type Doc = Record<string, unknown>;
 
-const isObject = (v: unknown): v is Doc => typeof v === 'object' && v !== null && !Array.isArray(v);
 const invalid = (detail: string, scimType: 'invalidSyntax' | 'invalidPath' | 'invalidValue' | 'noTarget' = 'invalidSyntax') =>
   new ScimError(HttpStatus.BAD_REQUEST, detail, scimType);
 
 /** The `Operations` of a PATCH body, with the op lower-cased. */
 export function readPatch(body: unknown): PatchOp[] {
-  const ops = isObject(body) ? (body.Operations ?? body.operations) : undefined;
+  const ops = isRecord(body) ? (body.Operations ?? body.operations) : undefined;
   if (!Array.isArray(ops) || !ops.length) throw invalid(t('error.scim.patchOperations'));
   return ops.map((raw) => {
-    if (!isObject(raw) || typeof raw.op !== 'string') throw invalid(t('error.scim.patchOperations'));
+    if (!isRecord(raw) || typeof raw.op !== 'string') throw invalid(t('error.scim.patchOperations'));
     const op = raw.op.toLowerCase();
     if (op !== 'add' && op !== 'replace' && op !== 'remove') throw invalid(t('error.scim.patchOp', { op: raw.op }));
     const path = typeof raw.path === 'string' && raw.path.trim() ? raw.path.trim() : undefined;
@@ -97,7 +97,7 @@ function keyOf(doc: Doc, attr: string): string {
 }
 
 function matches(item: unknown, filter: NonNullable<UserPath['filter']>): boolean {
-  if (!isObject(item)) return false;
+  if (!isRecord(item)) return false;
   const v = item[keyOf(item, filter.attr)];
   if (typeof filter.value === 'boolean') return scimBoolean(v) === filter.value;
   return typeof v === 'string' && v.toLowerCase() === filter.value.toLowerCase();
@@ -109,11 +109,11 @@ function applyAt(doc: Doc, op: PatchOpKind, path: UserPath, value: unknown): voi
     if (!path.sub) {
       if (op === 'remove') delete doc[key];
       else if (op === 'add' && Array.isArray(doc[key]) && Array.isArray(value)) doc[key] = [...(doc[key] as unknown[]), ...value];
-      else if (op === 'add' && isObject(doc[key]) && isObject(value)) doc[key] = { ...(doc[key] as Doc), ...value };
+      else if (op === 'add' && isRecord(doc[key]) && isRecord(value)) doc[key] = { ...(doc[key] as Doc), ...value };
       else doc[key] = value;
       return;
     }
-    const inner: Doc = isObject(doc[key]) ? { ...(doc[key] as Doc) } : {};
+    const inner: Doc = isRecord(doc[key]) ? { ...(doc[key] as Doc) } : {};
     const subKey = keyOf(inner, path.sub);
     if (op === 'remove') delete inner[subKey];
     else inner[subKey] = value;
@@ -137,7 +137,7 @@ function applyAt(doc: Doc, op: PatchOpKind, path: UserPath, value: unknown): voi
   }
   const hit = list.findIndex((item) => matches(item, filter));
   const base: Doc = hit >= 0 ? { ...(list[hit] as Doc) } : { [filter.attr]: filter.value };
-  const next = path.sub ? { ...base, [keyOf(base, path.sub)]: value } : isObject(value) ? { ...base, ...value } : base;
+  const next = path.sub ? { ...base, [keyOf(base, path.sub)]: value } : isRecord(value) ? { ...base, ...value } : base;
   if (hit >= 0) list[hit] = next;
   else list.push(next);
   doc[key] = list;
@@ -149,12 +149,12 @@ export function applyUserPatch(current: Doc, ops: PatchOp[]): Doc {
   for (const { op, path, value } of ops) {
     if (!path) {
       // Okta and Entra both send `{"op":"replace","value":{…}}`; a key may itself be a path.
-      if (!isObject(value)) throw invalid(t('error.scim.patchValueObject'), 'invalidValue');
+      if (!isRecord(value)) throw invalid(t('error.scim.patchValueObject'), 'invalidValue');
       for (const [k, v] of Object.entries(value)) {
         if (['id', 'meta', 'schemas'].includes(k.toLowerCase())) continue;
-        if (/^urn:/i.test(k) && isObject(v) && !CORE_URN.test(`${k}:`)) {
+        if (/^urn:/i.test(k) && isRecord(v) && !CORE_URN.test(`${k}:`)) {
           const key = keyOf(doc, k);
-          doc[key] = op === 'add' && isObject(doc[key]) ? { ...(doc[key] as Doc), ...v } : v;
+          doc[key] = op === 'add' && isRecord(doc[key]) ? { ...(doc[key] as Doc), ...v } : v;
           continue;
         }
         target(doc, k, (into, p) => applyAt(into, op, p, v));
@@ -173,7 +173,7 @@ function target(doc: Doc, raw: string, apply: (into: Doc, path: UserPath) => voi
     return;
   }
   const key = keyOf(doc, container);
-  const inner: Doc = isObject(doc[key]) ? { ...(doc[key] as Doc) } : {};
+  const inner: Doc = isRecord(doc[key]) ? { ...(doc[key] as Doc) } : {};
   apply(inner, path);
   doc[key] = inner;
 }
@@ -191,7 +191,7 @@ export function memberIds(value: unknown): string[] {
   const items = Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
   return items.flatMap((item) => {
     if (typeof item === 'string') return [item];
-    if (isObject(item) && typeof item.value === 'string') return [item.value];
+    if (isRecord(item) && typeof item.value === 'string') return [item.value];
     throw invalid(t('error.scim.memberValue'), 'invalidValue');
   });
 }
@@ -219,7 +219,7 @@ export function applyGroupPatch(current: GroupState, ops: PatchOp[]): GroupState
 
   for (const { op, path, value } of ops) {
     if (!path) {
-      if (!isObject(value)) throw invalid(t('error.scim.patchValueObject'), 'invalidValue');
+      if (!isRecord(value)) throw invalid(t('error.scim.patchValueObject'), 'invalidValue');
       for (const [k, v] of Object.entries(value)) setField(k, v, op);
       continue;
     }

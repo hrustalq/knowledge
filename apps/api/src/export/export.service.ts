@@ -22,6 +22,7 @@ import {
   type ExportStage,
   type ExportStatus,
 } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { AccessService } from '../auth/access.service.js';
 import type { Principal } from '../auth/principal.js';
 import type { Env } from '../config/env.js';
@@ -200,7 +201,7 @@ export class ExportService {
       });
     }
 
-    const branch = req.branch?.trim() || null;
+    const branch = blankToNull(req.branch);
     const row = await this.prisma.exportJob.create({
       data: {
         workspaceId: req.workspaceId,

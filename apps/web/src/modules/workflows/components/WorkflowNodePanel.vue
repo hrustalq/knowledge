@@ -15,6 +15,7 @@ import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
 import { Textarea } from '@knowledge/ui/textarea'
+import { stringArray } from '@knowledge/utils/string-array'
 import { MarkdownView } from '@/entities/document'
 import { ApiOperationRef } from '@/entities/api-operation'
 import { getWorkspaceId } from '@/shared/api/api'
@@ -69,7 +70,7 @@ const tags = ref('')
 
 function readTags(frontmatter?: Record<string, unknown> | null): string[] {
   const raw = frontmatter?.tags
-  return Array.isArray(raw) ? raw.filter((tag): tag is string => typeof tag === 'string') : []
+  return stringArray(raw)
 }
 
 watch(

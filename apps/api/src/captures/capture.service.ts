@@ -40,6 +40,7 @@ import {
   type RelationCapturePayload,
   type ScopedSetting,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccessService } from '../auth/access.service.js';
@@ -736,7 +737,7 @@ export class CaptureService {
     const payload = row.payload as unknown as GlossaryCapturePayload;
     const keys = foldTermKeys(payload.term, payload.aliases);
     const overlaps = (term: string, aliases: unknown) =>
-      [...foldTermKeys(term, Array.isArray(aliases) ? aliases.filter((a): a is string => typeof a === 'string') : [])].some((k) => keys.has(k));
+      [...foldTermKeys(term, stringArray(aliases))].some((k) => keys.has(k));
 
     // The project's own terms, its methodology's and the workspace's (#926, #1121): a word they already define is defined here too.
     const terms = await this.prisma.glossaryTerm.findMany({

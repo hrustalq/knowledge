@@ -19,6 +19,7 @@ import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { PROVIDER_DEFAULTS } from '@knowledge/contracts'
 import type { AiProvider, AiProviderKind, AiSettingsResponse } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { useApiMutation } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { getWorkspaceId } from '@/shared/api/api'
@@ -145,8 +146,8 @@ async function submit() {
         body: {
           workspaceId,
           provider: f.provider === s.provider && s.sources.provider === 'env' ? null : f.provider,
-          baseUrl: off.value ? null : f.baseUrl.trim() || null,
-          model: off.value ? null : f.model.trim() || null,
+          baseUrl: off.value ? null : blankToNull(f.baseUrl),
+          model: off.value ? null : blankToNull(f.model),
           ...price.prices.value,
           ...keyField.value,
         },
@@ -156,7 +157,7 @@ async function submit() {
       const fields = {
         name: f.name.trim(),
         provider: f.provider as AiProviderKind,
-        baseUrl: f.baseUrl.trim() || null,
+        baseUrl: blankToNull(f.baseUrl),
         ...keyField.value,
       }
       if (profile.value) {

@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import type { AgentRun } from '@prisma/client';
 import { type AgentFinding, type AgentRunComponent, type AgentRunInput, type Locale, builtInTemplateRef } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { t } from '../../i18n/t.js';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import { CODE_TOOLS } from '../../assistant/assistant-tool-types.js';
@@ -100,7 +101,7 @@ async function excavate(
             !!topic && typeof (topic as { name?: unknown }).name === 'string',
           )
           .map((topic) => {
-            const paths = Array.isArray(topic.paths) ? topic.paths.filter((p) => typeof p === 'string') : [];
+            const paths = stringArray(topic.paths);
             return `- ${topic.name}: ${topic.summary ?? ''}${paths.length ? ` (${paths.join(', ')})` : ''}`;
           })
           .join('\n');

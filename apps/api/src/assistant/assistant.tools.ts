@@ -20,6 +20,8 @@ import type {
   DocumentCategory,
   FlowKey,
 } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
+import { stringArray } from '@knowledge/utils/string-array';
 import { AccessService } from '../auth/access.service.js';
 import { keepFrontmatter } from '../common/frontmatter.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -615,7 +617,7 @@ export class AssistantToolsService {
     } catch (err) {
       // Includes ForbiddenException (revoked access mid-run) and Prisma errors
       // on malformed ids — the model gets a plain error, never a stack trace.
-      this.logger.warn(`Tool ${name} rejected: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(`Tool ${name} rejected: ${errorText(err)}`);
       return this.fail(err instanceof Error ? err.message : 'Tool execution failed');
     }
   }
@@ -665,7 +667,7 @@ export class AssistantToolsService {
     });
 
     const tags = Array.isArray(args.tags)
-      ? args.tags.filter((tag): tag is string => typeof tag === 'string')
+      ? stringArray(args.tags)
       : undefined;
 
     try {

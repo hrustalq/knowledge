@@ -1,6 +1,7 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import type { Subscription } from 'rxjs';
 import { ACCESS_POLICY_CACHES, type AccessPolicyCache, type KnowledgeEvent } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import { EventsSubscriber } from '../events/events.subscriber.js';
 import { AccessCacheService } from './access-cache.service.js';
 import { FeaturesService } from '../auth/features.service.js';
@@ -84,7 +85,7 @@ export class AccessCacheInvalidator implements OnModuleInit, OnModuleDestroy {
       }
       // Every other frame says nothing about who may read what.
     } catch (error) {
-      this.logger.warn(`Access cache invalidation failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`Access cache invalidation failed: ${errorText(error)}`);
     }
   }
 

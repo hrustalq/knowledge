@@ -11,6 +11,7 @@ import type {
   CostCurrency,
   WebAccessMode,
 } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AssistantClient } from '../assistant/assistant.client.js';
@@ -262,7 +263,7 @@ export class AiSettingsService {
         );
         return { ok: true, model: config.model, latencyMs: Date.now() - startedAt };
       } catch (err) {
-        return { ok: false, model: config.model, latencyMs: Date.now() - startedAt, error: err instanceof Error ? err.message : String(err) };
+        return { ok: false, model: config.model, latencyMs: Date.now() - startedAt, error: errorText(err) };
       }
     }
     try {
@@ -275,7 +276,7 @@ export class AiSettingsService {
         ok: false,
         model: config.model,
         latencyMs: Date.now() - startedAt,
-        error: err instanceof Error ? err.message : String(err),
+        error: errorText(err),
       };
     }
   }
@@ -291,7 +292,7 @@ export class AiSettingsService {
     try {
       return { ok: true, codes: await this.client.listModels(config) };
     } catch (err) {
-      return { ok: false, codes: [], error: err instanceof Error ? err.message : String(err) };
+      return { ok: false, codes: [], error: errorText(err) };
     }
   }
 

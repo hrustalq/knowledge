@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Connector, type ConnectorLink, type ConnectorRun, type ConnectorRunItem } from '@prisma/client';
 import { isApiSpecKind, type ConnectorRunPhase } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import type { Env } from '../config/env.js';
 import { DocumentsService } from '../documents/documents.service.js';
 import { EventsPublisher } from '../events/events.publisher.js';
@@ -485,7 +486,7 @@ export class ConnectorSyncService {
       const rows = await this.codeImports.replace(row, index);
       ctx.debug('code imports stored', { rows, headSha: index.headSha });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       this.logger.warn(`code index for connector ${row.id} failed: ${message}`);
       pushWarning(warnings, null, null, t('connector.warning.codebase.indexFailed', { error: message }));
       return;
@@ -500,7 +501,7 @@ export class ConnectorSyncService {
     try {
       await this.components.rebuild(row.workspaceId);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       this.logger.warn(`code edges for workspace ${row.workspaceId} failed: ${message}`);
       pushWarning(warnings, null, null, t('connector.warning.codebase.edgesFailed', { error: message }));
     }

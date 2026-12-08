@@ -14,6 +14,7 @@ import {
   type TestIdentityProviderResponse,
   type WorkspaceRole,
 } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { randomUUID } from 'node:crypto';
 import { encryptSecret, MissingEncryptionKeyError, parseKey } from '../../ai/secret-box.js';
@@ -211,7 +212,7 @@ export class IdentityProvidersService {
       ...(dto.jitEnabled !== undefined ? { jitEnabled: dto.jitEnabled } : {}),
       ...(dto.defaultRole !== undefined ? { defaultRole: dto.defaultRole } : {}),
       ...(allowedDomains ? { allowedDomains } : {}),
-      ...(dto.groupsClaim !== undefined ? { groupsClaim: dto.groupsClaim?.trim() || null } : {}),
+      ...(dto.groupsClaim !== undefined ? { groupsClaim: blankToNull(dto.groupsClaim) } : {}),
       ...(dto.groupSyncMode !== undefined ? { groupSyncMode: dto.groupSyncMode } : {}),
       ...(dto.sessionTtlHours !== undefined ? { sessionTtlHours: dto.sessionTtlHours } : {}),
     };
@@ -266,7 +267,7 @@ export class IdentityProvidersService {
     if (problem) throw new BadRequestException(t(problem === 'insecure' ? 'error.sso.ldapInsecure' : 'error.sso.ldapUrlInvalid'));
     await assertSafeExternalUrl(`https://${new URL(url).host}`, this.allowPrivate, LDAP_HOST_KEYS);
 
-    const optional = (sent: string | null | undefined, kept: string | null) => (sent === undefined ? kept : sent?.trim() || null);
+    const optional = (sent: string | null | undefined, kept: string | null) => (sent === undefined ? kept : blankToNull(sent));
     const baseDn = (dto.baseDn ?? current.baseDn).trim();
     if (!baseDn) throw new BadRequestException(t('error.sso.baseDnRequired'));
     const userFilter = optional(dto.userFilter, current.userFilter);
@@ -298,7 +299,7 @@ export class IdentityProvidersService {
     const idpEntityId = (dto.idpEntityId ?? current.idpEntityId).trim();
     const ssoUrl = (dto.ssoUrl ?? current.ssoUrl).trim();
     const idpCert = (dto.idpCert ?? current.idpCert).trim();
-    const attribute = (sent: string | null | undefined, kept: string | null) => (sent === undefined ? kept : sent?.trim() || null);
+    const attribute = (sent: string | null | undefined, kept: string | null) => (sent === undefined ? kept : blankToNull(sent));
 
     if (!idpEntityId) throw new BadRequestException(t('error.sso.idpEntityIdRequired'));
     let url: URL | null = null;

@@ -33,6 +33,7 @@ import {
   type TemplatePlaceholder,
   type TemplateRelationDefault,
 } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { errorMessage } from '@/shared/api/errors'
@@ -181,8 +182,8 @@ function rowFields() {
   if (isBuiltIn.value) return {}
   return {
     name: name.value.trim(),
-    description: description.value.trim() || null,
-    icon: icon.value.trim() || null,
+    description: blankToNull(description.value),
+    icon: blankToNull(icon.value),
   }
 }
 

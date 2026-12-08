@@ -1,3 +1,4 @@
+import { isRecord } from '@knowledge/utils/is-record'
 import type { WorkflowGraph, WorkflowValidationIssue } from '@knowledge/contracts'
 import { validateGraph } from '@knowledge/workflow'
 
@@ -19,10 +20,9 @@ export type ParsedGraph =
   | { ok: true; graph: WorkflowGraph; issues: WorkflowValidationIssue[] }
   | { ok: false; reason: 'json' | 'shape' }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 const isStep = (v: unknown): boolean =>
-  isObject(v) &&
+  isRecord(v) &&
   typeof v.id === 'string' &&
   typeof v.kind === 'string' &&
   typeof v.title === 'string' &&
@@ -33,7 +33,7 @@ const isStep = (v: unknown): boolean =>
 
 const isLayout = (v: unknown): boolean =>
   v === undefined ||
-  (isObject(v) && Object.values(v).every((p) => isObject(p) && typeof p.x === 'number' && typeof p.y === 'number'))
+  (isRecord(v) && Object.values(v).every((p) => isRecord(p) && typeof p.x === 'number' && typeof p.y === 'number'))
 
 /**
  * Read a file back into a graph.
@@ -55,8 +55,8 @@ export function parseGraphJson(text: string): ParsedGraph {
   } catch {
     return { ok: false, reason: 'json' }
   }
-  const candidate = isObject(value) && isObject(value.graph) ? value.graph : value
-  if (!isObject(candidate) || !Array.isArray(candidate.steps) || !candidate.steps.every(isStep) || !isLayout(candidate.layout)) {
+  const candidate = isRecord(value) && isRecord(value.graph) ? value.graph : value
+  if (!isRecord(candidate) || !Array.isArray(candidate.steps) || !candidate.steps.every(isStep) || !isLayout(candidate.layout)) {
     return { ok: false, reason: 'shape' }
   }
   const graph = candidate as unknown as WorkflowGraph

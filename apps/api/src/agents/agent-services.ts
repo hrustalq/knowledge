@@ -21,6 +21,7 @@ import {
   type AgentRunStep,
   type BuiltInAgentKey,
 } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import type { Env } from '../config/env.js';
 import {
   EMBEDDING_PROVIDER,
@@ -540,7 +541,7 @@ export class AgentServices {
 
 /** What a warning shows: the message, never `ServiceUnavailableException: …`. */
 export function reasonOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return errorText(error);
 }
 
 /**

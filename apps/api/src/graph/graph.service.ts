@@ -5,6 +5,7 @@ import {
   entityTypeOf,
   normalizeEntityKey,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { aclAdmits, UNFILTERED, type DocumentAclFilter } from '../common/document-acl.js';
 import { VOICE_EMBEDDING_DIM } from '../voice/voice.constants.js';
 import { ArcadeClient, ignoreMissingType } from './arcade.client.js';
@@ -435,9 +436,8 @@ export class GraphService {
     // refuses to start rather than pretending to work.
     const REQUIRED_TYPES = ['Document', 'DocumentRevision', 'Chunk', 'Entity', 'HAS_REVISION', 'HAS_CHUNK'];
     const existing = new Set(
-      (await this.arcade.query<{ name?: string }>('sql', 'select from schema:types'))
-        .map((t) => t.name)
-        .filter((n): n is string => typeof n === 'string'),
+      stringArray((await this.arcade.query<{ name?: string }>('sql', 'select from schema:types'))
+        .map((t) => t.name)),
     );
     const missing = REQUIRED_TYPES.filter((t) => !existing.has(t));
     if (missing.length > 0) {

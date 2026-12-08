@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { dump as dumpYaml, load as parseYaml } from 'js-yaml';
 import { apiSpecGlobs, type ApiSpecKind, type ApiSpecSyntax, type Locale } from '@knowledge/contracts';
+import { isRecord } from '@knowledge/utils/is-record';
 import { globToRegExp } from '../../common/glob.js';
 import { t } from '../../i18n/t.js';
 
@@ -86,7 +87,7 @@ export interface BundledSpec {
  * spec that references it.
  */
 export function specKindOf(value: unknown): ApiSpecKind | null {
-  if (!isObject(value)) return null;
+  if (!isRecord(value)) return null;
   if (typeof value.openapi === 'string' || typeof value.swagger === 'string') return 'openapi';
   if (typeof value.asyncapi === 'string') return 'asyncapi';
   return null;
@@ -175,7 +176,7 @@ function readSpecFile(path: string, files: Map<string, Uint8Array>, locale: Loca
       ? `${JSON.stringify(bundled.document, null, 2)}\n`
       : dumpYaml(bundled.document, { noRefs: true, lineWidth: -1 });
 
-  const info = isObject(bundled.document.info) ? bundled.document.info : {};
+  const info = isRecord(bundled.document.info) ? bundled.document.info : {};
   const warnings = bundled.issues.map((issue) =>
     t(`connector.warning.apiSpec.${issue.reason}`, { ref: issue.ref, file: issue.file }, locale),
   );
@@ -231,7 +232,7 @@ export function bundleSpec(entry: string, files: Map<string, Uint8Array>): Bundl
   /** A copy of `node` at `pointer` in the output, with its external refs resolved from `file`. */
   const walk = (node: unknown, file: string, pointer: string): unknown => {
     if (Array.isArray(node)) return node.map((v, i) => walk(v, file, `${pointer}/${i}`));
-    if (!isObject(node)) return node;
+    if (!isRecord(node)) return node;
 
     const ref = node.$ref;
     if (typeof ref === 'string') {
@@ -265,7 +266,7 @@ export function bundleSpec(entry: string, files: Map<string, Uint8Array>): Bundl
       changed = true;
       const inlined = walk(fragment, resolved.file, pointer);
       // `$ref` siblings (a 3.1 `description` beside it) override the target's own.
-      return isObject(inlined) && Object.keys(siblings).length > 0
+      return isRecord(inlined) && Object.keys(siblings).length > 0
         ? { ...inlined, ...walkObject(siblings, file, pointer) }
         : inlined;
     }
@@ -290,7 +291,7 @@ export function bundleSpec(entry: string, files: Map<string, Uint8Array>): Bundl
   };
 
   const root = load(entry);
-  if (!isObject(root)) return { document: {}, changed: false, issues };
+  if (!isRecord(root)) return { document: {}, changed: false, issues };
   const document = walkObject(root, entry, '');
   return { document, changed, issues };
 }
@@ -326,7 +327,7 @@ function atPointer(doc: unknown, fragment: string): unknown {
   for (const raw of fragment.slice(1).split('/')) {
     const key = decodeURIComponent(raw).replace(/~1/gu, '/').replace(/~0/gu, '~');
     if (Array.isArray(cur)) cur = cur[Number(key)];
-    else if (isObject(cur)) cur = Object.prototype.hasOwnProperty.call(cur, key) ? cur[key] : undefined;
+    else if (isRecord(cur)) cur = Object.prototype.hasOwnProperty.call(cur, key) ? cur[key] : undefined;
     else return undefined;
     if (cur === undefined) return undefined;
   }
@@ -339,8 +340,4 @@ function escapePointer(segment: string): string {
 
 function parseSource(raw: string, syntax: ApiSpecSyntax): unknown {
   return syntax === 'json' ? JSON.parse(raw) : parseYaml(raw);
-}
-
-function isObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }

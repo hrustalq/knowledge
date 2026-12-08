@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import type { AgentRun } from '@prisma/client';
 import type { Locale } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccessService } from '../auth/access.service.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
@@ -258,7 +259,7 @@ export class AgentProcessor extends WorkerHost {
           ...runFrameAddress(row),
         });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorText(error);
         // Cancelled or re-queued (#1247): the row is no longer ours, and the
         // guarded write below would change nothing.
         if (error instanceof RunStoppedError) {

@@ -18,6 +18,7 @@ import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { PageLayout } from '@knowledge/ui/layout'
 import { Textarea } from '@knowledge/ui/textarea'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { PromptFields, answersOf, answerText, roundComplete, seedOf, submitOnEnter, type PromptValues } from '@/entities/assistant'
 import { errorMessage } from '@/shared/api/errors'
 import { ownPath } from '@/shared/utils/own-path'
@@ -93,7 +94,7 @@ async function leave(how: 'confirm' | 'skip') {
   saving.value = how
   try {
     if (how === 'confirm') {
-      await features.savePurpose({ uses: draft.uses.value, description: description.value.trim() || null, disabled: draft.off.value })
+      await features.savePurpose({ uses: draft.uses.value, description: blankToNull(description.value), disabled: draft.off.value })
     } else if (!rerun) {
       // Skip on the first visit: the question was put, every section stays as it is.
       await features.savePurpose({ uses: [], description: null, disabled: features.disabled })

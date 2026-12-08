@@ -22,6 +22,7 @@ import {
   type ImportStatus,
   type SubmitImportResponse,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
@@ -552,7 +553,7 @@ function toInfo(row: ImportJob): ImportJobInfo {
 }
 
 function readWarnings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+  return stringArray(value);
 }
 
 function readMeta(value: unknown): ImportMeta {

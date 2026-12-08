@@ -26,6 +26,7 @@ import type {
   ListAssistantThreadsResponse,
 } from '@knowledge/contracts'
 import { assistantSourceKey } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api, fetchApi } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { streamAssistantTurn } from '@/entities/assistant/model/assistant-stream'
@@ -332,7 +333,7 @@ export const useAssistantStore = defineStore('assistant', {
     },
 
     async renameThread(threadId: string, title: string | null) {
-      const trimmed = title?.trim() || null
+      const trimmed = blankToNull(title)
       const res = await api.patch('/v1/assistant/threads/{id}', { path: { id: threadId }, body: { title: trimmed } })
       this.syncSummary(res.thread)
       if (this.activeThread?.id === threadId) this.activeThread = res.thread

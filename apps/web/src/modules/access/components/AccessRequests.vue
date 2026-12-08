@@ -22,6 +22,7 @@ import type {
   AccessRequestEntry,
   AccessRequestStatus,
 } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { formatRelative } from '@/shared/utils/format'
@@ -233,7 +234,7 @@ const statusVariant = (s: AccessRequestStatus) =>
           <Button
             variant="destructive"
             :disabled="busy !== null"
-            @click="denying && act(denying, 'deny', { reason: denyReason.trim() || null }, t('access.requests.denied'))"
+            @click="denying && act(denying, 'deny', { reason: blankToNull(denyReason) }, t('access.requests.denied'))"
           >
             {{ t('access.requests.deny') }}
           </Button>

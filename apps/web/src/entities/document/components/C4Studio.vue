@@ -31,6 +31,7 @@ import { Label } from '@knowledge/ui/label'
 import { Textarea } from '@knowledge/ui/textarea'
 import { headerButton } from '@knowledge/ui/lightbox'
 import DOMPurify from 'dompurify'
+import { errorText } from '@knowledge/utils/error-text'
 import { NODE_H, NODE_W, positionsOf, renderC4Svg, type C4Positions } from '@/core/markdown/c4-svg'
 import {
   C4SyntaxError,
@@ -83,7 +84,7 @@ watch(
       problem.value = ''
     } catch (e) {
       // Mid-edit in the Source tab: keep drawing the last model that parsed.
-      problem.value = e instanceof Error ? e.message : String(e)
+      problem.value = errorText(e)
     }
   },
   { immediate: true },

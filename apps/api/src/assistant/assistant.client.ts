@@ -10,6 +10,7 @@ import type {
   ChatCompletionMessageParam,
 } from 'openai/resources/chat/completions';
 import type { AssistantToolCall, AiUsageOperation } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import type { ResolvedAiConfig } from '../ai/ai-config.service.js';
 import {
   AiUsageService,
@@ -274,7 +275,7 @@ export function upstreamException(
     );
   }
   logger.warn(
-    `${label} request failed: ${err instanceof Error ? err.message : String(err)}`,
+    `${label} request failed: ${errorText(err)}`,
   );
   return new ServiceUnavailableException(t('error.assistant.unreachable'));
 }
@@ -834,9 +835,7 @@ export class AssistantClient {
           ok: cancelled,
           error: cancelled
             ? 'cancelled by client'
-            : err instanceof Error
-              ? err.message
-              : String(err),
+            : errorText(err),
           toolCallCount: partial.size,
         },
       );
@@ -894,7 +893,7 @@ export class AssistantClient {
     } catch (err) {
       this.bill(ctx, estimateFor(params.messages, ''), startedAt, {
         ok: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: errorText(err),
       });
       throw this.upstreamError(err);
     }

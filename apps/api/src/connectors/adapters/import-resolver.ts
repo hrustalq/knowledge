@@ -1,4 +1,6 @@
 import { posix } from 'node:path';
+import { stringArray } from '@knowledge/utils/string-array';
+import { isRecord } from '@knowledge/utils/is-record';
 import type { RepoMap, RepoModule } from './repo-map.js';
 
 /**
@@ -312,7 +314,7 @@ function loadTsconfig(
       prefix: star < 0 ? pattern : pattern.slice(0, star),
       suffix: star < 0 ? '' : pattern.slice(star + 1),
       star: star >= 0,
-      targets: targets.filter((t): t is string => typeof t === 'string').map((t) => repoPath(root, t)),
+      targets: stringArray(targets).map((t) => repoPath(root, t)),
     });
   }
   return { paths, baseUrl };
@@ -513,9 +515,6 @@ export function stripJsonc(text: string): string {
   return out.replace(/,(\s*[}\]])/g, '$1');
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /** `''` for a file at the root, never `'.'`. */
 function dirOf(path: string): string {

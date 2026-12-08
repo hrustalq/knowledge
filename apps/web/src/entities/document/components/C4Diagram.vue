@@ -19,6 +19,7 @@ import { useI18n } from 'vue-i18n'
 import { watchDebounced } from '@vueuse/core'
 import { Maximize2, PenTool, ZoomIn, ZoomOut } from 'lucide-vue-next'
 import { headerButton, usePanZoom } from '@knowledge/ui/lightbox'
+import { errorText } from '@knowledge/utils/error-text'
 import { detailViewOf, parseStructurizr, type C4Element, type C4Model, type C4View } from '@/core/markdown/structurizr'
 import { useTheme } from '@/shared/utils/theme'
 import { drawC4View, nodeAt } from '../model/c4-draw'
@@ -92,7 +93,7 @@ async function show(next: C4View[], { from, move = true }: { from?: Element; mov
   try {
     drawn = await drawC4View(model.value!, next.at(-1)!, { isDark: theme.isDark.value, untrusted: props.untrusted })
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    error.value = errorText(e)
     return
   }
   const el = canvas.value
@@ -145,7 +146,7 @@ function load() {
   try {
     next = parseStructurizr(props.source)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    error.value = errorText(e)
     return
   }
   const kept = trail.value.map((v) => next.views.find((n) => n.key === v.key))

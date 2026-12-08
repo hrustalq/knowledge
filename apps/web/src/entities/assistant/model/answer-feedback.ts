@@ -14,6 +14,7 @@ import type {
 } from '@knowledge/contracts'
 import { isPageSource } from '@knowledge/contracts'
 
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 /** What the component is rating: a persisted reply, or a one-shot `/ask` answer the API never stored. */
 export type FeedbackTarget =
   | { kind: 'message'; messageId: string }
@@ -82,7 +83,7 @@ export function optimisticVote(draft: VoteDraft): AnswerVote {
   return {
     rating: draft.rating,
     reason: draft.reason,
-    comment: draft.comment.trim() || null,
+    comment: blankToNull(draft.comment),
     createdAt: new Date().toISOString(),
   }
 }

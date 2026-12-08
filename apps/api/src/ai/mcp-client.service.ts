@@ -5,6 +5,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { AiPlugin } from '@prisma/client';
 import type { AiPluginTool } from '@knowledge/contracts';
 import { ConfigService } from '@nestjs/config';
+import { errorText } from '@knowledge/utils/error-text';
 import type { Env } from '../config/env.js';
 import { assertSafeExternalUrl } from '../common/safe-url.js';
 import { safeFetch } from '../common/safe-fetch.js';
@@ -96,7 +97,7 @@ export class McpClientService implements OnModuleDestroy {
     } catch (err) {
       // A broken plugin must not break the turn — the model gets a structured
       // error and can carry on with its other tools.
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       this.logger.warn(`MCP plugin ${plugin.name} tool ${toolName} failed: ${message.slice(0, 300)}`);
       await this.release(plugin.id);
       return { content: JSON.stringify({ error: `Plugin "${plugin.name}" failed: ${message.slice(0, 200)}` }), ok: false };

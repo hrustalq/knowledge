@@ -7,6 +7,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { BookmarkPlus, Lock, LockOpen } from 'lucide-vue-next'
 import { SUPPORTED_LOCALES, type DeleteProjectResponse, type Locale } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/queries'
 import { relativeTime } from '@/shared/api/api'
 import { usePermission } from '@/stores/permissions'
@@ -87,7 +88,7 @@ async function save() {
   try {
     await api.patch('/v1/projects/{id}', {
       path: { id: project.value.projectId },
-      body: { name: name.value.trim(), description: description.value.trim() || null },
+      body: { name: name.value.trim(), description: blankToNull(description.value) },
     })
     toast.success(t('project.updated'))
     emit('changed')

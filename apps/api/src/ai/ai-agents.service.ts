@@ -24,6 +24,7 @@ import {
   RUNNABLE_AGENTS,
 } from '@knowledge/contracts';
 import { definedProperties } from '@knowledge/utils/defined-properties';
+import { stringArray } from '@knowledge/utils/string-array';
 import { mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
@@ -701,7 +702,7 @@ function toRunSummary(
     stage: run.stage,
     progress: run.progress,
     warnings: Array.isArray(run.warnings)
-      ? (run.warnings as unknown[]).filter((w): w is string => typeof w === 'string')
+      ? stringArray((run.warnings as unknown[]))
       : [],
     model: run.model,
     startedAt: run.startedAt?.toISOString() ?? null,

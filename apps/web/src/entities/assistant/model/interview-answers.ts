@@ -5,6 +5,7 @@
  * only place the web turns controls into those rounds.
  */
 import type { AssistantPromptField, InterviewAnswer, InterviewRound } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { blankValues, type PromptValues } from './prompt-values'
 
 /** One question's answer as the API reads it: typed words replace a choice and join a checklist's ticks. */
@@ -14,7 +15,7 @@ export function answerOf(value: string | string[] | undefined, other: string): I
     const all = [...value, ...(extra ? [extra] : [])]
     return all.length ? all : null
   }
-  return extra || String(value ?? '').trim() || null
+  return extra || blankToNull(String(value ?? ''))
 }
 
 export function answersOf(questions: AssistantPromptField[], values: PromptValues, others: Record<string, string>) {

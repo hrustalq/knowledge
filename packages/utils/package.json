@@ -6,7 +6,11 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./blank-to-null": "./src/blank-to-null/index.ts",
     "./defined-properties": "./src/defined-properties/index.ts",
+    "./error-text": "./src/error-text/index.ts",
+    "./is-record": "./src/is-record/index.ts",
+    "./string-array": "./src/string-array/index.ts",
     "./when": "./src/when/index.ts"
   },
   "scripts": {

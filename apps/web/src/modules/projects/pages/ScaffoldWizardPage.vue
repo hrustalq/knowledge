@@ -30,6 +30,7 @@ import {
   type BlueprintNode,
   type Locale,
 } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { usePermission } from '@/stores/permissions'
@@ -410,7 +411,7 @@ async function create() {
       body: {
         workspaceId: getWorkspaceId(),
         name: context.value.name.trim(),
-        description: context.value.description.trim() || null,
+        description: blankToNull(context.value.description),
         locale: lang.value,
         // The DTO cannot name the contracts type; the server parses it with the one schema.
         blueprint: cloneJson(body) as unknown as Record<string, unknown>,

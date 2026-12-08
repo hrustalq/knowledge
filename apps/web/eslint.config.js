@@ -1,13 +1,4 @@
-// ESLint here exists for three jobs: keep UI copy in the i18n catalogs (#85,
-// docs/features/18-i18n.md), keep API calls on the one typed client (#472),
-// and keep "may I" with the API rather than the workspace role (#1299).
-// General linting stays with vue-tsc; this config deliberately enables nothing
-// else.
-//
-// Existing violations live in eslint-suppressions.json — a shrink-only
-// baseline like `make deps-baseline`: `bun run --filter @knowledge/web
-// lint:i18n-baseline` prunes fixed entries, and a NEW violation fails
-// `make verify`. Never re-run `--suppress-all` to hide one; translate it.
+import knowledge, { functionQuality } from '../../packages/eslint-plugin/index.mjs'
 import vueI18n from '@intlify/eslint-plugin-vue-i18n'
 import tseslint from 'typescript-eslint'
 import vueParser from 'vue-eslint-parser'
@@ -60,38 +51,6 @@ const RAW_FETCH_OK = [
   'src/modules/reader/**',
 ]
 
-// The API owns every "may I" (#1245): a control reads `usePermission(action)`,
-// never the caller's role. A comparison of `.role` / `.myRole` against a role
-// literal is how a rule gets rebuilt by hand, so it fails here, in a template as
-// much as in a script. `no-restricted-syntax` never visits a template and
-// eslint-plugin-vue is not installed, hence this small rule: vue-eslint-parser
-// hands it the template's expressions directly. Showing a role (a badge, a
-// "no grant needed" note) is allowed in ROLE_LABELS only.
-const ROLE_LITERALS = new Set(['admin', 'editor', 'viewer', 'guest'])
-const unchain = (n) => (n?.type === 'ChainExpression' ? n.expression : n)
-const isRoleRead = (n) =>
-  unchain(n)?.type === 'MemberExpression' && !unchain(n).computed && ['role', 'myRole'].includes(unchain(n).property.name)
-const isRoleLiteral = (n) => n?.type === 'Literal' && ROLE_LITERALS.has(n.value)
-const noRoleLiteral = {
-  meta: {
-    type: 'problem',
-    messages: {
-      role: 'Ask the API, not the role: read usePermission(\'<resource>:<action>\') from @/stores/permissions. A role shown as a label belongs in ROLE_LABELS (eslint.config.js).',
-    },
-  },
-  create(context) {
-    const BinaryExpression = (node) => {
-      if (!['==', '===', '!=', '!=='].includes(node.operator)) return
-      if ((isRoleRead(node.left) && isRoleLiteral(node.right)) || (isRoleRead(node.right) && isRoleLiteral(node.left))) {
-        context.report({ node, messageId: 'role' })
-      }
-    }
-    const services = context.sourceCode.parserServices
-    return services?.defineTemplateBodyVisitor
-      ? services.defineTemplateBodyVisitor({ BinaryExpression }, { BinaryExpression })
-      : { BinaryExpression }
-  },
-}
 const ROLE_LABELS = [
   'src/modules/access/components/AccessRoles.vue', // the role matrix: members grouped and badged by role
   'src/modules/access/components/AccessGroups.vue', // a guest badge on a group member
@@ -104,8 +63,7 @@ const ROLE_LABELS = [
 const I18N_LOCALE_DIR = ['./src/shared/i18n/messages/*.json', './src/shared/i18n/reader/*.json']
 
 export default [
-  // Pre-existing disable comments belong to no configured rule here.
-  { linterOptions: { reportUnusedDisableDirectives: 'off' } },
+  functionQuality,
   { ignores: ['dist/**', 'node_modules/**', 'src/modules/help/docs/content/**'] },
   {
     files: ['src/**/*.vue'],
@@ -113,11 +71,12 @@ export default [
       parser: vueParser,
       parserOptions: { parser: tseslint.parser, sourceType: 'module', extraFileExtensions: ['.vue'] },
     },
-    plugins: { '@intlify/vue-i18n': vueI18n },
+    plugins: { '@intlify/vue-i18n': vueI18n, knowledge },
     settings: {
       'vue-i18n': { localeDir: I18N_LOCALE_DIR, messageSyntaxVersion: '^11.0.0' },
     },
     rules: {
+      'knowledge/no-editor-is-active-in-template': 'error',
       '@intlify/vue-i18n/no-raw-text': [
         'error',
         {
@@ -138,7 +97,7 @@ export default [
   {
     files: ['src/**/*.vue', 'src/**/*.ts'],
     ignores: ['src/**/*.spec.ts', 'src/**/*.d.ts', ...ROLE_LABELS],
-    plugins: { knowledge: { rules: { 'no-role-literal': noRoleLiteral } } },
+    plugins: { knowledge },
     rules: { 'knowledge/no-role-literal': 'error' },
   },
   {

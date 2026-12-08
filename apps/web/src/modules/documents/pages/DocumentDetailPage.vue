@@ -114,6 +114,7 @@ import {
 import { SaveAsTemplateDialog, type SaveAsTemplatePage } from '@/entities/template'
 import { ExportDialog } from '@/entities/document'
 import { PageLayout, PageRail, PageState } from '@knowledge/ui/layout'
+import { mergeRequestPreview } from '../model/merge-request-preview'
 import TocRail from '@/modules/documents/components/TocRail.vue'
 import { DocumentCanvas } from '@/entities/merge-request'
 import { ThreadCard } from '@/entities/merge-request'
@@ -254,24 +255,25 @@ const WIDGET_FEATURE: Partial<Record<RailWidget, WorkspaceFeature>> = { conflict
 
 const canReadHistory = usePermission('document:history', pageId)
 
-const visibleWidgets = computed(() =>
-  RAIL_WIDGETS.filter(
-    (w) =>
-      (!WIDGET_FEATURE[w.id] || features.isOn(WIDGET_FEATURE[w.id]!)) &&
-      // History kept to editors (#958): the API refuses it, so the widget is not drawn.
-      (w.id !== 'revisions' || canReadHistory.value) &&
-      (w.id !== 'frontmatter' || !!content.value?.frontmatter) &&
-      (w.id !== 'used-by' || !!declaration.value) &&
-      (w.id !== 'source' || sourceBacked.value) &&
-      // The source's own connector is the Source widget, not a second row.
-      (w.id !== 'connectors' || !sourceBacked.value) &&
-      (w.id !== 'quality' || !!quality.value?.score) &&
-      (w.id !== 'conflicts' || openConflicts.value > 0) &&
-      (w.id !== 'backlinks' || backlinkCount.value > 0) &&
-      (w.id !== 'comments' || unplacedThreads.value.length > 0) &&
-      (w.id !== 'operations' || isSpec.value),
-  ),
-)
+function widgetVisible(id: RailWidget): boolean {
+  const feature = WIDGET_FEATURE[id]
+  if (feature && !features.isOn(feature)) return false
+  switch (id) {
+    case 'revisions': return canReadHistory.value
+    case 'frontmatter': return !!content.value?.frontmatter
+    case 'used-by': return !!declaration.value
+    case 'source': return sourceBacked.value
+    case 'connectors': return !sourceBacked.value
+    case 'quality': return !!quality.value?.score
+    case 'conflicts': return openConflicts.value > 0
+    case 'backlinks': return backlinkCount.value > 0
+    case 'comments': return unplacedThreads.value.length > 0
+    case 'operations': return isSpec.value
+    default: return true
+  }
+}
+
+const visibleWidgets = computed(() => RAIL_WIDGETS.filter((w) => widgetVisible(w.id)))
 
 /** The widget currently blown up into the dialog, if any. */
 const expanded = ref<RailWidget | null>(null)
@@ -823,23 +825,12 @@ const backlinkCount = computed(
   () => (backlinksPreview.data.value as DocumentBacklinksResponse | undefined)?.backlinks.length ?? 0,
 )
 
-const previewFor = computed<Record<RailWidget, string | null>>(() => {
-  const revisions = (revisionsPreview.data.value as ListRevisionsResponse | undefined)?.revisions
-  const mrs = (mergeRequestsPreview.data.value as ListMergeRequestsResponse | undefined)?.mergeRequests
-  const latest = (activityPreview.data.value as ListActivityResponse | undefined)?.entries?.[0]
-  const openMrs = mrs?.filter((m) => m.status === 'open').length ?? 0
-  const workflowRuns = (workflowsPreview.data.value as DocumentWorkflowRunsResponse | undefined)?.runs
-  const workflowsAwaiting =
-    workflowRuns?.reduce((sum, r) => sum + r.nodeStats.awaitingReview, 0) ?? 0
-
+function documentPreviews() {
   const frontmatterKeys = content.value?.frontmatter
     ? Object.keys(content.value.frontmatter as Record<string, unknown>).length
     : 0
 
   const connectorLinks = (connectorsPreview.data.value as DocumentConnectorResponse | undefined)?.links
-  const issues = (issuesPreview.data.value as ListKnowledgeIssuesResponse | undefined)?.issues
-  const openIssues = issues?.filter((i) => isOpenIssueStatus(i.status)).length ?? 0
-
   return {
     // The collapsed row carries the state itself — the one word that decides
     // whether to open it.
@@ -861,37 +852,52 @@ const previewFor = computed<Record<RailWidget, string | null>>(() => {
       return url ? new URL(url).host : null
     })(),
     frontmatter: frontmatterKeys ? t('count.fields', { n: frontmatterKeys }, frontmatterKeys) : null,
-    revisions: revisions ? t('count.revisions', { n: revisions.length }, revisions.length) : null,
-    'merge-requests': mrs
-      ? openMrs
-        ? `${openMrs} open`
-        : mrs.length
-          ? `${mrs.length} closed`
-          : 'none'
-      : null,
-    conflicts: openConflicts.value ? String(openConflicts.value) : null,
-    backlinks: backlinkCount.value ? t('count.backlinks', { n: backlinkCount.value }, backlinkCount.value) : null,
-    comments: unplacedOpen.value
-      ? t('count.openComments', { n: unplacedOpen.value }, unplacedOpen.value)
-      : t('count.threads', { n: unplacedThreads.value.length }, unplacedThreads.value.length),
-    insights: insights.value ? t('analytics.viewsCount', { n: insights.value.views }, insights.value.views) : null,
+  }
+}
+
+function reviewPreviews() {
+  const workflowRuns = (workflowsPreview.data.value as DocumentWorkflowRunsResponse | undefined)?.runs
+  const workflowsAwaiting =
+    workflowRuns?.reduce((sum, r) => sum + r.nodeStats.awaitingReview, 0) ?? 0
+
+  const issues = (issuesPreview.data.value as ListKnowledgeIssuesResponse | undefined)?.issues
+  const openIssues = issues?.filter((i) => isOpenIssueStatus(i.status)).length ?? 0
+  return {
     quality: quality.value?.score
       ? quality.value.stale
         ? t('quality.rail.previewStale', { n: quality.value.score.overall })
         : t('quality.rail.preview', { n: quality.value.score.overall })
       : null,
     issues: issues ? (openIssues ? t('count.openIssues', { n: openIssues }, openIssues) : t('knowledgeIssue.none')) : null,
-    graph: relations.value
-      ? relations.value.length
-        ? t('count.relations', { n: relations.value.length }, relations.value.length)
-        : 'no relations'
-      : null,
     workflows: workflowRuns
       ? workflowsAwaiting
         ? `${workflowsAwaiting} to review`
         : workflowRuns.length
           ? t('count.runs', { n: workflowRuns.length }, workflowRuns.length)
           : 'none'
+      : null,
+  }
+}
+
+const previewFor = computed<Record<RailWidget, string | null>>(() => {
+  const revisions = (revisionsPreview.data.value as ListRevisionsResponse | undefined)?.revisions
+  const mrs = (mergeRequestsPreview.data.value as ListMergeRequestsResponse | undefined)?.mergeRequests
+  const latest = (activityPreview.data.value as ListActivityResponse | undefined)?.entries?.[0]
+  return {
+    ...documentPreviews(),
+    revisions: revisions ? t('count.revisions', { n: revisions.length }, revisions.length) : null,
+    'merge-requests': mergeRequestPreview(mrs, t),
+    conflicts: openConflicts.value ? String(openConflicts.value) : null,
+    backlinks: backlinkCount.value ? t('count.backlinks', { n: backlinkCount.value }, backlinkCount.value) : null,
+    comments: unplacedOpen.value
+      ? t('count.openComments', { n: unplacedOpen.value }, unplacedOpen.value)
+      : t('count.threads', { n: unplacedThreads.value.length }, unplacedThreads.value.length),
+    insights: insights.value ? t('analytics.viewsCount', { n: insights.value.views }, insights.value.views) : null,
+    ...reviewPreviews(),
+    graph: relations.value
+      ? relations.value.length
+        ? t('count.relations', { n: relations.value.length }, relations.value.length)
+        : 'no relations'
       : null,
     activity: latest ? relativeTime(latest.createdAt) : null,
     'used-by': (() => {

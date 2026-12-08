@@ -2647,7 +2647,7 @@ describe('Hindsight compatibility (e2e, #986)', () => {
         'Alice switched from tea to coffee in June',
         { documentId: 't4' },
       );
-      reply = (facts, obs) => ({
+      reply = () => ({
         observations: [
           {
             observation: 'O1',

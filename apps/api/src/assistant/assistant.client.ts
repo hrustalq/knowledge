@@ -639,9 +639,7 @@ export class AssistantClient {
             isOffered && (FREE_TOOLS.has(call.name) || spent++ < budgetLeft),
         };
       });
-      const results = new Array<ToolExecutionResult | undefined>(
-        planned.length,
-      );
+      const results: (ToolExecutionResult | undefined)[] = [];
 
       const runOne = async (
         call: { id: string; name: string; arguments: string },

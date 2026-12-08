@@ -134,36 +134,101 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
       : [{ label: t('nav.pages'), to: '/documents' }]
   }
 
-  return computed<Crumb[]>(() => {
-    const path = route.path
-    if (path === '/documents') return pageRoot()
-    if (path.startsWith('/documents/')) {
-      const id = route.params.id as string
-      const trail = store.pathTo(id)
-      const doc = trail.length === 0 ? docQuery.data.value?.document : undefined
-      const list: Crumb[] = pageRoot(doc?.projectId ?? projects.activeId)
-      // What sits above the first page the tree can draw, when some of it is
-      // hidden from this reader (a guest's ungranted parent).
-      for (const a of store.hiddenAbove[id] ?? []) {
-        list.push(a.hidden ? { label: t('access.restrictedPage'), restricted: true } : { label: a.title, to: `/documents/${a.documentId}` })
-      }
-      for (const node of trail) list.push({ label: node.title, to: `/documents/${node.documentId}` })
-      if (doc) list.push({ label: doc.title, to: `/documents/${id}` })
-      if (path.endsWith('/edit')) list.push({ label: t('nav.edit'), action: true })
-      // A source-backed page's recipe (#674): the page above it is the way back.
-      else if (path.endsWith('/source/recipe')) list.push({ label: t('sources.recipe.heading'), action: true })
-      return list
+  function documentCrumbs(path: string): Crumb[] {
+    const id = route.params.id as string
+    const trail = store.pathTo(id)
+    const doc = trail.length === 0 ? docQuery.data.value?.document : undefined
+    const list: Crumb[] = pageRoot(doc?.projectId ?? projects.activeId)
+    // What sits above the first page the tree can draw, when some of it is
+    // hidden from this reader (a guest's ungranted parent).
+    for (const a of store.hiddenAbove[id] ?? []) {
+      list.push(a.hidden ? { label: t('access.restrictedPage'), restricted: true } : { label: a.title, to: `/documents/${a.documentId}` })
     }
-    // A project's own page (docs/features/24). Leads with the roster, then the
-    // project — the same two-step trail /settings/projects/:id makes, pointed at
-    // the read side rather than the form.
-    // The wizard (#716) draws no trail, but its crumb is the tab title.
-    if (path === '/projects/new') return [{ label: t('nav.projects'), to: '/settings/projects' }, { label: t('scaffold.title') }]
-    if (path.startsWith('/projects/')) {
+    for (const node of trail) list.push({ label: node.title, to: `/documents/${node.documentId}` })
+    if (doc) list.push({ label: doc.title, to: `/documents/${id}` })
+    if (path.endsWith('/edit')) list.push({ label: t('nav.edit'), action: true })
+    // A source-backed page's recipe (#674): the page above it is the way back.
+    else if (path.endsWith('/source/recipe')) list.push({ label: t('sources.recipe.heading'), action: true })
+    return list
+  }
+
+  function settingsCrumbs(path: string): Crumb[] {
+    // Docs stop at the section rather than naming the article. Resolving the
+    // title would mean importing the docs registry — whose eager glob holds
+    // every article body — into the layout, so the whole manual would ship in
+    // the main chunk to label one crumb the <h1> below already carries.
+    if (path.startsWith('/settings/docs/')) {
+      return [
+        { label: t('nav.settings'), to: '/settings' },
+        { label: t('nav.docs'), to: '/settings/docs' },
+      ]
+    }
+    if (path.startsWith('/settings/projects/')) {
       const id = route.params.id as string
       const name = projects.items.find((p) => p.projectId === id)?.name ?? id.slice(0, 8)
-      return [{ label: t('nav.projects'), to: '/settings/projects' }, { label: name }]
+      return [
+        { label: t('nav.settings'), to: '/settings' },
+        { label: t('nav.projects'), to: '/settings/projects' },
+        { label: name },
+      ]
     }
+    // An AI section (issue #182) is the third pane of the settings shell, so
+    // it names itself under the AI crumb, the way a project does under
+    // Projects. The registry is plain data, so importing it costs the main
+    // chunk a list of labels and nothing of the panels behind them.
+    if (path.startsWith('/settings/ai/')) {
+      const label = aiSectionLabel(path.slice('/settings/ai/'.length))
+      const list: Crumb[] = [
+        { label: t('nav.settings'), to: '/settings' },
+        { label: t('nav.ai'), to: '/settings/ai' },
+      ]
+      if (label) list.push({ label: t(label) })
+      return list
+    }
+    // The wizard is bare and has no `:id`, so it stays trail-less. The builder
+    // is the third pane of the settings shell and takes the same trail as a project.
+    if (path === '/settings/workflows/new') return []
+    if (path.startsWith('/settings/workflows/')) {
+      const id = route.params.id as string
+      const name = workflows.byId(id)?.name ?? id.slice(0, 8)
+      const list: Crumb[] = [
+        { label: t('nav.settings'), to: '/settings' },
+        { label: t('nav.workflows'), to: '/settings/workflows' },
+        { label: name, to: `/settings/workflows/${id}` },
+      ]
+      // Editing is its own route, so it is its own crumb — and the workflow's
+      // name above it becomes the way back to reading it, exactly as a page's
+      // does under /documents/:id/edit.
+      if (path.endsWith('/edit')) list.push({ label: t('nav.edit'), action: true })
+      return list
+    }
+    // One connector (docs/features/32). The name is not in any store — a
+    // connector roster is workspace-wide and loaded by the page itself — so
+    // the id's prefix stands in until the page's own <h1> names it, which is
+    // the same trade the project crumb makes when its roster has not loaded.
+    if (path.startsWith('/settings/connectors/')) {
+      const list: Crumb[] = [
+        { label: t('nav.settings'), to: '/settings' },
+        { label: t('nav.connectors'), to: '/settings/connectors' },
+      ]
+      // A sync run is a third level under the connector, but it arrives by
+      // its own id and knows nothing of which connector it belongs to, so it
+      // stops at a neutral crumb rather than guessing a parent.
+      const id = route.params.id as string | undefined
+      if (id) list.push({ label: id.slice(0, 8) })
+      else list.push({ label: t('connectors.tabRuns') })
+      // A crawled tree's recipe (#674). Not linked back: a page-owned tree's connector has no
+      // page of its own, so the page head's root-page action is the way back.
+      if (id && path.endsWith('/recipe')) list.push({ label: t('sources.recipe.tree.heading'), action: true })
+      return list
+    }
+    const key = SETTINGS[path]
+    return key
+      ? [{ label: t('nav.settings'), to: '/settings' }, { label: t(key) }]
+      : [{ label: t('nav.settings') }]
+  }
+
+  function itemCrumbs(path: string): Crumb[] | undefined {
     if (path.startsWith('/merge-requests/')) {
       const mr = (mrQuery.data.value as { mergeRequest: MergeRequestInfo } | undefined)?.mergeRequest
       return [
@@ -181,81 +246,25 @@ export function useCrumbs(): ComputedRef<Crumb[]> {
       const note = (noteQuery.data.value as NoteDetailResponse | undefined)?.note
       return [{ label: t('nav.notes'), to: '/notes' }, { label: note?.title ?? (route.params.id as string).slice(0, 8) }]
     }
-    if (path.startsWith('/settings')) {
-      // Docs stop at the section rather than naming the article. Resolving the
-      // title would mean importing the docs registry — whose eager glob holds
-      // every article body — into the layout, so the whole manual would ship in
-      // the main chunk to label one crumb the <h1> below already carries.
-      if (path.startsWith('/settings/docs/')) {
-        return [
-          { label: t('nav.settings'), to: '/settings' },
-          { label: t('nav.docs'), to: '/settings/docs' },
-        ]
-      }
-      if (path.startsWith('/settings/projects/')) {
-        const id = route.params.id as string
-        const name = projects.items.find((p) => p.projectId === id)?.name ?? id.slice(0, 8)
-        return [
-          { label: t('nav.settings'), to: '/settings' },
-          { label: t('nav.projects'), to: '/settings/projects' },
-          { label: name },
-        ]
-      }
-      // An AI section (issue #182) is the third pane of the settings shell, so
-      // it names itself under the AI crumb, the way a project does under
-      // Projects. The registry is plain data, so importing it costs the main
-      // chunk a list of labels and nothing of the panels behind them.
-      if (path.startsWith('/settings/ai/')) {
-        const label = aiSectionLabel(path.slice('/settings/ai/'.length))
-        const list: Crumb[] = [
-          { label: t('nav.settings'), to: '/settings' },
-          { label: t('nav.ai'), to: '/settings/ai' },
-        ]
-        if (label) list.push({ label: t(label) })
-        return list
-      }
-      // The wizard is bare and has no `:id`, so it stays trail-less. The builder
-      // is the third pane of the settings shell and takes the same trail as a project.
-      if (path === '/settings/workflows/new') return []
-      if (path.startsWith('/settings/workflows/')) {
-        const id = route.params.id as string
-        const name = workflows.byId(id)?.name ?? id.slice(0, 8)
-        const list: Crumb[] = [
-          { label: t('nav.settings'), to: '/settings' },
-          { label: t('nav.workflows'), to: '/settings/workflows' },
-          { label: name, to: `/settings/workflows/${id}` },
-        ]
-        // Editing is its own route, so it is its own crumb — and the workflow's
-        // name above it becomes the way back to reading it, exactly as a page's
-        // does under /documents/:id/edit.
-        if (path.endsWith('/edit')) list.push({ label: t('nav.edit'), action: true })
-        return list
-      }
-      // One connector (docs/features/32). The name is not in any store — a
-      // connector roster is workspace-wide and loaded by the page itself — so
-      // the id's prefix stands in until the page's own <h1> names it, which is
-      // the same trade the project crumb makes when its roster has not loaded.
-      if (path.startsWith('/settings/connectors/')) {
-        const list: Crumb[] = [
-          { label: t('nav.settings'), to: '/settings' },
-          { label: t('nav.connectors'), to: '/settings/connectors' },
-        ]
-        // A sync run is a third level under the connector, but it arrives by
-        // its own id and knows nothing of which connector it belongs to, so it
-        // stops at a neutral crumb rather than guessing a parent.
-        const id = route.params.id as string | undefined
-        if (id) list.push({ label: id.slice(0, 8) })
-        else list.push({ label: t('connectors.tabRuns') })
-        // A crawled tree's recipe (#674). Not linked back: a page-owned tree's connector has no
-        // page of its own, so the page head's root-page action is the way back.
-        if (id && path.endsWith('/recipe')) list.push({ label: t('sources.recipe.tree.heading'), action: true })
-        return list
-      }
-      const key = SETTINGS[path]
-      return key
-        ? [{ label: t('nav.settings'), to: '/settings' }, { label: t(key) }]
-        : [{ label: t('nav.settings') }]
+  }
+
+  return computed<Crumb[]>(() => {
+    const path = route.path
+    if (path === '/documents') return pageRoot()
+    if (path.startsWith('/documents/')) return documentCrumbs(path)
+    // A project's own page (docs/features/24). Leads with the roster, then the
+    // project — the same two-step trail /settings/projects/:id makes, pointed at
+    // the read side rather than the form.
+    // The wizard (#716) draws no trail, but its crumb is the tab title.
+    if (path === '/projects/new') return [{ label: t('nav.projects'), to: '/settings/projects' }, { label: t('scaffold.title') }]
+    if (path.startsWith('/projects/')) {
+      const id = route.params.id as string
+      const name = projects.items.find((p) => p.projectId === id)?.name ?? id.slice(0, 8)
+      return [{ label: t('nav.projects'), to: '/settings/projects' }, { label: name }]
     }
+    const item = itemCrumbs(path)
+    if (item) return item
+    if (path.startsWith('/settings')) return settingsCrumbs(path)
     // Both /u and /u/:userId. Neutral on purpose: the page's own header names
     // the person, and a crumb reading "Your profile" over a colleague's page
     // would be a lie the header then contradicts.

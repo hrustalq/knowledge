@@ -1,3 +1,4 @@
+import { ASCII_CONTROL } from '../common/ascii-controls.js';
 import { createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 
@@ -59,7 +60,6 @@ export function writePack(objects: GitObject[]): Buffer {
  */
 export function isValidRefName(name: string): boolean {
   if (!name || name === '@' || name.startsWith('/') || name.endsWith('/') || name.endsWith('.')) return false;
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000- \u007f~^:?*[\\]|\.\.|@\{|\/\//.test(name)) return false;
+  if (ASCII_CONTROL.test(name) || /[ ~^:?*[\\]|\.\.|@\{|\/\//.test(name)) return false;
   return name.split('/').every((part) => !part.startsWith('.') && !part.endsWith('.lock'));
 }

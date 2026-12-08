@@ -435,7 +435,7 @@ describe('CodebaseAdapter with the wiki', () => {
     const medium = await adapter().fetch(ctx({ wiki: 'on' }), { externalId: wikiUnitKey('data-flow'), title: 'x' });
     expect(medium.markdown).toMatch(/```mermaid\nsequenceDiagram\n {2}participant P0 as apps\/api\/src\/main\.ts/);
     const jsonCall = chat.mock.calls.find((call) => (call[2] as { json?: boolean } | undefined)?.json);
-    expect((jsonCall?.[0] as { operation: string }).operation).toBe('wiki');
+    expect(jsonCall?.[0]).toMatchObject({ operation: 'wiki' });
 
     chat.mockClear();
     const low = await adapter().fetch(ctx({ wiki: 'on', wikiEffort: 'low' }), { externalId: wikiUnitKey('data-flow'), title: 'x' });

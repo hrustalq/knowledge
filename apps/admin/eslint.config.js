@@ -1,6 +1,7 @@
 // The member app's lint jobs (apps/web/eslint.config.js), for the console
 // (#1236): UI copy stays in the catalogues, and the API is called only through
 // the typed client.
+import { functionQuality } from '../../packages/eslint-plugin/index.mjs'
 import vueI18n from '@intlify/eslint-plugin-vue-i18n'
 import tseslint from 'typescript-eslint'
 import vueParser from 'vue-eslint-parser'
@@ -12,6 +13,7 @@ const RAW_FETCH = {
 const settings = { 'vue-i18n': { localeDir: './src/shared/i18n/messages/*.json', messageSyntaxVersion: '^11.0.0' } }
 
 export default [
+  functionQuality,
   { ignores: ['dist/**', 'node_modules/**'] },
   {
     files: ['src/**/*.vue'],

@@ -396,14 +396,14 @@ function onCanvasClick(event: MouseEvent) {
 const typing = (target: EventTarget | null) => target instanceof HTMLElement && !!target.closest('input, textarea, select, [contenteditable="true"]')
 
 function onKeydown(event: KeyboardEvent) {
+  if (typing(event.target)) return
   const mod = event.metaKey || event.ctrlKey
-  if (props.editable && mod && event.key.toLowerCase() === 'z' && !typing(event.target)) {
+  if (props.editable && mod && event.key.toLowerCase() === 'z') {
     event.preventDefault()
     if (event.shiftKey) emit('redo')
     else emit('undo')
     return
   }
-  if (typing(event.target)) return
   const el = selectedNode.value
   if (props.editable && (event.key === 'Delete' || event.key === 'Backspace') && selection.value) {
     event.preventDefault()
@@ -538,7 +538,7 @@ const canGoDeeper = computed(() => selectedNode.value?.kind === 'softwareSystem'
           @drop="onDrop"
         >
           <div class="absolute top-0 left-0 origin-top-left" :style="{ transform: `translate(${tx}px, ${ty}px) scale(${scale})` }">
-            <!-- eslint-disable-next-line vue/no-v-html -- built by renderC4Svg from parsed text, then sanitized -->
+            <!-- built by renderC4Svg from parsed text, then sanitized -->
             <div ref="canvas" class="kn-c4-studio-canvas" :data-editable="editable || undefined" v-html="drawn.html" />
             <svg v-if="wire" class="pointer-events-none absolute top-0 left-0 overflow-visible" width="1" height="1" aria-hidden="true">
               <line :x1="wire.from.x" :y1="wire.from.y" :x2="wire.to.x" :y2="wire.to.y" stroke="var(--primary)" stroke-width="2" stroke-dasharray="6 4" />

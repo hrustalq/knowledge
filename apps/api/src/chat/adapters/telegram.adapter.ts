@@ -2,7 +2,6 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { CHAT_COMMANDS, SUPPORTED_LOCALES, type ChatCommandName, type Locale } from '@knowledge/contracts';
 import { CITE_MARKER_RE } from '../../assistant/citations.js';
-import { t } from '../../i18n/t.js';
 import {
   ChatPlatformError,
   type ChatAdapter,

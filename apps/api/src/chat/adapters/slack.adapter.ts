@@ -66,8 +66,11 @@ export function markdownForSlack(md: string, cite: (label: string) => string | n
   return parts
     .map((part, i) => {
       if (i % 2 === 1) return part.replace(/^```[^\n]*\n([\s\S]*?)```$/, (_, code: string) => `\`\`\`\n${escapeText(code)}\`\`\``);
+      // Reserve a delimiter absent from this text before protecting Slack links.
+      let marker = '\uE000';
+      while (part.includes(marker)) marker = randomUUID();
       const links: string[] = [];
-      const hold = (s: string): string => `\u0000${links.push(s) - 1}\u0000`;
+      const hold = (s: string): string => `${marker}${links.push(s) - 1}${marker}`;
       let s = part.replace(MD_LINK_RE, (_, text: string, href: string) => {
         const url = resolveUrl(href, base);
         return url ? hold(link(url, text)) : text;
@@ -89,7 +92,7 @@ export function markdownForSlack(md: string, cite: (label: string) => string | n
         .replace(/^#{1,6}\s+(.+)$/gm, '*$1*')
         .replace(/__(.+?)__/g, '_$1_')
         .replace(/~~(.+?)~~/g, '~$1~');
-      return s.replace(/\u0000(\d+)\u0000/g, (_, n: string) => links[Number(n)]);
+      return s.replace(new RegExp(`${marker}(\\d+)${marker}`, 'g'), (_, n: string) => links[Number(n)]);
     })
     .join('')
     .trim();

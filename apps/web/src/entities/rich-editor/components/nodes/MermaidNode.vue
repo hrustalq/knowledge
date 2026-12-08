@@ -113,7 +113,7 @@ function onInput() {
           </template>
         </p>
       </div>
-      <!-- eslint-disable-next-line vue/no-v-html -- sanitized mermaid output -->
+      <!-- sanitized mermaid output -->
       <div class="kn-mermaid-preview" v-bind="zoomAttrs()" v-html="svg" @dblclick="editor.isEditable && (editing = true)" />
     </div>
 

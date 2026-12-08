@@ -33,7 +33,7 @@ export function resolveUrl(raw: string, base: string): string | null {
 }
 
 /**
- * `@name` → `@​name`. Answers quote pages and titles are typed by people,
+ * Answers quote pages and titles typed by people,
  * and on Mattermost `@channel`, `@all` or a colleague's handle in either would ping
  * them. A zero-width space after the `@` keeps the text and drops the mention.
  * An `@` inside a URL (after `/`, `:` or a word character) is left alone.

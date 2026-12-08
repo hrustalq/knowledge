@@ -2537,7 +2537,7 @@ describe('note speakers (#1573)', () => {
   });
 
   it('a match naming someone who is no longer a member is dropped from both the rows and matches', async () => {
-    const { prisma, notes } = reader({
+    const { notes } = reader({
       row: { speakerMatches: [match('Anna Petrova', 'u1', 0.91, 0.3), match('Speaker 2', 'u2', 0.91, 0.3)] },
       members: [{ userId: 'u1', workspaceId: 'w1' }],
       users: [anna],

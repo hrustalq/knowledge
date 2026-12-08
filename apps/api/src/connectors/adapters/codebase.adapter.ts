@@ -69,7 +69,7 @@ import {
   resolveHeadSha,
   type RepoTag,
 } from './repo-history.js';
-import { TreeSitterService, type CodeLanguage } from './tree-sitter.service.js';
+import { TreeSitterService } from './tree-sitter.service.js';
 import { readWikiSteering, wikiPathFilter, type WikiSteering } from './wiki-steering.js';
 import { architectureFlowchart, mermaidBlock, moduleClassDiagram, sequenceFromJson } from './wiki-diagrams.js';
 import {

@@ -264,7 +264,7 @@ async function resolveSiteView(url: string, ctx: PublicRenderContext): Promise<S
     throw err
   }
 
-  const { site, version } = res
+  const { site } = res
   const requested = match ? `${prefix}${path}` : path
 
   // A customer's backend sends a visitor here with `?jwt_token=`: the API's
@@ -275,6 +275,11 @@ async function resolveSiteView(url: string, ctx: PublicRenderContext): Promise<S
     return { ...notFound, status: 302, redirect: `${apiPublic}${publicSiteSessionPath(site.id)}?${params}` }
   }
 
+  return renderSitePage(res, requested, prefix, from, etag, ctx)
+}
+
+function renderSitePage(res: PublicSiteResolveResponse, requested: string, prefix: string, from: string | null, etag: string | null, ctx: PublicRenderContext): SiteResolved {
+  const { site, version } = res
   const chrome: PublicSiteChrome = {
     id: site.id,
     title: site.title,

@@ -18,8 +18,7 @@
     "typecheck": "vue-tsc -b",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "generate:docs": "node scripts/generate-docs-reference.mjs",
-    "lint:i18n-baseline": "eslint src --prune-suppressions"
+    "generate:docs": "node scripts/generate-docs-reference.mjs"
   },
   "dependencies": {
     "@floating-ui/vue": "^2.0.1",

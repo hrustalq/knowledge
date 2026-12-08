@@ -133,8 +133,9 @@ export class ProjectsController {
   @ApiOperation({ summary: 'Project detail, with what the caller may do with it (#1298)' })
   async get(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<ProjectDetailResponse> {
     // Express's body ETag: the permissions are in the body, so two callers who differ never share one.
+    const scope = await this.permissions.scopeFor(principal, await this.workspaceOf(id));
     const [project, permissions] = await Promise.all([
-      this.projects.get(id, await this.permissions.scopeFor(principal, await this.workspaceOf(id))),
+      this.projects.get(id, scope),
       this.grants.forProject(principal, id),
     ]);
     return { ...project, permissions };

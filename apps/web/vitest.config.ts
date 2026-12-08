@@ -15,6 +15,6 @@ export default defineConfig({
   },
   test: {
     // server/ is server.js's unbundled Node helpers (plain JS).
-    include: ['src/**/*.spec.ts', 'server/**/*.spec.js'],
+    include: ['src/**/*.spec.ts', 'server/**/*.spec.js', 'test/**/*.spec.js'],
   },
 })

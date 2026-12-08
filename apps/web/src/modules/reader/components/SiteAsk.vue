@@ -159,7 +159,7 @@ defineExpose({ focus: () => input.value?.focus() })
         <p v-else-if="answer && !answer.answer" class="text-sm text-muted-foreground">{{ t('siteReader.askNoAnswer') }}</p>
 
         <template v-else-if="answer">
-          <!-- eslint-disable-next-line vue/no-v-html -- sanitized above as model output (sanitizeUntrusted) -->
+          <!-- sanitized above as model output (sanitizeUntrusted) -->
           <div ref="body" class="markdown-body max-w-none text-sm" @click="onAnswerClick" v-html="html" />
 
           <div v-if="answer.sources.length" class="mt-4 border-t pt-3">

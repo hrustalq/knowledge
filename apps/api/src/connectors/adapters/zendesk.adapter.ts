@@ -57,9 +57,8 @@ export class ZendeskAdapter implements ConnectorAdapter {
     return { ok: true, detail: user.name };
   }
 
-  // eslint-disable-next-line require-yield
   async *list(): AsyncIterable<ExternalRef> {
-    return;
+    yield* [];
   }
 
   fetch(): Promise<ExternalDocument> {

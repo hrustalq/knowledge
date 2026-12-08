@@ -134,10 +134,10 @@ export class McpClientService implements OnModuleDestroy {
     const guardedFetch = ((input: string | URL, init?: RequestInit) =>
       safeFetch(input, init ?? {}, allowPrivate)) as typeof fetch;
 
+    // Legacy servers still speak only SSE.
     const transport =
       plugin.transport === 'sse'
-        ? // eslint-disable-next-line @typescript-eslint/no-deprecated -- legacy servers still speak only SSE
-          new SSEClientTransport(url, { requestInit: { headers }, fetch: guardedFetch })
+        ? new SSEClientTransport(url, { requestInit: { headers }, fetch: guardedFetch })
         : new StreamableHTTPClientTransport(url, { requestInit: { headers }, fetch: guardedFetch });
 
     const client = new Client({ name: 'knowledge-platform', version: '1.0.0' }, { capabilities: {} });

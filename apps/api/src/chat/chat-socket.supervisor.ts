@@ -121,7 +121,7 @@ export class ChatSocketSupervisor implements OnApplicationBootstrap, OnModuleDes
 
   onModuleDestroy(): void {
     this.ticker.stop();
-    for (const id of [...this.connections.keys()]) this.close(id);
+    for (const id of this.connections.keys()) this.close(id);
   }
 
   /** Open what is enabled and not held, close what is held and no longer enabled, reopen what changed. */

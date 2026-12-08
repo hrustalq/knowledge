@@ -5,7 +5,6 @@ import {
   accessRank,
   DEFAULT_LOCALE,
   type AccessLevel,
-  type AccessResourceType,
   type EffectiveAccessLevel,
   type MemberCapability,
   type WorkspaceRole,

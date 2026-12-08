@@ -1,5 +1,5 @@
 import { internalWrite } from '../documents/write-authority.js';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type ConnectorRun, type ConnectorRunItem } from '@prisma/client';
 import {
   allowedItemEvents,
@@ -139,7 +139,7 @@ export class ConnectorItemsService {
       await this.storage.putObjectText(key, patch.markdown, staged.contentType);
       data.stagedKey = key;
       data.contentHash = sha256(patch.markdown);
-      const draft: ItemDraft = { ...((item.draft as ItemDraft | null) ?? {}), edited: true };
+      const draft: ItemDraft = { ...(item.draft as ItemDraft | null), edited: true };
       data.draft = draft as unknown as Prisma.InputJsonValue;
     }
 

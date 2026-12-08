@@ -116,7 +116,7 @@ export class WorkflowsService {
           description: dto.description ?? null,
           enabled: dto.enabled ?? true,
           graph: dto.graph as unknown as Prisma.InputJsonValue,
-          trigger: { ...DEFAULT_TRIGGER, ...(dto.trigger ?? {}) } as unknown as Prisma.InputJsonValue,
+          trigger: { ...DEFAULT_TRIGGER, ...dto.trigger } as unknown as Prisma.InputJsonValue,
           createdBy: userId ?? null,
         },
       })

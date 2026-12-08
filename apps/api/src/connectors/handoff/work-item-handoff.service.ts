@@ -207,7 +207,7 @@ export class WorkItemHandoffService {
         .filter(([status, raw]) => (WORK_ITEM_STATUSES as readonly string[]).includes(status) && raw.trim())
         .map(([status, raw]) => [status, raw.trim().slice(0, 100)]),
     );
-    const config = { ...((row.config as Record<string, unknown> | null) ?? {}) };
+    const config = { ...(row.config as Record<string, unknown> | null) };
     if (Object.keys(inbound).length || Object.keys(outbound).length) config.statusMap = { inbound, outbound };
     else delete config.statusMap;
     await this.prisma.connector.update({ where: { id: row.id }, data: { config: config as Prisma.InputJsonValue } });

@@ -124,7 +124,7 @@ async function link(oauth: InstanceType<typeof ZoomOauthService>) {
 }
 
 /** The controller with its collaborators faked at the seam each case needs. */
-function controller(env: Record<string, unknown> = {}, notesEnabled = true) {
+function controller(env: Record<string, unknown> = {}) {
   const { creds, oauth, config } = setup(env);
   const notes = { assertEnabled: vi.fn(async () => undefined) };
   const tokenAuth = {

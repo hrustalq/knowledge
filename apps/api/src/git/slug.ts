@@ -1,3 +1,5 @@
+import { ASCII_CONTROLS } from '../common/ascii-controls.js';
+
 /** Stems Windows refuses as a file name, whatever the extension. */
 export const RESERVED_STEM = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 /**
@@ -5,8 +7,7 @@ export const RESERVED_STEM = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
  * on: path separators, Windows' reserved punctuation, control characters.
  * Not global, so `.test()` keeps no state; build a `/g` copy to replace.
  */
-// eslint-disable-next-line no-control-regex
-export const FILENAME_FORBIDDEN = /[/\\:*?"<>|\u0000-\u001f\u007f]/;
+export const FILENAME_FORBIDDEN = new RegExp(String.raw`[/\\:*?"<>|${ASCII_CONTROLS}]`);
 const MAX_BYTES = 80;
 
 /**

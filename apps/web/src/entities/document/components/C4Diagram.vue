@@ -280,7 +280,7 @@ function onWheel(event: WheelEvent) {
         @pointercancel="onPointerUp"
       >
         <div class="kn-c4-pan" :style="{ transform: `translate(${tx}px, ${ty}px) scale(${scale})` }">
-          <!-- eslint-disable-next-line vue/no-v-html -- sanitized in drawC4View -->
+          <!-- sanitized in drawC4View -->
           <div ref="canvas" class="kn-c4-canvas" v-html="svg" @click="onClick" @keydown="onKeydown" />
         </div>
       </div>

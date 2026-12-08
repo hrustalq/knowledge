@@ -14,7 +14,7 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
-    "lint": "oxlint src/ test/",
+    "lint": "oxlint -c oxlint.json src/ test/",
     "depcruise": "depcruise src --output-type err-long --ignore-known",
     "depcruise:baseline": "depcruise src --baseline --baseline-mode shrink-only",
     "depcruise:graph": "depcruise src --output-type archi | dot -T svg > dependency-graph.svg",

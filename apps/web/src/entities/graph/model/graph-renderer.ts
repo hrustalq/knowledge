@@ -8,7 +8,7 @@ import {
   type Simulation,
 } from 'd3-force'
 import { radiusOf, type EdgeChange, type GraphEdgeInput, type GraphNodeInput, type GraphOptions } from './graph-model'
-import { communityColor, entityColor, isOperationType, mix, rgba, type GraphPalette } from './graph-theme'
+import { communityColor, entityColor, isOperationType, mix, rgba, type GraphPalette, type Rgb } from './graph-theme'
 
 type GraphCanvas = HTMLCanvasElement | OffscreenCanvas
 type GraphContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -22,6 +22,8 @@ type SimNode = GraphNodeInput & {
   fy?: number | null
   r: number
 }
+type NodeLabel = { n: SimNode; x: number; y: number; a: number; rank: number }
+
 type SimEdge = {
   source: SimNode
   target: SimNode
@@ -377,6 +379,31 @@ export class GraphRenderer {
       this.lastFrame = now
     }
 
+    const settling = this.advanceSimulation(now, s)
+    const target = this.focusId || this.query ? 1 : 0
+    const delta = target - this.focusMix
+    this.focusMix += delta * (this.reduced ? 0.5 : 0.22)
+    if (Math.abs(delta) < 0.004) this.focusMix = target
+
+    this.draw()
+    this.notifyFrameReady(settling)
+
+    if (settling || this.focusMix !== target) this.frameHandle = this.schedule((time) => this.frame(time))
+    else this.running = false
+  }
+
+  private notifyFrameReady(settling: boolean) {
+    if (this.readyPending && this.width && this.height) {
+      this.readyPending = false
+      this.hooks.ready()
+    }
+    if (!settling && this.settledPending && this.width && this.height) {
+      this.settledPending = false
+      this.hooks.settled()
+    }
+  }
+
+  private advanceSimulation(now: number, s: Simulation<SimNode, SimEdge> | null) {
     const elapsed = Math.min(now - this.lastFrame, 200)
     this.lastFrame = now
     const settling = !!s && s.alpha() > s.alphaMin()
@@ -389,23 +416,7 @@ export class GraphRenderer {
       this.refitOnSettle = false
       if (!this.userFramed) this.fit()
     }
-    const target = this.focusId || this.query ? 1 : 0
-    const delta = target - this.focusMix
-    this.focusMix += delta * (this.reduced ? 0.5 : 0.22)
-    if (Math.abs(delta) < 0.004) this.focusMix = target
-
-    this.draw()
-    if (this.readyPending && this.width && this.height) {
-      this.readyPending = false
-      this.hooks.ready()
-    }
-    if (!settling && this.settledPending && this.width && this.height) {
-      this.settledPending = false
-      this.hooks.settled()
-    }
-
-    if (settling || this.focusMix !== target) this.frameHandle = this.schedule((time) => this.frame(time))
-    else this.running = false
+    return settling
   }
 
   private matches(n: SimNode) {
@@ -422,44 +433,15 @@ export class GraphRenderer {
     ctx.clearRect(0, 0, this.width, this.height)
     ctx.lineCap = 'round'
 
-    const q = this.query.trim().toLowerCase()
-    const lit = new Set<string>()
-    const focusId = this.focusId
-    if (focusId) {
-      lit.add(focusId)
-      for (const id of this.adjacency.get(focusId) ?? []) lit.add(id)
-    } else if (q) {
-      for (const n of this.nodes) if (this.matches(n)) lit.add(n.id)
-    }
+    const lit = this.litNodes()
     const hasFocus = lit.size > 0
     const dim = 1 - this.focusMix * 0.9
     const strength = (id: string) => (!hasFocus || lit.has(id) ? 1 : dim)
     const k = this.view.k
 
-    for (const pass of [0, 1] as const) {
-      for (const e of this.edges) {
-        const isLit = hasFocus && lit.has(e.source.id) && lit.has(e.target.id)
-        if ((pass === 1) !== isLit) continue
-        const a = isLit ? 0.55 + this.focusMix * 0.25 : 0.2 * strength(e.source.id) * strength(e.target.id)
-        if (a < 0.012) continue
-        ctx.globalAlpha = 1
-        const ended = e.change === 'ended'
-        const added = e.change === 'added'
-        ctx.strokeStyle = added ? rgba(p.added, Math.max(a, 0.6)) : isLit ? rgba(p.primary, ended ? a * 0.6 : a) : rgba(p.foreground, ended ? Math.max(a, 0.32) : a)
-        ctx.lineWidth = (isLit || added ? 1.5 : 1) * Math.min(Math.max(k, 0.6), 1.4)
-        ctx.setLineDash(ended ? [0.6 * k, 3.2 * k] : e.inferred ? [2.5 * k, 3 * k] : [])
-        ctx.lineCap = ended ? 'round' : 'butt'
-        ctx.beginPath()
-        ctx.moveTo(this.toScreenX(e.source.x), this.toScreenY(e.source.y))
-        ctx.lineTo(this.toScreenX(e.target.x), this.toScreenY(e.target.y))
-        ctx.stroke()
-      }
-    }
-    ctx.setLineDash([])
-    ctx.lineCap = 'butt'
+    this.drawEdges(lit, strength)
 
-    const labels: { n: SimNode; x: number; y: number; a: number; rank: number }[] = []
-    const showAll = k >= this.options.labelZoom
+    const labels: NodeLabel[] = []
     for (const n of this.nodes) {
       const x = this.toScreenX(n.x)
       const y = this.toScreenY(n.y)
@@ -467,7 +449,7 @@ export class GraphRenderer {
       if (x < -r - 80 || x > this.width + r + 80 || y < -r - 60 || y > this.height + r + 60) continue
 
       const isRoot = n.id === this.rootId
-      const isFocus = n.id === focusId
+      const isFocus = n.id === this.focusId
       const a = strength(n.id)
       const base = n.kind === 'document'
         ? this.options.colorByCommunity && n.community ? communityColor(p, n.community) : p.primary
@@ -484,53 +466,49 @@ export class GraphRenderer {
         ctx.fill()
       }
 
-      ctx.globalAlpha = 1
-      if (n.kind === 'document') {
-        ctx.fillStyle = rgba(isRoot ? mix(base, p.foreground, 0.08) : base, a)
-        ctx.beginPath()
-        ctx.arc(x, y, r, 0, Math.PI * 2)
-        ctx.fill()
-        const status = n.status === 'indexed' ? null : n.status === 'failed' ? p.status.failed
-          : n.status === 'indexing' || n.status === 'finalized' ? p.status.indexing
-          : n.status ? null : p.status.draft
-        if (status && r > 3) {
-          ctx.strokeStyle = rgba(status, a)
-          ctx.lineWidth = Math.max(1.4, r * 0.22)
-          ctx.beginPath()
-          ctx.arc(x, y, r + ctx.lineWidth * 0.6, 0, Math.PI * 2)
-          ctx.stroke()
-        }
-        if (isFocus || isRoot) {
-          ctx.strokeStyle = rgba(p.background, Math.min(a, 0.9))
-          ctx.lineWidth = 2
-          ctx.beginPath()
-          ctx.arc(x, y, r + 2.5, 0, Math.PI * 2)
-          ctx.stroke()
-        }
-      } else {
-        ctx.fillStyle = rgba(p.background, a)
-        ctx.beginPath()
-        if (isOperationType(n.entityType)) ctx.roundRect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8, r * 0.3)
-        else ctx.arc(x, y, r, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.strokeStyle = rgba(base, a * (isFocus ? 1 : 0.85))
-        ctx.lineWidth = Math.max(1.2, r * 0.34)
-        ctx.stroke()
-      }
+      this.drawNodeShape(n, x, y, r, a, base, isRoot, isFocus)
 
-      const loud = isRoot || isFocus || (hasFocus && lit.has(n.id)) || (n.degree ?? 0) >= 6 || this.matches(n)
-      if ((showAll || loud) && r > 1.5) {
-        const rank =
-          (isFocus ? 4000 : 0) +
-          (isRoot ? 3000 : 0) +
-          (hasFocus && lit.has(n.id) ? 2000 : 0) +
-          (this.matches(n) ? 1500 : 0) +
-          (n.kind === 'document' ? 400 : 0) +
-          (n.degree ?? 0)
-        labels.push({ n, x, y: y + r + (this.compact ? 8 : 10), a, rank })
-      }
+      const label = this.nodeLabel(n, x, y, r, a, lit.has(n.id))
+      if (label) labels.push(label)
     }
 
+    this.drawLabels(labels)
+  }
+
+  private drawEdge(e: SimEdge, a: number, isLit: boolean) {
+    const { ctx, palette: p } = this
+    const k = this.view.k
+    ctx.globalAlpha = 1
+    const ended = e.change === 'ended'
+    const added = e.change === 'added'
+    ctx.strokeStyle = added ? rgba(p.added, Math.max(a, 0.6)) : isLit ? rgba(p.primary, ended ? a * 0.6 : a) : rgba(p.foreground, ended ? Math.max(a, 0.32) : a)
+    ctx.lineWidth = (isLit || added ? 1.5 : 1) * Math.min(Math.max(k, 0.6), 1.4)
+    ctx.setLineDash(ended ? [0.6 * k, 3.2 * k] : e.inferred ? [2.5 * k, 3 * k] : [])
+    ctx.lineCap = ended ? 'round' : 'butt'
+    ctx.beginPath()
+    ctx.moveTo(this.toScreenX(e.source.x), this.toScreenY(e.source.y))
+    ctx.lineTo(this.toScreenX(e.target.x), this.toScreenY(e.target.y))
+    ctx.stroke()
+  }
+
+  private drawEdges(lit: Set<string>, strength: (id: string) => number) {
+    const ctx = this.ctx
+    const hasFocus = lit.size > 0
+    for (const pass of [0, 1] as const) {
+      for (const e of this.edges) {
+        const isLit = hasFocus && lit.has(e.source.id) && lit.has(e.target.id)
+        if ((pass === 1) !== isLit) continue
+        const a = isLit ? 0.55 + this.focusMix * 0.25 : 0.2 * strength(e.source.id) * strength(e.target.id)
+        if (a < 0.012) continue
+        this.drawEdge(e, a, isLit)
+      }
+    }
+    ctx.setLineDash([])
+    ctx.lineCap = 'butt'
+  }
+
+  private drawLabels(labels: NodeLabel[]) {
+    const { ctx, palette: p } = this
     const size = this.compact ? 10 : 11.5
     const lineH = size + 4
     ctx.textAlign = 'center'
@@ -558,6 +536,73 @@ export class GraphRenderer {
       ctx.fillText(text, l.x, l.y)
     }
     ctx.globalAlpha = 1
+  }
+
+  private drawNodeShape(n: SimNode, x: number, y: number, r: number, a: number, base: Rgb, isRoot: boolean, isFocus: boolean) {
+    const { ctx, palette: p } = this
+    ctx.globalAlpha = 1
+    if (n.kind === 'document') {
+      ctx.fillStyle = rgba(isRoot ? mix(base, p.foreground, 0.08) : base, a)
+      ctx.beginPath()
+      ctx.arc(x, y, r, 0, Math.PI * 2)
+      ctx.fill()
+      const status = n.status === 'indexed' ? null : n.status === 'failed' ? p.status.failed
+        : n.status === 'indexing' || n.status === 'finalized' ? p.status.indexing
+        : n.status ? null : p.status.draft
+      if (status && r > 3) {
+        ctx.strokeStyle = rgba(status, a)
+        ctx.lineWidth = Math.max(1.4, r * 0.22)
+        ctx.beginPath()
+        ctx.arc(x, y, r + ctx.lineWidth * 0.6, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      if (isFocus || isRoot) {
+        ctx.strokeStyle = rgba(p.background, Math.min(a, 0.9))
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.arc(x, y, r + 2.5, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+    } else {
+      ctx.fillStyle = rgba(p.background, a)
+      ctx.beginPath()
+      if (isOperationType(n.entityType)) ctx.roundRect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8, r * 0.3)
+      else ctx.arc(x, y, r, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = rgba(base, a * (isFocus ? 1 : 0.85))
+      ctx.lineWidth = Math.max(1.2, r * 0.34)
+      ctx.stroke()
+    }
+  }
+
+  private nodeLabel(n: SimNode, x: number, y: number, r: number, a: number, isLit: boolean): NodeLabel | undefined {
+    const isFocus = n.id === this.focusId
+    const isRoot = n.id === this.rootId
+    const showAll = this.view.k >= this.options.labelZoom
+    const loud = isRoot || isFocus || isLit || (n.degree ?? 0) >= 6 || this.matches(n)
+    if ((showAll || loud) && r > 1.5) {
+      const rank =
+        (isFocus ? 4000 : 0) +
+        (isRoot ? 3000 : 0) +
+        (isLit ? 2000 : 0) +
+        (this.matches(n) ? 1500 : 0) +
+        (n.kind === 'document' ? 400 : 0) +
+        (n.degree ?? 0)
+      return { n, x, y: y + r + (this.compact ? 8 : 10), a, rank }
+    }
+  }
+
+  private litNodes() {
+    const q = this.query.trim().toLowerCase()
+    const lit = new Set<string>()
+    const focusId = this.focusId
+    if (focusId) {
+      lit.add(focusId)
+      for (const id of this.adjacency.get(focusId) ?? []) lit.add(id)
+    } else if (q) {
+      for (const n of this.nodes) if (this.matches(n)) lit.add(n.id)
+    }
+    return lit
   }
 
   private clip(ctx: GraphContext, text: string, max: number) {

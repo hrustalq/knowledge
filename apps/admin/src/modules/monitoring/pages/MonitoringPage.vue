@@ -38,10 +38,22 @@ const WORD: Record<Tone, string> = {
   off: 'text-muted-foreground',
 }
 
-const depTone = (d: AdminDependency): Tone => (d.status === 'up' ? 'good' : d.status === 'down' ? 'bad' : 'off')
+function depTone(d: AdminDependency): Tone {
+  if (d.status === 'up') return 'good'
+  if (d.status === 'down') return 'bad'
+  return 'off'
+}
 const liveCount = (p: AdminProcess) => p.instances.filter((i) => i.live).length
-const processTone = (p: AdminProcess): Tone => (liveCount(p) ? 'good' : p.expected ? 'bad' : 'off')
-const tickTone = (tick: AdminTick): Tone => (!tick.ok ? 'bad' : tick.late ? 'late' : 'good')
+function processTone(p: AdminProcess): Tone {
+  if (liveCount(p)) return 'good'
+  if (p.expected) return 'bad'
+  return 'off'
+}
+function tickTone(tick: AdminTick): Tone {
+  if (!tick.ok) return 'bad'
+  if (tick.late) return 'late'
+  return 'good'
+}
 
 /** What needs a look. A non-zero failed count is shown, not counted: BullMQ keeps failed jobs, so it would never clear. */
 const problems = computed(() => {

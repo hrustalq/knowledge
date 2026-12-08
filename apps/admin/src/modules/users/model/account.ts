@@ -2,17 +2,22 @@
 // a couple of functions here rather than an entity.
 import type { UserSummary } from '@knowledge/contracts'
 
+type AccountBadge = { key: string; variant: 'default' | 'destructive' | 'secondary' | 'outline' }
+
 /** Status badges, in the order they read. */
-export function accountBadges(user: UserSummary): { key: string; variant: 'default' | 'destructive' | 'secondary' | 'outline' }[] {
-  return [
-    ...(user.isAdmin ? [{ key: 'platformAdmin', variant: 'default' as const }] : []),
-    ...(user.disabled ? [{ key: 'disabled', variant: 'destructive' as const }] : []),
-    ...(!user.emailVerified ? [{ key: 'unverified', variant: 'secondary' as const }] : []),
-    ...(!user.disabled && !user.isAdmin ? [{ key: 'active', variant: 'outline' as const }] : []),
-  ]
+export function accountBadges(user: UserSummary): AccountBadge[] {
+  const badges: AccountBadge[] = []
+  if (user.isAdmin) badges.push({ key: 'platformAdmin', variant: 'default' })
+  if (user.disabled) badges.push({ key: 'disabled', variant: 'destructive' })
+  if (!user.emailVerified) badges.push({ key: 'unverified', variant: 'secondary' })
+  if (!user.disabled && !user.isAdmin) badges.push({ key: 'active', variant: 'outline' })
+  return badges
 }
 
 /** How the person can sign in: password, API key, both or neither. */
 export function credentialKeys(user: UserSummary): string[] {
-  return [...(user.hasPassword ? ['password'] : []), ...(user.hasApiKey ? ['apiKey'] : [])]
+  const keys: string[] = []
+  if (user.hasPassword) keys.push('password')
+  if (user.hasApiKey) keys.push('apiKey')
+  return keys
 }

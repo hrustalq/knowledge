@@ -1,0 +1,8 @@
+{
+  "jsPlugins": [{ "name": "knowledge", "specifier": "../../packages/eslint-plugin/index.mjs" }],
+  "categories": { "correctness": "off" },
+  "rules": {
+    "no-nested-ternary": "error",
+    "knowledge/no-complex-conditional": "error"
+  }
+}

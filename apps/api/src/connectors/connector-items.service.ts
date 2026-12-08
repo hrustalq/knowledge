@@ -282,14 +282,12 @@ export class ConnectorItemsService {
           source ? { connectorId: source } : undefined,
         );
         if (item.linkId) {
-          await this.prisma.connectorLink.update({
-            where: { id: item.linkId },
-            data: {
-              contentHash: sha256(markdown),
-              revisionId: revision.revisionId,
-              ...(source ? { pausedAt: new Date(), aheadCount: 0, aheadHash: null } : {}),
-            },
-          });
+          const data: Prisma.ConnectorLinkUpdateInput = {
+            contentHash: sha256(markdown),
+            revisionId: revision.revisionId,
+          };
+          if (source) Object.assign(data, { pausedAt: new Date(), aheadCount: 0, aheadHash: null });
+          await this.prisma.connectorLink.update({ where: { id: item.linkId }, data });
         }
         return this.recordRevert(item);
       },

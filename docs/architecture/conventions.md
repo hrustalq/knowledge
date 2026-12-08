@@ -97,6 +97,7 @@ added here is added once, here, and summarised there only if it must hold in eve
 ### Web
 
 - Add custom ESLint rules in `packages/eslint-plugin/rules/` and register each rule in `packages/eslint-plugin/index.mjs`. Enable it as `knowledge/<rule-name>` in the ESLint config for the workspace that needs it.
+- Use guard clauses for object-or-null returns, explicit object construction for conditional field groups, and plain `undefined` values for sparse Prisma patches. A short scalar ternary is fine; nested ternaries and `knowledge/no-complex-conditional` violations fail the root lint when their per-file/per-rule count grows beyond `scripts/conditional-style-baseline.json`. `no-unneeded-ternary` is an immediate error everywhere. After removing a legacy violation, run `make lint-conditionals-baseline`; the shrink-only target never admits a new one.
 
 - In web, admin and UI production TypeScript and Vue scripts, keep modified cyclomatic complexity at 20 or below, control-flow nesting at four levels or fewer, and callback nesting at three or fewer. Prefer a guard clause when an exceptional case can return early. Extract a helper when you can name the distinct operation it performs. The shared ESLint settings live in `packages/eslint-plugin/function-quality.mjs`.
 

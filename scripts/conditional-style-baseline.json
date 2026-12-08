@@ -1,0 +1,1837 @@
+{
+  "apps/admin": {
+    "src/modules/errors/model/error.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/errors/pages/ErrorsPage.vue": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/modules/monitoring/pages/MonitoringPage.vue": {
+      "no-nested-ternary": 3
+    },
+    "src/modules/users/model/account.ts": {
+      "knowledge/no-complex-conditional": 6
+    },
+    "src/modules/users/pages/UsersPage.vue": {
+      "knowledge/no-complex-conditional": 3
+    }
+  },
+  "apps/api": {
+    "src/activity/activity.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/admin/admin-errors.dto.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/agents/agent-router.service.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/agents/agent-trigger.listener.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/agents/agent-trigger.service.ts": {
+      "knowledge/no-complex-conditional": 10
+    },
+    "src/agents/agent.processor.ts": {
+      "knowledge/no-complex-conditional": 4,
+      "no-nested-ternary": 1
+    },
+    "src/agents/api-drift.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/agents/archaeology.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/agents/component-draft.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/agents/coverage.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/agents/drift.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/agents/lint.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/agents/quality.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 2
+    },
+    "src/agents/runners/archaeologist.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/agents/runners/curator.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/agents/runners/glossarist.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/agents/runners/note-auditor.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/agents/runners/reviewer.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/agents/runners/secretary.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/agents/runners/sentinel.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/agents/source-change.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/ai-readable/ai-readable.service.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/ai-readable/render.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/ai/agent-findings.service.ts": {
+      "knowledge/no-complex-conditional": 9
+    },
+    "src/ai/agent-learnings.service.ts": {
+      "knowledge/no-complex-conditional": 9
+    },
+    "src/ai/agent-outcomes.service.ts": {
+      "no-nested-ternary": 2
+    },
+    "src/ai/agent-triggers.service.ts": {
+      "knowledge/no-complex-conditional": 10
+    },
+    "src/ai/agent-webhook.controller.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/ai/ai-agents.service.ts": {
+      "knowledge/no-complex-conditional": 8
+    },
+    "src/ai/ai-models.service.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/ai/ai-plugins.service.ts": {
+      "knowledge/no-complex-conditional": 8
+    },
+    "src/ai/ai-providers.service.ts": {
+      "knowledge/no-complex-conditional": 8,
+      "no-nested-ternary": 1
+    },
+    "src/ai/ai-settings.service.ts": {
+      "knowledge/no-complex-conditional": 4,
+      "no-nested-ternary": 2
+    },
+    "src/ai/ai-skills.service.ts": {
+      "knowledge/no-complex-conditional": 6,
+      "no-nested-ternary": 1
+    },
+    "src/ai/ai-usage.service.ts": {
+      "knowledge/no-complex-conditional": 7,
+      "no-nested-ternary": 2
+    },
+    "src/ai/ai.controller.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/ai/capture-settings.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/ai/external-ai-actions.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/ai/mcp-client.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/ai/source-policy.service.ts": {
+      "knowledge/no-complex-conditional": 4,
+      "no-nested-ternary": 1
+    },
+    "src/analytics/analytics-query.service.ts": {
+      "no-nested-ternary": 3
+    },
+    "src/api-specs/api-diff.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 2
+    },
+    "src/api-specs/api-settings.service.ts": {
+      "no-nested-ternary": 2
+    },
+    "src/api-specs/api-spec-read.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/api-specs/api-spec.parser.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/api-specs/api-spec.projection.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 4
+    },
+    "src/api-specs/api-test-environments.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/api-specs/api-test-runs.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/api-specs/api-test-suite-requests.service.ts": {
+      "no-nested-ternary": 3
+    },
+    "src/assistant/assistant-read-tools.service.ts": {
+      "knowledge/no-complex-conditional": 19
+    },
+    "src/assistant/assistant-threads.service.ts": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/assistant/assistant.client.ts": {
+      "knowledge/no-complex-conditional": 7,
+      "no-nested-ternary": 2
+    },
+    "src/assistant/assistant.controller.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/assistant/assistant.service.ts": {
+      "knowledge/no-complex-conditional": 11,
+      "no-nested-ternary": 2
+    },
+    "src/assistant/assistant.tools.ts": {
+      "knowledge/no-complex-conditional": 21
+    },
+    "src/assistant/prompt-fields.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/assistant/web-research.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/auth/access.decorator.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/auth/acl.guard.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/auth/api-keys.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/auth/audit.service.ts": {
+      "knowledge/no-complex-conditional": 9,
+      "no-nested-ternary": 1
+    },
+    "src/auth/auth-flow.service.ts": {
+      "knowledge/no-complex-conditional": 6,
+      "no-nested-ternary": 3
+    },
+    "src/auth/auth-policy.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/auth/auth.guard.ts": {
+      "no-nested-ternary": 2
+    },
+    "src/auth/features.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/auth/login-backoff.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/auth/me.controller.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/auth/sessions.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/auth/sso/group-mappings.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/auth/sso/identity-providers.service.ts": {
+      "knowledge/no-complex-conditional": 12,
+      "no-nested-ternary": 2
+    },
+    "src/auth/sso/ldap.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/auth/sso/oidc-claims.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/auth/sso/oidc.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/auth/sso/saml.service.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 2
+    },
+    "src/auth/sso/sso-domains.service.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/auth/sso/sso-flow.service.ts": {
+      "knowledge/no-complex-conditional": 4,
+      "no-nested-ternary": 1
+    },
+    "src/auth/token-auth.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/avatars/avatars.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/blueprints/blueprint-derive.service.ts": {
+      "knowledge/no-complex-conditional": 9
+    },
+    "src/blueprints/blueprint-generate.service.ts": {
+      "knowledge/no-complex-conditional": 4,
+      "no-nested-ternary": 1
+    },
+    "src/blueprints/blueprints.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/blueprints/built-in/construction.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/blueprints/built-in/page.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/blueprints/derive-rules.ts": {
+      "knowledge/no-complex-conditional": 5,
+      "no-nested-ternary": 1
+    },
+    "src/blueprints/drafted-blueprint.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/blueprints/methodology-materializer.service.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/captures/capture-calibration.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/captures/capture-dedupe.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/captures/capture-inbox.service.ts": {
+      "knowledge/no-complex-conditional": 8
+    },
+    "src/captures/capture-templates.ts": {
+      "knowledge/no-complex-conditional": 3,
+      "no-nested-ternary": 1
+    },
+    "src/captures/capture.service.ts": {
+      "knowledge/no-complex-conditional": 20,
+      "no-nested-ternary": 4
+    },
+    "src/captures/captures.controller.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/chat/adapters/chat-markdown.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/chat/adapters/mattermost.adapter.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/chat/adapters/slack.adapter.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/chat/adapters/teams.adapter.ts": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/chat/adapters/telegram.adapter.ts": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/chat/chat-answers.service.ts": {
+      "knowledge/no-complex-conditional": 7,
+      "no-nested-ternary": 3
+    },
+    "src/chat/chat-buffer.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/chat/chat-captures.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/chat/chat-integrations.service.ts": {
+      "knowledge/no-complex-conditional": 10,
+      "no-nested-ternary": 2
+    },
+    "src/chat/chat-search.service.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/chat/chat-socket.supervisor.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/chat/chat-subscriptions.service.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/chat/harvest.service.ts": {
+      "knowledge/no-complex-conditional": 6
+    },
+    "src/collab/collab.gateway.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/common/api-exception.filter.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/common/clamp.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/common/frontmatter.ts": {
+      "no-nested-ternary": 2
+    },
+    "src/common/mask.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/common/relations.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/common/scim-error-body.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/components/component-draft.sweeper.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/components/component-drafts.service.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/components/component-match.ts": {
+      "no-nested-ternary": 2
+    },
+    "src/components/component-usages.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/components/components.dto.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/configurator/configuration-apply.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/configurator/configuration-changes.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/configurator/configurator.service.ts": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 14
+    },
+    "src/configurator/project-setting-changes.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/conflicts/conflicts.service.ts": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/connectors/adapters/acl-layers.ts": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 2
+    },
+    "src/connectors/adapters/changelog.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/connectors/adapters/code-symbols.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/adapters/codebase.adapter.ts": {
+      "knowledge/no-complex-conditional": 16
+    },
+    "src/connectors/adapters/confluence-server.adapter.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/connectors/adapters/confluence.adapter.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/adapters/connection-providers.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/connectors/adapters/gitlab-tracker.ts": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 1
+    },
+    "src/connectors/adapters/google-drive.adapter.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/connectors/adapters/import-edges.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/connectors/adapters/import-resolver.ts": {
+      "no-nested-ternary": 4
+    },
+    "src/connectors/adapters/intercom.adapter.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/connectors/adapters/jira-tracker.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/connectors/adapters/linear.adapter.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/connectors/adapters/markdown-git.adapter.ts": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/connectors/adapters/markdown-to-html.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/adapters/pull-request.ts": {
+      "no-nested-ternary": 2
+    },
+    "src/connectors/adapters/repo-archive.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/adapters/repo-map.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/adapters/repo-specs.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/connectors/adapters/route-extract.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/adapters/web.adapter.ts": {
+      "knowledge/no-complex-conditional": 6
+    },
+    "src/connectors/adapters/zendesk.adapter.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/connectors/code-research/api-drift.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/code-research/code-tools.ts": {
+      "knowledge/no-complex-conditional": 6
+    },
+    "src/connectors/code-research/pull-request.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/connectors/connections.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/connector-acl.service.ts": {
+      "knowledge/no-complex-conditional": 7,
+      "no-nested-ternary": 1
+    },
+    "src/connectors/connector-conflict.sweeper.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/connectors/connector-items.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/connector-links.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/connector-schedule.sweeper.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/connector-staging.service.ts": {
+      "knowledge/no-complex-conditional": 10,
+      "no-nested-ternary": 1
+    },
+    "src/connectors/connector-sync.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/connectors/connector-work-items.service.ts": {
+      "knowledge/no-complex-conditional": 6,
+      "no-nested-ternary": 1
+    },
+    "src/connectors/connector.producer.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/connectors.controller.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/connectors.service.ts": {
+      "knowledge/no-complex-conditional": 7,
+      "no-nested-ternary": 1
+    },
+    "src/connectors/credentials.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/drift/drift-report.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/drift/drift-trigger.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/drift/pull-request-delivery.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/connectors/github/github-access.service.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/connectors/github/github-app.service.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/connectors/github/github-issues.service.ts": {
+      "knowledge/no-complex-conditional": 5,
+      "no-nested-ternary": 2
+    },
+    "src/connectors/github/github-oauth.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/connectors/handoff/work-item-anchors.service.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 3
+    },
+    "src/connectors/handoff/work-item-handoff.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/handoff/work-item-rules.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/connectors/handoff/work-item-sync.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/source-recipe.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/connectors/source-recipes.service.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/connectors/web-sources.service.ts": {
+      "knowledge/no-complex-conditional": 9,
+      "no-nested-ternary": 1
+    },
+    "src/connectors/webhook-payload.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/connectors/work-item-tools.service.ts": {
+      "knowledge/no-complex-conditional": 3,
+      "no-nested-ternary": 1
+    },
+    "src/context/context.service.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/documents/compare.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/documents/documents.controller.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/documents/documents.service.ts": {
+      "knowledge/no-complex-conditional": 23,
+      "no-nested-ternary": 2
+    },
+    "src/documents/lint/lint-check.ts": {
+      "knowledge/no-complex-conditional": 3,
+      "no-nested-ternary": 2
+    },
+    "src/documents/lint/lint-publish.sweeper.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/documents/merge-requests.service.ts": {
+      "knowledge/no-complex-conditional": 24
+    },
+    "src/documents/review-anchor.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/documents/saved-filters.service.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/embedding/openai-compatible.provider.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/embeds/embeds.service.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 2
+    },
+    "src/events/events.publisher.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/export/export-build.service.ts": {
+      "no-nested-ternary": 3
+    },
+    "src/export/export-docx.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/export/export.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/extraction/openai-compatible.provider.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/feedback/feedback-dataset.service.ts": {
+      "knowledge/no-complex-conditional": 9,
+      "no-nested-ternary": 1
+    },
+    "src/feedback/knowledge-issues.service.ts": {
+      "knowledge/no-complex-conditional": 8
+    },
+    "src/feedback/provenance.service.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/flows/flows.service.ts": {
+      "knowledge/no-complex-conditional": 9
+    },
+    "src/fulltext/opensearch.provider.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/git/git-push.service.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/git/git-repo.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/git/git.controller.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/glossary/glossary.service.ts": {
+      "knowledge/no-complex-conditional": 15
+    },
+    "src/graph/arcade.client.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/graph/graph.service.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/i18n/i18n.config.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/import/import.service.ts": {
+      "knowledge/no-complex-conditional": 6
+    },
+    "src/ingestion/ingestion-admin.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/ingestion/ingestion.processor.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/ingestion/redis.util.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/learner/learner-derive.ts": {
+      "no-nested-ternary": 2
+    },
+    "src/learner/learner.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/mail/mail.producer.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/mail/mail.templates.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/mcp/capture-kit.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/mcp/capture-tools.ts": {
+      "knowledge/no-complex-conditional": 20
+    },
+    "src/mcp/flow-tools.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/mcp/line-patch.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/mcp/mcp-tools.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/mcp/mcp.controller.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/mcp/mcp.service.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 5
+    },
+    "src/mcp/setup.ts": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 1
+    },
+    "src/mcp/skill.ts": {
+      "no-nested-ternary": 3
+    },
+    "src/mcp/tools/agents.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/mcp/tools/connectors.ts": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 1
+    },
+    "src/mcp/tools/documents.ts": {
+      "knowledge/no-complex-conditional": 15
+    },
+    "src/mcp/tools/merge-requests.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/mcp/tools/pages.ts": {
+      "knowledge/no-complex-conditional": 6
+    },
+    "src/mcp/tools/search.ts": {
+      "knowledge/no-complex-conditional": 19
+    },
+    "src/mcp/tools/workspace.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/memory/memory-audit.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/memory/memory-banks.service.ts": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/memory/memory-consolidation.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/memory/memory-directives.service.ts": {
+      "knowledge/no-complex-conditional": 6
+    },
+    "src/memory/memory-facts.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/memory/memory-files.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/memory/memory-graph.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/memory/memory-intake.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/memory/memory-management.service.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/memory/memory-mental-models.service.ts": {
+      "knowledge/no-complex-conditional": 18
+    },
+    "src/memory/memory-mental-models.ts": {
+      "no-nested-ternary": 4
+    },
+    "src/memory/memory-operations.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/memory/memory-recall.service.ts": {
+      "knowledge/no-complex-conditional": 9
+    },
+    "src/memory/memory-reflect.service.ts": {
+      "knowledge/no-complex-conditional": 7,
+      "no-nested-ternary": 2
+    },
+    "src/memory/memory-reranker.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/memory/memory-retain.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/memory/memory-units.service.ts": {
+      "knowledge/no-complex-conditional": 13
+    },
+    "src/memory/memory-web.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/memory/memory.dto.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/memos/memos.processor.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/memos/memos.service.ts": {
+      "knowledge/no-complex-conditional": 13,
+      "no-nested-ternary": 1
+    },
+    "src/memos/triage.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/notes/dto/notes.dto.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/notes/note-audit.persist.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/notes/note-project-names.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/notes/note-scope.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/notes/note-search.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/notes/note-transcript.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/notes/notes-vtt.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/notes/notes.processor.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/notes/notes.service.ts": {
+      "knowledge/no-complex-conditional": 14,
+      "no-nested-ternary": 2
+    },
+    "src/notes/slack/slack-events.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/notes/zoom/zoom-webhook.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/notifications/notifications.service.ts": {
+      "knowledge/no-complex-conditional": 9,
+      "no-nested-ternary": 3
+    },
+    "src/observability/boot-context.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/permissions/access-policies.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/permissions/access-requests.service.ts": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/permissions/acl-events.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/permissions/branch-access.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/permissions/groups.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/permissions/permission.service.ts": {
+      "knowledge/no-complex-conditional": 5,
+      "no-nested-ternary": 1
+    },
+    "src/permissions/resource-access.service.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/plaud/plaud-imports.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/plaud/plaud.service.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/projects/methodology-scope.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/projects/project-methodology.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/projects/project-scaffold.service.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/projects/projects.controller.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/projects/projects.service.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/public/public-ask.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/public/public-rate-limit.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/public/public-sites.controller.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/public/public-sites.service.ts": {
+      "knowledge/no-complex-conditional": 5,
+      "no-nested-ternary": 1
+    },
+    "src/publishing/site-build.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/scim/scim-errors.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/scim/scim-patch.ts": {
+      "no-nested-ternary": 4
+    },
+    "src/scim/scim-resources.ts": {
+      "knowledge/no-complex-conditional": 4,
+      "no-nested-ternary": 1
+    },
+    "src/scim/scim.service.ts": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/scripts/backtest.main.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/search/search.service.ts": {
+      "knowledge/no-complex-conditional": 10
+    },
+    "src/search/tuning.ts": {
+      "no-nested-ternary": 4
+    },
+    "src/speech/audio.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/speech/speech.service.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/speech/transcript.ts": {
+      "knowledge/no-complex-conditional": 3,
+      "no-nested-ternary": 1
+    },
+    "src/speech/transcription.client.ts": {
+      "knowledge/no-complex-conditional": 3,
+      "no-nested-ternary": 1
+    },
+    "src/storage/storage.service.ts": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/templates/apply-defaults.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/templates/template-source.ts": {
+      "knowledge/no-complex-conditional": 6
+    },
+    "src/templates/templates.service.ts": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/temporal/release-tags.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/verification/knowledge-health.service.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/verification/verification-policy.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/verification/verification.service.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/voice/speaker-match.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/voice/voice-quality.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/workflows/workflow-draft.service.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/workflows/workflow-materializer.service.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/workflows/workflow-runner.service.ts": {
+      "knowledge/no-complex-conditional": 3,
+      "no-nested-ternary": 2
+    },
+    "src/workflows/workflow.executors.ts": {
+      "knowledge/no-complex-conditional": 9,
+      "no-nested-ternary": 1
+    },
+    "src/workflows/workflow.processor.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/workflows/workflows.service.ts": {
+      "knowledge/no-complex-conditional": 15,
+      "no-nested-ternary": 1
+    },
+    "src/workspaces/workspaces.service.ts": {
+      "knowledge/no-complex-conditional": 8
+    },
+    "test/access-cache.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/access-requests.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/account-claim-signins.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/admin-notes.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/agent-webhook-mention.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/ai-models.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/ai-readable.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/answer-feedback.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/api-diff.spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/api-test-cases.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/auth-policy-fakes.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/communities.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/configurator.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/connections-api.spec.ts": {
+      "no-nested-ternary": 2
+    },
+    "test/connector-acl.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/connector-visibility.spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/context.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/coverage.spec.ts": {
+      "no-nested-ternary": 2
+    },
+    "test/documents-nav.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/figma-oauth.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/git-remote.e2e-spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/github-projects.spec.ts": {
+      "no-nested-ternary": 2
+    },
+    "test/google-drive-connector.spec.ts": {
+      "knowledge/no-complex-conditional": 5,
+      "no-nested-ternary": 1
+    },
+    "test/graph-acl.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/hindsight-compat.e2e-spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/history-audience.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/i18n-catalogues.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/learner.e2e-spec.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 2
+    },
+    "test/live-projection.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/llms-txt.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/mailer.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/mcp-http.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/mcp-tool-acl.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/memo-speakers.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/memory-graph-compat.e2e-spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/memory-mental-models-service.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/memory-retain.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/memos.spec.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "test/merged-mr-diff.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/note-audit-persist.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/note-audit-propose.spec.ts": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 1
+    },
+    "test/note-audit-query.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/note-audit-runs.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/note-audit-sweeper.spec.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "test/note-readings.spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/note-references.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/notes-mcp.e2e-spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/notes-off.e2e-spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/notes-processor.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/notes-providers.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/notes-token-leak.spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/offered-tools.spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/page-permissions.e2e-spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/permission-actions.spec.ts": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 2
+    },
+    "test/plaud-oauth.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/plaud-queue.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/producer-job-ids.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/project-commits.spec.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "test/prompt-round-prose.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/public-sites.spec.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "test/publishing.e2e-spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/scim.spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/share-links.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/site-domains.spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/slack-events.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/slack-oauth.spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/source-judge.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/speaker-eval.spec.ts": {
+      "no-nested-ternary": 1
+    },
+    "test/speaker-match.spec.ts": {
+      "no-nested-ternary": 2
+    },
+    "test/speech.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/sso-fakes.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/templates.spec.ts": {
+      "knowledge/no-complex-conditional": 3,
+      "no-nested-ternary": 1
+    },
+    "test/verification.e2e-spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/voice.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/work-item-handoff.e2e-spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/workflow-templates.spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "test/zoom-oauth.spec.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "test/zoom-webhook.spec.ts": {
+      "knowledge/no-complex-conditional": 2
+    }
+  },
+  "apps/web": {
+    "src/app/shell/NotesMemosPage.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/app/shell/QuickNav.vue": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 3
+    },
+    "src/app/shell/quick-nav.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 2
+    },
+    "src/app/shell/settings-links.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/core/markdown/c4-svg.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/core/markdown/public-render.server.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/core/markdown/structurizr-edit.ts": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 3
+    },
+    "src/core/markdown/structurizr.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 2
+    },
+    "src/entities/access/components/PageAccessDialog.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/entities/api-operation/components/ApiChangesPanel.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/entities/api-operation/components/ApiCode.vue": {
+      "no-nested-ternary": 2
+    },
+    "src/entities/api-operation/components/ApiTabs.vue": {
+      "no-nested-ternary": 3
+    },
+    "src/entities/api-operation/components/ApiTryConsole.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/entities/api-operation/model/api-spec.ts": {
+      "knowledge/no-complex-conditional": 3,
+      "no-nested-ternary": 4
+    },
+    "src/entities/assistant/components/AssistantPrompt.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/assistant/components/ChatComposer.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/assistant/components/ChatPane.vue": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 1
+    },
+    "src/entities/assistant/components/ChatTranscript.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/assistant/components/ComposerCommandMenu.vue": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 1
+    },
+    "src/entities/assistant/components/TeachAgentDialog.vue": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 1
+    },
+    "src/entities/assistant/components/ThinkingTrail.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/assistant/model/answer-feedback.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/entities/assistant/model/assistant.store.ts": {
+      "knowledge/no-complex-conditional": 14
+    },
+    "src/entities/assistant/model/flow-steps.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/assistant/model/interview-answers.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/assistant/model/slash-commands.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/entities/code/components/UsedByRail.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/entities/connector/components/ConnectionLinkStep.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/entities/connector/components/ConnectorSetupDialog.vue": {
+      "knowledge/no-complex-conditional": 6,
+      "no-nested-ternary": 2
+    },
+    "src/entities/connector/components/GithubBranchPicker.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/connector/model/setup-machines.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/entities/connector/model/use-connections-wait.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/document/components/ActivityFeed.vue": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/entities/document/components/WorkItemChips.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/document/model/c4-draw.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/document/model/page-queries.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/document/model/tag-options.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/graph/components/GraphControls.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/graph/components/GraphTimeSlider.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/entities/graph/components/GraphView.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/entities/graph/model/graph-model.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/graph/model/graph-renderer.ts": {
+      "no-nested-ternary": 6
+    },
+    "src/entities/graph/model/use-graph-time.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/insight/model/page-view.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/entities/merge-request/components/DocumentCanvas.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/rich-editor/components/TableHandles.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/entities/rich-editor/components/Whiteboard.vue": {
+      "no-nested-ternary": 2
+    },
+    "src/entities/rich-editor/components/extensions/comment-anchors.ts": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/entities/rich-editor/components/extensions/source-lines.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/entities/search/components/SearchResults.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/entities/search/model/app-search-source.ts": {
+      "knowledge/no-complex-conditional": 10,
+      "no-nested-ternary": 1
+    },
+    "src/entities/template/components/SaveAsTemplateDialog.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/entities/template/model/templates.store.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/workflow/model/workflow-ui.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entities/workflow/model/workflows.store.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/entry-public.ts": {
+      "knowledge/no-complex-conditional": 4,
+      "no-nested-ternary": 1
+    },
+    "src/entry-server.ts": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/modules/access/components/AccessRequests.vue": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 1
+    },
+    "src/modules/access/components/GroupMappingsPanel.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/access/components/IdentityProvidersPanel.vue": {
+      "knowledge/no-complex-conditional": 5,
+      "no-nested-ternary": 2
+    },
+    "src/modules/access/components/ProfileActivity.vue": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/modules/access/components/SsoDomainsPanel.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/access/components/connect/ConfigPane.vue": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/modules/access/components/connect/KeyStep.vue": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/modules/access/components/connect/SkillStep.vue": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/modules/access/components/connect/VerifyPanel.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/access/model/key-filter.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/access/model/purpose-machine.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/modules/access/pages/AccessControlPage.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/access/pages/ConnectAiPage.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/access/pages/ConnectWizardPage.vue": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/modules/access/pages/OAuthConsentPage.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/api-reference/components/QaEnvironments.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/api-reference/model/save-structured.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/api-reference/model/test-fixture.ts": {
+      "knowledge/no-complex-conditional": 7,
+      "no-nested-ternary": 1
+    },
+    "src/modules/api-reference/pages/ApiSpecEditorPage.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/api-reference/pages/QaPage.vue": {
+      "knowledge/no-complex-conditional": 4,
+      "no-nested-ternary": 1
+    },
+    "src/modules/api-reference/pages/TestFixtureEditorPage.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/assistant/components/AgentLearningsPanel.vue": {
+      "no-nested-ternary": 2
+    },
+    "src/modules/assistant/components/AgentRunFindings.vue": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/modules/assistant/components/AgentTriggersEditor.vue": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/modules/assistant/components/AiAgentsPanel.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/assistant/components/AiCapturePanel.vue": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/modules/assistant/components/AiConfigPanel.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/assistant/components/AiFeedbackPanel.vue": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/modules/assistant/components/AiLogsPanel.vue": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/modules/assistant/components/AiModelFetchDialog.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/assistant/components/AiPluginsPanel.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/assistant/components/AiProviderDialog.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/assistant/components/AiProvidersSection.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/assistant/components/AiStyleguidePanel.vue": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/modules/assistant/model/provider-rows.ts": {
+      "no-nested-ternary": 3
+    },
+    "src/modules/assistant/pages/AgentRunPage.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/auth/pages/SiteSignInPage.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/captures/pages/CapturesPage.vue": {
+      "knowledge/no-complex-conditional": 6
+    },
+    "src/modules/connectors/components/ChatIntegrationCard.vue": {
+      "no-nested-ternary": 2
+    },
+    "src/modules/connectors/components/ConnectBotDialog.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/connectors/components/ConnectorWiki.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/connectors/components/ConnectorWorkItems.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/connectors/model/oauth-landing.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/connectors/pages/OauthLandingPage.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/documents/components/AskAssistant.vue": {
+      "knowledge/no-complex-conditional": 3,
+      "no-nested-ternary": 1
+    },
+    "src/modules/documents/components/AssistantPanel.vue": {
+      "no-nested-ternary": 2
+    },
+    "src/modules/documents/components/KnowledgeIssuesRail.vue": {
+      "no-nested-ternary": 2
+    },
+    "src/modules/documents/components/ReportIssueDialog.vue": {
+      "knowledge/no-complex-conditional": 5
+    },
+    "src/modules/documents/components/RevisionsView.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/documents/components/SharePopover.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/documents/model/chat-search-source.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/documents/model/source-recipe.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/documents/pages/DocumentDetailPage.vue": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 7
+    },
+    "src/modules/documents/pages/DocumentsListPage.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/documents/pages/GlossaryPage.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/documents/pages/LinkSourcePage.vue": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/modules/documents/pages/SearchPage.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/documents/pages/SourceRecipePage.vue": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 3
+    },
+    "src/modules/editor/components/CollabStatus.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/editor/model/use-import.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/editor/pages/EditorPage.vue": {
+      "knowledge/no-complex-conditional": 11,
+      "no-nested-ternary": 1
+    },
+    "src/modules/editor/pages/ImportPage.vue": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 1
+    },
+    "src/modules/help/docs/bundle.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/insights/components/AgentOutcomesPanel.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/insights/components/AnalyticsSettings.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/insights/components/HealthBulkBar.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/insights/components/HealthSettings.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/insights/components/QualityPanel.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/insights/pages/AnalyticsPage.vue": {
+      "knowledge/no-complex-conditional": 6
+    },
+    "src/modules/insights/pages/KnowledgeHealthPage.vue": {
+      "knowledge/no-complex-conditional": 7
+    },
+    "src/modules/memory/components/BankEntitiesPanel.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/memory/components/BankFilesPanel.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/memory/pages/MemoryBankPage.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/memos/components/MemoLibrary.vue": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/modules/memos/components/MemoTypesDialog.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/memos/components/MemoUpload.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/memos/components/PlaudPanel.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/memos/model/plaud-ui.ts": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/modules/memos/pages/MemoDetailPage.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/merge-requests/components/MrActivityFeed.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/merge-requests/model/mr-activity.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/merge-requests/model/mr-filters.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/merge-requests/pages/MergeRequestDetailPage.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/merge-requests/pages/MergeRequestsPage.vue": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/modules/notes/components/NoteCreateDialog.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/notes/components/NotesLibrary.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/notes/model/note-create.ts": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/modules/notes/pages/NotesPage.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/notifications/model/notifications.store.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/notifications/pages/NotificationSettingsPage.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/projects/components/BlueprintDescribePanel.vue": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/modules/projects/components/BlueprintOutline.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/projects/components/CloneButton.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/projects/components/DeleteProjectDialog.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/projects/components/SaveBlueprintDialog.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/projects/pages/ProjectDetailPage.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/projects/pages/ProjectsPage.vue": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/projects/pages/ScaffoldWizardPage.vue": {
+      "knowledge/no-complex-conditional": 4,
+      "no-nested-ternary": 2
+    },
+    "src/modules/publishing/pages/ExportsPage.vue": {
+      "no-nested-ternary": 2
+    },
+    "src/modules/publishing/pages/PublishingSettingsPage.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/publishing/pages/ReleasesSettingsPage.vue": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/modules/publishing/pages/SiteSettingsPage.vue": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/modules/reader/components/ShareDownload.vue": {
+      "knowledge/no-complex-conditional": 2,
+      "no-nested-ternary": 1
+    },
+    "src/modules/reader/components/SiteAsk.vue": {
+      "knowledge/no-complex-conditional": 1,
+      "no-nested-ternary": 1
+    },
+    "src/modules/reader/model/reader-state.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/templates/components/TemplateEditor.vue": {
+      "knowledge/no-complex-conditional": 4
+    },
+    "src/modules/templates/components/TemplateGalleryDialog.vue": {
+      "knowledge/no-complex-conditional": 6,
+      "no-nested-ternary": 2
+    },
+    "src/modules/templates/pages/TemplatesSettingsPage.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/modules/workflows/components/WorkflowArchitectChat.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/workflows/components/WorkflowNodePanel.vue": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/modules/workflows/components/WorkflowStepForm.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/workflows/model/step-edits.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/modules/workflows/pages/WorkflowRunPage.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/workflows/pages/WorkflowSettingsPage.vue": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/modules/workflows/pages/WorkflowsPage.vue": {
+      "knowledge/no-complex-conditional": 3
+    },
+    "src/shared/api/api.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/shared/api/live-cache.ts": {
+      "knowledge/no-complex-conditional": 13
+    },
+    "src/shared/api/queries.ts": {
+      "knowledge/no-complex-conditional": 1
+    },
+    "src/shared/utils/format.ts": {
+      "no-nested-ternary": 1
+    },
+    "src/shared/utils/local-search.ts": {
+      "knowledge/no-complex-conditional": 2
+    },
+    "src/stores/documents.ts": {
+      "knowledge/no-complex-conditional": 8,
+      "no-nested-ternary": 1
+    },
+    "src/stores/permissions.ts": {
+      "knowledge/no-complex-conditional": 1
+    }
+  },
+  "packages/ui": {
+    "src/filter-bar/FilterPopover.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/layout/PageState.vue": {
+      "no-nested-ternary": 1
+    },
+    "src/lightbox/DiagramLightbox.vue": {
+      "knowledge/no-complex-conditional": 1
+    }
+  }
+}

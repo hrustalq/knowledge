@@ -186,9 +186,20 @@ jobs:
       # ffmpeg: notes-audio generates real recordings (3 s and 1800 s) because the worker's own ffprobe and
       # chunking are the pipeline under test. The ubuntu runner image does not ship it, and this is the
       # first time those specs run in CI — without the install the suite dies at spawn ENOENT.
-      - name: ffmpeg for the notes audio fixtures
+      # Keep the distro behaviour the notes specs pin; 8.0.1 is outside CVE-2025-9951's RCE range (<8.0).
+      # The exact package and runner release key the cache, so only a cold cache touches the Ubuntu mirrors.
+      - name: FFmpeg for the notes audio fixtures
         if: matrix.shard == 1
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+        uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2.0.4
+        with:
+          packages: ffmpeg=7:8.0.1-3ubuntu2
+          version: ubuntu26.04-ffmpeg8.0.1-v1
+
+      - name: Verify FFmpeg
+        if: matrix.shard == 1
+        run: |
+          ffmpeg -version
+          ffprobe -version
 
       - name: Notes e2e
         if: matrix.shard == 1

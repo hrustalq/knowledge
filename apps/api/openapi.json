@@ -29367,6 +29367,407 @@
         ]
       }
     },
+    "/v1/connections/{id}/scopes/preview": {
+      "post": {
+        "operationId": "ConnectorScopesController_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewConnectorScopeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopePreviewResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "What this namespace would link: counts and resources after the filters, and no write",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/connections/{id}/scopes": {
+      "get": {
+        "operationId": "ConnectorScopesController_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListConnectorScopesResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "This connection's repository scopes, newest first, with each one's child counts",
+        "tags": [
+          "connections"
+        ]
+      },
+      "post": {
+        "operationId": "ConnectorScopesController_create",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConnectorScopeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopeResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create a scope; refused (400) when the namespace cannot be listed or is over the cap",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/scopes/{id}": {
+      "get": {
+        "operationId": "ConnectorScopesController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopeResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One repository scope",
+        "tags": [
+          "connections"
+        ]
+      },
+      "patch": {
+        "operationId": "ConnectorScopesController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConnectorScopeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopeResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Change the filters or switches of a scope; its namespace and project never move",
+        "tags": [
+          "connections"
+        ]
+      },
+      "delete": {
+        "operationId": "ConnectorScopesController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a scope; its connectors stay as ordinary connectors",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/v1/lint-policy": {
       "get": {
         "operationId": "LintController_policy",
@@ -55281,6 +55682,255 @@
           "credential"
         ]
       },
+      "PreviewConnectorScopeDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "codebase",
+              "markdown-git"
+            ]
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "group",
+              "org",
+              "user"
+            ],
+            "description": "GitLab: group. GitHub: org or user"
+          },
+          "externalId": {
+            "type": "string",
+            "description": "A namespace id from GET /v1/connections/:id/namespaces: a GitLab full path, a GitHub login"
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "GitLab: walk subgroups. A no-op on a GitHub org. Defaults to true"
+          },
+          "include": {
+            "description": "Globs over the full repository path; a whitelist when non-empty",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude": {
+            "description": "Globs over the full repository path; always removed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "includeArchived": {
+            "type": "boolean",
+            "description": "Defaults to false: an archived repository is not linked unless asked for"
+          },
+          "includeForks": {
+            "type": "boolean",
+            "description": "Defaults to true: a fork is a repository like any other"
+          }
+        },
+        "required": [
+          "kind",
+          "scopeType",
+          "externalId"
+        ]
+      },
+      "ConnectorScopeSettingsDto": {
+        "type": "object",
+        "properties": {
+          "syncMode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "review",
+              "step"
+            ],
+            "description": "Defaults to 'auto'"
+          },
+          "conflict": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "external-wins",
+              "local-wins"
+            ],
+            "description": "Defaults to 'manual' — a child's conflict opens a merge request"
+          },
+          "syncIntervalMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 5,
+            "maximum": 10080,
+            "description": "null = children sync manually"
+          },
+          "aclMode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "mirror",
+              "mirror_strict"
+            ],
+            "description": "Defaults to 'off'"
+          },
+          "subdir": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "description": "The child's config.subdir; `{repo}` expands to the repository's short name"
+          }
+        }
+      },
+      "CreateConnectorScopeDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "codebase",
+              "markdown-git"
+            ]
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "group",
+              "org",
+              "user"
+            ],
+            "description": "GitLab: group. GitHub: org or user"
+          },
+          "externalId": {
+            "type": "string",
+            "description": "A namespace id from GET /v1/connections/:id/namespaces: a GitLab full path, a GitHub login"
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "GitLab: walk subgroups. A no-op on a GitHub org. Defaults to true"
+          },
+          "include": {
+            "description": "Globs over the full repository path; a whitelist when non-empty",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude": {
+            "description": "Globs over the full repository path; always removed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "includeArchived": {
+            "type": "boolean",
+            "description": "Defaults to false: an archived repository is not linked unless asked for"
+          },
+          "includeForks": {
+            "type": "boolean",
+            "description": "Defaults to true: a fork is a repository like any other"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Where the scope links its children"
+          },
+          "parentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Create the children under this page"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "process",
+              "use-case",
+              "contract",
+              "erd",
+              "architecture",
+              "guide",
+              "reference",
+              "other"
+            ],
+            "description": "Defaults to 'other'"
+          },
+          "settings": {
+            "description": "Inherited by every child; absent fields take the defaults",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorScopeSettingsDto"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Defaults to true"
+          },
+          "syncIntervalMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 5,
+            "maximum": 10080,
+            "description": "The scope schedule; null = manual only"
+          }
+        },
+        "required": [
+          "kind",
+          "scopeType",
+          "externalId",
+          "projectId"
+        ]
+      },
+      "UpdateConnectorScopeDto": {
+        "type": "object",
+        "properties": {
+          "include": {
+            "description": "Globs over the full repository path; a whitelist when non-empty",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude": {
+            "description": "Globs over the full repository path; always removed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "GitLab: walk subgroups. A no-op on a GitHub org"
+          },
+          "includeArchived": {
+            "type": "boolean"
+          },
+          "includeForks": {
+            "type": "boolean"
+          },
+          "settings": {
+            "description": "Merged over the stored settings; affects children created from now on",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorScopeSettingsDto"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "syncIntervalMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 5,
+            "maximum": 10080,
+            "description": "null = manual only"
+          }
+        }
+      },
       "UpdateLintPolicyDto": {
         "type": "object",
         "properties": {
@@ -69312,6 +69962,228 @@
           "message"
         ]
       },
+      "ConnectorScopeKind": {
+        "type": "string",
+        "enum": [
+          "codebase",
+          "markdown-git"
+        ]
+      },
+      "ConnectorScopePreviewResponse": {
+        "type": "object",
+        "properties": {
+          "listable": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "number"
+          },
+          "matched": {
+            "type": "number"
+          },
+          "overCap": {
+            "type": "boolean"
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionResource"
+            }
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "listable",
+          "total",
+          "matched",
+          "overCap",
+          "resources",
+          "error"
+        ]
+      },
+      "ConnectorScopeResponse": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/ConnectorScopeSummary"
+          }
+        },
+        "required": [
+          "scope"
+        ]
+      },
+      "ConnectorScopeSettings": {
+        "type": "object",
+        "properties": {
+          "syncMode": {
+            "$ref": "#/components/schemas/ConnectorSyncMode"
+          },
+          "conflict": {
+            "$ref": "#/components/schemas/ConnectorConflictPolicy"
+          },
+          "syncIntervalMinutes": {
+            "type": "number",
+            "nullable": true
+          },
+          "aclMode": {
+            "$ref": "#/components/schemas/ConnectorAclMode"
+          },
+          "subdir": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "syncMode",
+          "conflict",
+          "syncIntervalMinutes",
+          "aclMode",
+          "subdir"
+        ]
+      },
+      "ConnectorScopeSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorScopeKind"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "category": {
+            "$ref": "#/components/schemas/DocumentCategory"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ConnectionProvider"
+          },
+          "scopeType": {
+            "$ref": "#/components/schemas/ConnectorScopeType"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean"
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "includeArchived": {
+            "type": "boolean"
+          },
+          "includeForks": {
+            "type": "boolean"
+          },
+          "pipeline": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            ],
+            "nullable": true
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ConnectorScopeSettings"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "syncIntervalMinutes": {
+            "type": "number",
+            "nullable": true
+          },
+          "lockedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastReconciledAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "connectorCount": {
+            "type": "number"
+          },
+          "pausedCount": {
+            "type": "number"
+          },
+          "neverSyncedCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "connectionId",
+          "kind",
+          "projectId",
+          "parentId",
+          "category",
+          "provider",
+          "scopeType",
+          "externalId",
+          "recursive",
+          "include",
+          "exclude",
+          "includeArchived",
+          "includeForks",
+          "pipeline",
+          "settings",
+          "enabled",
+          "syncIntervalMinutes",
+          "lockedAt",
+          "lastReconciledAt",
+          "createdBy",
+          "createdAt",
+          "updatedAt",
+          "connectorCount",
+          "pausedCount",
+          "neverSyncedCount"
+        ]
+      },
+      "ConnectorScopeType": {
+        "type": "string",
+        "enum": [
+          "group",
+          "org",
+          "user"
+        ]
+      },
       "ConnectorSummary": {
         "type": "object",
         "properties": {
@@ -69386,6 +70258,17 @@
             "type": "string",
             "nullable": true
           },
+          "scopeId": {
+            "type": "string",
+            "nullable": true
+          },
+          "scopeName": {
+            "type": "string",
+            "nullable": true
+          },
+          "scopePaused": {
+            "type": "boolean"
+          },
           "hasWebhookSecret": {
             "type": "boolean"
           },
@@ -69440,6 +70323,9 @@
           "syncIntervalMinutes",
           "aclMode",
           "aclSyncedAt",
+          "scopeId",
+          "scopeName",
+          "scopePaused",
           "hasWebhookSecret",
           "webhookPath",
           "capabilities",
@@ -73624,6 +74510,12 @@
           "language": {
             "type": "string",
             "nullable": true
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "fork": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -76469,6 +77361,28 @@
           "connectorId",
           "runs",
           "nextCursor"
+        ]
+      },
+      "ListConnectorScopesResponse": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorScopeSummary"
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "connectionId",
+          "scopes"
         ]
       },
       "ListConnectorWorkItemsResponse": {

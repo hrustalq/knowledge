@@ -5333,6 +5333,60 @@ export interface paths {
         patch: operations["CredentialsController_rotate"];
         trace?: never;
     };
+    "/v1/connections/{id}/scopes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What this namespace would link: counts and resources after the filters, and no write */
+        post: operations["ConnectorScopesController_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{id}/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** This connection's repository scopes, newest first, with each one's child counts */
+        get: operations["ConnectorScopesController_list"];
+        put?: never;
+        /** Create a scope; refused (400) when the namespace cannot be listed or is over the cap */
+        post: operations["ConnectorScopesController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scopes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One repository scope */
+        get: operations["ConnectorScopesController_get"];
+        put?: never;
+        post?: never;
+        /** Delete a scope; its connectors stay as ordinary connectors */
+        delete: operations["ConnectorScopesController_remove"];
+        options?: never;
+        head?: never;
+        /** Change the filters or switches of a scope; its namespace and project never move */
+        patch: operations["ConnectorScopesController_update"];
+        trace?: never;
+    };
     "/v1/lint-policy": {
         parameters: {
             query?: never;
@@ -11339,6 +11393,105 @@ export interface components {
             /** @description A new token for the same account, in every workspace using it. Write-only. */
             credential: string;
         };
+        PreviewConnectorScopeDto: {
+            /** @enum {string} */
+            kind: "codebase" | "markdown-git";
+            /**
+             * @description GitLab: group. GitHub: org or user
+             * @enum {string}
+             */
+            scopeType: "group" | "org" | "user";
+            /** @description A namespace id from GET /v1/connections/:id/namespaces: a GitLab full path, a GitHub login */
+            externalId: string;
+            /** @description GitLab: walk subgroups. A no-op on a GitHub org. Defaults to true */
+            recursive?: boolean;
+            /** @description Globs over the full repository path; a whitelist when non-empty */
+            include?: string[];
+            /** @description Globs over the full repository path; always removed */
+            exclude?: string[];
+            /** @description Defaults to false: an archived repository is not linked unless asked for */
+            includeArchived?: boolean;
+            /** @description Defaults to true: a fork is a repository like any other */
+            includeForks?: boolean;
+        };
+        ConnectorScopeSettingsDto: {
+            /**
+             * @description Defaults to 'auto'
+             * @enum {string}
+             */
+            syncMode?: "auto" | "review" | "step";
+            /**
+             * @description Defaults to 'manual' — a child's conflict opens a merge request
+             * @enum {string}
+             */
+            conflict?: "manual" | "external-wins" | "local-wins";
+            /** @description null = children sync manually */
+            syncIntervalMinutes?: number | null;
+            /**
+             * @description Defaults to 'off'
+             * @enum {string}
+             */
+            aclMode?: "off" | "mirror" | "mirror_strict";
+            /** @description The child's config.subdir; `{repo}` expands to the repository's short name */
+            subdir?: string | null;
+        };
+        CreateConnectorScopeDto: {
+            /** @enum {string} */
+            kind: "codebase" | "markdown-git";
+            /**
+             * @description GitLab: group. GitHub: org or user
+             * @enum {string}
+             */
+            scopeType: "group" | "org" | "user";
+            /** @description A namespace id from GET /v1/connections/:id/namespaces: a GitLab full path, a GitHub login */
+            externalId: string;
+            /** @description GitLab: walk subgroups. A no-op on a GitHub org. Defaults to true */
+            recursive?: boolean;
+            /** @description Globs over the full repository path; a whitelist when non-empty */
+            include?: string[];
+            /** @description Globs over the full repository path; always removed */
+            exclude?: string[];
+            /** @description Defaults to false: an archived repository is not linked unless asked for */
+            includeArchived?: boolean;
+            /** @description Defaults to true: a fork is a repository like any other */
+            includeForks?: boolean;
+            /**
+             * Format: uuid
+             * @description Where the scope links its children
+             */
+            projectId: string;
+            /**
+             * Format: uuid
+             * @description Create the children under this page
+             */
+            parentId?: string | null;
+            /**
+             * @description Defaults to 'other'
+             * @enum {string}
+             */
+            category?: "process" | "use-case" | "contract" | "erd" | "architecture" | "guide" | "reference" | "other";
+            /** @description Inherited by every child; absent fields take the defaults */
+            settings?: components["schemas"]["ConnectorScopeSettingsDto"];
+            /** @description Defaults to true */
+            enabled?: boolean;
+            /** @description The scope schedule; null = manual only */
+            syncIntervalMinutes?: number | null;
+        };
+        UpdateConnectorScopeDto: {
+            /** @description Globs over the full repository path; a whitelist when non-empty */
+            include?: string[];
+            /** @description Globs over the full repository path; always removed */
+            exclude?: string[];
+            /** @description GitLab: walk subgroups. A no-op on a GitHub org */
+            recursive?: boolean;
+            includeArchived?: boolean;
+            includeForks?: boolean;
+            /** @description Merged over the stored settings; affects children created from now on */
+            settings?: components["schemas"]["ConnectorScopeSettingsDto"];
+            enabled?: boolean;
+            /** @description null = manual only */
+            syncIntervalMinutes?: number | null;
+        };
         UpdateLintPolicyDto: {
             /** Format: uuid */
             workspaceId: string;
@@ -15077,6 +15230,59 @@ export interface components {
             title: string | null;
             message: string;
         };
+        /** @enum {string} */
+        ConnectorScopeKind: "codebase" | "markdown-git";
+        ConnectorScopePreviewResponse: {
+            listable: boolean;
+            total: number;
+            matched: number;
+            overCap: boolean;
+            resources: components["schemas"]["ConnectionResource"][];
+            error: string | null;
+        };
+        ConnectorScopeResponse: {
+            scope: components["schemas"]["ConnectorScopeSummary"];
+        };
+        ConnectorScopeSettings: {
+            syncMode: components["schemas"]["ConnectorSyncMode"];
+            conflict: components["schemas"]["ConnectorConflictPolicy"];
+            syncIntervalMinutes: number | null;
+            aclMode: components["schemas"]["ConnectorAclMode"];
+            subdir: string | null;
+        };
+        ConnectorScopeSummary: {
+            id: string;
+            workspaceId: string;
+            connectionId: string;
+            kind: components["schemas"]["ConnectorScopeKind"];
+            projectId: string;
+            parentId: string | null;
+            category: components["schemas"]["DocumentCategory"];
+            provider: components["schemas"]["ConnectionProvider"];
+            scopeType: components["schemas"]["ConnectorScopeType"];
+            externalId: string;
+            recursive: boolean;
+            include: string[];
+            exclude: string[];
+            includeArchived: boolean;
+            includeForks: boolean;
+            pipeline: {
+                [key: string]: unknown;
+            } | null;
+            settings: components["schemas"]["ConnectorScopeSettings"];
+            enabled: boolean;
+            syncIntervalMinutes: number | null;
+            lockedAt: string | null;
+            lastReconciledAt: string | null;
+            createdBy: string | null;
+            createdAt: string;
+            updatedAt: string;
+            connectorCount: number;
+            pausedCount: number;
+            neverSyncedCount: number;
+        };
+        /** @enum {string} */
+        ConnectorScopeType: "group" | "org" | "user";
         ConnectorSummary: {
             id: string;
             workspaceId: string;
@@ -15101,6 +15307,9 @@ export interface components {
             syncIntervalMinutes: number | null;
             aclMode: components["schemas"]["ConnectorAclMode"];
             aclSyncedAt: string | null;
+            scopeId: string | null;
+            scopeName: string | null;
+            scopePaused: boolean;
             hasWebhookSecret: boolean;
             webhookPath: string | null;
             capabilities: components["schemas"]["ConnectorCapabilities"];
@@ -16078,6 +16287,8 @@ export interface components {
             htmlUrl: string;
             pushedAt: string | null;
             language: string | null;
+            archived?: boolean;
+            fork?: boolean;
         };
         GithubReposResponse: {
             ok: boolean;
@@ -16719,6 +16930,11 @@ export interface components {
             connectorId: string;
             runs: components["schemas"]["ConnectorRunInfo"][];
             nextCursor: string | null;
+        };
+        ListConnectorScopesResponse: {
+            workspaceId: string;
+            connectionId: string;
+            scopes: components["schemas"]["ConnectorScopeSummary"][];
         };
         ListConnectorWorkItemsResponse: {
             workItems: components["schemas"]["ConnectorWorkItemInfo"][];
@@ -37670,6 +37886,268 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CredentialResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewConnectorScopeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopePreviewResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListConnectorScopesResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_create: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConnectorScopeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopeResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopeResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateConnectorScopeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopeResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

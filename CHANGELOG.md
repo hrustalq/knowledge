@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- A connector can carry its own **pipeline**: an ordered, versioned selection of parsers
+  (`knowledge.repo-map`, `wiki`, `changelog`, `api-specs`, `imports`) stored on the binding and
+  edited through `PUT /v1/connectors/:id/pipeline`; `null` keeps today's derivation from the
+  connector settings, and only a `codebase` connector may carry one. Nothing reads the selection
+  yet — the adapter honours it in the next step — so every existing sync is unchanged. (#1694)
 - The merge-request **Knowledge impact** tab names each changed tag and typed relation,
   then links the visible pages outside the request that backlink to it or reference a
   changed API operation. It appears only when there is impact to show, works from the
@@ -34,6 +39,10 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- Apply the additive nullable `connectors.pipeline` migration before starting the new API. It
+  needs no backfill: NULL means the pipeline derived from the connector's settings, which is what
+  every existing row does, and the previous image ignores the column, so a code rollback needs no
+  database change.
 - Apply the additive nullable `merge_requests.merged_pages` migration before starting
   the new API. It needs no backfill and remains compatible with the previous image
   on code rollback; historical multi-page requests recover only their opening page.

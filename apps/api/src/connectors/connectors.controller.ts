@@ -52,6 +52,7 @@ import {
   CreateConnectorWorkItemDto,
   ConnectorWorkItemsQueryDto,
   LinkConnectorWorkItemDto,
+  PutConnectorPipelineDto,
   PutStatusMapDto,
   RegenerateWikiDto,
   UpdateConnectorRunItemDto,
@@ -222,6 +223,33 @@ export class ConnectorsController {
     const scope = await this.scopeOfRun(runId, principal);
     const [run] = await this.connectors.visibleRuns(scope, [await this.items.sendRunEvent(runId, dto.type, scope)]);
     return { run };
+  }
+
+  /**
+   * A dedicated route rather than fields on create/update (#1694): a pipeline is
+   * structured and phase 7 edits it with its own form, so existing create/update
+   * clients keep their shape. A bad pipeline is a 400 from the DTO validator
+   * before any write; the service refuses a kind that cannot read one.
+   * Declared before `@Get(':id')`, like every other literal segment here.
+   */
+  @Put(':id/pipeline')
+  @Returns('ConnectorResponse')
+  @Access('admin', 'connector')
+  @ApiOperation({ summary: "Replace the connector's pipeline; null restores the legacy derivation from config" })
+  async setPipeline(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PutConnectorPipelineDto,
+    @CurrentPrincipal() principal?: Principal,
+  ): Promise<ConnectorResponse> {
+    const connector = await this.connectors.setPipeline(id, dto);
+    void this.activity.record({
+      workspaceId: connector.workspaceId,
+      actor: principal?.userId,
+      action: 'connector.updated',
+      subjectId: connector.id,
+      metadata: { title: connector.name, fields: ['pipeline'] },
+    });
+    return { connector };
   }
 
   @Get(':id')

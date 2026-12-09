@@ -15,8 +15,10 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateBy,
   ValidateIf,
 } from 'class-validator';
+import type { ValidationArguments } from 'class-validator';
 import {
   CONNECTOR_ACL_MODES,
   CONNECTOR_ITEM_AI_OPS,
@@ -25,6 +27,7 @@ import {
   CONNECTOR_RUN_EVENTS,
   CONNECTOR_SYNC_MODES,
   DOCUMENT_CATEGORIES,
+  validateConnectorPipeline,
   WIKI_SECTIONS,
   WORK_ITEM_SOURCE_KINDS,
 } from '@knowledge/contracts';
@@ -37,10 +40,12 @@ import type {
   ConnectorItemAiOp,
   ConnectorItemEventType,
   ConnectorKind,
+  ConnectorPipeline,
   ConnectorRunDirection,
   ConnectorRunEventType,
   ConnectorSyncMode,
   DocumentCategory,
+  PutConnectorPipelineRequest,
 } from '@knowledge/contracts';
 import { vmsg } from '../common/validation.js';
 import { UUID_RE } from '@knowledge/contracts';
@@ -250,6 +255,39 @@ export class UpdateConnectorDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+}
+
+/**
+ * PUT /v1/connectors/:id/pipeline (#1694).
+ *
+ * `ValidateBy` calls the one contract validator rather than restating the shape
+ * here, and the 400 carries its stable reason verbatim (`pipeline-unknown-parser:…`),
+ * so a client can tell a bad id from a bad version. `null` is legal and clears to
+ * the legacy pipeline; an absent key is refused, because "clear it" and "the
+ * field is missing" must not look alike.
+ */
+export class PutConnectorPipelineDto implements PutConnectorPipelineRequest {
+  @ApiProperty({
+    type: 'object',
+    nullable: true,
+    additionalProperties: true,
+    description:
+      'The whole pipeline, or null to fall back to the legacy pipeline derived from config. ' +
+      'Validated against CONNECTOR_PARSERS; unknown ids, versions and keys are refused with a stable reason.',
+  })
+  @ValidateBy({
+    name: 'connectorPipeline',
+    validator: {
+      // Null is the documented "clear" value; everything else is the catalogue's
+      // call, and `undefined` fails there as `pipeline-not-object`.
+      validate: (value: unknown) => value === null || validateConnectorPipeline(value).ok,
+      defaultMessage: (args?: ValidationArguments) => {
+        const check = validateConnectorPipeline(args?.value);
+        return check.ok ? args?.property ?? 'pipeline' : check.reason;
+      },
+    },
+  })
+  pipeline!: ConnectorPipeline | null;
 }
 
 /** Access mirroring settings (#76, phase 6). Absent keeps, null clears. */

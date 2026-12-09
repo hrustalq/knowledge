@@ -27,6 +27,7 @@
     "./templates": "./src/templates/index.ts",
     "./publishing": "./src/publishing/index.ts",
     "./connectors": "./src/connectors/index.ts",
+    "./connectors/pipeline": "./src/connectors/pipeline.ts",
     "./chat": "./src/chat/index.ts",
     "./captures": "./src/captures/index.ts",
     "./quality": "./src/quality/index.ts",

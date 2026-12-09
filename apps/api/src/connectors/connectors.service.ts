@@ -17,6 +17,7 @@ import {
   type ConnectorConflictPolicy,
   type ConnectorDirection,
   type ConnectorKind,
+  type ConnectorPipeline,
   type ConnectorRunDirection,
   type ConnectorRunInfo,
   type ConnectorRunPhase,
@@ -87,6 +88,16 @@ export type UpdateConnectorInput = Partial<
   /** Switch to this connection (#564); absent keeps the current one. */
   connectionId?: string;
 };
+
+/**
+ * The body of `PUT /v1/connectors/:id/pipeline` after the DTO's validator ran.
+ * A plain shape rather than the DTO class, so the worker-loadable service does
+ * not import class-validator or Swagger.
+ */
+export interface SetConnectorPipelineInput {
+  /** The validated pipeline, or `null` to clear to the legacy derivation. */
+  pipeline: ConnectorPipeline | null;
+}
 
 /**
  * Connector configuration, credentials and run bookkeeping (docs/features/19).
@@ -305,6 +316,30 @@ export class ConnectorsService {
     });
     // A new token, installation or repository host can mean another account.
     if (rebind) updated.connectionId = await bindConnection(this.prisma, updated, this.key, token);
+    return this.toSummary(updated);
+  }
+
+  /**
+   * Replace a `codebase` connector's pipeline, or clear it to the legacy
+   * derivation with `pipeline: null`.
+   *
+   * Clearing writes `Prisma.DbNull`, never `Prisma.JsonNull`: the column has to
+   * read SQL NULL, which is what "no pipeline stored" means and what a
+   * `where: { pipeline: null }` filter sees. `Prisma.JsonNull` would store the
+   * JSON value `null` and read back as a stored (invalid) pipeline.
+   *
+   * Only `codebase` may carry one — the parsers read a repository archive, and
+   * session 4.2 reads the column in `CodebaseAdapter` alone, so a pipeline on
+   * any other kind is dead configuration. The kind is checked here rather than
+   * in the DTO because it is a property of the row, not of the body.
+   */
+  async setPipeline(connectorId: string, input: SetConnectorPipelineInput): Promise<ConnectorSummary> {
+    const row = await this.require(connectorId);
+    if (row.kind !== 'codebase') throw new BadRequestException(t('error.connector.pipelineKind', { kind: row.kind }));
+    const updated = await this.prisma.connector.update({
+      where: { id: connectorId },
+      data: { pipeline: input.pipeline === null ? Prisma.DbNull : (input.pipeline as unknown as Prisma.InputJsonValue) },
+    });
     return this.toSummary(updated);
   }
 
@@ -796,6 +831,23 @@ export class ConnectorsService {
     return direction;
   }
 
+  /**
+   * The connector's stored pipeline, narrowed from Prisma's `JsonValue`.
+   *
+   * The only writer is {@link setPipeline}, which stores exactly what
+   * `validateConnectorPipeline` accepted, so a read trusts the shape and never
+   * re-validates: a row written by an older image must not turn into a refusal
+   * on the way out. Anything that is not a stored object (a NULL column, a
+   * hand-edited scalar) reads as `null` — the legacy pipeline.
+   */
+  private storedPipeline(row: Connector): ConnectorPipeline | null {
+    // Only a codebase row may carry one (`setPipeline` refuses the rest), so a
+    // value on any other kind is not configuration and never reaches a client.
+    if (row.kind !== 'codebase') return null;
+    const value = row.pipeline;
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as unknown as ConnectorPipeline) : null;
+  }
+
   private async toSummary(row: Connector): Promise<ConnectorSummary> {
     const info = connectorKindInfo(row.kind);
     const [linkCount, lastRun, connection, scope] = await Promise.all([
@@ -835,6 +887,7 @@ export class ConnectorsService {
       scopeId: row.scopeId,
       scopeName: scope?.externalId ?? null,
       scopePaused: row.scopePaused,
+      pipeline: this.storedPipeline(row),
       hasWebhookSecret: row.webhookSecret !== null,
       webhookPath: row.webhookSecret ? `/v1/connectors/${row.id}/webhook` : null,
       capabilities: info?.capabilities ?? { pull: false, push: false, webhook: false, tree: false },

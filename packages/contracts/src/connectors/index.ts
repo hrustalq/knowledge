@@ -1,7 +1,15 @@
 import type { ScopedSetting } from '@knowledge/contracts/core';
 import type { DocumentCategory } from '@knowledge/contracts/documents';
 import type { ApiSpecKind } from '@knowledge/contracts/api';
+import type { ConnectorPipeline } from '@knowledge/contracts/connectors/pipeline';
 import { FIGMA_ALLOWLIST_CONFIG_KEY, FIGMA_TOKEN_EXPIRES_CONFIG_KEY } from '@knowledge/contracts/embeds';
+
+// The binding pipeline's catalogue and pure functions (#1694, docs/features/91)
+// are a separate file and entry (`./connectors/pipeline`), re-exported from the
+// package's root `src/index.ts`. This module does not re-export them: the package
+// is buildless, so `pipeline.ts` reaches `ConnectorConfigField` by name through
+// this entry, and a runtime re-export here would close that edge into a cycle
+// dependency-cruiser refuses.
 
 // configured sources and destinations. A connector is one configured
 // connection; a link is the recorded identity between an external item and a
@@ -1277,6 +1285,17 @@ export interface ConnectorScopeRunResponse {
   run: ConnectorScopeRunSummary;
 }
 
+// PUT /v1/connectors/:id/pipeline — a dedicated route rather than fields on
+// create/update: a pipeline is structured, and phase 7 edits it with its own
+// form. `null` clears to the legacy pipeline derived from `config`.
+export interface PutConnectorPipelineRequest {
+  /**
+   * The whole pipeline, or `null`. Required: an absent key is refused, because
+   * "clear it" and "I forgot the field" must not look alike.
+   */
+  pipeline: ConnectorPipeline | null;
+}
+
 // GET /v1/connectors?workspaceId=
 export interface ConnectorSummary {
   id: string;
@@ -1317,6 +1336,13 @@ export interface ConnectorSummary {
   scopeName: string | null;
   /** True only when the reconciler paused this child, never when a person disabled it. */
   scopePaused: boolean;
+  /**
+   * The stored pipeline (#1694, docs/features/91); `null` means the legacy
+   * pipeline derived from `config`, which is what every connector created
+   * before phase 4 carries. The effective view — the legacy pipeline resolved,
+   * and a scope's template applied — is phase 7's editor, not this field.
+   */
+  pipeline: ConnectorPipeline | null;
   hasWebhookSecret: boolean;
   /** Absolute path to POST external events at; null when no secret is set. */
   webhookPath: string | null;
@@ -1727,21 +1753,12 @@ export const SUPERSEDING_CONFLICT_REASONS: readonly ConnectorConflictReason[] = 
 // ---------------------------------------------------------------------------
 // API spec files in a repository (#78, phase 7)
 // ---------------------------------------------------------------------------
-
-export const API_SPECS_CONFIG_KEY = 'apiSpecs';
-/** More patterns than this is a typo, not a configuration. */
-export const MAX_API_SPEC_GLOBS = 20;
-
-/**
- * The connector's spec globs, `[]` when unset — which is every connector that
- * existed before this, so they sync exactly what they did. Config values are
- * strings, so the list is written comma- or newline-separated.
- */
-export function apiSpecGlobs(config: Record<string, unknown> | null | undefined): string[] {
-  const raw = config?.[API_SPECS_CONFIG_KEY];
-  if (typeof raw !== 'string') return [];
-  return [...new Set(raw.split(/[\n,]/u).map((g) => g.trim()).filter(Boolean))].slice(0, MAX_API_SPEC_GLOBS);
-}
+//
+// `API_SPECS_CONFIG_KEY`, `MAX_API_SPEC_GLOBS` and `apiSpecGlobs` live in
+// `./pipeline.ts` since #1694: the legacy pipeline resolver is their second
+// reader. That sub-entry is re-exported from the package's root `src/index.ts`,
+// not from this module (see the note at the top); the names and behaviour are
+// unchanged.
 
 /** `wiki:architecture` — a section's `connector_links` key, and therefore permanent. */
 export function wikiUnitKey(section: WikiPageSection): string {

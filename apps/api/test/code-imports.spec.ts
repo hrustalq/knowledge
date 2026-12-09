@@ -268,7 +268,9 @@ describe('CodebaseAdapter.codeImports', () => {
     // Re-export aliases and type declarations count; `default` never does.
     expect(exported('packages/contracts/src/core/index.ts')).toEqual(['HEALTH_FILTERS', 'HealthFilter', 'renamed']);
     expect(index.exports?.some((entry) => entry.names.includes('default'))).toBe(false);
-    // A file with no public name is absent rather than present with an empty list.
+    // A component with no script block still answers its basename; a file the
+    // walk never names is absent from the map rather than present with an
+    // empty list, and the store normalizes an absent entry to `[]`.
     expect(exported('apps/web/src/components/ui/Tip.vue')).toEqual(['Tip']);
     expect(exported('package.json')).toBeUndefined();
   });
@@ -323,7 +325,9 @@ describe('CodeImportsService', () => {
       service: new CodeImportsService(prisma as never),
       rows: () => rows,
       files: () => paths.map((p) => `${p.connectorId}:${p.path}`),
-      fileExports: () => paths.map((p) => `${p.connectorId}:${p.path}:${(p.exports ?? []).join(',')}`),
+      // A row that never received an `exports` write reads `<unset>`, so an
+      // omitted field cannot pass as an empty list.
+      fileExports: () => paths.map((p) => `${p.connectorId}:${p.path}:${p.exports === undefined ? '<unset>' : p.exports.join(',')}`),
     };
   }
   const edge = (importer: string) => ({ importer, imported: 'x.ts', names: [] });

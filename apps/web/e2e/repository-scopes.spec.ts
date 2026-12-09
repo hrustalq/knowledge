@@ -230,9 +230,14 @@ test('the tree reads one level per request and draws an expander only where upst
   await expect(roots.getByRole('button', { name: 'All repositories', exact: true })).toHaveAttribute('aria-current', 'true')
   // `hasChildren` is proved upstream by a `per_page=1` probe per node, and a
   // leaf draws no expander at all — not a disabled one.
-  const probes = () => fake.requests.filter((request) => request.includes('/subgroups') && request.includes('per_page=1'))
-  await expect.poll(() => probes().some((request) => request.includes('/groups/acme/subgroups'))).toBe(true)
-  await expect.poll(() => probes().some((request) => request.includes('/groups/solo/subgroups'))).toBe(true)
+  // `per_page=1` exactly, not a substring: the level fetch asks for `per_page=100`, and a prefix match would let it stand in for the probe.
+  const probed = (group: string) =>
+    fake.requests.some((request) => {
+      const [path, query = ''] = request.split('?')
+      return path === `/api/v4/groups/${group}/subgroups` && new URLSearchParams(query).get('per_page') === '1'
+    })
+  await expect.poll(() => probed('acme')).toBe(true)
+  await expect.poll(() => probed('solo')).toBe(true)
   await expect(acme).toHaveAttribute('aria-expanded', 'false')
   await expect(solo).not.toHaveAttribute('aria-expanded')
 

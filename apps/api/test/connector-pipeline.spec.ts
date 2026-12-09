@@ -203,11 +203,14 @@ describe('the parser catalogue (#1694)', () => {
 
 describe('validateConnectorPipeline (#1694)', () => {
   const selection = (over: Record<string, unknown> = {}) => ({ id: 'knowledge.repo-map', version: 1, config: {}, ...over });
+  // A JSON body cannot carry an inherited key; this pins the guard that refuses one anyway.
+  const inherited = Object.assign(Object.create({ builders: [] }) as Record<string, unknown>, { version: 1, parsers: [selection()] });
 
   it.each([
     ['a non-object', null, 'pipeline-not-object'],
     ['an array', [], 'pipeline-not-object'],
     ['a missing body', undefined, 'pipeline-not-object'],
+    ['an object whose key is inherited', inherited, 'pipeline-not-object'],
     ['an unknown top-level key', { version: 1, parsers: [selection()], builders: [] }, 'pipeline-unknown-key:builders'],
     ['another version', { version: 2, parsers: [selection()] }, 'pipeline-version'],
     ['an empty parser list', { version: 1, parsers: [] }, 'pipeline-empty'],

@@ -63,87 +63,101 @@ export interface ConnectorParserInfo {
   configFields: readonly ConnectorConfigField[];
 }
 
+const REPO_MAP_PARSER: ConnectorParserInfo = {
+  id: 'knowledge.repo-map',
+  version: 1,
+  label: 'Repository map',
+  description: 'The overview page and one page per module, largest modules first.',
+  required: true,
+  emits: 'units',
+  configFields: [
+    {
+      key: 'subdir',
+      label: 'Subdirectory',
+      kind: 'text',
+      required: false,
+      placeholder: 'src',
+      help: 'Only code under this path is read. Leave empty for the whole repository.',
+    },
+    {
+      key: 'maxModules',
+      label: 'Module limit',
+      kind: 'text',
+      required: false,
+      placeholder: '24',
+      help: 'At most this many module pages, largest first. Defaults to 24.',
+    },
+  ],
+};
+
+const WIKI_PARSER: ConnectorParserInfo = {
+  id: 'knowledge.wiki',
+  version: 1,
+  label: 'Repository wiki',
+  description: 'Architecture, data-flow and API pages with diagrams, steered by .knowledge/wiki.yml.',
+  required: false,
+  emits: 'units',
+  // The steering file and the effort stay adapter-side inputs (session 4.2),
+  // not connector settings: a pipeline selects the parser, the repository
+  // configures it.
+  configFields: [],
+};
+
+const CHANGELOG_PARSER: ConnectorParserInfo = {
+  id: 'knowledge.changelog',
+  version: 1,
+  label: 'Release notes',
+  description: 'One page per release tag plus Unreleased, from commits and merged pull requests.',
+  required: false,
+  emits: 'units',
+  configFields: [],
+};
+
+const API_SPECS_PARSER: ConnectorParserInfo = {
+  id: 'knowledge.api-specs',
+  version: 1,
+  label: 'API specs',
+  description: 'One page per OpenAPI or AsyncAPI file in the repository.',
+  required: false,
+  emits: 'units',
+  configFields: [
+    {
+      key: 'globs',
+      label: 'API specs',
+      kind: 'text',
+      required: false,
+      placeholder: 'openapi.yaml, specs/**/*.json',
+      help: 'Spec files to read, matched from the repository root, separated by commas or newlines.',
+    },
+  ],
+};
+
+const IMPORTS_PARSER: ConnectorParserInfo = {
+  id: 'knowledge.imports',
+  version: 1,
+  label: 'Import index',
+  description: 'The code-import and file facts the graph and component pages read. Emits no pages of its own.',
+  required: false,
+  emits: 'code-facts',
+  configFields: [],
+};
+
 /**
  * The closed catalogue of built-in parsers. Ids and versions are permanent
  * once a connector can store them: `connector_links` keys are derived from the
  * units a parser emits, so an id is never renamed and a version never moves
  * backwards.
+ *
+ * Each entry is declared once above and selected by its own object, so a
+ * selection's version is always the catalogue's version and there is no
+ * by-id lookup that could miss.
  */
 export const CONNECTOR_PARSERS: readonly ConnectorParserInfo[] = [
-  {
-    id: 'knowledge.repo-map',
-    version: 1,
-    label: 'Repository map',
-    description: 'The overview page and one page per module, largest modules first.',
-    required: true,
-    emits: 'units',
-    configFields: [
-      {
-        key: 'subdir',
-        label: 'Subdirectory',
-        kind: 'text',
-        required: false,
-        placeholder: 'src',
-        help: 'Only code under this path is read. Leave empty for the whole repository.',
-      },
-      {
-        key: 'maxModules',
-        label: 'Module limit',
-        kind: 'text',
-        required: false,
-        placeholder: '24',
-        help: 'At most this many module pages, largest first. Defaults to 24.',
-      },
-    ],
-  },
-  {
-    id: 'knowledge.wiki',
-    version: 1,
-    label: 'Repository wiki',
-    description: 'Architecture, data-flow and API pages with diagrams, steered by .knowledge/wiki.yml.',
-    required: false,
-    emits: 'units',
-    // The steering file and the effort stay adapter-side inputs (session 4.2),
-    // not connector settings: a pipeline selects the parser, the repository
-    // configures it.
-    configFields: [],
-  },
-  {
-    id: 'knowledge.changelog',
-    version: 1,
-    label: 'Release notes',
-    description: 'One page per release tag plus Unreleased, from commits and merged pull requests.',
-    required: false,
-    emits: 'units',
-    configFields: [],
-  },
-  {
-    id: 'knowledge.api-specs',
-    version: 1,
-    label: 'API specs',
-    description: 'One page per OpenAPI or AsyncAPI file in the repository.',
-    required: false,
-    emits: 'units',
-    configFields: [
-      {
-        key: 'globs',
-        label: 'API specs',
-        kind: 'text',
-        required: false,
-        placeholder: 'openapi.yaml, specs/**/*.json',
-        help: 'Spec files to read, matched from the repository root, separated by commas or newlines.',
-      },
-    ],
-  },
-  {
-    id: 'knowledge.imports',
-    version: 1,
-    label: 'Import index',
-    description: 'The code-import and file facts the graph and component pages read. Emits no pages of its own.',
-    required: false,
-    emits: 'code-facts',
-    configFields: [],
-  },
+  REPO_MAP_PARSER,
+  WIKI_PARSER,
+  CHANGELOG_PARSER,
+  API_SPECS_PARSER,
+  IMPORTS_PARSER,
 ];
 
 /**
@@ -184,8 +198,15 @@ const PIPELINE_KEYS: readonly string[] = ['version', 'parsers'];
 /** The keys one parser selection may carry. */
 const SELECTION_KEYS: readonly string[] = ['id', 'version', 'config'];
 
+/**
+ * A plain JSON object and nothing else. Array, class instance, `Date` and
+ * prototype-carrying objects are refused: `Object.keys` sees only own keys, so
+ * an inherited key would otherwise walk past the unknown-key refusals.
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype === Object.prototype || prototype === null;
 }
 
 function unknownKey(value: Record<string, unknown>, allowed: readonly string[]): string | null {
@@ -242,12 +263,12 @@ export function validateConnectorPipeline(value: unknown): ConnectorPipelineVali
   return { ok: true, pipeline: { version: CONNECTOR_PIPELINE_VERSION, parsers } };
 }
 
-/** The catalogue's version for an id, so a selection is never spelled by hand. */
-function select(id: ConnectorParserId, config: Record<string, unknown> = {}): ConnectorParserSelection {
-  const info = CONNECTOR_PARSERS.find((parser) => parser.id === id);
-  // The id is one of the literals the catalogue above declares, so the lookup
-  // cannot miss; the fallback keeps the function total rather than asserting.
-  return { id, version: info?.version ?? CONNECTOR_PIPELINE_VERSION, config };
+/**
+ * One selection from the catalogue's own row — the version can only be the
+ * parser's, because there is no by-id lookup to miss.
+ */
+function select(info: ConnectorParserInfo, config: Record<string, unknown> = {}): ConnectorParserSelection {
+  return { id: info.id, version: info.version, config };
 }
 
 /**
@@ -319,12 +340,12 @@ export function pipelineFromConfig(config: Record<string, unknown> | null | unde
   const maxModules = configPositiveInt(source.maxModules);
   if (maxModules !== null) repoMap.maxModules = maxModules;
 
-  const parsers: ConnectorParserSelection[] = [select('knowledge.repo-map', repoMap)];
-  if (configOn(source.wiki)) parsers.push(select('knowledge.wiki'));
-  if (configOn(source.changelog)) parsers.push(select('knowledge.changelog'));
+  const parsers: ConnectorParserSelection[] = [select(REPO_MAP_PARSER, repoMap)];
+  if (configOn(source.wiki)) parsers.push(select(WIKI_PARSER));
+  if (configOn(source.changelog)) parsers.push(select(CHANGELOG_PARSER));
   const globs = apiSpecGlobs(source);
-  parsers.push(select('knowledge.api-specs', globs.length > 0 ? { globs } : {}));
-  parsers.push(select('knowledge.imports'));
+  parsers.push(select(API_SPECS_PARSER, globs.length > 0 ? { globs } : {}));
+  parsers.push(select(IMPORTS_PARSER));
   return { version: CONNECTOR_PIPELINE_VERSION, parsers };
 }
 

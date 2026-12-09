@@ -1390,14 +1390,17 @@ export class GraphService {
     const scope = connectorId === null ? 'connectorId IS NULL' : 'connectorId = :connectorId';
     const params: Record<string, unknown> = { workspaceId };
     if (connectorId !== null) params.connectorId = connectorId;
-    await this.arcade
-      .command(
-        'sql',
-        `DELETE FROM DEPENDS_ON WHERE workspaceId = :workspaceId AND extractor = 'code' AND ${scope}`,
-        params,
-      )
-      .catch(ignoreMissingType(undefined));
+    // Every type a builder may emit, not just DEPENDS_ON: a generic writer that
+    // deletes one table leaves a 5.3 `RELATED_TO` edge behind on every rebuild,
+    // and the next pull stacks a second copy beside it.
+    for (const type of RELATION_EDGE_TYPES) {
+      await this.arcade
+        .command('sql', `DELETE FROM ${type} WHERE workspaceId = :workspaceId AND extractor = 'code' AND ${scope}`, params)
+        .catch(ignoreMissingType(undefined));
+    }
     const titled = new Set<string>();
+    // `canonicalFacts` answers one fact per input in order, so `facts[i]` is
+    // `input.edges[i]`'s page and title.
     for (const [i, fact] of facts.entries()) {
       const { documentId, title } = input.edges[i];
       if (!titled.has(documentId)) {

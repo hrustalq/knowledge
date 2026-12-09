@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { renderTemplateFrontmatter } from '@knowledge/contracts';
+import { RELATION_EDGE_TYPES, renderTemplateFrontmatter } from '@knowledge/contracts';
 import { readComponentFrontmatter } from '../src/common/frontmatter.js';
 import {
   componentKeyFor,
@@ -133,10 +133,23 @@ describe('resolveDeclaration', () => {
     expect(resolveDeclaration({ repository: 'acme/api', paths }, linked)).toEqual({ connectorId: null, warning: 'ambiguous-repository' });
   });
 
+  it('refuses to guess between two bindings in the page’s own project', () => {
+    const sameProject = [
+      { id: 'one', repoUrl: 'https://github.com/acme/api', projectId: 'p1' },
+      { id: 'two', repoUrl: 'https://github.com/acme/api', projectId: 'p1' },
+    ];
+    expect(resolveDeclaration({ repository: 'acme/api', paths }, sameProject, 'p1')).toEqual({
+      connectorId: null,
+      warning: 'ambiguous-repository',
+    });
+  });
+
   it('never applies the project preference to a page that names no repository', () => {
+    // One connector per project: a project preference would pick c1 here, so an
+    // ambiguous answer is what proves the rule is not applied.
     const linked = [
       { id: 'c1', repoUrl: 'https://github.com/acme/api', projectId: 'p1' },
-      { id: 'c2', repoUrl: 'https://github.com/acme/web', projectId: 'p1' },
+      { id: 'c2', repoUrl: 'https://github.com/acme/web', projectId: 'p2' },
     ];
     expect(resolveDeclaration({ repository: null, paths }, linked, 'p1')).toEqual({ connectorId: null, warning: 'ambiguous-repository' });
   });
@@ -253,11 +266,14 @@ describe('code edges', () => {
     await g.replaceCodeFacts({ workspaceId: 'w1', connectorId: 'A', edges: [edge()] });
     await g.replaceCodeFacts({ workspaceId: 'w1', connectorId: 'A', edges: [edge()] });
 
-    expect(deletes(commands).map((c) => c.sql)).toEqual([
-      "DELETE FROM DEPENDS_ON WHERE workspaceId = :workspaceId AND extractor = 'code' AND connectorId = :connectorId",
-      "DELETE FROM DEPENDS_ON WHERE workspaceId = :workspaceId AND extractor = 'code' AND connectorId = :connectorId",
-    ]);
-    expect(deletes(commands)[0].params).toEqual({ workspaceId: 'w1', connectorId: 'A' });
+    // One delete per edge type a builder may write, each scoped to the binding.
+    expect(deletes(commands)).toHaveLength(2 * RELATION_EDGE_TYPES.length);
+    for (const del of deletes(commands)) {
+      expect(del.sql).toMatch(/^DELETE FROM \w+ WHERE workspaceId = :workspaceId AND extractor = 'code' AND connectorId = :connectorId$/);
+      expect(del.params).toEqual({ workspaceId: 'w1', connectorId: 'A' });
+    }
+    expect(deletes(commands).map((c) => c.sql.split(' ')[2])).toContain('DEPENDS_ON');
+    expect(deletes(commands).map((c) => c.sql.split(' ')[2])).toContain('RELATED_TO');
     const writes = creates(commands);
     expect(writes).toHaveLength(2);
     expect(writes[0].sql).toContain('CREATE EDGE DEPENDS_ON');
@@ -280,34 +296,32 @@ describe('code edges', () => {
   it('sweeps only the rows no binding owns when it is given no connector', async () => {
     const { graph: g, commands } = graph();
     await g.replaceCodeFacts({ workspaceId: 'w1', connectorId: null, edges: [] });
-    expect(deletes(commands).map((c) => c.sql)).toEqual([
-      "DELETE FROM DEPENDS_ON WHERE workspaceId = :workspaceId AND extractor = 'code' AND connectorId IS NULL",
-    ]);
-    expect(deletes(commands)[0].params).toEqual({ workspaceId: 'w1' });
+    expect(deletes(commands)).toHaveLength(RELATION_EDGE_TYPES.length);
+    for (const del of deletes(commands)) {
+      expect(del.sql).toMatch(/WHERE workspaceId = :workspaceId AND extractor = 'code' AND connectorId IS NULL$/);
+      expect(del.params).toEqual({ workspaceId: 'w1' });
+    }
     expect(creates(commands)).toHaveLength(0);
   });
 
-  it('leaves a sibling binding’s edges untouched, even when both read one repository', async () => {
+  it('names only its own binding in the command log (the survival proof is the rebuildConnector case)', async () => {
     const { graph: g, commands } = graph();
     const edgeB = edge({ documentId: 'db', title: 'B page', target: { key: 'component:slider', type: 'component', name: 'Slider' } });
     await g.replaceCodeFacts({ workspaceId: 'w1', connectorId: 'B', edges: [edgeB] });
-    const bWrite = creates(commands)[0];
-    const bParams = structuredClone(bWrite.params);
-
     commands.length = 0;
+
     await g.replaceCodeFacts({ workspaceId: 'w1', connectorId: 'A', edges: [edge()] });
 
-    // A's own delete names A and nothing else; no command of A's run mentions B.
-    expect(deletes(commands)).toHaveLength(1);
-    expect(deletes(commands)[0].sql).toBe(
-      "DELETE FROM DEPENDS_ON WHERE workspaceId = :workspaceId AND extractor = 'code' AND connectorId = :connectorId",
-    );
-    expect(deletes(commands)[0].params).toEqual({ workspaceId: 'w1', connectorId: 'A' });
+    // A's own deletes name A and nothing else; no command of A's run mentions B.
+    expect(deletes(commands)).toHaveLength(RELATION_EDGE_TYPES.length);
+    for (const del of deletes(commands)) {
+      expect(del.sql).toBe(
+        `DELETE FROM ${del.sql.split(' ')[2]} WHERE workspaceId = :workspaceId AND extractor = 'code' AND connectorId = :connectorId`,
+      );
+      expect(del.params).toEqual({ workspaceId: 'w1', connectorId: 'A' });
+    }
     expect(commands.some((c) => JSON.stringify(c.params ?? {}).includes('"connectorId":"B"'))).toBe(false);
     expect(creates(commands).map((c) => c.params?.connectorId)).toEqual(['A']);
-    // B's edge as it was written is still exactly what B's rebuild produced.
-    expect(bWrite.params).toEqual(bParams);
-    expect(bWrite.params).toMatchObject({ connectorId: 'B', documentId: 'db', key: 'component:slider' });
   });
 
   it('refuses the whole set before deleting anything', async () => {
@@ -392,6 +406,15 @@ describe('ComponentsService.record', () => {
     expect(await record(svc)).toEqual({ changed: false, connectorIds: [] });
   });
 
+  it('answers one connector when the declaration changed but stayed on the same binding', async () => {
+    const { svc } = service({
+      // A renamed component changes the derived edges, so the (single) binding rebuilds.
+      before: declaration({ connectorId: 'c1', componentName: 'Old name', componentKey: 'component:old' }),
+      connectors: [{ id: 'c1', repoUrl: 'https://github.com/acme/api', projectId: 'p1' }],
+    });
+    expect(await record(svc)).toEqual({ changed: true, connectorIds: ['c1'] });
+  });
+
   it('answers the dropped connector when a page stops declaring, and nothing at all', async () => {
     const dropped = service({ before: declaration(), connectors: [] });
     expect(await record(dropped.svc, 'p1', {})).toEqual({ changed: true, connectorIds: ['c2'] });
@@ -404,9 +427,10 @@ describe('ComponentsService.record', () => {
 });
 
 describe('ComponentsService.rebuildConnector', () => {
-  const connectors = [
-    { id: 'A', config: { repoUrl: 'https://github.com/acme/api' }, pipeline: null, projectId: 'p1' },
-    { id: 'B', config: { repoUrl: 'https://github.com/acme/api' }, pipeline: null, projectId: 'p2' },
+  /** Two bindings over one repository; each page's project picks its own (see the record cases). */
+  const connectorRows = (pipelineA: unknown = null) => [
+    { id: 'A', workspaceId: 'w1', config: { repoUrl: 'https://github.com/acme/api' }, pipeline: pipelineA, projectId: 'p1' },
+    { id: 'B', workspaceId: 'w1', config: { repoUrl: 'https://github.com/acme/api' }, pipeline: null, projectId: 'p2' },
   ];
   const declaration = (over: Record<string, unknown>) => ({
     workspaceId: 'w1',
@@ -419,14 +443,51 @@ describe('ComponentsService.rebuildConnector', () => {
     ...over,
   });
 
-  function service() {
-    const writes: Array<{ workspaceId: string; connectorId: string | null; edges: CodeEdge[] }> = [];
-    const graph = {
-      replaceCodeFacts: vi.fn(async (input: { workspaceId: string; connectorId: string | null; edges: CodeEdge[] }) => {
-        writes.push(structuredClone(input));
-        return input.edges.length;
+  /**
+   * A stand-in for ArcadeDB that keeps the code-edge rows and applies the
+   * writer's own DELETE predicate (`type` + `connectorId`). A fake that only
+   * recorded the commands would let the isolation claim pass with the delete
+   * removed; this one loses B's row the moment the predicate is wrong.
+   */
+  function fakeArcade() {
+    const rows: Array<{ type: string; connectorId: string | null; documentId: string; key: string; params: Record<string, unknown> }> = [];
+    const arcade = {
+      query: vi.fn(async () => []),
+      command: vi.fn(async (_lang: string, sql: string, params?: Record<string, unknown>) => {
+        if (sql.startsWith('DELETE')) {
+          const type = /DELETE FROM (\w+)/.exec(sql)![1];
+          for (let i = rows.length - 1; i >= 0; i -= 1) {
+            const row = rows[i];
+            if (row.type !== type) continue;
+            // Apply exactly the predicate the statement spells: a delete that
+            // lost its connector scope must take the sibling's row too, or this
+            // fake would keep the isolation case green over the old bug.
+            if (sql.includes('connectorId = :connectorId')) {
+              if (row.connectorId === (params?.connectorId ?? null)) rows.splice(i, 1);
+            } else if (sql.includes('connectorId IS NULL')) {
+              if (row.connectorId === null) rows.splice(i, 1);
+            } else rows.splice(i, 1);
+          }
+        }
+        if (sql.startsWith('CREATE EDGE')) {
+          rows.push({
+            type: /CREATE EDGE (\w+)/.exec(sql)![1],
+            connectorId: (params?.connectorId ?? null) as string | null,
+            documentId: String(params?.documentId),
+            key: String(params?.key),
+            params: structuredClone(params ?? {}),
+          });
+        }
+        return [];
       }),
     };
+    return { arcade, rows };
+  }
+
+  function service(connectors: Array<Record<string, unknown>> = connectorRows()) {
+    const { arcade, rows } = fakeArcade();
+    const aliases = { resolveAll: vi.fn(async (_ws: string, keys: string[]) => keys) };
+    const graph = new GraphService(arcade as unknown as ArcadeClient, aliases as unknown as EntityAliasService);
     const prisma = {
       connector: {
         findUnique: vi.fn(async ({ where }: { where: { id: string } }) => connectors.find((c) => c.id === where.id) ?? null),
@@ -466,23 +527,47 @@ describe('ComponentsService.rebuildConnector', () => {
         ]),
       },
     };
-    return { svc: new ComponentsService(prisma as never, graph as never), writes };
+    return { svc: new ComponentsService(prisma as never, graph as never), rows };
   }
 
-  it('rebuilds only its own connector’s set, even when both bindings read one repository', async () => {
-    const { svc, writes } = service();
+  it('leaves a sibling binding’s rows byte-identical, even when both read one repository', async () => {
+    const { svc, rows } = service();
     expect(await svc.rebuildConnector('B')).toEqual({ written: 1, warnings: [] });
-    const bWrite = structuredClone(writes[0]);
+    const bRows = rows.filter((r) => r.connectorId === 'B').map((r) => structuredClone(r));
+    expect(bRows.map((r) => [r.documentId, r.key])).toEqual([['m-app-b', 'component:card']]);
 
     expect(await svc.rebuildConnector('A')).toEqual({ written: 1, warnings: [] });
-    expect(writes).toHaveLength(2);
-    expect(writes[0].connectorId).toBe('B');
-    expect(writes[0].edges.map((e) => [e.documentId, e.target.key])).toEqual([['m-app-b', 'component:card']]);
-    // A's write carries A's id, A's page and A's component — nothing of B's.
-    expect(writes[1].connectorId).toBe('A');
-    expect(writes[1].edges.map((e) => [e.documentId, e.target.key])).toEqual([['m-app-a', 'component:widget']]);
-    expect(JSON.stringify(writes[1])).not.toContain('component:card');
-    // B's edge set is exactly what B's own rebuild produced: A never rewrote it.
-    expect(writes[0]).toEqual(bWrite);
+    // Both bindings read https://github.com/acme/api; their pages sit in different
+    // projects, so each declaration resolves to its own project's connector.
+    expect(rows.filter((r) => r.connectorId === 'B')).toEqual(bRows);
+    expect(rows.filter((r) => r.connectorId === 'A').map((r) => [r.documentId, r.key])).toEqual([
+      ['m-app-a', 'component:widget'],
+    ]);
+    expect(rows.map((r) => r.connectorId).sort()).toEqual(['A', 'B']);
+  });
+
+  it('clears a connector’s rows when its selection yields no edges, and warns about the builder it cannot run', async () => {
+    const pipeline = {
+      version: 1,
+      parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }],
+      // A phase-5 selection this image has no implementation for: 5.3 lands it.
+      builders: [{ id: 'knowledge.path-mentions', version: 1, config: {} }],
+    };
+    const { svc, rows } = service(connectorRows(pipeline));
+    expect(await svc.rebuildConnector('A')).toEqual({
+      written: 0,
+      warnings: [{ builder: 'knowledge.path-mentions', error: 'not implemented in this image' }],
+    });
+    expect(rows.filter((r) => r.connectorId === 'A')).toHaveLength(0);
+
+    const seeded = service();
+    await seeded.svc.rebuildConnector('A');
+    expect(seeded.rows.filter((r) => r.connectorId === 'A')).toHaveLength(1);
+    // The same connector, rebuilt with a selection that produces nothing, must
+    // lose its previous row rather than keep a stale edge.
+    const cleared = service(connectorRows({ version: 1, parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }], builders: [] }));
+    const out = await cleared.svc.rebuildConnector('A');
+    expect(out).toEqual({ written: 0, warnings: [] });
+    expect(cleared.rows.filter((r) => r.connectorId === 'A')).toEqual([]);
   });
 });

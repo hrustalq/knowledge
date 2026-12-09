@@ -75,11 +75,13 @@ export async function importOutline(
   const language = treeSitter.languageForPath(path);
   const bytes = files.get(path);
   if (!language || !bytes) return undefined;
-  return treeSitter.withTree(language, Buffer.from(bytes).toString('utf8'), (tree) => ({
-    imports: extractImports(language, tree),
-    exports: extractExportNames(language, tree),
-    exported: exportedNames(language, tree),
-  }));
+  return treeSitter.withTree(language, Buffer.from(bytes).toString('utf8'), (tree) => {
+    // Each list is extracted once and shared: `publicNames` derives from the
+    // facts in hand, so a file's export names are not queried twice.
+    const symbols = extractSymbols(language, tree);
+    const exports = extractExportNames(language, tree);
+    return { imports: extractImports(language, tree), exports, exported: publicNames(symbols, exports) };
+  });
 }
 
 /**

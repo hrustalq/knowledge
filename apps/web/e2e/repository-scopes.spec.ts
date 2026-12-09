@@ -43,7 +43,7 @@ import { startFakeGitlab, type FakeGitlab } from './fixtures/gitlab'
  *
  * One file, one worker: the cases share one workspace (created here, deleted in
  * `afterAll`) and run in file order — the scope case 3 creates is the one case 4
- * reconciles and case 5 deletes. Cases 7 and 8 give themselves a browser
+ * reconciles and case 6 deletes. Cases 7 and 8 give themselves a browser
  * context apiece: a second workspace with a plain `git` connection, and the
  * Russian catalogue.
  */
@@ -80,12 +80,17 @@ async function ok(res: APIResponse, what: string): Promise<APIResponse> {
  * workspace's admin is sent to `/setup/purpose` on every route until it is, and
  * no case here is about onboarding.
  */
-async function seedWorkspace(request: APIRequestContext, workspace: string, project: string): Promise<{ workspaceId: string; projectId: string }> {
+async function seedWorkspace(
+  request: APIRequestContext,
+  workspace: string,
+  project: string,
+  /** Called the moment the id exists and before the next call, so a later throw still leaves a workspace to delete. */
+  onCreated: (id: string) => void,
+): Promise<{ workspaceId: string; projectId: string }> {
   const created = (await (
     await ok(await request.post(`${API}/v1/workspaces`, { data: { name: workspace } }), 'POST /v1/workspaces')
   ).json()) as CreateWorkspaceResponse
-  // Tracked before the next call: a throw between them still leaves a workspace to delete.
-  if (workspace === GIT_WORKSPACE) gitWorkspaceId = created.workspaceId
+  onCreated(created.workspaceId)
   await ok(
     await request.put(`${API}/v1/workspaces/${created.workspaceId}/purpose`, { data: { uses: [], description: null, disabled: [] } }),
     'PUT /v1/workspaces/:id/purpose',
@@ -98,8 +103,9 @@ async function seedWorkspace(request: APIRequestContext, workspace: string, proj
 
 test.beforeAll(async ({ request }) => {
   fake = await startFakeGitlab()
-  const seeded = await seedWorkspace(request, WORKSPACE, PROJECT)
-  workspaceId = seeded.workspaceId
+  await seedWorkspace(request, WORKSPACE, PROJECT, (id) => {
+    workspaceId = id
+  })
   // A real token connection: the API's `identify` probes the fake's /api/v4/user,
   // and every read below dials the fake through this row.
   const connection = (await (
@@ -539,7 +545,9 @@ test('All repositories is still the flat listing, and a plain git connection cre
     await expect(page.getByRole('checkbox')).toHaveCount(FLAT_TOTAL)
 
     // --- a second workspace, a plain git connection, the typed path ----------
-    const seeded = await seedWorkspace(request, GIT_WORKSPACE, GIT_PROJECT)
+    const seeded = await seedWorkspace(request, GIT_WORKSPACE, GIT_PROJECT, (id) => {
+      gitWorkspaceId = id
+    })
     const connection = (await (
       await ok(
         await request.post(`${API}/v1/connections`, {

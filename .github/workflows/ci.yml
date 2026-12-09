@@ -142,6 +142,12 @@ jobs:
           # a real voice row; .env.example ships the auto line at 1.0 (off) and
           # phase 5 measures the real value. No other spec reads these.
           printf '%s\n' 'SPEAKER_AUTO_THRESHOLD=0.85' 'SPEAKER_AUTO_MARGIN=0.1' >> apps/api/.env
+          # Repository scopes (#1692): the browser gate connects to a fake GitLab
+          # on loopback, and .env.example ships an empty encryption key (a token
+          # connection cannot be stored without one) and the private-URL refusal
+          # on (a loopback site is refused). Both are fixtures for that spec.
+          echo "SETTINGS_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> apps/api/.env
+          echo "CONNECTOR_ALLOW_PRIVATE_URLS=true" >> apps/api/.env
 
       - name: Infra
         run: docker compose up -d postgres minio minio-init redis arcadedb

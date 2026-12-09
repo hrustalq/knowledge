@@ -11,6 +11,11 @@ ADMIN := bun run --filter @knowledge/admin
 # failure instead of a download of whatever version npm currently serves.
 API_EXEC := bunx --no-install --cwd apps/api
 COMPOSE := docker compose
+# The dev stack is the base file plus the dev overlay: since #1705 the base
+# publishes no host ports, and docker-compose.dev.yml carries the datastore
+# bindings. Every infra target names the same pair, or a `down` would leave the
+# overlay's mappings unmanaged.
+DEV_COMPOSE := $(COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml
 ENV_FILES := .env apps/api/.env
 # The Bun version CI and the Dockerfiles pin; printed by `bun-check`.
 BUN_PIN := $(shell sed -n 's/.*"packageManager": *"\([^"]*\)".*/\1/p' package.json)
@@ -228,54 +233,54 @@ docs-reference: ## Regenerate the docs page's endpoint + MCP tables from openapi
 
 .PHONY: infra-up
 infra-up: check-dev-safe ## Start postgres, minio (+bucket init), redis, arcadedb
-	$(COMPOSE) up -d
-	$(COMPOSE) ps
+	$(DEV_COMPOSE) up -d
+	$(DEV_COMPOSE) ps
 
 .PHONY: infra-up-opensearch
 infra-up-opensearch: check-dev-safe ## Start infra INCLUDING the optional OpenSearch BM25 node (set FULLTEXT_PROVIDER=opensearch)
-	$(COMPOSE) --profile opensearch up -d
-	$(COMPOSE) --profile opensearch ps
+	$(DEV_COMPOSE) --profile opensearch up -d
+	$(DEV_COMPOSE) --profile opensearch ps
 
 .PHONY: infra-up-mailpit
 infra-up-mailpit: check-dev-safe ## Start infra INCLUDING the optional Mailpit catcher (:1025 SMTP, :8025 inbox; set MAIL_TRANSPORT=smtp)
-	$(COMPOSE) --profile mailpit up -d
-	$(COMPOSE) --profile mailpit ps
+	$(DEV_COMPOSE) --profile mailpit up -d
+	$(DEV_COMPOSE) --profile mailpit ps
 
 .PHONY: infra-up-keycloak
 infra-up-keycloak: check-dev-safe ## Start infra INCLUDING the optional Keycloak OpenID provider (:8180; set AUTH_SSO_ENABLED + AUTH_MODE=api-key)
-	$(COMPOSE) --profile keycloak up -d
-	$(COMPOSE) --profile keycloak ps
+	$(DEV_COMPOSE) --profile keycloak up -d
+	$(DEV_COMPOSE) --profile keycloak ps
 
 .PHONY: infra-up-gotenberg
 infra-up-gotenberg: check-dev-safe ## Start infra INCLUDING the optional Gotenberg PDF converter (:3100; set GOTENBERG_URL=http://localhost:3100)
-	$(COMPOSE) --profile gotenberg up -d
-	$(COMPOSE) --profile gotenberg ps
+	$(DEV_COMPOSE) --profile gotenberg up -d
+	$(DEV_COMPOSE) --profile gotenberg ps
 
 .PHONY: infra-up-searxng
 infra-up-searxng: check-dev-safe ## Start infra INCLUDING the optional SearXNG web-search node (set WEB_SEARCH_URL + WEB_ACCESS_MODE)
-	$(COMPOSE) --profile searxng up -d
-	$(COMPOSE) --profile searxng ps
+	$(DEV_COMPOSE) --profile searxng up -d
+	$(DEV_COMPOSE) --profile searxng ps
 
 .PHONY: infra-down
 infra-down: check-dev-safe ## Stop infra containers (volumes kept)
-	$(COMPOSE) down
+	$(DEV_COMPOSE) down
 
 .PHONY: infra-restart
 infra-restart: check-dev-safe ## Restart infra containers
-	$(COMPOSE) restart
+	$(DEV_COMPOSE) restart
 
 .PHONY: infra-ps
 infra-ps: ## Show infra container status
-	$(COMPOSE) ps
+	$(DEV_COMPOSE) ps
 
 .PHONY: infra-logs
 infra-logs: ## Tail infra logs (S=service to filter, e.g. make infra-logs S=arcadedb)
-	$(COMPOSE) logs -f $(S)
+	$(DEV_COMPOSE) logs -f $(S)
 
 .PHONY: infra-nuke
 infra-nuke: check-dev-safe ## DESTRUCTIVE: stop infra and delete ALL data volumes (pg, minio, arcade)
 	@read -p "This deletes ALL local data (Postgres, MinIO, ArcadeDB). Type 'yes' to continue: " a && [ "$$a" = "yes" ]
-	$(COMPOSE) down -v
+	$(DEV_COMPOSE) down -v
 
 # ---------------------------------------------------------------- database (postgres / prisma)
 

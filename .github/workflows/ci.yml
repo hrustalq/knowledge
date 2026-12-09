@@ -95,6 +95,10 @@ jobs:
   coedit-e2e-shard:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # The base compose file publishes no datastore host ports since #1705; the
+    # dev overlay carries the ones this job's processes reach on localhost.
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.dev.yml
     strategy:
       fail-fast: false
       matrix:

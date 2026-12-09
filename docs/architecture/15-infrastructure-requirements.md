@@ -170,16 +170,20 @@ cause of a laptop feeling short of memory under `make dev`.
 | 1025 / 8025 | mailpit SMTP / inbox | profile `mailpit` |
 | 8180 | keycloak | profile `keycloak`, for exercising SSO |
 
-Everything except the app ports is bound to `127.0.0.1`, not `0.0.0.0`.
+The datastore bindings come from `docker-compose.dev.yml`, the dev-only overlay
+`make infra-up` pairs with the base (`docker compose -f docker-compose.yml -f
+docker-compose.dev.yml …`); everything it publishes is bound to `127.0.0.1`, not
+`0.0.0.0`. Production runs the base with `docker-compose.prod.yml` and publishes
+no datastore port at all.
 
 ### 3.5 The flow
 
 `make setup` is safe to re-run (it never overwrites an existing `.env`) and does
 five things in order: `env-init` copies
 `.env.example` → `.env` and `apps/api/.env` (never overwrites an existing file),
-`bun install`, `make infra-up` (docker compose up for postgres, minio + bucket
-init, redis, arcadedb), `make db-migrate` (`prisma migrate dev`), and
-`bun run build`.
+`bun install`, `make infra-up` (`docker compose -f docker-compose.yml -f
+docker-compose.dev.yml up -d`: postgres, minio + bucket init, redis, arcadedb),
+`make db-migrate` (`prisma migrate dev`), and `bun run build`.
 
 `make dev` runs `infra-up` and then `turbo run dev dev:worker`, which starts the
 API in watch mode on 3000, the web app on 5173, the admin console on 5174 and the
@@ -211,9 +215,13 @@ every account and every model is optional, and each one is off by default.
 
 ### 4.1 The current target
 
-The **serving** deployment is the Mac mini Docker stack — `docker-compose.prod.yml`
-and this repo's `Caddyfile` — reached through the Tailscale Funnel name
-`eldars-mac-mini.tail92dbf3.ts.net` (Funnel → Caddy on `127.0.0.1:8088`). The k3s
+The **serving** deployment is the Mac mini Docker stack — this repo's
+`docker-compose.yml` plus `docker-compose.prod.yml`, and the `Caddyfile` —
+reached through the Tailscale Funnel name
+`eldars-mac-mini.tail92dbf3.ts.net` (Funnel → Caddy on `127.0.0.1:8088`). The
+base carries the service definitions and publishes no host port; the prod file
+adds none for the datastores, so production publishes no datastore port in
+**either file order** — the base cannot re-add what it no longer has. The k3s
 shape below is **retained design**, not what is serving.
 
 > **2026-12-02 — serving shape corrected.** Cloudflare answered **Error 1016**
@@ -284,11 +292,12 @@ Nothing in `apps/api` requires Kubernetes. A comparable deployment needs:
   NetworkPolicy if you want the namespace isolation the manifests assume. The
   Jobs are plain `batch/v1`; the StatefulSets need no operator. A cluster that
   cannot bind PVCs is not enough.
-- **Or a single Docker host** running `docker-compose.prod.yml`, which has **no
-  `build:` section on purpose** — images must be built elsewhere (`images.yml`
-  or a local build) and tagged `knowledge-api:<tag>`, `knowledge-api-git:<tag>`,
-  `knowledge-web:<tag>`. `docker compose up` in that directory will not build a
-  source tree it does not have.
+- **Or a single Docker host** running this repo's `docker-compose.yml` with
+  `docker-compose.prod.yml`, which has **no `build:` section on purpose** —
+  images must be built elsewhere (`images.yml` or a local build) and tagged
+  `knowledge-api:<tag>`, `knowledge-api-git:<tag>`, `knowledge-web:<tag>`.
+  `docker compose up` in that directory will not build a source tree it does not
+  have.
 - **A reverse proxy and TLS.** The Caddyfile serves plain HTTP at `:80` and
   trusts visitor headers only alongside `EDGE_SECRET`; TLS is expected to end at
   the edge. Reusing it without an edge that sets `X-Knowledge-*` is safe — the
@@ -639,7 +648,8 @@ those are the five things to put in a backup today.
 | File | Facts taken from it |
 | --- | --- |
 | [`docker-compose.prod.yml`](../../docker-compose.prod.yml) | The production service list, image pins and digests, `COMPOSE_PROFILES` behaviour, JVM flags (`-Xmx1g` ArcadeDB, `-Xms512m -Xmx512m` OpenSearch, 1,536m container cap), Gotenberg's ~2.5 GB image and Chromium allow-list, the worker's BullMQ healthcheck, `init: true`, no host bindings for datastores, the Worker → Funnel → Caddy `127.0.0.1:8088` edge, and the nine named volumes. |
-| [`docker-compose.yml`](../../docker-compose.yml) | The developer stack: images and ports, the optional profiles (opensearch, searxng, mailpit, keycloak, gotenberg, learner), the absence of a heap cap on dev ArcadeDB, `host.docker.internal` for a host Ollama in the learner container. |
+| [`docker-compose.yml`](../../docker-compose.yml) | The shared service definitions: images, volumes, healthchecks, the optional profiles (opensearch, searxng, mailpit, keycloak, gotenberg, learner), and — since #1705 — no host bindings at all. |
+| [`docker-compose.dev.yml`](../../docker-compose.dev.yml) | The dev-only overlay: the datastore host bindings on loopback (postgres 5432, redis 6379, minio 9000/9001, arcadedb 2480/2424, opensearch 9200, searxng 8888→8080). |
 | [`Caddyfile`](../../Caddyfile) | Routes (`/api/*` strip, `/.well-known/oauth-*`, `/<bucket>/*` → MinIO with the signed Host, `/git/*`, `/admin/*`, SSR fallback), `auto_https off`, plain HTTP `:80`, and the `EDGE_SECRET` header-trust block. |
 | [`.env.production.example`](../../.env.production.example) | Required vs optional keys, `AUTH_MODE=api-key`, `AUTH_SSO_ENABLED=false`, `MAIL_TRANSPORT=log`, `COMPOSE_PROFILES=gotenberg,opensearch`, `FULLTEXT_PROVIDER=opensearch`, `WEB_SEARCH_URL`, `WEB_ACCESS_MODE=open`, `EMBEDDINGS_PROVIDER=openai-compatible`, `EMBEDDINGS_MODEL=bge-m3`, `EMBEDDINGS_DIM=1024`, `SEARCH_MIN_COSINE=0.4`, `SETTINGS_ENCRYPTION_KEY`, the GitHub App and Figma/Plaud blocks, `S3_PUBLIC_ENDPOINT`, `API_PUBLIC_URL`. |
 | [`.env.example`](../../.env.example) | The dev defaults: `EMBEDDINGS_PROVIDER=stub` at 384 with its measured 49% recall@1, `AUTH_MODE=none`, `MAIL_TRANSPORT=log`, `FULLTEXT_PROVIDER=none`, `WEB_ACCESS_MODE=off`, `ASSISTANT_PROVIDER=none`, every optional feature off. |

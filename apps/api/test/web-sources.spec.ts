@@ -29,11 +29,12 @@ const fetchMock = vi.mocked(safeFetch);
 const URL_MD = 'https://docs.example.com/guide/getting-started.md';
 
 function ctx(credential: string | null = null) {
+  const settings = { url: URL_MD };
   return {
     connectorId: 'c1',
     workspaceId: 'w1',
-    config: { url: URL_MD },
-    pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig({ url: URL_MD }).parsers },
+    config: settings,
+    pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig(settings).parsers },
     credential,
     onStage: async () => undefined,
     debug: () => undefined,

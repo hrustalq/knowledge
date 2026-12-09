@@ -151,22 +151,21 @@ describe('combineLayers', () => {
 });
 
 describe('githubRepoAcl', () => {
-  const ctx = (): ConnectorContext =>
-    ({
+  const ctx = (): ConnectorContext => {
+    const settings = { repoUrl: 'https://github.com/acme/handbook' };
+    return {
       connectorId: 'c',
       workspaceId: 'w',
-      config: { repoUrl: 'https://github.com/acme/handbook' },
-      pipeline: {
-        source: 'legacy',
-        parsers: pipelineFromConfig({ repoUrl: 'https://github.com/acme/handbook' }).parsers,
-      },
+      config: settings,
+      pipeline: { source: 'legacy', parsers: pipelineFromConfig(settings).parsers },
       credential: 'token',
       onStage: async () => undefined,
       debug: () => undefined,
       allowPrivate: false,
       userId: null,
       locale: 'en',
-    }) as ConnectorContext;
+    } as ConnectorContext;
+  };
   const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
 
   beforeEach(() => {

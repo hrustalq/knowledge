@@ -389,17 +389,31 @@ export class IngestionProcessor extends WorkerHost implements OnModuleInit {
       //     code the page documents. A branch revision declares nothing until it
       //     merges. Recording may throw (the job retries); the edge rebuild is
       //     non-fatal, because the next codebase pull rebuilds them anyway.
+      //
+      //     #1703: the rebuild is per binding — the connectors the declaration
+      //     left and joined, not the whole workspace — so a page that moved
+      //     between connectors drops its edge from the old one and gains it on
+      //     the new one in the same job. A declaration that resolves to no
+      //     connector rebuilds none and keeps its warning.
       if (live) {
-        const changed = await this.components.record({
+        const { connectorIds } = await this.components.record({
           workspaceId: revision.document.workspaceId,
           documentId: revision.documentId,
           revisionId: revision.id,
           title: revision.document.title,
+          projectId: revision.document.projectId,
           frontmatter: parsed.data ?? {},
         });
-        if (changed) {
+        for (const connectorId of connectorIds) {
           await this.components
-            .rebuild(revision.document.workspaceId)
+            .rebuildConnector(connectorId)
+            .then(({ warnings }) => {
+              // No run row here: the ingestion job is not a connector run, so
+              // the warnings a pull would show on its run are logged instead.
+              for (const warning of warnings) {
+                this.logger.warn(`Code builder ${warning.builder} skipped: ${warning.error}`);
+              }
+            })
             .catch((e) => this.logger.warn(`Code edge rebuild failed (non-fatal): ${(e as Error).message}`));
         }
       }

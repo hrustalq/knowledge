@@ -503,10 +503,29 @@ export class ConnectorSyncService {
     await this.rebuildCodeEdges(row, warnings);
   }
 
-  /** Re-resolve component declarations and rebuild the workspace's `code` edges (#236). */
+  /**
+   * Re-resolve the pulled connector's declarations and rebuild that connector's
+   * `code` edges (#236, #1703).
+   *
+   * Scoped to the connector: it is the binding whose head moved, and the other
+   * bindings in the workspace rebuild on their own pulls. The other direction
+   * is handled by ingestion — a declaration that moves between connectors
+   * returns both ids there, so neither side keeps a stale edge.
+   */
   private async rebuildCodeEdges(row: Connector, warnings: RunWarning[]): Promise<void> {
     try {
-      await this.components.rebuild(row.workspaceId);
+      const { warnings: builderWarnings } = await this.components.rebuildConnector(row.id);
+      // A selected builder this image cannot run, or one whose edges were
+      // refused, rides the run: the alternative is a graph that is quietly
+      // missing a binding's edges.
+      for (const warning of builderWarnings) {
+        pushWarning(
+          warnings,
+          null,
+          null,
+          t('connector.warning.codebase.builderFailed', { builder: warning.builder, error: warning.error }),
+        );
+      }
     } catch (err) {
       const message = errorText(err);
       this.logger.warn(`code edges for workspace ${row.workspaceId} failed: ${message}`);

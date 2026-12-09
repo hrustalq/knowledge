@@ -9,6 +9,7 @@ import { stringArray } from '@knowledge/utils/string-array';
 import { aclAdmits, UNFILTERED, type DocumentAclFilter } from '../common/document-acl.js';
 import { VOICE_EMBEDDING_DIM } from '../voice/voice.constants.js';
 import { ArcadeClient, ignoreMissingType } from './arcade.client.js';
+import { type CodeEdge, codeEdgeProblem, usageSnippet } from './code-edge.js';
 import { EntityAliasService } from './entity-alias.service.js';
 import {
   asOfChunkClause,
@@ -175,19 +176,6 @@ interface NeighbourRow {
   distance: number;
 }
 
-/** A code edge's provenance: the usage files, cut at a whole path. */
-function usageSnippet(usages: readonly string[], max = 1000): string {
-  const shown: string[] = [];
-  let used = 0;
-  for (const path of usages) {
-    if (shown.length > 0 && used + path.length + 2 > max) break;
-    shown.push(path);
-    used += path.length + 2;
-  }
-  const rest = usages.length - shown.length;
-  return rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', ');
-}
-
 /** Fact classes whose edges belong to one revision and so follow its liveness. */
 const REVISION_SCOPED_EXTRACTORS = ['frontmatter', 'inferred', 'spec'] as const;
 const SCOPED_SQL = `extractor IN [${REVISION_SCOPED_EXTRACTORS.map((e) => `'${e}'`).join(', ')}]`;
@@ -214,6 +202,12 @@ export interface FactInput {
   /** Inferred facts carry their source span (plan.md §5). */
   sourceChunkId?: string;
   snippet?: string;
+  /**
+   * The binding that asserted this edge (#1703). Only `code` facts carry one:
+   * a connector's edge set is replaced whole by its own rebuild, so the
+   * provenance is what lets one binding's rebuild leave another's alone.
+   */
+  connectorId?: string;
   /**
    * Whether the edge belongs to the live projection (#83). Only meaningful
    * for revision-scoped classes (frontmatter / inferred / spec); explicit and
@@ -1348,40 +1342,60 @@ export class GraphService {
   }
 
   /**
-   * Replace every `code` edge in the workspace (#236): a page documenting a
-   * file that imports a declared component `DEPENDS_ON` that component. The
-   * edges are derived from the connectors' import indexes, so they are
-   * document-level (no revision, always live) and owned by nothing but this
-   * method — rebuilt whole after each pull, never edited.
+   * Replace one binding's `code` edges (#236, #1703): a page that uses the code
+   * a declaration covers `DEPENDS_ON` the component — or, from 5.3, `RELATED_TO`
+   * a file or symbol a declaring page names. The edges are derived from the
+   * connector's own import index and declarations, so they are document-level
+   * (no revision, always live), stamped with the asserting `connectorId`, and
+   * owned by nothing but this method — rebuilt whole after each pull, never
+   * edited.
    *
-   * Workspace-wide rather than per connector: a usage page and the component
-   * it depends on may sit behind different connectors' declarations, and a
-   * whole rebuild is a few hundred edges. Two pulls finishing together can
-   * leave a duplicate until the next one; nothing reads a code edge's count.
+   * Scoped to one connector, because that is what a per-binding builder needs:
+   * two connectors may point at the same repository and the same page may be a
+   * candidate for both, so rebuilding A must leave B's edges byte-identical.
+   * `connectorId: null` is the one-time sweep of the pre-5.2 rows no binding
+   * owns (`rebuild(workspaceId)` runs it once; the PR names the command).
+   *
+   * The whole set is validated **before** the DELETE: an invalid edge anywhere
+   * in it would otherwise leave the binding with a partial graph and its
+   * previous edges gone. `createRelationEdge`'s own asserts stay as the last
+   * line of defence.
    *
    * `snippet` carries the provenance: the usage files the edge stands for.
    */
-  async replaceCodeFacts(input: {
-    workspaceId: string;
-    edges: Array<{ documentId: string; title: string; componentKey: string; componentName: string; usages: string[] }>;
-  }): Promise<number> {
-    const { workspaceId } = input;
+  async replaceCodeFacts(input: { workspaceId: string; connectorId: string | null; edges: CodeEdge[] }): Promise<number> {
+    const { workspaceId, connectorId } = input;
     // Folded before the DELETE for the reason `canonicalFacts` gives — though
-    // this DELETE is by extractor, the keys written must be the canonical ones.
+    // this DELETE is by extractor and connector, the keys written must be the
+    // canonical ones.
     const facts = await this.canonicalFacts(
       workspaceId,
-      input.edges.map((e) => ({
-        type: 'DEPENDS_ON',
-        // The page's own spelling, or this rebuild would relabel the vertex the
-        // component page's DESCRIBES edge named.
-        target: { key: normalizeEntityKey(e.componentKey), type: 'component', name: e.componentName },
-        extractor: 'code' as const,
-        confidence: 1,
-        snippet: usageSnippet(e.usages),
-      })),
+      input.edges.map((edge) => {
+        const fact: FactInput = {
+          type: edge.type,
+          target: edge.target,
+          extractor: 'code',
+          confidence: edge.confidence,
+          snippet: edge.snippet,
+          live: true,
+        };
+        if (connectorId !== null) fact.connectorId = connectorId;
+        return fact;
+      }),
     );
+    for (const fact of facts) {
+      const problem = codeEdgeProblem(fact);
+      if (problem !== null) throw new Error(`Code edge refused for connector ${connectorId ?? 'none'}: ${problem}`);
+    }
+    const scope = connectorId === null ? 'connectorId IS NULL' : 'connectorId = :connectorId';
+    const params: Record<string, unknown> = { workspaceId };
+    if (connectorId !== null) params.connectorId = connectorId;
     await this.arcade
-      .command('sql', `DELETE FROM DEPENDS_ON WHERE workspaceId = :workspaceId AND extractor = 'code'`, { workspaceId })
+      .command(
+        'sql',
+        `DELETE FROM DEPENDS_ON WHERE workspaceId = :workspaceId AND extractor = 'code' AND ${scope}`,
+        params,
+      )
       .catch(ignoreMissingType(undefined));
     const titled = new Set<string>();
     for (const [i, fact] of facts.entries()) {
@@ -1605,9 +1619,10 @@ export class GraphService {
           sourceChunkId?: string | null;
           snippet?: string | null;
           live?: boolean | null;
+          connectorId?: string | null;
         } & Partial<EdgeTemporal>>(
           'sql',
-          `SELECT documentId, revisionId, extractor, confidence, sourceChunkId, snippet, live, ${TEMPORAL_COLUMNS} FROM ${type} WHERE workspaceId = :workspaceId AND targetKey = :targetKey`,
+          `SELECT documentId, revisionId, extractor, confidence, sourceChunkId, snippet, live, connectorId, ${TEMPORAL_COLUMNS} FROM ${type} WHERE workspaceId = :workspaceId AND targetKey = :targetKey`,
           { workspaceId, targetKey: from },
         )
         .catch(ignoreMissingType([]));
@@ -1621,18 +1636,22 @@ export class GraphService {
         .catch(ignoreMissingType(undefined));
 
       for (const r of rows) {
-        await this.createRelationEdge(workspaceId, r.documentId, r.revisionId ?? null, {
+        const fact: FactInput = {
           type,
           target: { key: to, type: entityTypeOf(to), name: entityNameOf(to) },
           extractor: r.extractor,
           confidence: r.confidence,
-          ...(r.sourceChunkId ? { sourceChunkId: r.sourceChunkId } : {}),
-          ...(r.snippet ? { snippet: r.snippet } : {}),
           // A retired edge stays retired, and keeps its history (#81), when
           // its target is re-keyed.
           live: r.live !== false,
           temporal: temporalOf(r),
-        });
+        };
+        if (r.sourceChunkId) fact.sourceChunkId = r.sourceChunkId;
+        if (r.snippet) fact.snippet = r.snippet;
+        // A code edge stays its binding's when its target is re-keyed;
+        // otherwise the merge would leave a row the next sweep deletes.
+        if (r.connectorId) fact.connectorId = r.connectorId;
+        await this.createRelationEdge(workspaceId, r.documentId, r.revisionId ?? null, fact);
         moved += 1;
       }
     }
@@ -1661,7 +1680,7 @@ export class GraphService {
     );
     await this.arcade.command(
       'sql',
-      `CREATE EDGE ${fact.type} FROM (SELECT FROM Document WHERE documentId = :documentId) TO (SELECT FROM Entity WHERE entityKey = :key AND workspaceId = :workspaceId) SET workspaceId = :workspaceId, documentId = :documentId, revisionId = :revisionId, live = :live, targetKey = :key, extractor = :extractor, confidence = :confidence, sourceChunkId = :sourceChunkId, snippet = :snippet, ${TEMPORAL_COLUMNS.split(', ').map((c) => `${c} = :${c}`).join(', ')}`,
+      `CREATE EDGE ${fact.type} FROM (SELECT FROM Document WHERE documentId = :documentId) TO (SELECT FROM Entity WHERE entityKey = :key AND workspaceId = :workspaceId) SET workspaceId = :workspaceId, documentId = :documentId, revisionId = :revisionId, live = :live, targetKey = :key, extractor = :extractor, confidence = :confidence, sourceChunkId = :sourceChunkId, snippet = :snippet, connectorId = :connectorId, ${TEMPORAL_COLUMNS.split(', ').map((c) => `${c} = :${c}`).join(', ')}`,
       {
         documentId,
         key: fact.target.key,
@@ -1673,6 +1692,7 @@ export class GraphService {
         confidence: fact.confidence,
         sourceChunkId: fact.sourceChunkId ?? null,
         snippet: fact.snippet ?? null,
+        connectorId: fact.connectorId ?? null,
       },
     );
   }

@@ -211,7 +211,7 @@ describe('IngestionProcessor stamps and reconciles the live projection (#83)', (
       { get: vi.fn((key: string) => (key === 'WEB_BASE_URL' ? 'http://localhost:5173' : 0)) } as never,
       { publish: vi.fn() } as never,
       { enqueue: vi.fn() } as never,
-      { record: vi.fn(async () => false), rebuild: vi.fn() } as never,
+      { record: vi.fn(async () => ({ changed: false, connectorIds: [] })), rebuildConnector: vi.fn(async () => ({ written: 0, warnings: [] })) } as never,
       apiSpecs as never,
       conflicts as never,
       undefined as never,

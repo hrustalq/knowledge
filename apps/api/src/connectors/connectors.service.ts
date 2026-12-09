@@ -7,6 +7,7 @@ import {
   connectorKindInfo,
   CHANGELOG_CONFIG_KEY,
   connectionProviderFor,
+  defaultConnectorBuilders,
   FIGMA_GRANT_CONFIG_KEY,
   FIGMA_HANDLE_CONFIG_KEY,
   GITHUB_INSTALLATION_CONFIG_KEY,
@@ -843,13 +844,19 @@ export class ConnectorsService {
    * re-validates: a row written by an older image must not turn into a refusal
    * on the way out. Anything that is not a stored object (a NULL column, a
    * hand-edited scalar) reads as `null` — the legacy pipeline.
+   *
+   * `builders` is filled on read when a row written before phase 5 has no key,
+   * so the summary has one shape whatever the row's age; the column is never
+   * rewritten.
    */
   private storedPipeline(row: Connector): ConnectorPipeline | null {
     // Only a codebase row may carry one (`setPipeline` refuses the rest), so a
     // value on any other kind is not configuration and never reaches a client.
     if (row.kind !== 'codebase') return null;
     const value = row.pipeline;
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as unknown as ConnectorPipeline) : null;
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+    const pipeline = value as unknown as ConnectorPipeline;
+    return Array.isArray(pipeline.builders) ? pipeline : { ...pipeline, builders: defaultConnectorBuilders() };
   }
 
   private async toSummary(row: Connector): Promise<ConnectorSummary> {

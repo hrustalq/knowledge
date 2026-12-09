@@ -273,7 +273,7 @@ export class PutConnectorPipelineDto implements PutConnectorPipelineRequest {
     additionalProperties: true,
     description:
       'The whole pipeline, or null to fall back to the legacy pipeline derived from config. ' +
-      'Validated against CONNECTOR_PARSERS; unknown ids, versions and keys are refused with a stable reason.',
+      'Validated against CONNECTOR_PARSERS and CONNECTOR_BUILDERS; unknown ids, versions and keys are refused with a stable reason.',
   })
   @ValidateBy({
     name: 'connectorPipeline',

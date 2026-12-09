@@ -10037,6 +10037,34 @@
       "identities"
     ]
   },
+  "ConnectorBuilderId": {
+    "type": "string",
+    "enum": [
+      "knowledge.component-usage",
+      "knowledge.path-mentions",
+      "knowledge.symbol-mentions"
+    ]
+  },
+  "ConnectorBuilderSelection": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "$ref": "#/components/schemas/ConnectorBuilderId"
+      },
+      "version": {
+        "type": "number"
+      },
+      "config": {
+        "type": "object",
+        "additionalProperties": {}
+      }
+    },
+    "required": [
+      "id",
+      "version",
+      "config"
+    ]
+  },
   "ConnectorCapabilities": {
     "type": "object",
     "properties": {
@@ -10391,11 +10419,18 @@
         "items": {
           "$ref": "#/components/schemas/ConnectorParserSelection"
         }
+      },
+      "builders": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectorBuilderSelection"
+        }
       }
     },
     "required": [
       "version",
-      "parsers"
+      "parsers",
+      "builders"
     ]
   },
   "ConnectorResponse": {

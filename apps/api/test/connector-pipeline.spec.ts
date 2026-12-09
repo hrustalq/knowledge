@@ -8,26 +8,31 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CONNECTOR_BUILDER_IDS,
+  CONNECTOR_BUILDERS,
   CONNECTOR_PARSERS,
   CONNECTOR_PIPELINE_VERSION,
   pipelineFromConfig,
   pipelineHash,
   validateConnectorPipeline,
+  type ConnectorBuilderSelection,
   type ConnectorPipeline,
   type ConnectorPipelineResolution,
 } from '@knowledge/contracts';
 
 /**
- * Per-connector pipelines (#1694, feature 91 phase 4.1): the catalogue, the
- * strict validator, the legacy resolver, the hash and `PUT :id/pipeline`.
+ * Per-connector pipelines (#1694, feature 91 phase 4.1) and the relation-builder
+ * catalogue (#1701, phase 5.1): the catalogues, the strict validator, the legacy
+ * resolver, the hash and `PUT :id/pipeline`.
  *
- * What the cases prove, in the issue's own words: every refusal names its
+ * What the cases prove, in the issues' own words: every refusal names its
  * reason and writes nothing; `pipelineFromConfig` maps today's config to the
- * five parsers without inventing a value; the hash ignores key order and moves
- * on a version or config change, and a legacy resolution hashes like the
- * explicit pipeline that selects the same parsers; the route stores a known
- * pipeline, clears with `Prisma.DbNull`, refuses a `markdown-git` connector
- * with `error.connector.pipelineKind`, and a non-admin gets a 403.
+ * five parsers and the component-usage builder without inventing a value; a
+ * stored phase-4 row (no `builders`) resolves to that builder at every read
+ * boundary and its column is never rewritten; the hash ignores key order and
+ * builders, and moves on a parser version or config change; the route stores a
+ * known pipeline, clears with `Prisma.DbNull`, refuses a `markdown-git`
+ * connector with `error.connector.pipelineKind`, and a non-admin gets a 403.
  */
 vi.mock('../src/i18n/t.js', () => ({ t: (key: string, args?: object) => `${key} ${JSON.stringify(args ?? {})}` }));
 
@@ -44,6 +49,9 @@ const CONNECTOR = '99999999-9999-4999-8999-999999999999';
 
 /** The digest of `pipelineFromConfig({})`, verified against Node's crypto — a drift alarm for the catalogue or the hash. */
 const EMPTY_CONFIG_HASH = 'f4b3fcbe8811a13d2681e5a937c97cef9a5d216a4f60187c528a633c5031433f';
+
+/** The builder an absent `builders` key means — the one every phase-4 connector already runs. */
+const COMPONENT_USAGE: ConnectorBuilderSelection = { id: 'knowledge.component-usage', version: 1, config: {} };
 
 const connectorRow = (over: Record<string, unknown> = {}) => ({
   id: CONNECTOR,
@@ -82,8 +90,21 @@ const connectorRow = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-/** The pipeline the route cases store: repo-map with a subdir, plus the required imports parser. */
+/** The pipeline the route cases store: repo-map with a subdir, plus the required imports parser and the default builder. */
 const storedPipeline = (): ConnectorPipeline => ({
+  version: 1,
+  parsers: [
+    { id: 'knowledge.repo-map', version: 1, config: { subdir: 'apps/api' } },
+    { id: 'knowledge.imports', version: 1, config: {} },
+  ],
+  builders: [COMPONENT_USAGE],
+});
+
+/**
+ * A row written before phase 5: the same parsers and no `builders` key. The
+ * column keeps this shape; every read boundary fills the default.
+ */
+const phase4Pipeline = (): Omit<ConnectorPipeline, 'builders'> => ({
   version: 1,
   parsers: [
     { id: 'knowledge.repo-map', version: 1, config: { subdir: 'apps/api' } },
@@ -207,17 +228,68 @@ describe('the parser catalogue (#1694)', () => {
   });
 });
 
+describe('the builder catalogue (#1701)', () => {
+  it('is the three phase-5 builders at version 1, every one opt-in', () => {
+    expect(CONNECTOR_BUILDER_IDS).toEqual([
+      'knowledge.component-usage',
+      'knowledge.path-mentions',
+      'knowledge.symbol-mentions',
+    ]);
+    expect(CONNECTOR_BUILDERS.map((builder) => [builder.id, builder.version, builder.label])).toEqual([
+      ['knowledge.component-usage', 1, 'Component usage'],
+      ['knowledge.path-mentions', 1, 'Path mentions'],
+      ['knowledge.symbol-mentions', 1, 'Symbol mentions'],
+    ]);
+    // Only the mention builders take settings, and both are text: the contract's
+    // `ConnectorConfigField.kind` has no number kind, so 5.3 parses the string.
+    expect(CONNECTOR_BUILDERS.map((builder) => [builder.id, builder.configFields.map((field) => [field.key, field.kind])])).toEqual([
+      ['knowledge.component-usage', []],
+      ['knowledge.path-mentions', [['minSegments', 'text'], ['ignore', 'text']]],
+      ['knowledge.symbol-mentions', []],
+    ]);
+    expect(CONNECTOR_BUILDERS[1]?.configFields).toEqual([
+      {
+        key: 'minSegments',
+        label: 'Minimum segments',
+        kind: 'text',
+        required: false,
+        placeholder: '2',
+        help: 'A path needs at least this many segments to count; default 2.',
+      },
+      {
+        key: 'ignore',
+        label: 'Ignore globs',
+        kind: 'text',
+        required: false,
+        placeholder: '**/generated/**',
+        help: 'Globs to skip, comma- or newline-separated.',
+      },
+    ]);
+  });
+
+  it('describes each builder as the edge it asserts, evidence and all', () => {
+    expect(CONNECTOR_BUILDERS.map((builder) => builder.description)).toEqual([
+      'A page documenting a usage site DEPENDS_ON the component that site uses.',
+      'A declaring page that names a repository path at the head gets a RELATED_TO file:<path> edge. Evidence, never a usage claim.',
+      'A declaring page that names an exported symbol gets a RELATED_TO symbol:<name> edge (component:<key> when the symbol is declared). Evidence, never a usage claim.',
+    ]);
+  });
+});
+
 describe('validateConnectorPipeline (#1694)', () => {
   const selection = (over: Record<string, unknown> = {}) => ({ id: 'knowledge.repo-map', version: 1, config: {}, ...over });
-  // A JSON body cannot carry an inherited key; this pins the guard that refuses one anyway.
-  const inherited = Object.assign(Object.create({ builders: [] }) as Record<string, unknown>, { version: 1, parsers: [selection()] });
+  const builder = (over: Record<string, unknown> = {}) => ({ id: 'knowledge.component-usage', version: 1, config: {}, ...over });
+  // A JSON body cannot carry an inherited key; this pins the guard that refuses
+  // one anyway. The inherited key is unknown, so only the prototype check can
+  // explain the refusal — not the unknown-key loop, which sees own keys only.
+  const inherited = Object.assign(Object.create({ enabled: true }) as Record<string, unknown>, { version: 1, parsers: [selection()] });
 
   it.each([
     ['a non-object', null, 'pipeline-not-object'],
     ['an array', [], 'pipeline-not-object'],
     ['a missing body', undefined, 'pipeline-not-object'],
     ['an object whose key is inherited', inherited, 'pipeline-not-object'],
-    ['an unknown top-level key', { version: 1, parsers: [selection()], builders: [] }, 'pipeline-unknown-key:builders'],
+    ['an unknown top-level key', { version: 1, parsers: [selection()], enabled: true }, 'pipeline-unknown-key:enabled'],
     ['another version', { version: 2, parsers: [selection()] }, 'pipeline-version'],
     ['an empty parser list', { version: 1, parsers: [] }, 'pipeline-empty'],
     ['an unknown id', { version: 1, parsers: [selection({ id: 'knowledge.terraform' })] }, 'pipeline-unknown-parser:knowledge.terraform'],
@@ -238,11 +310,32 @@ describe('validateConnectorPipeline (#1694)', () => {
       'pipeline-unknown-parser:knowledge.terraform',
     ],
     ['a missing required parser', { version: 1, parsers: [{ id: 'knowledge.wiki', version: 1, config: {} }] }, 'pipeline-missing-required:knowledge.repo-map'],
+    // Builders: each refusal has its own stable reason and refuses the whole
+    // pipeline, exactly like a parser's.
+    ['a non-array builders', { version: 1, parsers: [selection()], builders: null }, 'pipeline-builders-not-array'],
+    ['a string builders', { version: 1, parsers: [selection()], builders: 'knowledge.component-usage' }, 'pipeline-builders-not-array'],
+    ['a builder entry that is not an object', { version: 1, parsers: [selection()], builders: [null] }, 'pipeline-invalid-builder'],
+    ['an unknown builder id', { version: 1, parsers: [selection()], builders: [builder({ id: 'knowledge.terraform' })] }, 'pipeline-unknown-builder:knowledge.terraform'],
+    ['an unknown builder version', { version: 1, parsers: [selection()], builders: [builder({ version: 2 })] }, 'pipeline-unknown-builder-version:knowledge.component-usage@2'],
+    // No coercion here either.
+    ['a stringified builder version', { version: 1, parsers: [selection()], builders: [builder({ version: '1' })] }, 'pipeline-unknown-builder-version:knowledge.component-usage@1'],
+    ['an unknown builder selection key', { version: 1, parsers: [selection()], builders: [builder({ enabled: false })] }, 'pipeline-unknown-key:enabled'],
+    ['a non-object builder config', { version: 1, parsers: [selection()], builders: [builder({ config: null })] }, 'pipeline-invalid-builder-config:knowledge.component-usage'],
+    [
+      'a duplicate builder id',
+      { version: 1, parsers: [selection()], builders: [builder(), builder({ config: { minSegments: '3' } })] },
+      'pipeline-duplicate-builder:knowledge.component-usage',
+    ],
+    [
+      'a valid builder beside an unknown id',
+      { version: 1, parsers: [selection()], builders: [builder(), { id: 'knowledge.terraform', version: 1, config: {} }] },
+      'pipeline-unknown-builder:knowledge.terraform',
+    ],
   ] as const)('refuses %s with its stable reason', (_label, value, reason) => {
     expect(validateConnectorPipeline(value)).toEqual({ ok: false, reason });
   });
 
-  it('accepts a known pipeline and fills an omitted config with an empty object', () => {
+  it('accepts a known pipeline, fills an omitted parser config and defaults an omitted builders key', () => {
     const result = validateConnectorPipeline({
       version: 1,
       parsers: [{ id: 'knowledge.repo-map', version: 1, config: { subdir: 'src' } }, { id: 'knowledge.wiki', version: 1 }],
@@ -256,13 +349,53 @@ describe('validateConnectorPipeline (#1694)', () => {
           // An omitted config is stored as `{}` rather than left to a reader.
           { id: 'knowledge.wiki', version: 1, config: {} },
         ],
+        // An omitted builders key is the phase-4 default, not an absence.
+        builders: [COMPONENT_USAGE],
+      },
+    });
+  });
+
+  it('normalises an omitted builders key to exactly the component-usage builder', () => {
+    expect(validateConnectorPipeline({ version: 1, parsers: [selection()] })).toEqual({
+      ok: true,
+      pipeline: { version: 1, parsers: [selection()], builders: [COMPONENT_USAGE] },
+    });
+  });
+
+  it('keeps an explicit empty builders array empty — a connector may run none', () => {
+    expect(validateConnectorPipeline({ version: 1, parsers: [selection()], builders: [] })).toEqual({
+      ok: true,
+      pipeline: { version: 1, parsers: [selection()], builders: [] },
+    });
+  });
+
+  it('accepts all three builders, filling only their omitted config', () => {
+    const result = validateConnectorPipeline({
+      version: 1,
+      parsers: [selection()],
+      builders: [
+        { id: 'knowledge.component-usage', version: 1 },
+        { id: 'knowledge.path-mentions', version: 1, config: { minSegments: '3', ignore: '**/dist/**' } },
+        { id: 'knowledge.symbol-mentions', version: 1, config: {} },
+      ],
+    });
+    expect(result).toEqual({
+      ok: true,
+      pipeline: {
+        version: 1,
+        parsers: [selection()],
+        builders: [
+          COMPONENT_USAGE,
+          { id: 'knowledge.path-mentions', version: 1, config: { minSegments: '3', ignore: '**/dist/**' } },
+          { id: 'knowledge.symbol-mentions', version: 1, config: {} },
+        ],
       },
     });
   });
 });
 
 describe('pipelineFromConfig (#1694)', () => {
-  it('maps today’s config to repo-map + wiki + changelog + api-specs + imports, with only the read values', () => {
+  it('maps today’s config to repo-map + wiki + changelog + api-specs + imports, with only the read values, plus the default builder', () => {
     const pipeline = pipelineFromConfig({
       wiki: 'true',
       changelog: 'true',
@@ -282,16 +415,19 @@ describe('pipelineFromConfig (#1694)', () => {
         { id: 'knowledge.api-specs', version: 1, config: { globs: ['openapi.yaml', 'specs/**/*.json'] } },
         { id: 'knowledge.imports', version: 1, config: {} },
       ],
+      // A legacy connector keeps the edges it derives today, without a rewrite.
+      builders: [COMPONENT_USAGE],
     });
     // The wiki effort and the branch are adapter-side inputs, never parser settings.
     expect(JSON.stringify(pipeline)).not.toContain('low');
     expect(JSON.stringify(pipeline)).not.toContain('main');
   });
 
-  it('leaves wiki and changelog out when their keys are off, keeping the always-on parsers', () => {
+  it('leaves wiki and changelog out when their keys are off, keeping the always-on parsers and the builder', () => {
     const pipeline = pipelineFromConfig({ wiki: 'false', changelog: 'off' });
     expect(pipeline.parsers.map((parser) => parser.id)).toEqual(['knowledge.repo-map', 'knowledge.api-specs', 'knowledge.imports']);
     expect(pipeline.parsers[1]).toEqual({ id: 'knowledge.api-specs', version: 1, config: {} });
+    expect(pipeline.builders).toEqual([COMPONENT_USAGE]);
   });
 
   it('omits an unreadable subdir, maxModules or glob list rather than defaulting it', () => {
@@ -305,20 +441,44 @@ describe('pipelineFromConfig (#1694)', () => {
     expect(pipelineFromConfig({ maxModules: '12abc' }).parsers[0]?.config).toEqual({ maxModules: 12 });
   });
 
-  it('reads a connector with no config at all as the three always-on parsers', () => {
-    expect(pipelineFromConfig(null).parsers.map((parser) => parser.id)).toEqual([
+  it('reads a connector with no config at all as the three always-on parsers and the component-usage builder', () => {
+    const pipeline = pipelineFromConfig(null);
+    expect(pipeline.parsers.map((parser) => parser.id)).toEqual([
       'knowledge.repo-map',
       'knowledge.api-specs',
       'knowledge.imports',
     ]);
+    expect(pipeline.builders).toEqual([COMPONENT_USAGE]);
   });
 });
 
 describe('pipelineHash (#1694)', () => {
-  const resolved = (parsers: ConnectorPipelineResolution['parsers']): ConnectorPipelineResolution => ({ source: 'explicit', parsers });
+  const resolved = (
+    parsers: ConnectorPipelineResolution['parsers'],
+    builders: ConnectorBuilderSelection[] = [COMPONENT_USAGE],
+  ): ConnectorPipelineResolution => ({ source: 'explicit', parsers, builders });
 
   it('is a fixed digest for the empty-config legacy pipeline', () => {
-    expect(pipelineHash({ source: 'legacy', parsers: pipelineFromConfig({}).parsers })).toBe(EMPTY_CONFIG_HASH);
+    // The phase-4 contract: adding builders must not move this digest. If it
+    // does, the hash is reading something it must not.
+    expect(pipelineHash({ source: 'legacy', parsers: pipelineFromConfig({}).parsers, builders: [COMPONENT_USAGE] })).toBe(
+      EMPTY_CONFIG_HASH,
+    );
+  });
+
+  it('does not move on a builders-only difference — builders emit edges, not units', () => {
+    const parsers = pipelineFromConfig({}).parsers;
+    const none: ConnectorPipelineResolution = { source: 'legacy', parsers, builders: [] };
+    const mentions: ConnectorPipelineResolution = {
+      source: 'legacy',
+      parsers,
+      builders: [
+        COMPONENT_USAGE,
+        { id: 'knowledge.path-mentions', version: 1, config: { minSegments: '3', ignore: '**/dist/**' } },
+      ],
+    };
+    expect(pipelineHash(none)).toBe(EMPTY_CONFIG_HASH);
+    expect(pipelineHash(mentions)).toBe(EMPTY_CONFIG_HASH);
   });
 
   it('does not move with config key order or parser order, and does move on a version or a config change', () => {
@@ -348,19 +508,30 @@ describe('pipelineHash (#1694)', () => {
 
   it('hashes a legacy resolution exactly like the explicit pipeline selecting the same parsers', () => {
     const config = { wiki: 'on', changelog: 'on', subdir: 'apps/api', maxModules: '8', apiSpecs: 'openapi.yaml' };
-    const legacy: ConnectorPipelineResolution = { source: 'legacy', parsers: pipelineFromConfig(config).parsers };
+    const legacy: ConnectorPipelineResolution = {
+      source: 'legacy',
+      parsers: pipelineFromConfig(config).parsers,
+      builders: [COMPONENT_USAGE],
+    };
     const explicit: ConnectorPipelineResolution = {
       source: 'explicit',
       parsers: [...pipelineFromConfig(config).parsers].reverse(),
+      // A different builder set on purpose: only the parsers are the plan.
+      builders: [],
     };
     expect(resolvedPipelineHash({ config, pipeline: null })).toBe(pipelineHash(legacy));
-    expect(resolveConnectorPipeline({ config, pipeline: { version: 1, parsers: explicit.parsers } })).toEqual(explicit);
+    // A stored phase-4 row keeps its parsers as stored and gains the default
+    // builders; its hash still equals the legacy resolution's.
+    expect(resolveConnectorPipeline({ config, pipeline: { version: 1, parsers: explicit.parsers } })).toEqual({
+      ...explicit,
+      builders: [COMPONENT_USAGE],
+    });
     expect(pipelineHash(explicit)).toBe(pipelineHash(legacy));
   });
 });
 
 describe('resolveConnectorPipeline (#1694)', () => {
-  it('resolves a NULL column through config and reports it as legacy', () => {
+  it('resolves a NULL column through config and reports it as legacy, builders included', () => {
     const row = { config: { wiki: 'on', subdir: 'src' }, pipeline: null };
     const resolution = resolveConnectorPipeline(row);
     expect(resolution.source).toBe('legacy');
@@ -371,19 +542,42 @@ describe('resolveConnectorPipeline (#1694)', () => {
       'knowledge.imports',
     ]);
     expect(resolution.parsers[0]?.config).toEqual({ subdir: 'src' });
+    expect(resolution.builders).toEqual([COMPONENT_USAGE]);
   });
 
-  it('returns a stored pipeline as-is and reports it as explicit', () => {
+  it('returns a stored pipeline as stored and reports it as explicit', () => {
     const pipeline = storedPipeline();
-    expect(resolveConnectorPipeline({ config: { wiki: 'on' }, pipeline })).toEqual({ source: 'explicit', parsers: pipeline.parsers });
+    expect(resolveConnectorPipeline({ config: { wiki: 'on' }, pipeline })).toEqual({
+      source: 'explicit',
+      parsers: pipeline.parsers,
+      builders: pipeline.builders,
+    });
+  });
+
+  it('defaults an absent builders key on a phase-4 row, without rewriting the row', () => {
+    const row = { config: {}, pipeline: phase4Pipeline() };
+    expect(resolveConnectorPipeline(row)).toEqual({
+      source: 'explicit',
+      parsers: phase4Pipeline().parsers,
+      builders: [COMPONENT_USAGE],
+    });
+    // The resolver reads the column as written; the default exists only in its result.
+    expect(row.pipeline).not.toHaveProperty('builders');
+  });
+
+  it('returns an explicit empty builders list as stored — the opt-out survives the read', () => {
+    const pipeline = { ...phase4Pipeline(), builders: [] };
+    expect(resolveConnectorPipeline({ config: {}, pipeline }).builders).toEqual([]);
   });
 
   it('reads a config that is not an object as no config', () => {
-    expect(resolveConnectorPipeline({ config: 'oops', pipeline: undefined }).parsers.map((parser) => parser.id)).toEqual([
+    const resolution = resolveConnectorPipeline({ config: 'oops', pipeline: undefined });
+    expect(resolution.parsers.map((parser) => parser.id)).toEqual([
       'knowledge.repo-map',
       'knowledge.api-specs',
       'knowledge.imports',
     ]);
+    expect(resolution.builders).toEqual([COMPONENT_USAGE]);
   });
 });
 
@@ -395,6 +589,18 @@ describe('ConnectorSummary.pipeline (#1694)', () => {
     // A value on a kind that cannot read one is not configuration the API hands out.
     const markdown = serviceOver({ connectors: [connectorRow({ kind: 'markdown-git', pipeline: storedPipeline() })] });
     expect((await markdown.service.get(CONNECTOR)).pipeline).toBeNull();
+  });
+
+  it('fills an absent builders key on a phase-4 row, so the summary has one shape', async () => {
+    const phase4 = phase4Pipeline();
+    const { service } = serviceOver({ connectors: [connectorRow({ pipeline: phase4 })] });
+    expect((await service.get(CONNECTOR)).pipeline).toEqual({ ...phase4, builders: [COMPONENT_USAGE] });
+  });
+
+  it('keeps an explicit empty builders list empty — the opt-out is what was stored', async () => {
+    const pipeline = { ...phase4Pipeline(), builders: [] };
+    const { service } = serviceOver({ connectors: [connectorRow({ pipeline })] });
+    expect((await service.get(CONNECTOR)).pipeline).toEqual(pipeline);
   });
 });
 
@@ -416,6 +622,23 @@ describe('PUT /v1/connectors/:id/pipeline (#1694)', () => {
     expect(activity.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'connector.updated', metadata: { title: 'acme/site · Product', fields: ['pipeline'] } }));
   });
 
+  it('stores a phase-4 pipeline exactly as sent and reads it back with the default builder', async () => {
+    const { service, prisma, rows } = serviceOver({ connectors: [connectorRow()] });
+    const { controller } = controllerOver(service);
+    const phase4 = phase4Pipeline();
+
+    const result = await putPipeline(controller, CONNECTOR, { pipeline: phase4 });
+
+    expect(result.status).toBe(200);
+    // The validator accepts an absent `builders`, but the column keeps the
+    // caller's object: no rewrite, no migration.
+    expect(prisma.connector.update.mock.calls[0]?.[0]?.data?.pipeline).toEqual(phase4);
+    expect(rows[0]?.pipeline).not.toHaveProperty('builders');
+    // The read boundary fills it, so the response carries the one shape.
+    const response = 'response' in result ? result.response : null;
+    expect(response?.connector.pipeline).toEqual({ ...phase4, builders: [COMPONENT_USAGE] });
+  });
+
   it('clears with Prisma.DbNull, so the column reads SQL NULL rather than the JSON value null', async () => {
     const { service, prisma, rows } = serviceOver({ connectors: [connectorRow({ pipeline: storedPipeline() })] });
     const { controller } = controllerOver(service);
@@ -430,7 +653,7 @@ describe('PUT /v1/connectors/:id/pipeline (#1694)', () => {
     expect((await service.get(CONNECTOR)).pipeline).toBeNull();
   });
 
-  it('refuses an unknown id or version before any write, leaving the stored row unchanged', async () => {
+  it('refuses an unknown parser or builder before any write, leaving the stored row unchanged', async () => {
     const { service, prisma, rows } = serviceOver({ connectors: [connectorRow({ pipeline: storedPipeline() })] });
     const { controller } = controllerOver(service);
 
@@ -440,9 +663,17 @@ describe('PUT /v1/connectors/:id/pipeline (#1694)', () => {
     const unknownVersion = await putPipeline(controller, CONNECTOR, {
       pipeline: { version: 1, parsers: [{ id: 'knowledge.repo-map', version: 9, config: {} }] },
     });
+    const unknownBuilder = await putPipeline(controller, CONNECTOR, {
+      pipeline: {
+        version: 1,
+        parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }],
+        builders: [{ id: 'knowledge.terraform', version: 1, config: {} }],
+      },
+    });
 
     expect(unknownId).toEqual({ status: 400, reasons: ['pipeline-unknown-parser:knowledge.terraform'] });
     expect(unknownVersion).toEqual({ status: 400, reasons: ['pipeline-unknown-version:knowledge.repo-map@9'] });
+    expect(unknownBuilder).toEqual({ status: 400, reasons: ['pipeline-unknown-builder:knowledge.terraform'] });
     expect(prisma.connector.update).not.toHaveBeenCalled();
     expect(rows[0]?.pipeline).toEqual(storedPipeline());
   });

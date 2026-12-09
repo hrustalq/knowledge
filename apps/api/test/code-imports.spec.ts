@@ -270,7 +270,7 @@ describe('CodebaseAdapter.codeImports', () => {
     expect(index.exports?.some((entry) => entry.names.includes('default'))).toBe(false);
     // A component with no script block still answers its basename; a file the
     // walk never names is absent from the map rather than present with an
-    // empty list, and the store normalizes an absent entry to `[]`.
+    // empty list.
     expect(exported('apps/web/src/components/ui/Tip.vue')).toEqual(['Tip']);
     expect(exported('package.json')).toBeUndefined();
   });

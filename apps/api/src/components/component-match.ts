@@ -108,6 +108,13 @@ export interface CodeConnectorRef {
   id: string;
   /** The connector's `repoUrl`. */
   repoUrl: string;
+  /**
+   * The project the connector's pages land in. A connector and the page that
+   * declares its repository usually sit in the same project, and that is the
+   * preference {@link resolveDeclaration} applies when one repository is
+   * linked more than once (#1703).
+   */
+  projectId: string;
 }
 
 /**
@@ -115,10 +122,19 @@ export interface CodeConnectorRef {
  * connector whose URL ends with it, so `repo`, `owner/repo` and the full URL
  * all work; two matches are as unusable as none, because guessing between them
  * is how a page would end up showing another repository's usages.
+ *
+ * `projectId` is the page's own project (#1703): among the connectors whose
+ * `repoUrl` matches, one in that project wins, and only when none does the
+ * unique workspace match win. This is what keeps a repository linked into
+ * several projects usable — the page resolves to the binding its own project
+ * owns instead of warning. A null `projectId` (a caller with no page behind
+ * it, such as a path lookup) keeps the plain unique-match rule and invents no
+ * preference; two or more matches are still `ambiguous-repository`.
  */
 export function resolveDeclaration(
   block: Pick<ComponentFrontmatter, 'repository' | 'paths'>,
   connectors: readonly CodeConnectorRef[],
+  projectId: string | null = null,
 ): { connectorId: string | null; warning: ComponentDeclarationWarning | null } {
   if (block.paths.length === 0) return { connectorId: null, warning: 'no-paths' };
   if (connectors.length === 0) return { connectorId: null, warning: 'no-connector' };
@@ -132,6 +148,11 @@ export function resolveDeclaration(
     const have = repositorySegments(c.repoUrl);
     return wanted.length > 0 && wanted.length <= have.length && wanted.every((s, i) => have[have.length - wanted.length + i] === s);
   });
+  const local = projectId === null ? matches : matches.filter((c) => c.projectId === projectId);
+  if (local.length === 1) return { connectorId: local[0].id, warning: null };
+  // Two bindings in one project read the same repository: the preference cannot
+  // break that tie, and guessing would be the mistake it exists to avoid.
+  if (local.length > 1) return { connectorId: null, warning: 'ambiguous-repository' };
   if (matches.length === 1) return { connectorId: matches[0].id, warning: null };
   return { connectorId: null, warning: matches.length === 0 ? 'unknown-repository' : 'ambiguous-repository' };
 }

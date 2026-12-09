@@ -12,8 +12,8 @@ ADMIN := bun run --filter @knowledge/admin
 API_EXEC := bunx --no-install --cwd apps/api
 COMPOSE := docker compose
 # The dev stack is the base file plus the dev overlay: since #1705 the base
-# publishes no datastore host ports, and docker-compose.dev.yml carries those
-# bindings. Every infra target names the same pair, or a `down` would leave the
+# publishes no datastore host ports, and docker-compose.dev.yml carries them
+# for dev. Every infra target names the same pair, or a `down` would leave the
 # overlay's mappings unmanaged.
 DEV_COMPOSE := $(COMPOSE) -f docker-compose.yml -f docker-compose.dev.yml
 ENV_FILES := .env apps/api/.env

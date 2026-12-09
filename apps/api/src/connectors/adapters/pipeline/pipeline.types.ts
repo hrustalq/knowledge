@@ -57,7 +57,14 @@ export interface ModuleAnalysis {
 }
 
 /** One file's outline: `undefined` = not source, `null` = unparseable. */
-export type FileOutline = { symbols: CodeSymbol[]; imports: ImportRef[]; exports: string[] } | null | undefined;
+export type FileOutline = {
+  symbols: CodeSymbol[];
+  imports: ImportRef[];
+  /** The names a barrel passes on, `default` included — what `foldReexports` reads. */
+  exports: string[];
+  /** The names a page can name this file's exports by (#1708), `default` excluded. */
+  exported: string[];
+} | null | undefined;
 
 /** The release tags per run — discovery needs them for versions, the pages for ranges. */
 export type TagList = { tags: RepoTag[]; error: string | null };

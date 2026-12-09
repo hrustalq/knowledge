@@ -22,6 +22,7 @@ import { t } from '../../../i18n/t.js';
 import { codeToolDefinitions, SnapshotCodeTools, type CodeToolSnapshot } from '../../code-research/code-tools.js';
 import { extractExportNames, extractImports, extractSymbols } from '../code-symbols.js';
 import type { ConnectorContext, CodeImportIndex, ExternalDocument, ExternalRef } from '../connector.types.js';
+import { publicNames } from '../import-edges.js';
 import { reachableFiles, resolveModuleEdges, type ModuleEdges } from '../import-resolver.js';
 import { OVERVIEW_KEY, buildRepoMap, type RepoMap, type RepoModule } from '../repo-map.js';
 import { blobUrl, downloadRepoArchive, repoHost, type RepoArchive } from '../repo-archive.js';
@@ -365,7 +366,7 @@ interface MergedUnits {
 }
 
 function emptyIndex(): CodeImportIndex {
-  return { headSha: null, edges: [], files: [] };
+  return { headSha: null, edges: [], files: [], exports: [] };
 }
 
 /** A ref from an earlier pipeline carries no owner: its permanent key prefix says who renders it. */
@@ -562,11 +563,11 @@ class Run implements PipelineRun {
     const bytes = files.get(path);
     if (!language || !bytes) return undefined;
     const source = Buffer.from(bytes).toString('utf8');
-    return this.deps.treeSitter.withTree(language, source, (tree) => ({
-      symbols: extractSymbols(language, tree),
-      imports: extractImports(language, tree),
-      exports: extractExportNames(language, tree),
-    }));
+    return this.deps.treeSitter.withTree(language, source, (tree) => {
+      const symbols = extractSymbols(language, tree);
+      const exports = extractExportNames(language, tree);
+      return { symbols, imports: extractImports(language, tree), exports, exported: publicNames(symbols, exports) };
+    });
   }
 
   async flowFiles(entry: string): Promise<string[]> {

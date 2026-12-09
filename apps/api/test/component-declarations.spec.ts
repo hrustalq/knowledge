@@ -367,7 +367,7 @@ describe('ComponentsService.record', () => {
         ),
       },
     };
-    return { svc: new ComponentsService(prisma as never, {} as never), upsert, deleteMany };
+    return { svc: new ComponentsService(prisma as never, {} as never, {} as never), upsert, deleteMany };
   }
   const record = (svc: ComponentsService, projectId = 'p1', fm: Record<string, unknown> = frontmatter) =>
     svc.record({ workspaceId: 'w1', documentId: 'd1', revisionId: 'r2', title: 'Popover', projectId, frontmatter: fm });
@@ -434,7 +434,7 @@ describe('ComponentsService.rebuildConnector', () => {
   ];
   const declaration = (over: Record<string, unknown>) => ({
     workspaceId: 'w1',
-    revisionId: 'r1',
+    revisionId: 'rA',
     componentName: 'Widget',
     repository: 'acme/api',
     symbols: [],
@@ -442,6 +442,13 @@ describe('ComponentsService.rebuildConnector', () => {
     missingPaths: [],
     ...over,
   });
+
+  /** A selection that reads page text: the mention builders, and only them. */
+  const MENTION_PIPELINE = {
+    version: 1,
+    parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }],
+    builders: [{ id: 'knowledge.path-mentions', version: 1, config: {} }],
+  };
 
   /**
    * A stand-in for ArcadeDB that keeps the code-edge rows and applies the
@@ -484,10 +491,29 @@ describe('ComponentsService.rebuildConnector', () => {
     return { arcade, rows };
   }
 
-  function service(connectors: Array<Record<string, unknown>> = connectorRows()) {
+  /** What `code_files` and the page heads hold, per case; the defaults are the sibling-isolation fixture. */
+  interface Options {
+    /** The rows `code_files` answers for connector A. */
+    files?: Array<{ path: string; exports: string[] }>;
+    /** `storage.getObjectText`, by key — the default answers an empty body. */
+    read?: (key: string) => Promise<string>;
+    /** The `document_revisions` rows; `rA` is dA's indexed head, `rB` a draft. */
+    revisions?: Array<{ id: string; s3Key: string; s3VersionId: string | null; status: string }>;
+  }
+
+  function service(connectors: Array<Record<string, unknown>> = connectorRows(), opts: Options = {}) {
     const { arcade, rows } = fakeArcade();
     const aliases = { resolveAll: vi.fn(async (_ws: string, keys: string[]) => keys) };
     const graph = new GraphService(arcade as unknown as ArcadeClient, aliases as unknown as EntityAliasService);
+    const files = opts.files ?? [
+      { path: 'src/widget/index.ts', exports: ['Widget'] },
+      { path: 'src/app/util.ts', exports: ['slugify'] },
+    ];
+    const revisions = opts.revisions ?? [
+      { id: 'rA', s3Key: 'docs/dA.md', s3VersionId: null, status: 'indexed' },
+      { id: 'rB', s3Key: 'docs/dB.md', s3VersionId: null, status: 'draft' },
+    ];
+    const read = vi.fn(opts.read ?? (async () => ''));
     const prisma = {
       connector: {
         findUnique: vi.fn(async ({ where }: { where: { id: string } }) => connectors.find((c) => c.id === where.id) ?? null),
@@ -497,14 +523,25 @@ describe('ComponentsService.rebuildConnector', () => {
         findMany: vi.fn(async () => [
           // Both pages declare the same repository; each project owns one binding.
           declaration({ documentId: 'dA', componentKey: 'component:widget', paths: ['src/widget/'], document: { projectId: 'p1' } }),
-          declaration({ documentId: 'dB', componentKey: 'component:card', paths: ['src/card/'], document: { projectId: 'p2' } }),
+          declaration({
+            documentId: 'dB',
+            revisionId: 'rB',
+            componentKey: 'component:card',
+            paths: ['src/card/'],
+            document: { projectId: 'p2' },
+          }),
         ]),
         update: vi.fn(async () => undefined),
       },
       codeFile: {
-        findMany: vi.fn(async ({ where }: { where: { connectorId: string } }) => [
-          { path: where.connectorId === 'A' ? 'src/widget/index.ts' : 'src/card/Card.vue' },
-        ]),
+        findMany: vi.fn(async ({ where }: { where: { connectorId: string } }) =>
+          where.connectorId === 'A' ? files : [{ path: 'src/card/Card.vue', exports: [] }],
+        ),
+      },
+      documentRevision: {
+        findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+          revisions.filter((revision) => where.id.in.includes(revision.id)),
+        ),
       },
       codeImport: {
         findMany: vi.fn(async ({ where }: { where: { connectorId: string } }) => [
@@ -527,7 +564,8 @@ describe('ComponentsService.rebuildConnector', () => {
         ]),
       },
     };
-    return { svc: new ComponentsService(prisma as never, graph as never), rows };
+    const storage = { getObjectText: read };
+    return { svc: new ComponentsService(prisma as never, graph as never, storage as never), rows, read };
   }
 
   it('leaves a sibling binding’s rows byte-identical, even when both read one repository', async () => {
@@ -554,15 +592,16 @@ describe('ComponentsService.rebuildConnector', () => {
     await svc.rebuildConnector('A');
     expect(aRows()).toHaveLength(1);
 
-    // A phase-5 selection this image has no implementation for: 5.3 lands it.
+    // An id this image does not implement — the catalogue ships three, and a
+    // stored row written by a later image is the only way to name a fourth.
     connectors[0].pipeline = {
       version: 1,
       parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }],
-      builders: [{ id: 'knowledge.path-mentions', version: 1, config: {} }],
+      builders: [{ id: 'knowledge.not-a-builder', version: 1, config: {} }],
     };
     expect(await svc.rebuildConnector('A')).toEqual({
       written: 0,
-      warnings: [{ builder: 'knowledge.path-mentions', error: 'not implemented in this image' }],
+      warnings: [{ builder: 'knowledge.not-a-builder', error: 'not implemented in this image' }],
     });
     expect(aRows()).toEqual([]);
 
@@ -573,5 +612,45 @@ describe('ComponentsService.rebuildConnector', () => {
     connectors[0].pipeline = { version: 1, parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }], builders: [] };
     expect(await svc.rebuildConnector('A')).toEqual({ written: 0, warnings: [] });
     expect(aRows()).toEqual([]);
+  });
+
+  it('loads page text only for a selection that asks for it, and writes its mention edges', async () => {
+    const connectors = connectorRows(MENTION_PIPELINE);
+    // Frontmatter is not a mention: only the body after the `---` block counts.
+    const { svc, rows, read } = service(connectors, {
+      read: async () => '---\ntitle: src/app/ignored.ts\n---\nThe flow ends in `src/app/util.ts`.',
+    });
+    expect(await svc.rebuildConnector('A')).toEqual({ written: 1, warnings: [] });
+    // One read: only dA declares A, and only its indexed head is opened.
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledWith('docs/dA.md', null);
+    expect(rows.filter((r) => r.connectorId === 'A').map((r) => [r.documentId, r.type, r.key, r.params.snippet])).toEqual([
+      ['dA', 'RELATED_TO', 'file:src/app/util.ts', 'The flow ends in `src/app/util.ts`.'],
+    ]);
+
+    // A component-usage-only selection reads no page text at all — the default
+    // for every connector whose pipeline predates the mention builders.
+    connectors[0].pipeline = null;
+    const plain = service(connectors);
+    await plain.svc.rebuildConnector('A');
+    expect(plain.read).not.toHaveBeenCalled();
+  });
+
+  it('does not open a head that is not indexed', async () => {
+    const { svc, read } = service(connectorRows(MENTION_PIPELINE), {
+      revisions: [{ id: 'rA', s3Key: 'docs/dA.md', s3VersionId: null, status: 'draft' }],
+    });
+    expect(await svc.rebuildConnector('A')).toEqual({ written: 0, warnings: [] });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('degrades a failed read to no mention edges, never a failed rebuild', async () => {
+    const { svc, read } = service(connectorRows(MENTION_PIPELINE), {
+      read: async () => {
+        throw new Error('object store down');
+      },
+    });
+    expect(await svc.rebuildConnector('A')).toEqual({ written: 0, warnings: [] });
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });

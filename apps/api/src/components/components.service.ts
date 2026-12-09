@@ -1,12 +1,33 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { ComponentDeclarationView, ComponentDeclarationWarning } from '@knowledge/contracts';
-import { readComponentFrontmatter } from '../common/frontmatter.js';
-import { runBuilders, type BuilderModule, type BuilderPage, type BuilderWarning } from '../connectors/builders/index.js';
+import { parseMarkdown, readComponentFrontmatter } from '../common/frontmatter.js';
+import {
+  builderNeedsPageText,
+  runBuilders,
+  type BuilderModule,
+  type BuilderPage,
+  type BuilderWarning,
+} from '../connectors/builders/index.js';
 import { resolveConnectorPipeline } from '../connectors/pipeline.js';
 import { GraphService } from '../graph/graph.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { StorageService } from '../storage/storage.service.js';
 import { componentKeyFor, missingPaths, resolveDeclaration, type CodeConnectorRef } from './component-match.js';
+
+/**
+ * Page bodies read at once when a selection needs text: enough to keep a
+ * rebuild off the object store's latency, few enough that a workspace of
+ * thousands of pages does not open thousands of sockets.
+ */
+const PAGE_TEXT_CONCURRENCY = 8;
+
+/**
+ * Characters of a page body a mention builder sees. A mention is a token in the
+ * opening prose; past this a page is a document, and parsing it costs more than
+ * the edge it could add.
+ */
+const MAX_PAGE_TEXT = 64_000;
 
 /**
  * A declaration row as the resolution pass reads it: the fields it re-resolves,
@@ -36,6 +57,7 @@ export class ComponentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly graph: GraphService,
+    private readonly storage: StorageService,
   ) {}
 
   /**
@@ -134,6 +156,11 @@ export class ComponentsService {
    * Only edges are scoped — the rows this connector ends up owning are what its
    * builders run over, so a declaration that moved away is no longer in its set
    * and its stale edge goes with the scoped delete.
+   *
+   * Page text is loaded only when the resolved selection contains a builder
+   * that says it reads it (#1708): the mention builders do, and a
+   * component-usage-only pipeline — every connector before phase 5 — still
+   * makes zero storage reads.
    */
   async rebuildConnector(connectorId: string): Promise<{ written: number; warnings: BuilderWarning[] }> {
     const connector = await this.prisma.connector.findUnique({
@@ -145,9 +172,10 @@ export class ComponentsService {
     if (!connector) return { written: 0, warnings: [] };
 
     const { workspaceId } = connector;
+    const builders = resolveConnectorPipeline(connector).builders;
     const rows = await this.resolveDeclarations(workspaceId);
 
-    const [imports, links] = await Promise.all([
+    const [imports, links, files] = await Promise.all([
       this.prisma.codeImport.findMany({
         where: { connectorId: connector.id },
         select: { importerPath: true, importedPath: true, names: true },
@@ -155,6 +183,12 @@ export class ComponentsService {
       this.prisma.connectorLink.findMany({
         where: { connectorId: connector.id, externalId: { startsWith: 'module:' } },
         select: { externalId: true, documentId: true },
+      }),
+      // Every file at the indexed head, with the names it exports: what a
+      // mention can point at. A connector never pulled lists none.
+      this.prisma.codeFile.findMany({
+        where: { connectorId: connector.id },
+        select: { path: true, exports: true },
       }),
     ]);
 
@@ -171,16 +205,19 @@ export class ComponentsService {
       ).map((d) => [d.id, d.title]),
     );
 
-    const pages: BuilderPage[] = rows
-      .filter((row) => row.connectorId === connector.id && titles.has(row.documentId))
-      .map((row) => ({
-        documentId: row.documentId,
-        title: titles.get(row.documentId)!,
-        componentKey: row.componentKey,
-        componentName: row.componentName,
-        paths: row.paths,
-        symbols: row.symbols,
-      }));
+    const declaring = rows.filter((row) => row.connectorId === connector.id && titles.has(row.documentId));
+    const text = builders.some((selection) => builderNeedsPageText(selection.id))
+      ? await this.pageText(declaring.map((row) => [row.documentId, row.revisionId] as const))
+      : new Map<string, string>();
+    const pages: BuilderPage[] = declaring.map((row) => ({
+      documentId: row.documentId,
+      title: titles.get(row.documentId)!,
+      componentKey: row.componentKey,
+      componentName: row.componentName,
+      paths: row.paths,
+      symbols: row.symbols,
+      markdown: text.get(row.documentId) ?? '',
+    }));
     const modules: BuilderModule[] = links
       .filter((link) => titles.has(link.documentId))
       .map((link) => ({
@@ -192,10 +229,11 @@ export class ComponentsService {
     const runs = runBuilders({
       workspaceId,
       connector: { id: connector.id, projectId: connector.projectId },
-      builders: resolveConnectorPipeline(connector).builders,
+      builders,
       pages,
       imports,
       modules,
+      files,
     });
     const warnings: BuilderWarning[] = runs.flatMap((run) =>
       run.warnings.map((error) => ({ builder: run.builder, error })),
@@ -233,6 +271,46 @@ export class ComponentsService {
       warning: (row.warning as ComponentDeclarationWarning | null) ?? (row.connectorId ? null : 'unknown-repository'),
       revisionId: row.revisionId,
     };
+  }
+
+  /**
+   * The head body of each page a mention builder will read, keyed by document
+   * (#1708).
+   *
+   * The declaration's `revisionId` already names the head, so the body is read
+   * where it lives instead of being copied onto the declaration — a copy would
+   * be stale for every page indexed before this session, and there is no
+   * backfill to forget. A missing or non-indexed revision answers no text, and
+   * a storage failure is one warning per rebuild, never a failed rebuild: edges
+   * are derived, and the next rebuild retries.
+   */
+  private async pageText(revisions: ReadonlyArray<readonly [string, string]>): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (revisions.length === 0) return out;
+    const rows = await this.prisma.documentRevision.findMany({
+      where: { id: { in: [...new Set(revisions.map(([, revisionId]) => revisionId))] } },
+      select: { id: true, s3Key: true, s3VersionId: true, status: true },
+    });
+    const heads = new Map(rows.map((row) => [row.id, row]));
+    let unread = 0;
+    for (let i = 0; i < revisions.length; i += PAGE_TEXT_CONCURRENCY) {
+      await Promise.all(
+        revisions.slice(i, i + PAGE_TEXT_CONCURRENCY).map(async ([documentId, revisionId]) => {
+          const head = heads.get(revisionId);
+          if (!head || head.status !== 'indexed') return;
+          try {
+            const body = await this.storage.getObjectText(head.s3Key, head.s3VersionId);
+            out.set(documentId, parseMarkdown(body.slice(0, MAX_PAGE_TEXT)).body);
+          } catch {
+            unread += 1;
+          }
+        }),
+      );
+    }
+    if (unread > 0) {
+      this.logger.warn(`page text unreadable for ${unread} page(s); mention edges were derived from what was read`);
+    }
+    return out;
   }
 
   /** Every file at the connector's indexed head, or null when it was never indexed with its file list. */

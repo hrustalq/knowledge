@@ -27,6 +27,13 @@ in the pull request that introduces them — see
   then links the visible pages outside the request that backlink to it or reference a
   changed API operation. It appears only when there is impact to show, works from the
   recorded page set after merge, and no longer reports an unhelpful embedding-shift score. (#1640)
+- A codebase binding can claim the files and exported symbols its declaring pages name: two
+  opt-in relation builders, `knowledge.path-mentions` and `knowledge.symbol-mentions`, write
+  `RELATED_TO file:<path>` / `symbol:<name>` edges at confidence 0.6 from a page's head text,
+  and the imports parser now records each file's exported names so a symbol mention can match
+  one. Neither builder feeds **Used by** — a mention writes no declaration, import or link
+  row. `make code-edges-rebuild` replaces the edges written before `connectorId` existed and
+  rebuilds every connector's set. (#1708)
 
 ### Fixed
 
@@ -40,6 +47,14 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- Apply the additive `code_files.exports` migration before starting the new API. It needs no
+  backfill — each connector's next pull fills it — and the previous image ignores the column,
+  so a code rollback needs no database change. A binding whose pipeline selects a mention
+  builder reads its declaring pages' head text at rebuild time; nothing is copied onto the
+  declaration. Run `make code-edges-rebuild ARGS="--workspace <id>"` (or with no argument for
+  every workspace) once after the deploy: it sweeps the code edges written before
+  `connectorId` existed and rebuilds each connector's set. `--dry-run` prints the per-workspace
+  connector and declaration counts and writes nothing.
 - Apply the additive nullable `connectors.pipeline` migration before starting the new API. It
   needs no backfill: NULL means the pipeline derived from the connector's settings, which is what
   every existing row does, and the previous image ignores the column, so a code rollback needs no

@@ -270,7 +270,7 @@ export const CONNECTOR_BUILDERS: readonly ConnectorBuilderInfo[] = [
 /**
  * One builder selected on a binding. `version` must equal the catalogue's
  * version for the id; `config` is the builder's own settings, parsed by the
- * builder in session 5.3, not by this module.
+ * builder, not by this module.
  */
 export interface ConnectorBuilderSelection {
   id: ConnectorBuilderId;
@@ -314,8 +314,9 @@ export interface ConnectorPipelineResolution {
   parsers: ConnectorParserSelection[];
   /**
    * The builders the binding runs, defaulted to `[knowledge.component-usage]`
-   * when neither the stored pipeline nor a phase-4 row named any. Session
-   * 5.2's builder host reads this; nothing executes it yet.
+   * when neither the stored pipeline nor a phase-4 row named any. The builder
+   * host (`ComponentsService.rebuildConnector`) runs this selection on every
+   * rebuild, in stored order.
    */
   builders: ConnectorBuilderSelection[];
 }
@@ -327,7 +328,8 @@ export type ConnectorPipelineValidation =
 
 /**
  * The keys a stored pipeline may carry. `builders` is stored and validated
- * here; the connector-scoped graph writer reads it from session 5.2.
+ * here; the connector-scoped graph writer runs it through the builder host on
+ * every rebuild.
  */
 const PIPELINE_KEYS: readonly string[] = ['version', 'parsers', 'builders'];
 /** The keys one parser or builder selection may carry. */

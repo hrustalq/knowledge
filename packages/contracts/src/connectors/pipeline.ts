@@ -233,7 +233,8 @@ function unknownKey(value: Record<string, unknown>, allowed: readonly string[]):
  * - `pipeline-missing-required:<id>` — a required parser left out.
  *
  * It returns the known parser's own version rather than the caller's, so a
- * caller cannot store `"1"` where the catalogue says `1`.
+ * caller cannot store `"1"` where the catalogue says `1`. A version is not
+ * coerced: the string `"1"` is refused as an unknown version, not read as `1`.
  */
 export function validateConnectorPipeline(value: unknown): ConnectorPipelineValidation {
   if (!isRecord(value)) return { ok: false, reason: 'pipeline-not-object' };

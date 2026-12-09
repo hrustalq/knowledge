@@ -222,6 +222,8 @@ describe('validateConnectorPipeline (#1694)', () => {
     ['an empty parser list', { version: 1, parsers: [] }, 'pipeline-empty'],
     ['an unknown id', { version: 1, parsers: [selection({ id: 'knowledge.terraform' })] }, 'pipeline-unknown-parser:knowledge.terraform'],
     ['an unknown version', { version: 1, parsers: [selection({ version: 2 })] }, 'pipeline-unknown-version:knowledge.repo-map@2'],
+    // No coercion: the string is an unknown version, never read as the number.
+    ['a stringified version', { version: 1, parsers: [selection({ version: '1' })] }, 'pipeline-unknown-version:knowledge.repo-map@1'],
     ['an unknown selection key', { version: 1, parsers: [selection({ enabled: false })] }, 'pipeline-unknown-key:enabled'],
     ['a non-object config', { version: 1, parsers: [selection({ config: null })] }, 'pipeline-invalid-config:knowledge.repo-map'],
     [
@@ -229,12 +231,18 @@ describe('validateConnectorPipeline (#1694)', () => {
       { version: 1, parsers: [selection(), selection({ config: { subdir: 'src' } })] },
       'pipeline-duplicate-parser:knowledge.repo-map',
     ],
+    // No partial acceptance: one bad selection refuses the whole pipeline.
+    [
+      'a valid selection beside an unknown id',
+      { version: 1, parsers: [selection(), { id: 'knowledge.terraform', version: 1, config: {} }] },
+      'pipeline-unknown-parser:knowledge.terraform',
+    ],
     ['a missing required parser', { version: 1, parsers: [{ id: 'knowledge.wiki', version: 1, config: {} }] }, 'pipeline-missing-required:knowledge.repo-map'],
   ] as const)('refuses %s with its stable reason', (_label, value, reason) => {
     expect(validateConnectorPipeline(value)).toEqual({ ok: false, reason });
   });
 
-  it('accepts a known pipeline and stores the catalogue’s own version, not the caller’s spelling', () => {
+  it('accepts a known pipeline and fills an omitted config with an empty object', () => {
     const result = validateConnectorPipeline({
       version: 1,
       parsers: [{ id: 'knowledge.repo-map', version: 1, config: { subdir: 'src' } }, { id: 'knowledge.wiki', version: 1 }],
@@ -314,7 +322,7 @@ describe('pipelineHash (#1694)', () => {
   });
 
   it('does not move with config key order or parser order, and does move on a version or a config change', () => {
-    const one = resolved([
+    const base = resolved([
       { id: 'knowledge.repo-map', version: 1, config: { subdir: 'src', maxModules: 8 } },
       { id: 'knowledge.imports', version: 1, config: {} },
     ]);
@@ -322,14 +330,20 @@ describe('pipelineHash (#1694)', () => {
       { id: 'knowledge.imports', version: 1, config: {} },
       { id: 'knowledge.repo-map', version: 1, config: { maxModules: 8, subdir: 'src' } },
     ]);
-    expect(pipelineHash(reordered)).toBe(pipelineHash(one));
+    expect(pipelineHash(reordered)).toBe(pipelineHash(base));
 
-    expect(pipelineHash(resolved([{ id: 'knowledge.repo-map', version: 2, config: { subdir: 'src', maxModules: 8 } }]))).not.toBe(
-      pipelineHash(one),
-    );
-    expect(pipelineHash(resolved([{ id: 'knowledge.repo-map', version: 1, config: { subdir: 'lib', maxModules: 8 } }]))).not.toBe(
-      pipelineHash(one),
-    );
+    // The probes keep the same membership, so only the version or the config can
+    // explain the delta — a one-parser pipeline would move for membership alone.
+    const versionBump = resolved([
+      { id: 'knowledge.repo-map', version: 2, config: { subdir: 'src', maxModules: 8 } },
+      { id: 'knowledge.imports', version: 1, config: {} },
+    ]);
+    const configChanged = resolved([
+      { id: 'knowledge.repo-map', version: 1, config: { subdir: 'lib', maxModules: 8 } },
+      { id: 'knowledge.imports', version: 1, config: {} },
+    ]);
+    expect(pipelineHash(versionBump)).not.toBe(pipelineHash(base));
+    expect(pipelineHash(configChanged)).not.toBe(pipelineHash(base));
   });
 
   it('hashes a legacy resolution exactly like the explicit pipeline selecting the same parsers', () => {

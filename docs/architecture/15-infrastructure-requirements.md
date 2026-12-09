@@ -219,10 +219,10 @@ The **serving** deployment is the Mac mini Docker stack — this repo's
 `docker-compose.yml` plus `docker-compose.prod.yml`, and the `Caddyfile` —
 reached through the Tailscale Funnel name
 `eldars-mac-mini.tail92dbf3.ts.net` (Funnel → Caddy on `127.0.0.1:8088`). The
-base carries the service definitions and publishes no host port; the prod file
-adds none for the datastores, so production publishes no datastore port in
-**either file order** — the base cannot re-add what it no longer has. The k3s
-shape below is **retained design**, not what is serving.
+base carries the service definitions and publishes no datastore port; the prod
+file adds none for the datastores either, so production publishes no datastore
+port in **either file order** — the base cannot re-add what it no longer has.
+The k3s shape below is **retained design**, not what is serving.
 
 > **2026-12-02 — serving shape corrected.** Cloudflare answered **Error 1016**
 > (origin DNS error) for `knowledge.hrustalq.dev` on 2026-11-30 because the
@@ -648,8 +648,8 @@ those are the five things to put in a backup today.
 | File | Facts taken from it |
 | --- | --- |
 | [`docker-compose.prod.yml`](../../docker-compose.prod.yml) | The production service list, image pins and digests, `COMPOSE_PROFILES` behaviour, JVM flags (`-Xmx1g` ArcadeDB, `-Xms512m -Xmx512m` OpenSearch, 1,536m container cap), Gotenberg's ~2.5 GB image and Chromium allow-list, the worker's BullMQ healthcheck, `init: true`, no host bindings for datastores, the Worker → Funnel → Caddy `127.0.0.1:8088` edge, and the nine named volumes. |
-| [`docker-compose.yml`](../../docker-compose.yml) | The shared service definitions: images, volumes, healthchecks, the optional profiles (opensearch, searxng, mailpit, keycloak, gotenberg, learner), and — since #1705 — no host bindings at all. |
-| [`docker-compose.dev.yml`](../../docker-compose.dev.yml) | The dev-only overlay: the host bindings it adds, on loopback (postgres 5432, redis 6379, minio 9000/9001, arcadedb 2480/2424, opensearch 9200, searxng 8888→8080). mailpit, keycloak and gotenberg keep theirs in the base file. |
+| [`docker-compose.yml`](../../docker-compose.yml) | The shared service definitions: images, volumes, healthchecks, the optional profiles (opensearch, searxng, mailpit, keycloak, gotenberg, learner); no datastore host bindings since #1705 (mailpit, keycloak and gotenberg still publish their own). |
+| [`docker-compose.dev.yml`](../../docker-compose.dev.yml) | The dev-only overlay: the datastore host bindings it adds, on loopback (postgres 5432, redis 6379, minio 9000/9001, arcadedb 2480/2424, opensearch 9200, searxng 8888→8080). |
 | [`Caddyfile`](../../Caddyfile) | Routes (`/api/*` strip, `/.well-known/oauth-*`, `/<bucket>/*` → MinIO with the signed Host, `/git/*`, `/admin/*`, SSR fallback), `auto_https off`, plain HTTP `:80`, and the `EDGE_SECRET` header-trust block. |
 | [`.env.production.example`](../../.env.production.example) | Required vs optional keys, `AUTH_MODE=api-key`, `AUTH_SSO_ENABLED=false`, `MAIL_TRANSPORT=log`, `COMPOSE_PROFILES=gotenberg,opensearch`, `FULLTEXT_PROVIDER=opensearch`, `WEB_SEARCH_URL`, `WEB_ACCESS_MODE=open`, `EMBEDDINGS_PROVIDER=openai-compatible`, `EMBEDDINGS_MODEL=bge-m3`, `EMBEDDINGS_DIM=1024`, `SEARCH_MIN_COSINE=0.4`, `SETTINGS_ENCRYPTION_KEY`, the GitHub App and Figma/Plaud blocks, `S3_PUBLIC_ENDPOINT`, `API_PUBLIC_URL`. |
 | [`.env.example`](../../.env.example) | The dev defaults: `EMBEDDINGS_PROVIDER=stub` at 384 with its measured 49% recall@1, `AUTH_MODE=none`, `MAIL_TRANSPORT=log`, `FULLTEXT_PROVIDER=none`, `WEB_ACCESS_MODE=off`, `ASSISTANT_PROVIDER=none`, every optional feature off. |

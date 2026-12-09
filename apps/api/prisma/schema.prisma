@@ -2411,6 +2411,13 @@ model Connector {
   /// repo/branch/subdir. Shape is validated per kind by the adapter.
   config Json @default("{}")
 
+  /// The binding's pipeline (#1694, docs/features/91): versioned, ordered parser
+  /// selections and their config, written only by `PUT /v1/connectors/:id/pipeline`.
+  /// null = the legacy pipeline derived from `config`, which is every connector
+  /// created before phase 4 and the rollback story. Additive, never backfilled;
+  /// only `codebase` may carry one.
+  pipeline Json?
+
   /// Where pulled pages land. project_id carries a real FK like documents does;
   /// parent_id does not, mirroring documents.parent_id.
   projectId String  @map("project_id") @db.Uuid

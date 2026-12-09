@@ -10347,6 +10347,57 @@
       "createdAt"
     ]
   },
+  "ConnectorParserId": {
+    "type": "string",
+    "enum": [
+      "knowledge.repo-map",
+      "knowledge.wiki",
+      "knowledge.changelog",
+      "knowledge.api-specs",
+      "knowledge.imports"
+    ]
+  },
+  "ConnectorParserSelection": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "$ref": "#/components/schemas/ConnectorParserId"
+      },
+      "version": {
+        "type": "number"
+      },
+      "config": {
+        "type": "object",
+        "additionalProperties": {}
+      }
+    },
+    "required": [
+      "id",
+      "version",
+      "config"
+    ]
+  },
+  "ConnectorPipeline": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "number",
+        "enum": [
+          1
+        ]
+      },
+      "parsers": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectorParserSelection"
+        }
+      }
+    },
+    "required": [
+      "version",
+      "parsers"
+    ]
+  },
   "ConnectorResponse": {
     "type": "object",
     "properties": {
@@ -11114,6 +11165,14 @@
       "scopePaused": {
         "type": "boolean"
       },
+      "pipeline": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConnectorPipeline"
+          }
+        ],
+        "nullable": true
+      },
       "hasWebhookSecret": {
         "type": "boolean"
       },
@@ -11171,6 +11230,7 @@
       "scopeId",
       "scopeName",
       "scopePaused",
+      "pipeline",
       "hasWebhookSecret",
       "webhookPath",
       "capabilities",

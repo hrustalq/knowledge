@@ -4433,6 +4433,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connectors/{id}/pipeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the connector's pipeline; null restores the legacy derivation from config */
+        put: operations["ConnectorsController_setPipeline"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connectors/{id}": {
         parameters: {
             query?: never;
@@ -11112,6 +11129,12 @@ export interface components {
             /** @enum {string} */
             type: "PAUSE" | "RESUME" | "FILL" | "NEXT" | "CANCEL" | "APPROVE_ALL";
         };
+        PutConnectorPipelineDto: {
+            /** @description The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS; unknown ids, versions and keys are refused with a stable reason. */
+            pipeline: {
+                [key: string]: unknown;
+            } | null;
+        };
         UpdateConnectorDto: {
             name?: string;
             /** Format: uuid */
@@ -15187,6 +15210,20 @@ export interface components {
             lastPushedAt: string | null;
             createdAt: string;
         };
+        /** @enum {string} */
+        ConnectorParserId: "knowledge.repo-map" | "knowledge.wiki" | "knowledge.changelog" | "knowledge.api-specs" | "knowledge.imports";
+        ConnectorParserSelection: {
+            id: components["schemas"]["ConnectorParserId"];
+            version: number;
+            config: {
+                [key: string]: unknown;
+            };
+        };
+        ConnectorPipeline: {
+            /** @enum {number} */
+            version: 1;
+            parsers: components["schemas"]["ConnectorParserSelection"][];
+        };
         ConnectorResponse: {
             connector: components["schemas"]["ConnectorSummary"];
         };
@@ -15367,6 +15404,7 @@ export interface components {
             scopeId: string | null;
             scopeName: string | null;
             scopePaused: boolean;
+            pipeline: components["schemas"]["ConnectorPipeline"] | null;
             hasWebhookSecret: boolean;
             webhookPath: string | null;
             capabilities: components["schemas"]["ConnectorCapabilities"];
@@ -34949,6 +34987,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectorRunEventResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorsController_setPipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutConnectorPipelineDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

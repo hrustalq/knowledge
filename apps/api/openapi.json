@@ -24619,6 +24619,80 @@
         ]
       }
     },
+    "/v1/connectors/{id}/pipeline": {
+      "put": {
+        "operationId": "ConnectorsController_setPipeline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutConnectorPipelineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Replace the connector's pipeline; null restores the legacy derivation from config",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
     "/v1/connectors/{id}": {
       "get": {
         "operationId": "ConnectorsController_get",
@@ -55016,6 +55090,20 @@
           "type"
         ]
       },
+      "PutConnectorPipelineDto": {
+        "type": "object",
+        "properties": {
+          "pipeline": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS; unknown ids, versions and keys are refused with a stable reason."
+          }
+        },
+        "required": [
+          "pipeline"
+        ]
+      },
       "UpdateConnectorDto": {
         "type": "object",
         "properties": {
@@ -69749,6 +69837,57 @@
           "createdAt"
         ]
       },
+      "ConnectorParserId": {
+        "type": "string",
+        "enum": [
+          "knowledge.repo-map",
+          "knowledge.wiki",
+          "knowledge.changelog",
+          "knowledge.api-specs",
+          "knowledge.imports"
+        ]
+      },
+      "ConnectorParserSelection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ConnectorParserId"
+          },
+          "version": {
+            "type": "number"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "config"
+        ]
+      },
+      "ConnectorPipeline": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "enum": [
+              1
+            ]
+          },
+          "parsers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorParserSelection"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "parsers"
+        ]
+      },
       "ConnectorResponse": {
         "type": "object",
         "properties": {
@@ -70516,6 +70655,14 @@
           "scopePaused": {
             "type": "boolean"
           },
+          "pipeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorPipeline"
+              }
+            ],
+            "nullable": true
+          },
           "hasWebhookSecret": {
             "type": "boolean"
           },
@@ -70573,6 +70720,7 @@
           "scopeId",
           "scopeName",
           "scopePaused",
+          "pipeline",
           "hasWebhookSecret",
           "webhookPath",
           "capabilities",

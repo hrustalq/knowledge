@@ -534,6 +534,7 @@
     "linkNotFound": "Connector link {id} not found",
     "nameTaken": "A connector named \"{name}\" already exists in this workspace",
     "unknownKind": "\"{kind}\" is not a connector type this workspace can use",
+    "pipelineKind": "Only a codebase connector can carry a pipeline — \"{kind}\" has no repository archive to parse",
     "missingField": "{kind} needs \"{field}\"",
     "credentialRequired": "This connector needs a credential before it can be used",
     "zendeskAgentRequired": "The Zendesk user must be an agent or an admin; an end user cannot read tickets",

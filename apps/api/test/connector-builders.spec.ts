@@ -268,9 +268,11 @@ describe('knowledge.symbol-mentions', () => {
 
   it('skips a name no file exports, a generic word, and a symbol the mentioning page declares itself', () => {
     const own = page({ symbols: ['Locale'], markdown: '`Locale` and `config` and `nothingHere`, plus `Locale` again.' });
-    const [run] = runBuilders(input([select('knowledge.symbol-mentions')], { pages: [own], files: FILES }));
-    // `Locale` is exported but this page declares it; `config` is a generic
-    // word even had some file exported it; `nothingHere` is exported nowhere.
+    // `config` is exported by this file so the generic-word filter, not the
+    // export index, is what drops it; `Locale` is exported but this page
+    // declares it; `nothingHere` is exported nowhere.
+    const files = [{ path: 'src/core/index.ts', exports: [...FILES[0].exports, 'config'] }];
+    const [run] = runBuilders(input([select('knowledge.symbol-mentions')], { pages: [own], files }));
     expect(run.edges).toEqual([]);
   });
 

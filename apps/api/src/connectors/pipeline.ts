@@ -1,4 +1,5 @@
 import {
+  defaultConnectorBuilders,
   pipelineFromConfig,
   pipelineHash,
   type ConnectorPipeline,
@@ -34,13 +35,24 @@ function configOf(row: ConnectorPipelineRow): Record<string, unknown> | null {
  * `PUT /v1/connectors/:id/pipeline`, and nothing else writes the column, so a
  * read does not re-validate and cannot turn a row written by an older image
  * into a refusal.
+ *
+ * `builders` is the one exception: a row written before phase 5 has no key, and
+ * it reads as `[knowledge.component-usage]` — the builder such a connector
+ * already runs — without rewriting the column. An explicit list, empty
+ * included, is returned as stored.
  */
 export function resolveConnectorPipeline(row: ConnectorPipelineRow): ConnectorPipelineResolution {
   const stored = row.pipeline;
   if (stored === null || stored === undefined) {
-    return { source: 'legacy', parsers: pipelineFromConfig(configOf(row)).parsers };
+    const legacy = pipelineFromConfig(configOf(row));
+    return { source: 'legacy', parsers: legacy.parsers, builders: legacy.builders };
   }
-  return { source: 'explicit', parsers: (stored as ConnectorPipeline).parsers };
+  const pipeline = stored as ConnectorPipeline;
+  return {
+    source: 'explicit',
+    parsers: pipeline.parsers,
+    builders: Array.isArray(pipeline.builders) ? pipeline.builders : defaultConnectorBuilders(),
+  };
 }
 
 /**

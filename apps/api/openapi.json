@@ -55097,7 +55097,7 @@
             "type": "object",
             "nullable": true,
             "additionalProperties": true,
-            "description": "The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS; unknown ids, versions and keys are refused with a stable reason."
+            "description": "The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS and CONNECTOR_BUILDERS; unknown ids, versions and keys are refused with a stable reason."
           }
         },
         "required": [
@@ -69527,6 +69527,34 @@
           "identities"
         ]
       },
+      "ConnectorBuilderId": {
+        "type": "string",
+        "enum": [
+          "knowledge.component-usage",
+          "knowledge.path-mentions",
+          "knowledge.symbol-mentions"
+        ]
+      },
+      "ConnectorBuilderSelection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ConnectorBuilderId"
+          },
+          "version": {
+            "type": "number"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "config"
+        ]
+      },
       "ConnectorCapabilities": {
         "type": "object",
         "properties": {
@@ -69881,11 +69909,18 @@
             "items": {
               "$ref": "#/components/schemas/ConnectorParserSelection"
             }
+          },
+          "builders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorBuilderSelection"
+            }
           }
         },
         "required": [
           "version",
-          "parsers"
+          "parsers",
+          "builders"
         ]
       },
       "ConnectorResponse": {

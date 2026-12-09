@@ -11130,7 +11130,7 @@ export interface components {
             type: "PAUSE" | "RESUME" | "FILL" | "NEXT" | "CANCEL" | "APPROVE_ALL";
         };
         PutConnectorPipelineDto: {
-            /** @description The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS; unknown ids, versions and keys are refused with a stable reason. */
+            /** @description The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS and CONNECTOR_BUILDERS; unknown ids, versions and keys are refused with a stable reason. */
             pipeline: {
                 [key: string]: unknown;
             } | null;
@@ -15140,6 +15140,15 @@ export interface components {
             groupCount: number;
             identities: components["schemas"]["ExternalIdentityEntry"][];
         };
+        /** @enum {string} */
+        ConnectorBuilderId: "knowledge.component-usage" | "knowledge.path-mentions" | "knowledge.symbol-mentions";
+        ConnectorBuilderSelection: {
+            id: components["schemas"]["ConnectorBuilderId"];
+            version: number;
+            config: {
+                [key: string]: unknown;
+            };
+        };
         ConnectorCapabilities: {
             pull: boolean;
             push: boolean;
@@ -15223,6 +15232,7 @@ export interface components {
             /** @enum {number} */
             version: 1;
             parsers: components["schemas"]["ConnectorParserSelection"][];
+            builders: components["schemas"]["ConnectorBuilderSelection"][];
         };
         ConnectorResponse: {
             connector: components["schemas"]["ConnectorSummary"];

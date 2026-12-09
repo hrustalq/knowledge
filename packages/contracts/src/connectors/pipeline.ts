@@ -3,8 +3,8 @@
 //
 // One catalogue and one set of pure functions. The API's `PUT :id/pipeline`,
 // the worker's adapter host (session 4.2) and the phase 7 editor all read this
-// module, so they cannot disagree about which parsers exist, what a valid
-// pipeline is, or what the legacy pipeline derived from `config` was.
+// module, so they cannot disagree about which parsers and builders exist, what
+// a valid pipeline is, or what the legacy pipeline derived from `config` was.
 //
 // Nothing here may import Node built-ins or a runtime dependency: the package
 // is buildless and the web bundle imports it too.
@@ -13,9 +13,11 @@
 import type { ConnectorConfigField } from '@knowledge/contracts/connectors';
 
 /**
- * The stored pipeline's format version. A stored pipeline is
- * `{ version: 1, parsers }` and nothing else — a second version is a new
- * format, never a widened first one.
+ * The stored pipeline's format version. Version 1 is
+ * `{ version, parsers, builders }`; `builders` joined additively in phase 5 and
+ * an absent key is defaulted on read, so a row written before it still parses.
+ * A change that cannot read an older row is a second version, never a silent
+ * widening of this one.
  */
 export const CONNECTOR_PIPELINE_VERSION = 1;
 
@@ -172,10 +174,134 @@ export interface ConnectorParserSelection {
   config: Record<string, unknown>;
 }
 
-/** A stored pipeline. `null` on the connector — not `{ parsers: [] }` — means the legacy pipeline. */
+/**
+ * The relation builders that exist in phase 5 (docs/features/91 § Relation
+ * builders). A plugin (phase 6) joins the catalogue only through the registry,
+ * never by an id a caller invents.
+ */
+export const CONNECTOR_BUILDER_IDS = [
+  'knowledge.component-usage',
+  'knowledge.path-mentions',
+  'knowledge.symbol-mentions',
+] as const;
+export type ConnectorBuilderId = (typeof CONNECTOR_BUILDER_IDS)[number];
+
+/**
+ * What a builder contributes: graph edges derived from the pages that declare
+ * the repository. A builder emits no units, which is why its version never
+ * reaches `pipelineHash`.
+ */
+export interface ConnectorBuilderInfo {
+  id: ConnectorBuilderId;
+  /**
+   * The builder's own version. Bumping it re-runs exactly this builder's edges
+   * and leaves every parser's units — and therefore every page — alone.
+   */
+  version: number;
+  label: string;
+  description: string;
+  /**
+   * The builder's own settings, in the `ConnectorConfigField` shape the
+   * settings form already renders. Builders are opt-in, so there is no
+   * `required` flag beside them.
+   */
+  configFields: readonly ConnectorConfigField[];
+}
+
+const COMPONENT_USAGE_BUILDER: ConnectorBuilderInfo = {
+  id: 'knowledge.component-usage',
+  version: 1,
+  label: 'Component usage',
+  description: 'A page documenting a usage site DEPENDS_ON the component that site uses.',
+  configFields: [],
+};
+
+const PATH_MENTIONS_BUILDER: ConnectorBuilderInfo = {
+  id: 'knowledge.path-mentions',
+  version: 1,
+  label: 'Path mentions',
+  description:
+    'A declaring page that names a repository path at the head gets a RELATED_TO file:<path> edge. Evidence, never a usage claim.',
+  configFields: [
+    {
+      key: 'minSegments',
+      label: 'Minimum segments',
+      kind: 'text',
+      required: false,
+      placeholder: '2',
+      help: 'A path needs at least this many segments to count; default 2.',
+    },
+    {
+      key: 'ignore',
+      label: 'Ignore globs',
+      kind: 'text',
+      required: false,
+      placeholder: '**/generated/**',
+      help: 'Globs to skip, comma- or newline-separated.',
+    },
+  ],
+};
+
+const SYMBOL_MENTIONS_BUILDER: ConnectorBuilderInfo = {
+  id: 'knowledge.symbol-mentions',
+  version: 1,
+  label: 'Symbol mentions',
+  description:
+    'A declaring page that names an exported symbol gets a RELATED_TO symbol:<name> edge (component:<key> when the symbol is declared). Evidence, never a usage claim.',
+  configFields: [],
+};
+
+/**
+ * The closed catalogue of built-in relation builders. Ids and versions are
+ * permanent once a connector can store them — the same rule as parsers — and
+ * every builder is opt-in: an empty `builders` list is a connector that runs
+ * none.
+ *
+ * Each entry is declared once above and selected by its own object, so a
+ * selection's version is always the catalogue's version and there is no by-id
+ * lookup that could miss.
+ */
+export const CONNECTOR_BUILDERS: readonly ConnectorBuilderInfo[] = [
+  COMPONENT_USAGE_BUILDER,
+  PATH_MENTIONS_BUILDER,
+  SYMBOL_MENTIONS_BUILDER,
+];
+
+/**
+ * One builder selected on a binding. `version` must equal the catalogue's
+ * version for the id; `config` is the builder's own settings, parsed by the
+ * builder in session 5.3, not by this module.
+ */
+export interface ConnectorBuilderSelection {
+  id: ConnectorBuilderId;
+  version: number;
+  config: Record<string, unknown>;
+}
+
+/**
+ * The builder set an absent `builders` key means, in a fresh array: the
+ * component-usage builder, which is what every phase-4 connector and a
+ * `pipeline = null` binding already runs today. Returning a new array means a
+ * caller cannot mutate the catalogue through the default.
+ */
+export function defaultConnectorBuilders(): ConnectorBuilderSelection[] {
+  return [select(COMPONENT_USAGE_BUILDER)];
+}
+
+/**
+ * A stored pipeline. `null` on the connector — not `{ parsers: [] }` — means
+ * the legacy pipeline.
+ */
 export interface ConnectorPipeline {
   version: typeof CONNECTOR_PIPELINE_VERSION;
   parsers: ConnectorParserSelection[];
+  /**
+   * The relation builders this binding runs. Required on the type even though a
+   * stored input may omit the key: every read boundary normalises it (see
+   * {@link validateConnectorPipeline}), so a reader never branches on its
+   * presence. An empty array is a connector that deliberately runs none.
+   */
+  builders: ConnectorBuilderSelection[];
 }
 
 /**
@@ -186,6 +312,12 @@ export interface ConnectorPipeline {
 export interface ConnectorPipelineResolution {
   source: 'legacy' | 'explicit';
   parsers: ConnectorParserSelection[];
+  /**
+   * The builders the binding runs, defaulted to `[knowledge.component-usage]`
+   * when neither the stored pipeline nor a phase-4 row named any. Session
+   * 5.2's builder host reads this; nothing executes it yet.
+   */
+  builders: ConnectorBuilderSelection[];
 }
 
 /** An accepted pipeline, or the stable machine reason it was refused. */
@@ -193,9 +325,12 @@ export type ConnectorPipelineValidation =
   | { ok: true; pipeline: ConnectorPipeline }
   | { ok: false; reason: string };
 
-/** The keys a stored pipeline may carry. `builders` is phase 5 — a field nothing reads here. */
-const PIPELINE_KEYS: readonly string[] = ['version', 'parsers'];
-/** The keys one parser selection may carry. */
+/**
+ * The keys a stored pipeline may carry. `builders` is stored and validated
+ * here; the connector-scoped graph writer reads it from session 5.2.
+ */
+const PIPELINE_KEYS: readonly string[] = ['version', 'parsers', 'builders'];
+/** The keys one parser or builder selection may carry. */
 const SELECTION_KEYS: readonly string[] = ['id', 'version', 'config'];
 
 /**
@@ -222,19 +357,32 @@ function unknownKey(value: Record<string, unknown>, allowed: readonly string[]):
  * the route surfaces verbatim, so a client can act on it):
  *
  * - `pipeline-not-object` — not a plain object (an array, a string, `null`);
- * - `pipeline-unknown-key:<key>` — a key nothing reads, `builders` included;
+ * - `pipeline-unknown-key:<key>` — a key nothing reads, at the pipeline level
+ *   or inside a selection;
  * - `pipeline-version` — `version` is not {@link CONNECTOR_PIPELINE_VERSION};
  * - `pipeline-empty` — `parsers` is missing, not an array, or empty;
  * - `pipeline-invalid-parser` — an entry that is not an object with a string id;
- * - `pipeline-invalid-config:<id>` — a `config` that is not a plain object;
+ * - `pipeline-invalid-config:<id>` — a parser `config` that is not a plain object;
  * - `pipeline-unknown-parser:<id>` — an id not in {@link CONNECTOR_PARSERS};
- * - `pipeline-unknown-version:<id>@<n>` — a version the catalogue never shipped;
+ * - `pipeline-unknown-version:<id>@<n>` — a parser version the catalogue never shipped;
  * - `pipeline-duplicate-parser:<id>` — the same parser selected twice;
- * - `pipeline-missing-required:<id>` — a required parser left out.
+ * - `pipeline-missing-required:<id>` — a required parser left out;
+ * - `pipeline-builders-not-array` — `builders` is present and not an array;
+ * - `pipeline-invalid-builder` — an entry that is not an object with a string id;
+ * - `pipeline-invalid-builder-config:<id>` — a builder `config` that is not a plain object;
+ * - `pipeline-unknown-builder:<id>` — an id not in {@link CONNECTOR_BUILDERS};
+ * - `pipeline-unknown-builder-version:<id>@<n>` — a builder version the catalogue never shipped;
+ * - `pipeline-duplicate-builder:<id>` — the same builder selected twice.
  *
- * It returns the known parser's own version rather than the caller's, so a
- * caller cannot store `"1"` where the catalogue says `1`. A version is not
- * coerced: the string `"1"` is refused as an unknown version, not read as `1`.
+ * It returns the known parser's or builder's own version rather than the
+ * caller's, so a caller cannot store `"1"` where the catalogue says `1`. A
+ * version is not coerced: the string `"1"` is refused as an unknown version,
+ * not read as `1`.
+ *
+ * An absent `builders` key normalises to `[knowledge.component-usage]`, the
+ * builder every phase-4 connector already runs; an empty array is legal and
+ * means no builder. The route stores the caller's object as sent, so this
+ * normalisation is a read-side guarantee, not a rewrite of the column.
  */
 export function validateConnectorPipeline(value: unknown): ConnectorPipelineValidation {
   if (!isRecord(value)) return { ok: false, reason: 'pipeline-not-object' };
@@ -242,6 +390,8 @@ export function validateConnectorPipeline(value: unknown): ConnectorPipelineVali
   if (topLevel !== null) return { ok: false, reason: `pipeline-unknown-key:${topLevel}` };
   if (value.version !== CONNECTOR_PIPELINE_VERSION) return { ok: false, reason: 'pipeline-version' };
   if (!Array.isArray(value.parsers) || value.parsers.length === 0) return { ok: false, reason: 'pipeline-empty' };
+  const storedBuilders = value.builders;
+  if (storedBuilders !== undefined && !Array.isArray(storedBuilders)) return { ok: false, reason: 'pipeline-builders-not-array' };
 
   const parsers: ConnectorParserSelection[] = [];
   const selected = new Set<ConnectorParserId>();
@@ -261,14 +411,36 @@ export function validateConnectorPipeline(value: unknown): ConnectorPipelineVali
   for (const info of CONNECTOR_PARSERS) {
     if (info.required && !selected.has(info.id)) return { ok: false, reason: `pipeline-missing-required:${info.id}` };
   }
-  return { ok: true, pipeline: { version: CONNECTOR_PIPELINE_VERSION, parsers } };
+
+  const builders: ConnectorBuilderSelection[] = storedBuilders === undefined ? defaultConnectorBuilders() : [];
+  const selectedBuilders = new Set<ConnectorBuilderId>();
+  for (const entry of storedBuilders ?? []) {
+    if (!isRecord(entry) || typeof entry.id !== 'string') return { ok: false, reason: 'pipeline-invalid-builder' };
+    const extra = unknownKey(entry, SELECTION_KEYS);
+    if (extra !== null) return { ok: false, reason: `pipeline-unknown-key:${extra}` };
+    const info = CONNECTOR_BUILDERS.find((builder) => builder.id === entry.id);
+    if (!info) return { ok: false, reason: `pipeline-unknown-builder:${entry.id}` };
+    if (entry.version !== info.version) {
+      return { ok: false, reason: `pipeline-unknown-builder-version:${info.id}@${String(entry.version)}` };
+    }
+    const config = entry.config === undefined ? {} : entry.config;
+    if (!isRecord(config)) return { ok: false, reason: `pipeline-invalid-builder-config:${info.id}` };
+    if (selectedBuilders.has(info.id)) return { ok: false, reason: `pipeline-duplicate-builder:${info.id}` };
+    selectedBuilders.add(info.id);
+    builders.push({ id: info.id, version: info.version, config });
+  }
+  return { ok: true, pipeline: { version: CONNECTOR_PIPELINE_VERSION, parsers, builders } };
 }
 
 /**
  * One selection from the catalogue's own row — the version can only be the
- * parser's, because there is no by-id lookup to miss.
+ * row's, because there is no by-id lookup to miss. Works for a parser and a
+ * builder alike: both catalogues declare an entry once and hand it here.
  */
-function select(info: ConnectorParserInfo, config: Record<string, unknown> = {}): ConnectorParserSelection {
+function select<Info extends { id: string; version: number }>(
+  info: Info,
+  config: Record<string, unknown> = {},
+): { id: Info['id']; version: number; config: Record<string, unknown> } {
   return { id: info.id, version: info.version, config };
 }
 
@@ -332,6 +504,10 @@ export function apiSpecGlobs(config: Record<string, unknown> | null | undefined)
  * and the spec globs (omitted when empty) — so an explicit pipeline built from
  * this resolver hashes identically to the legacy one. The wiki effort and
  * `.knowledge/wiki.yml` stay adapter-side inputs in session 4.2.
+ *
+ * The builder set is `knowledge.component-usage`, the one builder every
+ * phase-4 connector runs today: a legacy resolution keeps its `DEPENDS_ON`
+ * edges without a stored rewrite.
  */
 export function pipelineFromConfig(config: Record<string, unknown> | null | undefined): ConnectorPipeline {
   const source = config ?? {};
@@ -347,7 +523,7 @@ export function pipelineFromConfig(config: Record<string, unknown> | null | unde
   const globs = apiSpecGlobs(source);
   parsers.push(select(API_SPECS_PARSER, globs.length > 0 ? { globs } : {}));
   parsers.push(select(IMPORTS_PARSER));
-  return { version: CONNECTOR_PIPELINE_VERSION, parsers };
+  return { version: CONNECTOR_PIPELINE_VERSION, parsers, builders: defaultConnectorBuilders() };
 }
 
 /**
@@ -447,10 +623,12 @@ function sha256Hex(text: string): string {
  * canonical JSON of the parsers, each reduced to `{ id, version, config }`,
  * sorted by id and with config keys sorted.
  *
- * Only the parsers count, never `source`: a legacy resolution and an explicit
- * pipeline selecting the same parsers are the same plan, which is what makes
- * the feature additive. Key order never moves the hash; a parser version or a
- * parser config change does.
+ * Only the parsers count — never `source`, and never `builders`: a legacy
+ * resolution and an explicit pipeline selecting the same parsers are the same
+ * plan, which is what makes the feature additive, and a builder emits edges,
+ * not units, so a builder change must not re-derive pages (5.3's builder
+ * version bump re-runs only its edges). Key order never moves the hash; a
+ * parser version or a parser config change does.
  */
 export function pipelineHash(resolved: ConnectorPipelineResolution): string {
   const canonical = [...resolved.parsers]

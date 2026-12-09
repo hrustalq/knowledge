@@ -52,6 +52,7 @@ import {
   type SourceRecipeRule,
   type SourceTreeRecipeState,
 } from '@knowledge/contracts'
+import { definedProperties } from '@knowledge/utils/defined-properties'
 import { lineDiff } from '@/core/line-diff'
 import { DiffView, MarkdownView } from '@/entities/document'
 import { api, apiQueryOptions } from '@/shared/api/queries'
@@ -103,9 +104,11 @@ const attention = computed(() => recipeAttention(state.value))
 const canEdit = usePermission('workspace:contribute')
 const selectorsEditable = computed(() => canEdit.value && (tree.value || attention.value === 'held' || attention.value === 'proposal'))
 /** Where the person goes once the recipe is saved: the page, or the tree's root. */
-const home = computed(() =>
-  tree.value ? (treeState.value?.rootDocumentId ? `/documents/${treeState.value.rootDocumentId}` : `/settings/connectors/${id.value}`) : `/documents/${id.value}`,
-)
+const home = computed(() => {
+  if (!tree.value) return `/documents/${id.value}`
+  if (treeState.value?.rootDocumentId) return `/documents/${treeState.value.rootDocumentId}`
+  return `/settings/connectors/${id.value}`
+})
 
 // ---------------------------------------------------------------- the working copy
 
@@ -217,13 +220,13 @@ const BANNER = {
 } as const
 const banner = computed(() => (attention.value ? BANNER[attention.value] : null))
 /** What the recipe card is reading with, as its header's one fact. */
-const readingWith = computed(() =>
-  state.value?.proposal
-    ? t('sources.recipe.rail.proposal')
-    : state.value?.active
-      ? t(state.value.active.connectorScope && !tree.value ? 'sources.recipe.rail.activeTree' : 'sources.recipe.rail.active', { n: state.value.active.version })
-      : t('sources.recipe.rail.implicit'),
-)
+const readingWith = computed(() => {
+  const current = state.value
+  if (current?.proposal) return t('sources.recipe.rail.proposal')
+  if (!current?.active) return t('sources.recipe.rail.implicit')
+  const key = current.active.connectorScope && !tree.value ? 'sources.recipe.rail.activeTree' : 'sources.recipe.rail.active'
+  return t(key, { n: current.active.version })
+})
 
 const busy = ref<'save' | 'dismiss' | 'draft' | null>(null)
 
@@ -281,14 +284,17 @@ async function act(name: NonNullable<typeof busy.value>, run: () => Promise<Docu
   }
 }
 const save = () => {
-  const body = { recipe: cleanRecipe(draft.value), ...(state.value?.proposal ? { proposalId: state.value.proposal.id } : {}) }
+  const body = { recipe: cleanRecipe(draft.value), ...definedProperties({ proposalId: state.value?.proposal?.id }) }
+  let done = 'sources.recipe.saved'
+  if (tree.value) done = 'sources.recipe.treeSaved'
+  else if (state.value?.proposal) done = 'sources.recipe.approved'
   return act(
     'save',
     () =>
       tree.value
         ? api.put('/v1/connectors/{id}/source/recipe', { ...path(), body: { ...body, ...pageArg() } })
         : api.put('/v1/documents/{id}/source/recipe', { ...path(), body }),
-    tree.value ? 'sources.recipe.treeSaved' : state.value?.proposal ? 'sources.recipe.approved' : 'sources.recipe.saved',
+    done,
     true,
   )
 }

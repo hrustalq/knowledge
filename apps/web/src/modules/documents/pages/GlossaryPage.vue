@@ -34,6 +34,7 @@ import type {
   ListGlossaryResponse,
   SuggestGlossaryTermsResponse,
 } from '@knowledge/contracts'
+import { definedProperties } from '@knowledge/utils/defined-properties'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { errorMessage, errorReason } from '@/shared/api/errors'
 import { getProjectId, getWorkspaceId } from '@/shared/api/api'
@@ -154,7 +155,10 @@ const filterAccessors: FilterAccessors<GlossaryTerm> = {
 const query = useQuery(
   computed(() =>
     apiQueryOptions('/v1/glossary', {
-      query: { workspaceId, ...(scopedProjectId.value ? { projectId: scopedProjectId.value } : {}) },
+      query: {
+        workspaceId,
+        ...definedProperties({ projectId: scopedProjectId.value || undefined }),
+      },
     }),
   ),
 )

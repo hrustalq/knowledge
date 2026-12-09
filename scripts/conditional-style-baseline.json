@@ -1544,51 +1544,6 @@
     "src/modules/connectors/pages/OauthLandingPage.vue": {
       "no-nested-ternary": 1
     },
-    "src/modules/documents/components/AskAssistant.vue": {
-      "knowledge/no-complex-conditional": 3,
-      "no-nested-ternary": 1
-    },
-    "src/modules/documents/components/AssistantPanel.vue": {
-      "no-nested-ternary": 2
-    },
-    "src/modules/documents/components/KnowledgeIssuesRail.vue": {
-      "no-nested-ternary": 2
-    },
-    "src/modules/documents/components/ReportIssueDialog.vue": {
-      "knowledge/no-complex-conditional": 5
-    },
-    "src/modules/documents/components/RevisionsView.vue": {
-      "knowledge/no-complex-conditional": 1
-    },
-    "src/modules/documents/components/SharePopover.vue": {
-      "knowledge/no-complex-conditional": 1
-    },
-    "src/modules/documents/model/chat-search-source.ts": {
-      "knowledge/no-complex-conditional": 1
-    },
-    "src/modules/documents/model/source-recipe.ts": {
-      "no-nested-ternary": 1
-    },
-    "src/modules/documents/pages/DocumentDetailPage.vue": {
-      "knowledge/no-complex-conditional": 2,
-      "no-nested-ternary": 7
-    },
-    "src/modules/documents/pages/DocumentsListPage.vue": {
-      "knowledge/no-complex-conditional": 2
-    },
-    "src/modules/documents/pages/GlossaryPage.vue": {
-      "knowledge/no-complex-conditional": 1
-    },
-    "src/modules/documents/pages/LinkSourcePage.vue": {
-      "knowledge/no-complex-conditional": 4
-    },
-    "src/modules/documents/pages/SearchPage.vue": {
-      "knowledge/no-complex-conditional": 1
-    },
-    "src/modules/documents/pages/SourceRecipePage.vue": {
-      "knowledge/no-complex-conditional": 1,
-      "no-nested-ternary": 3
-    },
     "src/modules/editor/components/CollabStatus.vue": {
       "no-nested-ternary": 1
     },

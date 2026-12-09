@@ -55,7 +55,7 @@ describe('ComponentsService.rebuild', () => {
       document: { findMany: vi.fn(async () => []) },
     };
     const graph = { replaceCodeFacts: vi.fn(async () => 0) };
-    return { svc: new ComponentsService(prisma as never, graph as never), update, prisma };
+    return { svc: new ComponentsService(prisma as never, graph as never, { getObjectText: vi.fn() } as never), update, prisma };
   }
   const row = (over: Record<string, unknown> = {}) => ({
     documentId: 'd1',

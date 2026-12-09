@@ -24,6 +24,21 @@ export interface BuilderPage {
   componentName: string;
   paths: string[];
   symbols: string[];
+  /**
+   * The page's head body, frontmatter already stripped (#1708). Empty when the
+   * host did not load text — a selection whose builders do not need it — and
+   * also when the read failed, so a builder must read it as "nothing to claim"
+   * rather than as proof the page is blank.
+   */
+  markdown: string;
+}
+
+/** A file at the connector's indexed head — what a mention can point at. */
+export interface BuilderFile {
+  /** Repo-relative, as `code_files.path` spells it. */
+  path: string;
+  /** The names the file exports at the head, `default` excluded. */
+  exports: string[];
 }
 
 /** A module page at the connector's head — what documents a file no declaration covers. */
@@ -47,6 +62,8 @@ export interface BuilderInput {
   imports: readonly ImportRow[];
   /** The connector's module pages, archived pages already dropped. */
   modules: readonly BuilderModule[];
+  /** Every file at the connector's indexed head, with the names it exports. */
+  files: readonly BuilderFile[];
 }
 
 /**
@@ -61,8 +78,22 @@ export interface BuilderResult {
   warnings: string[];
 }
 
+/**
+ * What both mention builders claim: a statement about the page's text, below
+ * every usage edge's 1. One constant keeps the two comparable, and the extractor
+ * stays `code` because the writer stamps it (docs/features/91, decision 6).
+ */
+export const MENTION_CONFIDENCE = 0.6;
+
 /** One implementation the host can run. The id is the catalogue's, not the implementation's own invention. */
 export interface ConnectorBuilder {
   id: ConnectorBuilderId;
+  /**
+   * Whether this builder reads `BuilderPage.markdown`. The host loads page text
+   * only when a selected implementation says yes (#1708), so a
+   * component-usage-only pipeline — every connector before phase 5 — keeps its
+   * zero storage reads. Absent reads as false.
+   */
+  needsPageText?: boolean;
   build(input: BuilderInput): BuilderResult;
 }

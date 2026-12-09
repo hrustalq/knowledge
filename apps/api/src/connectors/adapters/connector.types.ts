@@ -160,6 +160,13 @@ export interface CodeImportIndex {
    * adapter that cannot list them, and then nothing is ever reported missing.
    */
   files?: string[];
+  /**
+   * The names each file exports at the head (#1708) — what the
+   * `knowledge.symbol-mentions` builder claims a page names. A file with no
+   * public name may be absent; the store writes `[]` for it. Ignored when
+   * `files` is absent: without a file list there is no row to hang them on.
+   */
+  exports?: Array<{ path: string; names: string[] }>;
 }
 
 export interface ConnectorContext {

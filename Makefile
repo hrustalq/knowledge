@@ -201,6 +201,11 @@ page-links-backfill: ## One-time (#673): record the links on every page's indexe
 	$(API) build
 	cd apps/api && node dist/scripts/page-links-backfill.main.js $(ARGS)
 
+.PHONY: code-edges-rebuild
+code-edges-rebuild: ## One-time (#1708): sweep pre-5.2 code edges and rebuild every connector's set. ARGS="--workspace <id>" | "--dry-run"
+	$(API) build
+	cd apps/api && node dist/scripts/code-edges-rebuild.main.js $(ARGS)
+
 .PHONY: clean
 clean: ## Remove build artifacts and turbo cache
 	rm -rf .turbo apps/api/dist apps/web/dist apps/admin/dist

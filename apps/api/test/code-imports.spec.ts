@@ -253,6 +253,28 @@ describe('CodebaseAdapter.codeImports', () => {
     expect(index.edges.some((e) => e.imported.includes('express') || e.imported === e.importer)).toBe(false);
   });
 
+  it('answers each file’s exported names — TS, a single-file component, and Python', async () => {
+    download.mockResolvedValue({ files: files(REPO), skipped: { oversize: 0, binary: 0 }, branch: 'main', headSha: 'abc' });
+    const index = await adapter().codeImports(ctx());
+    const exported = (path: string) => index.exports?.find((entry) => entry.path === path)?.names;
+
+    expect(exported('apps/api/src/users.ts')).toEqual(['UsersService']);
+    expect(exported('apps/web/src/lib/format.ts')).toEqual(['formatBytes', 'formatDate']);
+    // A `<script setup>` block declares nothing tree-sitter can see as an
+    // export; the component name is the name a page imports it by.
+    expect(exported('apps/web/src/components/Popover.vue')).toEqual(['Popover']);
+    // A file the SFC walk does not touch: the language's own export rule.
+    expect(exported('svc/pkg/a.py')).toEqual(['x']);
+    // Re-export aliases and type declarations count; `default` never does.
+    expect(exported('packages/contracts/src/core/index.ts')).toEqual(['HEALTH_FILTERS', 'HealthFilter', 'renamed']);
+    expect(index.exports?.some((entry) => entry.names.includes('default'))).toBe(false);
+    // A component with no script block still answers its basename; a file the
+    // walk never names is absent from the map rather than present with an
+    // empty list.
+    expect(exported('apps/web/src/components/ui/Tip.vue')).toEqual(['Tip']);
+    expect(exported('package.json')).toBeUndefined();
+  });
+
   it('is not capped by the per-module parse sample', async () => {
     const many: Record<string, string> = { ...REPO };
     for (let i = 0; i < 205; i += 1) many[`apps/api/src/gen/f${i}.ts`] = "import { UsersService } from '../users.js';\n";
@@ -276,9 +298,10 @@ describe('CodebaseAdapter.codeImports', () => {
 
 describe('CodeImportsService', () => {
   type Row = { connectorId: string; headSha: string | null; importerPath: string };
+  type FileRow = { connectorId: string; path: string; exports?: string[] };
   function store() {
     let rows: Row[] = [];
-    let paths: Array<{ connectorId: string; path: string }> = [];
+    let paths: FileRow[] = [];
     const tx = {
       codeImport: {
         deleteMany: async ({ where }: { where: { connectorId: string } }) => {
@@ -292,7 +315,7 @@ describe('CodeImportsService', () => {
         deleteMany: async ({ where }: { where: { connectorId: string } }) => {
           paths = paths.filter((r) => r.connectorId !== where.connectorId);
         },
-        createMany: async ({ data }: { data: Array<{ connectorId: string; path: string }> }) => {
+        createMany: async ({ data }: { data: FileRow[] }) => {
           paths.push(...data);
         },
       },
@@ -302,6 +325,9 @@ describe('CodeImportsService', () => {
       service: new CodeImportsService(prisma as never),
       rows: () => rows,
       files: () => paths.map((p) => `${p.connectorId}:${p.path}`),
+      // A row that never received an `exports` write reads `<unset>`, so an
+      // omitted field cannot pass as an empty list.
+      fileExports: () => paths.map((p) => `${p.connectorId}:${p.path}:${p.exports === undefined ? '<unset>' : p.exports.join(',')}`),
     };
   }
   const edge = (importer: string) => ({ importer, imported: 'x.ts', names: [] });
@@ -321,5 +347,18 @@ describe('CodeImportsService', () => {
     expect(files()).toEqual(['c1:b.ts']);
     await service.replace({ id: 'c1', workspaceId: 'w1' }, { headSha: 'c', edges: [] });
     expect(files()).toEqual(['c1:b.ts']);
+  });
+
+  it('writes each file’s exported names, and ignores the map when no file list is supplied', async () => {
+    const { service, fileExports } = store();
+    await service.replace(
+      { id: 'c1', workspaceId: 'w1' },
+      { headSha: 'a', edges: [], files: ['a.ts', 'b.ts'], exports: [{ path: 'a.ts', names: ['B', 'A'] }] },
+    );
+    // A file the map does not name gets an empty list, not a missing row.
+    expect(fileExports()).toEqual(['c1:a.ts:B,A', 'c1:b.ts:']);
+    // An index without a file list writes neither table, so its map is ignored.
+    await service.replace({ id: 'c1', workspaceId: 'w1' }, { headSha: 'b', edges: [], exports: [{ path: 'a.ts', names: ['C'] }] });
+    expect(fileExports()).toEqual(['c1:a.ts:B,A', 'c1:b.ts:']);
   });
 });

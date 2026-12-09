@@ -2,10 +2,19 @@ import type { ConnectorBuilderId, ConnectorBuilderSelection } from '@knowledge/c
 import { errorText } from '@knowledge/utils/error-text';
 import type { ImportRow } from '../../components/component-match.js';
 import { codeEdgeProblem, type CodeEdge } from '../../graph/code-edge.js';
-import type { BuilderModule, BuilderPage, ConnectorBuilder } from './builder.types.js';
+import type { BuilderFile, BuilderModule, BuilderPage, ConnectorBuilder } from './builder.types.js';
 import { componentUsageBuilder } from './component-usage.builder.js';
+import { pathMentionsBuilder } from './path-mentions.builder.js';
+import { symbolMentionsBuilder } from './symbol-mentions.builder.js';
 
-export type { BuilderInput, BuilderModule, BuilderPage, BuilderResult, ConnectorBuilder } from './builder.types.js';
+export type {
+  BuilderFile,
+  BuilderInput,
+  BuilderModule,
+  BuilderPage,
+  BuilderResult,
+  ConnectorBuilder,
+} from './builder.types.js';
 
 /**
  * The builder host (#1703, docs/features/91 § Relation builders).
@@ -13,13 +22,17 @@ export type { BuilderInput, BuilderModule, BuilderPage, BuilderResult, Connector
  * 5.1 shipped the catalogue; this is what runs a binding's selection of it.
  * Every selected id is looked up here and nowhere else, so an id the catalogue
  * knows but this image does not implement is a visible warning, never a silent
- * skip — the mention builders arrive in 5.3 by adding their entry below, and
- * nothing else changes.
+ * skip.
  *
  * The host also owns the one validation every edge passes: a builder's set is
  * refused whole (no partial write) when any edge names a type outside
  * `RELATION_EDGE_TYPES` or a target outside the code layer, and the reason
  * names the edge so an operator can fix the builder or its config.
+ *
+ * It dispatches by id, never by version: a selection's `version` is the
+ * catalogue's promise about the builder's semantics, and edges carry no
+ * version, so a bumped selection re-runs the same implementation and replaces
+ * its own rows with the delete-then-write the writer already does.
  */
 
 /**
@@ -29,7 +42,20 @@ export type { BuilderInput, BuilderModule, BuilderPage, BuilderResult, Connector
  */
 export const BUILDER_IMPLEMENTATIONS: ReadonlyMap<ConnectorBuilderId, ConnectorBuilder> = new Map([
   [componentUsageBuilder.id, componentUsageBuilder],
+  [pathMentionsBuilder.id, pathMentionsBuilder],
+  [symbolMentionsBuilder.id, symbolMentionsBuilder],
 ]);
+
+/**
+ * Whether a selection of `id` needs `BuilderPage.markdown` loaded. The caller
+ * asks before it reads a single page body, so a selection of builders that do
+ * not name it — every pre-phase-5 connector — keeps its zero storage reads.
+ * An id this image does not implement reads as false; it is skipped anyway.
+ */
+export function builderNeedsPageText(id: string): boolean {
+  const builder = BUILDER_IMPLEMENTATIONS.get(id as ConnectorBuilderId);
+  return builder?.needsPageText === true;
+}
 
 /** One builder's outcome: its edges (empty when refused) and why it was skipped. */
 export interface BuilderRun {
@@ -58,6 +84,7 @@ export interface RunBuildersInput {
   pages: readonly BuilderPage[];
   imports: readonly ImportRow[];
   modules: readonly BuilderModule[];
+  files: readonly BuilderFile[];
 }
 
 /**
@@ -89,6 +116,7 @@ export function runBuilders(
         pages: input.pages,
         imports: input.imports,
         modules: input.modules,
+        files: input.files,
       });
     } catch (error) {
       return { builder: selection.id, edges: [], warnings: [`build failed: ${errorText(error)}`] };

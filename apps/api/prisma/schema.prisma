@@ -2790,6 +2790,11 @@ model CodeFile {
   headSha     String?  @map("head_sha")
   /// Repo-relative; includes files the archive skipped for size or for being binary.
   path        String
+  /// The names this file exports at the head, by each language's own rule
+  /// (`default` dropped, a `.vue`/`.svelte` file contributing its basename).
+  /// Filled by the imports parser on every pull; the symbol-mentions builder
+  /// reads it, and an empty array means "nothing this page could name" (#1708).
+  exports     String[] @default([])
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   connector Connector @relation(fields: [connectorId], references: [id], onDelete: Cascade)

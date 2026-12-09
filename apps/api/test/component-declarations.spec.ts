@@ -547,27 +547,31 @@ describe('ComponentsService.rebuildConnector', () => {
   });
 
   it('clears a connector’s rows when its selection yields no edges, and warns about the builder it cannot run', async () => {
-    const pipeline = {
+    const connectors = connectorRows();
+    const { svc, rows } = service(connectors);
+    const aRows = () => rows.filter((r) => r.connectorId === 'A');
+    // Seed the store first: an empty fake would make every clearing case below vacuous.
+    await svc.rebuildConnector('A');
+    expect(aRows()).toHaveLength(1);
+
+    // A phase-5 selection this image has no implementation for: 5.3 lands it.
+    connectors[0].pipeline = {
       version: 1,
       parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }],
-      // A phase-5 selection this image has no implementation for: 5.3 lands it.
       builders: [{ id: 'knowledge.path-mentions', version: 1, config: {} }],
     };
-    const { svc, rows } = service(connectorRows(pipeline));
     expect(await svc.rebuildConnector('A')).toEqual({
       written: 0,
       warnings: [{ builder: 'knowledge.path-mentions', error: 'not implemented in this image' }],
     });
-    expect(rows.filter((r) => r.connectorId === 'A')).toHaveLength(0);
+    expect(aRows()).toEqual([]);
 
-    const seeded = service();
-    await seeded.svc.rebuildConnector('A');
-    expect(seeded.rows.filter((r) => r.connectorId === 'A')).toHaveLength(1);
-    // The same connector, rebuilt with a selection that produces nothing, must
-    // lose its previous row rather than keep a stale edge.
-    const cleared = service(connectorRows({ version: 1, parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }], builders: [] }));
-    const out = await cleared.svc.rebuildConnector('A');
-    expect(out).toEqual({ written: 0, warnings: [] });
-    expect(cleared.rows.filter((r) => r.connectorId === 'A')).toEqual([]);
+    // A connector that deliberately selects no builder clears them the same way.
+    connectors[0].pipeline = null;
+    await svc.rebuildConnector('A');
+    expect(aRows()).toHaveLength(1);
+    connectors[0].pipeline = { version: 1, parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }], builders: [] };
+    expect(await svc.rebuildConnector('A')).toEqual({ written: 0, warnings: [] });
+    expect(aRows()).toEqual([]);
   });
 });

@@ -1756,8 +1756,9 @@ export const SUPERSEDING_CONFLICT_REASONS: readonly ConnectorConflictReason[] = 
 //
 // `API_SPECS_CONFIG_KEY`, `MAX_API_SPEC_GLOBS` and `apiSpecGlobs` live in
 // `./pipeline.ts` since #1694: the legacy pipeline resolver is their second
-// reader, and this module re-exports that file above. The names and behaviour
-// are unchanged.
+// reader. That sub-entry is re-exported from the package's root `src/index.ts`,
+// not from this module (see the note at the top); the names and behaviour are
+// unchanged.
 
 /** `wiki:architecture` — a section's `connector_links` key, and therefore permanent. */
 export function wikiUnitKey(section: WikiPageSection): string {

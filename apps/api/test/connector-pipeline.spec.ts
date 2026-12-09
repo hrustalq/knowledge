@@ -113,7 +113,10 @@ function fakePrisma(seed: Seed = {}) {
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
         const row = connectors.find((c) => c.id === where.id);
         if (!row) throw new Error(`no connector ${where.id}`);
-        Object.assign(row, data);
+        // Model the write, not the call: `Prisma.DbNull` stores SQL NULL, which
+        // reads back as `null` — a fake that kept the sentinel would pass a case
+        // asserting a state PostgreSQL cannot produce.
+        Object.assign(row, data, 'pipeline' in data ? { pipeline: data.pipeline === Prisma.DbNull ? null : data.pipeline } : {});
         return { ...row };
       }),
     },
@@ -161,7 +164,10 @@ function controllerOver(service: InstanceType<typeof ConnectorsService>) {
  */
 async function putPipeline(controller: InstanceType<typeof ConnectorsController>, id: string, body: unknown) {
   const dto = plainToInstance(PutConnectorPipelineDto, body);
-  const errors = await validate(dto);
+  // The global pipe is whitelist + transform (main.ts), with no
+  // skipMissingProperties: an unknown body key is stripped, an absent one reaches
+  // the validator. Mirrored here so the harness cannot pass a body the API refuses.
+  const errors = await validate(dto, { whitelist: true });
   if (errors.length > 0) {
     return { status: 400 as const, reasons: errors.flatMap((error) => Object.values(error.constraints ?? {})) };
   }
@@ -403,8 +409,11 @@ describe('PUT /v1/connectors/:id/pipeline (#1694)', () => {
     const result = await putPipeline(controller, CONNECTOR, { pipeline: null });
 
     expect(result.status).toBe(200);
+    // The write carries the sentinel; the fake stores what PostgreSQL would.
     expect(prisma.connector.update.mock.calls[0]?.[0]?.data?.pipeline).toBe(Prisma.DbNull);
-    expect(rows[0]?.pipeline).toBe(Prisma.DbNull);
+    expect(rows[0]?.pipeline).toBeNull();
+    // And the cleared connector reads back as legacy, not as a stored `null` pipeline.
+    expect((await service.get(CONNECTOR)).pipeline).toBeNull();
   });
 
   it('refuses an unknown id or version before any write, leaving the stored row unchanged', async () => {

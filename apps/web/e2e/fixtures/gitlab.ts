@@ -81,7 +81,11 @@ function projectsUnder(path: string, recursive: boolean): string[] {
 export interface FakeGitlab {
   /** The `site` a connection is created with — `http://gitlab.127.0.0.1.nip.io:<port>`. */
   site: string
-  /** Path and query of every request answered, in order — the gate reads paging off it. */
+  /**
+   * Path and query of every request answered, in order. The gate reads the
+   * `per_page=1` `hasChildren` probes off it — a leaf that draws no expander
+   * because the probe answered empty, not because the client guessed.
+   */
   requests: string[]
   close(): Promise<void>
 }

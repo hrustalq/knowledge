@@ -228,7 +228,11 @@ test('the tree reads one level per request and draws an expander only where upst
   await expect(solo).toBeVisible()
   // The root row means "no filter" and starts selected.
   await expect(roots.getByRole('button', { name: 'All repositories', exact: true })).toHaveAttribute('aria-current', 'true')
-  // `hasChildren` is proved upstream: a leaf draws no expander at all.
+  // `hasChildren` is proved upstream by a `per_page=1` probe per node, and a
+  // leaf draws no expander at all — not a disabled one.
+  const probes = () => fake.requests.filter((request) => request.includes('/subgroups') && request.includes('per_page=1'))
+  await expect.poll(() => probes().some((request) => request.includes('/groups/acme/subgroups'))).toBe(true)
+  await expect.poll(() => probes().some((request) => request.includes('/groups/solo/subgroups'))).toBe(true)
   await expect(acme).toHaveAttribute('aria-expanded', 'false')
   await expect(solo).not.toHaveAttribute('aria-expanded')
 

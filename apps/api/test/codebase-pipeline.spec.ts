@@ -190,7 +190,7 @@ function ctx(config: Record<string, unknown>, pipeline?: ConnectorPipelineResolu
 function explicitLegacy(config: Record<string, unknown>): ConnectorParserSelection[] {
   const parsers = [...pipelineFromConfig(config).parsers];
   const at = parsers.findIndex((parser) => parser.id === 'knowledge.api-specs');
-  parsers.splice(at, 0, { id: 'knowledge.changelog', version: 1, config: {} });
+  parsers.splice(at === -1 ? parsers.length : at, 0, { id: 'knowledge.changelog', version: 1, config: {} });
   return parsers;
 }
 
@@ -375,6 +375,8 @@ describe('CodebaseAdapter through the pipeline host', () => {
     const before = Object.fromEntries((await host().units(ctx(config, { source: 'explicit', parsers: v1 }))).map((ref) => [ref.externalId, ref.version]));
     const after = Object.fromEntries((await host().units(ctx(config, { source: 'explicit', parsers: v2 }))).map((ref) => [ref.externalId, ref.version]));
 
+    expect(before['wiki:architecture']).toBeTypeOf('string');
+    expect(after['wiki:architecture']).toBeTypeOf('string');
     expect(after['wiki:architecture']).not.toBe(before['wiki:architecture']);
     for (const id of [
       'overview',

@@ -204,6 +204,19 @@ const rowCheckbox = (page: Page, label: string) => resourceRows(page).filter({ h
 const scopeCard = (page: Page) =>
   page.getByRole('region', { name: 'Repository scopes' }).getByRole('article').filter({ hasText: 'acme/platform' })
 
+/**
+ * Open the Connections tab and wait for the scopes section. It renders only
+ * after the accounts read and this connection's scope list both answer, and a
+ * cold stack has no five-second guarantee for that pair — so the anchor is the
+ * rendered section, not a longer timeout on every following assertion.
+ */
+async function openScopeSection(page: Page): Promise<Locator> {
+  await page.goto('/settings/connectors?tab=connections')
+  await expect(page.getByRole('heading', { level: 1, name: 'Connectors' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Repository scopes' })).toBeVisible({ timeout: 20_000 })
+  return scopeCard(page)
+}
+
 /** Press Tab until the expression is true; a keyboard walk is a loop, never a fixed count. */
 async function tabUntil(page: Page, expression: string, limit = 80): Promise<void> {
   for (let press = 0; press < limit; press += 1) {
@@ -385,8 +398,7 @@ test('Reconcile now runs the real worker, and the card reports the three childre
   ).json()) as ListConnectorScopesResponse
   expect(scopes.scopes, 'case 3 created the scope this case reconciles').toHaveLength(1)
 
-  await page.goto('/settings/connectors?tab=connections')
-  const card = scopeCard(page)
+  const card = await openScopeSection(page)
   await expect(card).toHaveCount(1)
   await expect(card.getByText('No connectors', { exact: true })).toBeVisible()
   await expect(card.getByText('Never reconciled', { exact: true })).toBeVisible()
@@ -486,8 +498,7 @@ test('the dialog fits 1280 and 390, and the keyboard reaches the tree rows and t
 
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await page.goto('/settings/connectors?tab=connections')
-  const card = scopeCard(page)
+  const card = await openScopeSection(page)
   await expect(card).toBeVisible()
   const box = await card.boundingBox()
   expect(box).not.toBeNull()
@@ -502,8 +513,7 @@ test('Delete asks with the "connectors stay" sentence and leaves the connectors 
   ).json()) as ListConnectorsResponse
   expect(before.connectors).toHaveLength(3)
 
-  await page.goto('/settings/connectors?tab=connections')
-  const card = scopeCard(page)
+  const card = await openScopeSection(page)
   await expect(card).toHaveCount(1)
   await card.getByRole('button', { name: 'Delete acme/platform', exact: true }).click()
 

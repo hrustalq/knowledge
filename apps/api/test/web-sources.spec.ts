@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { pipelineFromConfig } from '@knowledge/contracts';
 
 /**
  * Source-backed pages (#674, phase 1): the `web` adapter and the failure state
@@ -28,10 +29,12 @@ const fetchMock = vi.mocked(safeFetch);
 const URL_MD = 'https://docs.example.com/guide/getting-started.md';
 
 function ctx(credential: string | null = null) {
+  const settings = { url: URL_MD };
   return {
     connectorId: 'c1',
     workspaceId: 'w1',
-    config: { url: URL_MD },
+    config: settings,
+    pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig(settings).parsers },
     credential,
     onStage: async () => undefined,
     debug: () => undefined,

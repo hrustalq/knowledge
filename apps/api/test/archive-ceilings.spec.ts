@@ -1,5 +1,6 @@
 import { zipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
+import { pipelineFromConfig } from '@knowledge/contracts';
 
 /**
  * #1109: an archive is inflated only up to a ceiling, counted from each entry's
@@ -43,17 +44,20 @@ describe('archive ceilings (#1109)', () => {
     const parts = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`repo-main/part-${i}.txt`, new TextEncoder().encode('b'.repeat(900_000))]));
     const zip = zipSync({ 'repo-main/README.md': new TextEncoder().encode('# Hi\n'), ...parts, 'repo-main/big.txt': new Uint8Array(8 * MB) }, { level: 9 });
     vi.mocked(safeFetch).mockImplementation(async () => new Response(zip, { status: 200 }));
-    const repo = (archiveMaxBytes: number) =>
-      downloadRepoArchive({
+    const repo = (archiveMaxBytes: number) => {
+      const settings = { repoUrl: 'https://github.com/o/repo', branch: 'main' };
+      return downloadRepoArchive({
         connectorId: 'c',
         workspaceId: 'w',
-        config: { repoUrl: 'https://github.com/o/repo', branch: 'main' },
+        config: settings,
+        pipeline: { source: 'legacy', parsers: pipelineFromConfig(settings).parsers },
         credential: null,
         onStage: async () => undefined,
         debug: () => undefined,
         allowPrivate: false,
         archiveMaxBytes,
       } as never);
+    };
     await expect(repo(4 * MB)).rejects.toThrow(/inflate/);
     const read = await repo(16 * MB);
     expect([...read.files.keys()].sort()).toEqual(['README.md', ...Object.keys(parts).map((n) => n.slice('repo-main/'.length))].sort());

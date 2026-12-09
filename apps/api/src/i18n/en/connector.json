@@ -51,6 +51,10 @@
       "tagNotFound": "The tag {tag} is no longer in the repository, so its release notes could not be generated.",
       "unavailable": "Release history could not be read: {error}"
     },
+    "pipeline": {
+      "duplicateUnit": "{unit} was emitted by both {first} and {second}; the first parser's page was kept.",
+      "parserDegraded": "{parser} did not run, so its pages were left out: {error}"
+    },
     "apiSpec": {
       "bundled": "Relative $ref files were bundled into this one document.",
       "remote": "{ref} (in {file}) points outside the repository and was not fetched; the spec cannot be imported until it is bundled or removed.",

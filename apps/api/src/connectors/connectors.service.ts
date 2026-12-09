@@ -45,6 +45,7 @@ import { bindConnection, connectionSecret, type ConnectorToken } from './connect
 import { GithubAppService } from './github/github-app.service.js';
 import { FigmaOauthService } from '../embeds/figma-oauth.service.js';
 import { SourceSettingsService } from './source-settings.service.js';
+import { resolveConnectorPipeline } from './pipeline.js';
 import type { ConnectorContext } from './adapters/connector.types.js';
 
 /** Warnings are capped: a run over a 5 000-page space must not write a novel into one row. */
@@ -472,6 +473,9 @@ export class ConnectorsService {
       connectorId: row.id,
       workspaceId: row.workspaceId,
       config: (row.config ?? {}) as Record<string, string>,
+      // Resolved once per context, like `debug`: the row cannot change mid-run,
+      // and the adapter host keys its plan on this resolution.
+      pipeline: resolveConnectorPipeline(row),
       webhookSecret: decryptSecret(row.webhookSecret, this.key, slots.connectorWebhook(row)),
       onStage,
       debug,

@@ -20,8 +20,9 @@ in the pull request that introduces them — see
 - A connector can carry its own **pipeline**: an ordered, versioned selection of parsers
   (`knowledge.repo-map`, `wiki`, `changelog`, `api-specs`, `imports`) stored on the binding and
   edited through `PUT /v1/connectors/:id/pipeline`; `null` keeps today's derivation from the
-  connector settings, and only a `codebase` connector may carry one. Nothing reads the selection
-  yet — the adapter honours it in the next step — so every existing sync is unchanged. (#1694)
+  connector settings, and only a `codebase` connector may carry one. The adapter now runs the
+  selected parsers in order and merges their pages, so a pipeline narrows what a sync derives
+  without changing what a `null` pipeline produces. (#1694, #1696)
 - The merge-request **Knowledge impact** tab names each changed tag and typed relation,
   then links the visible pages outside the request that backlink to it or reference a
   changed API operation. It appears only when there is impact to show, works from the

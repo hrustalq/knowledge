@@ -1,5 +1,6 @@
 import { createVerify, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pipelineFromConfig } from '@knowledge/contracts';
 import { Prisma } from '@prisma/client';
 import { fakeWriteRevision } from './revision-fakes.js';
 
@@ -221,6 +222,7 @@ const ctxFor = (config: Record<string, string> = { folderId: ROOT }): ConnectorC
   connectorId: 'conn-1',
   workspaceId: 'ws-1',
   config,
+  pipeline: { source: 'legacy', parsers: pipelineFromConfig(config).parsers },
   credential: KEY_JSON,
   onStage: async () => undefined,
   debug: () => undefined,

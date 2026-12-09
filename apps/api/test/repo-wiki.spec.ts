@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { effectiveWikiConfig, wikiUnitKey, type WikiSteeringConfig } from '@knowledge/contracts';
+import { effectiveWikiConfig, pipelineFromConfig, wikiUnitKey, type WikiSteeringConfig } from '@knowledge/contracts';
 
 /**
  * The repo wiki's deterministic half (docs/features/46): the steering file, the
@@ -228,10 +228,12 @@ function adapter(maxEffort: 'low' | 'medium' | 'high' = 'medium') {
 
 /** One context = one run; the adapter's caches are keyed on its `config` object. */
 function ctx(config: Record<string, unknown>, userId: string | null = 'u1') {
+  const settings = { repoUrl: 'https://github.com/acme/demo', branch: 'main', ...config };
   return {
     connectorId: 'c1',
     workspaceId: 'w1',
-    config: { repoUrl: 'https://github.com/acme/demo', branch: 'main', ...config },
+    config: settings,
+    pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig(settings).parsers },
     credential: null,
     onStage: async () => undefined,
     debug: () => undefined,
@@ -288,13 +290,15 @@ describe('CodebaseAdapter with the wiki', () => {
     const refs = await units(adapter(), ctx({ wiki: 'on' }));
     expect(refs.map((r) => r.externalId)).toEqual([
       'overview',
-      wikiUnitKey('architecture'),
-      wikiUnitKey('data-flow'),
+      // Parsers run in selection order: the repo map emits the hub and the
+      // modules, then the wiki its sections (both hang under the overview).
       'module:apps/api',
       'module:packages/core',
+      wikiUnitKey('architecture'),
+      wikiUnitKey('data-flow'),
     ]);
     expect(refs.slice(1).every((r) => r.parentExternalId === 'overview')).toBe(true);
-    expect(refs[1].title).toBe('demo — Architecture');
+    expect(refs.find((r) => r.externalId === wikiUnitKey('architecture'))!.title).toBe('demo — Architecture');
   });
 
   it('lets wiki.yml choose the sections and the paths', async () => {

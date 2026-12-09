@@ -9,6 +9,7 @@ import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CodeImportsService } from './code-imports.service.js';
+import { resolveConnectorPipeline } from './pipeline.js';
 import { addToRun, ConnectorsService, MAX_WARNINGS, NO_COUNTS, type RunCounts } from './connectors.service.js';
 import { ConnectorDiscoveryService } from './connector-discovery.service.js';
 import { sha256 } from './connector-markdown.js';
@@ -481,6 +482,12 @@ export class ConnectorSyncService {
     ctx: ConnectorContext,
     warnings: RunWarning[],
   ): Promise<void> {
+    // A pipeline that does not assert imports leaves the previous index alone:
+    // the adapter answers an empty index, and replacing the stored facts with
+    // it would erase what an earlier pull read for a binding that simply
+    // stopped running the parser (#1696).
+    const pipeline = resolveConnectorPipeline(row);
+    if (!pipeline.parsers.some((parser) => parser.id === 'knowledge.imports')) return;
     try {
       const index = await adapter.codeImports!(ctx);
       const rows = await this.codeImports.replace(row, index);

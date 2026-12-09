@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { pipelineFromConfig } from '@knowledge/contracts';
 
 /**
  * OpenAPI URL sources (#674, phase 4).
@@ -29,6 +30,7 @@ const ctx = {
   connectorId: 'c1',
   workspaceId: 'w1',
   config: { url: SPEC_URL },
+  pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig({ url: SPEC_URL }).parsers },
   credential: null,
   onStage: async () => undefined,
   debug: () => undefined,

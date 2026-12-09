@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pipelineFromConfig } from '@knowledge/contracts';
 
 /**
  * Connector ACL mirroring (issue #76, phase 6).
@@ -155,6 +156,10 @@ describe('githubRepoAcl', () => {
       connectorId: 'c',
       workspaceId: 'w',
       config: { repoUrl: 'https://github.com/acme/handbook' },
+      pipeline: {
+        source: 'legacy',
+        parsers: pipelineFromConfig({ repoUrl: 'https://github.com/acme/handbook' }).parsers,
+      },
       credential: 'token',
       onStage: async () => undefined,
       debug: () => undefined,

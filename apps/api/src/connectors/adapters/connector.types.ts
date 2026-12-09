@@ -3,6 +3,7 @@ import type {
   ApiSpecSyntax,
   ConnectorCapabilities,
   ConnectorKind,
+  ConnectorPipelineResolution,
   ExternalAclAudience,
   Locale,
 } from '@knowledge/contracts';
@@ -166,6 +167,17 @@ export interface ConnectorContext {
   workspaceId: string;
   /** Non-secret, kind-specific settings (validated by the adapter's own `fields`). */
   config: Record<string, unknown>;
+  /**
+   * What this connector's row runs (docs/features/91, #1694): the stored
+   * selection (`explicit`), or the derivation its `config` implies (`legacy`).
+   *
+   * Resolved once by the caller (`ConnectorsService.bareContext` calls
+   * `resolveConnectorPipeline(row)`), never by an adapter — the coding adapter
+   * host is the only reader, and the worker's processor and the API both hold a
+   * row rather than a request. Required because a context without it would let
+   * the host silently fall back to a derivation nobody asked for.
+   */
+  pipeline: ConnectorPipelineResolution;
   /** Decrypted for the duration of the call; never persisted or logged. */
   credential: string | null;
   /** The credential is an OAuth access token (a Figma grant, #557), sent as a bearer token. */

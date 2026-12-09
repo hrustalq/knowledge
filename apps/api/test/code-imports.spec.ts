@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { pipelineFromConfig } from '@knowledge/contracts';
 
 /**
  * The code-usage index, phase 1 (#236): import names off real trees, the
@@ -190,10 +191,12 @@ function adapter() {
 }
 
 function ctx() {
+  const settings = { repoUrl: 'https://github.com/acme/demo', branch: 'main' };
   return {
     connectorId: 'c1',
     workspaceId: 'w1',
-    config: { repoUrl: 'https://github.com/acme/demo', branch: 'main' },
+    config: settings,
+    pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig(settings).parsers },
     credential: null,
     onStage: async () => undefined,
     debug: () => undefined,

@@ -15,8 +15,10 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
-import type { KnowledgeIssueKind, ReportKnowledgeIssueResponse } from '@knowledge/contracts'
+import type { KnowledgeIssueEvidence, KnowledgeIssueKind, ReportKnowledgeIssueResponse } from '@knowledge/contracts'
 import { KNOWLEDGE_ISSUE_KINDS } from '@knowledge/contracts'
+import { definedProperties } from '@knowledge/utils/defined-properties'
+import { when } from '@knowledge/utils/when'
 import { errorMessage } from '@/shared/api/errors'
 import { getWorkspaceId } from '@/shared/api/api'
 import { Button } from '@knowledge/ui/button'
@@ -71,18 +73,22 @@ async function submit() {
   sending.value = true
   error.value = null
   try {
-    const evidence = [
-      ...(quote.value.trim() ? [{ quote: quote.value.trim() }] : []),
-      ...(url.value.trim() ? [{ url: url.value.trim() }] : []),
-    ]
+    const trimmedQuote = quote.value.trim()
+    const trimmedUrl = url.value.trim()
+    const trimmedSuggestion = suggestion.value.trim()
+    const evidence: KnowledgeIssueEvidence[] = []
+    if (trimmedQuote) evidence.push({ quote: trimmedQuote })
+    if (trimmedUrl) evidence.push({ url: trimmedUrl })
     const res = await feedback.reportIssue({
       workspaceId: getWorkspaceId(),
       documentId: props.documentId,
-      ...(props.revisionId ? { revisionId: props.revisionId } : {}),
+      ...definedProperties({
+        revisionId: when(props.revisionId, props.revisionId),
+        evidence: when(evidence.length > 0, evidence),
+        suggestedMarkdown: when(trimmedSuggestion, trimmedSuggestion),
+      }),
       kind: kind.value,
       detail: detail.value.trim(),
-      ...(evidence.length ? { evidence } : {}),
-      ...(suggestion.value.trim() ? { suggestedMarkdown: suggestion.value.trim() } : {}),
       surface: 'web',
     })
     open.value = false

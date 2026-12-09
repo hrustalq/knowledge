@@ -80,6 +80,8 @@ import type {
   DocumentWorkflowRunsResponse,
   WorkspaceFeature,
 } from '@knowledge/contracts'
+import { definedProperties } from '@knowledge/utils/defined-properties'
+import { when } from '@knowledge/utils/when'
 import { getWorkspaceId, relativeTime, statusVariant } from '@/shared/api/api'
 import { whenIdle } from '@/shared/utils/hydration'
 import { singleFlight } from '@/shared/utils/single-flight'
@@ -540,13 +542,11 @@ const mayEditBranch = usePermission('branch:edit', pageId, viewingBranch)
  * `revision.*` event for this page; a re-read that answers the same bytes keeps
  * the same object, so the editor below is not rebuilt for nothing.
  */
-const contentAt = computed<ContentAt>(() =>
-  revisionParam.value
-    ? { revision: revisionParam.value }
-    : asOfParam.value
-      ? { asOf: asOfParam.value }
-      : null,
-)
+const contentAt = computed<ContentAt>(() => {
+  if (revisionParam.value) return { revision: revisionParam.value }
+  if (asOfParam.value) return { asOf: asOfParam.value }
+  return null
+})
 const contentQuery = useQuery(computed(() => documentContentQuery(documentId.value, contentAt.value)))
 const content = computed(() => (contentQuery.data.value as DocumentContentResponse | undefined) ?? null)
 const contentError = computed(() => contentQuery.error.value?.message ?? null)
@@ -662,7 +662,10 @@ const threadsBusy = computed(
 /** `resolvable`: a plain comment, or a thread that stays open until resolved. */
 function onCreateThread(body: string, anchor?: ReviewThreadAnchor, resolvable = false) {
   createThread.mutate(
-    { path: { id: documentId.value }, body: { body, resolvable, ...(anchor ? { anchor } : {}) } },
+    {
+      path: { id: documentId.value },
+      body: { body, resolvable, ...definedProperties({ anchor: when(anchor, anchor) }) },
+    },
     { onSuccess: warnMentions, onError: (e) => toast.error(errorMessage(e, t)) },
   )
 }
@@ -670,7 +673,7 @@ function onReply(threadId: string, body: string, replyToId: string | null = null
   replyThread.mutate(
     {
       path: { id: documentId.value, threadId },
-      body: { body, ...(replyToId ? { replyToId } : {}) },
+      body: { body, ...definedProperties({ replyToId: replyToId || undefined }) },
     },
     { onSuccess: warnMentions, onError: (e) => toast.error(errorMessage(e, t)) },
   )
@@ -831,14 +834,16 @@ function documentPreviews() {
     : 0
 
   const connectorLinks = (connectorsPreview.data.value as DocumentConnectorResponse | undefined)?.links
+  let verification: string | null = null
+  if (detail.value) {
+    verification = archived.value
+      ? t('verification.archived.badge')
+      : t(`verification.state.${detail.value.document.verification ?? 'unverified'}`)
+  }
   return {
     // The collapsed row carries the state itself — the one word that decides
     // whether to open it.
-    verification: detail.value
-      ? archived.value
-        ? t('verification.archived.badge')
-        : t(`verification.state.${detail.value.document.verification ?? 'unverified'}`)
-      : null,
+    verification,
     overview: detail.value ? `#${detail.value.revision.revisionNumber}` : null,
     operations: isSpec.value ? String(apiRef.operations.value.length) : null,
     // The collapsed row carries the one fact that decides whether to open it:
@@ -862,27 +867,32 @@ function reviewPreviews() {
 
   const issues = (issuesPreview.data.value as ListKnowledgeIssuesResponse | undefined)?.issues
   const openIssues = issues?.filter((i) => isOpenIssueStatus(i.status)).length ?? 0
-  return {
-    quality: quality.value?.score
-      ? quality.value.stale
-        ? t('quality.rail.previewStale', { n: quality.value.score.overall })
-        : t('quality.rail.preview', { n: quality.value.score.overall })
-      : null,
-    issues: issues ? (openIssues ? t('count.openIssues', { n: openIssues }, openIssues) : t('knowledgeIssue.none')) : null,
-    workflows: workflowRuns
-      ? workflowsAwaiting
-        ? `${workflowsAwaiting} to review`
-        : workflowRuns.length
-          ? t('count.runs', { n: workflowRuns.length }, workflowRuns.length)
-          : 'none'
-      : null,
+  const currentQuality = quality.value
+  let qualityText: string | null = null
+  if (currentQuality?.score) {
+    qualityText = currentQuality.stale
+      ? t('quality.rail.previewStale', { n: currentQuality.score.overall })
+      : t('quality.rail.preview', { n: currentQuality.score.overall })
   }
+  let issuesText: string | null = null
+  if (issues) issuesText = openIssues ? t('count.openIssues', { n: openIssues }, openIssues) : t('knowledgeIssue.none')
+  let workflowsText: string | null = null
+  if (workflowRuns) {
+    if (workflowsAwaiting) workflowsText = `${workflowsAwaiting} to review`
+    else if (workflowRuns.length) workflowsText = t('count.runs', { n: workflowRuns.length }, workflowRuns.length)
+    else workflowsText = 'none'
+  }
+  return { quality: qualityText, issues: issuesText, workflows: workflowsText }
 }
 
 const previewFor = computed<Record<RailWidget, string | null>>(() => {
   const revisions = (revisionsPreview.data.value as ListRevisionsResponse | undefined)?.revisions
   const mrs = (mergeRequestsPreview.data.value as ListMergeRequestsResponse | undefined)?.mergeRequests
   const latest = (activityPreview.data.value as ListActivityResponse | undefined)?.entries?.[0]
+  let graph: string | null = null
+  if (relations.value) {
+    graph = relations.value.length ? t('count.relations', { n: relations.value.length }, relations.value.length) : 'no relations'
+  }
   return {
     ...documentPreviews(),
     revisions: revisions ? t('count.revisions', { n: revisions.length }, revisions.length) : null,
@@ -894,11 +904,7 @@ const previewFor = computed<Record<RailWidget, string | null>>(() => {
       : t('count.threads', { n: unplacedThreads.value.length }, unplacedThreads.value.length),
     insights: insights.value ? t('analytics.viewsCount', { n: insights.value.views }, insights.value.views) : null,
     ...reviewPreviews(),
-    graph: relations.value
-      ? relations.value.length
-        ? t('count.relations', { n: relations.value.length }, relations.value.length)
-        : 'no relations'
-      : null,
+    graph,
     activity: latest ? relativeTime(latest.createdAt) : null,
     'used-by': (() => {
       const u = usagesPreview.data.value as CodeUsagesResponse | undefined

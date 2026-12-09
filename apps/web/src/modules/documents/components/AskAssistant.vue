@@ -18,6 +18,8 @@ import type {
   AssistantAskSource,
   GlossaryTermSuggestion,
 } from '@knowledge/contracts'
+import { definedProperties } from '@knowledge/utils/defined-properties'
+import { when } from '@knowledge/utils/when'
 import { api } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { usePermission } from '@/stores/permissions'
@@ -114,15 +116,17 @@ async function send() {
         workspaceId: getWorkspaceId(),
         documentId: props.documentId,
         question: q,
-        ...(history.length > 0 ? { history } : {}),
+        ...definedProperties({ history: when(history.length > 0, history) }),
       },
       config: { timeout: 0 },
     })
     messages.value.push({
       role: 'assistant',
       content: res.answer,
-      ...(res.enabled ? { question: q } : {}),
-      ...(res.enabled && res.sources.length > 0 ? { sources: res.sources } : {}),
+      ...definedProperties({
+        question: when(res.enabled, q),
+        sources: when(res.enabled && res.sources.length > 0, res.sources),
+      }),
     })
   } catch (e) {
     error.value = (e as Error).message
@@ -145,13 +149,13 @@ async function buildGlossary() {
       body: { workspaceId: getWorkspaceId(), documentId: props.documentId },
       config: { timeout: 0 },
     })
+    let content: string
+    if (!res.enabled) content = t('assistant.disabledForWorkspace')
+    else if (res.suggestions.length === 0) content = t('assistant.glossaryNothingToAdd')
+    else content = t('assistant.termsWorthDefining', { terms: t('count.terms', { n: res.suggestions.length }, res.suggestions.length) })
     messages.value.push({
       role: 'assistant',
-      content: !res.enabled
-        ? t('assistant.disabledForWorkspace')
-        : res.suggestions.length === 0
-          ? t('assistant.glossaryNothingToAdd')
-          : t('assistant.termsWorthDefining', { terms: t('count.terms', { n: res.suggestions.length }, res.suggestions.length) }),
+      content,
       glossary: res.suggestions,
       accepted: [],
       projectId: res.projectId,

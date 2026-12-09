@@ -26,6 +26,7 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { useQueryClient } from '@tanstack/vue-query'
 import { Archive, ArrowDownUp, FileText, List, ListTree, Loader2, Network, NotepadTextDashed, Plus, SlidersHorizontal, Upload, X } from 'lucide-vue-next'
 import { DOCUMENT_SORTS, type DocumentAuthorFilter, type DocumentSort, type SortOrder } from '@knowledge/contracts'
+import { definedProperties } from '@knowledge/utils/defined-properties'
 import { formatDate } from '@/shared/utils/format'
 import { labelFor } from '@/shared/i18n/labels'
 import { usePermission } from '@/stores/permissions'
@@ -198,13 +199,13 @@ const graphTime = useGraphTime({
   fetchAt: async (asOf) => {
     const projectId = getProjectId()
     const res = await fetchApi(queryClient, '/v1/documents/graph', {
-      query: { workspaceId: getWorkspaceId(), ...(projectId ? { projectId } : {}), asOf },
+      query: { workspaceId: getWorkspaceId(), ...definedProperties({ projectId: projectId || undefined }), asOf },
     })
     return { pair: { nodes: toGraphNodes(res.nodes), edges: res.edges }, resolvedAsOf: res.resolvedAsOf }
   },
   scopeQuery: () => {
     const projectId = getProjectId()
-    return { workspaceId: getWorkspaceId(), ...(projectId ? { projectId } : {}) }
+    return { workspaceId: getWorkspaceId(), ...definedProperties({ projectId: projectId || undefined }) }
   },
   initial: typeof route.query.asOf === 'string' ? route.query.asOf : null,
 })

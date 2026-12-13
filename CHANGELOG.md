@@ -37,6 +37,11 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- After a deployment changed `EMBEDDINGS_DIM`, every ingestion job failed: the worker had
+  silently dropped the store's vector indexes and rebuilt them at the new width, and vectors
+  of the old width could no longer be written. A mismatch now fails the worker's boot with
+  both dimensions named and leaves the indexes untouched; readers keep their fallback, and
+  `ARCADE_VECTOR_REBUILD=1` is the only opt-in that drops and rebuilds. (#1704)
 - A workspace's section switches, sign-in policy and editing policy now reach every API,
   worker, MCP and git process at once instead of after up to 30 seconds: each admin write
   publishes `access.policy_changed`, and every process drops the named cache from the frame.

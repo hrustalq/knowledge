@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   RELATION_EDGE_TYPES,
   entityNameOf,
@@ -7,6 +8,7 @@ import {
 } from '@knowledge/contracts';
 import { stringArray } from '@knowledge/utils/string-array';
 import { aclAdmits, UNFILTERED, type DocumentAclFilter } from '../common/document-acl.js';
+import type { Env } from '../config/env.js';
 import { VOICE_EMBEDDING_DIM } from '../voice/voice.constants.js';
 import { ArcadeClient, ignoreMissingType } from './arcade.client.js';
 import { type CodeEdge, codeEdgeProblem, usageSnippet } from './code-edge.js';
@@ -52,8 +54,9 @@ export interface StoredChunk {
 
 /**
  * The HNSW index over `Chunk.embedding` (#304), as `vector.neighbors` names it.
- * One index for one dimension: `ensureSchema` drops and rebuilds it when
- * `EMBEDDINGS_DIM` changes (see `ensureVectorIndex`).
+ * One index for one dimension: `ensureSchema` rebuilds it at a new
+ * `EMBEDDINGS_DIM` only under `ARCADE_VECTOR_REBUILD` (#1704 — see
+ * `ensureVectorIndex`).
  */
 const VECTOR_INDEX = 'Chunk[embedding]';
 /**
@@ -63,6 +66,31 @@ const VECTOR_INDEX = 'Chunk[embedding]';
  * input.
  */
 type VectorType = 'Chunk' | 'ChatChunk' | 'MemoryUnit' | 'NoteChunk' | 'VoiceProfile';
+/**
+ * What `ensureVectorIndex` does when a type's index exists at a dimension other
+ * than the one being configured (#1704). **The existing index wins; the config
+ * is a claim** — a process that cannot write vectors of the index's dimension
+ * must not destroy the serving index on its way to finding that out.
+ *
+ * - `rebuild`: drop and rebuild at the configured dimension, logged as a
+ *   deliberate rebuild. The `ARCADE_VECTOR_REBUILD=1` opt-in, and `VoiceProfile`
+ *   always — its dimension is a code constant (#1403) that the accident this
+ *   guards against cannot reach, so the flag never gates it.
+ * - `fail-closed`: the boot path (`ensureSchema`) — log both dimensions and
+ *   throw, so `onModuleInit` fails and the worker refuses to start.
+ * - `degrade-open`: the reader path (`ensureNoteChunks`) — log and return
+ *   without DDL; the reader degrades exactly as it does when the index is
+ *   unavailable.
+ */
+type MismatchPolicy = 'rebuild' | 'fail-closed' | 'degrade-open';
+
+/**
+ * #1704: the fail-closed guard's own error. `ensureVectorIndex`'s catch keeps
+ * DDL failures non-fatal — without the index every reader falls back — so the
+ * one error that must reach `onModuleInit` is typed to survive it.
+ */
+class VectorIndexMismatchError extends Error {}
+
 /**
  * The HNSW search beam (`efSearch`), never below `k`. Measured on the demo
  * corpus (5,936 eligible bge-m3 chunks, 120 title queries, docs/architecture/
@@ -347,7 +375,17 @@ export class GraphService {
   constructor(
     private readonly arcade: ArcadeClient,
     private readonly aliases: EntityAliasService,
+    // #1704: the vector-rebuild opt-in. Optional so the hand-built spec
+    // harnesses, which construct this positionally, keep working; Nest always
+    // resolves it (ConfigModule is global, and ArcadeClient in this very module
+    // already requires it). Absent config reads as false — the fail-closed side.
+    @Optional() private readonly config?: ConfigService<Env, true>,
   ) {}
+
+  /** Whether `ARCADE_VECTOR_REBUILD` allows the deliberate drop-and-rebuild (#1704). */
+  private get vectorRebuildAllowed(): boolean {
+    return this.config?.get('ARCADE_VECTOR_REBUILD', { infer: true }) ?? false;
+  }
 
   /** The admin console's ArcadeDB probe (#1238): reads no type, so no workspace predicate applies. */
   async ping(): Promise<void> {
@@ -358,6 +396,11 @@ export class GraphService {
    * Idempotent DDL, applied on worker boot. `vectorDimension` is
    * `EMBEDDINGS_DIM`: it builds the four text types' vector indexes, while the
    * voice index is built at `VOICE_EMBEDDING_DIM` and never joins that loop.
+   *
+   * Fails closed (#1704): a text type's index at another dimension throws, so
+   * `onModuleInit` fails and the worker refuses to start rather than dropping a
+   * serving index it cannot write to. `ARCADE_VECTOR_REBUILD=1` is the only
+   * opt-in that rebuilds instead.
    */
   async ensureSchema(vectorDimension: number): Promise<void> {
     const statements = [
@@ -444,13 +487,18 @@ export class GraphService {
       );
     }
 
-    await this.ensureVectorIndex('Chunk', vectorDimension);
-    await this.ensureVectorIndex('ChatChunk', vectorDimension);
-    await this.ensureVectorIndex('MemoryUnit', vectorDimension);
-    await this.ensureVectorIndex('NoteChunk', vectorDimension);
+    // #1704: one flag for the four text types. A mismatch fails the boot
+    // (fail-closed) unless ARCADE_VECTOR_REBUILD asks for the rebuild.
+    const mismatch: MismatchPolicy = this.vectorRebuildAllowed ? 'rebuild' : 'fail-closed';
+    await this.ensureVectorIndex('Chunk', vectorDimension, mismatch);
+    await this.ensureVectorIndex('ChatChunk', vectorDimension, mismatch);
+    await this.ensureVectorIndex('MemoryUnit', vectorDimension, mismatch);
+    await this.ensureVectorIndex('NoteChunk', vectorDimension, mismatch);
     // Its own width (#1403): outside the loop, so a change of EMBEDDINGS_DIM
-    // never rebuilds the voice index at the wrong dimension.
-    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM);
+    // never rebuilds the voice index at the wrong dimension. It keeps the
+    // unconditional rebuild — a code constant cannot suffer the accident #1704
+    // guards against, so the flag never gates it.
+    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM, 'rebuild');
   }
 
   /**
@@ -496,26 +544,42 @@ export class GraphService {
           'permissions, not the DDL (see the ensureSchema note on ARCADE_USER).',
       );
     }
-    await this.ensureVectorIndex('NoteChunk', dimension);
+    // #1704: the reader path degrades open — a mismatch returns without DDL,
+    // and the reader keeps its fallback, as when the index is unavailable.
+    await this.ensureVectorIndex('NoteChunk', dimension, this.vectorRebuildAllowed ? 'rebuild' : 'degrade-open');
   }
 
   /**
    * The HNSW index `searchChunks` and `searchRevisionChunks` read (#304).
    *
-   * **One index, one dimension, and the configured one wins.** When a type's
-   * configured dimension changes — `EMBEDDINGS_DIM` for the four text types,
-   * `VOICE_EMBEDDING_DIM` for `VoiceProfile` (#1403) — the index is dropped and
-   * rebuilt for the new dimension. ArcadeDB skips every stored vector of another
+   * **One index, one dimension, and the existing one wins** (#1704). On
+   * 2026-12-09 a dev worker booted against the production store at the repo's
+   * dev default and rebuilt all four text indexes at 384 over a 4096 index;
+   * every ingestion job since failed. A warning was not a guard, so the
+   * mismatch branch asks `mismatch` what to do instead:
+   *
+   * - `rebuild` — the deliberate path: `ARCADE_VECTOR_REBUILD=1` on the boot or
+   *   reader path, and `VoiceProfile` always (#1403). Drop, then create.
+   * - `fail-closed` — `ensureSchema`'s boot: log both dimensions and throw, so
+   *   `onModuleInit` fails and the worker refuses to start. The index is
+   *   untouched.
+   * - `degrade-open` — `ensureNoteChunks`' reader path: log and return without
+   *   DDL; the reader degrades exactly as it does when the index is
+   *   unavailable.
+   *
+   * No index at all still creates one at the configured dimension, flag or not:
+   * a fresh install needs it. DDL failures stay non-fatal (the catch below) —
+   * without the index every reader falls back — except the fail-closed guard's
+   * own error, which is typed to survive the catch.
+   *
+   * During a deliberate rebuild ArcadeDB skips every stored vector of another
    * length while it builds (they stay in the type, unindexed, and updating their
    * other fields still works), and refuses to insert one afterwards. So during a
    * reindex the vector leg ranks only the chunks already re-embedded, BM25 finds
    * the rest, and a stale vector is never compared — the rule the scan applied by
    * skipping lengths that differ from the query's.
-   *
-   * Never throws: without the index every reader falls back to the scan, and
-   * a worker that refused to boot would stop indexing altogether.
    */
-  private async ensureVectorIndex(type: VectorType, dimension: number): Promise<void> {
+  private async ensureVectorIndex(type: VectorType, dimension: number, mismatch: MismatchPolicy): Promise<void> {
     if (!Number.isInteger(dimension) || dimension <= 0) {
       this.logger.error(`Vector index skipped: the ${type} index's configured dimension ${dimension} is not a positive integer.`);
       return;
@@ -523,9 +587,18 @@ export class GraphService {
     try {
       const current = await this.readVectorIndexDimension(type);
       if (current === dimension) return;
+      if (current !== null && mismatch !== 'rebuild') {
+        const message =
+          `The ${type} vector index is for ${current} dimensions, but this process is configured for ${dimension}. ` +
+          'Refusing to drop and rebuild it: a process that cannot write vectors of the index\'s dimension must not ' +
+          'destroy the serving index. Set ARCADE_VECTOR_REBUILD=1 to rebuild deliberately.';
+        this.logger.error(message);
+        if (mismatch === 'fail-closed') throw new VectorIndexMismatchError(message);
+        return;
+      }
       if (current !== null) {
         this.logger.warn(
-          `Rebuilding the ${type} vector index: it is for ${current} dimensions, the type's configured dimension is ${dimension}.`,
+          `Deliberately rebuilding the ${type} vector index: it is for ${current} dimensions, the type's configured dimension is ${dimension}.`,
         );
         await this.arcade.command('sql', `DROP INDEX \`${type}[embedding]\``);
       }
@@ -536,6 +609,7 @@ export class GraphService {
       );
       this.logger.log(`${type} vector index ready (${dimension} dimensions, ${row?.totalIndexed ?? 0} vectors, ${Date.now() - started} ms).`);
     } catch (e) {
+      if (e instanceof VectorIndexMismatchError) throw e;
       this.logger.error(`${type} vector index unavailable, its vector search falls back: ${(e as Error).message}`);
     } finally {
       this.vectorIndex.delete(type);
@@ -1012,7 +1086,8 @@ export class GraphService {
           'permissions, not the DDL (see the ensureSchema note on ARCADE_USER).',
       );
     }
-    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM);
+    // #1704: never gated on the flag — a code constant cannot suffer the accident.
+    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM, 'rebuild');
   }
 
   /**

@@ -74,6 +74,16 @@ export const envSchema = z.object({
   ARCADE_DB: z.string().min(1),
   ARCADE_USER: z.string().min(1),
   ARCADE_PASSWORD: z.string().min(1),
+  /**
+   * #1704: the only opt-in that lets a process drop and rebuild a vector index
+   * whose stored dimension differs from the configured one. Off by default: a
+   * mismatch fails the worker's boot instead, the index untouched — the
+   * existing index wins, the config is a claim. Setting it destroys the serving
+   * index: every vector search falls back to the scan until the corpus is
+   * re-embedded at the new dimension. One flag for the four text types;
+   * `VoiceProfile` (a code constant, #1403) never consults it.
+   */
+  ARCADE_VECTOR_REBUILD: boolish(false),
 
   EMBEDDINGS_PROVIDER: z.enum(['stub', 'openai-compatible']).default('stub'),
   EMBEDDINGS_BASE_URL: z.string().optional().default(''),

@@ -302,7 +302,9 @@ chat window.
 - **Telegram** delivers ordinary group messages only with privacy mode off in
   @BotFather or with the bot as a group admin. The settings hint says so.
 - **The `ChatChunk` vector index** is created at the API's schema step with
-  `EMBEDDINGS_DIM`. A dimension change rebuilds it, as it does the page index.
+  `EMBEDDINGS_DIM`. A dimension change rebuilds it only under `ARCADE_VECTOR_REBUILD=1`;
+  by default the worker's boot fails closed with both dimensions named, the index
+  untouched (#1704).
 
 ## Deliberate deferrals
 

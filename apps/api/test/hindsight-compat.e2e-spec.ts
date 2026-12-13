@@ -190,7 +190,7 @@ describe('Hindsight compatibility (e2e, #986)', () => {
     people.bob = await person('bob', WS_A, 'editor');
     people.carol = await person('carol', WS_B, 'editor');
     people.erin = await person('erin', WS_OFF, 'editor');
-  });
+  }, 120_000);
 
   afterAll(async () => {
     if (app) {

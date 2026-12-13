@@ -183,6 +183,10 @@ export const WORKSPACE_TEARDOWN = {
   // its `VoiceProfile` vertex (the type is in WORKSPACE_VERTEX_TYPES). Above
   // WorkspaceMember, which RESTRICTs the workspace row and stays last.
   VoiceProfile: 'workspace',
+  // An approved pipeline plugin (#1710, doc 91): workspace-scoped with no FK
+  // in either direction, so it goes with the workspace like every table that
+  // carries `workspace_id`. Above WorkspaceMember, which stays last.
+  ConnectorPlugin: 'workspace',
   // RESTRICTs the workspaces row, which goes last of all.
   WorkspaceMember: 'workspace',
 

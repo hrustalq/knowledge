@@ -2651,6 +2651,54 @@ model ConnectorScopeRun {
   @@map("connector_scope_runs")
 }
 
+/// One approved pipeline plugin (#1710, docs/features/91 § Plugins): a
+/// repository's parser or relation-builder script, published by an admin at
+/// one exact `id@version`. An approved row is immutable — a change is a new
+/// version — and `disabled` is final: a disabled version is never re-enabled.
+///
+/// No FK to `connectors` or `workspaces`, per house policy and on purpose:
+/// `source_repo` is provenance, the connector is where it was found, and
+/// deleting a connector must not delete an approved artifact.
+model ConnectorPlugin {
+  id           String   @id @default(uuid()) @db.Uuid
+  /// No FK, as for every workspace id.
+  workspaceId  String   @map("workspace_id") @db.Uuid
+  /// Dotted, lowercase; `knowledge.` is reserved for the built-ins.
+  pluginId     String   @map("plugin_id")
+  /// Strict `major.minor.patch` — the plugin's generator salt.
+  version      String
+  /// ConnectorPluginKind — 'parser' | 'builder' | 'both'.
+  kind         String
+  /// The validated manifest, exactly as approved.
+  manifest     Json
+  /// The entry file's bytes, capped at 1 MB by the approval service. Nothing
+  /// in this image evaluates them; the QuickJS sandbox is 6.2.
+  artifact     Bytes
+  sizeBytes    Int      @map("size_bytes")
+  /// SHA-256 hex of the artifact.
+  checksum     String
+  /// 'repo' | 'registry'. Every row in phase 6 is `repo`; nothing writes the
+  /// column until the approval API (#1713), and `registry` is the future
+  /// marketplace value.
+  source       String   @default("repo")
+  /// The repository the bytes came from, and the commit they were read at.
+  sourceRepo   String   @map("source_repo")
+  sourceCommit String   @map("source_commit")
+  /// 'approved' | 'disabled', default 'approved'.
+  status       String   @default("approved")
+  /// The admin who published it. No FK, as for every user id.
+  approvedBy   String?  @map("approved_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  /// When `status` moved to `disabled`; null while approved.
+  disabledAt   DateTime? @map("disabled_at") @db.Timestamptz
+
+  /// One workspace approves one version of one plugin, once.
+  @@unique([workspaceId, pluginId, version])
+  @@index([workspaceId, pluginId])
+  @@index([workspaceId, status])
+  @@map("connector_plugins")
+}
+
 /// The identity map between an external item and a page. Without it a second
 /// pull duplicates every page; with it, pull is idempotent and push knows what
 /// to send. content_hash/external_version are what the two sides last agreed

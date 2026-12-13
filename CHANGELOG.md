@@ -34,6 +34,13 @@ in the pull request that introduces them — see
   one. Neither builder feeds **Used by** — a mention writes no declaration, import or link
   row. `make code-edges-rebuild` replaces the edges written before `connectorId` existed and
   rebuilds every connector's set. (#1708)
+- **Pipeline plugins** have a registry. The additive `connector_plugins` table stores one
+  immutable row per approved `id@version` — the validated manifest, the entry bytes, their
+  SHA-256, and the repository and commit they came from — and the manifest contract with its
+  hand-written validator ships in `@knowledge/contracts` (`connectors/plugins`). Nothing reads
+  the table yet: the approval API lands next, and no plugin code is executed in this release.
+  The migration is additive and needs no backfill, so a code rollback needs no database change.
+  (#1710)
 
 ### Fixed
 

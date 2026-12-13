@@ -12,6 +12,7 @@ import { CodeImportsService } from './code-imports.service.js';
 import { ConnectorAclService } from './connector-acl.service.js';
 import { ConnectorDiscoveryService } from './connector-discovery.service.js';
 import { ConnectorLinksService } from './connector-links.service.js';
+import { ConnectorPluginsService } from './connector-plugins.service.js';
 import { ConnectorStagingService } from './connector-staging.service.js';
 import { ConnectorSyncService } from './connector-sync.service.js';
 import { ConnectorsService } from './connectors.service.js';
@@ -86,6 +87,9 @@ import { AssistantClientModule } from '../assistant/assistant-client.module.js';
     // Core, not API-side: the sweeper starts due runs from the worker.
     ConnectorScopeRunsService,
     ConnectorScopeReconciler,
+    // #1713: the plugin registry's API half — the table's first reader. Core,
+    // not API-side: the worker injects it in 6.3 to resolve an approved ref.
+    ConnectorPluginsService,
   ],
   exports: [
     ConnectorsService,
@@ -107,6 +111,8 @@ import { AssistantClientModule } from '../assistant/assistant-client.module.js';
     // The reconcile run service and the sweeper that starts due scopes.
     ConnectorScopeRunsService,
     ConnectorScopeReconciler,
+    // The plugin registry's API half (#1713): the worker injects it in 6.3.
+    ConnectorPluginsService,
   ],
 })
 export class ConnectorsCoreModule {}

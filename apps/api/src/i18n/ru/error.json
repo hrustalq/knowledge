@@ -613,6 +613,20 @@
     "disabled": "Область репозиториев отключена. Включите её перед сверкой",
     "staleRun": "Сверка остановлена: воркер не завершил её за 15 минут"
   },
+  "connectorPlugin": {
+    "notFound": "Плагин {id} не найден",
+    "notFoundInRepo": "В репозитории {repo} нет файла {path}",
+    "sourceNotRepo": "У этого подключения нет репозитория, откуда можно прочитать плагин",
+    "commitMismatch": "Репозиторий отдал {headSha}, а не запрошенный {commit}",
+    "manifestInvalid": "Манифест плагина некорректен: {reason}",
+    "idMismatch": "Манифест принадлежит {manifestId}, а не {pluginId}",
+    "versionMismatch": "Манифест версии {manifestVersion}, а не {version}",
+    "entryMissing": "В репозитории {repo} нет файла {path}",
+    "entryTooLarge": "Файл плагина {path} превышает предел размера",
+    "checksumMismatch": "Файл имеет контрольную сумму {actual}, а не ожидаемую {checksum}",
+    "alreadyApproved": "{pluginId}@{version} уже зарегистрирован",
+    "status": "Статус плагина можно установить только в disabled"
+  },
   "routeNotFound": "Маршрут {method} {path} не найден",
   "validationFailed": "Проверка данных не пройдена",
   "savedFilter": {

@@ -448,6 +448,17 @@ export class ConnectorsService {
     return { ...this.bareContext(row, async () => undefined), credential: null };
   }
 
+  /**
+   * The context a plugin approval dials with (#1713): the binding's own
+   * credential — a minted GitHub App token included — through the path every
+   * run already uses, and no stage callback. `bareContext` stays private; this
+   * is the one public seam the approval service gets, and it is the same seam
+   * a pull uses, so a private repository downloads with its own credential.
+   */
+  pluginApprovalContext(row: Connector): Promise<ConnectorContext> {
+    return this.contextFor(row, async () => undefined);
+  }
+
   private bareContext(
     row: Connector,
     onStage: (stage: string, progress?: number | null) => Promise<void>,

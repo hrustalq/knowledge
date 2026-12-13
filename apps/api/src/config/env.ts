@@ -1017,6 +1017,14 @@ export const envSchema = z.object({
    * content fetch; a due check inside the schedule sweeper's tick.
    */
   CONNECTOR_ACL_SYNC_DEFAULT_MIN: z.coerce.number().int().positive().default(60),
+  /**
+   * Pipeline plugins (docs/features/91 § Plugins, #1713): the whole feature
+   * gate, deployment-wide — deliberately not a per-workspace `@Feature`. Off,
+   * the three `/v1/connector-plugins` routes answer 404 exactly as if they
+   * were not mounted, and nothing reads or writes `connector_plugins`. The
+   * worker's own gate lands with 6.3; nothing executes a plugin byte yet.
+   */
+  CONNECTOR_PLUGIN_SCRIPTS: boolish(false),
 
   /**
    * Code research (docs/features/31). A repository read by the code tools is

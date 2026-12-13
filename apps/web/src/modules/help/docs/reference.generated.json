@@ -2641,6 +2641,36 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/connector-plugins",
+      "tag": "connections",
+      "summary": "The workspace's approved and disabled plugins, newest first, without the entry bytes",
+      "role": "admin",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/connector-plugins",
+      "tag": "connections",
+      "summary": "Approve one exact id@version: the manifest and the entry are read from the repository and verified against the request",
+      "role": "admin",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/connector-plugins/{id}",
+      "tag": "connections",
+      "summary": "Move a plugin's status from approved to disabled; a disabled version is never re-enabled",
+      "role": "admin",
+      "source": "connector-plugin",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "DELETE",
       "path": "/v1/scopes/{id}",
       "tag": "connections",

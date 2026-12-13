@@ -37,10 +37,21 @@ in the pull request that introduces them — see
 - **Pipeline plugins** have a registry. The additive `connector_plugins` table stores one
   immutable row per approved `id@version` — the validated manifest, the entry bytes, their
   SHA-256, and the repository and commit they came from — and the manifest contract with its
-  hand-written validator ships in `@knowledge/contracts` (`connectors/plugins`). Nothing reads
-  the table yet: the approval API lands next, and no plugin code is executed in this release.
+  hand-written validator ships in `@knowledge/contracts` (`connectors/plugins`). The table had
+  no reader when this landed; the approval API (#1713) is its first reader in this release, and
+  no plugin code is executed in this release.
   The migration is additive and needs no backfill, so a code rollback needs no database change.
   (#1710)
+- The registry's **approval API** lands: `POST /v1/connector-plugins` reads a plugin's manifest
+  and entry file out of a connector's repository at an exact commit, verifies the manifest
+  against the contracts' validator and the entry against the SHA-256 the request carries, and
+  stores one immutable row — the table's first reader. `GET` lists a workspace's approved and
+  disabled rows newest-first without the bytes, and `PATCH` moves a row from `approved` to
+  `disabled`, a move that is final. All three admin routes sit behind
+  `CONNECTOR_PLUGIN_SCRIPTS` and answer 404 while it is off; nothing executes a plugin byte in
+  this release — the sandbox is next. (#1713)
+  **Operations:** `CONNECTOR_PLUGIN_SCRIPTS` (default `false`) gates the three
+  `/v1/connector-plugins` routes deployment-wide.
 
 ### Fixed
 

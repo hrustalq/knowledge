@@ -1337,6 +1337,20 @@ export type I18nTranslations = {
             "disabled": string;
             "staleRun": string;
         };
+        "connectorPlugin": {
+            "notFound": string;
+            "notFoundInRepo": string;
+            "sourceNotRepo": string;
+            "commitMismatch": string;
+            "manifestInvalid": string;
+            "idMismatch": string;
+            "versionMismatch": string;
+            "entryMissing": string;
+            "entryTooLarge": string;
+            "checksumMismatch": string;
+            "alreadyApproved": string;
+            "status": string;
+        };
         "routeNotFound": string;
         "validationFailed": string;
         "savedFilter": {
@@ -2190,6 +2204,7 @@ export type I18nTranslations = {
         "connection": string;
         "connectorRun": string;
         "connectorScope": string;
+        "connectorPlugin": string;
         "id": string;
         "savedFilter": string;
         "sourcePolicy": string;

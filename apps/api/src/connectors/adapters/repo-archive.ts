@@ -208,7 +208,7 @@ export function blobUrl(ctx: ConnectorContext, path: string, branch: string): st
  */
 const cache = new WeakMap<object, Promise<RepoArchive>>();
 
-/** Tag archives per run, for release notes' API-surface diff (docs/features/46). */
+/** Tag and commit archives per run, for release notes' API-surface diff (docs/features/46) and plugin approvals (#1713). */
 const tagCache = new WeakMap<object, Map<string, Promise<RepoArchive>>>();
 
 /**
@@ -229,6 +229,31 @@ export function downloadRepoArchiveAtTag(ctx: ConnectorContext, tag: string): Pr
   return pending;
 }
 
+/**
+ * The repository as it was at a commit (#1713). Same download, same filters
+ * and the same per-run caching as the tag archive; `branch` in the result is
+ * the commit.
+ *
+ * The URL differs from the tag's on GitHub only: codeload answers `zip/<sha>`
+ * for a commit where `zip/refs/tags/<sha>` is a 404, so the commit path picks
+ * that form; GitLab's `/-/archive/<sha>/…` takes a commit like any ref. The
+ * raw error is thrown, never the branch `explain404` — a commit is not a
+ * branch, and the explanation would mislead.
+ */
+export function downloadRepoArchiveAtCommit(ctx: ConnectorContext, commit: string): Promise<RepoArchive> {
+  let perRun = tagCache.get(ctx.config);
+  if (!perRun) {
+    perRun = new Map();
+    tagCache.set(ctx.config, perRun);
+  }
+  let pending = perRun.get(commit);
+  if (!pending) {
+    pending = download(ctx, commit, true);
+    perRun.set(commit, pending);
+  }
+  return pending;
+}
+
 export function downloadRepoArchive(ctx: ConnectorContext): Promise<RepoArchive> {
   // The *promise* is cached, not the result: `list()` and `fetch()` can both be
   // in flight before either resolves, and caching the result would download the
@@ -241,15 +266,24 @@ export function downloadRepoArchive(ctx: ConnectorContext): Promise<RepoArchive>
   return pending;
 }
 
-async function download(ctx: ConnectorContext, tag?: string): Promise<RepoArchive> {
-  const host = repoHost(ctx);
-  const branch = tag ?? (await resolveBranch(ctx));
+/**
+ * The archive URL for one ref. GitLab's route takes any ref; codeload wants to
+ * be told which kind — and a commit is its own kind on GitHub: `zip/<sha>`,
+ * not `zip/refs/tags/<sha>` (#1713).
+ */
+function archiveUrl(host: RepoHost, branch: string, ref: string | undefined, asCommit: boolean): string {
+  if (host.kind === 'gitlab') {
+    return `${host.origin}/${host.owner}/${host.repo}/-/archive/${encodeURIComponent(branch)}/${host.repo}-${branch}.zip`;
+  }
+  const base = `https://codeload.github.com/${host.owner}/${host.repo}/zip`;
+  if (asCommit) return `${base}/${encodeURIComponent(branch)}`;
+  return `${base}/refs/${ref ? 'tags' : 'heads'}/${encodeURIComponent(branch)}`;
+}
 
-  // GitLab's archive route takes any ref; codeload wants to be told which kind.
-  const url =
-    host.kind === 'gitlab'
-      ? `${host.origin}/${host.owner}/${host.repo}/-/archive/${encodeURIComponent(branch)}/${host.repo}-${branch}.zip`
-      : `https://codeload.github.com/${host.owner}/${host.repo}/zip/refs/${tag ? 'tags' : 'heads'}/${encodeURIComponent(branch)}`;
+async function download(ctx: ConnectorContext, ref?: string, asCommit = false): Promise<RepoArchive> {
+  const host = repoHost(ctx);
+  const branch = ref ?? (await resolveBranch(ctx));
+  const url = archiveUrl(host, branch, ref, asCommit);
 
   let res: Response;
   try {
@@ -262,8 +296,8 @@ async function download(ctx: ConnectorContext, tag?: string): Promise<RepoArchiv
       ctx,
     );
   } catch (err) {
-    // A missing tag is not a missing branch; the explanation would mislead.
-    throw tag ? err : await explain404(ctx, err, branch);
+    // A missing tag or commit is not a missing branch; the explanation would mislead.
+    throw ref ? err : await explain404(ctx, err, branch);
   }
   // Bounded twice (#1109): the download while it streams, then what it inflates to, from each entry's
   // declared size before it is inflated. A file over the per-file cap is never inflated at all.

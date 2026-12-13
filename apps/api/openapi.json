@@ -29988,6 +29988,208 @@
         ]
       }
     },
+    "/v1/connector-plugins": {
+      "get": {
+        "operationId": "ConnectorPluginsController_list",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListConnectorPluginsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The workspace's approved and disabled plugins, newest first, without the entry bytes",
+        "tags": [
+          "connections"
+        ]
+      },
+      "post": {
+        "operationId": "ConnectorPluginsController_approve",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveConnectorPluginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorPluginResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Approve one exact id@version: the manifest and the entry are read from the repository and verified against the request",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/connector-plugins/{id}": {
+      "patch": {
+        "operationId": "ConnectorPluginsController_disable",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConnectorPluginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorPluginResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Move a plugin's status from approved to disabled; a disabled version is never re-enabled",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/v1/lint-policy": {
       "get": {
         "operationId": "LintController_policy",
@@ -56165,6 +56367,57 @@
           }
         }
       },
+      "ApproveConnectorPluginDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The workspace the row belongs to; the connector must sit in it"
+          },
+          "connectorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The binding whose config.repoUrl the artifact must come from"
+          },
+          "pluginId": {
+            "type": "string",
+            "description": "The plugin id, dotted and lowercase; `knowledge.` is reserved for built-ins"
+          },
+          "version": {
+            "type": "string",
+            "description": "Strict major.minor.patch; compared against the manifest, which is the authority"
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit the manifest and the entry were read at"
+          },
+          "checksum": {
+            "type": "string",
+            "description": "SHA-256 lowercase hex of the entry bytes; a mismatch refuses the approval"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "connectorId",
+          "pluginId",
+          "version",
+          "commit",
+          "checksum"
+        ]
+      },
+      "UpdateConnectorPluginDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "The only accepted value is 'disabled'; anything else is a keyed 400"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
       "UpdateLintPolicyDto": {
         "type": "object",
         "properties": {
@@ -69590,6 +69843,57 @@
           "tree"
         ]
       },
+      "ConnectorConfigField": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "select"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "help": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            }
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "required"
+        ]
+      },
       "ConnectorConflictPolicy": {
         "type": "string",
         "enum": [
@@ -69921,6 +70225,163 @@
           "version",
           "parsers",
           "builders"
+        ]
+      },
+      "ConnectorPluginCapabilities": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "boolean"
+          },
+          "edges": {
+            "type": "boolean"
+          },
+          "codeIndex": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ConnectorPluginKind": {
+        "type": "string",
+        "enum": [
+          "parser",
+          "builder",
+          "both"
+        ]
+      },
+      "ConnectorPluginManifest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorPluginKind"
+          },
+          "apiVersion": {
+            "type": "number",
+            "enum": [
+              1
+            ]
+          },
+          "entry": {
+            "type": "string"
+          },
+          "config": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorConfigField"
+            }
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/ConnectorPluginCapabilities"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "kind",
+          "apiVersion",
+          "entry",
+          "config",
+          "capabilities",
+          "description"
+        ]
+      },
+      "ConnectorPluginResponse": {
+        "type": "object",
+        "properties": {
+          "plugin": {
+            "$ref": "#/components/schemas/ConnectorPluginSummary"
+          }
+        },
+        "required": [
+          "plugin"
+        ]
+      },
+      "ConnectorPluginSource": {
+        "type": "string",
+        "enum": [
+          "repo",
+          "registry"
+        ]
+      },
+      "ConnectorPluginStatus": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "disabled"
+        ]
+      },
+      "ConnectorPluginSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "pluginId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorPluginKind"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/ConnectorPluginManifest"
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ConnectorPluginSource"
+          },
+          "sourceRepo": {
+            "type": "string"
+          },
+          "sourceCommit": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConnectorPluginStatus"
+          },
+          "approvedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "disabledAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "pluginId",
+          "version",
+          "kind",
+          "manifest",
+          "checksum",
+          "source",
+          "sourceRepo",
+          "sourceCommit",
+          "sizeBytes",
+          "status",
+          "approvedBy",
+          "createdAt",
+          "disabledAt"
         ]
       },
       "ConnectorResponse": {
@@ -77746,6 +78207,20 @@
           "connectorId",
           "links",
           "nextCursor"
+        ]
+      },
+      "ListConnectorPluginsResponse": {
+        "type": "object",
+        "properties": {
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorPluginSummary"
+            }
+          }
+        },
+        "required": [
+          "plugins"
         ]
       },
       "ListConnectorRunItemsResponse": {

@@ -10100,6 +10100,57 @@
       "tree"
     ]
   },
+  "ConnectorConfigField": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "text",
+          "select"
+        ]
+      },
+      "required": {
+        "type": "boolean"
+      },
+      "placeholder": {
+        "type": "string"
+      },
+      "help": {
+        "type": "string"
+      },
+      "options": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value",
+            "label"
+          ]
+        }
+      }
+    },
+    "required": [
+      "key",
+      "label",
+      "kind",
+      "required"
+    ]
+  },
   "ConnectorConflictPolicy": {
     "type": "string",
     "enum": [
@@ -10431,6 +10482,163 @@
       "version",
       "parsers",
       "builders"
+    ]
+  },
+  "ConnectorPluginCapabilities": {
+    "type": "object",
+    "properties": {
+      "units": {
+        "type": "boolean"
+      },
+      "edges": {
+        "type": "boolean"
+      },
+      "codeIndex": {
+        "type": "boolean"
+      }
+    }
+  },
+  "ConnectorPluginKind": {
+    "type": "string",
+    "enum": [
+      "parser",
+      "builder",
+      "both"
+    ]
+  },
+  "ConnectorPluginManifest": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/ConnectorPluginKind"
+      },
+      "apiVersion": {
+        "type": "number",
+        "enum": [
+          1
+        ]
+      },
+      "entry": {
+        "type": "string"
+      },
+      "config": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectorConfigField"
+        }
+      },
+      "capabilities": {
+        "$ref": "#/components/schemas/ConnectorPluginCapabilities"
+      },
+      "description": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "version",
+      "kind",
+      "apiVersion",
+      "entry",
+      "config",
+      "capabilities",
+      "description"
+    ]
+  },
+  "ConnectorPluginResponse": {
+    "type": "object",
+    "properties": {
+      "plugin": {
+        "$ref": "#/components/schemas/ConnectorPluginSummary"
+      }
+    },
+    "required": [
+      "plugin"
+    ]
+  },
+  "ConnectorPluginSource": {
+    "type": "string",
+    "enum": [
+      "repo",
+      "registry"
+    ]
+  },
+  "ConnectorPluginStatus": {
+    "type": "string",
+    "enum": [
+      "approved",
+      "disabled"
+    ]
+  },
+  "ConnectorPluginSummary": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "pluginId": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/ConnectorPluginKind"
+      },
+      "manifest": {
+        "$ref": "#/components/schemas/ConnectorPluginManifest"
+      },
+      "checksum": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/ConnectorPluginSource"
+      },
+      "sourceRepo": {
+        "type": "string"
+      },
+      "sourceCommit": {
+        "type": "string"
+      },
+      "sizeBytes": {
+        "type": "number"
+      },
+      "status": {
+        "$ref": "#/components/schemas/ConnectorPluginStatus"
+      },
+      "approvedBy": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "disabledAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "pluginId",
+      "version",
+      "kind",
+      "manifest",
+      "checksum",
+      "source",
+      "sourceRepo",
+      "sourceCommit",
+      "sizeBytes",
+      "status",
+      "approvedBy",
+      "createdAt",
+      "disabledAt"
     ]
   },
   "ConnectorResponse": {
@@ -18256,6 +18464,20 @@
       "connectorId",
       "links",
       "nextCursor"
+    ]
+  },
+  "ListConnectorPluginsResponse": {
+    "type": "object",
+    "properties": {
+      "plugins": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectorPluginSummary"
+        }
+      }
+    },
+    "required": [
+      "plugins"
     ]
   },
   "ListConnectorRunItemsResponse": {

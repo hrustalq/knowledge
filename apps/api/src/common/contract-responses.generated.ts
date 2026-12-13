@@ -85,6 +85,7 @@ import type {
   ConnectorAclResponse,
   ConnectorGithubAccessResponse,
   ConnectorItemEventResponse,
+  ConnectorPluginResponse,
   ConnectorResponse,
   ConnectorRunEventResponse,
   ConnectorRunItemResponse,
@@ -219,6 +220,7 @@ import type {
   ListConflictsResponse,
   ListConnectionsResponse,
   ListConnectorLinksResponse,
+  ListConnectorPluginsResponse,
   ListConnectorRunItemsResponse,
   ListConnectorRunsResponse,
   ListConnectorScopeRunsResponse,
@@ -510,6 +512,7 @@ export interface ContractResponses {
   ConnectorAclResponse: ConnectorAclResponse;
   ConnectorGithubAccessResponse: ConnectorGithubAccessResponse;
   ConnectorItemEventResponse: ConnectorItemEventResponse;
+  ConnectorPluginResponse: ConnectorPluginResponse;
   ConnectorResponse: ConnectorResponse;
   ConnectorRunEventResponse: ConnectorRunEventResponse;
   ConnectorRunItemResponse: ConnectorRunItemResponse;
@@ -644,6 +647,7 @@ export interface ContractResponses {
   ListConflictsResponse: ListConflictsResponse;
   ListConnectionsResponse: ListConnectionsResponse;
   ListConnectorLinksResponse: ListConnectorLinksResponse;
+  ListConnectorPluginsResponse: ListConnectorPluginsResponse;
   ListConnectorRunItemsResponse: ListConnectorRunItemsResponse;
   ListConnectorRunsResponse: ListConnectorRunsResponse;
   ListConnectorScopeRunsResponse: ListConnectorScopeRunsResponse;

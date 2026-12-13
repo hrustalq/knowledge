@@ -33,6 +33,7 @@ import { WebSourcesService } from './web-sources.service.js';
 import { ConnectorsController } from './connectors.controller.js';
 import { ConnectorScopesController } from './connector-scopes.controller.js';
 import { ConnectorScopesService } from './connector-scopes.service.js';
+import { ConnectorPluginsController } from './connector-plugins.controller.js';
 import { GithubBrowseService } from './github/github-browse.service.js';
 import { GithubCoreModule } from './github/github-core.module.js';
 import { GithubOauthService } from './github/github-oauth.service.js';
@@ -129,6 +130,9 @@ export class WebSourceAccessPolicies implements OnModuleInit {
     CredentialsController,
     // #1663: repository scopes — admin-only, API-side.
     ConnectorScopesController,
+    // #1713: the pipeline plugin registry — admin-only, API-side, behind
+    // CONNECTOR_PLUGIN_SCRIPTS (off by default; the routes 404 when off).
+    ConnectorPluginsController,
   ],
   providers: [
     WebhookReplay,

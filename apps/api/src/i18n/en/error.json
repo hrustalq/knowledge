@@ -611,6 +611,20 @@
     "disabled": "This repository scope is disabled. Enable it before reconciling",
     "staleRun": "The reconcile was stopped: its worker did not finish within 15 minutes"
   },
+  "connectorPlugin": {
+    "notFound": "Plugin {id} not found",
+    "notFoundInRepo": "The repository at {repo} has no {path}",
+    "sourceNotRepo": "This connector has no repository to read a plugin from",
+    "commitMismatch": "The repository served {headSha}, not the requested {commit}",
+    "manifestInvalid": "The plugin manifest is not valid: {reason}",
+    "idMismatch": "The manifest is for {manifestId}, not {pluginId}",
+    "versionMismatch": "The manifest is version {manifestVersion}, not {version}",
+    "entryMissing": "The repository at {repo} has no {path}",
+    "entryTooLarge": "The plugin entry {path} is over the size limit",
+    "checksumMismatch": "The entry is {actual}, not the expected {checksum}",
+    "alreadyApproved": "{pluginId}@{version} is already registered",
+    "status": "A plugin's status can only be set to disabled"
+  },
   "routeNotFound": "Cannot {method} {path}",
   "validationFailed": "Validation failed",
   "savedFilter": {

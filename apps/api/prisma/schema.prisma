@@ -2677,9 +2677,9 @@ model ConnectorPlugin {
   sizeBytes    Int      @map("size_bytes")
   /// SHA-256 hex of the artifact.
   checksum     String
-  /// 'repo' | 'registry'. Every row in phase 6 is `repo`; nothing writes the
-  /// column until the approval API (#1713), and `registry` is the future
-  /// marketplace value.
+  /// 'repo' | 'registry'. Every row in phase 6 is `repo`; the approval API
+  /// (#1713) writes the column, and `registry` is the future marketplace
+  /// value.
   source       String   @default("repo")
   /// The repository the bytes came from, and the commit they were read at.
   sourceRepo   String   @map("source_repo")

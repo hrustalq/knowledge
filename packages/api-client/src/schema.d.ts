@@ -5438,6 +5438,41 @@ export interface paths {
         patch: operations["ConnectorScopesController_update"];
         trace?: never;
     };
+    "/v1/connector-plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The workspace's approved and disabled plugins, newest first, without the entry bytes */
+        get: operations["ConnectorPluginsController_list"];
+        put?: never;
+        /** Approve one exact id@version: the manifest and the entry are read from the repository and verified against the request */
+        post: operations["ConnectorPluginsController_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connector-plugins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Move a plugin's status from approved to disabled; a disabled version is never re-enabled */
+        patch: operations["ConnectorPluginsController_disable"];
+        trace?: never;
+    };
     "/v1/lint-policy": {
         parameters: {
             query?: never;
@@ -11549,6 +11584,30 @@ export interface components {
             /** @description null = manual only */
             syncIntervalMinutes?: number | null;
         };
+        ApproveConnectorPluginDto: {
+            /**
+             * Format: uuid
+             * @description The workspace the row belongs to; the connector must sit in it
+             */
+            workspaceId: string;
+            /**
+             * Format: uuid
+             * @description The binding whose config.repoUrl the artifact must come from
+             */
+            connectorId: string;
+            /** @description The plugin id, dotted and lowercase; `knowledge.` is reserved for built-ins */
+            pluginId: string;
+            /** @description Strict major.minor.patch; compared against the manifest, which is the authority */
+            version: string;
+            /** @description The commit the manifest and the entry were read at */
+            commit: string;
+            /** @description SHA-256 lowercase hex of the entry bytes; a mismatch refuses the approval */
+            checksum: string;
+        };
+        UpdateConnectorPluginDto: {
+            /** @description The only accepted value is 'disabled'; anything else is a keyed 400 */
+            status: string;
+        };
         UpdateLintPolicyDto: {
             /** Format: uuid */
             workspaceId: string;
@@ -15159,6 +15218,19 @@ export interface components {
             harvest?: boolean;
             embeds?: boolean;
         };
+        ConnectorConfigField: {
+            key: string;
+            label: string;
+            /** @enum {string} */
+            kind: "text" | "select";
+            required: boolean;
+            placeholder?: string;
+            help?: string;
+            options?: {
+                value: string;
+                label: string;
+            }[];
+        };
         /** @enum {string} */
         ConnectorConflictPolicy: "manual" | "external-wins" | "local-wins";
         /** @enum {string} */
@@ -15233,6 +15305,47 @@ export interface components {
             version: 1;
             parsers: components["schemas"]["ConnectorParserSelection"][];
             builders: components["schemas"]["ConnectorBuilderSelection"][];
+        };
+        ConnectorPluginCapabilities: {
+            units?: boolean;
+            edges?: boolean;
+            codeIndex?: boolean;
+        };
+        /** @enum {string} */
+        ConnectorPluginKind: "parser" | "builder" | "both";
+        ConnectorPluginManifest: {
+            id: string;
+            version: string;
+            kind: components["schemas"]["ConnectorPluginKind"];
+            /** @enum {number} */
+            apiVersion: 1;
+            entry: string;
+            config: components["schemas"]["ConnectorConfigField"][];
+            capabilities: components["schemas"]["ConnectorPluginCapabilities"];
+            description: string;
+        };
+        ConnectorPluginResponse: {
+            plugin: components["schemas"]["ConnectorPluginSummary"];
+        };
+        /** @enum {string} */
+        ConnectorPluginSource: "repo" | "registry";
+        /** @enum {string} */
+        ConnectorPluginStatus: "approved" | "disabled";
+        ConnectorPluginSummary: {
+            id: string;
+            pluginId: string;
+            version: string;
+            kind: components["schemas"]["ConnectorPluginKind"];
+            manifest: components["schemas"]["ConnectorPluginManifest"];
+            checksum: string;
+            source: components["schemas"]["ConnectorPluginSource"];
+            sourceRepo: string;
+            sourceCommit: string;
+            sizeBytes: number;
+            status: components["schemas"]["ConnectorPluginStatus"];
+            approvedBy: string | null;
+            createdAt: string;
+            disabledAt: string | null;
         };
         ConnectorResponse: {
             connector: components["schemas"]["ConnectorSummary"];
@@ -17025,6 +17138,9 @@ export interface components {
             connectorId: string;
             links: components["schemas"]["ConnectorLinkSummary"][];
             nextCursor: string | null;
+        };
+        ListConnectorPluginsResponse: {
+            plugins: components["schemas"]["ConnectorPluginSummary"][];
         };
         ListConnectorRunItemsResponse: {
             runId: string;
@@ -38394,6 +38510,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectorScopeResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorPluginsController_list: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListConnectorPluginsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorPluginsController_approve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveConnectorPluginDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPluginResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorPluginsController_disable: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateConnectorPluginDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPluginResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

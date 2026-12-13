@@ -1025,6 +1025,14 @@ export const envSchema = z.object({
    * worker's own gate lands with 6.3; nothing executes a plugin byte yet.
    */
   CONNECTOR_PLUGIN_SCRIPTS: boolish(false),
+  /**
+   * The sandbox host's per-plugin wall budget (docs/features/91 § Plugins,
+   * #1716): the interrupt that stops one plugin's evaluation once it has run
+   * this long. The host is pure — it takes this as `runPlugin`'s `timeoutMs`
+   * and reads no env itself; no route reads the key yet, 6.3 wires the worker
+   * to pass it through.
+   */
+  CONNECTOR_PLUGIN_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
 
   /**
    * Code research (docs/features/31). A repository read by the code tools is

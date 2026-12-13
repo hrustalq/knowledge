@@ -52,6 +52,19 @@ in the pull request that introduces them — see
   this release — the sandbox is next. (#1713)
   **Operations:** `CONNECTOR_PLUGIN_SCRIPTS` (default `false`) gates the three
   `/v1/connector-plugins` routes deployment-wide.
+- **Pipeline plugins get a sandbox.** `plugin-host.ts` runs one approved plugin byte in a
+  fresh QuickJS-in-WASM context per run: exactly six host functions (`repo`, `listFiles`,
+  `readText`, `emitUnit`, `emitEdge`, `log`), each present only when the manifest claims it,
+  and no `fetch`, `require`, `process` or timers anywhere. `Date.now` is frozen to the run and
+  `Math.random` seeded from `id@version`, so a re-run of the same plugin over the same inputs
+  is byte-identical; the artifact's SHA-256 is recomputed and refused before evaluation. Every
+  emitted unit and edge is validated field-by-field against the `ExternalRef` and edge shapes
+  and refused on any unknown field, and each cap — 500 units, 256 KB markdown per unit,
+  50 000 edges, 20 KB log, 128 MB memory, a per-plugin interrupt — stops the run with the cap
+  named and nothing partial surviving. The host is a pure module that imports no Nest; no route
+  executes a plugin byte in this release, and 6.3 wires the worker to it. (#1716)
+  **Operations:** `CONNECTOR_PLUGIN_TIMEOUT_MS` (default `5000`) is the sandbox's per-plugin
+  wall budget. No caller yet; 6.3 wires it.
 
 ### Fixed
 

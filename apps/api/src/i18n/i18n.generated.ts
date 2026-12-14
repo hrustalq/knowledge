@@ -637,6 +637,19 @@ export type I18nTranslations = {
                 "duplicateUnit": string;
                 "parserDegraded": string;
             };
+            "plugins": {
+                "found": string;
+                "packageInstalled": string;
+                "packageNotInstalled": string;
+                "packageManifestInvalid": string;
+                "packageEntryMissing": string;
+                "packageEntrySkipped": string;
+                "scanFailed": string;
+                "refusedGateOff": string;
+                "refusedNotApproved": string;
+                "refusedKindMismatch": string;
+                "runFailed": string;
+            };
             "apiSpec": {
                 "bundled": string;
                 "remote": string;

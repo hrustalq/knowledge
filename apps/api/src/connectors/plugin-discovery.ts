@@ -5,16 +5,19 @@ import {
   type ConnectorPluginManifest,
 } from '@knowledge/contracts';
 import type { RepoArchive } from './adapters/repo-archive.js';
+import type { ResolvedConnectorPlugin } from './adapters/connector.types.js';
 import { MAX_PLUGIN_MANIFEST_BYTES, pluginEntryPath, pluginManifestPath } from './connector-plugins.constants.js';
 
 /**
  * Is this exact `id@version` approved and resolvable in the workspace? The
  * host hands in the context's `resolvePlugin` (bound to the workspace by
  * `ConnectorsService.bareContext`); discovery asks once per package whose
- * manifest validated. A resolver that throws answers `false` — discovery is a
- * report, and a report never takes the run down.
+ * manifest validated. The answer is the approved row, or null for unknown and
+ * disabled alike — what discovery reports as `installed`. A resolver that
+ * throws answers null — discovery is a report, and a report never takes the
+ * run down.
  */
-export type PluginResolver = (pluginId: string, version: string) => Promise<boolean>;
+export type PluginResolver = (pluginId: string, version: string) => Promise<ResolvedConnectorPlugin | null>;
 
 /**
  * One package found under `.knowledge/plugins/`, as the run reports it.
@@ -105,14 +108,16 @@ async function discoverPackage(
     return { pluginId, manifestError: manifest.reason, installed: false };
   }
   const entry = readEntry(archive, pluginId, manifest.manifest);
-  const installed = await resolveApproved(pluginId, manifest.manifest.version).catch(() => false);
+  // The row or null: `installed` is the row's presence, and a resolver that
+  // throws answers null like any unknown id — the report never throws.
+  const row = await resolveApproved(pluginId, manifest.manifest.version).catch(() => null);
   return {
     pluginId,
     manifest: manifest.manifest,
     entrySha256: entry.sha256,
     entryDefect: entry.defect,
     kind: manifest.manifest.kind,
-    installed,
+    installed: row !== null,
   };
 }
 

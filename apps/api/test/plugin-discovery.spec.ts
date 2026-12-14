@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CONNECTOR_PLUGIN_API_VERSION } from '@knowledge/contracts';
 
 /**
  * Repository plugin discovery (#1719, docs/features/91 § Plugins).
@@ -36,6 +37,8 @@ const download = vi.mocked(archive.downloadRepoArchive);
 const runPlugin = vi.mocked(pluginHost.runPlugin);
 
 type Ctx = import('../src/connectors/adapters/connector.types.js').ConnectorContext;
+type ResolvedConnectorPlugin = import('../src/connectors/adapters/connector.types.js').ResolvedConnectorPlugin;
+type PluginResolver = import('../src/connectors/plugin-discovery.js').PluginResolver;
 type DiscoveredPlugin = import('../src/connectors/plugin-discovery.js').DiscoveredPlugin;
 type PluginPackage = Extract<DiscoveredPlugin, { manifest: unknown }>;
 type PluginDefect = Extract<DiscoveredPlugin, { manifestError: string }>;
@@ -105,14 +108,43 @@ function fixtureArchive(): import('../src/connectors/adapters/repo-archive.js').
   };
 }
 
-/** The workspace's approval state: which `id@version` pairs resolve, and what was asked. */
-function resolver(approved: string[]): { fn: (pluginId: string, version: string) => Promise<boolean>; asked: string[] } {
+/**
+ * The workspace's approval table, answering exactly what the production lookup
+ * answers: the approved row for an `id@version` it holds, null for every other
+ * id — unknown and disabled alike, the collapse #1713 shipped. A fake that
+ * ignored its arguments would make every negative case pass for the wrong
+ * reason, so the table keys on `id@version`.
+ */
+function resolver(approved: string[]): { fn: PluginResolver; asked: string[] } {
   const asked: string[] = [];
-  const fn = async (pluginId: string, version: string): Promise<boolean> => {
+  const fn: PluginResolver = async (pluginId, version) => {
     asked.push(`${pluginId}@${version}`);
-    return approved.includes(`${pluginId}@${version}`);
+    return approved.includes(`${pluginId}@${version}`) ? rowFor(pluginId, version) : null;
   };
   return { fn, asked };
+}
+
+/** The row the approval lookup would answer with; discovery reads its presence only. */
+function rowFor(pluginId: string, version: string): ResolvedConnectorPlugin {
+  const artifact = new Uint8Array();
+  return {
+    id: `row-${pluginId}-${version}`,
+    pluginId,
+    version,
+    kind: 'parser',
+    manifest: {
+      id: pluginId,
+      version,
+      kind: 'parser',
+      apiVersion: CONNECTOR_PLUGIN_API_VERSION,
+      entry: 'index.js',
+      config: [],
+      capabilities: { units: true, edges: false, codeIndex: false },
+      description: 'the fixture package',
+    },
+    artifact,
+    checksum: createHash('sha256').update(artifact).digest('hex'),
+  };
 }
 
 function pkg(rows: DiscoveredPlugin[], pluginId: string): PluginPackage | undefined {
@@ -206,6 +238,7 @@ describe('the run', () => {
       CHANGELOG_MAX_RELEASES: 10,
       CHANGELOG_MAX_COMMITS_PER_RELEASE: 500,
       CONNECTOR_PLUGIN_SCRIPTS: pluginScripts,
+      CONNECTOR_PLUGIN_TIMEOUT_MS: 5_000,
     };
   }
 
@@ -219,7 +252,7 @@ describe('the run', () => {
     );
   }
 
-  function ctx(resolvePlugin?: (pluginId: string, version: string) => Promise<boolean>): Ctx {
+  function ctx(resolvePlugin?: PluginResolver): Ctx {
     const pipeline: ConnectorPipelineResolution = {
       source: 'explicit',
       parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }],

@@ -15,7 +15,7 @@ import {
 import type { Env } from '../config/env.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { optionalConfig } from './adapters/connector.types.js';
+import { optionalConfig, type ResolvedConnectorPlugin } from './adapters/connector.types.js';
 import { downloadRepoArchiveAtCommit, type RepoArchive } from './adapters/repo-archive.js';
 import { ConnectorsService } from './connectors.service.js';
 import {
@@ -24,21 +24,6 @@ import {
   pluginEntryPath,
   pluginManifestPath,
 } from './connector-plugins.constants.js';
-
-/**
- * What the worker resolves an approved `id@version` to (#1713): the row's
- * identity, its stored manifest and its entry bytes. 6.3 turns a `null` into
- * a run warning; this method never throws for a missing or disabled row.
- */
-export interface ResolvedConnectorPlugin {
-  id: string;
-  pluginId: string;
-  version: string;
-  kind: ConnectorPluginKind;
-  manifest: ConnectorPluginManifest;
-  artifact: Uint8Array;
-  checksum: string;
-}
 
 /**
  * The plugin registry's API half (#1713, docs/features/91 § Plugins): the
@@ -55,7 +40,8 @@ export interface ResolvedConnectorPlugin {
  * methods call {@link ConnectorPluginsService.assertPluginScriptsEnabled} as
  * their first statement, so a request 404s before any work — exactly as an
  * unmounted route would. `resolveApproved` is deliberately **not** gated: the
- * worker's own gate lands in 6.3.
+ * worker's own gate is 6.3's (#1720), and a run must be able to ask what is
+ * approved even while the admin routes are dark.
  */
 @Injectable()
 export class ConnectorPluginsService {
@@ -192,7 +178,7 @@ export class ConnectorPluginsService {
   /**
    * The row the pipeline resolves an `id@version` to, bytes included, or null
    * when the row is missing or disabled. Never throws, and **not gated**: the
-   * worker's own gate lands in 6.3, and a run must be able to ask what is
+   * worker's own gate is 6.3's (#1720), and a run must be able to ask what is
    * approved even while the admin routes are dark.
    */
   async resolveApproved(workspaceId: string, pluginId: string, version: string): Promise<ResolvedConnectorPlugin | null> {

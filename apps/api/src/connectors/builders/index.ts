@@ -59,7 +59,11 @@ export function builderNeedsPageText(id: string): boolean {
 
 /** One builder's outcome: its edges (empty when refused) and why it was skipped. */
 export interface BuilderRun {
-  builder: ConnectorBuilderId;
+  /**
+   * The selection's id — a built-in id, or a plugin ref's id when the
+   * selection names one, so a warning can name what it skipped.
+   */
+  builder: string;
   edges: CodeEdge[];
   warnings: string[];
 }

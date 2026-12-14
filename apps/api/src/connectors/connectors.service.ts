@@ -11,10 +11,12 @@ import {
   FIGMA_GRANT_CONFIG_KEY,
   FIGMA_HANDLE_CONFIG_KEY,
   GITHUB_INSTALLATION_CONFIG_KEY,
+  isConnectorPluginId,
   webCrawls,
   wikiAutoRegenerate,
   wikiEnabled,
   type ConnectorAclMode,
+  type ConnectorBuilderSelection,
   type ConnectorConflictPolicy,
   type ConnectorDirection,
   type ConnectorKind,
@@ -54,6 +56,20 @@ const MAX_WARNINGS = 200;
 
 /** One lock per connector for every writer that queues a run (#815). */
 const connectorRunLockKey = (connectorId: string): string => `connector-run:${connectorId}`;
+
+/**
+ * Whether a stored pipeline names a plugin ref: any parser or builder
+ * selection whose id satisfies {@link isConnectorPluginId}. The DTO has
+ * already validated the shape, so the selections are trusted here; the
+ * reserved `knowledge.` prefix is excluded by the id rule itself, so a
+ * built-in id can never read as a plugin ref. A phase-4 row may omit
+ * `builders` entirely — the read boundary defaults it to the built-in
+ * component-usage builder, which names no plugin ref.
+ */
+function namesPluginRef(pipeline: ConnectorPipeline): boolean {
+  const builders: readonly ConnectorBuilderSelection[] = Array.isArray(pipeline.builders) ? pipeline.builders : [];
+  return [...pipeline.parsers, ...builders].some((selection) => isConnectorPluginId(selection.id));
+}
 
 export interface CreateConnectorInput {
   workspaceId: string;
@@ -334,10 +350,21 @@ export class ConnectorsService {
    * session 4.2 reads the column in `CodebaseAdapter` alone, so a pipeline on
    * any other kind is dead configuration. The kind is checked here rather than
    * in the DTO because it is a property of the row, not of the body.
+   *
+   * A pipeline naming a plugin ref is refused while `CONNECTOR_PLUGIN_SCRIPTS`
+   * is off (docs/features/91 § Plugins): the contract validator admits the
+   * shape, but the feature gate is the door, and the refusal is the raw token
+   * `pipeline-plugin-scripts-off` — the same verbatim-reason vocabulary every
+   * `pipeline-*` validator reason uses, so a client branches on it. When the
+   * gate is on, the shape validation is the whole check: approval and slot
+   * kind are run-time concerns the 6.3 siblings own, never checked at the door.
    */
   async setPipeline(connectorId: string, input: SetConnectorPipelineInput): Promise<ConnectorSummary> {
     const row = await this.require(connectorId);
     if (row.kind !== 'codebase') throw new BadRequestException(t('error.connector.pipelineKind', { kind: row.kind }));
+    if (input.pipeline !== null && namesPluginRef(input.pipeline) && !this.config.get('CONNECTOR_PLUGIN_SCRIPTS', { infer: true })) {
+      throw new BadRequestException('pipeline-plugin-scripts-off');
+    }
     const updated = await this.prisma.connector.update({
       where: { id: connectorId },
       data: { pipeline: input.pipeline === null ? Prisma.DbNull : (input.pipeline as unknown as Prisma.InputJsonValue) },

@@ -11,6 +11,7 @@
 // ---------------------------------------------------------------------------
 
 import type { ConnectorConfigField } from '@knowledge/contracts/connectors';
+import { isConnectorPluginId, isConnectorPluginVersion } from '@knowledge/contracts/connectors/plugin-refs';
 
 /**
  * The stored pipeline's format version. Version 1 is
@@ -163,13 +164,18 @@ export const CONNECTOR_PARSERS: readonly ConnectorParserInfo[] = [
 ];
 
 /**
- * One parser selected on a binding. `version` must equal the catalogue's
- * version for the id: an id the catalogue does not know, or a version it never
- * shipped, is refused rather than run with a silent fallback.
+ * One parser selected on a binding. The id decides the version's shape: a
+ * built-in catalogue id carries the catalogue's own numeric version, and a
+ * plugin id (dotted, never `knowledge.`-prefixed — {@link isConnectorPluginId})
+ * carries the caller's strict `major.minor.patch` string as sent. An id the
+ * catalogue does not know and the plugin rule does not accept, or a version
+ * either side never shipped, is refused rather than run with a silent fallback.
  */
 export interface ConnectorParserSelection {
-  id: ConnectorParserId;
-  version: number;
+  /** A built-in catalogue id, or a plugin id ({@link isConnectorPluginId}). */
+  id: ConnectorParserId | (string & {});
+  /** The catalogue's version for a built-in id; the plugin's semver string for a plugin id. */
+  version: number | string;
   /** The parser's own settings; validated by the parser, not by this module. */
   config: Record<string, unknown>;
 }
@@ -268,13 +274,17 @@ export const CONNECTOR_BUILDERS: readonly ConnectorBuilderInfo[] = [
 ];
 
 /**
- * One builder selected on a binding. `version` must equal the catalogue's
- * version for the id; `config` is the builder's own settings, parsed by the
- * builder, not by this module.
+ * One builder selected on a binding. The id decides the version's shape, the
+ * same rule a parser selection carries: a built-in catalogue id keeps the
+ * catalogue's numeric version, a plugin id carries the caller's strict
+ * `major.minor.patch` string. `config` is the builder's own settings, parsed
+ * by the builder, not by this module.
  */
 export interface ConnectorBuilderSelection {
-  id: ConnectorBuilderId;
-  version: number;
+  /** A built-in catalogue id, or a plugin id ({@link isConnectorPluginId}). */
+  id: ConnectorBuilderId | (string & {});
+  /** The catalogue's version for a built-in id; the plugin's semver string for a plugin id. */
+  version: number | string;
   config: Record<string, unknown>;
 }
 
@@ -367,6 +377,11 @@ function unknownKey(value: Record<string, unknown>, allowed: readonly string[]):
  * - `pipeline-invalid-config:<id>` — a parser `config` that is not a plain object;
  * - `pipeline-unknown-parser:<id>` — an id not in {@link CONNECTOR_PARSERS};
  * - `pipeline-unknown-version:<id>@<n>` — a parser version the catalogue never shipped;
+ * - `pipeline-plugin-version:<id>` — a plugin id's version that is not a
+ *   strict `major.minor.patch` string. A plugin id is any id
+ *   {@link isConnectorPluginId} accepts — a dotted id that is not a built-in
+ *   and never carries the reserved `knowledge.` prefix — and it is never
+ *   checked against the catalogue;
  * - `pipeline-duplicate-parser:<id>` — the same parser selected twice;
  * - `pipeline-missing-required:<id>` — a required parser left out;
  * - `pipeline-builders-not-array` — `builders` is present and not an array;
@@ -379,7 +394,9 @@ function unknownKey(value: Record<string, unknown>, allowed: readonly string[]):
  * It returns the known parser's or builder's own version rather than the
  * caller's, so a caller cannot store `"1"` where the catalogue says `1`. A
  * version is not coerced: the string `"1"` is refused as an unknown version,
- * not read as `1`.
+ * not read as `1`. A plugin ref is the one exception: its version is the
+ * caller's strict semver string, stored as sent — there is no catalogue row
+ * to return a version from.
  *
  * An absent `builders` key normalises to `[knowledge.component-usage]`, the
  * builder every phase-4 connector already runs; an empty array is legal and
@@ -396,40 +413,72 @@ export function validateConnectorPipeline(value: unknown): ConnectorPipelineVali
   if (storedBuilders !== undefined && !Array.isArray(storedBuilders)) return { ok: false, reason: 'pipeline-builders-not-array' };
 
   const parsers: ConnectorParserSelection[] = [];
-  const selected = new Set<ConnectorParserId>();
+  const selected = new Set<string>();
   for (const entry of value.parsers) {
     if (!isRecord(entry) || typeof entry.id !== 'string') return { ok: false, reason: 'pipeline-invalid-parser' };
     const extra = unknownKey(entry, SELECTION_KEYS);
     if (extra !== null) return { ok: false, reason: `pipeline-unknown-key:${extra}` };
     const info = CONNECTOR_PARSERS.find((parser) => parser.id === entry.id);
-    if (!info) return { ok: false, reason: `pipeline-unknown-parser:${entry.id}` };
-    if (entry.version !== info.version) return { ok: false, reason: `pipeline-unknown-version:${info.id}@${String(entry.version)}` };
-    const config = entry.config === undefined ? {} : entry.config;
-    if (!isRecord(config)) return { ok: false, reason: `pipeline-invalid-config:${info.id}` };
-    if (selected.has(info.id)) return { ok: false, reason: `pipeline-duplicate-parser:${info.id}` };
-    selected.add(info.id);
-    parsers.push({ id: info.id, version: info.version, config });
+    if (info) {
+      // A built-in: the numeric check exactly as it has always been, and the
+      // stored version stays the catalogue's own.
+      if (entry.version !== info.version) return { ok: false, reason: `pipeline-unknown-version:${info.id}@${String(entry.version)}` };
+      const config = entry.config === undefined ? {} : entry.config;
+      if (!isRecord(config)) return { ok: false, reason: `pipeline-invalid-config:${info.id}` };
+      if (selected.has(info.id)) return { ok: false, reason: `pipeline-duplicate-parser:${info.id}` };
+      selected.add(info.id);
+      parsers.push({ id: info.id, version: info.version, config });
+      continue;
+    }
+    if (isConnectorPluginId(entry.id)) {
+      // A plugin ref: the caller's strict semver string, stored as sent, and
+      // never checked against the catalogue — approval is a run-time concern.
+      const version = entry.version;
+      if (!isConnectorPluginVersion(version)) return { ok: false, reason: `pipeline-plugin-version:${entry.id}` };
+      const config = entry.config === undefined ? {} : entry.config;
+      if (!isRecord(config)) return { ok: false, reason: `pipeline-invalid-config:${entry.id}` };
+      if (selected.has(entry.id)) return { ok: false, reason: `pipeline-duplicate-parser:${entry.id}` };
+      selected.add(entry.id);
+      parsers.push({ id: entry.id, version, config });
+      continue;
+    }
+    return { ok: false, reason: `pipeline-unknown-parser:${entry.id}` };
   }
   for (const info of CONNECTOR_PARSERS) {
     if (info.required && !selected.has(info.id)) return { ok: false, reason: `pipeline-missing-required:${info.id}` };
   }
 
   const builders: ConnectorBuilderSelection[] = storedBuilders === undefined ? defaultConnectorBuilders() : [];
-  const selectedBuilders = new Set<ConnectorBuilderId>();
+  const selectedBuilders = new Set<string>();
   for (const entry of storedBuilders ?? []) {
     if (!isRecord(entry) || typeof entry.id !== 'string') return { ok: false, reason: 'pipeline-invalid-builder' };
     const extra = unknownKey(entry, SELECTION_KEYS);
     if (extra !== null) return { ok: false, reason: `pipeline-unknown-key:${extra}` };
     const info = CONNECTOR_BUILDERS.find((builder) => builder.id === entry.id);
-    if (!info) return { ok: false, reason: `pipeline-unknown-builder:${entry.id}` };
-    if (entry.version !== info.version) {
-      return { ok: false, reason: `pipeline-unknown-builder-version:${info.id}@${String(entry.version)}` };
+    if (info) {
+      if (entry.version !== info.version) {
+        return { ok: false, reason: `pipeline-unknown-builder-version:${info.id}@${String(entry.version)}` };
+      }
+      const config = entry.config === undefined ? {} : entry.config;
+      if (!isRecord(config)) return { ok: false, reason: `pipeline-invalid-builder-config:${info.id}` };
+      if (selectedBuilders.has(info.id)) return { ok: false, reason: `pipeline-duplicate-builder:${info.id}` };
+      selectedBuilders.add(info.id);
+      builders.push({ id: info.id, version: info.version, config });
+      continue;
     }
-    const config = entry.config === undefined ? {} : entry.config;
-    if (!isRecord(config)) return { ok: false, reason: `pipeline-invalid-builder-config:${info.id}` };
-    if (selectedBuilders.has(info.id)) return { ok: false, reason: `pipeline-duplicate-builder:${info.id}` };
-    selectedBuilders.add(info.id);
-    builders.push({ id: info.id, version: info.version, config });
+    if (isConnectorPluginId(entry.id)) {
+      // A plugin ref, the same rule the parser loop holds: the caller's strict
+      // semver string, stored as sent, never checked against the catalogue.
+      const version = entry.version;
+      if (!isConnectorPluginVersion(version)) return { ok: false, reason: `pipeline-plugin-version:${entry.id}` };
+      const config = entry.config === undefined ? {} : entry.config;
+      if (!isRecord(config)) return { ok: false, reason: `pipeline-invalid-builder-config:${entry.id}` };
+      if (selectedBuilders.has(entry.id)) return { ok: false, reason: `pipeline-duplicate-builder:${entry.id}` };
+      selectedBuilders.add(entry.id);
+      builders.push({ id: entry.id, version, config });
+      continue;
+    }
+    return { ok: false, reason: `pipeline-unknown-builder:${entry.id}` };
   }
   return { ok: true, pipeline: { version: CONNECTOR_PIPELINE_VERSION, parsers, builders } };
 }

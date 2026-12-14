@@ -55299,7 +55299,7 @@
             "type": "object",
             "nullable": true,
             "additionalProperties": true,
-            "description": "The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS and CONNECTOR_BUILDERS; unknown ids, versions and keys are refused with a stable reason."
+            "description": "The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS, CONNECTOR_BUILDERS and plugin refs (a plugin id with a strict major.minor.patch version); unknown ids, versions and keys are refused with a stable reason."
           }
         },
         "required": [
@@ -69792,10 +69792,24 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/components/schemas/ConnectorBuilderId"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorBuilderId"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "version": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "config": {
             "type": "object",
@@ -70183,10 +70197,24 @@
         "type": "object",
         "properties": {
           "id": {
-            "$ref": "#/components/schemas/ConnectorParserId"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorParserId"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "version": {
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
           },
           "config": {
             "type": "object",

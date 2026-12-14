@@ -65,6 +65,12 @@ in the pull request that introduces them — see
   executes a plugin byte in this release, and 6.3 wires the worker to it. (#1716)
   **Operations:** `CONNECTOR_PLUGIN_TIMEOUT_MS` (default `5000`) is the sandbox's per-plugin
   wall budget. No caller yet; 6.3 wires it.
+- A stored pipeline can now name a **pipeline plugin**: a parser or builder selection may carry
+  a plugin ref — a dotted, non-`knowledge.` id with a strict `major.minor.patch` version —
+  beside the built-in ids, and the plan hash moves with the ref. `PUT /v1/connectors/:id/pipeline`
+  refuses such a pipeline while `CONNECTOR_PLUGIN_SCRIPTS` is off (stable reason
+  `pipeline-plugin-scripts-off`) and stores it when on. Nothing resolves or runs a plugin yet —
+  resolution and the sandbox run are the next 6.3 sessions. (#1718)
 
 ### Fixed
 

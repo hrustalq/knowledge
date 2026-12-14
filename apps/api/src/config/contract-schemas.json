@@ -10049,10 +10049,24 @@
     "type": "object",
     "properties": {
       "id": {
-        "$ref": "#/components/schemas/ConnectorBuilderId"
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConnectorBuilderId"
+          },
+          {
+            "type": "string"
+          }
+        ]
       },
       "version": {
-        "type": "number"
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ]
       },
       "config": {
         "type": "object",
@@ -10440,10 +10454,24 @@
     "type": "object",
     "properties": {
       "id": {
-        "$ref": "#/components/schemas/ConnectorParserId"
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConnectorParserId"
+          },
+          {
+            "type": "string"
+          }
+        ]
       },
       "version": {
-        "type": "number"
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ]
       },
       "config": {
         "type": "object",

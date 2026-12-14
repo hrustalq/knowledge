@@ -21,8 +21,9 @@ import {
 } from '@knowledge/contracts';
 
 /**
- * Per-connector pipelines (#1694, feature 91 phase 4.1) and the relation-builder
- * catalogue (#1701, phase 5.1): the catalogues, the strict validator, the legacy
+ * Per-connector pipelines (#1694, feature 91 phase 4.1), the relation-builder
+ * catalogue (#1701, phase 5.1) and the plugin refs a stored pipeline may name
+ * (#1718, phase 6.3): the catalogues, the strict validator, the legacy
  * resolver, the hash and `PUT :id/pipeline`.
  *
  * What the cases prove, in the issues' own words: every refusal names its
@@ -30,9 +31,11 @@ import {
  * five parsers and the component-usage builder without inventing a value; a
  * stored phase-4 row (no `builders`) resolves to that builder at every read
  * boundary and its column is never rewritten; the hash ignores key order and
- * builders, and moves on a parser version or config change; the route stores a
- * known pipeline, clears with `Prisma.DbNull`, refuses a `markdown-git`
- * connector with `error.connector.pipelineKind`, and a non-admin gets a 403.
+ * builders, and moves on a parser version or config change — and on a plugin
+ * ref's version; the route stores a known pipeline, clears with `Prisma.DbNull`,
+ * refuses a `markdown-git` connector with `error.connector.pipelineKind`,
+ * refuses a plugin ref with `pipeline-plugin-scripts-off` while the feature
+ * gate is off and stores it when on, and a non-admin gets a 403.
  */
 vi.mock('../src/i18n/t.js', () => ({ t: (key: string, args?: object) => `${key} ${JSON.stringify(args ?? {})}` }));
 
@@ -149,9 +152,17 @@ function fakePrisma(seed: Seed = {}) {
   return { prisma, connectors };
 }
 
-function serviceOver(seed: Seed = {}) {
+function serviceOver(seed: Seed = {}, pluginScripts = false) {
   const { prisma, connectors } = fakePrisma(seed);
-  const config = { get: (key: string) => (key === 'SETTINGS_ENCRYPTION_KEY' ? randomBytes(32).toString('base64') : false) };
+  const config = {
+    get: (key: string) => {
+      if (key === 'SETTINGS_ENCRYPTION_KEY') return randomBytes(32).toString('base64');
+      // The feature gate the save-time refusal reads (#1718); every other key
+      // stays off, exactly as the fake answered before the gate existed.
+      if (key === 'CONNECTOR_PLUGIN_SCRIPTS') return pluginScripts;
+      return false;
+    },
+  };
   const service = new ConnectorsService(prisma as never, config as never, {} as never, {} as never, {} as never, {} as never);
   return { service, prisma, rows: connectors };
 }
@@ -394,6 +405,92 @@ describe('validateConnectorPipeline (#1694)', () => {
   });
 });
 
+describe('plugin refs in a stored pipeline (#1718)', () => {
+  const selection = (over: Record<string, unknown> = {}) => ({ id: 'knowledge.repo-map', version: 1, config: {}, ...over });
+  const plugin = (over: Record<string, unknown> = {}) => ({ id: 'acme.foo', version: '1.0.0', config: {}, ...over });
+  // The four versions a plugin ref must not carry: a number, a `v` prefix, a
+  // two-part version and a prerelease — the strict triple is the whole rule.
+  const badVersions = [
+    ['a number', 1],
+    ['a v-prefixed string', 'v1.0.0'],
+    ['a two-part version', '1.0'],
+    ['a prerelease', '1.0.0-beta'],
+  ] as const;
+
+  it('accepts a plugin ref in parsers and builders, storing the caller’s semver string as sent', () => {
+    const result = validateConnectorPipeline({
+      version: 1,
+      parsers: [selection(), plugin({ config: { repo: 'acme/site' } })],
+      builders: [{ id: 'acme.bar', version: '2.1.3', config: {} }],
+    });
+    expect(result).toEqual({
+      ok: true,
+      pipeline: {
+        version: 1,
+        parsers: [
+          { id: 'knowledge.repo-map', version: 1, config: {} },
+          { id: 'acme.foo', version: '1.0.0', config: { repo: 'acme/site' } },
+        ],
+        builders: [{ id: 'acme.bar', version: '2.1.3', config: {} }],
+      },
+    });
+  });
+
+  it.each(badVersions)('refuses a plugin parser whose version is %s with pipeline-plugin-version', (_label, version) => {
+    expect(validateConnectorPipeline({ version: 1, parsers: [selection(), plugin({ version })] })).toEqual({
+      ok: false,
+      reason: 'pipeline-plugin-version:acme.foo',
+    });
+  });
+
+  it.each(badVersions)('refuses a plugin builder whose version is %s with the same token', (_label, version) => {
+    expect(
+      validateConnectorPipeline({ version: 1, parsers: [selection()], builders: [{ id: 'acme.bar', version, config: {} }] }),
+    ).toEqual({ ok: false, reason: 'pipeline-plugin-version:acme.bar' });
+  });
+
+  it('refuses a knowledge.-prefixed id as an unknown parser, not as a plugin ref', () => {
+    // The reserved prefix is excluded by the plugin-id rule itself, so the
+    // existing unknown-parser reason is the whole refusal — no new reason.
+    expect(
+      validateConnectorPipeline({ version: 1, parsers: [selection(), { id: 'knowledge.foo', version: '1.0.0', config: {} }] }),
+    ).toEqual({ ok: false, reason: 'pipeline-unknown-parser:knowledge.foo' });
+  });
+
+  it('refuses duplicate plugin ids, in parsers and in builders alike', () => {
+    expect(
+      validateConnectorPipeline({
+        version: 1,
+        parsers: [selection(), plugin(), plugin({ version: '1.0.1' })],
+      }),
+    ).toEqual({ ok: false, reason: 'pipeline-duplicate-parser:acme.foo' });
+    expect(
+      validateConnectorPipeline({
+        version: 1,
+        parsers: [selection()],
+        builders: [
+          { id: 'acme.bar', version: '1.0.0', config: {} },
+          { id: 'acme.bar', version: '1.0.1', config: {} },
+        ],
+      }),
+    ).toEqual({ ok: false, reason: 'pipeline-duplicate-builder:acme.bar' });
+  });
+
+  it('keeps a plugin config a free record, and refuses a non-object one', () => {
+    expect(validateConnectorPipeline({ version: 1, parsers: [selection(), plugin({ config: null })] })).toEqual({
+      ok: false,
+      reason: 'pipeline-invalid-config:acme.foo',
+    });
+  });
+
+  it('still demands the required built-in parser — a plugin ref never stands in for it', () => {
+    expect(validateConnectorPipeline({ version: 1, parsers: [plugin()] })).toEqual({
+      ok: false,
+      reason: 'pipeline-missing-required:knowledge.repo-map',
+    });
+  });
+});
+
 describe('pipelineFromConfig (#1694)', () => {
   it('maps today’s config to repo-map + wiki + changelog + api-specs + imports, with only the read values, plus the default builder', () => {
     const pipeline = pipelineFromConfig({
@@ -527,6 +624,22 @@ describe('pipelineHash (#1694)', () => {
       builders: [COMPONENT_USAGE],
     });
     expect(pipelineHash(explicit)).toBe(pipelineHash(legacy));
+  });
+
+  it('moves with a plugin ref’s version and ignores config key order (#1718)', () => {
+    // The plan key is `connectorId:headSha:pipelineHash`, so a plugin ref's
+    // version has to move the hash like a built-in's does — the string flows
+    // through the canonical JSON unchanged.
+    const ref = (version: string, config: Record<string, unknown>) =>
+      resolved([
+        { id: 'knowledge.repo-map', version: 1, config: {} },
+        { id: 'acme.foo', version, config },
+      ]);
+    const base = ref('1.0.0', { b: 1, a: 2 });
+    const bumped = ref('1.0.1', { b: 1, a: 2 });
+    const reordered = ref('1.0.0', { a: 2, b: 1 });
+    expect(pipelineHash(bumped)).not.toBe(pipelineHash(base));
+    expect(pipelineHash(reordered)).toBe(pipelineHash(base));
   });
 });
 
@@ -702,6 +815,61 @@ describe('PUT /v1/connectors/:id/pipeline (#1694)', () => {
     expect(catalogue('en').connector.pipelineKind).toContain('codebase');
     expect(catalogue('en').connector.pipelineKind).toContain('{kind}');
     expect(catalogue('ru').connector.pipelineKind).toContain('{kind}');
+  });
+});
+
+describe('the plugin-ref gate (#1718)', () => {
+  /** A pipeline naming a plugin parser ref beside the required built-in and the default builder. */
+  const pluginPipeline = (): ConnectorPipeline => ({
+    version: 1,
+    parsers: [
+      { id: 'knowledge.repo-map', version: 1, config: {} },
+      { id: 'acme.foo', version: '1.0.0', config: {} },
+    ],
+    builders: [COMPONENT_USAGE],
+  });
+
+  it('refuses a plugin ref with pipeline-plugin-scripts-off while the flag is off, writing nothing', async () => {
+    const { service, prisma, rows } = serviceOver({ connectors: [connectorRow({ pipeline: storedPipeline() })] });
+    const { controller } = controllerOver(service);
+
+    // The DTO admits the shape — the refusal is the service's feature gate, so
+    // the case drives the whole request path and catches the route's 400.
+    const error = await putPipeline(controller, CONNECTOR, { pipeline: pluginPipeline() }).catch((e: unknown) => e);
+    const response = (error as { getResponse: () => { statusCode: number; message: string } }).getResponse();
+    expect(response).toMatchObject({ statusCode: 400, message: 'pipeline-plugin-scripts-off' });
+    expect(prisma.connector.update).not.toHaveBeenCalled();
+    expect(rows[0]?.pipeline).toEqual(storedPipeline());
+  });
+
+  it('stores a plugin ref exactly as sent when the flag is on', async () => {
+    const { service, prisma, rows } = serviceOver({ connectors: [connectorRow()] }, true);
+    const { controller } = controllerOver(service);
+    const pipeline = pluginPipeline();
+
+    const result = await putPipeline(controller, CONNECTOR, { pipeline });
+
+    expect(result.status).toBe(200);
+    expect(prisma.connector.update).toHaveBeenCalledTimes(1);
+    expect(prisma.connector.update.mock.calls[0]?.[0]).toMatchObject({
+      where: { id: CONNECTOR },
+      data: { pipeline },
+    });
+    expect(rows[0]?.pipeline).toEqual(pipeline);
+    const response = 'response' in result ? result.response : null;
+    expect(response?.connector.pipeline).toEqual(pipeline);
+  });
+
+  it('keeps storing a built-in pipeline untouched by the gate, flag or no flag', async () => {
+    // The gate reads the flag only for a pipeline naming a plugin ref, so a
+    // built-in pipeline stores the same with the flag off as it always did.
+    const { service, prisma } = serviceOver({ connectors: [connectorRow()] });
+    const { controller } = controllerOver(service);
+
+    const result = await putPipeline(controller, CONNECTOR, { pipeline: storedPipeline() });
+
+    expect(result.status).toBe(200);
+    expect(prisma.connector.update).toHaveBeenCalledTimes(1);
   });
 });
 

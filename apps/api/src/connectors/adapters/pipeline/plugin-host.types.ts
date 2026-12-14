@@ -77,6 +77,18 @@ export const PLUGIN_MAX_READ_BYTES = 1_000_000;
 export const PLUGIN_MAX_DEPTH = 32;
 
 /**
+ * The most entries one array or object may carry when the host converts an
+ * emitted value — array length or object property count.
+ *
+ * The converter runs on the host, outside the interrupt handler's reach, and a
+ * QuickJS array can carry a length up to 2^32-1 with no elements behind it
+ * (`a.length = n`), so an uncapped `Array.from({ length })` plus a fill loop
+ * would be a host DoS. Breaching the cap refuses the run like every other cap
+ * — it never truncates.
+ */
+export const PLUGIN_MAX_ENTRIES = 10_000;
+
+/**
  * What `host.repo()` hands back — the archive's identity, nothing more.
  *
  * A plugin gets the repo's name and the commit it is reading; it never gets

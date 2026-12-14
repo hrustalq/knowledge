@@ -194,6 +194,17 @@ describe('the limits', () => {
     expect(result.reason).toContain('20');
   });
 
+  it('refuses an array past the entries cap', async () => {
+    // A sparse array with a huge length would make Array.from and the fill loop
+    // allocate unbounded on the host; the converter runs outside the interrupt
+    // handler, so the entries cap refuses before any allocation happens.
+    const result = await runPlugin(inputFor('huge-array.js', 'parser', UNITS));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.failure).toBe('escape-refusal');
+    expect(result.reason).toContain('entries');
+  });
+
   it('refuses an emitter the manifest did not claim', async () => {
     // A units-only parser has no emitEdge installed; calling the missing
     // function is a contained TypeError — the run fails with the plugin named,
@@ -249,6 +260,17 @@ describe('output validation', () => {
     if (result.ok) return;
     expect(result.failure).toBe('escape-refusal');
     expect(result.reason).toContain('smuggled');
+  });
+
+  it('refuses an emitted object carrying a reserved key', async () => {
+    // An own `__proto__` property must never reach the host assignment: it would
+    // run Object.prototype's setter and repoint the converted object's prototype.
+    // The converter refuses the reserved key by name; nothing is copied.
+    const result = await runPlugin(inputFor('proto-pollution.js', 'parser', UNITS));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.failure).toBe('escape-refusal');
+    expect(result.reason).toContain('__proto__');
   });
 
   it('refuses an artifact whose checksum differs', async () => {

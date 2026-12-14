@@ -41,6 +41,7 @@ import type { CodeImportIndex, ExternalRef } from '../connector.types.js';
 import {
   PLUGIN_MAX_DEPTH,
   PLUGIN_MAX_EDGES,
+  PLUGIN_MAX_ENTRIES,
   PLUGIN_MAX_LOG_BYTES,
   PLUGIN_MAX_READ_BYTES,
   PLUGIN_MAX_UNIT_BYTES,
@@ -70,6 +71,18 @@ const textDecoder = new TextDecoder('utf-8', { fatal: false });
  * recorded refusal and a VM exception.
  */
 class ConversionRefused extends Error {}
+
+/**
+ * Keys the converter never copies off an emitted object.
+ *
+ * `__proto__` is an accessor on Object.prototype, so `out['__proto__'] = x`
+ * would run the setter and repoint the converted object's prototype — plugin
+ * code reaching the host's prototype chain. `constructor` and `prototype` are
+ * refused with it: the other two legs of the classic pollution trio, and keys
+ * the object model already reserves, so a page claim has no honest use for
+ * them. Refusing beats dropping — the run fails naming the key.
+ */
+const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 /**
  * The one QuickJS runtime the process shares.
@@ -333,14 +346,25 @@ function makeConverter(
       throw new ConversionRefused(`${label}: properties could not be listed`);
     }
     const keys = keysResult.value;
+    const count = context.getLength(keys) ?? 0;
+    if (count > PLUGIN_MAX_ENTRIES) {
+      keysResult.dispose();
+      throw new ConversionRefused(
+        `${label}: object carries more than ${PLUGIN_MAX_ENTRIES} properties`,
+      );
+    }
     const out: Record<string, unknown> = {};
     path.push(handle);
     try {
-      const length = context.getLength(keys) ?? 0;
-      for (let i = 0; i < length; i += 1) {
+      for (let i = 0; i < count; i += 1) {
         const keyHandle = context.getProp(keys, i);
         try {
           const name = context.getString(keyHandle);
+          if (RESERVED_KEYS.has(name)) {
+            throw new ConversionRefused(
+              `${label}: the reserved key "${name}" cannot leave the sandbox`,
+            );
+          }
           const valueHandle = context.getProp(handle, keyHandle);
           try {
             out[name] = convert(valueHandle, `${label}.${name}`, path, depth + 1);
@@ -365,6 +389,11 @@ function makeConverter(
     depth: number,
   ): unknown[] {
     const length = context.getLength(handle) ?? 0;
+    if (length > PLUGIN_MAX_ENTRIES) {
+      throw new ConversionRefused(
+        `${label}: array carries more than ${PLUGIN_MAX_ENTRIES} entries`,
+      );
+    }
     const out: unknown[] = Array.from({ length });
     path.push(handle);
     try {

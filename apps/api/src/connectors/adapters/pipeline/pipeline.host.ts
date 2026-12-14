@@ -5,6 +5,7 @@ import {
   WIKI_DEFAULT_FLOWS,
   apiSpecGlobs,
   effectiveWikiConfig,
+  isConnectorPluginId,
   pipelineHash,
   type ConnectorParserId,
   type ConnectorParserSelection,
@@ -21,11 +22,18 @@ import type { Env } from '../../../config/env.js';
 import { t } from '../../../i18n/t.js';
 import { codeToolDefinitions, SnapshotCodeTools, type CodeToolSnapshot } from '../../code-research/code-tools.js';
 import { discoverPlugins, type DiscoveredPlugin, type PluginResolver } from '../../plugin-discovery.js';
+import { resolvePluginForSlot } from '../../plugin-resolution.js';
 import { extractExportNames, extractImports, extractSymbols } from '../code-symbols.js';
-import type { ConnectorContext, CodeImportIndex, ExternalDocument, ExternalRef } from '../connector.types.js';
+import type {
+  ConnectorContext,
+  CodeImportIndex,
+  ExternalDocument,
+  ExternalRef,
+  ResolvedConnectorPlugin,
+} from '../connector.types.js';
 import { publicNames } from '../import-edges.js';
 import { reachableFiles, resolveModuleEdges, type ModuleEdges } from '../import-resolver.js';
-import { OVERVIEW_KEY, buildRepoMap, type RepoMap, type RepoModule } from '../repo-map.js';
+import { OVERVIEW_KEY, buildRepoMap, unitInputHash, type RepoMap, type RepoModule } from '../repo-map.js';
 import { blobUrl, downloadRepoArchive, repoHost, type RepoArchive } from '../repo-archive.js';
 import { SPEC_KEY_PREFIX, suggestSpecFiles } from '../repo-specs.js';
 import { readWikiSteering, wikiPathFilter, type WikiSteering } from '../wiki-steering.js';
@@ -33,6 +41,7 @@ import { TreeSitterService } from '../tree-sitter.service.js';
 import { ApiSpecsParser } from './api-specs.parser.js';
 import { ChangelogParser } from './changelog.parser.js';
 import { ImportsParser } from './imports.parser.js';
+import { runPlugin } from './plugin-host.js';
 import { RepoMapParser } from './repo-map.parser.js';
 import {
   DEFAULT_MAX_MODULES,
@@ -62,6 +71,12 @@ import { WikiParser } from './wiki.parser.js';
  * selected parsers in selection order, merges their units (first parser wins,
  * a duplicate is a run warning), keeps their code facts, and renders a ref
  * through the parser that emitted it.
+ *
+ * A selection whose id is a plugin ref (#1720) resolves through the context's
+ * registry channel and runs in the 6.2 sandbox; every refusal — scripts off,
+ * nothing approved, a kind the slot does not take, a sandbox failure — is a
+ * run warning naming `id@version` and the reason, and the run continues with
+ * the other parsers.
  *
  * `ctx.pipeline` is resolved by the caller (`ConnectorsService.bareContext`
  * carries `resolveConnectorPipeline(row)`), so the host never reads
@@ -96,6 +111,8 @@ export class PipelineHost {
   private readonly codeTools: SnapshotCodeTools;
   /** `CONNECTOR_PLUGIN_SCRIPTS`: the deployment gate discovery checks like the routes do (#1719). */
   private readonly pluginScriptsEnabled: boolean;
+  /** `CONNECTOR_PLUGIN_TIMEOUT_MS`: the per-plugin budget handed to the sandbox (#1720). */
+  private readonly pluginTimeoutMs: number;
 
   /** Distinguishes runs the host never got a head SHA for, so a plan is never reused across them. */
   private nonce = 0;
@@ -118,6 +135,7 @@ export class PipelineHost {
     this.maxReleases = config.get('CHANGELOG_MAX_RELEASES', { infer: true });
     this.maxCommitsPerRelease = config.get('CHANGELOG_MAX_COMMITS_PER_RELEASE', { infer: true });
     this.pluginScriptsEnabled = config.get('CONNECTOR_PLUGIN_SCRIPTS', { infer: true });
+    this.pluginTimeoutMs = config.get('CONNECTOR_PLUGIN_TIMEOUT_MS', { infer: true });
     this.codeTools = new SnapshotCodeTools(treeSitter);
 
     // The five built-ins by default; a spec injects its own list to drive a
@@ -230,15 +248,11 @@ export class PipelineHost {
    */
   private async discover(ctx: ConnectorContext, archive: RepoArchive): Promise<void> {
     if (!this.pluginScriptsEnabled) return;
-    const resolve = ctx.resolvePlugin;
-    let resolver: PluginResolver;
-    if (resolve) {
-      resolver = async (pluginId, version) => resolve(pluginId, version);
-    } else {
-      // No registry on this context (a hand-built harness): nothing is
-      // approved, which is the honest answer discovery reports.
-      resolver = async () => false;
-    }
+    // The context's resolver, passed through (#1720): it answers with the
+    // approved row or null, which is exactly what discovery reports as
+    // installed. A context without it (a hand-built harness) answers null —
+    // nothing approved, which is the honest answer.
+    const resolver: PluginResolver = ctx.resolvePlugin ?? (async () => null);
     let discovered: DiscoveredPlugin[];
     try {
       discovered = await discoverPlugins(archive, resolver);
@@ -367,24 +381,56 @@ export class PipelineHost {
     };
   }
 
-  /** Run the selected parsers once, merge their units and code facts, record who owns each unit. */
   private merge(state: RunState): Promise<MergedUnits> {
     if (!state.units) state.units = this.runParsers(state);
     return state.units;
   }
 
+  /**
+   * Run the selected parsers once, merge their units and code facts, record who
+   * owns each unit. A selection whose id is a plugin ref takes the sandbox path
+   * (#1720); a built-in's throw escapes when required, an optional one warns.
+   */
   private async runParsers(state: RunState): Promise<MergedUnits> {
     const { run, owners } = state;
     const ctx = run.ctx;
     const units: ExternalRef[] = [];
-    const seen = new Map<string, ConnectorParserId>();
+    const seen = new Map<string, string>();
     const failures = new Map<ConnectorParserId, Error>();
     let codeIndex: CodeImportIndex | null = null;
+
+    // First emitter of an externalId keeps it; a later one is a warning naming
+    // both. The owner may be a plugin id (#1720) as much as a built-in's.
+    const stage = (unit: ExternalRef, ownerId: string): void => {
+      const first = seen.get(unit.externalId);
+      if (first) {
+        this.warn(
+          ctx,
+          t('connector.warning.pipeline.duplicateUnit', { unit: unit.externalId, first, second: ownerId }, ctx.locale),
+        );
+        return;
+      }
+      seen.set(unit.externalId, ownerId);
+      owners.set(unit.externalId, ownerId);
+      units.push(unit);
+    };
 
     for (const selection of run.plan.parsers) {
       const parser = this.parserFor(selection.id);
       if (!parser) {
-        this.warn(ctx, t('connector.warning.pipeline.parserDegraded', { parser: selection.id, error: 'not installed' }, ctx.locale));
+        // The built-in lookup missed. A plugin ref is the other half of a
+        // selection's identity (#1720): resolve it through the context's
+        // channel and run the sandbox, or warn. Anything else is the existing
+        // "not installed" warning, untouched.
+        if (isConnectorPluginId(selection.id)) {
+          const plugin = await this.resolvePluginRef(ctx, selection);
+          if (plugin) {
+            const pluginCodeIndex = await this.stagePluginUnits(state, selection, plugin, stage);
+            if (pluginCodeIndex && !codeIndex) codeIndex = pluginCodeIndex;
+          }
+        } else {
+          this.warn(ctx, t('connector.warning.pipeline.parserDegraded', { parser: selection.id, error: 'not installed' }, ctx.locale));
+        }
         continue;
       }
       let parsed: ParsedUnits;
@@ -406,23 +452,7 @@ export class PipelineHost {
       }
       for (const message of parsed.warnings) this.warn(ctx, message);
       if (parsed.codeIndex && !codeIndex) codeIndex = parsed.codeIndex;
-      for (const unit of parsed.units) {
-        const first = seen.get(unit.externalId);
-        if (first) {
-          this.warn(
-            ctx,
-            t(
-              'connector.warning.pipeline.duplicateUnit',
-              { unit: unit.externalId, first, second: parser.info.id },
-              ctx.locale,
-            ),
-          );
-          continue;
-        }
-        seen.set(unit.externalId, parser.info.id);
-        owners.set(unit.externalId, parser.info.id);
-        units.push(unit);
-      }
+      for (const unit of parsed.units) stage(unit, parser.info.id);
     }
 
     // The overview is the page everything else hangs under — including the
@@ -434,11 +464,109 @@ export class PipelineHost {
   }
 
   /**
+   * The approved row a plugin selection resolves to (#1720), or null after
+   * warning: the deployment gate, then the workspace's approval, then the
+   * row's kind against the slot — in that order, through the shared helper.
+   * A context without the resolver (a hand-built harness) answers as if
+   * nothing were approved, which is the honest answer: absence runs nothing.
+   */
+  private async resolvePluginRef(
+    ctx: ConnectorContext,
+    selection: ConnectorParserSelection,
+  ): Promise<ResolvedConnectorPlugin | null> {
+    const resolution = await resolvePluginForSlot(
+      ctx.resolvePlugin ?? (async () => null),
+      'parsers',
+      selection,
+      this.pluginScriptsEnabled,
+    );
+    if (resolution.ok) return resolution.plugin;
+    const id = selection.id;
+    const version = String(selection.version);
+    if (resolution.reason === 'kindMismatch') {
+      this.warn(
+        ctx,
+        t(
+          'connector.warning.plugins.refusedKindMismatch',
+          { id, version, kind: resolution.plugin.kind, slot: 'parsers' },
+          ctx.locale,
+        ),
+      );
+      return null;
+    }
+    const key =
+      resolution.reason === 'gateOff'
+        ? 'connector.warning.plugins.refusedGateOff'
+        : 'connector.warning.plugins.refusedNotApproved';
+    this.warn(ctx, t(key, { id, version }, ctx.locale));
+    return null;
+  }
+
+  /**
+   * One plugin selection's sandbox run (#1720): the approved row's bytes, the
+   * run's archive and the deployment's timeout budget go to the 6.2 sandbox,
+   * and its units stage like any built-in parser's — with the plugin's
+   * `id@version` mixed into their hashes, so a new version re-derives exactly
+   * this plugin's units and nothing else. Its edges are dropped here: edge
+   * persistence belongs to the builder pass (#1721). A failure is a run
+   * warning naming the plugin and the reason, never a failed run.
+   */
+  private async stagePluginUnits(
+    state: RunState,
+    selection: ConnectorParserSelection,
+    plugin: ResolvedConnectorPlugin,
+    stage: (unit: ExternalRef, ownerId: string) => void,
+  ): Promise<CodeImportIndex | null> {
+    const { run } = state;
+    const ctx = run.ctx;
+    const result = await runPlugin({
+      pluginId: plugin.pluginId,
+      version: plugin.version,
+      kind: plugin.kind,
+      manifest: plugin.manifest,
+      artifact: plugin.artifact,
+      checksum: plugin.checksum,
+      files: run.plan.archive.files,
+      branch: run.plan.archive.branch,
+      headSha: run.plan.archive.headSha,
+      repo: repoHost(ctx).repo,
+      timeoutMs: this.pluginTimeoutMs,
+    });
+    if (!result.ok) {
+      this.warn(
+        ctx,
+        t(
+          'connector.warning.plugins.runFailed',
+          { id: selection.id, version: String(selection.version), failure: result.failure, reason: result.reason },
+          ctx.locale,
+        ),
+      );
+      return null;
+    }
+    for (const message of result.warnings) this.warn(ctx, message);
+    for (const unit of result.units) {
+      // The version is the salt (#1720): the plugin's `id@version` and the
+      // unit's own externalId, overwriting whatever the plugin emitted. The
+      // paths list is empty on purpose — the unit's version moves with the
+      // plugin's identity, not with the head: the same approved version
+      // re-runs byte-identically, and a new version re-derives exactly this
+      // plugin's units and nothing else.
+      unit.version = unitInputHash(run.plan.archive.files, [], [
+        `plugin:${plugin.pluginId}@${plugin.version}`,
+        unit.externalId,
+      ]);
+      stage(unit, plugin.pluginId);
+    }
+    return result.codeIndex;
+  }
+
+  /**
    * The built-in parser implementation for `id`, or undefined. The parameter
    * is a plain string because a stored pipeline may now name a plugin ref:
-   * the lookup matches built-in ids only, and a miss degrades through the
-   * caller's "not installed" warning exactly like a catalogue id this image
-   * does not implement. Resolving a plugin ref is 6.3's sibling work.
+   * the lookup matches built-in ids only, and a miss on anything that is not
+   * a plugin ref degrades through the caller's "not installed" warning,
+   * exactly like a catalogue id this image does not implement. A plugin ref's
+   * miss is the caller's plugin path (#1720).
    */
   private parserFor(id: string): BuiltInParser | undefined {
     return this.parsers.find((parser) => parser.info.id === id);
@@ -451,8 +579,8 @@ export class PipelineHost {
 
 interface RunState {
   run: PipelineRun;
-  /** `externalId` → the parser that emitted it this run. Empty until the units are merged. */
-  owners: Map<string, ConnectorParserId>;
+  /** `externalId` → the parser or plugin id that emitted it this run. Empty until the units are merged. */
+  owners: Map<string, string>;
   units: Promise<MergedUnits> | null;
 }
 

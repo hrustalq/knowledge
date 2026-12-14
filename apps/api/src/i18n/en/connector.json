@@ -63,7 +63,11 @@
       "packageManifestInvalid": "{id} - the plugin manifest was refused: {reason}.",
       "packageEntryMissing": "{id}@{version} ({kind}) - the entry file {entry} is not in the repository.",
       "packageEntrySkipped": "{id}@{version} ({kind}) - the entry file {entry} was skipped by the archive loader: too large, binary or empty.",
-      "scanFailed": "The plugin scan could not complete and was skipped: {error}"
+      "scanFailed": "The plugin scan could not complete and was skipped: {error}",
+      "refusedGateOff": "{id}@{version} was named by the pipeline but did not run: plugin scripts are disabled on this deployment.",
+      "refusedNotApproved": "{id}@{version} was named by the pipeline but did not run: this workspace has no approved version of that plugin (unknown id, or the version is disabled).",
+      "refusedKindMismatch": "{id}@{version} was named by the pipeline but did not run: it is a {kind} plugin and the pipeline selects it in the {slot} slot.",
+      "runFailed": "{id}@{version} was named by the pipeline but did not run ({failure}): {reason}."
     },
     "apiSpec": {
       "bundled": "Relative $ref files were bundled into this one document.",

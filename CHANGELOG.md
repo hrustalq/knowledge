@@ -79,6 +79,15 @@ in the pull request that introduces them — see
   loader skipped for size) is a warning naming the package, never a failed run, and the built-in
   units stage as if the scan had not happened. Gated by `CONNECTOR_PLUGIN_SCRIPTS`, off by
   default: with it off the scan never runs and no warning is raised. (#1719)
+- A stored pipeline's **plugin parser selection now runs**. The pipeline host resolves a selection
+  whose id is a plugin ref to the workspace's approved `id@version` row, executes it in the 6.2
+  QuickJS sandbox with the run's archive and `CONNECTOR_PLUGIN_TIMEOUT_MS` as its budget — the
+  env's first caller — and stages its units like any built-in parser's, with the plugin's
+  `id@version` mixed into their hashes, so a new version re-derives exactly that plugin's output
+  and nothing else. Every refusal — scripts disabled, nothing approved, a kind the slot does not
+  take, a sandbox failure — is a run warning naming `id@version` and the reason, and the run
+  continues with the other parsers. The approval check behind the run now carries the resolved
+  row, not a boolean. (#1720)
 
 ### Fixed
 

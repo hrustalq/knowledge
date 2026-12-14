@@ -49,7 +49,7 @@ import { GithubAppService } from './github/github-app.service.js';
 import { FigmaOauthService } from '../embeds/figma-oauth.service.js';
 import { SourceSettingsService } from './source-settings.service.js';
 import { resolveConnectorPipeline } from './pipeline.js';
-import type { ConnectorContext } from './adapters/connector.types.js';
+import type { ConnectorContext, ResolvedConnectorPlugin } from './adapters/connector.types.js';
 
 /** Warnings are capped: a run over a 5 000-page space must not write a novel into one row. */
 const MAX_WARNINGS = 200;
@@ -135,22 +135,23 @@ export type InstallationReach = (installationId: string) => Promise<boolean>;
  * The workspace's plugin approval check (#1719, decision 10 corrected): does
  * this exact `id@version` resolve to an approved plugin in the workspace?
  * `ConnectorsCoreModule` provides the token as a factory over
- * `ConnectorPluginsService.resolveApproved`; the answer discovery reports is
- * `result !== null`. Token-indirected on purpose: the plugins service already
- * injects `ConnectorsService`, so a direct class injection would close an ESM
- * cycle that crashes at module evaluation — decorator metadata, before NestJS
- * DI could mediate it. The factory likewise injects only the `ModuleRef` and
+ * `ConnectorPluginsService.resolveApproved`; the row it resolves is what the
+ * pipeline host executes (#1720), and discovery reports `result !== null`.
+ * Token-indirected on purpose: the plugins service already injects
+ * `ConnectorsService`, so a direct class injection would close an ESM cycle
+ * that crashes at module evaluation — decorator metadata, before NestJS DI
+ * could mediate it. The factory likewise injects only the `ModuleRef` and
  * resolves the service per call: a factory injecting it directly would close
  * the same cycle one layer up, in Nest's DI.
  */
 export const CONNECTOR_PLUGIN_RESOLVER = 'connector-plugin-resolver';
 
-/** The token's shape: the resolved plugin — anything carrying its id — or null. */
+/** The token's shape: the workspace's approved row for the exact `id@version`, or null. */
 export type ConnectorPluginResolver = (
   workspaceId: string,
   pluginId: string,
   version: string,
-) => Promise<{ readonly id: string } | null>;
+) => Promise<ResolvedConnectorPlugin | null>;
 
 @Injectable()
 export class ConnectorsService {
@@ -172,7 +173,8 @@ export class ConnectorsService {
     private readonly sourceSettings?: SourceSettingsService,
     // The workspace's plugin approval check (#1719), token-indirected — see
     // CONNECTOR_PLUGIN_RESOLVER. Absent in a hand-built harness: discovery
-    // then reports not-installed for every package, which is the honest answer.
+    // then reports not-installed for every package and the parser dispatch
+    // refuses every plugin selection, which is the honest answer.
     @Optional() @Inject(CONNECTOR_PLUGIN_RESOLVER)
     private readonly pluginResolver?: ConnectorPluginResolver,
   ) {
@@ -534,12 +536,14 @@ export class ConnectorsService {
         }
       : () => undefined;
 
-    // The workspace's plugin approval check (#1719), closed over the row's
-    // workspace: discovery asks it per package the archive ships. No resolver
-    // wired means no field — absence reads as not-installed.
+    // The workspace's plugin approval check (#1719, widened in #1720), closed
+    // over the row's workspace: discovery asks it per package the archive
+    // ships, and the pipeline host asks it per plugin selection to execute
+    // what it resolved. No resolver wired means no field — absence reads as
+    // not-approved.
     const pluginResolver = this.pluginResolver;
     const resolvePlugin: ConnectorContext['resolvePlugin'] = pluginResolver
-      ? async (pluginId, version) => (await pluginResolver(row.workspaceId, pluginId, version)) !== null
+      ? async (pluginId, version) => pluginResolver(row.workspaceId, pluginId, version)
       : undefined;
 
     return {

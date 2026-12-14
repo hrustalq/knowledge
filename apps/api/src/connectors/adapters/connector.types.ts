@@ -4,6 +4,8 @@ import type {
   ConnectorCapabilities,
   ConnectorKind,
   ConnectorPipelineResolution,
+  ConnectorPluginKind,
+  ConnectorPluginManifest,
   ExternalAclAudience,
   Locale,
 } from '@knowledge/contracts';
@@ -169,6 +171,22 @@ export interface CodeImportIndex {
   exports?: Array<{ path: string; names: string[] }>;
 }
 
+/**
+ * What the worker resolves an approved `id@version` to (#1713): the row's
+ * identity, its stored manifest and its entry bytes. The pipeline host turns
+ * a `null` into a run warning (#1720); the lookup never throws for a missing
+ * or disabled row.
+ */
+export interface ResolvedConnectorPlugin {
+  id: string;
+  pluginId: string;
+  version: string;
+  kind: ConnectorPluginKind;
+  manifest: ConnectorPluginManifest;
+  artifact: Uint8Array;
+  checksum: string;
+}
+
 export interface ConnectorContext {
   connectorId: string;
   workspaceId: string;
@@ -216,14 +234,17 @@ export interface ConnectorContext {
    */
   warn?(message: string): void;
   /**
-   * Is this exact `id@version` approved and resolvable in this workspace
-   * (#1719)? Set by `ConnectorsService.bareContext`, closed over the row's
-   * workspace; plugin discovery asks it once per package the archive ships
-   * under `.knowledge/plugins/`. Absence reads as not-installed: a context
-   * without the registry (a hand-built harness) reports what ships without
-   * claiming approval for any of it.
+   * The approved row for this exact `id@version` in this workspace (#1720),
+   * or null when the id is unknown or the version is disabled — the collapse
+   * #1713 shipped, deliberately not distinguished. Set by
+   * `ConnectorsService.bareContext`, closed over the row's workspace; plugin
+   * discovery asks it once per package the archive ships under
+   * `.knowledge/plugins/`, and the pipeline host asks it per plugin selection
+   * to execute what it resolved. Absence reads as not-approved: a context
+   * without the registry (a hand-built harness) runs nothing and claims
+   * approval for nothing.
    */
-  resolvePlugin?(pluginId: string, version: string): Promise<boolean>;
+  resolvePlugin?(pluginId: string, version: string): Promise<ResolvedConnectorPlugin | null>;
   /**
    * Who owns this connector — `connectors.created_by` (docs/features/27).
    *

@@ -16,6 +16,17 @@
 // ---------------------------------------------------------------------------
 
 import type { ConnectorConfigField } from '@knowledge/contracts/connectors';
+import {
+  CONNECTOR_PLUGIN_ID_RE,
+  CONNECTOR_PLUGIN_RESERVED_PREFIX,
+  isConnectorPluginVersion,
+} from '@knowledge/contracts/connectors/plugin-refs';
+
+// The id/version vocabulary lives in `plugin-refs.ts` — a leaf both this module
+// and the pipeline validator (`pipeline.ts`) import, so neither closes a cycle
+// through the barrel. Re-exported here so the `plugins` subpath keeps carrying
+// the plugin vocabulary for its readers (the manifest spec, the plugin DTO).
+export { CONNECTOR_PLUGIN_ID_RE, isConnectorPluginId, isConnectorPluginVersion } from '@knowledge/contracts/connectors/plugin-refs';
 
 /**
  * The host API version a manifest must speak: the `parse` / `build` shape
@@ -33,27 +44,6 @@ export const CONNECTOR_PLUGIN_API_VERSION = 1;
  */
 export const CONNECTOR_PLUGIN_KINDS = ['parser', 'builder', 'both'] as const;
 export type ConnectorPluginKind = (typeof CONNECTOR_PLUGIN_KINDS)[number];
-
-/**
- * A plugin id: two or more dot-separated lowercase segments of letters,
- * digits and dashes, each starting with a letter or digit (`acme.terraform-
- * docs`). A single segment is not an id — the dot is what namespaces a plugin
- * under its publisher. The `knowledge.` prefix is reserved for the built-in
- * catalogue, so an id matching this but starting with `knowledge.` is still
- * refused; {@link isConnectorPluginId} and the validator both check it.
- */
-export const CONNECTOR_PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
-
-/** The prefix {@link CONNECTOR_PLUGIN_ID_RE} ids may not carry: built-ins own it. */
-const CONNECTOR_PLUGIN_RESERVED_PREFIX = 'knowledge.';
-
-/**
- * A strict `major.minor.patch` triple — no prerelease, no build metadata, no
- * `v`. The version is the plugin's generator salt and the half of the
- * `id@version` ref, so a prerelease or a build tag would make one ref name
- * two artifacts.
- */
-const CONNECTOR_PLUGIN_VERSION_RE = /^\d+\.\d+\.\d+$/;
 
 /**
  * What a plugin says it emits. The three keys are the whole vocabulary: a
@@ -176,20 +166,6 @@ export interface ConnectorPluginResponse {
 export type ConnectorPluginManifestValidation =
   | { ok: true; manifest: ConnectorPluginManifest }
   | { ok: false; reason: string };
-
-/**
- * Whether `value` is a plugin id this platform may store: it matches
- * {@link CONNECTOR_PLUGIN_ID_RE} and does not carry the reserved `knowledge.`
- * prefix. The validator refuses the two cases with separate reasons
- * (`manifest-id`, `manifest-id-reserved`); this is the caller's yes/no.
- */
-export function isConnectorPluginId(value: unknown): boolean {
-  return (
-    typeof value === 'string' &&
-    CONNECTOR_PLUGIN_ID_RE.test(value) &&
-    !value.startsWith(CONNECTOR_PLUGIN_RESERVED_PREFIX)
-  );
-}
 
 /**
  * The one unambiguous key of an approved plugin: `id@version`. The version is
@@ -399,7 +375,7 @@ export function validateConnectorPluginManifest(value: unknown): ConnectorPlugin
     return { ok: false, reason: 'manifest-id-reserved' };
   }
   const version = value.version;
-  if (typeof version !== 'string' || !CONNECTOR_PLUGIN_VERSION_RE.test(version)) {
+  if (!isConnectorPluginVersion(version)) {
     return { ok: false, reason: 'manifest-version' };
   }
   const kind = CONNECTOR_PLUGIN_KINDS.find((candidate) => candidate === value.kind);

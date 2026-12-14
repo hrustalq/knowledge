@@ -11165,7 +11165,7 @@ export interface components {
             type: "PAUSE" | "RESUME" | "FILL" | "NEXT" | "CANCEL" | "APPROVE_ALL";
         };
         PutConnectorPipelineDto: {
-            /** @description The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS and CONNECTOR_BUILDERS; unknown ids, versions and keys are refused with a stable reason. */
+            /** @description The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS, CONNECTOR_BUILDERS and plugin refs (a plugin id with a strict major.minor.patch version); unknown ids, versions and keys are refused with a stable reason. */
             pipeline: {
                 [key: string]: unknown;
             } | null;
@@ -15202,8 +15202,8 @@ export interface components {
         /** @enum {string} */
         ConnectorBuilderId: "knowledge.component-usage" | "knowledge.path-mentions" | "knowledge.symbol-mentions";
         ConnectorBuilderSelection: {
-            id: components["schemas"]["ConnectorBuilderId"];
-            version: number;
+            id: components["schemas"]["ConnectorBuilderId"] | string;
+            version: number | string;
             config: {
                 [key: string]: unknown;
             };
@@ -15294,8 +15294,8 @@ export interface components {
         /** @enum {string} */
         ConnectorParserId: "knowledge.repo-map" | "knowledge.wiki" | "knowledge.changelog" | "knowledge.api-specs" | "knowledge.imports";
         ConnectorParserSelection: {
-            id: components["schemas"]["ConnectorParserId"];
-            version: number;
+            id: components["schemas"]["ConnectorParserId"] | string;
+            version: number | string;
             config: {
                 [key: string]: unknown;
             };

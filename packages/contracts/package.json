@@ -28,6 +28,7 @@
     "./publishing": "./src/publishing/index.ts",
     "./connectors": "./src/connectors/index.ts",
     "./connectors/pipeline": "./src/connectors/pipeline.ts",
+    "./connectors/plugin-refs": "./src/connectors/plugin-refs.ts",
     "./connectors/plugins": "./src/connectors/plugins.ts",
     "./chat": "./src/chat/index.ts",
     "./captures": "./src/captures/index.ts",

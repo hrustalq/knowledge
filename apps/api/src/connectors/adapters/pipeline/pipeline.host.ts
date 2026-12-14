@@ -343,7 +343,14 @@ export class PipelineHost {
     return { units, codeIndex, failures };
   }
 
-  private parserFor(id: ConnectorParserId): BuiltInParser | undefined {
+  /**
+   * The built-in parser implementation for `id`, or undefined. The parameter
+   * is a plain string because a stored pipeline may now name a plugin ref:
+   * the lookup matches built-in ids only, and a miss degrades through the
+   * caller's "not installed" warning exactly like a catalogue id this image
+   * does not implement. Resolving a plugin ref is 6.3's sibling work.
+   */
+  private parserFor(id: string): BuiltInParser | undefined {
     return this.parsers.find((parser) => parser.info.id === id);
   }
 
@@ -466,7 +473,13 @@ class Run implements PipelineRun {
 
   parserSalt(id: ConnectorParserId): string | null {
     const selection = this.selectionOf(id);
-    return selection && selection.version > 1 ? `parser:${id}@${selection.version}` : null;
+    // A built-in selection's version is the catalogue's number; the typeof
+    // guard is the contract widening's only cost here. A plugin selection
+    // never reaches this salt: it is called with built-in ids only, and a
+    // plugin id can never collide with a built-in one.
+    return selection && typeof selection.version === 'number' && selection.version > 1
+      ? `parser:${id}@${selection.version}`
+      : null;
   }
 
   versionSalt(): string[] {

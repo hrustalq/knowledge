@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { ApiSpecsCoreModule } from '../api-specs/api-specs-core.module.js';
 import { DocumentsCoreModule } from '../documents/documents-core.module.js';
 import { EventsModule } from '../events/events.module.js';
@@ -15,7 +16,7 @@ import { ConnectorLinksService } from './connector-links.service.js';
 import { ConnectorPluginsService } from './connector-plugins.service.js';
 import { ConnectorStagingService } from './connector-staging.service.js';
 import { ConnectorSyncService } from './connector-sync.service.js';
-import { ConnectorsService } from './connectors.service.js';
+import { ConnectorsService, CONNECTOR_PLUGIN_RESOLVER } from './connectors.service.js';
 import { GithubCoreModule } from './github/github-core.module.js';
 import { RepoWikiService } from './repo-wiki.service.js';
 import { FigmaFilesService } from '../embeds/figma-files.service.js';
@@ -90,6 +91,27 @@ import { AssistantClientModule } from '../assistant/assistant-client.module.js';
     // #1713: the plugin registry's API half — the table's first reader. Core,
     // not API-side: the worker injects it in 6.3 to resolve an approved ref.
     ConnectorPluginsService,
+    // The plugin resolver (#1719, decision 10 corrected): ConnectorsService
+    // injects this token instead of the plugins service itself — the reverse
+    // class import would close an ESM cycle that crashes at module evaluation,
+    // and a factory injecting the plugins service here would close the same
+    // cycle one layer up, in Nest's DI ("custom providers cannot be circular").
+    // So the factory injects only the ModuleRef and resolves the service per
+    // call — a run, long after boot, when the container can hand it out.
+    // Approval stays the plugins service's method, ungated; the gate is the
+    // call site's.
+    {
+      provide: CONNECTOR_PLUGIN_RESOLVER,
+      inject: [ModuleRef],
+      useFactory: (moduleRef: ModuleRef) => async (
+        workspaceId: string,
+        pluginId: string,
+        version: string,
+      ) =>
+        moduleRef
+          .get<ConnectorPluginsService>(ConnectorPluginsService)
+          .resolveApproved(workspaceId, pluginId, version),
+    },
   ],
   exports: [
     ConnectorsService,

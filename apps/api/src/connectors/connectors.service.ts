@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { hasUrlLogin, stripUrlLogins } from './url-login.js';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Connector, type ConnectorRun } from '@prisma/client';
@@ -131,6 +131,27 @@ export interface SetConnectorPipelineInput {
  */
 export type InstallationReach = (installationId: string) => Promise<boolean>;
 
+/**
+ * The workspace's plugin approval check (#1719, decision 10 corrected): does
+ * this exact `id@version` resolve to an approved plugin in the workspace?
+ * `ConnectorsCoreModule` provides the token as a factory over
+ * `ConnectorPluginsService.resolveApproved`; the answer discovery reports is
+ * `result !== null`. Token-indirected on purpose: the plugins service already
+ * injects `ConnectorsService`, so a direct class injection would close an ESM
+ * cycle that crashes at module evaluation — decorator metadata, before NestJS
+ * DI could mediate it. The factory likewise injects only the `ModuleRef` and
+ * resolves the service per call: a factory injecting it directly would close
+ * the same cycle one layer up, in Nest's DI.
+ */
+export const CONNECTOR_PLUGIN_RESOLVER = 'connector-plugin-resolver';
+
+/** The token's shape: the resolved plugin — anything carrying its id — or null. */
+export type ConnectorPluginResolver = (
+  workspaceId: string,
+  pluginId: string,
+  version: string,
+) => Promise<{ readonly id: string } | null>;
+
 @Injectable()
 export class ConnectorsService {
   private readonly logger = new Logger(ConnectorsService.name);
@@ -149,6 +170,11 @@ export class ConnectorsService {
     private readonly figmaOauth: FigmaOauthService,
     // Optional only so the unit specs that build this by hand need not; Nest always injects it.
     private readonly sourceSettings?: SourceSettingsService,
+    // The workspace's plugin approval check (#1719), token-indirected — see
+    // CONNECTOR_PLUGIN_RESOLVER. Absent in a hand-built harness: discovery
+    // then reports not-installed for every package, which is the honest answer.
+    @Optional() @Inject(CONNECTOR_PLUGIN_RESOLVER)
+    private readonly pluginResolver?: ConnectorPluginResolver,
   ) {
     this.key = parseKey(this.config.get('SETTINGS_ENCRYPTION_KEY', { infer: true }));
     this.allowPrivateUrls = this.config.get('CONNECTOR_ALLOW_PRIVATE_URLS', { infer: true });
@@ -508,6 +534,14 @@ export class ConnectorsService {
         }
       : () => undefined;
 
+    // The workspace's plugin approval check (#1719), closed over the row's
+    // workspace: discovery asks it per package the archive ships. No resolver
+    // wired means no field — absence reads as not-installed.
+    const pluginResolver = this.pluginResolver;
+    const resolvePlugin: ConnectorContext['resolvePlugin'] = pluginResolver
+      ? async (pluginId, version) => (await pluginResolver(row.workspaceId, pluginId, version)) !== null
+      : undefined;
+
     return {
       connectorId: row.id,
       workspaceId: row.workspaceId,
@@ -529,6 +563,7 @@ export class ConnectorsService {
       userId: row.createdBy,
       locale: row.locale as ConnectorContext['locale'],
       signal,
+      resolvePlugin,
     };
   }
 

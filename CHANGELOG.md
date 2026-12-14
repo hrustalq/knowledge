@@ -71,6 +71,14 @@ in the pull request that introduces them — see
   refuses such a pipeline while `CONNECTOR_PLUGIN_SCRIPTS` is off (stable reason
   `pipeline-plugin-scripts-off`) and stores it when on. Nothing resolves or runs a plugin yet —
   resolution and the sandbox run are the next 6.3 sessions. (#1718)
+- A codebase pull now **discovers the plugins the repository ships**: every
+  `.knowledge/plugins/<id>/` package is scanned, its manifest validated against the contracts'
+  validator under the 64 KB cap, its entry hashed with the approval service's own SHA-256 idiom,
+  and the run reports `N plugin(s) found` — id, version, kind, entry sha256, installed or not —
+  without evaluating a single byte. A defect (an invalid manifest, a missing entry, an entry the
+  loader skipped for size) is a warning naming the package, never a failed run, and the built-in
+  units stage as if the scan had not happened. Gated by `CONNECTOR_PLUGIN_SCRIPTS`, off by
+  default: with it off the scan never runs and no warning is raised. (#1719)
 
 ### Fixed
 

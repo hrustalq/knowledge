@@ -216,6 +216,15 @@ export interface ConnectorContext {
    */
   warn?(message: string): void;
   /**
+   * Is this exact `id@version` approved and resolvable in this workspace
+   * (#1719)? Set by `ConnectorsService.bareContext`, closed over the row's
+   * workspace; plugin discovery asks it once per package the archive ships
+   * under `.knowledge/plugins/`. Absence reads as not-installed: a context
+   * without the registry (a hand-built harness) reports what ships without
+   * claiming approval for any of it.
+   */
+  resolvePlugin?(pluginId: string, version: string): Promise<boolean>;
+  /**
    * Who owns this connector — `connectors.created_by` (docs/features/27).
    *
    * Null is a real state: the column is nullable, and a connector whose creator

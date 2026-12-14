@@ -56,6 +56,15 @@
       "duplicateUnit": "{unit} was emitted by both {first} and {second}; the first parser's page was kept.",
       "parserDegraded": "{parser} did not run, so its pages were left out: {error}"
     },
+    "plugins": {
+      "found": "{count} plugin(s) found in .knowledge/plugins: {installed} installed, {notInstalled} not installed.",
+      "packageInstalled": "{id}@{version} ({kind}) - entry sha256 {sha256} - installed.",
+      "packageNotInstalled": "{id}@{version} ({kind}) - entry sha256 {sha256} - not installed.",
+      "packageManifestInvalid": "{id} - the plugin manifest was refused: {reason}.",
+      "packageEntryMissing": "{id}@{version} ({kind}) - the entry file {entry} is not in the repository.",
+      "packageEntrySkipped": "{id}@{version} ({kind}) - the entry file {entry} was skipped by the archive loader: too large, binary or empty.",
+      "scanFailed": "The plugin scan could not complete and was skipped: {error}"
+    },
     "apiSpec": {
       "bundled": "Relative $ref files were bundled into this one document.",
       "remote": "{ref} (in {file}) points outside the repository and was not fetched; the spec cannot be imported until it is bundled or removed.",

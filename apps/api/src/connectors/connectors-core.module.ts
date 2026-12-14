@@ -16,7 +16,12 @@ import { ConnectorLinksService } from './connector-links.service.js';
 import { ConnectorPluginsService } from './connector-plugins.service.js';
 import { ConnectorStagingService } from './connector-staging.service.js';
 import { ConnectorSyncService } from './connector-sync.service.js';
-import { ConnectorsService, CONNECTOR_PLUGIN_RESOLVER } from './connectors.service.js';
+import { ConnectorsService } from './connectors.service.js';
+import {
+  CONNECTOR_PLUGIN_RESOLVER,
+  CONNECTOR_PLUGINS_SERVICE,
+  PluginResolverModule,
+} from './plugin-resolver.module.js';
 import { GithubCoreModule } from './github/github-core.module.js';
 import { RepoWikiService } from './repo-wiki.service.js';
 import { FigmaFilesService } from '../embeds/figma-files.service.js';
@@ -67,6 +72,12 @@ import { AssistantClientModule } from '../assistant/assistant-client.module.js';
     AgentCoreModule,
     AiCoreModule,
     AssistantClientModule,
+    // The tiny plugin-resolver module (#1721, decision D1): this module keeps
+    // its own inline CONNECTOR_PLUGIN_RESOLVER factory below (the local provider
+    // shadows the imported one for ConnectorsService), but importing the module
+    // registers CONNECTOR_PLUGINS_SERVICE's lookup target so the same token
+    // resolves for ComponentsService too.
+    PluginResolverModule,
   ],
   providers: [
     ConnectorsService,
@@ -111,6 +122,16 @@ import { AssistantClientModule } from '../assistant/assistant-client.module.js';
         moduleRef
           .get<ConnectorPluginsService>(ConnectorPluginsService)
           .resolveApproved(workspaceId, pluginId, version),
+    },
+    // The string token the tiny module's factory resolves (#1721, decision D1).
+    // ComponentsService reaches the approval check through that factory (a
+    // `{ strict: false }` ModuleRef lookup, whole-container); binding the token
+    // to the service here is what makes the lookup land. ConnectorsService
+    // keeps the inline factory above — a local provider shadows the imported
+    // one for consumers in this module.
+    {
+      provide: CONNECTOR_PLUGINS_SERVICE,
+      useExisting: ConnectorPluginsService,
     },
   ],
   exports: [

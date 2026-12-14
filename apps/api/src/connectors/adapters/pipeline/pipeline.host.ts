@@ -20,6 +20,7 @@ import { wrapUntrusted } from '../../../common/untrusted.js';
 import type { Env } from '../../../config/env.js';
 import { t } from '../../../i18n/t.js';
 import { codeToolDefinitions, SnapshotCodeTools, type CodeToolSnapshot } from '../../code-research/code-tools.js';
+import { discoverPlugins, type DiscoveredPlugin, type PluginResolver } from '../../plugin-discovery.js';
 import { extractExportNames, extractImports, extractSymbols } from '../code-symbols.js';
 import type { ConnectorContext, CodeImportIndex, ExternalDocument, ExternalRef } from '../connector.types.js';
 import { publicNames } from '../import-edges.js';
@@ -93,6 +94,8 @@ export class PipelineHost {
   private readonly maxReleases: number;
   private readonly maxCommitsPerRelease: number;
   private readonly codeTools: SnapshotCodeTools;
+  /** `CONNECTOR_PLUGIN_SCRIPTS`: the deployment gate discovery checks like the routes do (#1719). */
+  private readonly pluginScriptsEnabled: boolean;
 
   /** Distinguishes runs the host never got a head SHA for, so a plan is never reused across them. */
   private nonce = 0;
@@ -114,6 +117,7 @@ export class PipelineHost {
     this.highEffortToolCalls = config.get('WIKI_HIGH_EFFORT_MAX_TOOL_CALLS', { infer: true });
     this.maxReleases = config.get('CHANGELOG_MAX_RELEASES', { infer: true });
     this.maxCommitsPerRelease = config.get('CHANGELOG_MAX_COMMITS_PER_RELEASE', { infer: true });
+    this.pluginScriptsEnabled = config.get('CONNECTOR_PLUGIN_SCRIPTS', { infer: true });
     this.codeTools = new SnapshotCodeTools(treeSitter);
 
     // The five built-ins by default; a spec injects its own list to drive a
@@ -201,6 +205,7 @@ export class PipelineHost {
 
   private async buildState(ctx: ConnectorContext): Promise<RunState> {
     const archive = await downloadRepoArchive(ctx);
+    await this.discover(ctx, archive);
     const plan = this.buildPlan(ctx, archive);
     const run = new Run(ctx, plan, {
       logger: this.logger,
@@ -212,6 +217,91 @@ export class PipelineHost {
       highEffortToolCalls: this.highEffortToolCalls,
     });
     return { run, owners: new Map(), units: null };
+  }
+
+  /**
+   * Plugin discovery (#1719, docs/features/91 § Plugins): the archive is in
+   * hand, so the run reports what the repository ships under
+   * `.knowledge/plugins/` — id, version, kind, entry sha256 — and never
+   * evaluates a byte. Gated like the routes: with `CONNECTOR_PLUGIN_SCRIPTS`
+   * off there is no scan, no warning and no resolver call, and the feature is
+   * invisible. A defect is a warning, never a failed run; even the scan itself
+   * is caught, because a report cannot take the run down.
+   */
+  private async discover(ctx: ConnectorContext, archive: RepoArchive): Promise<void> {
+    if (!this.pluginScriptsEnabled) return;
+    const resolve = ctx.resolvePlugin;
+    let resolver: PluginResolver;
+    if (resolve) {
+      resolver = async (pluginId, version) => resolve(pluginId, version);
+    } else {
+      // No registry on this context (a hand-built harness): nothing is
+      // approved, which is the honest answer discovery reports.
+      resolver = async () => false;
+    }
+    let discovered: DiscoveredPlugin[];
+    try {
+      discovered = await discoverPlugins(archive, resolver);
+    } catch (err) {
+      this.warn(ctx, t('connector.warning.plugins.scanFailed', { error: (err as Error).message }, ctx.locale));
+      return;
+    }
+    if (discovered.length === 0) return;
+    const installed = discovered.filter((plugin) => plugin.installed).length;
+    this.warn(
+      ctx,
+      t(
+        'connector.warning.plugins.found',
+        { count: discovered.length, installed, notInstalled: discovered.length - installed },
+        ctx.locale,
+      ),
+    );
+    for (const plugin of discovered) {
+      this.warn(ctx, this.pluginReport(plugin, ctx));
+    }
+  }
+
+  /**
+   * The per-package line: what ships and whether it is approved, or the defect
+   * that stopped that package's scan. Names the id, version and kind, and the
+   * entry sha256 when there is an entry to hash — the doc's sentence, per
+   * package.
+   */
+  private pluginReport(plugin: DiscoveredPlugin, ctx: ConnectorContext): string {
+    if ('manifestError' in plugin) {
+      return t(
+        'connector.warning.plugins.packageManifestInvalid',
+        { id: plugin.pluginId, reason: plugin.manifestError },
+        ctx.locale,
+      );
+    }
+    const manifest = plugin.manifest;
+    if (plugin.entrySha256 !== null) {
+      if (plugin.installed) {
+        return t(
+          'connector.warning.plugins.packageInstalled',
+          { id: plugin.pluginId, version: manifest.version, kind: manifest.kind, sha256: plugin.entrySha256 },
+          ctx.locale,
+        );
+      }
+      return t(
+        'connector.warning.plugins.packageNotInstalled',
+        { id: plugin.pluginId, version: manifest.version, kind: manifest.kind, sha256: plugin.entrySha256 },
+        ctx.locale,
+      );
+    }
+    if (plugin.entryDefect === 'skipped') {
+      return t(
+        'connector.warning.plugins.packageEntrySkipped',
+        { id: plugin.pluginId, version: manifest.version, kind: manifest.kind, entry: manifest.entry },
+        ctx.locale,
+      );
+    }
+    return t(
+      'connector.warning.plugins.packageEntryMissing',
+      { id: plugin.pluginId, version: manifest.version, kind: manifest.kind, entry: manifest.entry },
+      ctx.locale,
+    );
   }
 
   private buildPlan(ctx: ConnectorContext, archive: RepoArchive): PipelinePlan {

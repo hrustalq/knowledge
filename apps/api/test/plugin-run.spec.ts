@@ -263,6 +263,11 @@ describe('the plugin parser path', () => {
     ).toBe(true);
     // The sandbox never ran for any of them.
     expect(units.filter((unit) => unit.externalId === 'echo-1')).toHaveLength(0);
+    // The worker stays alive: the same host serves a healthy run afterwards.
+    const healthy = resolver({ 'acme.foo@1.0.0': { row: rowFor('acme.foo', '1.0.0', 'deterministic-echo.js') } });
+    const c2 = ctx([{ id: 'acme.foo', version: '1.0.0', config: {} }], healthy.fn);
+    const units2 = await host(true).units(c2);
+    expect(units2.map((unit) => unit.externalId)).toContain('echo-1');
   });
 
   it('contributes no units and one runFailed warning when the plugin times out, and the next run still serves', async () => {
@@ -274,6 +279,8 @@ describe('the plugin parser path', () => {
     c.warn = (message) => warnings.push(message);
     const units = await h.units(c);
     expect(units).toEqual([]);
+    // One warning, exactly: the plugin is the only selection, nothing else warns.
+    expect(warnings).toHaveLength(1);
     const failed = warnings.filter((warning) => warning.includes('acme.spin@1.0.0'));
     expect(failed).toHaveLength(1);
     expect(failed[0]).toContain('timeout');
@@ -292,9 +299,16 @@ describe('the plugin parser path', () => {
     c.warn = (message) => warnings.push(message);
     const units = await host(true).units(c);
     expect(units).toEqual([]);
+    // One warning, exactly: the plugin is the only selection, nothing else warns.
+    expect(warnings).toHaveLength(1);
     const failed = warnings.filter((warning) => warning.includes('acme.huge@1.0.0'));
     expect(failed).toHaveLength(1);
     expect(failed[0]).toContain('cap');
+    // The next run still serves: a fresh context, a healthy plugin.
+    const healthy = resolver({ 'acme.foo@1.0.0': { row: rowFor('acme.foo', '1.0.0', 'deterministic-echo.js') } });
+    const c2 = ctx([{ id: 'acme.foo', version: '1.0.0', config: {} }], healthy.fn);
+    const units2 = await host(true).units(c2);
+    expect(units2.map((unit) => unit.externalId)).toContain('echo-1');
   });
 
   it('moves only the plugin’s units when the plugin’s version changes, and re-runs byte-identically', async () => {
@@ -395,5 +409,8 @@ describe('resolvePluginForSlot', () => {
     // row so the caller's warning can name the kind it refused.
     const refused = await resolvePluginForSlot(resolver(table).fn, 'parsers', { id: 'acme.builder', version: '1.0.0' }, true);
     expect(refused).toEqual({ ok: false, reason: 'kindMismatch', plugin: table['acme.builder@1.0.0']?.row });
+    // The refusal is symmetric: the builders slot refuses the parser kind, carrying its row.
+    const refusedParser = await resolvePluginForSlot(resolver(table).fn, 'builders', { id: 'acme.parser', version: '1.0.0' }, true);
+    expect(refusedParser).toEqual({ ok: false, reason: 'kindMismatch', plugin: table['acme.parser@1.0.0']?.row });
   });
 });

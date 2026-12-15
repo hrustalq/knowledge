@@ -17,6 +17,17 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **Pipeline plugins are phase-gate verified** through the real worker path: the whole
+  escape/limit corpus (network, process and import probes, an infinite loop, a memory hog,
+  oversized units, edges, logs and markdown, malformed emissions) runs from an approved
+  `connector_plugins` row through `PluginResolverModule`, `ConnectorsService.contextFor`,
+  the codebase adapter's pipeline host and the component writer; every case is a run
+  warning naming `id@version` with no unit or edge staged and the worker alive. A
+  deterministic plugin re-runs byte-identically, and a new approved version moves only its
+  own unit. (#1732)
+  **Operations:** the `connector_plugins` migration is purely additive — the previous image
+  never reads or writes the table and keeps syncing unchanged connectors, so a code rollback
+  by retag is safe and needs no database change. No env var, no manual step.
 - The assistant can draw an **interactive surface** in the chat pane (A2UI v1.0): the model
   writes declarative JSON in an `<a2ui>` block, the API validates every component against one
   closed catalog (the A2UI basic subset plus the **Graph**, **Activity** and **Search** views)

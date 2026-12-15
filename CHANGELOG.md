@@ -17,6 +17,23 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The repository pipeline file, the pipeline editor and the scope template are
+  phase-gate verified** through the real worker path: one fixture repository carrying
+  `.knowledge/pipeline.yml`, `.knowledge/wiki.yml` and a plugin package runs through
+  `ConnectorSyncService` → `CodebaseAdapter` → `PipelineHost` →
+  `ComponentsService.rebuildConnector` over its database rows, and every row of the #1668
+  acceptance table has a named assertion: a file that disables `knowledge.changelog`
+  stages no release unit and leaves the rest byte-identical, a parser the connector did
+  not select is refused with a warning, an invalid or oversized file warns while the
+  connector's pipeline stages, editing the file re-derives only the units it changed, a
+  disabled parser's existing links and pages stay untouched, an unapproved repository
+  plugin warns and does not run until an admin publishes it, and the scope template
+  reaches a new child while an edited child keeps its own pipeline. A deterministic
+  re-run produces byte-identical unit versions and a second sync stages nothing. (#1739)
+  **Operations:** the `connectors.pipeline_source` / `pipeline_inherited` migration is
+  additive — the previous image never reads either column and keeps syncing unchanged
+  connectors, so a code rollback by retag is safe and needs no database change. No env
+  var, no manual step.
 - A repository scope's card and edit form now carry its pipeline template: the same parser
   and builder editor as a connector's Pipeline tab (a scope has no repository of its own, so
   no effective view or plugin candidates), saved through `PUT /v1/scopes/:id/pipeline`, plus

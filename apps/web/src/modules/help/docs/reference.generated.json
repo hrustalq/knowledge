@@ -2701,6 +2701,26 @@
       "platformAdmin": false
     },
     {
+      "method": "PUT",
+      "path": "/v1/scopes/{id}/pipeline",
+      "tag": "connections",
+      "summary": "Set the scope's pipeline template; null clears it; never touches an existing child",
+      "role": "admin",
+      "source": "connector-scope",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/scopes/{id}/pipeline/apply",
+      "tag": "connections",
+      "summary": "Copy the pipeline template to children without an override, reporting { updated, skipped }",
+      "role": "admin",
+      "source": "connector-scope",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/scopes/{id}/reconcile",
       "tag": "connections",
@@ -2895,6 +2915,26 @@
       "path": "/v1/connectors/{id}/pipeline",
       "tag": "connectors",
       "summary": "Replace the connector's pipeline; null restores the legacy derivation from config",
+      "role": "admin",
+      "source": "connector",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/connectors/{id}/pipeline/effective",
+      "tag": "connectors",
+      "summary": "The pipeline the next run executes, narrowed by the repository file, with what it removed or refused",
+      "role": "admin",
+      "source": "connector",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/connectors/{id}/pipeline/plugin-candidates",
+      "tag": "connectors",
+      "summary": "Scan the repository for pipeline plugin packages: manifest, checksum and approval state, without running a byte",
       "role": "admin",
       "source": "connector",
       "public": false,

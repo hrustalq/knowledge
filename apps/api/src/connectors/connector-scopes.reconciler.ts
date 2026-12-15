@@ -6,6 +6,7 @@ import {
   type ConnectionProvider,
   type ConnectionResource,
   type ConnectorKind,
+  type ConnectorPipeline,
   type ConnectorScopeRunError,
   type ConnectorScopeSettings,
   type DocumentCategory,
@@ -322,6 +323,11 @@ export class ConnectorScopeReconciler {
             conflict: settings.conflict,
             syncIntervalMinutes: settings.syncIntervalMinutes,
             aclMode: settings.aclMode,
+            // #1736: a new child copies the scope's pipeline template and still
+            // inherits it; `pipelineSource` is an ordinary inherited setting.
+            pipeline: (scope.pipeline ?? null) as ConnectorPipeline | null,
+            pipelineInherited: true,
+            pipelineSource: settings.pipelineSource,
           },
           scope.createdBy ?? undefined,
           // A worker has no person to ask, and the scope's connection was

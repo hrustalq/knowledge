@@ -1,7 +1,9 @@
 import type { ScopedSetting } from '@knowledge/contracts/core';
 import type { DocumentCategory } from '@knowledge/contracts/documents';
 import type { ApiSpecKind } from '@knowledge/contracts/api';
-import type { ConnectorPipeline } from '@knowledge/contracts/connectors/pipeline';
+import type { ConnectorBuilderSelection, ConnectorPipeline } from '@knowledge/contracts/connectors/pipeline';
+import type { PipelineSteeringWarningCode } from '@knowledge/contracts/connectors/pipeline-warning-codes';
+import type { ConnectorPluginKind, ConnectorPluginManifest } from '@knowledge/contracts/connectors/plugins';
 import { FIGMA_ALLOWLIST_CONFIG_KEY, FIGMA_TOKEN_EXPIRES_CONFIG_KEY } from '@knowledge/contracts/embeds';
 
 // The binding pipeline's catalogue and pure functions (#1694, docs/features/91)
@@ -1089,9 +1091,20 @@ export const CONNECTOR_SCOPE_KINDS = ['codebase', 'markdown-git'] as const;
 export type ConnectorScopeKind = (typeof CONNECTOR_SCOPE_KINDS)[number];
 
 /**
+ * Which side may choose a plugin id (#1735, #1736): the connector's own
+ * pipeline (`connector`), or the repository's `.knowledge/pipeline.yml`
+ * (`repo`). One switch, on the connector column and in a scope's settings —
+ * there is no separate `allowRepoPlugins` flag (docs/features/91 § The
+ * repository file).
+ */
+export const CONNECTOR_PIPELINE_SOURCES = ['connector', 'repo'] as const;
+export type ConnectorPipelineSource = (typeof CONNECTOR_PIPELINE_SOURCES)[number];
+
+/**
  * What every child a scope creates inherits, plus the scope's own schedule.
- * The defaults are `auto` / `manual` / `null` / `off` / `null`, so a scope
- * created without a settings object behaves exactly like a hand-made connector.
+ * The defaults are `auto` / `manual` / `null` / `off` / `null` / `connector`,
+ * so a scope created without a settings object behaves exactly like a
+ * hand-made connector.
  */
 export interface ConnectorScopeSettings {
   /** Default mode for runs the children start (docs/features/26). */
@@ -1107,6 +1120,12 @@ export interface ConnectorScopeSettings {
    * repository's short name when a child is created (session 2.2).
    */
   subdir: string | null;
+  /**
+   * Which side may choose a plugin for the children (#1736). Copied into a new
+   * child's `pipelineSource` column at creation — an ordinary inherited
+   * setting, not part of the pipeline Apply action.
+   */
+  pipelineSource: ConnectorPipelineSource;
 }
 
 /**
@@ -1136,7 +1155,11 @@ export interface ConnectorScopeSummary {
   exclude: string[];
   includeArchived: boolean;
   includeForks: boolean;
-  /** Phase 4's template; null = today's derivation. Nothing reads it yet. */
+  /**
+   * The template a new child copies (#1736); null = today's derivation. A scope
+   * edit never rewrites an existing child — `POST /v1/scopes/:id/pipeline/apply`
+   * does, and only for children that still inherit it.
+   */
   pipeline: Record<string, unknown> | null;
   settings: ConnectorScopeSettings;
   enabled: boolean;
@@ -1231,6 +1254,21 @@ export interface ConnectorScopeResponse {
   scope: ConnectorScopeSummary;
 }
 
+/** PUT /v1/scopes/:id/pipeline — the same validated pipeline document, or `null` to clear the template. */
+export interface PutConnectorScopePipelineRequest {
+  pipeline: ConnectorPipeline | null;
+}
+
+/**
+ * POST /v1/scopes/:id/pipeline/apply (#1736): the template copied to every
+ * child that has not chosen its own pipeline. `skipped` counts the children
+ * with an override (`pipelineInherited = false`), which Apply never touches.
+ */
+export interface ConnectorScopePipelineApplyResponse {
+  updated: number;
+  skipped: number;
+}
+
 /**
  * A reconcile run's lifecycle (#1663, session 2.2). `succeeded` may still carry
  * per-repository errors: those are creates that failed while the listing and the
@@ -1296,6 +1334,95 @@ export interface PutConnectorPipelineRequest {
   pipeline: ConnectorPipeline | null;
 }
 
+/**
+ * What `.knowledge/pipeline.yml` did to the connector's pipeline (#1736,
+ * docs/features/91 § Scope inheritance and the repository file) — the loader's
+ * reading plus the narrowing result, as `GET /v1/connectors/:id/pipeline/effective`
+ * reports it.
+ */
+export interface ConnectorPipelineRepoSteering {
+  /** Whether the repository at its indexed head carries the file at all. */
+  present: boolean;
+  /** The loader's 16-hex sha256 of the file bytes, or `default` when absent. */
+  hash: string;
+  /** Why the file was rejected, one line per failure. Empty when it parsed or was absent. */
+  errors: string[];
+  /** Parser ids a present `parsers` list left out (narrowing, not a warning). */
+  disabledParsers: string[];
+  /** Builder ids a present `builders` list left out. */
+  disabledBuilders: string[];
+  /** Refusals and ignored keys the file carried, in file order. */
+  refused: ConnectorPipelineWarning[];
+}
+
+/** The stable warning codes the effective view reports for the web to localize. */
+export type ConnectorPipelineWarningCode = PipelineSteeringWarningCode | 'required-omitted' | 'plugin-not-approved';
+
+/** One stable effective-view warning; codes are localized by the client, never embedded prose. */
+export interface ConnectorPipelineWarning {
+  code: ConnectorPipelineWarningCode;
+  slot: 'parsers' | 'builders';
+  id: string;
+}
+
+/** A named failure to read the repository at the indexed head — never an empty view. */
+export interface ConnectorPipelineEffectiveError {
+  code: 'archive-unavailable';
+  message: string;
+}
+
+/**
+ * GET /v1/connectors/:id/pipeline/effective (#1736): what the next run executes
+ * — the stored (or legacy) pipeline narrowed by the repository file — what the
+ * file removed or refused, and every stable warning code the editor localizes.
+ */
+export interface ConnectorPipelineEffectiveResponse {
+  connectorId: string;
+  /** The pipeline the connector stores, or `null` (legacy derived from `config`). */
+  stored: ConnectorPipeline | null;
+  /** `stored === null`: the legacy derivation from `config` is what runs. */
+  legacy: boolean;
+  /** The pipeline the next run executes, after the repository file narrowed it. */
+  effective: ConnectorPipeline;
+  /** The effective builder list, the same array as `effective.builders`. */
+  builders: ConnectorBuilderSelection[];
+  /** What the repository file did; `null` only when the archive could not be read (see `error`). */
+  repoSteering: ConnectorPipelineRepoSteering | null;
+  /** Every refusal a stable code, in parsers-then-builders order. */
+  warnings: ConnectorPipelineWarning[];
+  /** Set when the repository archive could not be downloaded; `repoSteering` is then `null`. */
+  error: ConnectorPipelineEffectiveError | null;
+}
+
+/**
+ * One package the repository ships under `.knowledge/plugins/`, as the
+ * candidate scan (#1736) reports it: never executed, only read.
+ */
+export interface ConnectorPluginCandidate {
+  pluginId: string;
+  /** The manifest's version, or `null` when the manifest did not validate. */
+  version: string | null;
+  kind: ConnectorPluginKind | null;
+  /** The validated manifest, or `null` when it did not validate. */
+  manifest: ConnectorPluginManifest | null;
+  /** SHA-256 hex of the entry bytes, or `null` when the entry could not be read. */
+  checksum: string | null;
+  /** The exact id@version is already approved in this workspace. */
+  approved: boolean;
+  /** Why the package could not be read (validator reason, `missing`, `skipped`); `null` when it could. */
+  defect: string | null;
+}
+
+/** POST /v1/connectors/:id/pipeline/plugin-candidates (#1736): a read, never a run. */
+export interface ConnectorPluginCandidatesResponse {
+  connectorId: string;
+  /** The commit the archive was cut from (the connector's indexed head), or `null` when never pulled. */
+  commit: string | null;
+  /** The repository the packages were read from. */
+  sourceRepo: string;
+  candidates: ConnectorPluginCandidate[];
+}
+
 // GET /v1/connectors?workspaceId=
 export interface ConnectorSummary {
   id: string;
@@ -1336,6 +1463,17 @@ export interface ConnectorSummary {
   scopeName: string | null;
   /** True only when the reconciler paused this child, never when a person disabled it. */
   scopePaused: boolean;
+  /**
+   * Which side may choose a plugin: the connector's own pipeline (`connector`),
+   * or `.knowledge/pipeline.yml` (`repo`, #1736).
+   */
+  pipelineSource: ConnectorPipelineSource;
+  /**
+   * False once a person edited a scoped child's pipeline directly — the
+   * override a scope's Apply action skips. True for a child that still
+   * inherits its scope template, and for every unscoped connector.
+   */
+  pipelineInherited: boolean;
   /**
    * The stored pipeline (#1694, docs/features/91); `null` means the legacy
    * pipeline derived from `config`, which is what every connector created

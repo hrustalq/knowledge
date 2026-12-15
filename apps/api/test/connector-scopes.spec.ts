@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { Prisma } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -165,6 +166,8 @@ const connectorRow = (over: Record<string, unknown> = {}) => ({
   ownerDocumentId: null,
   scopeId: null,
   scopePaused: false,
+  pipelineSource: 'connector',
+  pipelineInherited: true,
   createdBy: null,
   createdAt: new Date('2026-01-01T00:00:00.000Z'),
   updatedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -245,7 +248,9 @@ function fakePrisma(seed: Seed = {}) {
       }),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
         const row = scopes.find((s) => s.id === where.id)!;
-        Object.assign(row, data, { updatedAt: new Date() });
+        // Prisma.DbNull is SQL NULL; the fake stores the value a reader sees.
+        const stored = data.pipeline === Prisma.DbNull ? { ...data, pipeline: null } : data;
+        Object.assign(row, stored, { updatedAt: new Date() });
         return { ...row };
       }),
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {
@@ -267,15 +272,25 @@ function fakePrisma(seed: Seed = {}) {
             .filter((c) => where?.scopeId === undefined || c.scopeId === where.scopeId)
             .map((c) => pick(c, select)),
       ),
-      updateMany: vi.fn(async ({ where, data }: { where: { scopeId: string }; data: Record<string, unknown> }) => {
-        let count = 0;
-        for (const c of connectors) {
-          if (c.scopeId !== where.scopeId) continue;
-          Object.assign(c, data);
-          count += 1;
-        }
-        return { count };
-      }),
+      updateMany: vi.fn(
+        async ({ where, data }: { where: { scopeId: string; pipelineInherited?: boolean }; data: Record<string, unknown> }) => {
+          let count = 0;
+          for (const c of connectors) {
+            if (c.scopeId !== where.scopeId) continue;
+            if (where.pipelineInherited !== undefined && c.pipelineInherited !== where.pipelineInherited) continue;
+            Object.assign(c, data.pipeline === Prisma.DbNull ? { ...data, pipeline: null } : data);
+            count += 1;
+          }
+          return { count };
+        },
+      ),
+      count: vi.fn(async ({ where }: { where: { scopeId: string; pipelineInherited?: boolean } }) =>
+        connectors.filter(
+          (c) =>
+            c.scopeId === where.scopeId &&
+            (where.pipelineInherited === undefined || c.pipelineInherited === where.pipelineInherited),
+        ).length,
+      ),
       groupBy: vi.fn(async ({ where }: { where: { scopeId: { in: string[] }; scopePaused?: boolean; lastSyncedAt?: null } }) => {
         const wanted = new Set<string>(where.scopeId.in);
         const counts = new Map<string, number>();
@@ -395,7 +410,7 @@ describe('create and list (#1676)', () => {
       neverSyncedCount: 0,
     });
     // Absent settings are stored as the documented defaults, not left out.
-    expect(created.settings).toEqual({ syncMode: 'auto', conflict: 'manual', syncIntervalMinutes: null, aclMode: 'off', subdir: null });
+    expect(created.settings).toEqual({ syncMode: 'auto', conflict: 'manual', syncIntervalMinutes: null, aclMode: 'off', subdir: null, pipelineSource: 'connector' });
 
     const listed = await scopes.list(CONN);
     expect(listed).toMatchObject({ workspaceId: WS, connectionId: CONN });
@@ -415,7 +430,7 @@ describe('create and list (#1676)', () => {
       },
       null,
     );
-    expect(created.settings).toEqual({ syncMode: 'review', conflict: 'manual', syncIntervalMinutes: 120, aclMode: 'off', subdir: 'docs/{repo}' });
+    expect(created.settings).toEqual({ syncMode: 'review', conflict: 'manual', syncIntervalMinutes: 120, aclMode: 'off', subdir: 'docs/{repo}', pipelineSource: 'connector' });
     expect(created.createdBy).toBeNull();
   });
 
@@ -722,7 +737,7 @@ describe('update and delete (#1676)', () => {
       enabled: false,
       syncIntervalMinutes: 30,
     });
-    expect(updated.settings).toEqual({ syncMode: 'auto', conflict: 'manual', syncIntervalMinutes: null, aclMode: 'mirror', subdir: null });
+    expect(updated.settings).toEqual({ syncMode: 'auto', conflict: 'manual', syncIntervalMinutes: null, aclMode: 'mirror', subdir: null, pipelineSource: 'connector' });
   });
 
   it('deletes the scope, nulls scope_id, clears scope_paused and leaves enabled alone', async () => {
@@ -860,5 +875,64 @@ describe('ConnectorSummary carries the scope (#1676)', () => {
     const summary = await connectors.get(CONNECTOR);
     expect(summary).toMatchObject({ scopeId: null, scopeName: null, scopePaused: false });
     expect(prisma.connectorScope.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('scope pipeline template (#1736)', () => {
+  const TEMPLATE = {
+    version: 1 as const,
+    parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }],
+    builders: [{ id: 'knowledge.component-usage', version: 1, config: {} }],
+  };
+
+  it('sets the template and clears it with null, reading back as the summary carries it', async () => {
+    const { scopes } = harness(world({ scopes: [scopeRow({ id: SCOPE_B })] }), acme);
+
+    const set = await scopes.setPipeline(SCOPE_B, TEMPLATE);
+    expect(set.pipeline).toEqual(TEMPLATE);
+
+    const cleared = await scopes.setPipeline(SCOPE_B, null);
+    expect(cleared.pipeline).toBeNull();
+  });
+
+  it('applies the template only to children that inherit it, reporting { updated, skipped }', async () => {
+    const { scopes, children } = harness(
+      world({
+        scopes: [scopeRow({ id: SCOPE_B, pipeline: TEMPLATE })],
+        connectors: [
+          connectorRow({ id: CONNECTOR, scopeId: SCOPE_B, pipeline: null, pipelineInherited: true }),
+          connectorRow({
+            id: '00000000-0000-4000-8000-000000000011',
+            scopeId: SCOPE_B,
+            pipeline: { version: 1, parsers: [], builders: [] },
+            pipelineInherited: false,
+          }),
+          connectorRow({ id: '00000000-0000-4000-8000-000000000012', scopeId: null, pipeline: null, pipelineInherited: true }),
+        ],
+      }),
+      acme,
+    );
+
+    const result = await scopes.applyPipeline(SCOPE_B);
+    expect(result).toEqual({ updated: 1, skipped: 1 });
+    // The inheriting child gets the template; the override keeps its own; an
+    // unscoped connector is not this scope's child at all.
+    expect(children.find((c) => c.id === CONNECTOR)?.pipeline).toEqual(TEMPLATE);
+    expect(children.find((c) => c.id === '00000000-0000-4000-8000-000000000011')?.pipeline).toEqual({
+      version: 1,
+      parsers: [],
+      builders: [],
+    });
+    expect(children.find((c) => c.id === '00000000-0000-4000-8000-000000000012')?.pipeline).toBeNull();
+  });
+
+  it('copies the pipelineSource setting as an ordinary inherited setting', async () => {
+    const { scopes } = harness(world(), acme);
+    const created = await scopes.create(
+      CONN,
+      { kind: 'codebase', scopeType: 'group', externalId: 'acme', projectId: PROJECT, settings: { pipelineSource: 'repo' } },
+      'u-1',
+    );
+    expect(created.settings.pipelineSource).toBe('repo');
   });
 });

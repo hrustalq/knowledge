@@ -10843,6 +10843,251 @@
       "builders"
     ]
   },
+  "ConnectorPipelineEffectiveError": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string",
+        "enum": [
+          "archive-unavailable"
+        ]
+      },
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "code",
+      "message"
+    ]
+  },
+  "ConnectorPipelineEffectiveResponse": {
+    "type": "object",
+    "properties": {
+      "connectorId": {
+        "type": "string"
+      },
+      "stored": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConnectorPipeline"
+          }
+        ],
+        "nullable": true
+      },
+      "legacy": {
+        "type": "boolean"
+      },
+      "effective": {
+        "$ref": "#/components/schemas/ConnectorPipeline"
+      },
+      "builders": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectorBuilderSelection"
+        }
+      },
+      "repoSteering": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConnectorPipelineRepoSteering"
+          }
+        ],
+        "nullable": true
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectorPipelineWarning"
+        }
+      },
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConnectorPipelineEffectiveError"
+          }
+        ],
+        "nullable": true
+      }
+    },
+    "required": [
+      "connectorId",
+      "stored",
+      "legacy",
+      "effective",
+      "builders",
+      "repoSteering",
+      "warnings",
+      "error"
+    ]
+  },
+  "ConnectorPipelineRepoSteering": {
+    "type": "object",
+    "properties": {
+      "present": {
+        "type": "boolean"
+      },
+      "hash": {
+        "type": "string"
+      },
+      "errors": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "disabledParsers": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "disabledBuilders": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "refused": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectorPipelineWarning"
+        }
+      }
+    },
+    "required": [
+      "present",
+      "hash",
+      "errors",
+      "disabledParsers",
+      "disabledBuilders",
+      "refused"
+    ]
+  },
+  "ConnectorPipelineSource": {
+    "type": "string",
+    "enum": [
+      "connector",
+      "repo"
+    ]
+  },
+  "ConnectorPipelineWarning": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "$ref": "#/components/schemas/ConnectorPipelineWarningCode"
+      },
+      "slot": {
+        "type": "string",
+        "enum": [
+          "parsers",
+          "builders"
+        ]
+      },
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "code",
+      "slot",
+      "id"
+    ]
+  },
+  "ConnectorPipelineWarningCode": {
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/PipelineSteeringWarningCode"
+      },
+      {
+        "type": "string",
+        "enum": [
+          "required-omitted"
+        ]
+      },
+      {
+        "type": "string",
+        "enum": [
+          "plugin-not-approved"
+        ]
+      }
+    ]
+  },
+  "ConnectorPluginCandidate": {
+    "type": "object",
+    "properties": {
+      "pluginId": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string",
+        "nullable": true
+      },
+      "kind": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConnectorPluginKind"
+          }
+        ],
+        "nullable": true
+      },
+      "manifest": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ConnectorPluginManifest"
+          }
+        ],
+        "nullable": true
+      },
+      "checksum": {
+        "type": "string",
+        "nullable": true
+      },
+      "approved": {
+        "type": "boolean"
+      },
+      "defect": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "pluginId",
+      "version",
+      "kind",
+      "manifest",
+      "checksum",
+      "approved",
+      "defect"
+    ]
+  },
+  "ConnectorPluginCandidatesResponse": {
+    "type": "object",
+    "properties": {
+      "connectorId": {
+        "type": "string"
+      },
+      "commit": {
+        "type": "string",
+        "nullable": true
+      },
+      "sourceRepo": {
+        "type": "string"
+      },
+      "candidates": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ConnectorPluginCandidate"
+        }
+      }
+    },
+    "required": [
+      "connectorId",
+      "commit",
+      "sourceRepo",
+      "candidates"
+    ]
+  },
   "ConnectorPluginCapabilities": {
     "type": "object",
     "properties": {
@@ -11366,6 +11611,21 @@
       "markdown-git"
     ]
   },
+  "ConnectorScopePipelineApplyResponse": {
+    "type": "object",
+    "properties": {
+      "updated": {
+        "type": "number"
+      },
+      "skipped": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "updated",
+      "skipped"
+    ]
+  },
   "ConnectorScopePreviewResponse": {
     "type": "object",
     "properties": {
@@ -11532,6 +11792,9 @@
       "subdir": {
         "type": "string",
         "nullable": true
+      },
+      "pipelineSource": {
+        "$ref": "#/components/schemas/ConnectorPipelineSource"
       }
     },
     "required": [
@@ -11539,7 +11802,8 @@
       "conflict",
       "syncIntervalMinutes",
       "aclMode",
-      "subdir"
+      "subdir",
+      "pipelineSource"
     ]
   },
   "ConnectorScopeSummary": {
@@ -11767,6 +12031,12 @@
       "scopePaused": {
         "type": "boolean"
       },
+      "pipelineSource": {
+        "$ref": "#/components/schemas/ConnectorPipelineSource"
+      },
+      "pipelineInherited": {
+        "type": "boolean"
+      },
       "pipeline": {
         "anyOf": [
           {
@@ -11832,6 +12102,8 @@
       "scopeId",
       "scopeName",
       "scopePaused",
+      "pipelineSource",
+      "pipelineInherited",
       "pipeline",
       "hasWebhookSecret",
       "webhookPath",
@@ -23545,6 +23817,18 @@
       "description",
       "projectId",
       "source"
+    ]
+  },
+  "PipelineSteeringWarningCode": {
+    "type": "string",
+    "enum": [
+      "unknown-id",
+      "not-selected",
+      "plugin-not-allowed",
+      "built-in-version",
+      "plugin-version",
+      "plugin-version-locked",
+      "duplicate"
     ]
   },
   "PlaudAuthorizeResponse": {

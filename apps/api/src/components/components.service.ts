@@ -82,6 +82,8 @@ type PluginConnectorRow = {
   workspaceId: string;
   config: Prisma.JsonValue;
   pipeline: Prisma.JsonValue;
+  /** The connector's `pipeline_source` column (#1736): who may pick plugin ids. */
+  pipelineSource?: string;
   kind: string;
   locale: string;
 };
@@ -257,7 +259,7 @@ export class ComponentsService {
   ): Promise<{ written: number; warnings: BuilderWarning[] }> {
     const connector = await this.prisma.connector.findUnique({
       where: { id: connectorId },
-      select: { id: true, workspaceId: true, projectId: true, config: true, pipeline: true, kind: true, locale: true },
+      select: { id: true, workspaceId: true, projectId: true, config: true, pipeline: true, pipelineSource: true, kind: true, locale: true },
     });
     // Deleted between a pull reading it and this rebuild: nothing to scope the
     // delete to, and its rows are gone with it (the FK cascades).
@@ -394,11 +396,10 @@ export class ComponentsService {
     }
 
     const steering = readPipelineSteering(archive.files);
-    const config = (connector.config ?? {}) as Record<string, unknown>;
     // The parsers slot is stripped: this pass narrows the builders only.
     const file = steering.file ? { builders: steering.file.builders } : null;
     const application = applyRepoPipeline({ parsers: [], builders: base }, file, {
-      pipelineSource: repoPipelineSource(config),
+      pipelineSource: repoPipelineSource(connector.pipelineSource),
     });
     // A pull threads the context, and the parser host already reported this
     // file's refusals and its bare-plugin refusals for the same run: saying it

@@ -185,6 +185,7 @@ function controllerOver(service: InstanceType<typeof ConnectorsService>) {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   return { controller, activity };
 }
@@ -715,6 +716,15 @@ describe('ConnectorSummary.pipeline (#1694)', () => {
     const { service } = serviceOver({ connectors: [connectorRow({ pipeline })] });
     expect((await service.get(CONNECTOR)).pipeline).toEqual(pipeline);
   });
+
+  it('carries pipelineSource and pipelineInherited from the row (#1736)', async () => {
+    const { service } = serviceOver({ connectors: [connectorRow({ pipelineSource: 'repo', pipelineInherited: false })] });
+    expect(await service.get(CONNECTOR)).toMatchObject({ pipelineSource: 'repo', pipelineInherited: false });
+
+    // A row written before the column (absent fields) reads as the defaults.
+    const legacy = serviceOver({ connectors: [connectorRow()] });
+    expect(await legacy.service.get(CONNECTOR)).toMatchObject({ pipelineSource: 'connector', pipelineInherited: true });
+  });
 });
 
 describe('PUT /v1/connectors/:id/pipeline (#1694)', () => {
@@ -764,6 +774,19 @@ describe('PUT /v1/connectors/:id/pipeline (#1694)', () => {
     expect(rows[0]?.pipeline).toBeNull();
     // And the cleared connector reads back as legacy, not as a stored `null` pipeline.
     expect((await service.get(CONNECTOR)).pipeline).toBeNull();
+  });
+
+  it('marks a scoped child as its own override; an unscoped connector has nothing to inherit (#1736)', async () => {
+    const scoped = serviceOver({
+      connectors: [connectorRow({ scopeId: '88888888-8888-4888-8888-888888888888', pipelineInherited: true })],
+    });
+    await scoped.service.setPipeline(CONNECTOR, { pipeline: storedPipeline() });
+    expect(scoped.prisma.connector.update.mock.calls[0]?.[0]?.data).toMatchObject({ pipelineInherited: false });
+    expect(scoped.rows[0]?.pipelineInherited).toBe(false);
+
+    const unscoped = serviceOver({ connectors: [connectorRow({ pipelineInherited: true })] });
+    await unscoped.service.setPipeline(CONNECTOR, { pipeline: storedPipeline() });
+    expect(unscoped.prisma.connector.update.mock.calls[0]?.[0]?.data).not.toHaveProperty('pipelineInherited');
   });
 
   it('refuses an unknown parser or builder before any write, leaving the stored row unchanged', async () => {

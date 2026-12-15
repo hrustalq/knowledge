@@ -85,11 +85,14 @@ import type {
   ConnectorAclResponse,
   ConnectorGithubAccessResponse,
   ConnectorItemEventResponse,
+  ConnectorPipelineEffectiveResponse,
+  ConnectorPluginCandidatesResponse,
   ConnectorPluginResponse,
   ConnectorResponse,
   ConnectorRunEventResponse,
   ConnectorRunItemResponse,
   ConnectorRunResponse,
+  ConnectorScopePipelineApplyResponse,
   ConnectorScopePreviewResponse,
   ConnectorScopeResponse,
   ConnectorScopeRunResponse,
@@ -512,11 +515,14 @@ export interface ContractResponses {
   ConnectorAclResponse: ConnectorAclResponse;
   ConnectorGithubAccessResponse: ConnectorGithubAccessResponse;
   ConnectorItemEventResponse: ConnectorItemEventResponse;
+  ConnectorPipelineEffectiveResponse: ConnectorPipelineEffectiveResponse;
+  ConnectorPluginCandidatesResponse: ConnectorPluginCandidatesResponse;
   ConnectorPluginResponse: ConnectorPluginResponse;
   ConnectorResponse: ConnectorResponse;
   ConnectorRunEventResponse: ConnectorRunEventResponse;
   ConnectorRunItemResponse: ConnectorRunItemResponse;
   ConnectorRunResponse: ConnectorRunResponse;
+  ConnectorScopePipelineApplyResponse: ConnectorScopePipelineApplyResponse;
   ConnectorScopePreviewResponse: ConnectorScopePreviewResponse;
   ConnectorScopeResponse: ConnectorScopeResponse;
   ConnectorScopeRunResponse: ConnectorScopeRunResponse;

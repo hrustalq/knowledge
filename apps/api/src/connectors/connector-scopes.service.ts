@@ -1,11 +1,13 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { ConnectorScope, Prisma } from '@prisma/client';
+import { Prisma, type ConnectorScope } from '@prisma/client';
 import {
   connectionKindsFor,
   type ConnectionProvider,
   type ConnectionResource,
   type ConnectorKind,
+  type ConnectorPipeline,
   type ConnectorScopeKind,
+  type ConnectorScopePipelineApplyResponse,
   type ConnectorScopePreviewResponse,
   type ConnectorScopeSettings,
   type ConnectorScopeSummary,
@@ -154,6 +156,40 @@ export class ConnectorScopesService {
     }
     const updated = await this.prisma.connectorScope.update({ where: { id: row.id }, data });
     return (await this.withCounts([updated]))[0]!;
+  }
+
+  /**
+   * PUT /v1/scopes/:id/pipeline (#1736): the template a new child copies. The
+   * body is the same validated pipeline document `PUT :id/pipeline` takes, or
+   * `null` to clear the template — writing it never touches an existing child;
+   * that is {@link applyPipeline}, the explicit press.
+   */
+  async setPipeline(id: string, pipeline: ConnectorPipeline | null): Promise<ConnectorScopeSummary> {
+    const row = await this.require(id);
+    const updated = await this.prisma.connectorScope.update({
+      where: { id: row.id },
+      data: { pipeline: pipeline === null ? Prisma.DbNull : (pipeline as unknown as Prisma.InputJsonValue) },
+    });
+    return (await this.withCounts([updated]))[0]!;
+  }
+
+  /**
+   * POST /v1/scopes/:id/pipeline/apply (#1736): copy the scope's template to
+   * every child of the scope that has not chosen its own pipeline
+   * (`pipeline_inherited = true`). A child whose pipeline was edited directly
+   * carries the override and is skipped — reported, never silently rewritten.
+   * `pipelineSource` is an ordinary inherited setting copied at creation, so it
+   * is deliberately not part of this action.
+   */
+  async applyPipeline(id: string): Promise<ConnectorScopePipelineApplyResponse> {
+    const row = await this.require(id);
+    const template = (row.pipeline ?? null) as ConnectorPipeline | null;
+    const { count: updated } = await this.prisma.connector.updateMany({
+      where: { scopeId: row.id, pipelineInherited: true },
+      data: { pipeline: template === null ? Prisma.DbNull : (template as unknown as Prisma.InputJsonValue) },
+    });
+    const skipped = await this.prisma.connector.count({ where: { scopeId: row.id, pipelineInherited: false } });
+    return { updated, skipped };
   }
 
   /**

@@ -1,6 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
+  ConnectorScopePipelineApplyResponse,
   ConnectorScopePreviewResponse,
   ConnectorScopeResponse,
   ConnectorScopeRunResponse,
@@ -11,7 +12,7 @@ import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
-import { ConnectorPageQueryDto } from './connectors.dto.js';
+import { ConnectorPageQueryDto, PutConnectorPipelineDto } from './connectors.dto.js';
 import { ConnectorScopesService } from './connector-scopes.service.js';
 import { ConnectorScopeRunsService } from './connector-scopes.runs.js';
 import {
@@ -90,6 +91,30 @@ export class ConnectorScopesController {
   @ApiOperation({ summary: 'Reconcile runs of this scope, newest first, with counts and errors' })
   listRuns(@Param('id', ParseUUIDPipe) id: string, @Query() query: ConnectorPageQueryDto): Promise<ListConnectorScopeRunsResponse> {
     return this.runs.list(id, query);
+  }
+
+  /**
+   * The scope's pipeline template (#1736): what a new child copies. The same
+   * validated document the connector pipeline route takes, or `null`.
+   */
+  @Put('scopes/:id/pipeline')
+  @Returns('ConnectorScopeResponse')
+  @Access('admin', 'connector-scope')
+  @ApiOperation({ summary: "Set the scope's pipeline template; null clears it; never touches an existing child" })
+  async setPipeline(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PutConnectorPipelineDto): Promise<ConnectorScopeResponse> {
+    return { scope: await this.scopes.setPipeline(id, dto.pipeline) };
+  }
+
+  /**
+   * Apply the template to the children that still inherit it. A child whose
+   * pipeline was edited directly keeps its own and is reported as skipped.
+   */
+  @Post('scopes/:id/pipeline/apply')
+  @Returns('ConnectorScopePipelineApplyResponse')
+  @Access('admin', 'connector-scope')
+  @ApiOperation({ summary: 'Copy the pipeline template to children without an override, reporting { updated, skipped }' })
+  applyPipeline(@Param('id', ParseUUIDPipe) id: string): Promise<ConnectorScopePipelineApplyResponse> {
+    return this.scopes.applyPipeline(id);
   }
 
   @Get('scopes/:id')

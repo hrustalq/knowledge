@@ -17,6 +17,26 @@ in the pull request that introduces them — see
 
 ### Added
 
+- A connector now exposes the pipeline its next pull will actually run: `GET
+  /v1/connectors/:id/pipeline/effective` answers the stored (or legacy) selection narrowed by
+  `.knowledge/pipeline.yml` — what the file disabled, refused or failed on, and the required
+  parser it may not drop — with stable warning codes the editor localizes, and a named
+  `archive-unavailable` error instead of an empty view when the repository cannot be read. A
+  connector's plugin source is now a column (`pipelineSource: 'connector' | 'repo'`), not a
+  config key, and a scoped child records whether it still inherits its scope's pipeline
+  template; editing a child's pipeline marks it as its own override. Repository pipeline
+  plugins can be reviewed before publishing through `POST
+  /v1/connectors/:id/pipeline/plugin-candidates`, which returns each package's manifest,
+  checksum, commit and approval state without running a byte (404 while
+  `CONNECTOR_PLUGIN_SCRIPTS` is off). A repository scope carries a pipeline template
+  (`PUT /v1/scopes/:id/pipeline`) that new children copy with `pipelineInherited: true`, and
+  `POST /v1/scopes/:id/pipeline/apply` copies it explicitly to every inheriting child,
+  reporting `{ updated, skipped }` and never touching a child that chose its own pipeline.
+  `pipelineSource` is an ordinary inherited scope setting copied at creation. (#1736)
+  **Operations:** the migration only adds two columns with defaults (`pipeline_source`,
+  `pipeline_inherited`) to `connectors`; the previous image ignores both and keeps syncing
+  every connector, so a code rollback by retag is safe and needs no database change. No env
+  var, no manual step.
 - A repository can now actually narrow its own sync with `.knowledge/pipeline.yml`: the file
   is read from the repository root on every codebase pull, the parsers it leaves out stage
   nothing and the connector's own selection, config and versions otherwise apply unchanged.

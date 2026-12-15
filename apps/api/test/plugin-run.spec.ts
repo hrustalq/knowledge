@@ -364,7 +364,7 @@ describe('the plugin parser path', () => {
     );
     // The file may steer the plugin only when the connector lets it, and it never
     // bumps a version the connector pinned: the newest-approved lookup is not asked.
-    c.config = { ...c.config, pipelineSource: 'repo' };
+    c.pipelineSource = 'repo';
     c.resolveLatestPlugin = latest;
     const warnings: string[] = [];
     c.warn = (message) => warnings.push(message);

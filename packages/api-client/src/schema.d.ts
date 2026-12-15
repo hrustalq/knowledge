@@ -4450,6 +4450,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connectors/{id}/pipeline/effective": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The pipeline the next run executes, narrowed by the repository file, with what it removed or refused */
+        get: operations["ConnectorsController_effectivePipeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/{id}/pipeline/plugin-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Scan the repository for pipeline plugin packages: manifest, checksum and approval state, without running a byte */
+        post: operations["ConnectorsController_pluginCandidates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connectors/{id}": {
         parameters: {
             query?: never;
@@ -5413,6 +5447,40 @@ export interface paths {
         get: operations["ConnectorScopesController_listRuns"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scopes/{id}/pipeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the scope's pipeline template; null clears it; never touches an existing child */
+        put: operations["ConnectorScopesController_setPipeline"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scopes/{id}/pipeline/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy the pipeline template to children without an override, reporting { updated, skipped } */
+        post: operations["ConnectorScopesController_applyPipeline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11159,6 +11227,11 @@ export interface components {
             webhookSecret?: string | null;
             /** @description Defaults to true */
             enabled?: boolean;
+            /**
+             * @description Which side may choose a plugin: 'connector' (default) — the connector's own pipeline — or 'repo' — `.knowledge/pipeline.yml` may name approved plugins too.
+             * @enum {string}
+             */
+            pipelineSource?: "connector" | "repo";
         };
         UpdateConnectorRunItemDto: {
             /** @description The title the page will be created with */
@@ -11219,6 +11292,8 @@ export interface components {
             /** @description Write-only. null disables the inbound webhook. */
             webhookSecret?: string | null;
             enabled?: boolean;
+            /** @enum {string} */
+            pipelineSource?: "connector" | "repo";
         };
         UpdateConnectorAclDto: {
             /** @enum {string} */
@@ -11545,6 +11620,11 @@ export interface components {
             aclMode?: "off" | "mirror" | "mirror_strict";
             /** @description The child's config.subdir; `{repo}` expands to the repository's short name */
             subdir?: string | null;
+            /**
+             * @description Which side may choose a plugin for the scope's children (#1736); defaults to 'connector'
+             * @enum {string}
+             */
+            pipelineSource?: "connector" | "repo";
         };
         CreateConnectorScopeDto: {
             /** @enum {string} */
@@ -15410,6 +15490,53 @@ export interface components {
             parsers: components["schemas"]["ConnectorParserSelection"][];
             builders: components["schemas"]["ConnectorBuilderSelection"][];
         };
+        ConnectorPipelineEffectiveError: {
+            /** @enum {string} */
+            code: "archive-unavailable";
+            message: string;
+        };
+        ConnectorPipelineEffectiveResponse: {
+            connectorId: string;
+            stored: components["schemas"]["ConnectorPipeline"] | null;
+            legacy: boolean;
+            effective: components["schemas"]["ConnectorPipeline"];
+            builders: components["schemas"]["ConnectorBuilderSelection"][];
+            repoSteering: components["schemas"]["ConnectorPipelineRepoSteering"] | null;
+            warnings: components["schemas"]["ConnectorPipelineWarning"][];
+            error: components["schemas"]["ConnectorPipelineEffectiveError"] | null;
+        };
+        ConnectorPipelineRepoSteering: {
+            present: boolean;
+            hash: string;
+            errors: string[];
+            disabledParsers: string[];
+            disabledBuilders: string[];
+            refused: components["schemas"]["ConnectorPipelineWarning"][];
+        };
+        /** @enum {string} */
+        ConnectorPipelineSource: "connector" | "repo";
+        ConnectorPipelineWarning: {
+            code: components["schemas"]["ConnectorPipelineWarningCode"];
+            /** @enum {string} */
+            slot: "parsers" | "builders";
+            id: string;
+        };
+        ConnectorPipelineWarningCode: components["schemas"]["PipelineSteeringWarningCode"] | "required-omitted" | "plugin-not-approved";
+        ConnectorPluginCandidate: {
+            pluginId: string;
+            version: string | null;
+            kind: components["schemas"]["ConnectorPluginKind"] | null;
+            manifest: components["schemas"]["ConnectorPluginManifest"] | null;
+            checksum: string | null;
+            approved: boolean;
+            defect: string | null;
+        };
+        ConnectorPluginCandidatesResponse: {
+            connectorId: string;
+            commit: string | null;
+            sourceRepo: string;
+            candidates: components["schemas"]["ConnectorPluginCandidate"][];
+        };
         ConnectorPluginCapabilities: {
             units?: boolean;
             edges?: boolean;
@@ -15530,6 +15657,10 @@ export interface components {
         };
         /** @enum {string} */
         ConnectorScopeKind: "codebase" | "markdown-git";
+        ConnectorScopePipelineApplyResponse: {
+            updated: number;
+            skipped: number;
+        };
         ConnectorScopePreviewResponse: {
             listable: boolean;
             total: number;
@@ -15570,6 +15701,7 @@ export interface components {
             syncIntervalMinutes: number | null;
             aclMode: components["schemas"]["ConnectorAclMode"];
             subdir: string | null;
+            pipelineSource: components["schemas"]["ConnectorPipelineSource"];
         };
         ConnectorScopeSummary: {
             id: string;
@@ -15631,6 +15763,8 @@ export interface components {
             scopeId: string | null;
             scopeName: string | null;
             scopePaused: boolean;
+            pipelineSource: components["schemas"]["ConnectorPipelineSource"];
+            pipelineInherited: boolean;
             pipeline: components["schemas"]["ConnectorPipeline"] | null;
             hasWebhookSecret: boolean;
             webhookPath: string | null;
@@ -18314,6 +18448,8 @@ export interface components {
             projectId: string | null;
             source: string;
         };
+        /** @enum {string} */
+        PipelineSteeringWarningCode: "unknown-id" | "not-selected" | "plugin-not-allowed" | "built-in-version" | "plugin-version" | "plugin-version-locked" | "duplicate";
         PlaudAuthorizeResponse: {
             url: string;
         };
@@ -35285,6 +35421,90 @@ export interface operations {
             };
         };
     };
+    ConnectorsController_effectivePipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPipelineEffectiveResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorsController_pluginCandidates: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPluginCandidatesResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     ConnectorsController_get: {
         parameters: {
             query?: never;
@@ -38486,6 +38706,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListConnectorScopeRunsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_setPipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutConnectorPipelineDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopeResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_applyPipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopePipelineApplyResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

@@ -83,6 +83,7 @@ export const SCOPE_SETTINGS_DEFAULTS: ConnectorScopeSettings = {
   syncIntervalMinutes: null,
   aclMode: 'off',
   subdir: null,
+  pipelineSource: 'connector',
 };
 
 /**
@@ -113,5 +114,8 @@ export function scopeSettings(input?: Partial<ConnectorScopeSettings> | null): C
         : null,
     aclMode: text(given.aclMode, SCOPE_SETTINGS_DEFAULTS.aclMode) as ConnectorScopeSettings['aclMode'],
     subdir: typeof given.subdir === 'string' && given.subdir.trim() !== '' ? given.subdir.trim() : null,
+    // #1736: only `'repo'` widens the repository file's plugin choice; anything
+    // else is the column's own default.
+    pipelineSource: given.pipelineSource === 'repo' ? 'repo' : 'connector',
   };
 }

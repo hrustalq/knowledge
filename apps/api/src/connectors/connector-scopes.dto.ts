@@ -19,6 +19,7 @@ import {
 } from 'class-validator';
 import {
   CONNECTOR_ACL_MODES,
+  CONNECTOR_PIPELINE_SOURCES,
   CONNECTOR_SCOPE_KINDS,
   CONNECTOR_SCOPE_TYPES,
   CONNECTOR_SYNC_MODES,
@@ -26,6 +27,7 @@ import {
   UUID_RE,
   type ConnectorAclMode,
   type ConnectorConflictPolicy,
+  type ConnectorPipelineSource,
   type ConnectorScopeKind,
   type ConnectorScopeType,
   type ConnectorSyncMode,
@@ -80,6 +82,14 @@ export class ConnectorScopeSettingsDto {
   @IsString()
   @MaxLength(SCOPE_MAX_GLOB_LENGTH, { message: vmsg('maxLength') })
   subdir?: string | null;
+
+  @ApiPropertyOptional({
+    enum: CONNECTOR_PIPELINE_SOURCES,
+    description: "Which side may choose a plugin for the scope's children (#1736); defaults to 'connector'",
+  })
+  @IsOptional()
+  @IsIn(CONNECTOR_PIPELINE_SOURCES as unknown as string[])
+  pipelineSource?: ConnectorPipelineSource;
 }
 
 /**

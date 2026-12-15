@@ -154,6 +154,8 @@ interface RunOptions {
   file?: string;
   config?: Record<string, unknown>;
   pipeline?: ConnectorPipelineResolution;
+  /** The connector's `pipeline_source` column (#1736). */
+  pipelineSource?: Ctx['pipelineSource'];
   ctx?: Partial<Ctx>;
 }
 
@@ -178,6 +180,7 @@ function ctxOf(opts: RunOptions, warnings: string[]): Ctx {
     workspaceId: 'w1',
     config,
     pipeline,
+    pipelineSource: opts.pipelineSource,
     credential: null,
     onStage: async () => undefined,
     debug: () => undefined,
@@ -515,7 +518,7 @@ describe('the repository pipeline file through the host (#1735)', () => {
     // pipelineSource: repo — the entry is honoured, but nothing is approved yet.
     const unapproved = await run({
       file: file('acme.foo'),
-      config: { ...CONFIG, pipelineSource: 'repo' },
+      pipelineSource: 'repo',
       ctx: { resolvePlugin, resolveLatestPlugin: async () => null },
     });
     expect(unapproved.warnings.some((w) => w.includes('acme.foo') && w.includes('no approved version'))).toBe(true);
@@ -524,7 +527,7 @@ describe('the repository pipeline file through the host (#1735)', () => {
     // Once an admin publishes a version, the same file runs it.
     const approved = await run({
       file: file('acme.foo'),
-      config: { ...CONFIG, pipelineSource: 'repo' },
+      pipelineSource: 'repo',
       ctx: {
         resolvePlugin: async (pluginId: string, version: string) => pluginRow(pluginId, version),
         resolveLatestPlugin: async (pluginId: string) => pluginRow(pluginId, '1.0.0'),

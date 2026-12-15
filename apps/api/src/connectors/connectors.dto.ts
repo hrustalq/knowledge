@@ -24,6 +24,7 @@ import {
   CONNECTOR_ITEM_AI_OPS,
   CONNECTOR_ITEM_EVENTS,
   CONNECTOR_KINDS,
+  CONNECTOR_PIPELINE_SOURCES,
   CONNECTOR_RUN_EVENTS,
   CONNECTOR_SYNC_MODES,
   DOCUMENT_CATEGORIES,
@@ -41,6 +42,7 @@ import type {
   ConnectorItemEventType,
   ConnectorKind,
   ConnectorPipeline,
+  ConnectorPipelineSource,
   ConnectorRunDirection,
   ConnectorRunEventType,
   ConnectorSyncMode,
@@ -163,6 +165,16 @@ export class CreateConnectorDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  @ApiPropertyOptional({
+    enum: CONNECTOR_PIPELINE_SOURCES,
+    description:
+      "Which side may choose a plugin: 'connector' (default) — the connector's own pipeline — " +
+      "or 'repo' — `.knowledge/pipeline.yml` may name approved plugins too.",
+  })
+  @IsOptional()
+  @IsIn(CONNECTOR_PIPELINE_SOURCES as unknown as string[])
+  pipelineSource?: ConnectorPipelineSource;
 }
 
 /** Workspace comes from the `:id` path entity, so it is deliberately absent here. */
@@ -255,6 +267,11 @@ export class UpdateConnectorDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  @ApiPropertyOptional({ enum: CONNECTOR_PIPELINE_SOURCES })
+  @IsOptional()
+  @IsIn(CONNECTOR_PIPELINE_SOURCES as unknown as string[])
+  pipelineSource?: ConnectorPipelineSource;
 }
 
 /**

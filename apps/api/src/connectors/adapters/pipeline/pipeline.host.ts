@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  CONNECTOR_PARSERS,
   WIKI_DEFAULT_FLOWS,
   apiSpecGlobs,
   applyRepoPipeline,
@@ -58,6 +57,7 @@ import { RepoMapParser } from './repo-map.parser.js';
 import {
   DEFAULT_MAX_MODULES,
   FLOW_DEPTH,
+  insertAtCataloguePosition,
   MAX_FILES_PER_UNIT,
   MAX_FLOW_FILES,
   MAX_PROMPT_CHARS,
@@ -379,7 +379,7 @@ export class PipelineHost {
       // only read from the plan, never to derive a unit).
       { parsers: baseParsers, builders: resolved.builders ?? [] },
       repoSteering.file,
-      { pipelineSource: repoPipelineSource(ctx.config) },
+      { pipelineSource: repoPipelineSource(ctx.pipelineSource) },
     );
     // A bare plugin id in the file names no version: it resolves to the newest
     // approved one, and a plugin nothing is approved for warns and does not run.
@@ -666,17 +666,6 @@ function ownerOf(externalId: string): ConnectorParserId | null {
   if (externalId.startsWith('changelog')) return 'knowledge.changelog';
   if (externalId.startsWith(SPEC_KEY_PREFIX)) return 'knowledge.api-specs';
   return null;
-}
-
-/** Insert a completed legacy parser where the catalogue orders it — after `wiki`, before `api-specs`. */
-function insertAtCataloguePosition(parsers: ConnectorParserSelection[], added: ConnectorParserSelection): void {
-  const rank = CONNECTOR_PARSERS.findIndex((info) => info.id === added.id);
-  const at = parsers.findIndex((selection) => {
-    const index = CONNECTOR_PARSERS.findIndex((info) => info.id === selection.id);
-    return index > rank;
-  });
-  if (at === -1) parsers.push(added);
-  else parsers.splice(at, 0, added);
 }
 
 /**

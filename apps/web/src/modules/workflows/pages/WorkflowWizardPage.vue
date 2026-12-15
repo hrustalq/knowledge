@@ -24,6 +24,7 @@ import { toast } from 'vue-sonner'
 import { ArrowLeft, ArrowRight, Check, MessagesSquare, PenTool, Sparkles, TriangleAlert } from 'lucide-vue-next'
 import type { WorkflowDefinitionInfo, WorkflowGraph, WorkflowValidationIssue } from '@knowledge/contracts'
 import { validateGraph } from '@knowledge/workflow'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { useApiMutation } from '@/shared/api/queries'
 import { getProjectId, getWorkspaceId } from '@/shared/api/api'
 import { usePermission } from '@/stores/permissions'
@@ -141,7 +142,7 @@ async function create() {
         workspaceId: getWorkspaceId(),
         projectId: getProjectId(),
         name: context.value.name.trim(),
-        description: context.value.description.trim() || null,
+        description: blankToNull(context.value.description),
         graph: context.value.graph,
         trigger: context.value.trigger,
         // Available to run from the moment it exists. A workflow created behind

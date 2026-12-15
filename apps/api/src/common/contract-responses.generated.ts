@@ -78,16 +78,24 @@ import type {
   ConfigurationProposal,
   ConnectionBranchesResponse,
   ConnectionLinksResponse,
+  ConnectionNamespacesResponse,
   ConnectionResourcesResponse,
   ConnectionResponse,
   ConnectionsWaitResponse,
   ConnectorAclResponse,
   ConnectorGithubAccessResponse,
   ConnectorItemEventResponse,
+  ConnectorPipelineEffectiveResponse,
+  ConnectorPluginCandidatesResponse,
+  ConnectorPluginResponse,
   ConnectorResponse,
   ConnectorRunEventResponse,
   ConnectorRunItemResponse,
   ConnectorRunResponse,
+  ConnectorScopePipelineApplyResponse,
+  ConnectorScopePreviewResponse,
+  ConnectorScopeResponse,
+  ConnectorScopeRunResponse,
   ConnectorTestResponse,
   ConnectorWorkItemResponse,
   ContextResponse,
@@ -215,8 +223,11 @@ import type {
   ListConflictsResponse,
   ListConnectionsResponse,
   ListConnectorLinksResponse,
+  ListConnectorPluginsResponse,
   ListConnectorRunItemsResponse,
   ListConnectorRunsResponse,
+  ListConnectorScopeRunsResponse,
+  ListConnectorScopesResponse,
   ListConnectorWorkItemsResponse,
   ListConnectorsResponse,
   ListDocumentRelationsResponse,
@@ -279,6 +290,7 @@ import type {
   MergeRequestConflictsResponse,
   MergeRequestDetailResponse,
   MergeRequestDiffResponse,
+  MergeRequestImpactResponse,
   MergeRequestThreadResponse,
   MethodologyPreviewResponse,
   MyDraftBranchResponse,
@@ -496,16 +508,24 @@ export interface ContractResponses {
   ConfigurationProposal: ConfigurationProposal;
   ConnectionBranchesResponse: ConnectionBranchesResponse;
   ConnectionLinksResponse: ConnectionLinksResponse;
+  ConnectionNamespacesResponse: ConnectionNamespacesResponse;
   ConnectionResourcesResponse: ConnectionResourcesResponse;
   ConnectionResponse: ConnectionResponse;
   ConnectionsWaitResponse: ConnectionsWaitResponse;
   ConnectorAclResponse: ConnectorAclResponse;
   ConnectorGithubAccessResponse: ConnectorGithubAccessResponse;
   ConnectorItemEventResponse: ConnectorItemEventResponse;
+  ConnectorPipelineEffectiveResponse: ConnectorPipelineEffectiveResponse;
+  ConnectorPluginCandidatesResponse: ConnectorPluginCandidatesResponse;
+  ConnectorPluginResponse: ConnectorPluginResponse;
   ConnectorResponse: ConnectorResponse;
   ConnectorRunEventResponse: ConnectorRunEventResponse;
   ConnectorRunItemResponse: ConnectorRunItemResponse;
   ConnectorRunResponse: ConnectorRunResponse;
+  ConnectorScopePipelineApplyResponse: ConnectorScopePipelineApplyResponse;
+  ConnectorScopePreviewResponse: ConnectorScopePreviewResponse;
+  ConnectorScopeResponse: ConnectorScopeResponse;
+  ConnectorScopeRunResponse: ConnectorScopeRunResponse;
   ConnectorTestResponse: ConnectorTestResponse;
   ConnectorWorkItemResponse: ConnectorWorkItemResponse;
   ContextResponse: ContextResponse;
@@ -633,8 +653,11 @@ export interface ContractResponses {
   ListConflictsResponse: ListConflictsResponse;
   ListConnectionsResponse: ListConnectionsResponse;
   ListConnectorLinksResponse: ListConnectorLinksResponse;
+  ListConnectorPluginsResponse: ListConnectorPluginsResponse;
   ListConnectorRunItemsResponse: ListConnectorRunItemsResponse;
   ListConnectorRunsResponse: ListConnectorRunsResponse;
+  ListConnectorScopeRunsResponse: ListConnectorScopeRunsResponse;
+  ListConnectorScopesResponse: ListConnectorScopesResponse;
   ListConnectorWorkItemsResponse: ListConnectorWorkItemsResponse;
   ListConnectorsResponse: ListConnectorsResponse;
   ListDocumentRelationsResponse: ListDocumentRelationsResponse;
@@ -697,6 +720,7 @@ export interface ContractResponses {
   MergeRequestConflictsResponse: MergeRequestConflictsResponse;
   MergeRequestDetailResponse: MergeRequestDetailResponse;
   MergeRequestDiffResponse: MergeRequestDiffResponse;
+  MergeRequestImpactResponse: MergeRequestImpactResponse;
   MergeRequestThreadResponse: MergeRequestThreadResponse;
   MethodologyPreviewResponse: MethodologyPreviewResponse;
   MyDraftBranchResponse: MyDraftBranchResponse;

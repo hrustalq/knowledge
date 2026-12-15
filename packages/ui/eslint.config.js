@@ -2,6 +2,7 @@
 // (src/messages), and nothing formats a date or a
 // number by the host's locale — a component takes the formatted text or a
 // formatter from its caller.
+import { functionQuality } from '../eslint-plugin/index.mjs'
 import vueI18n from '@intlify/eslint-plugin-vue-i18n'
 import tseslint from 'typescript-eslint'
 import vueParser from 'vue-eslint-parser'
@@ -19,6 +20,7 @@ const LOCALE_FORMATTING = [
 ]
 
 export default [
+  functionQuality,
   {
     files: ['src/**/*.vue'],
     languageOptions: {

@@ -156,22 +156,24 @@ const visibleWidgets = computed(() => {
   })
 })
 
+function countPreview(key: string, n: number | undefined) {
+  return n ? t(key, { n }, n) : null
+}
+
 const previewFor = computed<Record<RailWidget, string | null>>(() => {
   const c = data.value?.counts
   const latest = (activityPreview.data.value as ListActivityResponse | undefined)?.entries?.[0]
   const people = data.value?.contributors.length ?? 0
   return {
     overview: c ? t('count.pages', { n: c.documents }, c.documents) : null,
-    people: people ? t('count.people', { n: people }, people) : null,
+    people: countPreview('count.people', people),
     quality: quality.value?.average != null ? t('quality.rail.preview', { n: quality.value.average }) : null,
     activity: latest ? relativeTime(latest.createdAt) : null,
-    'merge-requests': c?.openMergeRequests
-      ? t('count.open', { n: c.openMergeRequests }, c.openMergeRequests)
-      : null,
-    branches: branches.value.length ? t('count.branches', { n: branches.value.length }, branches.value.length) : null,
-    glossary: c?.glossaryTerms ? t('count.terms', { n: c.glossaryTerms }, c.glossaryTerms) : null,
-    connectors: c?.connectors ? t('count.connected', { n: c.connectors }, c.connectors) : null,
-    workflows: c?.workflows ? t('count.workflows', { n: c.workflows }, c.workflows) : null,
+    'merge-requests': countPreview('count.open', c?.openMergeRequests),
+    branches: countPreview('count.branches', branches.value.length),
+    glossary: countPreview('count.terms', c?.glossaryTerms),
+    connectors: countPreview('count.connected', c?.connectors),
+    workflows: countPreview('count.workflows', c?.workflows),
     site: site.value ? t(`site.status.${site.value.status}`) : t('site.card.none'),
   }
 })

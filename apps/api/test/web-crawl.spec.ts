@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { pipelineFromConfig } from '@knowledge/contracts';
 
 /**
  * Crawled `web` trees (#674, phase 3).
@@ -76,6 +77,7 @@ function ctx(config: Record<string, unknown>) {
     connectorId: 'c1',
     workspaceId: 'w1',
     config,
+    pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig(config).parsers },
     credential: null,
     onStage: async () => undefined,
     debug: () => undefined,

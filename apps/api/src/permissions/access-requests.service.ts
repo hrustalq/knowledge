@@ -12,6 +12,7 @@ import {
   type RequestableAccessLevel,
   type WorkspaceRole,
 } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditService } from '../auth/audit.service.js';
@@ -84,7 +85,7 @@ export class AccessRequestsService {
           resourceId: resource.id,
           requesterId: principal.userId,
           level: dto.level,
-          message: dto.message?.trim() || null,
+          message: blankToNull(dto.message),
         },
       });
     } catch (e) {
@@ -231,10 +232,10 @@ export class AccessRequestsService {
     }
     const claimed = await this.prisma.accessRequest.updateMany({
       where: { id: requestId, status: 'pending' },
-      data: { status: 'denied', decidedBy: principal.userId, decidedAt: new Date(), reason: reason?.trim() || null },
+      data: { status: 'denied', decidedBy: principal.userId, decidedAt: new Date(), reason: blankToNull(reason) },
     });
     if (claimed.count === 0) throw notPending();
-    await this.tellRequester(request, 'access.denied', principal.userId, { reason: reason?.trim() || null });
+    await this.tellRequester(request, 'access.denied', principal.userId, { reason: blankToNull(reason) });
     void this.audit.record({
       workspaceId: request.workspaceId,
       actor: principal.userId,

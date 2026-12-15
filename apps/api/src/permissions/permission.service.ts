@@ -5,7 +5,6 @@ import {
   accessRank,
   DEFAULT_LOCALE,
   type AccessLevel,
-  type AccessResourceType,
   type EffectiveAccessLevel,
   type MemberCapability,
   type WorkspaceRole,
@@ -14,6 +13,8 @@ import type { Env } from '../config/env.js';
 import type { DocumentAclFilter } from '../common/document-acl.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccessService } from '../auth/access.service.js';
+import { memoMember, memoScope } from '../auth/access-context.js';
+import { AccessCacheService, memberCacheKey, scopeCacheKey } from './access-cache.service.js';
 import { AuditService } from '../auth/audit.service.js';
 import { EditingPolicyService } from '../auth/editing-policy.service.js';
 import { ROLE_ORDER, type Principal } from '../auth/principal.js';
@@ -74,15 +75,40 @@ export class PermissionService {
     private readonly audit: AuditService,
     private readonly config: ConfigService<Env, true>,
     private readonly editing: EditingPolicyService,
+    private readonly cache: AccessCacheService,
   ) {}
 
   /**
-   * The caller's visibility over one workspace. Three small reads: the
-   * membership, their groups, and the restricted nodes against their grants.
+   * The caller's visibility over one workspace, computed once per request
+   * (`memoScope`): the guard's `requireResource` and the handler's own
+   * `scopeFor` share one computation instead of building the same scope twice
+   * (docs/features/90). Outside a request — the worker, the learner, the stdio
+   * MCP process — there is no memo and the process cache answers.
+   *
+   * The cache (#1652) sits inside the loader, so a request asks it at most
+   * once; the next request reuses the answer until `ACCESS_CACHE_TTL_MS` or the
+   * next `acl.changed` / `permissions.changed` for this person. Its key carries
+   * the API-key identity, because a read-only key and a write key of one person
+   * hold different scopes.
+   *
    * A non-member who is not a platform admin is refused here exactly as
-   * `requireRole` would refuse them.
+   * `requireRole` would refuse them; a rejection is not kept, so the next call
+   * in the same request asks again and the next request does not inherit it.
    */
   async scopeFor(principal: Principal, workspaceId: string): Promise<AccessScope> {
+    const key = scopeCacheKey(workspaceId, principal.userId, principal.apiKey?.id ?? null);
+    return memoScope(principal, workspaceId, () =>
+      this.cache.get(key, { workspaceId, userId: principal.userId }, () => this.computeScope(principal, workspaceId)),
+    );
+  }
+
+  /**
+   * The computation behind `scopeFor`. The membership arrives through the same
+   * memo and cache key `requireRole` uses — so a guarded request reads it once,
+   * cold or warm — then their groups, then the restricted nodes against their
+   * grants.
+   */
+  private async computeScope(principal: Principal, workspaceId: string): Promise<AccessScope> {
     // A capture key reads like a read key; `requireResource` lifts it for the
     // one call that passes `capture` (issue #73).
     const readOnly = principal.apiKey !== undefined && principal.apiKey.scope !== 'write';
@@ -99,10 +125,16 @@ export class PermissionService {
         granted: new Set(),
       };
     }
-    const member = await this.prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId, userId: principal.userId } },
-      select: { role: true },
-    });
+    // No `select`: `requireRole` reads `trustedOperator` and the capabilities
+    // from the row it gets out of the same entry, so a role-only row written
+    // here would hand the guard a row with those columns missing.
+    const member = await memoMember(principal, workspaceId, () =>
+      this.cache.get(memberCacheKey(workspaceId, principal.userId), { workspaceId, userId: principal.userId }, () =>
+        this.prisma.workspaceMember.findUnique({
+          where: { workspaceId_userId: { workspaceId, userId: principal.userId } },
+        }),
+      ),
+    );
     if (!member && !principal.isAdmin) throw new ForbiddenException(t('error.auth.notMember', { workspaceId }));
     const role = (member?.role as WorkspaceRole | undefined) ?? null;
 
@@ -522,8 +554,9 @@ export class PermissionService {
    * destination's. A destination that is gone, or in another workspace, clamps
    * to the workspace audience — the narrowest, never the widest.
    *
-   * Read from PG on every call, like `scopeFor`: a tool loop asks per call, so
-   * a restriction placed mid-run holds from the next one.
+   * Read from PG on every call: a tool loop asks per call, so a restriction
+   * placed mid-run holds from the next one (the scope it is asked to clamp is
+   * the request's own, docs/features/90).
    */
   async audienceScope(scope: AccessScope, audience: Audience): Promise<AccessScope> {
     const [restricted, destination] = await Promise.all([
@@ -541,9 +574,9 @@ export class PermissionService {
   }
 
   /**
-   * A tool call's scope: the caller's, asked afresh per call so a grant
-   * revoked mid-turn holds from the next one, and clamped to the run's
-   * audience when its output is read by more people than the caller (#76).
+   * A tool call's scope: the caller's, read once per request (docs/features/90)
+   * so a grant revoked mid-turn holds from the next request, and clamped to the
+   * run's audience when its output is read by more people than the caller (#76).
    */
   async toolScope(ctx: { principal: Principal; workspaceId: string; audience?: Audience }): Promise<AccessScope> {
     const scope = await this.scopeFor(ctx.principal, ctx.workspaceId);

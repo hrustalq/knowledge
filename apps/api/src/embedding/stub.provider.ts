@@ -14,7 +14,7 @@ export class DeterministicStubProvider implements EmbeddingProvider {
   constructor(readonly dimension: number) {}
 
   embed(text: string): Promise<number[]> {
-    const vec = new Array<number>(this.dimension).fill(0);
+    const vec = Array.from({ length: this.dimension }, () => 0);
     // Token-level hashing so shared words produce nearby vectors. The class
     // split must be Unicode-aware: `\W` is ASCII-only, so it treats every
     // Cyrillic (or CJK, Greek, Arabic…) character as a separator, which

@@ -1,13 +1,17 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   RELATION_EDGE_TYPES,
   entityNameOf,
   entityTypeOf,
   normalizeEntityKey,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { aclAdmits, UNFILTERED, type DocumentAclFilter } from '../common/document-acl.js';
+import type { Env } from '../config/env.js';
 import { VOICE_EMBEDDING_DIM } from '../voice/voice.constants.js';
 import { ArcadeClient, ignoreMissingType } from './arcade.client.js';
+import { type CodeEdge, codeEdgeProblem, usageSnippet } from './code-edge.js';
 import { EntityAliasService } from './entity-alias.service.js';
 import {
   asOfChunkClause,
@@ -50,8 +54,9 @@ export interface StoredChunk {
 
 /**
  * The HNSW index over `Chunk.embedding` (#304), as `vector.neighbors` names it.
- * One index for one dimension: `ensureSchema` drops and rebuilds it when
- * `EMBEDDINGS_DIM` changes (see `ensureVectorIndex`).
+ * One index for one dimension: `ensureSchema` rebuilds it at a new
+ * `EMBEDDINGS_DIM` only under `ARCADE_VECTOR_REBUILD` (#1704 — see
+ * `ensureVectorIndex`).
  */
 const VECTOR_INDEX = 'Chunk[embedding]';
 /**
@@ -61,6 +66,31 @@ const VECTOR_INDEX = 'Chunk[embedding]';
  * input.
  */
 type VectorType = 'Chunk' | 'ChatChunk' | 'MemoryUnit' | 'NoteChunk' | 'VoiceProfile';
+/**
+ * What `ensureVectorIndex` does when a type's index exists at a dimension other
+ * than the one being configured (#1704). **The existing index wins; the config
+ * is a claim** — a process that cannot write vectors of the index's dimension
+ * must not destroy the serving index on its way to finding that out.
+ *
+ * - `rebuild`: drop and rebuild at the configured dimension, logged as a
+ *   deliberate rebuild. The `ARCADE_VECTOR_REBUILD=1` opt-in, and `VoiceProfile`
+ *   always — its dimension is a code constant (#1403) that the accident this
+ *   guards against cannot reach, so the flag never gates it.
+ * - `fail-closed`: the boot path (`ensureSchema`) — log both dimensions and
+ *   throw, so `onModuleInit` fails and the worker refuses to start.
+ * - `degrade-open`: the reader path (`ensureNoteChunks`) — log and return
+ *   without DDL; the reader degrades exactly as it does when the index is
+ *   unavailable.
+ */
+type MismatchPolicy = 'rebuild' | 'fail-closed' | 'degrade-open';
+
+/**
+ * #1704: the fail-closed guard's own error. `ensureVectorIndex`'s catch keeps
+ * DDL failures non-fatal — without the index every reader falls back — so the
+ * one error that must reach `onModuleInit` is typed to survive it.
+ */
+class VectorIndexMismatchError extends Error {}
+
 /**
  * The HNSW search beam (`efSearch`), never below `k`. Measured on the demo
  * corpus (5,936 eligible bge-m3 chunks, 120 title queries, docs/architecture/
@@ -174,19 +204,6 @@ interface NeighbourRow {
   distance: number;
 }
 
-/** A code edge's provenance: the usage files, cut at a whole path. */
-function usageSnippet(usages: readonly string[], max = 1000): string {
-  const shown: string[] = [];
-  let used = 0;
-  for (const path of usages) {
-    if (shown.length > 0 && used + path.length + 2 > max) break;
-    shown.push(path);
-    used += path.length + 2;
-  }
-  const rest = usages.length - shown.length;
-  return rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', ');
-}
-
 /** Fact classes whose edges belong to one revision and so follow its liveness. */
 const REVISION_SCOPED_EXTRACTORS = ['frontmatter', 'inferred', 'spec'] as const;
 const SCOPED_SQL = `extractor IN [${REVISION_SCOPED_EXTRACTORS.map((e) => `'${e}'`).join(', ')}]`;
@@ -213,6 +230,12 @@ export interface FactInput {
   /** Inferred facts carry their source span (plan.md §5). */
   sourceChunkId?: string;
   snippet?: string;
+  /**
+   * The binding that asserted this edge (#1703). Only `code` facts carry one:
+   * a connector's edge set is replaced whole by its own rebuild, so the
+   * provenance is what lets one binding's rebuild leave another's alone.
+   */
+  connectorId?: string;
   /**
    * Whether the edge belongs to the live projection (#83). Only meaningful
    * for revision-scoped classes (frontmatter / inferred / spec); explicit and
@@ -352,7 +375,17 @@ export class GraphService {
   constructor(
     private readonly arcade: ArcadeClient,
     private readonly aliases: EntityAliasService,
+    // #1704: the vector-rebuild opt-in. Optional so the hand-built spec
+    // harnesses, which construct this positionally, keep working; Nest always
+    // resolves it (ConfigModule is global, and ArcadeClient in this very module
+    // already requires it). Absent config reads as false — the fail-closed side.
+    @Optional() private readonly config?: ConfigService<Env, true>,
   ) {}
+
+  /** Whether `ARCADE_VECTOR_REBUILD` allows the deliberate drop-and-rebuild (#1704). */
+  private get vectorRebuildAllowed(): boolean {
+    return this.config?.get('ARCADE_VECTOR_REBUILD', { infer: true }) ?? false;
+  }
 
   /** The admin console's ArcadeDB probe (#1238): reads no type, so no workspace predicate applies. */
   async ping(): Promise<void> {
@@ -363,6 +396,11 @@ export class GraphService {
    * Idempotent DDL, applied on worker boot. `vectorDimension` is
    * `EMBEDDINGS_DIM`: it builds the four text types' vector indexes, while the
    * voice index is built at `VOICE_EMBEDDING_DIM` and never joins that loop.
+   *
+   * Fails closed (#1704): a text type's index at another dimension throws, so
+   * `onModuleInit` fails and the worker refuses to start rather than dropping a
+   * serving index it cannot write to. `ARCADE_VECTOR_REBUILD=1` is the only
+   * opt-in that rebuilds instead.
    */
   async ensureSchema(vectorDimension: number): Promise<void> {
     const statements = [
@@ -435,9 +473,8 @@ export class GraphService {
     // refuses to start rather than pretending to work.
     const REQUIRED_TYPES = ['Document', 'DocumentRevision', 'Chunk', 'Entity', 'HAS_REVISION', 'HAS_CHUNK'];
     const existing = new Set(
-      (await this.arcade.query<{ name?: string }>('sql', 'select from schema:types'))
-        .map((t) => t.name)
-        .filter((n): n is string => typeof n === 'string'),
+      stringArray((await this.arcade.query<{ name?: string }>('sql', 'select from schema:types'))
+        .map((t) => t.name)),
     );
     const missing = REQUIRED_TYPES.filter((t) => !existing.has(t));
     if (missing.length > 0) {
@@ -450,13 +487,18 @@ export class GraphService {
       );
     }
 
-    await this.ensureVectorIndex('Chunk', vectorDimension);
-    await this.ensureVectorIndex('ChatChunk', vectorDimension);
-    await this.ensureVectorIndex('MemoryUnit', vectorDimension);
-    await this.ensureVectorIndex('NoteChunk', vectorDimension);
+    // #1704: one flag for the four text types. A mismatch fails the boot
+    // (fail-closed) unless ARCADE_VECTOR_REBUILD asks for the rebuild.
+    const mismatch: MismatchPolicy = this.vectorRebuildAllowed ? 'rebuild' : 'fail-closed';
+    await this.ensureVectorIndex('Chunk', vectorDimension, mismatch);
+    await this.ensureVectorIndex('ChatChunk', vectorDimension, mismatch);
+    await this.ensureVectorIndex('MemoryUnit', vectorDimension, mismatch);
+    await this.ensureVectorIndex('NoteChunk', vectorDimension, mismatch);
     // Its own width (#1403): outside the loop, so a change of EMBEDDINGS_DIM
-    // never rebuilds the voice index at the wrong dimension.
-    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM);
+    // never rebuilds the voice index at the wrong dimension. It keeps the
+    // unconditional rebuild — a code constant cannot suffer the accident #1704
+    // guards against, so the flag never gates it.
+    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM, 'rebuild');
   }
 
   /**
@@ -502,26 +544,42 @@ export class GraphService {
           'permissions, not the DDL (see the ensureSchema note on ARCADE_USER).',
       );
     }
-    await this.ensureVectorIndex('NoteChunk', dimension);
+    // #1704: the reader path degrades open — a mismatch returns without DDL,
+    // and the reader keeps its fallback, as when the index is unavailable.
+    await this.ensureVectorIndex('NoteChunk', dimension, this.vectorRebuildAllowed ? 'rebuild' : 'degrade-open');
   }
 
   /**
    * The HNSW index `searchChunks` and `searchRevisionChunks` read (#304).
    *
-   * **One index, one dimension, and the configured one wins.** When a type's
-   * configured dimension changes — `EMBEDDINGS_DIM` for the four text types,
-   * `VOICE_EMBEDDING_DIM` for `VoiceProfile` (#1403) — the index is dropped and
-   * rebuilt for the new dimension. ArcadeDB skips every stored vector of another
+   * **One index, one dimension, and the existing one wins** (#1704). On
+   * 2026-12-09 a dev worker booted against the production store at the repo's
+   * dev default and rebuilt all four text indexes at 384 over a 4096 index;
+   * every ingestion job since failed. A warning was not a guard, so the
+   * mismatch branch asks `mismatch` what to do instead:
+   *
+   * - `rebuild` — the deliberate path: `ARCADE_VECTOR_REBUILD=1` on the boot or
+   *   reader path, and `VoiceProfile` always (#1403). Drop, then create.
+   * - `fail-closed` — `ensureSchema`'s boot: log both dimensions and throw, so
+   *   `onModuleInit` fails and the worker refuses to start. The index is
+   *   untouched.
+   * - `degrade-open` — `ensureNoteChunks`' reader path: log and return without
+   *   DDL; the reader degrades exactly as it does when the index is
+   *   unavailable.
+   *
+   * No index at all still creates one at the configured dimension, flag or not:
+   * a fresh install needs it. DDL failures stay non-fatal (the catch below) —
+   * without the index every reader falls back — except the fail-closed guard's
+   * own error, which is typed to survive the catch.
+   *
+   * During a deliberate rebuild ArcadeDB skips every stored vector of another
    * length while it builds (they stay in the type, unindexed, and updating their
    * other fields still works), and refuses to insert one afterwards. So during a
    * reindex the vector leg ranks only the chunks already re-embedded, BM25 finds
    * the rest, and a stale vector is never compared — the rule the scan applied by
    * skipping lengths that differ from the query's.
-   *
-   * Never throws: without the index every reader falls back to the scan, and
-   * a worker that refused to boot would stop indexing altogether.
    */
-  private async ensureVectorIndex(type: VectorType, dimension: number): Promise<void> {
+  private async ensureVectorIndex(type: VectorType, dimension: number, mismatch: MismatchPolicy): Promise<void> {
     if (!Number.isInteger(dimension) || dimension <= 0) {
       this.logger.error(`Vector index skipped: the ${type} index's configured dimension ${dimension} is not a positive integer.`);
       return;
@@ -529,9 +587,18 @@ export class GraphService {
     try {
       const current = await this.readVectorIndexDimension(type);
       if (current === dimension) return;
+      if (current !== null && mismatch !== 'rebuild') {
+        const message =
+          `The ${type} vector index is for ${current} dimensions, but this process is configured for ${dimension}. ` +
+          'Refusing to drop and rebuild it: a process that cannot write vectors of the index\'s dimension must not ' +
+          'destroy the serving index. Set ARCADE_VECTOR_REBUILD=1 to rebuild deliberately.';
+        this.logger.error(message);
+        if (mismatch === 'fail-closed') throw new VectorIndexMismatchError(message);
+        return;
+      }
       if (current !== null) {
         this.logger.warn(
-          `Rebuilding the ${type} vector index: it is for ${current} dimensions, the type's configured dimension is ${dimension}.`,
+          `Deliberately rebuilding the ${type} vector index: it is for ${current} dimensions, the type's configured dimension is ${dimension}.`,
         );
         await this.arcade.command('sql', `DROP INDEX \`${type}[embedding]\``);
       }
@@ -542,6 +609,7 @@ export class GraphService {
       );
       this.logger.log(`${type} vector index ready (${dimension} dimensions, ${row?.totalIndexed ?? 0} vectors, ${Date.now() - started} ms).`);
     } catch (e) {
+      if (e instanceof VectorIndexMismatchError) throw e;
       this.logger.error(`${type} vector index unavailable, its vector search falls back: ${(e as Error).message}`);
     } finally {
       this.vectorIndex.delete(type);
@@ -1018,7 +1086,8 @@ export class GraphService {
           'permissions, not the DDL (see the ensureSchema note on ARCADE_USER).',
       );
     }
-    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM);
+    // #1704: never gated on the flag — a code constant cannot suffer the accident.
+    await this.ensureVectorIndex('VoiceProfile', VOICE_EMBEDDING_DIM, 'rebuild');
   }
 
   /**
@@ -1348,42 +1417,65 @@ export class GraphService {
   }
 
   /**
-   * Replace every `code` edge in the workspace (#236): a page documenting a
-   * file that imports a declared component `DEPENDS_ON` that component. The
-   * edges are derived from the connectors' import indexes, so they are
-   * document-level (no revision, always live) and owned by nothing but this
-   * method — rebuilt whole after each pull, never edited.
+   * Replace one binding's `code` edges (#236, #1703): a page that uses the code
+   * a declaration covers `DEPENDS_ON` the component — or, from 5.3, `RELATED_TO`
+   * a file or symbol a declaring page names. The edges are derived from the
+   * connector's own import index and declarations, so they are document-level
+   * (no revision, always live), stamped with the asserting `connectorId`, and
+   * owned by nothing but this method — rebuilt whole after each pull, never
+   * edited.
    *
-   * Workspace-wide rather than per connector: a usage page and the component
-   * it depends on may sit behind different connectors' declarations, and a
-   * whole rebuild is a few hundred edges. Two pulls finishing together can
-   * leave a duplicate until the next one; nothing reads a code edge's count.
+   * Scoped to one connector, because that is what a per-binding builder needs:
+   * two connectors may point at the same repository and the same page may be a
+   * candidate for both, so rebuilding A must leave B's edges byte-identical.
+   * `connectorId: null` is the one-time sweep of the pre-5.2 rows no binding
+   * owns (`rebuild(workspaceId)` runs it once; the PR names the command).
+   *
+   * The whole set is validated **before** the DELETE: an invalid edge anywhere
+   * in it would otherwise leave the binding with a partial graph and its
+   * previous edges gone. `createRelationEdge`'s own asserts stay as the last
+   * line of defence.
    *
    * `snippet` carries the provenance: the usage files the edge stands for.
    */
-  async replaceCodeFacts(input: {
-    workspaceId: string;
-    edges: Array<{ documentId: string; title: string; componentKey: string; componentName: string; usages: string[] }>;
-  }): Promise<number> {
-    const { workspaceId } = input;
+  async replaceCodeFacts(input: { workspaceId: string; connectorId: string | null; edges: CodeEdge[] }): Promise<number> {
+    const { workspaceId, connectorId } = input;
     // Folded before the DELETE for the reason `canonicalFacts` gives — though
-    // this DELETE is by extractor, the keys written must be the canonical ones.
+    // this DELETE is by extractor and connector, the keys written must be the
+    // canonical ones.
     const facts = await this.canonicalFacts(
       workspaceId,
-      input.edges.map((e) => ({
-        type: 'DEPENDS_ON',
-        // The page's own spelling, or this rebuild would relabel the vertex the
-        // component page's DESCRIBES edge named.
-        target: { key: normalizeEntityKey(e.componentKey), type: 'component', name: e.componentName },
-        extractor: 'code' as const,
-        confidence: 1,
-        snippet: usageSnippet(e.usages),
-      })),
+      input.edges.map((edge) => {
+        const fact: FactInput = {
+          type: edge.type,
+          target: edge.target,
+          extractor: 'code',
+          confidence: edge.confidence,
+          snippet: edge.snippet,
+          live: true,
+        };
+        if (connectorId !== null) fact.connectorId = connectorId;
+        return fact;
+      }),
     );
-    await this.arcade
-      .command('sql', `DELETE FROM DEPENDS_ON WHERE workspaceId = :workspaceId AND extractor = 'code'`, { workspaceId })
-      .catch(ignoreMissingType(undefined));
+    for (const fact of facts) {
+      const problem = codeEdgeProblem(fact);
+      if (problem !== null) throw new Error(`Code edge refused for connector ${connectorId ?? 'none'}: ${problem}`);
+    }
+    const scope = connectorId === null ? 'connectorId IS NULL' : 'connectorId = :connectorId';
+    const params: Record<string, unknown> = { workspaceId };
+    if (connectorId !== null) params.connectorId = connectorId;
+    // Every type a builder may emit, not just DEPENDS_ON: a generic writer that
+    // deletes one table leaves a 5.3 `RELATED_TO` edge behind on every rebuild,
+    // and the next pull stacks a second copy beside it.
+    for (const type of RELATION_EDGE_TYPES) {
+      await this.arcade
+        .command('sql', `DELETE FROM ${type} WHERE workspaceId = :workspaceId AND extractor = 'code' AND ${scope}`, params)
+        .catch(ignoreMissingType(undefined));
+    }
     const titled = new Set<string>();
+    // `canonicalFacts` answers one fact per input in order, so `facts[i]` is
+    // `input.edges[i]`'s page and title.
     for (const [i, fact] of facts.entries()) {
       const { documentId, title } = input.edges[i];
       if (!titled.has(documentId)) {
@@ -1605,9 +1697,10 @@ export class GraphService {
           sourceChunkId?: string | null;
           snippet?: string | null;
           live?: boolean | null;
+          connectorId?: string | null;
         } & Partial<EdgeTemporal>>(
           'sql',
-          `SELECT documentId, revisionId, extractor, confidence, sourceChunkId, snippet, live, ${TEMPORAL_COLUMNS} FROM ${type} WHERE workspaceId = :workspaceId AND targetKey = :targetKey`,
+          `SELECT documentId, revisionId, extractor, confidence, sourceChunkId, snippet, live, connectorId, ${TEMPORAL_COLUMNS} FROM ${type} WHERE workspaceId = :workspaceId AND targetKey = :targetKey`,
           { workspaceId, targetKey: from },
         )
         .catch(ignoreMissingType([]));
@@ -1621,18 +1714,22 @@ export class GraphService {
         .catch(ignoreMissingType(undefined));
 
       for (const r of rows) {
-        await this.createRelationEdge(workspaceId, r.documentId, r.revisionId ?? null, {
+        const fact: FactInput = {
           type,
           target: { key: to, type: entityTypeOf(to), name: entityNameOf(to) },
           extractor: r.extractor,
           confidence: r.confidence,
-          ...(r.sourceChunkId ? { sourceChunkId: r.sourceChunkId } : {}),
-          ...(r.snippet ? { snippet: r.snippet } : {}),
           // A retired edge stays retired, and keeps its history (#81), when
           // its target is re-keyed.
           live: r.live !== false,
           temporal: temporalOf(r),
-        });
+        };
+        if (r.sourceChunkId) fact.sourceChunkId = r.sourceChunkId;
+        if (r.snippet) fact.snippet = r.snippet;
+        // A code edge stays its binding's when its target is re-keyed;
+        // otherwise the merge would leave a row the next sweep deletes.
+        if (r.connectorId) fact.connectorId = r.connectorId;
+        await this.createRelationEdge(workspaceId, r.documentId, r.revisionId ?? null, fact);
         moved += 1;
       }
     }
@@ -1661,7 +1758,7 @@ export class GraphService {
     );
     await this.arcade.command(
       'sql',
-      `CREATE EDGE ${fact.type} FROM (SELECT FROM Document WHERE documentId = :documentId) TO (SELECT FROM Entity WHERE entityKey = :key AND workspaceId = :workspaceId) SET workspaceId = :workspaceId, documentId = :documentId, revisionId = :revisionId, live = :live, targetKey = :key, extractor = :extractor, confidence = :confidence, sourceChunkId = :sourceChunkId, snippet = :snippet, ${TEMPORAL_COLUMNS.split(', ').map((c) => `${c} = :${c}`).join(', ')}`,
+      `CREATE EDGE ${fact.type} FROM (SELECT FROM Document WHERE documentId = :documentId) TO (SELECT FROM Entity WHERE entityKey = :key AND workspaceId = :workspaceId) SET workspaceId = :workspaceId, documentId = :documentId, revisionId = :revisionId, live = :live, targetKey = :key, extractor = :extractor, confidence = :confidence, sourceChunkId = :sourceChunkId, snippet = :snippet, connectorId = :connectorId, ${TEMPORAL_COLUMNS.split(', ').map((c) => `${c} = :${c}`).join(', ')}`,
       {
         documentId,
         key: fact.target.key,
@@ -1673,6 +1770,7 @@ export class GraphService {
         confidence: fact.confidence,
         sourceChunkId: fact.sourceChunkId ?? null,
         snippet: fact.snippet ?? null,
+        connectorId: fact.connectorId ?? null,
       },
     );
   }

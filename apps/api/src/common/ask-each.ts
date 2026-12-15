@@ -14,7 +14,7 @@ export async function askEach<T>(
   ask: (item: T) => Promise<number>,
   isFatal: (error: unknown) => boolean,
 ): Promise<{ answers: Array<number | null>; stopped: unknown }> {
-  const answers = new Array<number | null>(items.length).fill(null);
+  const answers: (number | null)[] = Array.from({ length: items.length }, () => null);
   let stopped: unknown = null;
   for (let i = 0; i < items.length && !stopped; i += ASK_CONCURRENCY) {
     await Promise.all(

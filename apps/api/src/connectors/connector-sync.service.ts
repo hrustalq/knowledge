@@ -2,12 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Connector, type ConnectorLink, type ConnectorRun, type ConnectorRunItem } from '@prisma/client';
 import { isApiSpecKind, type ConnectorRunPhase } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import type { Env } from '../config/env.js';
 import { DocumentsService } from '../documents/documents.service.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CodeImportsService } from './code-imports.service.js';
+import { resolveConnectorPipeline } from './pipeline.js';
 import { addToRun, ConnectorsService, MAX_WARNINGS, NO_COUNTS, type RunCounts } from './connectors.service.js';
 import { ConnectorDiscoveryService } from './connector-discovery.service.js';
 import { sha256 } from './connector-markdown.js';
@@ -232,7 +234,7 @@ export class ConnectorSyncService {
 
       // Again after applying: a first pull only now has the module pages a
       // usage site falls back to (#236).
-      if (adapter.codeImports) await this.rebuildCodeEdges(row, warnings);
+      if (adapter.codeImports) await this.rebuildCodeEdges(row, warnings, ctx);
       await this.finish(row, runRow, totals, warnings);
       return { done: true };
     }
@@ -480,27 +482,60 @@ export class ConnectorSyncService {
     ctx: ConnectorContext,
     warnings: RunWarning[],
   ): Promise<void> {
+    // A pipeline that does not assert imports leaves the previous index alone:
+    // the adapter answers an empty index, and replacing the stored facts with
+    // it would erase what an earlier pull read for a binding that simply
+    // stopped running the parser (#1696). The **effective** pipeline decides
+    // (#1735): a `.knowledge/pipeline.yml` that disables `knowledge.imports`
+    // must leave the stored index alone just as a stored selection without it
+    // does.
+    const parserIds = adapter.effectiveParserIds
+      ? await adapter.effectiveParserIds(ctx)
+      : resolveConnectorPipeline(row).parsers.map((parser) => parser.id);
+    if (!parserIds.includes('knowledge.imports')) return;
     try {
       const index = await adapter.codeImports!(ctx);
       const rows = await this.codeImports.replace(row, index);
       ctx.debug('code imports stored', { rows, headSha: index.headSha });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       this.logger.warn(`code index for connector ${row.id} failed: ${message}`);
       pushWarning(warnings, null, null, t('connector.warning.codebase.indexFailed', { error: message }));
       return;
     }
     // A reviewed run may park before it applies; its declarations still see
     // the new head now rather than whenever the review ends.
-    await this.rebuildCodeEdges(row, warnings);
+    await this.rebuildCodeEdges(row, warnings, ctx);
   }
 
-  /** Re-resolve component declarations and rebuild the workspace's `code` edges (#236). */
-  private async rebuildCodeEdges(row: Connector, warnings: RunWarning[]): Promise<void> {
+  /**
+   * Re-resolve the pulled connector's declarations and rebuild that connector's
+   * `code` edges (#236, #1703).
+   *
+   * Scoped to the connector: it is the binding whose head moved, and the other
+   * bindings in the workspace rebuild on their own pulls. The other direction
+   * is handled by ingestion — a declaration that moves between connectors
+   * returns both ids there, so neither side keeps a stale edge.
+   *
+   * The run's `ctx` is threaded through (#1721, D2) so a plugin builder reads
+   * the archive the pull already downloaded, instead of downloading again.
+   */
+  private async rebuildCodeEdges(row: Connector, warnings: RunWarning[], ctx: ConnectorContext): Promise<void> {
     try {
-      await this.components.rebuild(row.workspaceId);
+      const { warnings: builderWarnings } = await this.components.rebuildConnector(row.id, { ctx });
+      // A selected builder this image cannot run, or one whose edges were
+      // refused, rides the run: the alternative is a graph that is quietly
+      // missing a binding's edges.
+      for (const warning of builderWarnings) {
+        pushWarning(
+          warnings,
+          null,
+          null,
+          t('connector.warning.codebase.builderFailed', { builder: warning.builder, error: warning.error }),
+        );
+      }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       this.logger.warn(`code edges for workspace ${row.workspaceId} failed: ${message}`);
       pushWarning(warnings, null, null, t('connector.warning.codebase.edgesFailed', { error: message }));
     }

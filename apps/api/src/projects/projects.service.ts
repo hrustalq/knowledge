@@ -11,6 +11,7 @@ import type {
 } from '@knowledge/contracts';
 import { PROJECT_SETTING_KEYS } from '@knowledge/contracts';
 import type { Prisma, Project } from '@prisma/client';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { visibilityWhere, type AccessScope } from '../permissions/access-scope.js';
 import { LISTED_PAGE } from '../common/listed-page.js';
 import { lockSubject } from '../common/subject-lock.js';
@@ -203,7 +204,7 @@ export class ProjectsService {
       data: {
         workspaceId: dto.workspaceId,
         name: dto.name.trim(),
-        description: dto.description?.trim() || null,
+        description: blankToNull(dto.description),
       },
     });
     void this.activity.record({
@@ -228,9 +229,9 @@ export class ProjectsService {
       avatarUpdatedAt?: Date;
     } = {};
     if (dto.name !== undefined) data.name = dto.name.trim();
-    if (dto.description !== undefined) data.description = dto.description?.trim() || null;
+    if (dto.description !== undefined) data.description = blankToNull(dto.description);
     if (dto.avatarEmoji !== undefined) {
-      data.avatarEmoji = dto.avatarEmoji?.trim() || null;
+      data.avatarEmoji = blankToNull(dto.avatarEmoji);
       data.avatarUpdatedAt = new Date();
       // A project has one face. Choosing an emoji retires an uploaded picture,
       // the mirror of what AvatarsService does when a picture is uploaded.
@@ -241,7 +242,7 @@ export class ProjectsService {
       // orphan costs a few kilobytes; DELETE .../avatar removes it properly.
       if (data.avatarEmoji) data.avatarKey = null;
     }
-    if (dto.avatarColor !== undefined) data.avatarColor = dto.avatarColor?.trim() || null;
+    if (dto.avatarColor !== undefined) data.avatarColor = blankToNull(dto.avatarColor);
     if (Object.keys(data).length === 0) throw new BadRequestException(t('error.project.nothingToUpdate'));
 
     const updated = await this.prisma.project.update({

@@ -15,16 +15,20 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateBy,
   ValidateIf,
 } from 'class-validator';
+import type { ValidationArguments } from 'class-validator';
 import {
   CONNECTOR_ACL_MODES,
   CONNECTOR_ITEM_AI_OPS,
   CONNECTOR_ITEM_EVENTS,
   CONNECTOR_KINDS,
+  CONNECTOR_PIPELINE_SOURCES,
   CONNECTOR_RUN_EVENTS,
   CONNECTOR_SYNC_MODES,
   DOCUMENT_CATEGORIES,
+  validateConnectorPipeline,
   WIKI_SECTIONS,
   WORK_ITEM_SOURCE_KINDS,
 } from '@knowledge/contracts';
@@ -37,10 +41,13 @@ import type {
   ConnectorItemAiOp,
   ConnectorItemEventType,
   ConnectorKind,
+  ConnectorPipeline,
+  ConnectorPipelineSource,
   ConnectorRunDirection,
   ConnectorRunEventType,
   ConnectorSyncMode,
   DocumentCategory,
+  PutConnectorPipelineRequest,
 } from '@knowledge/contracts';
 import { vmsg } from '../common/validation.js';
 import { UUID_RE } from '@knowledge/contracts';
@@ -158,6 +165,16 @@ export class CreateConnectorDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  @ApiPropertyOptional({
+    enum: CONNECTOR_PIPELINE_SOURCES,
+    description:
+      "Which side may choose a plugin: 'connector' (default) — the connector's own pipeline — " +
+      "or 'repo' — `.knowledge/pipeline.yml` may name approved plugins too.",
+  })
+  @IsOptional()
+  @IsIn(CONNECTOR_PIPELINE_SOURCES as unknown as string[])
+  pipelineSource?: ConnectorPipelineSource;
 }
 
 /** Workspace comes from the `:id` path entity, so it is deliberately absent here. */
@@ -250,6 +267,44 @@ export class UpdateConnectorDto {
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
+
+  @ApiPropertyOptional({ enum: CONNECTOR_PIPELINE_SOURCES })
+  @IsOptional()
+  @IsIn(CONNECTOR_PIPELINE_SOURCES as unknown as string[])
+  pipelineSource?: ConnectorPipelineSource;
+}
+
+/**
+ * PUT /v1/connectors/:id/pipeline (#1694).
+ *
+ * `ValidateBy` calls the one contract validator rather than restating the shape
+ * here, and the 400 carries its stable reason verbatim (`pipeline-unknown-parser:…`),
+ * so a client can tell a bad id from a bad version. `null` is legal and clears to
+ * the legacy pipeline; an absent key is refused, because "clear it" and "the
+ * field is missing" must not look alike.
+ */
+export class PutConnectorPipelineDto implements PutConnectorPipelineRequest {
+  @ApiProperty({
+    type: 'object',
+    nullable: true,
+    additionalProperties: true,
+    description:
+      'The whole pipeline, or null to fall back to the legacy pipeline derived from config. ' +
+      'Validated against CONNECTOR_PARSERS, CONNECTOR_BUILDERS and plugin refs (a plugin id with a strict major.minor.patch version); unknown ids, versions and keys are refused with a stable reason.',
+  })
+  @ValidateBy({
+    name: 'connectorPipeline',
+    validator: {
+      // Null is the documented "clear" value; everything else is the catalogue's
+      // call, and `undefined` fails there as `pipeline-not-object`.
+      validate: (value: unknown) => value === null || validateConnectorPipeline(value).ok,
+      defaultMessage: (args?: ValidationArguments) => {
+        const check = validateConnectorPipeline(args?.value);
+        return check.ok ? args?.property ?? 'pipeline' : check.reason;
+      },
+    },
+  })
+  pipeline!: ConnectorPipeline | null;
 }
 
 /** Access mirroring settings (#76, phase 6). Absent keeps, null clears. */

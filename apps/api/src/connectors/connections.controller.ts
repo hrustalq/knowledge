@@ -5,6 +5,7 @@ import {
   CONNECTOR_KINDS,
   type ConnectionBranchesResponse,
   type ConnectionLinksResponse,
+  type ConnectionNamespacesResponse,
   type ConnectionResourcesResponse,
   type ConnectionResponse,
   type ConnectionsWaitResponse,
@@ -17,6 +18,7 @@ import type { Principal } from '../auth/principal.js';
 import { CachePolicy } from '../common/http-cache.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
+import { MAX_PAGES } from './adapters/connection-providers.js';
 import { ConnectionsService } from './connections.service.js';
 import { CreateConnectionLinksDto, CreateTokenConnectionDto, UpdateConnectionDto } from './connections.dto.js';
 
@@ -93,19 +95,52 @@ export class ConnectionsController {
     await this.connections.remove(id);
   }
 
+  @Get(':id/namespaces')
+  @Returns('ConnectionNamespacesResponse')
+  @Access('admin', 'connection')
+  @ApiOperation({ summary: 'One level of what this connection can browse: GitLab groups/subgroups, GitHub orgs and users' })
+  @ApiQuery({ name: 'kind', enum: CONNECTOR_KINDS, required: true })
+  @ApiQuery({ name: 'parent', required: false, description: 'A namespace id from this route; omit for the roots' })
+  @ApiQuery({ name: 'q', required: false })
+  namespaces(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('kind') kind: ConnectorKind,
+    @Query('parent') parent: string | undefined,
+    @Query('q') q: string | undefined,
+    @CurrentPrincipal() principal?: Principal,
+  ): Promise<ConnectionNamespacesResponse> {
+    return this.connections.namespaces(
+      id,
+      kind,
+      (parent ?? '').slice(0, 300),
+      (q ?? '').slice(0, 200),
+      principal?.userId ?? '',
+    );
+  }
+
   @Get(':id/resources')
   @Returns('ConnectionResourcesResponse')
   @Access('admin', 'connection')
   @ApiOperation({ summary: 'What this connection can reach for a connector kind, newest activity first' })
   @ApiQuery({ name: 'kind', enum: CONNECTOR_KINDS, required: true })
+  @ApiQuery({ name: 'namespace', required: false, description: 'A namespace id from /namespaces; omit for the flat listing' })
+  @ApiQuery({ name: 'recursive', required: false, description: 'GitLab: read the subgroups too. A no-op on GitHub' })
+  @ApiQuery({ name: 'page', required: false, description: `1-based, clamped to 1..${MAX_PAGES}; only read with a namespace` })
   @ApiQuery({ name: 'q', required: false })
   resources(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('kind') kind: ConnectorKind,
     @Query('q') q: string | undefined,
+    @Query('namespace') namespace: string | undefined,
+    @Query('recursive') recursive: string | undefined,
+    @Query('page') page: string | undefined,
     @CurrentPrincipal() principal?: Principal,
   ): Promise<ConnectionResourcesResponse> {
-    return this.connections.resources(id, kind, (q ?? '').slice(0, 200), principal?.userId ?? '');
+    return this.connections.resources(id, kind, (q ?? '').slice(0, 200), principal?.userId ?? '', {
+      namespace: (namespace ?? '').slice(0, 300) || undefined,
+      recursive: recursive === 'true' || recursive === '1',
+      page: Math.min(Math.max(Math.trunc(Number(page)) || 1, 1), MAX_PAGES),
+    });
   }
 
   @Get(':id/branches')

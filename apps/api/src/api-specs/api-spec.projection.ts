@@ -1,4 +1,5 @@
-import { isObject, type ParsedApiSpec, type ParsedOperation } from './api-spec.parser.js';
+import { isRecord } from '@knowledge/utils/is-record';
+import { type ParsedApiSpec, type ParsedOperation } from './api-spec.parser.js';
 
 /**
  * A spec as markdown (#78): what search, the assistant and BM25 read.
@@ -62,7 +63,7 @@ function httpOperation(op: ParsedOperation): string[] {
     .join(' · ');
   if (meta) out.push(meta, '');
 
-  const params = [...asArray(op.parent.parameters), ...asArray(o.parameters)].filter(isObject);
+  const params = [...asArray(op.parent.parameters), ...asArray(o.parameters)].filter(isRecord);
   if (params.length) {
     out.push('#### Parameters', '', '| Name | In | Type | Required | Description |', '| --- | --- | --- | --- | --- |');
     for (const p of params) {
@@ -73,21 +74,21 @@ function httpOperation(op: ParsedOperation): string[] {
     out.push('');
   }
 
-  if (isObject(o.requestBody)) {
+  if (isRecord(o.requestBody)) {
     const body = o.requestBody;
     out.push(`#### Request body${body.required === true ? ' (required)' : ''}`, '');
     if (str(body.description)) out.push(block(str(body.description)!), '');
     out.push(...contentOf(body.content));
   }
 
-  if (isObject(o.responses)) {
+  if (isRecord(o.responses)) {
     out.push('#### Responses', '', '| Status | Description |', '| --- | --- |');
     for (const [status, r] of Object.entries(o.responses)) {
-      out.push(`| ${cell(status)} | ${cell(isObject(r) ? str(r.description) : null)} |`);
+      out.push(`| ${cell(status)} | ${cell(isRecord(r) ? str(r.description) : null)} |`);
     }
     out.push('');
     for (const [status, r] of Object.entries(o.responses)) {
-      if (!isObject(r) || !isObject(r.content)) continue;
+      if (!isRecord(r) || !isRecord(r.content)) continue;
       out.push(`##### ${inline(status)} response`, '', ...contentOf(r.content));
     }
   }
@@ -107,8 +108,8 @@ function asyncOperation(op: ParsedOperation): string[] {
   // 2.x: `message` (one, or `oneOf`); 3.x: `messages` on the operation or its channel.
   const messages = [
     ...messagesOf(o.message),
-    ...Object.values(isObject(o.messages) ? o.messages : isObject(op.parent.messages) ? op.parent.messages : {}),
-  ].filter(isObject);
+    ...Object.values(isRecord(o.messages) ? o.messages : isRecord(op.parent.messages) ? op.parent.messages : {}),
+  ].filter(isRecord);
   for (const m of messages) {
     out.push(`#### Message ${inline(str(m.name) ?? str(m.title) ?? '')}`.trimEnd(), '');
     if (str(m.summary)) out.push(inline(str(m.summary)!), '');
@@ -118,16 +119,16 @@ function asyncOperation(op: ParsedOperation): string[] {
 }
 
 function messagesOf(m: unknown): unknown[] {
-  if (!isObject(m)) return [];
+  if (!isRecord(m)) return [];
   return Array.isArray(m.oneOf) ? m.oneOf : [m];
 }
 
 function contentOf(content: unknown): string[] {
-  if (!isObject(content)) return [];
+  if (!isRecord(content)) return [];
   const out: string[] = [];
   for (const [type, media] of Object.entries(content)) {
     out.push(`\`${inline(type)}\``, '');
-    if (isObject(media) && media.schema !== undefined) {
+    if (isRecord(media) && media.schema !== undefined) {
       out.push('```', ...schemaLines(media.schema, 0, new Set(), { n: 0 }), '```', '');
     }
   }
@@ -140,24 +141,24 @@ function contentOf(content: unknown): string[] {
  * on its own path and stops at a repeat, as well as at the depth and field caps.
  */
 function schemaLines(schema: unknown, depth: number, onPath: Set<unknown>, budget: { n: number }): string[] {
-  if (!isObject(schema)) return [];
+  if (!isRecord(schema)) return [];
   if (onPath.has(schema)) return [`${pad(depth)}… (recursive)`];
-  if (depth === 0 && !isObject(schema.properties) && !isObject(schema.items)) return [typeOf(schema)];
+  if (depth === 0 && !isRecord(schema.properties) && !isRecord(schema.items)) return [typeOf(schema)];
   onPath.add(schema);
   const out: string[] = [];
-  const props = isObject(schema.properties)
+  const props = isRecord(schema.properties)
     ? schema.properties
-    : isObject(schema.items) && isObject(schema.items.properties)
+    : isRecord(schema.items) && isRecord(schema.items.properties)
       ? schema.items.properties
       : null;
   if (depth === 0 && schema.type === 'array') out.push('array of:');
-  const required = new Set(asArray(isObject(schema.items) && !schema.properties ? schema.items.required : schema.required));
+  const required = new Set(asArray(isRecord(schema.items) && !schema.properties ? schema.items.required : schema.required));
   for (const [name, child] of Object.entries(props ?? {})) {
     if (budget.n++ >= SCHEMA_FIELDS) {
       out.push(`${pad(depth)}…`);
       break;
     }
-    const doc = isObject(child) ? str(child.description) : null;
+    const doc = isRecord(child) ? str(child.description) : null;
     out.push(`${pad(depth)}${name}${required.has(name) ? '*' : ''}: ${typeOf(child)}${doc ? ` — ${firstLine(doc)}` : ''}`);
     if (depth + 1 < SCHEMA_DEPTH) out.push(...schemaLines(child, depth + 1, onPath, budget));
   }
@@ -166,7 +167,7 @@ function schemaLines(schema: unknown, depth: number, onPath: Set<unknown>, budge
 }
 
 function typeOf(schema: unknown): string {
-  if (!isObject(schema)) return '';
+  if (!isRecord(schema)) return '';
   for (const k of ['oneOf', 'anyOf', 'allOf'] as const) {
     if (Array.isArray(schema[k])) return `${k}(${schema[k].map(typeOf).filter(Boolean).join(', ')})`;
   }
@@ -174,16 +175,16 @@ function typeOf(schema: unknown): string {
   if (type === 'array') return `array<${typeOf(schema.items) || 'any'}>`;
   const format = str(schema.format);
   const enums = Array.isArray(schema.enum) ? ` (${schema.enum.slice(0, 10).map(String).join(', ')})` : '';
-  return `${type ?? (isObject(schema.properties) ? 'object' : 'any')}${format ? `<${format}>` : ''}${enums}`;
+  return `${type ?? (isRecord(schema.properties) ? 'object' : 'any')}${format ? `<${format}>` : ''}${enums}`;
 }
 
 function serversOf(spec: ParsedApiSpec): string[] {
   const s = spec.document.servers;
-  if (Array.isArray(s)) return s.filter(isObject).map((x) => str(x.url)).filter((u): u is string => !!u);
+  if (Array.isArray(s)) return s.filter(isRecord).map((x) => str(x.url)).filter((u): u is string => !!u);
   // AsyncAPI: a map of named servers (`host` in 3.x, `url` in 2.x).
-  if (isObject(s)) {
+  if (isRecord(s)) {
     return Object.values(s)
-      .filter(isObject)
+      .filter(isRecord)
       .map((x) => str(x.url) ?? [str(x.protocol), str(x.host)].filter(Boolean).join('://'))
       .filter(Boolean);
   }
@@ -193,7 +194,7 @@ function serversOf(spec: ParsedApiSpec): string[] {
 function tagDescriptions(spec: ParsedApiSpec): Map<string, string> {
   const map = new Map<string, string>();
   for (const t of asArray(spec.document.tags)) {
-    if (isObject(t) && str(t.name) && str(t.description)) map.set(str(t.name)!, str(t.description)!);
+    if (isRecord(t) && str(t.name) && str(t.description)) map.set(str(t.name)!, str(t.description)!);
   }
   return map;
 }

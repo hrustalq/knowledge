@@ -79,13 +79,15 @@ module.exports = {
   ],
 
   options: {
-    // `@knowledge/ui` is the one package these rules do not cover (#941): it is
-    // Vue components, its only consumer is Vite, which resolves a relative
-    // import into source, and `shadcn-vue add` writes files that import each
-    // other relatively. No Node process may ever import it. Its own rules (no
-    // app, no other @knowledge/* package, cycles) are in
-    // packages/ui/.dependency-cruiser.cjs, run by `make deps` like these.
-    exclude: { path: '^packages/ui/' },
+    // `@knowledge/ui` and `@knowledge/a2ui` are the two packages these rules
+    // do not cover (#941): they carry Vue components, which only a workspace
+    // that installs `vue` can parse, and `shadcn-vue add` writes files that
+    // import each other relatively. No Node process may import either `.vue`
+    // half. Their own rules (no app, no other @knowledge/* package, no relative
+    // import or npm dep in a2ui's Node-consumed core, cycles) are in
+    // packages/ui/.dependency-cruiser.cjs and packages/a2ui/.dependency-cruiser.cjs,
+    // both run by `make deps`.
+    exclude: { path: '^packages/(ui|a2ui)/' },
     doNotFollow: { path: 'node_modules' },
     tsPreCompilationDeps: true,
     enhancedResolveOptions: {

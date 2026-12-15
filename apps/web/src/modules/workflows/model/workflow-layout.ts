@@ -102,6 +102,11 @@ function rankOf(steps: WorkflowStep[]): Map<string, number> {
     }
   }
 
+  rankCycles(steps, rank)
+  return rank
+}
+
+function rankCycles(steps: WorkflowStep[], rank: Map<string, number>) {
   // Anything left is inside a cycle: park it after its deepest ranked feeder.
   for (const step of steps) {
     if (rank.has(step.id)) continue
@@ -113,7 +118,6 @@ function rankOf(steps: WorkflowStep[]): Map<string, number> {
     }
     rank.set(step.id, deepest)
   }
-  return rank
 }
 
 /** Mean of a list, or null when there is nothing to average. */
@@ -143,6 +147,20 @@ function pack(desires: number[], step: number): number[] {
   return out.map((y) => y + shift)
 }
 
+function neighboursOf(steps: WorkflowStep[]) {
+  const parents = new Map<string, string[]>()
+  const children = new Map<string, string[]>()
+  const ids = new Set(steps.map((s) => s.id))
+  for (const step of steps) {
+    for (const next of step.next) {
+      if (!ids.has(next) || next === step.id) continue
+      children.set(step.id, [...(children.get(step.id) ?? []), next])
+      parents.set(next, [...(parents.get(next) ?? []), step.id])
+    }
+  }
+  return { parents, children }
+}
+
 export function layoutWorkflow(graph: WorkflowGraph, options?: Partial<LayoutOptions>): WorkflowLayout {
   const opts = { ...DEFAULT_LAYOUT, ...options }
   const steps = graph.steps ?? []
@@ -157,16 +175,7 @@ export function layoutWorkflow(graph: WorkflowGraph, options?: Partial<LayoutOpt
   const layers: string[][] = Array.from({ length: ranks }, () => [])
   for (const step of steps) layers[rank.get(step.id) ?? 0]!.push(step.id)
 
-  const parents = new Map<string, string[]>()
-  const children = new Map<string, string[]>()
-  const ids = new Set(steps.map((s) => s.id))
-  for (const step of steps) {
-    for (const next of step.next) {
-      if (!ids.has(next) || next === step.id) continue
-      children.set(step.id, [...(children.get(step.id) ?? []), next])
-      parents.set(next, [...(parents.get(next) ?? []), step.id])
-    }
-  }
+  const { parents, children } = neighboursOf(steps)
 
   const index = new Map<string, number>()
   const reindex = () => {

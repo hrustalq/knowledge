@@ -34,9 +34,8 @@ export class FigmaAdapter implements ConnectorAdapter {
     };
   }
 
-  // eslint-disable-next-line require-yield
   async *list(): AsyncIterable<ExternalRef> {
-    return;
+    yield* [];
   }
 
   fetch(): Promise<ExternalDocument> {

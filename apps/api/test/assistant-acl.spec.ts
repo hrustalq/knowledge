@@ -8,6 +8,7 @@ import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import type { AccessScope } from '../src/permissions/access-scope.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * The assistant's tools under page permissions (issue #76, phase 4).
@@ -132,7 +133,7 @@ describe('a chat thread belongs to its asker', () => {
       assistantThread: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id === THREAD ? { createdBy: ALICE } : null)) },
       assistantMessage: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (where.id === MESSAGE ? { thread: { createdBy: ALICE } } : null)) },
     };
-    return new AccessService(prisma as never, {} as never);
+    return new AccessService(prisma as never, {} as never, noAccessCache());
   }
 
   it('lets the asker through', async () => {

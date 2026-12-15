@@ -1,3 +1,4 @@
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { foldName } from './text.js';
 
 /**
@@ -99,7 +100,7 @@ export async function storedParticipants(
     const key = emailKey(person.email);
     return {
       name: person.name.trim(),
-      email: person.email?.trim() || null,
+      email: blankToNull(person.email),
       userId: (key && byEmail.get(key)) || null,
       source: opts.source,
       trackKey: null,

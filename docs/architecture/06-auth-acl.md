@@ -128,6 +128,38 @@ Saved filters forced the first non-uuid param parse: `intId()` beside `uuid()`,
 because that resource is keyed by an autoincrementing integer
 ([05](05-merge-review.md)).
 
+### The policy layer beside `@Access` (#1651)
+
+`@Access` answers one question — the minimum workspace role, on a workspace the
+guard resolves first. A rule that depends on the request body or on the row the
+route loads is declared beside it as `@Policy('name')` and run by the same
+`AclGuard`, after the role (and connector/thread) check and before `@Feature`
+and history:
+
+```ts
+@Patch(':id/settings/workflows')
+@Access('editor', 'project')
+@Policy('project-manage')
+update(...) { ... }
+```
+
+The names are a closed tuple in `permissions/access-policy.ts`, so a typo does
+not compile; `test/access-policy-registry.spec.ts` proves every name is
+registered in the API graph and that an unregistered name throws instead of
+skipping the check. `AccessPolicyRegistry` and the ten request-shaped policies
+are provided by `PermissionsCoreModule`; the two that need a domain resolver
+register from the module that owns it — `project-scaffold-admin` from
+`ProjectScaffoldCoreModule`, `web-source-page-view` from `ConnectorsModule` — so
+the permissions module imports neither `Projects*` nor `Connectors*`.
+A policy receives the principal, the resolved `workspaceId`,
+`params`/`body`/`query` and the same `AccessService`/`PermissionService` the
+handler gets, so its `scopeFor` shares the request memo
+([90](../features/90-declarative-access.md)). It refuses with the very
+`require*` call the handler used, which is what keeps a member's 403 and a
+guest's 404 byte-identical. Controllers do not call `require*` themselves; the
+two exceptions and the drift spec are named in `conventions.md` § Page
+permissions.
+
 ## Roles
 
 `guest < viewer < editor < admin`, held in `workspace_members`
@@ -187,7 +219,11 @@ the ids of every restricted node on the page's chain, outermost first.
 once per request — `denied` (restricted nodes the caller holds no grant on) and
 `granted` (nodes they hold any grant on) — and a page is visible iff
 `restricted_by && denied` is empty (GIN index), plus, for a guest, a granted id
-on its chain. It has three spellings — `canSee` (memory), `visibilityWhere`
+on its chain. The answer may come from the process-local cache described in
+[10](10-caching.md#the-process-local-access-cache): an `acl.changed` /
+`permissions.changed` frame drops it, a missed frame bounds it at
+`ACCESS_CACHE_TTL_MS`, and `workspaceExists` is still read uncached on every
+request. It has three spellings — `canSee` (memory), `visibilityWhere`
 (Prisma) and `visibilitySql` (raw) — kept adjacent and pinned against each
 other in `test/permissions.spec.ts`. **Every service method that returns pages
 takes a required `AccessScope`**, so a new call site cannot forget it.
@@ -382,9 +418,10 @@ pure function of the principal and the effective policy, which is why the policy
 `PUT` can ask it of its own caller before saving (409 `policyLocksYouOut`). The
 effective policy is the sparse `workspace_settings` columns clamped by the
 instance: with SSO off nothing is enforced, whatever a row says, because nobody
-could satisfy it. It is cached in-process for 30 s and invalidated on a local
-write. `AuthPolicyService` lives in `AuthCoreModule`, beside `AccessService`,
-for that reason. A principal with neither a session nor a key (an agent run
+could satisfy it. It is cached in-process for 30 s as a backstop: a write drops
+the writer's copy and publishes `access.policy_changed`, so every other process
+drops its own at once. `AuthPolicyService` lives in `AuthCoreModule`, beside
+`AccessService`, for that reason. A principal with neither a session nor a key (an agent run
 executing as its owner) is not judged. A platform admin passes, audited as
 `auth.sso_bypassed` once an hour per credential and workspace.
 
@@ -729,8 +766,10 @@ never bypasses: an admin's run is read by people who are not admins.
 | Workflow `search` step     | the run's owner   | the run's source page                                                                             |
 
 The assistant's read tools take the audience from `AssistantToolContext.audience`
-and ask `scopeFor` (then `audienceScope`) **on every tool call**, so a grant
-revoked mid-turn holds from the next call. A page outside the scope is "not
+and ask `scopeFor` (then `audienceScope`). The scope is computed **once per
+request** ([90](../features/90-declarative-access.md) phase 0), so a grant
+revoked mid-turn holds from the next request; `audienceScope` still re-reads the
+audience's own restrictions on every call. A page outside the scope is "not
 found" to the model. The write tools check the page level (`edit`), and
 creating a page needs edit on its parent, or on the project for a root page
 (`requireCreateUnder`, the same check REST and MCP make). A sentinel asked to
@@ -894,9 +933,10 @@ at all: the web server answers it only for an internal peer with no
   acted on again.
 - Mail is outbound only: no bounce handling, so a dead address stays unverified
   rather than being flagged.
-- The sign-in policy is cached in-process for 30 s. After an admin turns
-  enforcement on, another API instance or the worker may let a password session
-  through for up to that long. The instance that saved it enforces at once.
+- The sign-in policy is cached in-process for 30 s as a backstop. After an admin
+  turns enforcement on, another API instance or the worker drops its copy from
+  `access.policy_changed` and enforces at once; only a missed frame lets a
+  password session through for up to that long.
 - SSO has no SAML single logout and no SP key rotation. LDAP trusts the system
   CAs plus `NODE_EXTRA_CA_CERTS`, with no per-provider CA. See
   [features/54 §Limits](../features/54-enterprise-auth.md#limits).

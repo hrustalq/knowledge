@@ -143,10 +143,12 @@ function edgeState(target: string): EdgeState | undefined {
   }
 }
 
+const stepIds = computed(() => new Set(props.graph.steps.map((step) => step.id)))
+
 const edges = computed<Edge[]>(() =>
   props.graph.steps.flatMap((step) =>
     step.next
-      .filter((target) => props.graph.steps.some((s) => s.id === target))
+      .filter((target) => stepIds.value.has(target))
       .map((target) => ({
         id: `${step.id}->${target}`,
         source: step.id,

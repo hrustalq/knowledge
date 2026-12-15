@@ -2582,9 +2582,49 @@
     },
     {
       "method": "GET",
+      "path": "/v1/connections/{id}/namespaces",
+      "tag": "connections",
+      "summary": "One level of what this connection can browse: GitLab groups/subgroups, GitHub orgs and users",
+      "role": "admin",
+      "source": "connection",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/connections/{id}/resources",
       "tag": "connections",
       "summary": "What this connection can reach for a connector kind, newest activity first",
+      "role": "admin",
+      "source": "connection",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/connections/{id}/scopes",
+      "tag": "connections",
+      "summary": "This connection's repository scopes, newest first, with each one's child counts",
+      "role": "admin",
+      "source": "connection",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/connections/{id}/scopes",
+      "tag": "connections",
+      "summary": "Create a scope; refused (400) when the namespace cannot be listed or is over the cap",
+      "role": "admin",
+      "source": "connection",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/connections/{id}/scopes/preview",
+      "tag": "connections",
+      "summary": "What this namespace would link: counts and resources after the filters, and no write",
       "role": "admin",
       "source": "connection",
       "public": false,
@@ -2597,6 +2637,106 @@
       "summary": "Answer when connections change, or after about 25 s",
       "role": "admin",
       "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/connector-plugins",
+      "tag": "connections",
+      "summary": "The workspace's approved and disabled plugins, newest first, without the entry bytes",
+      "role": "admin",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/connector-plugins",
+      "tag": "connections",
+      "summary": "Approve one exact id@version: the manifest and the entry are read from the repository and verified against the request",
+      "role": "admin",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/connector-plugins/{id}",
+      "tag": "connections",
+      "summary": "Move a plugin's status from approved to disabled; a disabled version is never re-enabled",
+      "role": "admin",
+      "source": "connector-plugin",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/scopes/{id}",
+      "tag": "connections",
+      "summary": "Delete a scope; its connectors stay as ordinary connectors",
+      "role": "admin",
+      "source": "connector-scope",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/scopes/{id}",
+      "tag": "connections",
+      "summary": "One repository scope",
+      "role": "admin",
+      "source": "connector-scope",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/scopes/{id}",
+      "tag": "connections",
+      "summary": "Change the filters or switches of a scope; its namespace and project never move",
+      "role": "admin",
+      "source": "connector-scope",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/scopes/{id}/pipeline",
+      "tag": "connections",
+      "summary": "Set the scope's pipeline template; null clears it; never touches an existing child",
+      "role": "admin",
+      "source": "connector-scope",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/scopes/{id}/pipeline/apply",
+      "tag": "connections",
+      "summary": "Copy the pipeline template to children without an override, reporting { updated, skipped }",
+      "role": "admin",
+      "source": "connector-scope",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/scopes/{id}/reconcile",
+      "tag": "connections",
+      "summary": "Queue a reconcile of this scope; a second call while one is in flight returns it",
+      "role": "admin",
+      "source": "connector-scope",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/scopes/{id}/runs",
+      "tag": "connections",
+      "summary": "Reconcile runs of this scope, newest first, with counts and errors",
+      "role": "admin",
+      "source": "connector-scope",
       "public": false,
       "platformAdmin": false
     },
@@ -2766,6 +2906,36 @@
       "tag": "connectors",
       "summary": "Stop syncing one page; the page itself is kept",
       "role": "editor",
+      "source": "connector",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/connectors/{id}/pipeline",
+      "tag": "connectors",
+      "summary": "Replace the connector's pipeline; null restores the legacy derivation from config",
+      "role": "admin",
+      "source": "connector",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/connectors/{id}/pipeline/effective",
+      "tag": "connectors",
+      "summary": "The pipeline the next run executes, narrowed by the repository file, with what it removed or refused",
+      "role": "admin",
+      "source": "connector",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/connectors/{id}/pipeline/plugin-candidates",
+      "tag": "connectors",
+      "summary": "Scan the repository for pipeline plugin packages: manifest, checksum and approval state, without running a byte",
+      "role": "admin",
       "source": "connector",
       "public": false,
       "platformAdmin": false
@@ -4765,6 +4935,16 @@
       "path": "/v1/merge-requests/{id}/diff",
       "tag": "merge-requests",
       "summary": "Merge-base diff of the MR, per changed page the caller may open: text + structural (+ semantic on request)",
+      "role": "viewer",
+      "source": "merge-request",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/merge-requests/{id}/impact",
+      "tag": "merge-requests",
+      "summary": "Changed tags/relations and visible pages outside the merge request that link to it or reference its changed operations",
       "role": "viewer",
       "source": "merge-request",
       "public": false,

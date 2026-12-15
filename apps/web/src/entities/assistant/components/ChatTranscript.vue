@@ -29,6 +29,8 @@ import { Button } from '@knowledge/ui/button'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { MarkdownView } from '@/entities/document'
 import { LazyGenerativeUiBlock as GenerativeUiBlock } from './lazy'
+import { stripA2uiBlocks } from '@knowledge/a2ui'
+import type { A2uiActionMessage } from '@knowledge/a2ui'
 import ChatMessage from './ChatMessage.vue'
 import { decorateCitations } from '@/entities/assistant/model/citations'
 import { hydration } from '@/shared/utils/hydration'
@@ -54,6 +56,8 @@ const emit = defineEmits<{
   switchMode: [intent: string, agent: string | undefined, messageId: string]
   reset: [AssistantMessageInfo]
   edit: [{ message: AssistantMessageInfo; content: string }]
+  /** A component in an A2UI surface was clicked: the readable turn text and the action. */
+  surfaceAction: [text: string, action: A2uiActionMessage]
   /** An example prompt was picked: the host puts it in the composer. */
   prompt: [string]
 }>()
@@ -126,6 +130,8 @@ const rows = computed<Row[]>(() => [
  */
 let turnSeq = 0
 const liveKey = ref<string | null>(null)
+/** The streamed words minus any A2UI block: the JSON streams in as text and the surface itself lands with the answer. */
+const liveProse = computed(() => stripA2uiBlocks(props.live?.text ?? ''))
 /** The message that inherited the live row's key when its turn landed. */
 const tailOwner = ref<{ id: string; key: string } | null>(null)
 
@@ -446,6 +452,7 @@ defineExpose({ scrollToEnd })
                 @switch-mode="(intent, agent, messageId) => emit('switchMode', intent, agent, messageId)"
                 @reset="emit('reset', $event)"
                 @edit="emit('edit', $event)"
+                @surface-action="(text, action) => emit('surfaceAction', text, action)"
               />
             </template>
             <template v-else-if="live">
@@ -462,8 +469,8 @@ defineExpose({ scrollToEnd })
                        chips; the done frame's message replaces them with ones
                        that resolve (docs/features/38). -->
                   <MarkdownView
-                    v-if="live!.text"
-                    :markdown="live!.text"
+                    v-if="liveProse"
+                    :markdown="liveProse"
                     untrusted
                     :streaming="!live!.stopped"
                     class="max-w-[72ch]"

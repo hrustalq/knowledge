@@ -52,9 +52,10 @@ const groups = computed(() =>
     .filter((g) => g.cases.length > 0),
 )
 /** Only a suite whose requests carry a credential placeholder needs the note about filling one. */
-const usesCredentials = computed(() =>
-  !!props.suite?.cases.some((c) => [...c.request.headers, ...c.request.query].some((x) => x.value.some((p) => typeof p !== 'string'))),
-)
+function hasCredential(c: ApiTestCase) {
+  return [...c.request.headers, ...c.request.query].some((x) => x.value.some((p) => typeof p !== 'string'))
+}
+const usesCredentials = computed(() => !!props.suite?.cases.some(hasCredential))
 
 const open = ref(new Set<string>())
 function toggle(id: string) {

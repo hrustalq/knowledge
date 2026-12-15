@@ -5,6 +5,8 @@
 import { api } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { formatDateTimeRange } from '@/shared/utils/format'
+import { definedProperties } from '@knowledge/utils/defined-properties'
+import { when } from '@knowledge/utils/when'
 import type { SearchSource } from '@/entities/search'
 
 type Translate = (key: string, params?: Record<string, unknown>, plural?: number) => string
@@ -22,7 +24,7 @@ export function chatSearchSource(t: Translate): SearchSource {
       results: res.hits.map((h) => ({
         key: h.chunkId,
         title: h.chatTitle || t('chatBots.bindings.untitled'),
-        ...(h.url ? { href: h.url, external: true } : {}),
+        ...definedProperties({ href: h.url || undefined, external: when(h.url, true) }),
         // Masked on write, `author-n` labels only: safe to show as it is.
         snippet: [{ text: h.snippet, hit: false }],
         badges: [

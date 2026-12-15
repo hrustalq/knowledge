@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma, type Note } from '@prisma/client';
 import { GEN_API_COST_CURRENCY, NOTE_FORMATS, noteExtensionFor, type NoteSegment, type SpeakerMatch } from '@knowledge/contracts';
 import { Job } from 'bullmq';
+import { errorText } from '@knowledge/utils/error-text';
 import { AgentProducer } from '../agents/agent.producer.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import { AccessService } from '../auth/access.service.js';
@@ -295,7 +296,7 @@ export class NotesProcessor extends WorkerHost {
    * route's 30-minute retake is the ceiling, so a note is never frozen.
    */
   private async auditFailed(jobId: string, noteId: string, error: unknown): Promise<void> {
-    const message = (error instanceof Error ? error.message : String(error)).slice(0, 1_000);
+    const message = (errorText(error)).slice(0, 1_000);
     this.logger.warn(`Note ${noteId} audit failed: ${message}`);
     await this.prisma.noteJob.update({
       where: { id: jobId },

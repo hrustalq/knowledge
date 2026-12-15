@@ -1,3 +1,4 @@
+import { ASCII_CONTROLS } from '../common/ascii-controls.js';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsISO8601, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { FACT_TYPES, MEMORY_TIME_FIELDS, TAGS_MATCH, type MemoryTimeField, type TagsMatch } from './memory-facts.js';
@@ -85,8 +86,7 @@ export class ListTagsQueryDto {
 }
 
 export class CreateBankAliasDto {
-  // eslint-disable-next-line no-control-regex
-  @IsString() @Matches(/^(?!_)[^\u0000-\u001f\u007f/]{1,192}$/) alias!: string;
+  @IsString() @Matches(new RegExp(`^(?!_)[^${ASCII_CONTROLS}/]{1,192}$`)) alias!: string;
   @IsOptional() @IsBoolean() primary?: boolean;
 }
 

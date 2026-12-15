@@ -20,6 +20,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { MEMO_TYPE_KEY_RE } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { vmsg } from '../../common/validation.js';
 
 export class RenameMemoDto {
@@ -138,7 +139,7 @@ export class SaveMemoParticipantDto {
     nullable: true,
     description: 'The address the list gave; trimmed, a blank value means none. A verified member of this workspace becomes `userId`',
   })
-  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() || null : value))
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? blankToNull(value) : value))
   @IsOptional()
   @IsEmail()
   email?: string | null;

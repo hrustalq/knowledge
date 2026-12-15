@@ -11,6 +11,7 @@ import type {
   WorkItemSyncState,
 } from '@knowledge/contracts';
 import { connectorKindInfo, workItemStatusFor } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { ActivityService } from '../activity/activity.service.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
@@ -552,7 +553,7 @@ export class ConnectorWorkItemsService {
 
 /** Defensive read of a Json column: a bad value degrades to empty, never throws into a request. */
 function strings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+  return stringArray(value);
 }
 
 /** `BILL-123` for Jira, `#412` for a repository tracker. */

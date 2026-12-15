@@ -100,6 +100,8 @@ function setup(members: Array<{ workspaceId: string; userId: string }> = []) {
       }),
     },
     project: { findMany: vi.fn(async () => [{ id: 'p1', name: 'Docs' }, { id: 'p2', name: 'Ops' }]) },
+    // #1663: the delete refusal reads scopes too; none of this spec's links make one.
+    connectorScope: { findMany: vi.fn(async () => []) },
     githubInstallation: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   };

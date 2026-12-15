@@ -15,6 +15,7 @@ import {
   type MemoryUnitSummary,
   type MemoryUnitType,
 } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import type { Principal } from '../auth/principal.js';
 import { CaptureService } from '../captures/capture.service.js';
 import type { Env } from '../config/env.js';
@@ -205,7 +206,7 @@ export class MemoryWebService {
    */
   async entities(principal: Principal, id: string, query: { q?: string; limit?: number; offset?: number }): Promise<MemoryEntityListResponse> {
     const { bank } = await this.bankFor(principal, id);
-    const q = query.q?.trim() || null;
+    const q = blankToNull(query.q);
     const match = Prisma.sql`e.bank_id = ${bank.id}::uuid AND (${q}::text IS NULL
       OR strpos(lower(e.name), lower(${q})) > 0
       OR strpos(lower(e.entity_type), lower(${q})) > 0
@@ -268,7 +269,7 @@ export class MemoryWebService {
   /** The memory tool's files (#1009), by path, without their text; `q` matches a path. */
   async fileList(principal: Principal, id: string, query: { q?: string; limit?: number; offset?: number }): Promise<MemoryFileListResponse> {
     const { bank } = await this.bankFor(principal, id);
-    const q = query.q?.trim() || null;
+    const q = blankToNull(query.q);
     const match = Prisma.sql`bank_id = ${bank.id}::uuid AND (${q}::text IS NULL OR strpos(lower(path), lower(${q})) > 0)`;
     const [rows, [count], [summary]] = await Promise.all([
       this.prisma.$queryRaw<Array<{ id: string; path: string; size: number; updatedAt: Date }>>`

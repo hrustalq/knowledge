@@ -11,6 +11,7 @@ import type {
   NoteReferenceKind,
   NoteReferenceOrigin,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import type { Principal } from '../auth/principal.js';
 import { canSee, type AccessScope } from '../permissions/access-scope.js';
 import type { PermissionService } from '../permissions/permission.service.js';
@@ -474,7 +475,7 @@ async function latestAuditJobFailed(db: NoteReadingsDeps['prisma'], noteId: stri
 
 /** The stored workspaces a capped pass did not read; a malformed row reads as none, never as a guess. */
 function skippedOf(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  return stringArray(value);
 }
 
 function toReference(row: ReferenceRow): NoteReference {

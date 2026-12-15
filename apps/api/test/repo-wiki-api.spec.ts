@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pipelineFromConfig } from '@knowledge/contracts';
 
 /**
  * The repo wiki's read side and its regenerate (docs/features/46): the route
@@ -78,6 +79,7 @@ function harness(config: Record<string, unknown>, kind = 'codebase') {
       connectorId: 'c1',
       workspaceId: 'w1',
       config: row.config,
+      pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig(row.config).parsers },
       credential: null,
       onStage: async () => undefined,
       debug: () => undefined,

@@ -1,19 +1,26 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalEnv": ["NODE_ENV", "NODE_TLS_REJECT_UNAUTHORIZED"],
-  "globalPassThroughEnv": ["NODE_OPTIONS", "NODE_EXTRA_CA_CERTS"],
+  "globalEnv": ["NODE_ENV", "NODE_OPTIONS", "NODE_TLS_REJECT_UNAUTHORIZED"],
+  "globalPassThroughEnv": ["NODE_EXTRA_CA_CERTS"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**"]
+      "outputs": ["dist/**"],
+      "env": ["BUNDLE_ANALYZE"]
     },
     "typecheck": {
       "dependsOn": ["^build"]
     },
-    "lint": {},
+    "lint": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/eslint-plugin/**/*.mjs"]
+    },
     "test": {
       "dependsOn": ["^build"],
       "outputs": []
+    },
+    "@knowledge/web#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/eslint-plugin/**/*.mjs"]
     },
     "depcruise": {},
     "dev": {

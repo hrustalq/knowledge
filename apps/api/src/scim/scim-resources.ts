@@ -1,4 +1,5 @@
 import { HttpStatus } from '@nestjs/common';
+import { isRecord } from '@knowledge/utils/is-record';
 import { t } from '../i18n/t.js';
 import { ScimError } from './scim-errors.js';
 import { scimBoolean } from './scim-patch.js';
@@ -21,7 +22,6 @@ const ENTERPRISE_SCHEMA = 'urn:ietf:params:scim:schemas:extension:enterprise:2.0
 
 type Doc = Record<string, unknown>;
 
-const isObject = (v: unknown): v is Doc => typeof v === 'object' && v !== null && !Array.isArray(v);
 const invalidValue = (detail: string) => new ScimError(HttpStatus.BAD_REQUEST, detail, 'invalidValue');
 
 /** Attribute lookup is case-insensitive (RFC 7643 §2.1). */
@@ -50,7 +50,7 @@ const MAX_RAW_BYTES = 16_384;
 const SERVER_OWNED = new Set(['id', 'meta', 'groups', 'password']);
 
 export function readUserDoc(doc: unknown): ScimUserFields {
-  if (!isObject(doc)) throw new ScimError(HttpStatus.BAD_REQUEST, t('error.scim.bodyObject'), 'invalidSyntax');
+  if (!isRecord(doc)) throw new ScimError(HttpStatus.BAD_REQUEST, t('error.scim.bodyObject'), 'invalidSyntax');
   const userNameRaw = get(doc, 'userName');
   if (typeof userNameRaw !== 'string' || !userNameRaw.trim()) throw invalidValue(t('error.scim.userNameRequired'));
   const userName = userNameRaw.trim().toLowerCase();
@@ -63,7 +63,7 @@ export function readUserDoc(doc: unknown): ScimUserFields {
   const active = activeRaw === undefined || activeRaw === null ? true : scimBoolean(activeRaw);
   if (active === undefined) throw invalidValue(t('error.scim.activeBoolean'));
 
-  const emails = (Array.isArray(get(doc, 'emails')) ? (get(doc, 'emails') as unknown[]) : []).filter(isObject);
+  const emails = (Array.isArray(get(doc, 'emails')) ? (get(doc, 'emails') as unknown[]) : []).filter(isRecord);
   const pick =
     emails.find((e) => scimBoolean(get(e, 'primary')) === true) ??
     emails.find((e) => String(get(e, 'type') ?? '').toLowerCase() === 'work') ??
@@ -72,7 +72,7 @@ export function readUserDoc(doc: unknown): ScimUserFields {
   const email = (typeof picked === 'string' ? picked : EMAIL.test(userName) ? userName : '').trim().toLowerCase();
   if (!EMAIL.test(email) || email.length > 320) throw invalidValue(t('error.scim.emailRequired'));
 
-  const name = isObject(get(doc, 'name')) ? (get(doc, 'name') as Doc) : {};
+  const name = isRecord(get(doc, 'name')) ? (get(doc, 'name') as Doc) : {};
   const formatted = get(name, 'formatted');
   const given = get(name, 'givenName');
   const family = get(name, 'familyName');
@@ -105,7 +105,7 @@ export interface ScimUserRecord {
 }
 
 export function renderUser(base: string, rec: ScimUserRecord, groups: { id: string; displayName: string }[]): Doc {
-  const raw = isObject(rec.raw) ? rec.raw : {};
+  const raw = isRecord(rec.raw) ? rec.raw : {};
   const client = Object.fromEntries(
     Object.entries(raw).filter(([k]) => !['schemas', 'username', 'externalid', 'active'].includes(k.toLowerCase())),
   );

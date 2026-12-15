@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { ChatIntegration } from '@prisma/client';
+import { errorText } from '@knowledge/utils/error-text';
 import { SharedRedis } from '../redis/shared-redis.js';
 import WebSocket from 'ws';
 import type { Env } from '../config/env.js';
@@ -121,7 +122,7 @@ export class ChatSocketSupervisor implements OnApplicationBootstrap, OnModuleDes
 
   onModuleDestroy(): void {
     this.ticker.stop();
-    for (const id of [...this.connections.keys()]) this.close(id);
+    for (const id of this.connections.keys()) this.close(id);
   }
 
   /** Open what is enabled and not held, close what is held and no longer enabled, reopen what changed. */
@@ -307,8 +308,4 @@ function redisClaims(redis: SharedRedis): ChatInboxClaims {
 
 function fingerprint(row: ChatIntegration): string {
   return `${row.serverUrl}\n${row.credential ?? ''}`;
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

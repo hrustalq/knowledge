@@ -34,12 +34,16 @@ const query = computed(() => {
   const process = valuesOf('process')
   const workspaceId = valuesOf('workspace')
   const q = valuesOf('text')[0]?.trim()
-  return {
-    hours: Number(valuesOf('period')[0] ?? 24) as (typeof ADMIN_ERROR_PERIODS)[number],
-    ...(process.length ? { process: process.join(',') } : {}),
-    ...(workspaceId.length ? { workspaceId: workspaceId.join(',') } : {}),
-    ...(q ? { q } : {}),
-  }
+  const result: {
+    hours: (typeof ADMIN_ERROR_PERIODS)[number]
+    process?: string
+    workspaceId?: string
+    q?: string
+  } = { hours: Number(valuesOf('period')[0] ?? 24) as (typeof ADMIN_ERROR_PERIODS)[number] }
+  if (process.length) result.process = process.join(',')
+  if (workspaceId.length) result.workspaceId = workspaceId.join(',')
+  if (q) result.q = q
+  return result
 })
 
 const pages = useInfiniteQuery(computed(() => ({ ...apiInfiniteQueryOptions('/v1/admin/errors', { query: query.value }), staleTime: 0 })))

@@ -1,5 +1,3 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 /**
  * `DocumentsService.writeRevision` (#811) for a spec's fake documents service:
  * composed from the fake's own `createRevision`, the revision row's key, the

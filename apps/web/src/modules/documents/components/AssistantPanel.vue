@@ -27,13 +27,17 @@ const busy = ref<string | null>(null)
 const error = ref<string | null>(null)
 
 function severityVariant(s: string): 'destructive' | 'secondary' | 'outline' {
-  return s === 'error' ? 'destructive' : s === 'warning' ? 'secondary' : 'outline'
+  if (s === 'error') return 'destructive'
+  if (s === 'warning') return 'secondary'
+  return 'outline'
 }
 
 // The severity is a machine value; the badge shows its translation, the same
 // keys AiCheckPane resolves, so a Russian reader does not see `error`.
 function severityLabel(s: string): string {
-  return s === 'error' ? 'mr.severityError' : s === 'warning' ? 'mr.severityWarning' : 'mr.severitySuggestion'
+  if (s === 'error') return 'mr.severityError'
+  if (s === 'warning') return 'mr.severityWarning'
+  return 'mr.severitySuggestion'
 }
 
 async function call<T>(kind: string, send: () => Promise<unknown>): Promise<T | null> {

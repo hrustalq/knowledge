@@ -74,9 +74,8 @@ export class IntercomAdapter implements ConnectorAdapter {
     return { ok: true, detail: [me.app?.name, me.name].filter(Boolean).join(' · ') || undefined };
   }
 
-  // eslint-disable-next-line require-yield
   async *list(): AsyncIterable<ExternalRef> {
-    return;
+    yield* [];
   }
 
   fetch(): Promise<ExternalDocument> {

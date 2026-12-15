@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions';
 import type { AssistantAskSource, AssistantChatSource, DocumentTreeNode } from '@knowledge/contracts';
 import { assistantSourceKey, UUID_RE } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import { ChatSearchService } from '../chat/chat-search.service.js';
 import { AccessService } from '../auth/access.service.js';
 import { AnalyticsRecorder, type AnalyticsCaller } from '../analytics/analytics.recorder.js';
@@ -326,7 +327,7 @@ export class AssistantReadToolsService {
     } catch (err) {
       // Includes ForbiddenException (revoked access mid-run) and Prisma errors
       // on malformed ids — the model gets a plain error, never a stack trace.
-      this.logger.warn(`Tool ${name} rejected: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(`Tool ${name} rejected: ${errorText(err)}`);
       return this.fail(err instanceof Error ? err.message : 'Tool execution failed');
     }
   }

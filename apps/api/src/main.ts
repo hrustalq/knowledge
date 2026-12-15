@@ -16,6 +16,7 @@ import { createRootLogger, envLogLevel } from '@knowledge/observability';
 import { traceMiddleware } from '@knowledge/observability/express';
 import { PinoNestLogger } from './observability/nest-logger.js';
 import { mountOAuth } from './oauth/mount.js';
+import { accessContextMiddleware } from './auth/access-context.js';
 
 async function bootstrap() {
   // Built before Nest so boot-time records are structured too. LOG_LEVEL is read
@@ -38,6 +39,11 @@ async function bootstrap() {
 
   // Ahead of the router, so an unmatched path is traced and counted too.
   app.use(traceMiddleware);
+  // One access memo per request (docs/features/90): both guards and the
+  // handler share one membership read and one `AccessScope`. Registered here,
+  // ahead of the router — the worker, the learner and the stdio MCP process
+  // have no request and keep their per-call reads.
+  app.use(accessContextMiddleware);
   applySecurityHeaders(app);
 
   // The app had no body parser configured at all, so it silently inherited

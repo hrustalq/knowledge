@@ -1,3 +1,4 @@
+import { isRecord } from '@knowledge/utils/is-record'
 /**
  * The fixture editor's model (#483): a QA test fixture as rows a form can
  * bind, and back. The server is the validator (`readTestFixture` at finalize);
@@ -51,9 +52,8 @@ export class BodyError extends Error {
   }
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const text = (v: unknown) => (v === null || v === undefined ? '' : typeof v === 'string' ? v : String(v))
-const rows = (v: unknown): Row[] => (isObj(v) ? Object.entries(v).map(([name, value]) => ({ name, value: text(value) })) : [])
+const rows = (v: unknown): Row[] => (isRecord(v) ? Object.entries(v).map(([name, value]) => ({ name, value: text(value) })) : [])
 
 export const emptyCall = (id: string): CallDraft => ({
   kind: 'call',
@@ -68,7 +68,7 @@ export const emptyCall = (id: string): CallDraft => ({
 })
 
 function callFrom(raw: Record<string, unknown>, id: string): CallDraft {
-  const req = isObj(raw.request) ? raw.request : {}
+  const req = isRecord(raw.request) ? raw.request : {}
   return {
     kind: 'call',
     id,
@@ -83,18 +83,18 @@ function callFrom(raw: Record<string, unknown>, id: string): CallDraft {
 }
 
 export function fromValue(value: unknown): FixtureDraft {
-  const v = isObj(value) ? value : {}
+  const v = isRecord(value) ? value : {}
   const steps = Array.isArray(v.steps) ? v.steps : []
   const teardown = Array.isArray(v.teardown) ? v.teardown : []
   return {
     description: text(v.description),
     inputs: rows(v.inputs),
-    steps: steps.filter(isObj).map((s, i) =>
+    steps: steps.filter(isRecord).map((s, i) =>
       typeof s.manual === 'string' && s.call === undefined
         ? { kind: 'manual', id: text(s.id) || `step-${i + 1}`, manual: s.manual }
         : callFrom(s, text(s.id) || `step-${i + 1}`),
     ),
-    teardown: teardown.filter(isObj).map((s, i) => callFrom(s, text(s.id) || `teardown-${i + 1}`)),
+    teardown: teardown.filter(isRecord).map((s, i) => callFrom(s, text(s.id) || `teardown-${i + 1}`)),
   }
 }
 

@@ -1,7 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import type { AccessPolicyCache } from '@knowledge/contracts';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { NotificationsService, type DirectNotifyInput } from '../notifications/notifications.service.js';
 import { deferUntilCommit } from '../prisma/transaction.js';
+import { AccessCacheService } from './access-cache.service.js';
 import type { AccessResource } from './acl-read.js';
 
 /**
@@ -20,9 +22,14 @@ export class AclEventsService {
   constructor(
     private readonly events: EventsPublisher,
     private readonly notifications: NotificationsService,
+    private readonly cache: AccessCacheService,
   ) {}
 
   async changed(workspaceId: string, actor?: string): Promise<void> {
+    // This process's entries first (#1652): the writer's own next read is fresh
+    // even when the bus — Redis down, a lost frame — never delivers `acl.changed`
+    // back to it. The frame is what tells every *other* process.
+    this.cache.dropWorkspace(workspaceId);
     await this.events.publish({ type: 'acl.changed', workspaceId, ...(actor ? { actor } : {}) });
   }
 
@@ -40,7 +47,43 @@ export class AclEventsService {
   permissionsChanged(workspaceId: string, userIds: readonly string[]): void {
     const ids = [...new Set(userIds)];
     if (!ids.length) return;
+    // Those people's entries go before the frame is scheduled (#1652), the same
+    // order `changed` keeps: this process never waits for its own event, and a
+    // commit that rolls back has already cost only freshness it can re-read.
+    this.cache.dropUsers(workspaceId, ids);
     deferUntilCommit(() => Promise.all(ids.map((userId) => this.events.publish({ type: 'permissions.changed', workspaceId, userId }))));
+  }
+
+  /**
+   * The platform-admin flag is person-wide (#1652): drop this process's entries
+   * for that person in every workspace. `permissions.changed` carries a
+   * workspace and can only name a membership, so a workspace they visit as
+   * admin alone has no frame to send; every other process is bounded there by
+   * `ACCESS_CACHE_TTL_MS`, as it is for any frame it does not hear.
+   */
+  platformAdminChanged(userId: string): void {
+    this.cache.dropUser(userId);
+  }
+
+  /**
+   * Tell every other process that one of a workspace's policy caches moved
+   * (#1653, docs/features/90 phase 3): the section switches, the sign-in
+   * policy, or the editing policy. `policy` names which of the three
+   * `ACCESS_POLICY_CACHES` the frame retires; nothing else about the change
+   * rides along — no page, no title, nobody's name.
+   *
+   * **Publish only.** The writing process's own entry is dropped by the
+   * service that wrote it (`FeaturesService.set` / `setPurpose`,
+   * `AuthPolicyService.put`, `EditingPolicyService.set`) — the drop is the
+   * writer's, the frame is this method's. That is why the three services are
+   * not dependencies here: it would close a cycle for no behavioural gain.
+   *
+   * Awaited, because `EventsPublisher.publish` swallows a Redis failure and
+   * is non-fatal, so a caller can publish after its write and before it
+   * answers without the frame being able to fail the request.
+   */
+  async policyChanged(workspaceId: string, policy: AccessPolicyCache): Promise<void> {
+    await this.events.publish({ type: 'access.policy_changed', workspaceId, policy });
   }
 
   /**

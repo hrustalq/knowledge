@@ -7,6 +7,7 @@ import type { Env } from './config/env.js';
 import { GitModule } from './git/git.module.js';
 import { PinoNestLogger } from './observability/nest-logger.js';
 import { applySecurityHeaders } from './common/security-headers.js';
+import { accessContextMiddleware } from './auth/access-context.js';
 
 /**
  * The sixth entrypoint (#636, docs/features/71): a project as a git remote.
@@ -20,6 +21,11 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(GitModule, { bodyParser: false, bufferLogs: true });
   app.useLogger(new PinoNestLogger(logger));
   app.use(traceMiddleware);
+  // Git authenticates in `GitAccessService`, not through AuthGuard, but its
+  // access checks are the same ones a REST read makes — one memo per request
+  // keeps the authorization's `requireResource` and its own `scopeFor` to one
+  // computation (docs/features/90).
+  app.use(accessContextMiddleware);
   applySecurityHeaders(app);
   app.enableShutdownHooks();
   const config = app.get(ConfigService<Env, true>);

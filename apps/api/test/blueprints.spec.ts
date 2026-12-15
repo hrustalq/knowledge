@@ -176,10 +176,6 @@ describe('BlueprintDeriveService (#716, phase 4)', () => {
     return { service, prisma, permissions, client };
   }
   const principal = { userId: 'u1', locale: 'en' } as never;
-  const done = (res: GenerateBlueprintResponse) => {
-    if (res.status !== 'done') throw new Error(`expected done, got ${res.status}`);
-    return res;
-  };
 
   it('checks the project in its own workspace and offers glossary only from the same one', async () => {
     const other = setup({ sourceWorkspace: 'ws-b', assistantOff: true });

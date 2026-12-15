@@ -9,6 +9,7 @@ import type {
   WebAccessMode,
   WebAccessSettings,
 } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isPrivateAddress } from '../common/safe-url.js';
@@ -115,7 +116,7 @@ export class SourcePolicyService {
         workspaceId: input.workspaceId,
         pattern,
         allow: input.allow,
-        note: input.note?.trim() || null,
+        note: blankToNull(input.note),
         createdBy: actorId ?? null,
       },
     });
@@ -129,7 +130,7 @@ export class SourcePolicyService {
       data: {
         ...(input.pattern === undefined ? {} : { pattern: normalizePattern(input.pattern) }),
         ...(input.allow === undefined ? {} : { allow: input.allow }),
-        ...(input.note === undefined ? {} : { note: input.note?.trim() || null }),
+        ...(input.note === undefined ? {} : { note: blankToNull(input.note) }),
       },
     });
     this.invalidate(row.workspaceId);

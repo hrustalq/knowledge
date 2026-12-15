@@ -129,7 +129,7 @@ function fakeDb() {
   const model = (table: string) => {
     const all = (where?: Row) => tables[table].filter((r) => matches(table, r, where));
     const insert = (data: Row) => {
-      const row = { ...(defaults[table]?.() ?? {}), ...data };
+      const row = { ...defaults[table]?.(), ...data };
       unique(table, row);
       tables[table].push(row);
       return row;

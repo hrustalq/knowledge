@@ -38,9 +38,11 @@ describe('missingPaths', () => {
 describe('ComponentsService.rebuild', () => {
   function service(opts: { files: string[]; rows: Array<Record<string, unknown>>; connectors?: unknown[] }) {
     const update = vi.fn(async () => undefined);
+    const connector = { id: 'c1', workspaceId: 'w1', projectId: 'p1', config: { repoUrl: 'https://github.com/acme/demo' }, pipeline: null };
     const prisma = {
       connector: {
-        findMany: vi.fn(async () => opts.connectors ?? [{ id: 'c1', config: { repoUrl: 'https://github.com/acme/demo' } }]),
+        findMany: vi.fn(async () => opts.connectors ?? [{ id: 'c1', config: { repoUrl: 'https://github.com/acme/demo' }, projectId: 'p1' }]),
+        findUnique: vi.fn(async () => (opts.connectors?.length === 0 ? null : connector)),
       },
       componentDeclaration: { findMany: vi.fn(async () => opts.rows), update },
       codeFile: {
@@ -53,7 +55,7 @@ describe('ComponentsService.rebuild', () => {
       document: { findMany: vi.fn(async () => []) },
     };
     const graph = { replaceCodeFacts: vi.fn(async () => 0) };
-    return { svc: new ComponentsService(prisma as never, graph as never), update, prisma };
+    return { svc: new ComponentsService(prisma as never, graph as never, { getObjectText: vi.fn() } as never), update, prisma };
   }
   const row = (over: Record<string, unknown> = {}) => ({
     documentId: 'd1',
@@ -66,6 +68,8 @@ describe('ComponentsService.rebuild', () => {
     symbols: [],
     warning: null,
     missingPaths: [],
+    // The resolution pass reads the page's project off the joined document.
+    document: { projectId: 'p1' },
     ...over,
   });
 

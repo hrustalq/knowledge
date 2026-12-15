@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { KnowledgeConflict } from '@prisma/client';
 import type { ConflictCodeRef, ConflictKind, ConflictStatus, KnowledgeConflictDto } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { visibilityWhere, type AccessScope } from '../permissions/access-scope.js';
@@ -147,7 +148,7 @@ export class ConflictsService {
     const before = await this.get(scope, id);
     const { count } = await this.prisma.knowledgeConflict.updateMany({
       where: { id, status: 'open' },
-      data: { status, resolvedAt: new Date(), resolvedBy: actor, resolution: note?.trim() || null },
+      data: { status, resolvedAt: new Date(), resolvedBy: actor, resolution: blankToNull(note) },
     });
     if (!count) {
       throw new ConflictException({ statusCode: 409, message: t('error.conflict.notOpen'), reason: 'conflict-not-open', status: before.status });

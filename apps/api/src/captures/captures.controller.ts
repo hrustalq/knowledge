@@ -8,7 +8,7 @@ import type {
   ProjectCaptureParentSettings,
 } from '@knowledge/contracts';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
-import { Access, CurrentPrincipal, Feature } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Feature, Policy } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { CaptureService } from './capture.service.js';
@@ -154,8 +154,8 @@ export class AssistantCaptureController {
 
 /**
  * A project's capture parent page (#924), over the workspace's. Written by a
- * workspace admin or the project's maintainer; gone with the `captures`
- * section, like the inbox.
+ * workspace admin or the project's maintainer — the `project-manage` policy
+ * (#1651); gone with the `captures` section, like the inbox.
  */
 @ApiTags('projects')
 @Feature('captures')
@@ -177,13 +177,13 @@ export class ProjectCaptureSettingsController {
   @Patch(':id/settings/capture-parent')
   @Returns('ProjectCaptureParentSettings')
   @Access('editor', 'project')
+  @Policy('project-manage')
   @ApiOperation({ summary: "Set the project's capture parent page (workspace admin or the project's maintainer); null inherits the workspace's" })
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateProjectCaptureParentDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<ProjectCaptureParentSettings> {
-    await this.permissions.requireProjectManage(principal, id);
     const { workspaceId } = await this.captures.projectCaptureParent(id);
     return this.captures.setProjectCaptureParent(await this.permissions.scopeFor(principal, workspaceId), id, dto.parentDocumentId);
   }

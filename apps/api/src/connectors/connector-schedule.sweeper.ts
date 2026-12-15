@@ -123,6 +123,9 @@ export class ConnectorScheduleSweeper implements OnModuleInit, OnModuleDestroy {
       const due = await this.prisma.connector.findMany({
         where: {
           enabled: true,
+          // A child the reconciler paused has no repository upstream: its pull
+          // and its ACL refresh both wait until the repository returns.
+          scopePaused: false,
           OR: [{ syncIntervalMinutes: { not: null } }, { aclMode: { not: 'off' } }],
           // Web sources off (#674): their schedules wait rather than failing every tick.
           ...(this.connectors.webSourcesEnabled ? {} : { kind: { not: 'web' } }),

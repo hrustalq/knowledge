@@ -1,6 +1,7 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { agentTriggerEventFor, type AgentTriggerEvent, type KnowledgeEvent } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EventsSubscriber } from '../events/events.subscriber.js';
@@ -125,7 +126,7 @@ export class AgentTriggerListener implements OnModuleInit {
         category: page?.category ?? null,
         connectorId: connector.id,
         repoConnector: REPO_CONNECTOR_KINDS.has(connector.kind),
-        labels: Array.isArray(item.labels) ? item.labels.filter((l): l is string => typeof l === 'string') : [],
+        labels: stringArray(item.labels),
         ...(item.externalUpdatedAt ? { occurredAt: item.externalUpdatedAt } : {}),
       };
     }

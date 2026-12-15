@@ -1,5 +1,5 @@
 import { internalWrite } from '../documents/write-authority.js';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type ConnectorRun, type ConnectorRunItem } from '@prisma/client';
 import {
   allowedItemEvents,
@@ -13,6 +13,8 @@ import {
   type ConnectorRunItemStatus,
   type ConnectorSyncMode,
 } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
+import { when } from '@knowledge/utils/when';
 import { DocumentsService } from '../documents/documents.service.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
@@ -139,7 +141,7 @@ export class ConnectorItemsService {
       await this.storage.putObjectText(key, patch.markdown, staged.contentType);
       data.stagedKey = key;
       data.contentHash = sha256(patch.markdown);
-      const draft: ItemDraft = { ...((item.draft as ItemDraft | null) ?? {}), edited: true };
+      const draft: ItemDraft = { ...(item.draft as ItemDraft | null), edited: true };
       data.draft = draft as unknown as Prisma.InputJsonValue;
     }
 
@@ -282,14 +284,14 @@ export class ConnectorItemsService {
           source ? { connectorId: source } : undefined,
         );
         if (item.linkId) {
-          await this.prisma.connectorLink.update({
-            where: { id: item.linkId },
-            data: {
-              contentHash: sha256(markdown),
-              revisionId: revision.revisionId,
-              ...(source ? { pausedAt: new Date(), aheadCount: 0, aheadHash: null } : {}),
-            },
+          const data: Prisma.ConnectorLinkUpdateInput = definedProperties({
+            contentHash: sha256(markdown),
+            revisionId: revision.revisionId,
+            pausedAt: when(source, new Date()),
+            aheadCount: when(source, 0),
+            aheadHash: when(source, null),
           });
+          await this.prisma.connectorLink.update({ where: { id: item.linkId }, data });
         }
         return this.recordRevert(item);
       },

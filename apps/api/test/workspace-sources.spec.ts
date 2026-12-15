@@ -4,6 +4,7 @@ import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import { WORKSPACE_SOURCES, type RowSource } from '../src/auth/workspace-sources.js';
 import { noAuthPolicy } from './auth-policy-fakes.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 const WS = '11111111-1111-4111-8111-111111111111';
 const ID = '22222222-2222-4222-8222-222222222222';
@@ -17,8 +18,8 @@ const owned = { workspaceId: WS, document: { workspaceId: WS }, thread: { worksp
 describe('WORKSPACE_SOURCES', () => {
   it.each(SOURCES)('%s resolves its workspace and 404s an unknown id', async (source) => {
     const id = WORKSPACE_SOURCES[source].int ? 7 : ID;
-    expect(await new AccessService(prismaWith(owned) as never, noAuthPolicy).workspaceOf(source, id)).toBe(WS);
-    const missing = new AccessService(prismaWith(null) as never, noAuthPolicy).workspaceOf(source, id);
+    expect(await new AccessService(prismaWith(owned) as never, noAuthPolicy, noAccessCache()).workspaceOf(source, id)).toBe(WS);
+    const missing = new AccessService(prismaWith(null) as never, noAuthPolicy, noAccessCache()).workspaceOf(source, id);
     await expect(missing).rejects.toBeInstanceOf(NotFoundException);
     await expect(missing).rejects.toThrow(WORKSPACE_SOURCES[source].missing);
   });
@@ -53,6 +54,7 @@ describe('WORKSPACE_SOURCES', () => {
       new AccessService(
         { workflowRun: { findUnique: async () => run }, document: { findUnique: async () => page } } as never,
         noAuthPolicy,
+        noAccessCache(),
       );
 
     it('resolves a run to its root page', async () => {

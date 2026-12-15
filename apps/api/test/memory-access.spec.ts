@@ -12,6 +12,7 @@ import { AccessService } from '../src/auth/access.service.js';
 import { DEV_PRINCIPAL, type Principal } from '../src/auth/principal.js';
 import { MemoryAccessService } from '../src/memory/memory-access.service.js';
 import type { AccessScope } from '../src/permissions/access-scope.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 const WS = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -70,6 +71,7 @@ function service(
   const access = new AccessService(
     prisma as never,
     { enforce: vi.fn() } as never,
+    noAccessCache(),
   );
   const features = {
     unavailable: () => (opts.off === 'server' ? ['memory'] : []),

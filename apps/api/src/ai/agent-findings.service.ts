@@ -289,7 +289,7 @@ export class AgentFindingsService {
     principal: Principal,
     edits: { term?: string; definition?: string; aliases?: string[] } = {},
   ): Promise<AddFindingTermResponse> {
-    const { run, finding } = await this.findingOf(workspaceId, runId, index, principal);
+    const { finding } = await this.findingOf(workspaceId, runId, index, principal);
     const proposed = finding.term;
     if (!proposed) throw new BadRequestException(t('error.ai.findingNoTerm'));
     if (finding.termId) {

@@ -465,6 +465,8 @@ model MergeRequest {
   // merge-commit | squash — set when merged.
   strategy              String?
   mergedRevisionId      String?   @map("merged_revision_id") @db.Uuid
+  /// Immutable reviewed revision pairs; null for requests merged before #1639.
+  mergedPages           Json?     @map("merged_pages")
   /// MR_PROVENANCES: manual | agent | captured (issue #73). Who opened it, not
   /// who wrote the code: an agent-session capture is still authored by the
   /// key's owner, and the merge gates treat it exactly as theirs.
@@ -784,6 +786,7 @@ model Project {
   documents     Document[]
   glossaryTerms GlossaryTerm[]
   connectors    Connector[]
+  connectorScopes ConnectorScope[]
   trackerRoute  ProjectTrackerRoute?
   site          PublishedSite?
   commits       ProjectCommit[]
@@ -2408,6 +2411,22 @@ model Connector {
   /// repo/branch/subdir. Shape is validated per kind by the adapter.
   config Json @default("{}")
 
+  /// The binding's pipeline (#1694, docs/features/91): versioned, ordered parser
+  /// selections and their config, written only by `PUT /v1/connectors/:id/pipeline`.
+  /// null = the legacy pipeline derived from `config`, which is every connector
+  /// created before phase 4 and the rollback story. Additive, never backfilled;
+  /// only `codebase` may carry one.
+  pipeline Json?
+
+  /// Which side may choose a plugin: the connector, or `.knowledge/pipeline.yml`
+  /// (#1736, docs/features/91 § Scope inheritance and the repository file).
+  /// 'connector' | 'repo'; the one reader is `repoPipelineSource`.
+  pipelineSource String @default("connector") @map("pipeline_source")
+  /// False once a person edited this scoped child's pipeline directly — the
+  /// override a scope's Apply action must not touch. A new child inherits its
+  /// scope template with this still true (#1736).
+  pipelineInherited Boolean @default(true) @map("pipeline_inherited")
+
   /// Where pulled pages land. project_id carries a real FK like documents does;
   /// parent_id does not, mirroring documents.parent_id.
   projectId String  @map("project_id") @db.Uuid
@@ -2471,12 +2490,22 @@ model Connector {
   /// like documents.parent_id: the page's teardown deletes the connector.
   ownerDocumentId String? @map("owner_document_id") @db.Uuid
 
+  /// The repository scope that discovered this binding (#1663, doc 91).
+  /// Provenance only: the connector is still the binding, and deleting the
+  /// scope leaves it an ordinary connector.
+  scopeId String? @map("scope_id") @db.Uuid
+  /// True only when the reconciler paused this child because its repository
+  /// left the scope. What lets it resume only what it paused, never a
+  /// connector a person disabled.
+  scopePaused Boolean @default(false) @map("scope_paused")
+
   createdBy String?  @map("created_by") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   project               Project                @relation(fields: [projectId], references: [id])
   connection            Connection?            @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+  scope                 ConnectorScope?        @relation(fields: [scopeId], references: [id], onDelete: SetNull)
   links                 ConnectorLink[]
   recipes               SourceRecipe[]
   runs                  ConnectorRun[]
@@ -2492,6 +2521,7 @@ model Connector {
   @@unique([workspaceId, name])
   @@index([workspaceId, kind])
   @@index([ownerDocumentId])
+  @@index([scopeId])
   @@map("connectors")
 }
 
@@ -2534,12 +2564,148 @@ model Connection {
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   connectors Connector[]
+  scopes     ConnectorScope[]
 
   /// One row per installation or grant in a workspace. Token rows carry a
   /// null external_ref, which Postgres never counts as a duplicate.
   @@unique([workspaceId, provider, method, externalRef])
   @@index([credentialId])
   @@map("connections")
+}
+
+/// A repository scope (#1663, doc 91): a namespace — a GitLab group, a GitHub
+/// org or account — bound to a project. It is a parent row, never a second
+/// binding entity: the reconciler creates and pauses one `connectors` row per
+/// repository, and deleting the scope leaves those rows as ordinary
+/// connectors.
+model ConnectorScope {
+  id           String @id @default(uuid()) @db.Uuid
+  workspaceId  String @map("workspace_id") @db.Uuid
+  /// The account the scope reads through; the children inherit it.
+  connectionId String @map("connection_id") @db.Uuid
+  /// ConnectorKind — 'codebase' | 'markdown-git'.
+  kind         String
+  /// Where the children land, exactly as a connector's own destination fields.
+  projectId    String  @map("project_id") @db.Uuid
+  /// No FK, like connectors.parent_id: a page to nest the children under.
+  parentId     String? @map("parent_id") @db.Uuid
+  category     String  @default("other")
+
+  /// ConnectionProvider, derived from the connection. GitHub orgs/users and
+  /// GitLab groups are the two hierarchies that exist.
+  provider  String
+  /// ConnectorScopeType — 'group' | 'org' | 'user'.
+  scopeType String @map("scope_type")
+  /// The phase 1 namespace id: a GitLab full path, a GitHub login.
+  externalId String @map("external_id")
+
+  /// Walk subgroups. A no-op on a GitHub org, which is flat by construction.
+  recursive       Boolean @default(true)
+  /// Globs over the full repository path. Empty include = every repository.
+  include         Json    @default("[]")
+  exclude         Json    @default("[]")
+  includeArchived Boolean @default(false) @map("include_archived")
+  includeForks    Boolean @default(true) @map("include_forks")
+
+  /// The template copied into new children (phase 4). Null = today's derivation.
+  pipeline Json?
+  /// ConnectorScopeSettings: sync mode, conflict policy, interval, ACL mode, subdir.
+  settings Json @default("{}")
+
+  enabled             Boolean   @default(true)
+  syncIntervalMinutes Int?      @map("sync_interval_minutes")
+  /// The reconcile lease, like connector_harvests (session 2.2).
+  lockedAt            DateTime? @map("locked_at") @db.Timestamptz
+  lastReconciledAt    DateTime? @map("last_reconciled_at") @db.Timestamptz
+
+  createdBy String?  @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  connection Connection          @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+  project    Project             @relation(fields: [projectId], references: [id])
+  connectors Connector[]
+  runs       ConnectorScopeRun[]
+
+  /// One scope per namespace and project: two scopes over one group into two
+  /// projects are legitimate; two identical scopes are a mistake.
+  @@unique([connectionId, kind, scopeType, externalId, projectId])
+  @@index([workspaceId])
+  @@index([connectionId])
+  @@index([projectId])
+  @@map("connector_scopes")
+}
+
+/// One reconcile run of a scope. Written by session 2.2 only; the table exists
+/// here so the lease and the history land without a second migration.
+model ConnectorScopeRun {
+  id          String @id @default(uuid()) @db.Uuid
+  scopeId     String @map("scope_id") @db.Uuid
+  workspaceId String @map("workspace_id") @db.Uuid
+  /// 'queued' | 'running' | 'succeeded' | 'failed' (session 2.2).
+  status      String @default("queued")
+  added       Int    @default(0)
+  resumed     Int    @default(0)
+  paused      Int    @default(0)
+  unchanged   Int    @default(0)
+  /// Per-repository errors, and the listing's own failure. Null = none.
+  errors      Json?
+  startedAt   DateTime? @map("started_at") @db.Timestamptz
+  finishedAt  DateTime? @map("finished_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  scope ConnectorScope @relation(fields: [scopeId], references: [id], onDelete: Cascade)
+
+  @@index([scopeId, createdAt])
+  @@map("connector_scope_runs")
+}
+
+/// One approved pipeline plugin (#1710, docs/features/91 § Plugins): a
+/// repository's parser or relation-builder script, published by an admin at
+/// one exact `id@version`. An approved row is immutable — a change is a new
+/// version — and `disabled` is final: a disabled version is never re-enabled.
+///
+/// No FK to `connectors` or `workspaces`, per house policy and on purpose:
+/// `source_repo` is provenance, the connector is where it was found, and
+/// deleting a connector must not delete an approved artifact.
+model ConnectorPlugin {
+  id           String   @id @default(uuid()) @db.Uuid
+  /// No FK, as for every workspace id.
+  workspaceId  String   @map("workspace_id") @db.Uuid
+  /// Dotted, lowercase; `knowledge.` is reserved for the built-ins.
+  pluginId     String   @map("plugin_id")
+  /// Strict `major.minor.patch` — the plugin's generator salt.
+  version      String
+  /// ConnectorPluginKind — 'parser' | 'builder' | 'both'.
+  kind         String
+  /// The validated manifest, exactly as approved.
+  manifest     Json
+  /// The entry file's bytes, capped at 1 MB by the approval service. Nothing
+  /// in this image evaluates them; the QuickJS sandbox is 6.2.
+  artifact     Bytes
+  sizeBytes    Int      @map("size_bytes")
+  /// SHA-256 hex of the artifact.
+  checksum     String
+  /// 'repo' | 'registry'. Every row in phase 6 is `repo`; the approval API
+  /// (#1713) writes the column, and `registry` is the future marketplace
+  /// value.
+  source       String   @default("repo")
+  /// The repository the bytes came from, and the commit they were read at.
+  sourceRepo   String   @map("source_repo")
+  sourceCommit String   @map("source_commit")
+  /// 'approved' | 'disabled', default 'approved'.
+  status       String   @default("approved")
+  /// The admin who published it. No FK, as for every user id.
+  approvedBy   String?  @map("approved_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  /// When `status` moved to `disabled`; null while approved.
+  disabledAt   DateTime? @map("disabled_at") @db.Timestamptz
+
+  /// One workspace approves one version of one plugin, once.
+  @@unique([workspaceId, pluginId, version])
+  @@index([workspaceId, pluginId])
+  @@index([workspaceId, status])
+  @@map("connector_plugins")
 }
 
 /// The identity map between an external item and a page. Without it a second
@@ -2681,6 +2847,11 @@ model CodeFile {
   headSha     String?  @map("head_sha")
   /// Repo-relative; includes files the archive skipped for size or for being binary.
   path        String
+  /// The names this file exports at the head, by each language's own rule
+  /// (`default` dropped, a `.vue`/`.svelte` file contributing its basename).
+  /// Filled by the imports parser on every pull; the symbol-mentions builder
+  /// reads it, and an empty array means "nothing this page could name" (#1708).
+  exports     String[] @default([])
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   connector Connector @relation(fields: [connectorId], references: [id], onDelete: Cascade)

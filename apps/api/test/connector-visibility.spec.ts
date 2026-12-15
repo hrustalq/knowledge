@@ -7,6 +7,7 @@ import { ConnectorItemsService } from '../src/connectors/connector-items.service
 import { withVisibleWarnings } from '../src/connectors/run-visibility.js';
 import type { Principal } from '../src/auth/principal.js';
 import { noAuthPolicy } from './auth-policy-fakes.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * #555: the connector routes follow the connector's project visibility, as the
@@ -60,9 +61,11 @@ function permissionsAs(role: string, grantedPb: boolean) {
   };
   const service = new PermissionService(
     prisma as never,
-    new AccessService(prisma as never, noAuthPolicy),
+    new AccessService(prisma as never, noAuthPolicy, noAccessCache()),
     { record: vi.fn(async () => undefined) } as never,
     { get: () => 5000 } as never,
+    {} as never,
+    noAccessCache(),
   );
   return { service, prisma };
 }

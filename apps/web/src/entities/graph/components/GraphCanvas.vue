@@ -13,6 +13,7 @@ import { useRouter } from 'vue-router'
 import { useMediaQuery } from '@vueuse/core'
 import { toast } from 'vue-sonner'
 import { Minus, Plus, Scan } from 'lucide-vue-next'
+import { errorText } from '@knowledge/utils/error-text'
 import { api } from '@/shared/api/queries'
 import { hydration } from '@/shared/utils/hydration'
 import { Skeleton } from '@knowledge/ui/skeleton'
@@ -62,7 +63,7 @@ async function openOperation(key: string) {
     if (operations[0]) await router.push(operationHref(operations[0]))
     else toast(t('apiLink.gone'), { description: key })
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : String(e))
+    toast.error(errorText(e))
   }
 }
 

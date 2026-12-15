@@ -11,6 +11,7 @@ import {
   type SuggestGlossaryTermsResponse,
   termPattern,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ActivityService } from '../activity/activity.service.js';
 import { DocumentsService } from '../documents/documents.service.js';
@@ -358,7 +359,7 @@ export class GlossaryService {
       suggestions.push({
         term,
         aliases: normalizeAliases(
-          Array.isArray(proposal.aliases) ? proposal.aliases.filter((a): a is string => typeof a === 'string') : [],
+          stringArray(proposal.aliases),
           term,
         ),
         definition,
@@ -527,7 +528,7 @@ const nameLock = (workspaceId: string, projectId: string | null) => `glossary-na
 
 /** `aliases` is Json (the schema uses no Postgres arrays) — read it defensively. */
 export function readAliases(raw: unknown): string[] {
-  return Array.isArray(raw) ? raw.filter((a): a is string => typeof a === 'string') : [];
+  return stringArray(raw);
 }
 
 /**

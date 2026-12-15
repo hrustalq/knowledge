@@ -18,11 +18,18 @@ import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
-import { BookOpenText, CircleAlert, GitPullRequest, Link2, RefreshCw, ScrollText, Send, ShieldCheck, Tag } from 'lucide-vue-next'
-import { CHANGELOG_CONFIG_KEY, connectorKindInfo, wikiEnabled } from '@knowledge/contracts'
+import { BookOpenText, CircleAlert, GitPullRequest, Link2, RefreshCw, ScrollText, Send, ShieldCheck, Tag, Workflow } from 'lucide-vue-next'
+import { CHANGELOG_CONFIG_KEY, connectorKindInfo, pipelineFromConfig, wikiEnabled } from '@knowledge/contracts'
 import type {
+  ConnectorConflictPolicy,
+  ConnectorPipeline,
+  ConnectorPipelineEffectiveResponse,
   ConnectorResponse,
+  ConnectorScopeResponse,
+  ConnectorScopeSummary,
+  ConnectorSyncMode,
   ListConnectorLinksResponse,
+  ListConnectorPluginsResponse,
   ListConnectorRunsResponse,
 } from '@knowledge/contracts'
 import { apiInfiniteQueryOptions, apiQueryOptions, useApiMutation } from '@/shared/api/queries'
@@ -48,12 +55,13 @@ import ConnectorTrackerSettings from '@/modules/connectors/components/ConnectorT
 import GithubAccessCard from '@/modules/connectors/components/GithubAccessCard.vue'
 import FigmaAccessCard from '@/modules/connectors/components/FigmaAccessCard.vue'
 import ConnectorGuidanceCard from '@/modules/connectors/components/ConnectorGuidanceCard.vue'
+import { PipelineEditor, PipelineEffectiveView, PluginCandidatesCard } from '@/entities/connector'
 import { RUN_STATUS_CLASS, RUN_STATUS_LABEL } from '@/modules/connectors/model/connector-ui'
 import { usePermission } from '@/stores/permissions'
-import { relativeTime } from '@/shared/api/api'
+import { getWorkspaceId, relativeTime } from '@/shared/api/api'
 import { formatDateTime } from '@/shared/utils/format'
 
-type TabKey = 'work-items' | 'tracker' | 'wiki' | 'releases' | 'links' | 'runs' | 'access'
+type TabKey = 'work-items' | 'tracker' | 'wiki' | 'releases' | 'links' | 'runs' | 'access' | 'pipeline'
 
 const route = useRoute()
 const { t } = useI18n()
@@ -66,6 +74,33 @@ const detail = useQuery(
   computed(() => apiQueryOptions('/v1/connectors/{id}', { path: { id: connectorId.value } })),
 )
 const connector = computed(() => (detail.data.value as ConnectorResponse | undefined)?.connector)
+
+/**
+ * The scope a reconcile discovered this connector through (#1690). The rail's
+ * card reads the scope itself: its settings are what the children it creates
+ * get, and nothing on the connector can stand in for them. Enabled only when
+ * scoped, and only for an admin — the route is admin-only, like the rest of a
+ * scope's configuration.
+ */
+const scope = useQuery(
+  computed(() => ({
+    ...apiQueryOptions('/v1/scopes/{id}', { path: { id: connector.value?.scopeId ?? '' } }),
+    enabled: canManage.value && connector.value?.scopeId !== null && connector.value?.scopeId !== undefined,
+  })),
+)
+const inherit = computed<ConnectorScopeSummary | null>(() => (scope.data.value as ConnectorScopeResponse | undefined)?.scope ?? null)
+
+/** The scope's own words for the settings it hands its children — the same keys the setup form's selects use. */
+const SYNC_MODE_LABEL: Record<ConnectorSyncMode, string> = {
+  auto: 'connectors.syncModeAuto',
+  review: 'connectors.syncModeReview',
+  step: 'connectors.syncModeStep',
+}
+const CONFLICT_LABEL: Record<ConnectorConflictPolicy, string> = {
+  manual: 'connectors.conflictManual',
+  'external-wins': 'connectors.conflictExternal',
+  'local-wins': 'connectors.conflictLocal',
+}
 
 /**
  * Work items are only a thing on a connector whose kind has them, so the tab
@@ -93,6 +128,11 @@ const tabs = computed<PageTab<TabKey>[]>(() => {
   list.push({ key: 'runs', label: t('connectors.tabRuns'), icon: ScrollText })
   // Access mirroring (#76): an admin's setting, so an admin's tab.
   if (canManage.value) list.push({ key: 'access', label: t('connectors.tabAccess'), icon: ShieldCheck })
+  // The pipeline editor (#1737): a codebase connector's, and an admin's — it
+  // decides what the next run derives, and a plugin approval is admin-only.
+  if (connector.value?.kind === 'codebase' && canManage.value) {
+    list.push({ key: 'pipeline', label: t('connectors.tabPipeline'), icon: Workflow })
+  }
   return list
 })
 const tab = usePageTabs<TabKey>(tabs, 'links')
@@ -126,6 +166,80 @@ const runRows = computed(() =>
 
 function nextPage(query: typeof links | typeof runs) {
   if (query.hasNextPage.value && !query.isFetchingNextPage.value) void query.fetchNextPage()
+}
+/* ---------------------------------------------------------------- pipeline */
+const workspaceId = getWorkspaceId()
+const pipelineTab = computed(
+  () => tab.value === 'pipeline' && connector.value?.kind === 'codebase' && canManage.value,
+)
+const effective = useQuery(
+  computed(() => ({
+    ...apiQueryOptions('/v1/connectors/{id}/pipeline/effective', { path: { id: connectorId.value } }),
+    enabled: pipelineTab.value,
+  })),
+)
+const effectiveData = computed(() => effective.data.value as ConnectorPipelineEffectiveResponse | undefined)
+/** The editor's plugin options: the workspace registry, approved only. */
+const plugins = useQuery(
+  computed(() => ({
+    ...apiQueryOptions('/v1/connector-plugins', { query: { workspaceId } }),
+    enabled: pipelineTab.value,
+    // A deployment without CONNECTOR_PLUGIN_SCRIPTS answers 404; the editor
+    // then simply has no plugins to offer, so no retry and no error banner.
+    retry: false,
+  })),
+)
+const approvedPlugins = computed(() =>
+  ((plugins.data.value as ListConnectorPluginsResponse | undefined)?.plugins ?? []).filter(
+    (plugin) => plugin.status === 'approved',
+  ),
+)
+/**
+ * The document the editor opens: the stored pipeline, or the legacy
+ * derivation from `config` for a connector that never saved one (#1694).
+ */
+const basePipeline = computed<ConnectorPipeline>(() => {
+  const stored = effectiveData.value?.stored
+  if (stored) return stored
+  return pipelineFromConfig(connector.value?.config)
+})
+/** A scoped child that has not overridden its pipeline yet (#1736). */
+const pipelineInherited = computed(
+  () => connector.value?.scopeId !== null && connector.value?.scopeId !== undefined && connector.value.pipelineInherited,
+)
+const savePipelineMutation = useApiMutation('put', '/v1/connectors/{id}/pipeline', {
+  invalidates: () => [['/v1/connectors'], ['/v1/connectors/{id}/pipeline/effective']],
+})
+/**
+ * The generated client types the DTO's `pipeline` as a plain record (the API
+ * validates it by hand); the contract type is the narrower one.
+ */
+function pipelineBody(pipeline: ConnectorPipeline): Record<string, unknown> {
+  return pipeline as unknown as Record<string, unknown>
+}
+async function savePipeline(pipeline: ConnectorPipeline) {
+  try {
+    await savePipelineMutation.mutateAsync({ path: { id: connectorId.value }, body: { pipeline: pipelineBody(pipeline) } })
+    toast.success(t('connectors.pipeline.saved'))
+  } catch (e) {
+    toast.error(errorMessage(e, t))
+  }
+}
+/**
+ * Take the child's own copy of what runs today. The server marks
+ * `pipelineInherited = false` on any `PUT :id/pipeline`, so saving the current
+ * document is the override.
+ */
+async function overridePipeline() {
+  try {
+    await savePipelineMutation.mutateAsync({
+      path: { id: connectorId.value },
+      body: { pipeline: pipelineBody(basePipeline.value) },
+    })
+    toast.success(t('connectors.pipeline.overridden'))
+  } catch (e) {
+    toast.error(errorMessage(e, t))
+  }
 }
 
 const sync = useApiMutation('post', '/v1/connectors/{id}/sync', {
@@ -172,6 +286,17 @@ watch(connectorId, () => {
     <template #status>
       <Badge variant="outline">{{ connectorKindInfo(connector.kind)?.label ?? connector.kind }}</Badge>
       <Badge v-if="!connector.enabled" variant="outline">{{ t('connectors.disabled') }}</Badge>
+      <!-- Provenance (#1690): the same two badges the list carries, so the page says
+           what the row said before it was opened. -->
+      <Badge
+        v-if="connector.scopeId !== null"
+        variant="outline"
+        :title="connector.scopeName ?? undefined"
+        :aria-label="t('connectors.scopes.badgeAria', { scope: connector.scopeName ?? '' })"
+      >
+        {{ t('connectors.scopes.badge') }}
+      </Badge>
+      <Badge v-if="connector.scopePaused" variant="outline">{{ t('connectors.scopes.paused') }}</Badge>
     </template>
 
     <template #actions>
@@ -257,6 +382,43 @@ watch(connectorId, () => {
           </p>
         </div>
 
+        <!-- What a reconcile supplies, read from the scope itself (#1690). The
+             pipeline half of inheritance — its Override — lives in the Pipeline tab (#1737). -->
+        <div v-if="canManage && connector.scopeId !== null && inherit" class="rounded-lg border p-4">
+          <h2 class="mb-3 text-sm font-medium">{{ t('connectors.scopes.inherited', { scope: connector.scopeName ?? inherit.externalId }) }}</h2>
+          <dl class="space-y-2 text-sm">
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t('connectors.syncMode') }}</dt>
+              <dd>{{ t(SYNC_MODE_LABEL[inherit.settings.syncMode]) }}</dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t('connectors.conflict') }}</dt>
+              <dd>{{ t(CONFLICT_LABEL[inherit.settings.conflict]) }}</dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t('connectors.acl.title') }}</dt>
+              <dd>{{ t(`connectors.acl.mode.${inherit.settings.aclMode}`) }}</dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t('connectors.scopes.subdir') }}</dt>
+              <dd class="min-w-0 truncate font-mono text-xs" :title="inherit.settings.subdir ?? undefined">
+                {{ inherit.settings.subdir ?? t('connectors.scopes.subdirRoot') }}
+              </dd>
+            </div>
+            <div class="flex justify-between gap-3">
+              <dt class="text-muted-foreground">{{ t('connectors.fieldSchedule') }}</dt>
+              <dd>
+                {{
+                  inherit.syncIntervalMinutes
+                    ? t('connectors.everyMinutes', { count: inherit.syncIntervalMinutes }, inherit.syncIntervalMinutes)
+                    : t('connectors.manualOnly')
+                }}
+              </dd>
+            </div>
+          </dl>
+          <p class="text-muted-foreground mt-3 text-xs">{{ t('connectors.scopes.inheritedHint') }}</p>
+        </div>
+
         <GithubAccessCard v-if="canManage && onGithub" :connector-id="connectorId" />
         <FigmaAccessCard v-if="canManage && connector.kind === 'figma'" :connector="connector" />
         <ConnectorGuidanceCard v-if="canManage && isRepository" :connector-id="connectorId" />
@@ -276,6 +438,39 @@ watch(connectorId, () => {
       <ConnectorReleases v-else-if="tab === 'releases'" :connector-id="connectorId" />
       <ConnectorAccessMirroring v-else-if="tab === 'access'" :connector-id="connectorId" />
       <ConnectorTrackerSettings v-else-if="tab === 'tracker' && connector" :connector="connector" />
+      <div v-else-if="tab === 'pipeline'" class="space-y-6">
+        <PageState v-if="effective.isPending.value" state="loading" />
+        <PageState v-else-if="effective.isError.value" state="error" :error="effective.error.value" />
+        <template v-else>
+          <!-- Inheritance (#1736): a scoped child runs the scope's pipeline until a
+               person overrides it; Override saves today's document as its own. -->
+          <div v-if="pipelineInherited" class="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+            <div class="min-w-0">
+              <Badge variant="outline">
+                {{ t('connectors.scopes.inherited', { scope: connector.scopeName ?? connector.scopeId ?? '' }) }}
+              </Badge>
+              <p class="text-muted-foreground mt-1 text-xs">{{ t('connectors.pipeline.inheritedHint') }}</p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              :disabled="savePipelineMutation.isPending.value"
+              @click="overridePipeline"
+            >
+              {{ t('connectors.pipeline.override') }}
+            </Button>
+          </div>
+          <PipelineEditor
+            :pipeline="basePipeline"
+            :plugins="approvedPlugins"
+            :disabled="pipelineInherited"
+            :saving="savePipelineMutation.isPending.value"
+            @save="savePipeline"
+          />
+          <PipelineEffectiveView v-if="effectiveData" :response="effectiveData" />
+          <PluginCandidatesCard :connector-id="connectorId" />
+        </template>
+      </div>
 
       <div v-else-if="tab === 'links'">
         <PageState v-if="links.isPending.value" state="loading" />

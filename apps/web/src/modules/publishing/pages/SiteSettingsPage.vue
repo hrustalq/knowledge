@@ -35,6 +35,7 @@ import {
   type SiteVersionKind,
   type SiteVersionSummary,
 } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/client'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
@@ -269,7 +270,7 @@ function saveTheme() {
         font: theme.font,
         showLogo: theme.showLogo,
         headerLinks: theme.headerLinks.map((l) => ({ label: l.label.trim(), url: l.url.trim() })),
-        footerText: theme.footerText.trim() || null,
+        footerText: blankToNull(theme.footerText),
       },
     },
     'site.saved',
@@ -289,7 +290,7 @@ async function addVersion() {
         name: versionForm.name.trim(),
         ...(versionForm.slug.trim() ? { slug: versionForm.slug.trim() } : {}),
         kind: versionForm.kind,
-        sourceBranch: versionForm.sourceBranch.trim() || null,
+        sourceBranch: blankToNull(versionForm.sourceBranch),
       },
     })
     Object.assign(versionForm, { name: '', slug: '', sourceBranch: '' })

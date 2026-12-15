@@ -38,7 +38,8 @@
       "truncated": "This module has {total} source files; its API surface was read from the first {limit}.",
       "modulesOmitted": "{count} module(s) beyond the configured limit are not documented. Raise the module limit to include them.",
       "indexFailed": "The code-usage index could not be updated, so it still describes the previous pull: {error}",
-      "edgesFailed": "Component usage edges could not be rebuilt, so the graph still shows the previous ones: {error}"
+      "edgesFailed": "Component usage edges could not be rebuilt, so the graph still shows the previous ones: {error}",
+      "builderFailed": "Builder {builder} was skipped: {error}"
     },
     "wiki": {
       "configInvalid": "The repository's .knowledge/wiki.yml was ignored and the defaults applied: {errors}",
@@ -50,6 +51,35 @@
       "truncated": "This release has {total} commits; the page lists the newest {limit}.",
       "tagNotFound": "The tag {tag} is no longer in the repository, so its release notes could not be generated.",
       "unavailable": "Release history could not be read: {error}"
+    },
+    "pipeline": {
+      "duplicateUnit": "{unit} was emitted by both {first} and {second}; the first parser's page was kept.",
+      "parserDegraded": "{parser} did not run, so its pages were left out: {error}"
+    },
+    "pipelineSteering": {
+      "invalid": "{path} was not applied ({reason}); the connector's own pipeline runs.",
+      "unknownId": "{slot} entry {id} in {path} is neither a built-in nor a plugin id; ignored.",
+      "notSelected": "{slot} entry {id} in {path} was refused: this connector does not select it.",
+      "pluginNotAllowed": "{slot} entry {id} in {path} was refused: this connector does not let the repository choose plugins.",
+      "builtInVersion": "{slot} entry {id} in {path} names a version; a built-in keeps the catalogue's version.",
+      "pluginVersion": "{slot} entry {id} in {path} has a version that is not major.minor.patch; the newest approved version is used instead.",
+      "pluginVersionLocked": "{slot} entry {id} in {path} names another version, but this connector already pinned one; the connector's version wins.",
+      "duplicate": "{slot} entry {id} appears twice in {path}; the first entry wins.",
+      "pluginNotApproved": "{id} was named by {path} but did not run: this workspace has no approved version of that plugin.",
+      "disableNotPermitted": "{id} is required and cannot be disabled by {path}; it stays selected."
+    },
+    "plugins": {
+      "found": "{count} plugin(s) found in .knowledge/plugins: {installed} installed, {notInstalled} not installed.",
+      "packageInstalled": "{id}@{version} ({kind}) - entry sha256 {sha256} - installed.",
+      "packageNotInstalled": "{id}@{version} ({kind}) - entry sha256 {sha256} - not installed.",
+      "packageManifestInvalid": "{id} - the plugin manifest was refused: {reason}.",
+      "packageEntryMissing": "{id}@{version} ({kind}) - the entry file {entry} is not in the repository.",
+      "packageEntrySkipped": "{id}@{version} ({kind}) - the entry file {entry} was skipped by the archive loader: too large, binary or empty.",
+      "scanFailed": "The plugin scan could not complete and was skipped: {error}",
+      "refusedGateOff": "{id}@{version} was named by the pipeline but did not run: plugin scripts are disabled on this deployment.",
+      "refusedNotApproved": "{id}@{version} was named by the pipeline but did not run: this workspace has no approved version of that plugin (unknown id, or the version is disabled).",
+      "refusedKindMismatch": "{id}@{version} was named by the pipeline but did not run: it is a {kind} plugin and the pipeline selects it in the {slot} slot.",
+      "runFailed": "{id}@{version} was named by the pipeline but did not run ({failure}): {reason}."
     },
     "apiSpec": {
       "bundled": "Relative $ref files were bundled into this one document.",

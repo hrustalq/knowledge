@@ -3,7 +3,7 @@ import type { Connector } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CodeImportIndex } from './adapters/connector.types.js';
 
-/** Rows per insert: six bind parameters each keeps a batch far below Postgres's 65 535. */
+/** Rows per insert: seven bind parameters each keeps a batch far below Postgres's 65 535. */
 const INSERT_BATCH = 5_000;
 
 /** A repository of a few thousand files writes tens of thousands of rows; the default 5 s is too tight. */
@@ -39,12 +39,15 @@ export class CodeImportsService {
       names: edge.names,
     }));
     // An adapter that cannot list its files leaves the previous list alone
-    // rather than claiming every declared path vanished.
+    // rather than claiming every declared path vanished; its export map is
+    // ignored with it, because there is no row to hang the names on.
+    const exported = new Map((index.exports ?? []).map((entry) => [entry.path, entry.names] as const));
     const files = index.files?.map((path) => ({
       connectorId: connector.id,
       workspaceId: connector.workspaceId,
       headSha: index.headSha,
       path,
+      exports: exported.get(path) ?? [],
     }));
     await this.prisma.$transaction(
       async (tx) => {

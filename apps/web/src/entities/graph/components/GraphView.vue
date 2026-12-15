@@ -13,6 +13,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
 import type { DocumentGraphResponse } from '@knowledge/contracts'
+import { errorText } from '@knowledge/utils/error-text'
 import { fetchApi } from '@/shared/api/queries'
 import { Label } from '@knowledge/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
@@ -88,7 +89,7 @@ async function load() {
       query: { depth: String(depth.value) },
     })
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    error.value = errorText(e)
   }
 }
 

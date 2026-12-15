@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type ApiKey } from '@prisma/client';
 import { INSTALL_KEY_TTL_MINUTES, apiKeyScopeOf, keyToolsetsOf, type ApiKeyInfo, type CreateApiKeyResponse, type ListApiKeysResponse } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { Principal } from './principal.js';
 import type { CreateApiKeyDto } from './api-keys.dto.js';
@@ -233,6 +234,6 @@ function toInfo(row: ApiKey): ApiKeyInfo {
 /** `api_keys.project_ids` as a pin: a non-empty list of ids, or null for every project. */
 export function projectPinOf(stored: Prisma.JsonValue | null): string[] | null {
   if (!Array.isArray(stored)) return null;
-  const ids = stored.filter((v): v is string => typeof v === 'string');
+  const ids = stringArray(stored);
   return ids.length ? ids : null;
 }

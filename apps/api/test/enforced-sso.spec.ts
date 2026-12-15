@@ -20,6 +20,7 @@ import { FeaturesService } from '../src/auth/features.service.js';
 import { AuthGuard } from '../src/auth/auth.guard.js';
 import { TokenAuthService } from '../src/auth/token-auth.service.js';
 import { PermissionService } from '../src/permissions/permission.service.js';
+import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
 import { AuthPolicyService, policyFailure } from '../src/auth/auth-policy.service.js';
 import { AuthFlowService } from '../src/auth/auth-flow.service.js';
 import { hashPassword } from '../src/auth/password.js';
@@ -29,6 +30,7 @@ import { proveDomain } from '../src/auth/sso/sso-dns.js';
 import { SsoMaintenanceSweeper } from '../src/auth/sso/sso-maintenance.sweeper.js';
 import { LiveGateway } from '../src/events/live.gateway.js';
 import { ENFORCING_PROVIDER, enforcingPolicy, policyByWorkspace } from './auth-policy-fakes.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * Enforced SSO (#75 phase 4). What is pinned:
@@ -107,7 +109,7 @@ function accessWith(policy: AuthPolicyService, role: string | null = 'viewer') {
     workspaceMember: { findUnique: vi.fn(async () => (role ? { role, trustedOperator: false } : null)) },
     workspace: { findUnique: vi.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id })) },
   };
-  return new AccessService(prisma as never, policy);
+  return new AccessService(prisma as never, policy, noAccessCache());
 }
 
 describe('AccessService.requireRole under enforced SSO', () => {
@@ -246,6 +248,8 @@ describe('enforced SSO through the real transports (#75 criterion 11)', () => {
         { provide: PermissionService, useValue: {} },
         // The probe route belongs to no section (#604), so the toggles are never read.
         { provide: FeaturesService, useValue: {} },
+        // The probe declares no @Policy (#1651); the registry is here because the guard injects it.
+        { provide: AccessPolicyRegistry, useValue: { run: vi.fn() } },
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: AclGuard },
       ],

@@ -8,6 +8,7 @@ import { PermissionService } from '../src/permissions/permission.service.js';
 import { CAPTURE_TOOLS, WRITE_TOOLS } from '../src/mcp/mcp-tools.js';
 import type { AccessScope } from '../src/permissions/access-scope.js';
 import { GitAccessService } from '../src/git/git-access.service.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * History audience (#958): with `history_audience: editors` a caller below
@@ -42,7 +43,7 @@ function permissions(audience: 'everyone' | 'editors') {
     },
   };
   const editing = { policy: vi.fn(async () => ({ historyAudience: { effective: audience } })) };
-  const service = new PermissionService(prisma as never, {} as never, {} as never, {} as never, editing as never);
+  const service = new PermissionService(prisma as never, {} as never, {} as never, {} as never, editing as never, noAccessCache());
   const levelFor = vi.spyOn(service, 'levelFor');
   return { service, levelFor, prisma };
 }

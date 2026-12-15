@@ -11,6 +11,7 @@ import {
   FEATURE_META,
   HISTORY_META,
   PLATFORM_ADMIN_META,
+  POLICY_META,
   PUBLIC_META,
   READ_KEY_OK_META,
   SESSION_ONLY_META,
@@ -22,6 +23,7 @@ import { AccessService } from './access.service.js';
 import { FeaturesService } from './features.service.js';
 import { type WorkspaceFeature, UUID_RE } from '@knowledge/contracts';
 import { PermissionService, type AccessResource, type BranchRefs } from '../permissions/permission.service.js';
+import { AccessPolicyRegistry, type PolicyName } from '../permissions/access-policy.js';
 import { isPlatformAdmin, type Principal } from './principal.js';
 import { t } from '../i18n/t.js';
 import { bindTrace } from '@knowledge/observability';
@@ -74,6 +76,7 @@ export class AclGuard implements CanActivate {
     private readonly access: AccessService,
     private readonly permissions: PermissionService,
     private readonly features: FeaturesService,
+    private readonly policies: AccessPolicyRegistry,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -158,6 +161,25 @@ export class AclGuard implements CanActivate {
       } else if (spec.source === 'assistant-message') {
         await this.access.requireOwnThread(principal, { messageId: req.params.id });
       }
+    }
+    // Route-declared conditional checks (#1651): after the check that proves
+    // membership (and connector/thread visibility), before the feature gate and
+    // history. Skipped under AUTH_MODE=none: dev has full access and returned
+    // above, exactly as the inline checks it replaces were no-ops there.
+    const declared = this.reflector.getAllAndOverride<PolicyName[] | undefined>(POLICY_META, [ctx.getHandler(), ctx.getClass()]);
+    if (declared?.length) {
+      const policyCtx = {
+        principal,
+        req,
+        workspaceId,
+        ...(resource ? { resource } : {}),
+        params: req.params ?? {},
+        body: req.body,
+        query: req.query,
+        access: this.access,
+        permissions: this.permissions,
+      };
+      for (const name of declared) await this.policies.run(name, policyCtx);
     }
     // After the membership check, so a 404 here tells only a member that the section is off.
     if (feature) await this.features.require(workspaceId, feature);

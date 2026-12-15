@@ -1,5 +1,6 @@
 import { load as parseYaml } from 'js-yaml';
 import type { StructuralChange, StructuralDiff } from '@knowledge/contracts';
+import { isRecord } from '@knowledge/utils/is-record';
 import { parseMarkdown } from '../common/frontmatter.js';
 
 /**
@@ -39,7 +40,7 @@ export function structuralDiff(
 function walk(path: string, before: unknown, after: unknown, out: StructuralChange[]): void {
   if (deepEqual(before, after)) return;
 
-  if (isPlainObject(before) && isPlainObject(after)) {
+  if (isRecord(before) && isRecord(after)) {
     const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
     for (const key of [...keys].sort()) {
       const childPath = path ? `${path}.${key}` : key;
@@ -64,13 +65,10 @@ function walk(path: string, before: unknown, after: unknown, out: StructuralChan
   out.push({ path, kind: 'changed', before, after });
 }
 
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
 
 function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  if (isPlainObject(a) && isPlainObject(b)) {
+  if (isRecord(a) && isRecord(b)) {
     const ka = Object.keys(a);
     const kb = Object.keys(b);
     if (ka.length !== kb.length) return false;

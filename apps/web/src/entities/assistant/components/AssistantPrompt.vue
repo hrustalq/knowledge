@@ -28,6 +28,7 @@ import { ArrowRight, Check, Sparkles, Wand2 } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantPrompt, AssistantPromptField } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import type { FlowStep } from '@/entities/assistant/model/flow-steps'
 import { blankValues, submitOnEnter, type PromptValues } from '@/entities/assistant/model/prompt-values'
 import PromptFields from '@/entities/assistant/components/PromptFields.vue'
@@ -247,7 +248,7 @@ function flowAnswer(): AssistantFlowAnswer | undefined {
   const extra = other.value.trim()
   const value = Array.isArray(v)
     ? [...v, ...(extra ? [extra] : [])]
-    : extra || String(v ?? '').trim() || null
+    : extra || blankToNull(String(v ?? ''))
   return { flow: f.flow, questionId: f.questionId, value }
 }
 

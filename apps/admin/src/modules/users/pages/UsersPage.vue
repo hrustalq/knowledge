@@ -82,7 +82,12 @@ const fields = computed<FilterField[]>(() => [
 
 const accessors: FilterAccessors<UserSummary> = {
   // Active/disabled is one axis, platform admin and "never signed in" are others: status is multi-valued.
-  status: (u) => [u.disabled ? 'disabled' : 'active', ...(u.isAdmin ? ['admin'] : []), ...(u.lastSignInAt ? [] : ['never'])],
+  status: (u) => {
+    const status = [u.disabled ? 'disabled' : 'active']
+    if (u.isAdmin) status.push('admin')
+    if (!u.lastSignInAt) status.push('never')
+    return status
+  },
   role: (u) => u.memberships.map((m) => m.role),
   workspace: (u) => u.memberships.map((m) => m.workspaceId),
   text: (u) => [u.displayName, u.email],
@@ -103,9 +108,9 @@ const creating = ref(false)
 async function create() {
   creating.value = true
   try {
-    const user = await api.post('/v1/users', {
-      body: { email: email.value, displayName: name.value, ...(password.value ? { password: password.value } : {}) },
-    })
+    const body: { email: string; displayName: string; password?: string } = { email: email.value, displayName: name.value }
+    if (password.value) body.password = password.value
+    const user = await api.post('/v1/users', { body })
     toast.success(password.value ? t('admin.users.created', { email: user.email }) : t('admin.users.invited', { email: user.email }))
     createOpen.value = false
     email.value = name.value = password.value = ''

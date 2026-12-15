@@ -11,6 +11,7 @@ import {
   Query,
   Res,
 } from '@nestjs/common';
+import { errorText } from '@knowledge/utils/error-text';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
 import { ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -249,7 +250,7 @@ export class AssistantController {
     try {
       await this.assistant.streamMessage(id, dto, principal, emit, cancel.signal);
     } catch (err) {
-      this.logger.warn(`Assistant stream failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.logger.warn(`Assistant stream failed: ${errorText(err)}`);
       emit({ type: 'error', error: streamErrorPayload(err, `/v1/assistant/threads/${id}/messages/stream`) });
     } finally {
       if (open) res.end();

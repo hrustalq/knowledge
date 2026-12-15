@@ -34,6 +34,7 @@ make dev-mcp            # MCP server on stdio (knowledge_* tools); the API also 
 make dev-learner        # the learner (#305); idles unless LEARNER_ENABLED=true
 make dev-git            # the git remote (#636) on :3002; 404s unless GIT_REMOTE_ENABLED=true
 
+make lint-conditionals-baseline # shrink fixed conditional-style entries; never adds violations
 make verify             # PRE-PUSH GATE: db-generate + lint + typecheck + deps + test (no build)
 make check              # CI GATE: lint + typecheck + deps + test + build + web bundle budget
 make deps               # dependency-cruiser: process boundaries, layering, cycles, buildless rules

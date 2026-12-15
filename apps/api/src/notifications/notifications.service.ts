@@ -23,7 +23,6 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { isDevActor } from '../activity/actor.js';
 import { parseUserMentions } from '../documents/mentions.js';
 import { t } from '../i18n/t.js';
-import { WORKSPACE_READER } from '../auth/principal.js';
 import { workspaceOwnerOf } from '../auth/workspace-sources.js';
 import { canSee, canSeeProject, type AccessScope } from '../permissions/access-scope.js';
 import { whoCanOpen, type AccessResource } from '../permissions/acl-read.js';

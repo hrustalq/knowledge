@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseConventionalCommit } from '@knowledge/contracts';
+import { parseConventionalCommit, pipelineFromConfig } from '@knowledge/contracts';
 
 /**
  * Release notes for the repo wiki (docs/features/46): conventional commit
@@ -194,17 +194,21 @@ describe('history helpers', () => {
   });
 });
 
-const ctxFor = (config: Record<string, unknown>, userId: string | null = 'u1') => ({
-  connectorId: 'c1',
-  workspaceId: 'w1',
-  config: { repoUrl: 'https://github.com/acme/demo', branch: 'main', ...config },
-  credential: null,
-  onStage: async () => undefined,
-  debug: () => undefined,
-  allowPrivate: false,
-  userId,
-  locale: 'en' as const,
-});
+const ctxFor = (config: Record<string, unknown>, userId: string | null = 'u1') => {
+  const settings = { repoUrl: 'https://github.com/acme/demo', branch: 'main', ...config };
+  return {
+    connectorId: 'c1',
+    workspaceId: 'w1',
+    config: settings,
+    pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig(settings).parsers },
+    credential: null,
+    onStage: async () => undefined,
+    debug: () => undefined,
+    allowPrivate: false,
+    userId,
+    locale: 'en' as const,
+  };
+};
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 

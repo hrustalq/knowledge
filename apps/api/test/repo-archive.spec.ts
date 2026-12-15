@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pipelineFromConfig } from '@knowledge/contracts';
 
 /**
  * Branch resolution and 404 classification (#28).
@@ -40,13 +41,15 @@ const mockFetch = vi.mocked(safeFetch);
  * keeps them from leaking across cases.
  */
 function ctx(config: Record<string, string>) {
+  const settings = { ...config };
   return {
     connectorId: 'c1',
     workspaceId: 'w1',
     // Copied, never shared: both caches in repo-archive are keyed on this
     // object's identity, so reusing one literal across cases would let a
     // resolved branch leak into the next test.
-    config: { ...config },
+    config: settings,
+    pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig(settings).parsers },
     credential: null as string | null,
     onStage: async () => undefined,
     debug: () => undefined,

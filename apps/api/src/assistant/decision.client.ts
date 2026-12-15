@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DECISION_DEFAULT_MODEL, type AiUsageOperation, type DecisionSite } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import type { Env } from '../config/env.js';
 import { AiConfigService, type ResolvedAiConfig } from '../ai/ai-config.service.js';
 import type { CostAmount } from '@knowledge/contracts';
@@ -108,7 +109,7 @@ export class DecisionClient {
       this.bill(call, served, promptTokens, cost, startedAt, true);
       return p;
     } catch (err) {
-      this.bill(call, served, promptTokens, cost, startedAt, false, err instanceof Error ? err.message : String(err));
+      this.bill(call, served, promptTokens, cost, startedAt, false, errorText(err));
       throw upstreamException(this.logger, 'Decision', err, err instanceof DecisionHttpError ? err : null);
     }
   }

@@ -10,7 +10,7 @@ import {
   type WorkspaceAction,
   type WorkspaceRole,
 } from '@knowledge/contracts';
-import { ACCESS_META, PLATFORM_ADMIN_META, type AccessSpec } from '../src/auth/access.decorator.js';
+import { ACCESS_META, PLATFORM_ADMIN_META, POLICY_META, type AccessSpec } from '../src/auth/access.decorator.js';
 import { CACHE_POLICY_META } from '../src/common/http-cache.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
@@ -27,6 +27,7 @@ import { ProjectsController } from '../src/projects/projects.controller.js';
 import { SearchController } from '../src/search/search.controller.js';
 import { WorkspacesController } from '../src/workspaces/workspaces.controller.js';
 import { noAuthPolicy } from './auth-policy-fakes.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * The permission catalogue (#1296): what `GET /v1/me/permissions` answers must
@@ -101,7 +102,7 @@ const RESOURCE_ROUTES: Record<Exclude<ResourceAction, 'project:manage-settings'>
   'document:manage': () => AccessController.prototype.updateDocumentAccess,
   // @History(): requireHistory on the page.
   'document:history': () => DocumentsController.prototype.listRevisions,
-  // The handler asks requireLevel(manage).
+  // `document-publish-manage` asks manage on the page (#1651).
   'document:publish': () => DocumentsController.prototype.publish,
   // The guard holds `branch` to edit (requireBranches).
   'branch:edit': () => DocumentsController.prototype.createRevision,
@@ -130,9 +131,11 @@ describe('each resource action agrees with its route', () => {
     });
   }
 
-  it('project:manage-settings is the guard of the routes that ask requireProjectManage', () => {
+  it('project:manage-settings is the guard of the routes that run the project-manage policy', () => {
     expect(PERMISSION_ACTIONS['project:manage-settings']).toEqual({ special: 'project-manage' });
-    expect(String(ProjectsController.prototype.setMethodology)).toContain('requireProjectManage');
+    // The rule moved from the handler onto the route (#1651): the policy asks
+    // the same `requireProjectManage`, and this is where the route declares it.
+    expect(Reflect.getMetadata(POLICY_META, ProjectsController.prototype.setMethodology)).toContain('project-manage');
   });
 });
 
@@ -162,8 +165,8 @@ function rig(member: Member | null, policy: { publishMode?: 'review' | 'direct';
     })),
   };
   const config = { get: (k: string) => ({ AUTH_SIGNUP_ENABLED: policy.signup ?? true })[k] };
-  const access = new AccessService(prisma as never, noAuthPolicy);
-  const permissions = new PermissionService(prisma as never, access, {} as never, config as never, editing as never);
+  const access = new AccessService(prisma as never, noAuthPolicy, noAccessCache());
+  const permissions = new PermissionService(prisma as never, access, {} as never, config as never, editing as never, noAccessCache());
   const resolver = new PermissionsResolver(access, permissions, config as never, prisma as never);
   return { access, grants: (p: Principal = person()) => resolver.workspaceGrants(p, WS) };
 }
@@ -295,8 +298,8 @@ function resourceRig(
     policy: vi.fn(async () => ({ publishMode: { effective: 'review' }, historyAudience: { effective: world.historyAudience ?? 'everyone' } })),
   };
   const config = { get: () => true };
-  const access = new AccessService(prisma as never, noAuthPolicy);
-  const permissions = new PermissionService(prisma as never, access, {} as never, config as never, editing as never);
+  const access = new AccessService(prisma as never, noAuthPolicy, noAccessCache());
+  const permissions = new PermissionService(prisma as never, access, {} as never, config as never, editing as never, noAccessCache());
   const resolver = new PermissionsResolver(access, permissions, config as never, prisma as never);
   return {
     prisma,

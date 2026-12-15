@@ -24,6 +24,7 @@ import {
   type InjectionKey,
   type Ref,
 } from 'vue'
+import { errorText } from '@knowledge/utils/error-text'
 import { useDocumentsStore } from '@/stores/documents'
 
 export type DropPlacement = 'before' | 'after' | 'inside'
@@ -496,7 +497,7 @@ export function provideTreeDnd(
     restore?.focus()
     if (!target || invalid) return
     void store.moveDocument(id, target.parentId, target.beforeId).catch((err: unknown) => {
-      onError(err instanceof Error ? err.message : String(err))
+      onError(errorText(err))
     })
   }
 

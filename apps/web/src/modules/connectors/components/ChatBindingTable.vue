@@ -30,6 +30,7 @@ import {
   type ChatBindingEntry,
   type ChatBindingsResponse,
 } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api } from '@/shared/api/client'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
@@ -132,7 +133,7 @@ async function add() {
   try {
     await api.post('/v1/chat/integrations/{id}/bindings', {
       path: { id: props.integrationId },
-      body: { externalChatId: draft.chatId.trim(), title: draft.title.trim() || null },
+      body: { externalChatId: draft.chatId.trim(), title: blankToNull(draft.title) },
     })
     Object.assign(draft, { chatId: '', title: '' })
     void queryClient.invalidateQueries({ queryKey: options.value.queryKey })

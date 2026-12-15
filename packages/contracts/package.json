@@ -27,6 +27,11 @@
     "./templates": "./src/templates/index.ts",
     "./publishing": "./src/publishing/index.ts",
     "./connectors": "./src/connectors/index.ts",
+    "./connectors/pipeline": "./src/connectors/pipeline.ts",
+    "./connectors/pipeline-steering": "./src/connectors/pipeline-steering.ts",
+    "./connectors/pipeline-warning-codes": "./src/connectors/pipeline-warning-codes.ts",
+    "./connectors/plugin-refs": "./src/connectors/plugin-refs.ts",
+    "./connectors/plugins": "./src/connectors/plugins.ts",
     "./chat": "./src/chat/index.ts",
     "./captures": "./src/captures/index.ts",
     "./quality": "./src/quality/index.ts",
@@ -48,6 +53,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
+    "@knowledge/a2ui": "workspace:*",
     "@knowledge/tsconfig": "workspace:*",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript7": "npm:typescript@^7.0.2"

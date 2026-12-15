@@ -8,7 +8,7 @@ import type {
   SourceSettingsResponse,
   SourceTreeRecipeState,
 } from '@knowledge/contracts';
-import { Access, CurrentPrincipal, Feature } from '../auth/access.decorator.js';
+import { Access, CurrentPrincipal, Feature, Policy } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
 import { PermissionService } from '../permissions/permission.service.js';
@@ -32,7 +32,9 @@ import { WebSourcesService } from './web-sources.service.js';
  * Source-backed pages (#674): link a page to a URL, and the page's source
  * panel. Every route is `sources`-toggled and 404s while WEB_SOURCES_ENABLED
  * is off. Reading the source is `viewer`; everything that changes what the
- * page shows is `editor`, as editing it would be.
+ * page shows is `editor`, as editing it would be. The checks the body or the
+ * linked page decides are policies (#1651): `document-create-under` for the
+ * link, `web-source-page-view` for a tree recipe's page.
  */
 @ApiTags('sources')
 @Controller('v1')
@@ -64,18 +66,16 @@ export class WebSourcesController {
   @Post('sources')
   @Returns('CreateSourcePageResponse')
   @Access('editor', 'body')
+  @Policy('document-create-under')
   @ApiOperation({
     summary:
       'Create a source-backed page from a URL (markdown or HTML). The first version is read now; the page is ' +
       'read-only and follows the source on its interval, webhook or Sync now',
   })
   @ApiResponse({ status: 400, description: 'The URL could not be read; `details.needsCredential` when the host refused without one' })
-  async link(@Body() dto: CreateSourcePageDto, @CurrentPrincipal() principal: Principal): Promise<CreateSourcePageResponse> {
-    // Placing a page under a restricted node is editing that node (#76), as for any new page.
-    await this.permissions.requireCreateUnder(await this.permissions.scopeFor(principal, dto.workspaceId), {
-      projectId: dto.projectId,
-      ...(dto.parentId ? { parentId: dto.parentId } : {}),
-    });
+  link(@Body() dto: CreateSourcePageDto, @CurrentPrincipal() principal: Principal): Promise<CreateSourcePageResponse> {
+    // Placing a page under a restricted node is editing that node (#76), as for
+    // any new page — `document-create-under` decided it before the handler.
     return this.sources.link(dto, principal.userId);
   }
 
@@ -176,6 +176,7 @@ export class WebSourcesController {
   @Post('connectors/:id/source/recipe/preview')
   @Returns('SourceRecipePreview')
   @Access('editor', 'connector')
+  @Policy('web-source-page-view')
   @ApiOperation({ summary: "What a tree recipe makes of one crawled page's last fetched version (default: the root), with its check results" })
   async previewTreeRecipe(
     @Param('id', ParseUUIDPipe) id: string,
@@ -188,6 +189,7 @@ export class WebSourcesController {
   @Put('connectors/:id/source/recipe')
   @Returns('SourceTreeRecipeState')
   @Access('editor', 'connector')
+  @Policy('web-source-page-view')
   @ApiOperation({
     summary:
       "Save the connector's tree recipe, approving a drafted one or not. Checked on one page (default: the root); " +
@@ -206,6 +208,7 @@ export class WebSourcesController {
   @Post('connectors/:id/source/recipe/draft')
   @Returns('SourceTreeRecipeState')
   @Access('editor', 'connector')
+  @Policy('web-source-page-view')
   @ApiOperation({ summary: "Ask the interpreter agent to draft a tree recipe from one crawled page's last version (default: the root)" })
   async draftTreeRecipe(
     @Param('id', ParseUUIDPipe) id: string,
@@ -228,11 +231,13 @@ export class WebSourcesController {
     return this.permissions.scopeFor(principal, await this.sources.workspaceOf(connectorId));
   }
 
-  /** The page an operation reads, refused like any page the caller may not open, and the caller's scope. */
+  /**
+   * The page an operation reads, and the caller's scope — `web-source-page-view`
+   * already refused a page they may not open, before the handler.
+   */
   private async treePage(connectorId: string, documentId: string | undefined, principal: Principal) {
     const page = await this.sources.treePage(connectorId, documentId);
     const scope = await this.permissions.scopeFor(principal, page.row.workspaceId);
-    await this.permissions.requireLevel(scope, { type: 'document', id: page.link.documentId }, 'view');
     return { page, scope };
   }
 

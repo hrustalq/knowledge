@@ -177,6 +177,17 @@ function tokenExpiry(connector: ConnectorSummary) {
               </RouterLink>
               <Badge variant="outline">{{ connectorKindInfo(connector.kind)?.label ?? connector.kind }}</Badge>
               <Badge v-if="!connector.enabled" variant="outline">{{ t('connectors.disabled') }}</Badge>
+              <!-- Provenance (#1690): the scope discovered this connector; the path is in the
+                   accessible name and the hover title, so two scopes of one org stay apart. -->
+              <Badge
+                v-if="connector.scopeId !== null"
+                variant="outline"
+                :title="connector.scopeName ?? undefined"
+                :aria-label="t('connectors.scopes.badgeAria', { scope: connector.scopeName ?? '' })"
+              >
+                {{ t('connectors.scopes.badge') }}
+              </Badge>
+              <Badge v-if="connector.scopePaused" variant="outline">{{ t('connectors.scopes.paused') }}</Badge>
               <!-- The admin typed this date in (#470): Figma does not report a token's expiry. -->
               <Badge
                 v-if="tokenExpiry(connector) === 'soon' || tokenExpiry(connector) === 'expired'"

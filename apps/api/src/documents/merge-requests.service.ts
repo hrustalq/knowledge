@@ -12,10 +12,12 @@ import type {
   ListWorkspaceMergeRequestsResponse,
   MergeConflictHunk,
   MergeMergeRequestResponse,
+  MergeRequestAffectedPage,
   MergeRequestApiChangesResponse,
   MergeRequestCheckInfo,
   MergeRequestConflictsResponse,
   MergeRequestDiffResponse,
+  MergeRequestImpactResponse,
   MergeRequestInfo,
   MergeRequestProvenance,
   MergeRequestStatus,
@@ -75,6 +77,13 @@ interface MrPage {
   /** Null when the target has no head yet: a page's first merge request. */
   mergeBase: string | null;
 }
+
+/** Immutable revision pair retained when the request lands. */
+type MergedPage = { documentId: string; fromRevisionId: string | null; toRevisionId: string };
+type ComparisonPage = Pick<MrPage, 'documentId' | 'mergeBase'> & {
+  source: { headRevisionId: string };
+  target: { headRevisionId: string | null };
+};
 
 /** A page body and its content type. */
 interface Body {
@@ -476,7 +485,9 @@ export class MergeRequestsService {
    */
   async diff(mergeRequestId: string, scope: AccessScope, opts: { semantic?: boolean } = {}): Promise<MergeRequestDiffResponse> {
     const mr = await this.getMrOrThrow(mergeRequestId);
-    const sourceHead = mr.sourceBranch.headRevisionId;
+    const changed = await this.comparisonPages(mr);
+    const opening = changed.find((p) => p.documentId === mr.documentId);
+    const sourceHead = opening?.source.headRevisionId ?? mr.sourceBranch.headRevisionId;
     if (!sourceHead) throw new BadRequestException(t('error.mergeRequest.branchNoRevisions', { branch: mr.sourceBranch.name }));
 
     // A page's first merge request (a capture, a chat save) has nothing on the
@@ -486,7 +497,6 @@ export class MergeRequestsService {
       target
         ? this.compare.compare(documentId, target, source, 'merge-base', options)
         : this.compare.compareWithNothing(documentId, source, options);
-    const changed = await this.changedPages(mr.sourceBranch, mr.targetBranch.name);
     const visible = await this.permissions.visibleDocumentIds(scope, changed.map((p) => p.documentId));
     const shown = changed.filter((p) => visible.has(p.documentId));
     const titles = new Map(
@@ -503,8 +513,70 @@ export class MergeRequestsService {
     );
     const compare =
       pages.find((p) => p.documentId === mr.documentId)?.compare ??
-      (await compareOf(mr.documentId, mr.targetBranch.headRevisionId, sourceHead));
+      (await compareOf(mr.documentId, opening ? opening.target.headRevisionId : mr.targetBranch.headRevisionId, sourceHead));
     return { mergeRequest: await this.toDetail(mr), compare, pages, hiddenPages: changed.length - shown.length };
+  }
+
+  /** Changed facts and visible one-hop dependents for the same page set as the diff (#1640). */
+  async impact(mergeRequestId: string, scope: AccessScope): Promise<MergeRequestImpactResponse> {
+    const mr = await this.getMrOrThrow(mergeRequestId);
+    const changed = await this.comparisonPages(mr);
+    const visible = await this.permissions.visibleDocumentIds(scope, changed.map((p) => p.documentId));
+    const shown = changed.filter((p) => visible.has(p.documentId));
+    const docs = await this.prisma.document.findMany({
+      where: { id: { in: changed.map((p) => p.documentId) } },
+      select: { id: true, title: true, kind: true, workspaceId: true },
+    });
+    const byId = new Map(docs.map((d) => [d.id, d]));
+    const changedIds = new Set(changed.map((p) => p.documentId));
+    const pages = await Promise.all(
+      shown.map(async (p) => {
+        const doc = byId.get(p.documentId)!;
+        const base = p.target.headRevisionId ? (p.mergeBase ?? p.target.headRevisionId) : null;
+        const spec = isApiSpecKind(doc.kind);
+        const [facts, backlinks, api] = await Promise.all([
+          this.compare.impactFacts(doc.workspaceId, p.documentId, base, p.source.headRevisionId),
+          this.documents.getBacklinks(p.documentId, scope),
+          spec ? this.apiDiffs.diff(p.documentId, base, p.source.headRevisionId) : Promise.resolve(null),
+        ]);
+        const affected = new Map<string, MergeRequestAffectedPage>();
+        const add = (page: { documentId: string; title: string; projectId?: string | null }, reason: MergeRequestAffectedPage['reasons'][number], operationKey?: string) => {
+          if (changedIds.has(page.documentId)) return;
+          const row = affected.get(page.documentId) ?? {
+            documentId: page.documentId,
+            title: page.title,
+            projectId: page.projectId ?? null,
+            reasons: [],
+          };
+          if (!row.reasons.includes(reason)) row.reasons.push(reason);
+          if (operationKey) row.operationKeys = [...new Set([...(row.operationKeys ?? []), operationKey])].sort();
+          affected.set(page.documentId, row);
+        };
+        for (const page of backlinks.backlinks) add(page, 'links-here');
+        const keys = [...new Set((api?.changes ?? []).map((c) => c.entityKey))].slice(0, 200);
+        const inbound = await this.entities.inboundPages(scope, keys);
+        for (const key of keys) {
+          for (const page of inbound.get(key) ?? []) add(page, 'calls-operation', key);
+        }
+        const affectedDocs = await this.prisma.document.findMany({
+          where: { id: { in: [...affected.keys()] } },
+          select: { id: true, title: true, projectId: true },
+        });
+        const affectedById = new Map(affectedDocs.map((d) => [d.id, d]));
+        return {
+          documentId: p.documentId,
+          title: doc.title,
+          facts,
+          affected: [...affected.values()]
+            .flatMap((row) => {
+              const affectedDoc = affectedById.get(row.documentId);
+              return affectedDoc ? [{ ...row, title: affectedDoc.title, projectId: affectedDoc.projectId }] : [];
+            })
+            .sort((a, b) => a.title.localeCompare(b.title)),
+        };
+      }),
+    );
+    return { mergeRequestId: mr.id, pages, hiddenPages: changed.length - shown.length };
   }
 
   /**
@@ -538,6 +610,41 @@ export class MergeRequestsService {
     );
   }
 
+  /** Merged requests read immutable pairs; open/closed requests still follow their branches. */
+  private async comparisonPages(mr: MrWithBranches): Promise<ComparisonPage[]> {
+    if (mr.status !== 'merged') return this.changedPages(mr.sourceBranch, mr.targetBranch.name);
+    let pairs = mr.mergedPages as MergedPage[] | null;
+    if (!pairs && mr.mergedRevisionId) {
+      // An unchanged opening page can leave mergedRevisionId pointing at a
+      // different page's result. Its history cannot be compared on this page.
+      const revision = await this.prisma.documentRevision.findFirst({
+        where: { id: mr.mergedRevisionId, documentId: mr.documentId },
+        select: { id: true },
+      });
+      if (!revision) return [];
+      const parents = await this.prisma.revisionParent.findMany({
+        where: { revisionId: mr.mergedRevisionId },
+        orderBy: { parentOrder: 'asc' },
+      });
+      // Older requests only retain the opening page. A first-page merge has
+      // one source parent; a squash has only its previous target parent.
+      const mergeCommit = mr.strategy === 'merge-commit';
+      pairs = [{
+        documentId: mr.documentId,
+        fromRevisionId: mergeCommit && parents.length < 2 ? null : (parents[0]?.parentRevisionId ?? null),
+        toRevisionId: mergeCommit ? (parents.at(-1)?.parentRevisionId ?? mr.mergedRevisionId) : mr.mergedRevisionId,
+      }];
+    }
+    return Promise.all((pairs ?? []).map(async (p) => ({
+      documentId: p.documentId,
+      source: { headRevisionId: p.toRevisionId },
+      target: { headRevisionId: p.fromRevisionId },
+      mergeBase: p.fromRevisionId
+        ? await this.compare.findMergeBase(p.documentId, p.fromRevisionId, p.toRevisionId)
+        : null,
+    })));
+  }
+
   /** 400 when a changed page has no branch to land on. Ids, never titles: the caller may not see the page. */
   private assertTargetsExist(pages: { missing: string[] }, targetName: string): void {
     if (pages.missing.length === 0) return;
@@ -557,7 +664,7 @@ export class MergeRequestsService {
    */
   async apiChanges(mergeRequestId: string, scope: AccessScope): Promise<MergeRequestApiChangesResponse> {
     const mr = await this.getMrOrThrow(mergeRequestId);
-    const state = await this.breakingState(mr, await this.changedPages(mr.sourceBranch, mr.targetBranch.name));
+    const state = await this.breakingState(mr, await this.comparisonPages(mr));
     const visible = await this.permissions.visibleDocumentIds(scope, state.specs.map((s) => s.documentId));
     const shown = state.specs.find((s) => visible.has(s.documentId));
     if (!shown) {
@@ -635,7 +742,7 @@ export class MergeRequestsService {
    */
   private async breakingState(
     mr: MrWithBranches,
-    pages: MrPage[],
+    pages: ComparisonPage[],
   ): Promise<{
     policy: ApiBreakingChangePolicy;
     headCommit: string | null;
@@ -865,7 +972,7 @@ export class MergeRequestsService {
           if (revisionIds.length) await this.commits.recordRevisions(revisionIds, { authorId: principal?.userId, mergedFrom, placed });
           else await this.commits.recordState(projectId, placed, { actorId: principal?.userId, message, mergedFrom });
           const result = results.find((r) => r.documentId === mr.documentId) ?? results[0] ?? null;
-          await this.flipMerged(mr, strategy, result?.revisionId ?? null, [...pages.map((p) => p.documentId), ...places.map((p) => p.documentId)]);
+          await this.flipMerged(mr, strategy, result?.revisionId ?? null, [...pages.map((p) => p.documentId), ...places.map((p) => p.documentId)], pages);
           return result;
         },
         { timeout: 30_000, maxWait: 10_000 },
@@ -893,7 +1000,7 @@ export class MergeRequestsService {
       async () => {
         await this.commits.lock(projectId);
         const landed = await land();
-        await this.flipMerged(mr, 'merge-commit', landed, [...pages.map((p) => p.documentId), ...places.map((p) => p.documentId)]);
+        await this.flipMerged(mr, 'merge-commit', landed, [...pages.map((p) => p.documentId), ...places.map((p) => p.documentId)], pages);
         return landed;
       },
       { timeout: 30_000, maxWait: 10_000 },
@@ -935,11 +1042,18 @@ export class MergeRequestsService {
   }
 
   /** Guarded status flip, and the pages that existed only as this merge request join the tree (#73). */
-  private async flipMerged(mr: MrWithBranches, strategy: MergeStrategy, mergedRevisionId: string | null, documentIds: string[]): Promise<void> {
+  private async flipMerged(mr: MrWithBranches, strategy: MergeStrategy, mergedRevisionId: string | null, documentIds: string[], pages: MrPage[]): Promise<void> {
     // A concurrent merge/close of THIS MR loses the race and 409s, rolling its revisions back.
     const flipped = await this.prisma.mergeRequest.updateMany({
       where: { id: mr.id, status: 'open' },
-      data: { status: 'merged', strategy, mergedRevisionId, mergedAt: new Date() },
+      data: {
+        status: 'merged', strategy, mergedRevisionId, mergedAt: new Date(),
+        mergedPages: pages.map((p) => ({
+          documentId: p.documentId,
+          fromRevisionId: p.target.headRevisionId,
+          toRevisionId: p.source.headRevisionId,
+        })),
+      },
     });
     if (flipped.count === 0) {
       throw new ConflictException(t('error.mergeRequest.concurrentChange', { id: mr.id }));

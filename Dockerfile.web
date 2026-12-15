@@ -33,6 +33,7 @@ COPY apps/web/package.json apps/web/
 COPY apps/api/package.json apps/api/
 COPY apps/admin/package.json apps/admin/
 COPY packages/api-client/package.json    packages/api-client/
+COPY packages/a2ui/package.json          packages/a2ui/
 COPY packages/contracts/package.json     packages/contracts/
 COPY packages/observability/package.json packages/observability/
 COPY packages/workflow/package.json      packages/workflow/
@@ -44,7 +45,18 @@ COPY packages/ui/package.json            packages/ui/
 RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --filter '@knowledge/web'
 
-COPY packages/ packages/
+# The source COPY below is this image's build closure, not the whole workspace:
+# @knowledge/web's dependency closure plus the shared tsconfig every package's
+# tsconfig.json extends (vite reads it while transforming). An edit outside it
+# must not invalidate these layers; add a package when web gains a dependency.
+COPY packages/api-client/    packages/api-client/
+COPY packages/a2ui/          packages/a2ui/
+COPY packages/contracts/     packages/contracts/
+COPY packages/editor-schema/ packages/editor-schema/
+COPY packages/observability/ packages/observability/
+COPY packages/tsconfig/      packages/tsconfig/
+COPY packages/ui/            packages/ui/
+COPY packages/workflow/      packages/workflow/
 COPY apps/web/ apps/web/
 
 # VITE_* are INLINED into the client bundle at build time, so they must be build
@@ -70,6 +82,7 @@ COPY apps/web/package.json apps/web/
 COPY apps/api/package.json apps/api/
 COPY apps/admin/package.json apps/admin/
 COPY packages/api-client/package.json    packages/api-client/
+COPY packages/a2ui/package.json          packages/a2ui/
 COPY packages/contracts/package.json     packages/contracts/
 COPY packages/observability/package.json packages/observability/
 COPY packages/workflow/package.json      packages/workflow/
@@ -98,7 +111,12 @@ COPY --from=prod-deps --chown=node:node /app/packages              ./packages
 COPY --from=prod-deps --chown=node:node /app/apps/web/node_modules ./apps/web/node_modules
 
 COPY --chown=node:node package.json ./
-COPY --chown=node:node packages/ ./packages/
+# Only the packages this image loads: server.js imports @knowledge/observability
+# (which imports @knowledge/contracts) and the SSR bundle inlines the rest, so a
+# packages/ui edit must not invalidate these layers. Add a package here when a
+# runtime import appears.
+COPY --chown=node:node packages/contracts/     ./packages/contracts/
+COPY --chown=node:node packages/observability/ ./packages/observability/
 # server.js is unbundled Node and imports @knowledge/observability at runtime.
 COPY --chown=node:node apps/web/package.json apps/web/server.js ./apps/web/
 COPY --chown=node:node apps/web/server/ ./apps/web/server/

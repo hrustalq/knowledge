@@ -1,0 +1,69 @@
+{
+  "config": {
+    "repoUrl": "https://github.com/acme/demo",
+    "branch": "main",
+    "wiki": "on",
+    "wikiEffort": "low",
+    "apiSpecs": "openapi.yaml"
+  },
+  "units": [
+    {
+      "externalId": "changelog",
+      "title": "demo — Releases",
+      "parentExternalId": "overview",
+      "version": "316484c0ae05d59f"
+    },
+    {
+      "externalId": "changelog:tag:v1.0.0",
+      "title": "demo v1.0.0",
+      "parentExternalId": "changelog",
+      "version": "35bf3c6afe94ff74"
+    },
+    {
+      "externalId": "changelog:unreleased",
+      "title": "demo — Unreleased",
+      "parentExternalId": "changelog",
+      "version": "d353620a58228d36"
+    },
+    {
+      "externalId": "module:apps/api",
+      "title": "@demo/api",
+      "parentExternalId": "overview",
+      "version": "4d9bc5f043c9a9db"
+    },
+    {
+      "externalId": "module:packages/core",
+      "title": "@demo/core",
+      "parentExternalId": "overview",
+      "version": "a055954139ddeaa0"
+    },
+    {
+      "externalId": "overview",
+      "title": "demo — overview",
+      "parentExternalId": null,
+      "version": "bf10f3064aafa994"
+    },
+    {
+      "externalId": "spec:openapi.yaml",
+      "title": "Demo API",
+      "parentExternalId": "overview",
+      "version": "b22ee2c6c77be9b4"
+    },
+    {
+      "externalId": "wiki:architecture",
+      "title": "demo — Architecture",
+      "parentExternalId": "overview",
+      "version": "ec35467f285923ec"
+    }
+  ],
+  "markdown": {
+    "changelog": "20ccdaeece98334f6e7ca9361be728edd8802677bebc4bd1bc7199435a59ea62",
+    "changelog:tag:v1.0.0": "026416ec692696647f0b8483b6bc518a686fa19d2d1e3ccccfc000d56cb4531b",
+    "changelog:unreleased": "7380be389159ce651633cf800bd6ab97328a82a1dcdce719212fada27151fb36",
+    "module:apps/api": "dbaa430f8fc87512f3cb936cd9689b913eaa9a173b501024e9d3113cd8cddc2e",
+    "module:packages/core": "56890f8e7bc2bec61dd5429accdcc1659e4b364929d63a1db59b36da05af7c82",
+    "overview": "e5ba1dd9578e93efed5e8dfce28b3ea6e1a9aef010b5b4911bc53fd8ce27c315",
+    "spec:openapi.yaml": "b22ee2c6c77be9b49bae00e07b14f0395a9150143e212b8c65ab9bc0d208f954",
+    "wiki:architecture": "ff830b63c2285f9da6cfb32dfe3a6507a352b47715bef2dc57fcebb347b9dc68"
+  }
+}

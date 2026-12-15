@@ -125,7 +125,7 @@ describe('GraphService never deletes what a page or a person stops asserting (#8
     const expired = commands.filter((c) => /SET expiredAt = :now, retractedBy = 'extractor', live = false/.test(c.sql));
     expect(expired.map((c) => c.params?.targetKey)).toEqual(['service:b']);
     for (const c of expired) expect(c.params).toMatchObject({ workspaceId: 'ws', documentId: 'doc', revisionId: 'r1', extractor: 'inferred' });
-    const created = commands.filter((c) => /^CREATE EDGE DEPENDS_ON/.test(c.sql));
+    const created = commands.filter((c) => c.sql.startsWith('CREATE EDGE DEPENDS_ON'));
     expect(created.map((c) => c.params?.key)).toEqual(['service:new']);
     expect(created[0].params).toMatchObject({ expiredAt: null, validFrom: null, lineage: null });
     expect(typeof created[0].params?.ingestedAt).toBe('number');
@@ -145,7 +145,7 @@ describe('GraphService never deletes what a page or a person stops asserting (#8
   it('a new document-level edge is valid from now; a revision-scoped one waits for its stamp', async () => {
     const { graph, commands } = graphWith({});
     await graph.addExplicitRelations({ workspaceId: 'ws', documentId: 'doc', revisionId: null, title: 'Doc', facts: [{ ...fact('service:a'), extractor: 'explicit' }] });
-    const created = commands.find((c) => /^CREATE EDGE/.test(c.sql));
+    const created = commands.find((c) => c.sql.startsWith('CREATE EDGE'));
     expect(created?.params).toMatchObject({ lineage: 'default', validTo: null });
     expect(created?.params?.validFrom).toBe(created?.params?.ingestedAt);
   });

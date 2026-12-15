@@ -96,7 +96,8 @@ const headId = computed(() => revisions.value?.find((r) => r.contentHash)?.revis
 const DRAFT_BRANCH = /^draft\/([0-9a-f-]{36})(?:-(\d+))?$/i
 function draftBranch(name: string | null | undefined): { userId: string; n: number | null } | null {
   const m = name ? DRAFT_BRANCH.exec(name) : null
-  return m ? { userId: m[1]!, n: m[2] ? Number(m[2]) : null } : null
+  if (!m) return null
+  return { userId: m[1]!, n: m[2] ? Number(m[2]) : null }
 }
 function draftLabel(name: string | null | undefined): string {
   const d = draftBranch(name)

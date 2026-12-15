@@ -4,6 +4,8 @@ import type {
   ConnectorAclResponse,
   ConnectorGithubAccessResponse,
   ConnectorItemEventResponse,
+  ConnectorPipelineEffectiveResponse,
+  ConnectorPluginCandidatesResponse,
   ConnectorResponse,
   ConnectorRunEventResponse,
   ConnectorRunItemInfo,
@@ -31,6 +33,7 @@ import { ConnectorLinksService } from './connector-links.service.js';
 import { ConnectorWorkItemsService } from './connector-work-items.service.js';
 import { ConnectorItemAiService } from './connector-item-ai.service.js';
 import { ConnectorItemsService } from './connector-items.service.js';
+import { ConnectorPluginsService } from './connector-plugins.service.js';
 import { ConnectorProducer } from './connector.producer.js';
 import { ConnectorsService, toRunInfo, type InstallationReach } from './connectors.service.js';
 import { GithubAccessService } from './github/github-access.service.js';
@@ -52,6 +55,7 @@ import {
   CreateConnectorWorkItemDto,
   ConnectorWorkItemsQueryDto,
   LinkConnectorWorkItemDto,
+  PutConnectorPipelineDto,
   PutStatusMapDto,
   RegenerateWikiDto,
   UpdateConnectorRunItemDto,
@@ -83,6 +87,7 @@ export class ConnectorsController {
     private readonly handoffs: WorkItemHandoffService,
     private readonly permissions: PermissionService,
     private readonly githubBrowse: GithubBrowseService,
+    private readonly plugins: ConnectorPluginsService,
   ) {}
 
   /** Binding an `app` connection needs the caller's own GitHub account to reach it (GHSA-52pw-fwcw-7mmf). */
@@ -222,6 +227,59 @@ export class ConnectorsController {
     const scope = await this.scopeOfRun(runId, principal);
     const [run] = await this.connectors.visibleRuns(scope, [await this.items.sendRunEvent(runId, dto.type, scope)]);
     return { run };
+  }
+
+  /**
+   * A dedicated route rather than fields on create/update (#1694): a pipeline is
+   * structured and phase 7 edits it with its own form, so existing create/update
+   * clients keep their shape. A bad pipeline is a 400 from the DTO validator
+   * before any write; the service refuses a kind that cannot read one.
+   * Declared before `@Get(':id')`, like every other literal segment here.
+   */
+  @Put(':id/pipeline')
+  @Returns('ConnectorResponse')
+  @Access('admin', 'connector')
+  @ApiOperation({ summary: "Replace the connector's pipeline; null restores the legacy derivation from config" })
+  async setPipeline(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PutConnectorPipelineDto,
+    @CurrentPrincipal() principal?: Principal,
+  ): Promise<ConnectorResponse> {
+    const connector = await this.connectors.setPipeline(id, dto);
+    void this.activity.record({
+      workspaceId: connector.workspaceId,
+      actor: principal?.userId,
+      action: 'connector.updated',
+      subjectId: connector.id,
+      metadata: { title: connector.name, fields: ['pipeline'] },
+    });
+    return { connector };
+  }
+
+  /**
+   * What the next run will execute after `.knowledge/pipeline.yml` narrowed
+   * the connector's pipeline, and what the file removed or refused (#1736).
+   */
+  @Get(':id/pipeline/effective')
+  @Returns('ConnectorPipelineEffectiveResponse')
+  @Access('admin', 'connector')
+  @ApiOperation({ summary: 'The pipeline the next run executes, narrowed by the repository file, with what it removed or refused' })
+  effectivePipeline(@Param('id', ParseUUIDPipe) id: string): Promise<ConnectorPipelineEffectiveResponse> {
+    return this.connectors.effectivePipeline(id);
+  }
+
+  /**
+   * The repository's `.knowledge/plugins/` packages, read and never executed
+   * (#1736) — what the plugin candidate card reviews before **Publish**
+   * (`POST /v1/connector-plugins`). 404 while `CONNECTOR_PLUGIN_SCRIPTS` is off,
+   * exactly like the registry routes.
+   */
+  @Post(':id/pipeline/plugin-candidates')
+  @Returns('ConnectorPluginCandidatesResponse')
+  @Access('admin', 'connector')
+  @ApiOperation({ summary: 'Scan the repository for pipeline plugin packages: manifest, checksum and approval state, without running a byte' })
+  pluginCandidates(@Param('id', ParseUUIDPipe) id: string): Promise<ConnectorPluginCandidatesResponse> {
+    return this.plugins.candidates(id);
   }
 
   @Get(':id')

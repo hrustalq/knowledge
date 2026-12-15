@@ -24,8 +24,11 @@ import type {
   AssistantUiBlock,
   CaptureResult,
   ListAssistantThreadsResponse,
+  PostAssistantMessageRequest,
 } from '@knowledge/contracts'
+import type { A2uiActionMessage } from '@knowledge/a2ui'
 import { assistantSourceKey } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api, fetchApi } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { streamAssistantTurn } from '@/entities/assistant/model/assistant-stream'
@@ -93,6 +96,48 @@ export interface LiveTurn {
   /** Stopped by the reader. The text so far stays on screen, frozen, until the
    * server's copy of the same partial reply replaces it. */
   stopped: boolean
+}
+
+interface SendOptions {
+  mode?: AssistantChatMode
+  attachments?: AssistantChatAttachment[]
+  documentRefs?: string[]
+  skillIds?: string[]
+  agentKey?: string
+  /** The methodology level (#1128): a key, null for none, omitted to keep the thread's. */
+  level?: string | null
+  /** Set when the message answers a step of a question flow (#425). */
+  answer?: AssistantFlowAnswer
+  /** The assistant message whose mode-switch offered this handoff (#1478); sent only with `agentKey`. */
+  handoffFrom?: string
+  /** Set when a click inside an A2UI surface started this turn (docs/features/92). */
+  a2uiAction?: A2uiActionMessage
+}
+
+function turnBody(content: string, documentId: string | undefined, opts: SendOptions, bridge: DraftBridge | null) {
+  const body: PostAssistantMessageRequest = {
+    content,
+    ...(bridge ? { draft: bridge.read() } : {}),
+    ...(documentId ? { documentId } : {}),
+    ...(opts.mode ? { mode: opts.mode } : {}),
+    ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
+    ...(opts.documentRefs?.length ? { documentRefs: opts.documentRefs } : {}),
+    ...(opts.skillIds?.length ? { skillIds: opts.skillIds } : {}),
+    // '' means "follow the mode" — the server's own default, so it is
+    // simply not sent rather than encoded as an empty string.
+    ...(opts.agentKey ? { agentKey: opts.agentKey } : {}),
+    ...(opts.level !== undefined ? { level: opts.level } : {}),
+    ...(opts.answer ? { answer: opts.answer } : {}),
+    // An accepted handoff (#1478): the offering message the server rebuilds
+    // the gathered context from. Never sent without its target agent.
+    ...(opts.agentKey && opts.handoffFrom ? { handoffFrom: opts.handoffFrom } : {}),
+  }
+  // A click on a component in an A2UI surface: the action's resolved context
+  // is what the turn is about, so it rides beside the readable content. Set
+  // after the literal rather than as another conditional spread; a turn with
+  // no action has the key undefined, which JSON.stringify drops.
+  body.a2uiAction = opts.a2uiAction
+  return body
 }
 
 function emptyTurn(): LiveTurn {
@@ -298,7 +343,7 @@ export const useAssistantStore = defineStore('assistant', {
     },
 
     async renameThread(threadId: string, title: string | null) {
-      const trimmed = title?.trim() || null
+      const trimmed = blankToNull(title)
       const res = await api.patch('/v1/assistant/threads/{id}', { path: { id: threadId }, body: { title: trimmed } })
       this.syncSummary(res.thread)
       if (this.activeThread?.id === threadId) this.activeThread = res.thread
@@ -419,19 +464,7 @@ export const useAssistantStore = defineStore('assistant', {
     async sendMessage(
       content: string,
       documentId?: string,
-      opts: {
-        mode?: AssistantChatMode
-        attachments?: AssistantChatAttachment[]
-        documentRefs?: string[]
-        skillIds?: string[]
-        agentKey?: string
-        /** The methodology level (#1128): a key, null for none, omitted to keep the thread's. */
-        level?: string | null
-        /** Set when the message answers a step of a question flow (#425). */
-        answer?: AssistantFlowAnswer
-        /** The assistant message whose mode-switch offered this handoff (#1478); sent only with `agentKey`. */
-        handoffFrom?: string
-      } = {},
+      opts: SendOptions = {},
     ) {
       this.resuming = false
       if (!this.activeThread) await this.newThread(documentId)
@@ -456,23 +489,7 @@ export const useAssistantStore = defineStore('assistant', {
       this.messages.push(placeholder)
 
       const bridge = draftBridge
-      const body = {
-        content,
-        ...(bridge ? { draft: bridge.read() } : {}),
-        ...(documentId ? { documentId } : {}),
-        ...(opts.mode ? { mode: opts.mode } : {}),
-        ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
-        ...(opts.documentRefs?.length ? { documentRefs: opts.documentRefs } : {}),
-        ...(opts.skillIds?.length ? { skillIds: opts.skillIds } : {}),
-        // '' means "follow the mode" — the server's own default, so it is
-        // simply not sent rather than encoded as an empty string.
-        ...(opts.agentKey ? { agentKey: opts.agentKey } : {}),
-        ...(opts.level !== undefined ? { level: opts.level } : {}),
-        ...(opts.answer ? { answer: opts.answer } : {}),
-        // An accepted handoff (#1478): the offering message the server rebuilds
-        // the gathered context from. Never sent without its target agent.
-        ...(opts.agentKey && opts.handoffFrom ? { handoffFrom: opts.handoffFrom } : {}),
-      }
+      const body = turnBody(content, documentId, opts, bridge)
       // The server keeps it on the thread; mirror that so a thread switch reopens on it.
       if (opts.level !== undefined) thread.level = opts.level
 

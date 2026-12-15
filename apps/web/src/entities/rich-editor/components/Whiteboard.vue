@@ -550,7 +550,7 @@ function resize(delta: number) {
         @pointercancel="onPointerUp"
         @dblclick="selectedId && startTextEdit(selectedId)"
       >
-        <!-- eslint-disable-next-line vue/no-v-html -- generated from our own scene model, never user HTML -->
+        <!-- generated from our own scene model, never user HTML -->
         <g v-html="arrowDefs()" />
         <g v-for="el in scene.els" :key="el.id" v-html="elementMarkup(el)" />
 

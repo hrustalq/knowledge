@@ -18,6 +18,7 @@ import {
   type ListConnectorsResponse,
   type RotateAgentTriggerSecretResponse,
 } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { getWorkspaceId, relativeTime } from '@/shared/api/api'
 import { formatList } from '@/shared/utils/format'
@@ -158,10 +159,10 @@ function bodyFrom() {
     projectId: f.projectId === ALL ? null : f.projectId,
     ...(fields.value.includes('categories') ? { categories: categories.length ? categories : null } : {}),
     ...(fields.value.includes('connectorIds') ? { connectorIds: f.connectorIds.length ? f.connectorIds : null } : {}),
-    ...(fields.value.includes('branch') ? { branch: f.branch.trim() || null } : {}),
+    ...(fields.value.includes('branch') ? { branch: blankToNull(f.branch) } : {}),
     ...(fields.value.includes('labels') ? { labels: labels.length ? labels : null } : {}),
     ...(f.cooldownMinutes !== null ? { cooldownMinutes: f.cooldownMinutes } : {}),
-    note: f.note.trim() || null,
+    note: blankToNull(f.note),
     enabled: f.enabled,
   }
 }

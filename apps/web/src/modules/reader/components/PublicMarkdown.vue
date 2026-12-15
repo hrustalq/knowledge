@@ -85,7 +85,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <!-- eslint-disable-next-line vue/no-v-html -- sanitized server-side with the app's SANITIZE_CONFIG -->
+  <!-- sanitized server-side with the app's SANITIZE_CONFIG -->
   <div ref="host" v-bind="$attrs" class="markdown-body max-w-none" v-html="props.html" />
   <ImageLightbox :root="host" />
   <DiagramLightbox :root="host" />

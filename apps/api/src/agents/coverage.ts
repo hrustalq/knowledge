@@ -6,6 +6,7 @@ import type {
   CoverageRecommendation,
 } from '@knowledge/contracts';
 import { COVERAGE_RECOMMENDATIONS } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { wrapUntrusted } from '../common/untrusted.js';
 
 /**
@@ -282,5 +283,5 @@ export function readCoverageVerdict(
 /** The ids a model answer names, before any is checked — one query validates them all. */
 export function citedIdsOf(value: unknown): string[] {
   const raw = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-  return Array.isArray(raw.documentIds) ? raw.documentIds.filter((id): id is string => typeof id === 'string') : [];
+  return stringArray(raw.documentIds);
 }

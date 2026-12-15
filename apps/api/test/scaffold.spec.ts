@@ -13,6 +13,7 @@ import { BUILT_IN_BLUEPRINTS } from '../src/blueprints/built-in/index.js';
 import { BUILT_IN_TEMPLATES } from '../src/templates/built-in/index.js';
 import { ProjectScaffoldService } from '../src/projects/project-scaffold.service.js';
 import { BlueprintsService } from '../src/blueprints/blueprints.service.js';
+import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
 
 // #716 phase 1: blueprints, the numbering helper, the stub predicate and the scaffold writer.
 
@@ -255,6 +256,7 @@ describe('ProjectScaffoldService', () => {
 describe('POST /v1/projects/scaffold', () => {
   it('needs an admin only when the blueprint carries a styleguide for a new project', async () => {
     const { ProjectsController } = await import('../src/projects/projects.controller.js');
+    const { ProjectScaffoldAccessPolicies } = await import('../src/projects/project-scaffold-core.module.js');
     const styleguide = { rules: [{ id: 'r', text: 'Be brief', severity: 'warning' as const, enabled: true }] };
     const scaffolder = {
       resolve: vi.fn((dto: { blueprint?: Blueprint }) => dto.blueprint ?? { name: { en: 'B' }, tree: [] }),
@@ -262,19 +264,37 @@ describe('POST /v1/projects/scaffold', () => {
       methodologyFor: vi.fn(async (dto: { methodologyKey?: string }) => dto.methodologyKey ?? null),
     };
     const access = { requireRole: vi.fn(async () => undefined) };
-    const s = {} as never;
-    const controller = new ProjectsController(s, s, s, scaffolder as never, s, s, access as never, s);
     const principal = { userId: 'u1' } as never;
     const base = { workspaceId: 'ws', name: 'P', locale: 'en' as const };
+    // The rule now runs on the route (#1651): the provider registers it, the
+    // guard calls it before the handler.
+    const registry = new AccessPolicyRegistry();
+    new ProjectScaffoldAccessPolicies(registry, scaffolder as never).onModuleInit();
+    const run = (dto: Record<string, unknown>) =>
+      registry.run('project-scaffold-admin', {
+        principal,
+        req: {},
+        workspaceId: 'ws',
+        params: {},
+        body: dto,
+        query: {},
+        access: access as never,
+        permissions: {} as never,
+      });
 
-    await controller.scaffold({ ...base, blueprintKey: 'code-product' }, principal);
-    await controller.scaffold({ ...base, blueprint: { name: { en: 'B' }, tree: [], conventions: { styleguide } } as never, parentId: 'x' }, principal);
+    await run({ ...base, blueprintKey: 'code-product' });
+    await run({ ...base, blueprint: { name: { en: 'B' }, tree: [], conventions: { styleguide } }, parentId: 'x' });
     // Linked to a methodology (#1125): its styleguide is read live, never copied, so no admin.
-    await controller.scaffold({ ...base, blueprint: { name: { en: 'B' }, tree: [], conventions: { styleguide } } as never, methodologyKey: 'kdc' }, principal);
+    await run({ ...base, blueprint: { name: { en: 'B' }, tree: [], conventions: { styleguide } }, methodologyKey: 'kdc' });
     expect(access.requireRole).not.toHaveBeenCalled();
-    expect(scaffolder.scaffold).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), principal, 'kdc');
 
-    await controller.scaffold({ ...base, blueprint: { name: { en: 'B' }, tree: [], conventions: { styleguide } } as never }, principal);
+    await run({ ...base, blueprint: { name: { en: 'B' }, tree: [], conventions: { styleguide } } });
     expect(access.requireRole).toHaveBeenCalledWith(principal, 'ws', 'admin');
+
+    // The handler still hands the linked methodology to the writer, with no check left.
+    const s = {} as never;
+    const controller = new ProjectsController(s, s, s, scaffolder as never, s, s, access as never, s);
+    await controller.scaffold({ ...base, blueprint: { name: { en: 'B' }, tree: [], conventions: { styleguide } } as never, methodologyKey: 'kdc' }, principal);
+    expect(scaffolder.scaffold).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), principal, 'kdc');
   });
 });

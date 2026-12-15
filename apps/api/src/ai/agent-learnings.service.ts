@@ -174,9 +174,11 @@ export class AgentLearningsService {
         if (!run || !f || !mayReadRun(run, viewer)) return null;
         // A finding citing no page is never shown: it cannot be checked against anything.
         const pages = f.documentIds ?? [];
-        return pages.length
-          ? { shown: { ...ref, agentKey: run.agentKey, kind: f.kind, title: f.title, dismissedAt: f.dismissedAt ?? null }, pages }
-          : null;
+        if (pages.length === 0) return null;
+        return {
+          shown: { ...ref, agentKey: run.agentKey, kind: f.kind, title: f.title, dismissedAt: f.dismissedAt ?? null },
+          pages,
+        };
       }
       if ('captureId' in ref) {
         const c = captureById.get(ref.captureId);
@@ -188,12 +190,17 @@ export class AgentLearningsService {
       }
       const v = voteById.get(ref.feedbackId);
       const pages = Array.isArray(v?.citedDocumentIds) ? (v.citedDocumentIds as string[]) : [];
-      return v && pages.length
-        ? {
-            shown: { ...ref, agentKey: MCP_LEARNING_TARGET, kind: v.reason ?? 'other', title: v.query.slice(0, 200), dismissedAt: v.createdAt.toISOString() },
-            pages,
-          }
-        : null;
+      if (!v || pages.length === 0) return null;
+      return {
+        shown: {
+          ...ref,
+          agentKey: MCP_LEARNING_TARGET,
+          kind: v.reason ?? 'other',
+          title: v.query.slice(0, 200),
+          dismissedAt: v.createdAt.toISOString(),
+        },
+        pages,
+      };
     };
     const resolved = new Map(refs.map((r) => [r, resolve(r)]));
     const named = [...resolved.values()].flatMap((r) => r?.pages ?? []);

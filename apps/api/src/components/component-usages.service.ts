@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { CodeUsagePage, CodeUsagesResponse, ComponentDeclarationWarning } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { LISTED_PAGE } from '../common/listed-page.js';
 import { t } from '../i18n/t.js';
 import type { AccessScope } from '../permissions/access-scope.js';
@@ -95,7 +96,7 @@ export class ComponentUsagesService {
   ): Promise<CodeUsagesResponse> {
     const paths = [input.path.trim().replace(/^\.?\//, '')].filter(Boolean);
     const { connectorId, warning } = resolveDeclaration(
-      { repository: input.repository?.trim() || null, paths },
+      { repository: blankToNull(input.repository), paths },
       await this.components.codeConnectors(scope.workspaceId),
     );
     return this.answer(scope, {

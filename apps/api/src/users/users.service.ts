@@ -128,6 +128,10 @@ export class UsersService {
     // The platform-admin flag reaches every workspace (#1297): one frame per
     // membership. A workspace they only visit as admin hears it on reconnect.
     if (dto.isAdmin !== undefined && dto.isAdmin !== user.isAdmin) {
+      // The cache holds a scope with `bypass: true` per workspace, and a
+      // workspace they only visit as admin has no membership to name, so drop
+      // every workspace's entry for this person here and now (#1652).
+      this.aclEvents.platformAdminChanged(userId);
       for (const m of updated.memberships) this.aclEvents.permissionsChanged(m.workspaceId, [userId]);
     }
     for (const row of accountChanges(user, dto)) {

@@ -47,7 +47,7 @@ const config = (over: Partial<ResolvedAiConfig> = {}) =>
   }) as ResolvedAiConfig;
 
 function service() {
-  const create = vi.fn(async (_: { data: Record<string, unknown> }) => ({}));
+  const create = vi.fn(async (_args: { data: Record<string, unknown> }) => ({}));
   const aiConfig = { estimateCost: AiConfigService.prototype.estimateCost };
   return { create, usage: new AiUsageService({ aiUsage: { create } } as never, aiConfig as never, { get: () => 'none' } as never) };
 }

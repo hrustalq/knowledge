@@ -83,8 +83,12 @@ function lastNote(issue: KnowledgeIssueInfo): string | null {
   return null
 }
 
-const statusVariant = (status: string) =>
-  status === 'proposed' ? 'default' : status === 'checking' ? 'secondary' : status === 'open' ? 'destructive' : 'outline'
+function statusVariant(status: string): 'default' | 'secondary' | 'destructive' | 'outline' {
+  if (status === 'proposed') return 'default'
+  if (status === 'checking') return 'secondary'
+  if (status === 'open') return 'destructive'
+  return 'outline'
+}
 </script>
 
 <template>

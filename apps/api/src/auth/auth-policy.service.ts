@@ -15,7 +15,7 @@ import { liveIdpKinds } from './sso/live-kinds.js';
 import type { Env } from '../config/env.js';
 import { ttlCache } from '../common/ttl-cache.js';
 
-/** How long a workspace's policy is trusted in-process. Writes in this process invalidate at once. */
+/** How long a workspace's policy is trusted in-process. A write drops this process's copy at once; `access.policy_changed` drops every other process's, so this bounds a missed frame. */
 const POLICY_TTL_MS = 30_000;
 /** A platform admin crossing enforced SSO is audited once per credential and workspace in this window. */
 const BYPASS_AUDIT_EVERY_MS = 3_600_000;
@@ -115,7 +115,18 @@ export class AuthPolicyService {
     return this.cache.get(workspaceId, () => this.load(workspaceId));
   }
 
-  /** After a write. Other processes (the worker, a second API) catch up within POLICY_TTL_MS. */
+  /**
+   * Drop this process's cached policy — one workspace when an id is given,
+   * every workspace otherwise.
+   *
+   * The writers here call it (`put`, and `IdentityProvidersService` after a
+   * provider change, which names no workspace). So does
+   * `AccessCacheInvalidator`, with the id, when another process publishes
+   * `access.policy_changed` for `'auth'`: every other API, the worker, MCP and
+   * git drop their copy from that frame, and `POLICY_TTL_MS` is the backstop
+   * when a frame is missed. The no-arg form stays local — a frame always
+   * names its workspace.
+   */
   invalidate(workspaceId?: string): void {
     if (workspaceId) this.cache.delete(workspaceId);
     else this.cache.clear();

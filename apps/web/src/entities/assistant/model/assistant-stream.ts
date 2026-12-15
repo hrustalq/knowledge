@@ -32,6 +32,22 @@ function payload(statusCode: number, message: string, path: string): ApiErrorPay
   }
 }
 
+function deliverFrame(frame: string, onFrame: StreamTurnOptions['onFrame']) {
+  const data = frame
+    .split('\n')
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).trimStart())
+    .join('\n')
+  if (data) {
+    try {
+      onFrame(JSON.parse(data) as AssistantStreamFrame)
+    } catch {
+      // A frame we cannot parse is one frame lost, not a dead turn —
+      // the terminal `done` frame still carries the authoritative message.
+    }
+  }
+}
+
 /**
  * Streams one turn, calling `onFrame` for every frame in order.
  *
@@ -91,19 +107,7 @@ export async function streamAssistantTurn(opts: StreamTurnOptions): Promise<void
       while (sep !== -1) {
         const frame = buffer.slice(0, sep)
         buffer = buffer.slice(sep + 2)
-        const data = frame
-          .split('\n')
-          .filter((line) => line.startsWith('data:'))
-          .map((line) => line.slice(5).trimStart())
-          .join('\n')
-        if (data) {
-          try {
-            opts.onFrame(JSON.parse(data) as AssistantStreamFrame)
-          } catch {
-            // A frame we cannot parse is one frame lost, not a dead turn —
-            // the terminal `done` frame still carries the authoritative message.
-          }
-        }
+        deliverFrame(frame, opts.onFrame)
         sep = buffer.indexOf('\n\n')
       }
     }

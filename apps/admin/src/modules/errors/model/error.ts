@@ -5,8 +5,11 @@ import type { OpsProcessKind } from '@knowledge/contracts'
 type Translate = { t: (key: string) => string; te: (key: string) => boolean }
 
 /** A row written before processes were recorded, or by a process with no beacon (MCP stdio, a script), has none. */
-export const processLabel = (p: OpsProcessKind | null, { t, te }: Translate): string =>
-  p === null ? t('admin.errors.processNone') : te(`admin.monitoring.kinds.${p}`) ? t(`admin.monitoring.kinds.${p}`) : p
+export function processLabel(p: OpsProcessKind | null, { t, te }: Translate): string {
+  if (p === null) return t('admin.errors.processNone')
+  if (te(`admin.monitoring.kinds.${p}`)) return t(`admin.monitoring.kinds.${p}`)
+  return p
+}
 
 export const sourceLabel = (source: string, { t, te }: Translate): string =>
   te(`admin.errors.source.${source}`) ? t(`admin.errors.source.${source}`) : source

@@ -7,6 +7,7 @@ import type {
   UserGroupSummary,
   WorkspaceRole,
 } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { userAvatarUrl } from '../common/avatar-url.js';
 import { t } from '../i18n/t.js';
@@ -188,9 +189,4 @@ function toSummary(group: GroupWithCount): UserGroupSummary {
     memberCount: group._count.members,
     createdAt: group.createdAt.toISOString(),
   };
-}
-
-function blankToNull(value: string | null | undefined): string | null {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : null;
 }

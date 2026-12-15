@@ -21,6 +21,8 @@
   "connector": "connector id",
   "connection": "connection id",
   "connectorRun": "connector run id",
+  "connectorScope": "repository scope id",
+  "connectorPlugin": "pipeline plugin id",
   "id": "identifier",
   "savedFilter": "saved filter id",
   "sourcePolicy": "source policy id",

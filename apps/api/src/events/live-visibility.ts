@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { KnowledgeEvent } from '@knowledge/contracts';
 import type { Env } from '../config/env.js';
 import type { Principal } from '../auth/principal.js';
+import { withoutAccessContext } from '../auth/access-context.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { canSee, canSeeProject, hidesAnything, type AccessScope, type VisibilityRow } from '../permissions/access-scope.js';
@@ -94,7 +95,11 @@ export class LiveVisibility {
     const cached = this.scopes.get(key);
     if (cached && Date.now() - cached.at < this.ttlMs) return cached.scope;
     try {
-      const scope = await this.permissions.scopeFor(principal, workspaceId);
+      // Outside the request memo (docs/features/90): a connection outlives its
+      // opening request, and a scope answered from that request's memo would
+      // freeze for the life of the stream, defeating both the TTL below and the
+      // `acl.changed` drop above.
+      const scope = await withoutAccessContext(() => this.permissions.scopeFor(principal, workspaceId));
       this.scopes.set(key, { scope, at: Date.now() });
       if (this.scopes.size > 10_000) this.scopes.clear();
       return scope;

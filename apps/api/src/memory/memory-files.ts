@@ -1,3 +1,5 @@
+import { ASCII_CONTROL } from '../common/ascii-controls.js';
+
 /*
  * The Anthropic memory tool's rules (#1009), pure: path validation, the
  * listing and line-number formats, and the edits over a file's text. The
@@ -111,8 +113,7 @@ export function memoryPath(raw: string): MemoryPath {
   if (raw !== MEMORY_ROOT && !raw.startsWith(`${MEMORY_ROOT}/`)) throw new MemoryToolError(`Path must start with /memories, got: ${raw}`);
   for (const form of decodedForms(raw)) {
     if (form.split(/[/\\]/).includes('..')) throw new MemoryToolError(`Path ${raw} would escape /memories directory`);
-    // eslint-disable-next-line no-control-regex
-    if (/[\u0000-\u001f\u007f]/.test(form)) throw new MemoryToolError(`Path ${raw} contains a control character`);
+    if (ASCII_CONTROL.test(form)) throw new MemoryToolError(`Path ${raw} contains a control character`);
   }
   const segments = raw.slice(MEMORY_ROOT.length).split('/').filter((s) => s !== '' && s !== '.');
   const path = segments.length ? `${MEMORY_ROOT}/${segments.join('/')}` : MEMORY_ROOT;

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { ACCESS_META } from '../src/auth/access.decorator.js';
 import { NotificationsController } from '../src/notifications/notifications.controller.js';
 import { NotificationsService } from '../src/notifications/notifications.service.js';
+import { AccessPolicyRegistry } from '../src/permissions/access-policy.js';
+import { AccessPoliciesService } from '../src/permissions/access-policies.service.js';
 
 /**
  * Notifications follow page visibility (issue #76, phase 5).
@@ -187,14 +189,27 @@ describe('subscriptions under page restrictions (#773)', () => {
     expect(await svc.subjectResource(WS, 'document', PAGE)).toEqual({ type: 'document', id: PAGE });
   });
 
-  it('refuses to start watching what the caller cannot open, and lets them mute it (controller)', async () => {
-    const { svc } = service();
+  it('refuses to start watching what the caller cannot open, and lets them mute it', async () => {
     const refusal = new Error('refused');
     const permissions = { scopeFor: vi.fn(async () => scope([PAGE])), requireLevel: vi.fn(async () => { throw refusal; }) };
-    const controller = new NotificationsController(svc, permissions as never);
-    const dto = { workspaceId: WS, subjectType: 'document', subjectId: PAGE } as const;
-    await expect(controller.setSubscription({ ...dto, state: 'watching' } as never, {} as never)).rejects.toBe(refusal);
-    await expect(controller.setSubscription({ ...dto, state: 'muted' } as never, {} as never)).resolves.toBeDefined();
+    const notifications = { subjectResource: vi.fn(async () => ({ type: 'document', id: PAGE })) };
+    // The rule runs on the route now (#1651): `notification-subject-view`, only for `watching`.
+    const registry = new AccessPolicyRegistry();
+    new AccessPoliciesService(registry, {} as never, {} as never, permissions as never, notifications as never).onModuleInit();
+    const run = (state: 'watching' | 'muted') =>
+      registry.run('notification-subject-view', {
+        principal: {} as never,
+        req: {},
+        workspaceId: WS,
+        params: {},
+        body: { workspaceId: WS, subjectType: 'document', subjectId: PAGE, state },
+        query: {},
+        access: {} as never,
+        permissions: permissions as never,
+      });
+    await expect(run('watching')).rejects.toBe(refusal);
+    await expect(run('muted')).resolves.toBeUndefined();
+    expect(notifications.subjectResource).toHaveBeenCalledTimes(1);
   });
 });
 

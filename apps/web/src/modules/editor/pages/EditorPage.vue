@@ -1001,6 +1001,29 @@ onMounted(async () => {
   if (editId.value) await loadPage()
 })
 
+async function selectWorkingBranch(path: { id: string }, detail: DocumentDetailResponse, branches: ListBranchesResponse['branches']) {
+  const byName = (name: string | null) => branches.find((b) => b.name === name)
+  if (requestedBranch && !byName(requestedBranch)) toast.error(t('editor.branchNotFound', { name: requestedBranch }))
+  // A published page is edited on the caller's own working branch (#474),
+  // unless a link named another. A private draft page is private already.
+  // In a `direct` workspace (#958) the page's default branch is edited, unless
+  // the caller already has unpublished work on a working branch.
+  const ask = workingBranchAsk({ requestedBranch, isDraftPage: !!detail.document.draftOwnerId, mode: features.publishMode })
+  const working =
+    ask === 'mine'
+      ? await api.post('/v1/documents/{id}/branches/mine', { path })
+      : ask === 'existing'
+        ? await api.get('/v1/documents/{id}/branches/mine', { path })
+        : null
+  const mine = working?.branch ?? null
+  draftPages.value = working?.pages ?? []
+  branch.value = mine ?? byName(requestedBranch) ?? byName(detail.document.defaultBranch) ?? null
+  // One working branch at a time per page and person, so it keeps the
+  // page's own slot: edits stored before #474 are offered back, and the
+  // page view's unstaged dot still finds them.
+  branchSlot.value = branch.value && branch.value.name !== detail.document.defaultBranch && !mine ? branch.value.name : null
+}
+
 /** Load the page being edited — again after a reset — and join its draft when the deployment co-edits. */
 async function loadPage() {
   const id = editId.value
@@ -1024,26 +1047,7 @@ async function loadPage() {
       await router.replace(`/documents/${id}`)
       return
     }
-    const byName = (name: string | null) => branches.find((b) => b.name === name)
-    if (requestedBranch && !byName(requestedBranch)) toast.error(t('editor.branchNotFound', { name: requestedBranch }))
-    // A published page is edited on the caller's own working branch (#474),
-    // unless a link named another. A private draft page is private already.
-    // In a `direct` workspace (#958) the page's default branch is edited, unless
-    // the caller already has unpublished work on a working branch.
-    const ask = workingBranchAsk({ requestedBranch, isDraftPage: !!detail.document.draftOwnerId, mode: features.publishMode })
-    const working =
-      ask === 'mine'
-        ? await api.post('/v1/documents/{id}/branches/mine', { path })
-        : ask === 'existing'
-          ? await api.get('/v1/documents/{id}/branches/mine', { path })
-          : null
-    const mine = working?.branch ?? null
-    draftPages.value = working?.pages ?? []
-    branch.value = mine ?? byName(requestedBranch) ?? byName(detail.document.defaultBranch) ?? null
-    // One working branch at a time per page and person, so it keeps the
-    // page's own slot: edits stored before #474 are offered back, and the
-    // page view's unstaged dot still finds them.
-    branchSlot.value = branch.value && branch.value.name !== detail.document.defaultBranch && !mine ? branch.value.name : null
+    await selectWorkingBranch(path, detail, branches)
     const head = branch.value?.headRevisionId ?? detail.document.headRevisionId
     const content =
       head && head !== defaultContent.revisionId

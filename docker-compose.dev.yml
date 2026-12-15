@@ -1,0 +1,38 @@
+# Dev-only host bindings (#1705). docker-compose.yml defines the services and
+# publishes no datastore port; this overlay puts the datastore and SearXNG
+# bindings back on host loopback for a developer machine:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#
+# `make infra-up` and its siblings pass both files, so a developer's commands
+# are unchanged. Production runs the base with docker-compose.prod.yml and never
+# includes this file: with the ports out of the base, either file order publishes
+# no datastore. That is the point — the Mac mini's stack was started prod-first,
+# the base was applied last, and its ports won.
+#
+# Everything here is loopback only. These services are unauthenticated (Redis)
+# or carry default credentials (Postgres, MinIO, ArcadeDB), so a 0.0.0.0 bind
+# would put them on the network.
+
+services:
+  postgres:
+    ports: ["127.0.0.1:5432:5432"]
+
+  minio:
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+
+  redis:
+    ports: ["127.0.0.1:6379:6379"]
+
+  arcadedb:
+    ports: ["127.0.0.1:2480:2480", "127.0.0.1:2424:2424"]
+
+  opensearch:
+    ports: ["127.0.0.1:9200:9200"]
+
+  searxng:
+    # Loopback only. Its settings.yml runs with `limiter: false` (the API is
+    # called by this platform, not by browsers), so a 0.0.0.0 bind would put an
+    # unthrottled open metasearch proxy on the network — which gets abused, and
+    # then gets the instance blocked by the very upstreams it scrapes.
+    ports: ["127.0.0.1:8888:8080"]

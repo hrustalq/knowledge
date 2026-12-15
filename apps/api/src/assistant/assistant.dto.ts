@@ -1,10 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf, ValidateNested,
+  ArrayMaxSize, IsArray, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { ASSISTANT_DRAFT_MAX_CHARS, ASSISTANT_MESSAGE_MAX_CHARS, FLOW_KEYS, FLOW_TEXT_MAX_CHARS } from '@knowledge/contracts';
 import type { FlowAnswer, FlowKey } from '@knowledge/contracts';
+import type { A2uiActionMessage } from '@knowledge/a2ui';
 import { vmsg } from '../common/validation.js';
 
 export class AssistantReviewDto {
@@ -221,6 +222,51 @@ export class AssistantFlowAnswerDto {
   value!: FlowAnswer;
 }
 
+/**
+ * An A2UI action (docs/features/92): what a component in a surface sent back
+ * when the person clicked it — the event name plus its context, already
+ * resolved against the surface's data model by the renderer.
+ */
+export class A2uiActionBodyDto {
+  @ApiProperty({ example: 'confirm' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120, { message: vmsg('maxLength') })
+  name!: string;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120, { message: vmsg('maxLength') })
+  surfaceId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120, { message: vmsg('maxLength') })
+  sourceComponentId!: string;
+
+  @ApiProperty({ description: 'ISO 8601, stamped by the renderer' })
+  @IsString()
+  @MaxLength(40, { message: vmsg('maxLength') })
+  timestamp!: string;
+
+  @ApiProperty({ type: 'object', additionalProperties: true, description: 'The event context, bindings resolved' })
+  @IsObject()
+  context!: Record<string, unknown>;
+}
+
+export class A2uiActionDto implements A2uiActionMessage {
+  @ApiProperty({ enum: ['1.0'] })
+  @IsIn(['1.0'])
+  version!: '1.0';
+
+  @ApiProperty({ type: A2uiActionBodyDto })
+  @ValidateNested()
+  @Type(() => A2uiActionBodyDto)
+  action!: A2uiActionBodyDto;
+}
+
 export class PostAssistantMessageDto {
   @ApiProperty({
     example: 'Draft a short onboarding page for new hires',
@@ -333,6 +379,17 @@ export class PostAssistantMessageDto {
   @ValidateNested()
   @Type(() => AssistantFlowAnswerDto)
   answer?: AssistantFlowAnswerDto;
+
+  @ApiPropertyOptional({
+    type: A2uiActionDto,
+    description:
+      'Set when a component inside an A2UI surface was clicked (docs/features/92); `content` is the readable ' +
+      "form the transcript shows. The action's name and resolved context reach the model as wrapped data.",
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => A2uiActionDto)
+  a2uiAction?: A2uiActionDto;
 }
 
 export class AssistantAskDto {

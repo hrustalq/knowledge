@@ -620,6 +620,7 @@ export type I18nTranslations = {
                 "modulesOmitted": string;
                 "indexFailed": string;
                 "edgesFailed": string;
+                "builderFailed": string;
             };
             "wiki": {
                 "configInvalid": string;
@@ -631,6 +632,23 @@ export type I18nTranslations = {
                 "truncated": string;
                 "tagNotFound": string;
                 "unavailable": string;
+            };
+            "pipeline": {
+                "duplicateUnit": string;
+                "parserDegraded": string;
+            };
+            "plugins": {
+                "found": string;
+                "packageInstalled": string;
+                "packageNotInstalled": string;
+                "packageManifestInvalid": string;
+                "packageEntryMissing": string;
+                "packageEntrySkipped": string;
+                "scanFailed": string;
+                "refusedGateOff": string;
+                "refusedNotApproved": string;
+                "refusedKindMismatch": string;
+                "runFailed": string;
             };
             "apiSpec": {
                 "bundled": string;
@@ -1229,6 +1247,7 @@ export type I18nTranslations = {
             "notToken": string;
             "otherAccount": string;
             "inUse": string;
+            "scopeInUse": string;
             "siteRequired": string;
             "refused": string;
             "githubNotConnected": string;
@@ -1254,6 +1273,7 @@ export type I18nTranslations = {
             "linkNotFound": string;
             "nameTaken": string;
             "unknownKind": string;
+            "pipelineKind": string;
             "missingField": string;
             "credentialRequired": string;
             "zendeskAgentRequired": string;
@@ -1264,6 +1284,7 @@ export type I18nTranslations = {
             "urlCredentials": string;
             "hostUnresolved": string;
             "disabled": string;
+            "scopePaused": string;
             "pullNotSupported": string;
             "pushNotSupported": string;
             "figmaAllowlistInvalid": string;
@@ -1318,6 +1339,30 @@ export type I18nTranslations = {
                 "noStartToken": string;
                 "noToken": string;
             };
+        };
+        "connectorScope": {
+            "notFound": string;
+            "noTree": string;
+            "typeMismatch": string;
+            "overCap": string;
+            "listingFailed": string;
+            "duplicate": string;
+            "disabled": string;
+            "staleRun": string;
+        };
+        "connectorPlugin": {
+            "notFound": string;
+            "notFoundInRepo": string;
+            "sourceNotRepo": string;
+            "commitMismatch": string;
+            "manifestInvalid": string;
+            "idMismatch": string;
+            "versionMismatch": string;
+            "entryMissing": string;
+            "entryTooLarge": string;
+            "checksumMismatch": string;
+            "alreadyApproved": string;
+            "status": string;
         };
         "routeNotFound": string;
         "validationFailed": string;
@@ -2171,6 +2216,8 @@ export type I18nTranslations = {
         "connector": string;
         "connection": string;
         "connectorRun": string;
+        "connectorScope": string;
+        "connectorPlugin": string;
         "id": string;
         "savedFilter": string;
         "sourcePolicy": string;

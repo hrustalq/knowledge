@@ -15,6 +15,7 @@ import {
   type WorkflowStepProduces,
 } from '@knowledge/contracts';
 import { validateGraph } from '@knowledge/workflow';
+import { stringArray } from '@knowledge/utils/string-array';
 import { AgentRegistryService } from '../agents/agent-registry.service.js';
 import { AssistantClient } from '../assistant/assistant.client.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
@@ -216,7 +217,7 @@ export function readWorkflowSteps(steps: unknown): WorkflowStep[] {
       kind: kind as WorkflowStep['kind'],
       title,
       next: Array.isArray(item?.next)
-        ? [...new Set(item.next.filter((n): n is string => typeof n === 'string').map(slug))].filter(Boolean)
+        ? [...new Set(stringArray(item.next).map(slug))].filter(Boolean)
         : [],
       // Only ai.generate fans out, whatever the model claimed: the compiler
       // warns about the mismatch, and a `search` step marked fanOut would

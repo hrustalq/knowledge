@@ -17,6 +17,7 @@ import type {
   TruncateAssistantThreadResponse,
   UpdateAssistantThreadResponse,
 } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '@prisma/client';
 import type { AssistantMessage, AssistantThread } from '@prisma/client';
@@ -126,7 +127,7 @@ export class AssistantThreadsService {
     const thread = await this.prisma.assistantThread.update({
       where: { id: threadId },
       data: {
-        ...(patch.title !== undefined ? { title: patch.title?.trim() || null } : {}),
+        ...(patch.title !== undefined ? { title: blankToNull(patch.title) } : {}),
         ...(patch.modelId !== undefined ? { modelId: patch.modelId } : {}),
         // A rename is metadata, not activity: keep the roster ordered by when
         // the conversation last moved, not by when someone tidied its label.

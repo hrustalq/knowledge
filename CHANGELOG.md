@@ -13,6 +13,236 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.68.0] — 2026-12-15
+
+### Added
+
+- **The repository pipeline file, the pipeline editor and the scope template are
+  phase-gate verified** through the real worker path: one fixture repository carrying
+  `.knowledge/pipeline.yml`, `.knowledge/wiki.yml` and a plugin package runs through
+  `ConnectorSyncService` → `CodebaseAdapter` → `PipelineHost` →
+  `ComponentsService.rebuildConnector` over its database rows, and every row of the #1668
+  acceptance table has a named assertion: a file that disables `knowledge.changelog`
+  stages no release unit and leaves the rest byte-identical, a parser the connector did
+  not select is refused with a warning, an invalid or oversized file warns while the
+  connector's pipeline stages, editing the file re-derives only the units it changed, a
+  disabled parser's existing links and pages stay untouched, an unapproved repository
+  plugin warns and does not run until an admin publishes it, and the scope template
+  reaches a new child while an edited child keeps its own pipeline. A deterministic
+  re-run produces byte-identical unit versions and a second sync stages nothing. (#1739)
+  **Operations:** the `connectors.pipeline_source` / `pipeline_inherited` migration is
+  additive — the previous image never reads either column and keeps syncing unchanged
+  connectors, so a code rollback by retag is safe and needs no database change. No env
+  var, no manual step.
+- A repository scope's card and edit form now carry its pipeline template: the same parser
+  and builder editor as a connector's Pipeline tab (a scope has no repository of its own, so
+  no effective view or plugin candidates), saved through `PUT /v1/scopes/:id/pipeline`, plus
+  the scope's **Plugin source** setting (`connector` or `repo`). The card summarises the
+  template's parsers and builders with versions and adds **Apply to children without an
+  override**, which confirms before skipping children that chose their own pipeline and
+  reports how many were updated and skipped. (#1738)
+- A codebase connector's admin page now has a **Pipeline** tab: it edits the
+  parsers and builders the next pull runs against the catalogue (catalogue
+  version, `required`, settings), can pin an approved repository plugin as
+  `id@version` and points out a newer approved version, shows the pipeline the
+  repository file actually leaves in force — including what it disabled or
+  refused and every warning code — and lists the plugin packages a repository
+  ships for review and one-step **Publish**. A scoped child shows **Inherited
+  from `<scope>`** and stays read-only until **Override** saves the document
+  that runs today as this connector's own pipeline. (#1737)
+- A connector now exposes the pipeline its next pull will actually run: `GET
+  /v1/connectors/:id/pipeline/effective` answers the stored (or legacy) selection narrowed by
+  `.knowledge/pipeline.yml` — what the file disabled, refused or failed on, and the required
+  parser it may not drop — with stable warning codes the editor localizes, and a named
+  `archive-unavailable` error instead of an empty view when the repository cannot be read. A
+  connector's plugin source is now a column (`pipelineSource: 'connector' | 'repo'`), not a
+  config key, and a scoped child records whether it still inherits its scope's pipeline
+  template; editing a child's pipeline marks it as its own override. Repository pipeline
+  plugins can be reviewed before publishing through `POST
+  /v1/connectors/:id/pipeline/plugin-candidates`, which returns each package's manifest,
+  checksum, commit and approval state without running a byte (404 while
+  `CONNECTOR_PLUGIN_SCRIPTS` is off). A repository scope carries a pipeline template
+  (`PUT /v1/scopes/:id/pipeline`) that new children copy with `pipelineInherited: true`, and
+  `POST /v1/scopes/:id/pipeline/apply` copies it explicitly to every inheriting child,
+  reporting `{ updated, skipped }` and never touching a child that chose its own pipeline.
+  `pipelineSource` is an ordinary inherited scope setting copied at creation. (#1736)
+  **Operations:** the migration only adds two columns with defaults (`pipeline_source`,
+  `pipeline_inherited`) to `connectors`; the previous image ignores both and keeps syncing
+  every connector, so a code rollback by retag is safe and needs no database change. No env
+  var, no manual step.
+- A repository can now actually narrow its own sync with `.knowledge/pipeline.yml`: the file
+  is read from the repository root on every codebase pull, the parsers it leaves out stage
+  nothing and the connector's own selection, config and versions otherwise apply unchanged.
+  Editing the file re-derives only the pages whose parser selection it changed (the unit
+  carries a `pipeline:<digest>` salt), a bad, oversized or refused file is a run warning and
+  never a failed pull, and the graph rebuild between pulls applies the same builder narrowing.
+  A file may name an approved pipeline plugin only when the connector sets
+  `pipelineSource: 'repo'`; a versionless plugin id runs the newest approved version, an
+  unapproved one warns and runs nothing. (#1735)
+- A repository can narrow its own pipeline through `.knowledge/pipeline.yml`: the file may
+  disable an optional built-in, set a parser's or builder's config, and — only when the
+  connector's `pipelineSource` is `repo` — name an approved plugin, and it can never add a
+  selection the connector did not make, bump a version or override the connector's config.
+  The contracts module holds the file shape and one pure narrowing function
+  (`applyRepoPipeline`), and the API loader reads the file with the `.knowledge/wiki.yml`
+  treatment (64 KB cap before parsing, `JSON_SCHEMA` with an alias cap, zod field by field,
+  16-hex byte hash) and reports a bad file instead of failing the sync. Nothing reads the
+  file yet, so the legacy pipeline and its golden snapshot are unchanged. (#1734)
+- **Pipeline plugins are phase-gate verified** through the real worker path: the whole
+  escape/limit corpus (network, process and import probes, an infinite loop, a memory hog,
+  oversized units, edges, logs and markdown, malformed emissions) runs from an approved
+  `connector_plugins` row through `PluginResolverModule`, `ConnectorsService.contextFor`,
+  the codebase adapter's pipeline host and the component writer; every case is a run
+  warning naming `id@version` with no unit or edge staged and the worker alive. A
+  deterministic plugin re-runs byte-identically, and a new approved version moves only its
+  own unit. (#1732)
+  **Operations:** the `connector_plugins` migration is purely additive — the previous image
+  never reads or writes the table and keeps syncing unchanged connectors, so a code rollback
+  by retag is safe and needs no database change. No env var, no manual step.
+- The assistant can draw an **interactive surface** in the chat pane (A2UI v1.0): the model
+  writes declarative JSON in an `<a2ui>` block, the API validates every component against one
+  closed catalog (the A2UI basic subset plus the **Graph**, **Activity** and **Search** views)
+  and the pane draws it with the product's own components. A bound input writes to the surface's
+  data model, and a button's `action.event` posts the next turn with the action's name and
+  resolved context — the answer updates the same surface instead of opening a second one. The
+  surface is stored in the existing `assistant_messages.ui_blocks` JSON, so there is no
+  migration; a block the catalog refuses costs the view, not the turn (the answer is kept with
+  the block stripped and the issues logged). `@knowledge/a2ui` is a new buildless package; both
+  images now copy it. (#1730)
+  **Operations:** `Dockerfile.api` and `Dockerfile.web` gained `packages/a2ui` copies — the API
+  image also imports it at runtime, so a build from an older Dockerfile fails its type-strip
+  check rather than at request time. No env var, no data migration, no manual step.
+- A connector can carry its own **pipeline**: an ordered, versioned selection of parsers
+  (`knowledge.repo-map`, `wiki`, `changelog`, `api-specs`, `imports`) stored on the binding and
+  edited through `PUT /v1/connectors/:id/pipeline`; `null` keeps today's derivation from the
+  connector settings, and only a `codebase` connector may carry one. The adapter now runs the
+  selected parsers in order and merges their pages, so a pipeline narrows what a sync derives
+  without changing what a `null` pipeline produces. (#1694, #1696)
+- The merge-request **Knowledge impact** tab names each changed tag and typed relation,
+  then links the visible pages outside the request that backlink to it or reference a
+  changed API operation. It appears only when there is impact to show, works from the
+  recorded page set after merge, and no longer reports an unhelpful embedding-shift score. (#1640)
+- A codebase binding can claim the files and exported symbols its declaring pages name: two
+  opt-in relation builders, `knowledge.path-mentions` and `knowledge.symbol-mentions`, write
+  `RELATED_TO file:<path>` / `symbol:<name>` edges at confidence 0.6 from a page's head text,
+  and the imports parser now records each file's exported names so a symbol mention can match
+  one. Neither builder feeds **Used by** — a mention writes no declaration, import or link
+  row. `make code-edges-rebuild` replaces the edges written before `connectorId` existed and
+  rebuilds every connector's set. (#1708)
+- **Pipeline plugins** have a registry. The additive `connector_plugins` table stores one
+  immutable row per approved `id@version` — the validated manifest, the entry bytes, their
+  SHA-256, and the repository and commit they came from — and the manifest contract with its
+  hand-written validator ships in `@knowledge/contracts` (`connectors/plugins`). The table had
+  no reader when this landed; the approval API (#1713) is its first reader in this release, and
+  no plugin code is executed in this release.
+  The migration is additive and needs no backfill, so a code rollback needs no database change.
+  (#1710)
+- The registry's **approval API** lands: `POST /v1/connector-plugins` reads a plugin's manifest
+  and entry file out of a connector's repository at an exact commit, verifies the manifest
+  against the contracts' validator and the entry against the SHA-256 the request carries, and
+  stores one immutable row — the table's first reader. `GET` lists a workspace's approved and
+  disabled rows newest-first without the bytes, and `PATCH` moves a row from `approved` to
+  `disabled`, a move that is final. All three admin routes sit behind
+  `CONNECTOR_PLUGIN_SCRIPTS` and answer 404 while it is off; nothing executes a plugin byte in
+  this release — the sandbox is next. (#1713)
+  **Operations:** `CONNECTOR_PLUGIN_SCRIPTS` (default `false`) gates the three
+  `/v1/connector-plugins` routes deployment-wide.
+- **Pipeline plugins get a sandbox.** `plugin-host.ts` runs one approved plugin byte in a
+  fresh QuickJS-in-WASM context per run: exactly six host functions (`repo`, `listFiles`,
+  `readText`, `emitUnit`, `emitEdge`, `log`), each present only when the manifest claims it,
+  and no `fetch`, `require`, `process` or timers anywhere. `Date.now` is frozen to the run and
+  `Math.random` seeded from `id@version`, so a re-run of the same plugin over the same inputs
+  is byte-identical; the artifact's SHA-256 is recomputed and refused before evaluation. Every
+  emitted unit and edge is validated field-by-field against the `ExternalRef` and edge shapes
+  and refused on any unknown field, and each cap — 500 units, 256 KB markdown per unit,
+  50 000 edges, 20 KB log, 128 MB memory, a per-plugin interrupt — stops the run with the cap
+  named and nothing partial surviving. The host is a pure module that imports no Nest; no route
+  executes a plugin byte in this release, and 6.3 wires the worker to it. (#1716)
+  **Operations:** `CONNECTOR_PLUGIN_TIMEOUT_MS` (default `5000`) is the sandbox's per-plugin
+  wall budget. No caller yet; 6.3 wires it.
+- A stored pipeline can now name a **pipeline plugin**: a parser or builder selection may carry
+  a plugin ref — a dotted, non-`knowledge.` id with a strict `major.minor.patch` version —
+  beside the built-in ids, and the plan hash moves with the ref. `PUT /v1/connectors/:id/pipeline`
+  refuses such a pipeline while `CONNECTOR_PLUGIN_SCRIPTS` is off (stable reason
+  `pipeline-plugin-scripts-off`) and stores it when on. Nothing resolves or runs a plugin yet —
+  resolution and the sandbox run are the next 6.3 sessions. (#1718)
+- A codebase pull now **discovers the plugins the repository ships**: every
+  `.knowledge/plugins/<id>/` package is scanned, its manifest validated against the contracts'
+  validator under the 64 KB cap, its entry hashed with the approval service's own SHA-256 idiom,
+  and the run reports `N plugin(s) found` — id, version, kind, entry sha256, installed or not —
+  without evaluating a single byte. A defect (an invalid manifest, a missing entry, an entry the
+  loader skipped for size) is a warning naming the package, never a failed run, and the built-in
+  units stage as if the scan had not happened. Gated by `CONNECTOR_PLUGIN_SCRIPTS`, off by
+  default: with it off the scan never runs and no warning is raised. (#1719)
+- A stored pipeline's **plugin parser selection now runs**. The pipeline host resolves a selection
+  whose id is a plugin ref to the workspace's approved `id@version` row, executes it in the 6.2
+  QuickJS sandbox with the run's archive and `CONNECTOR_PLUGIN_TIMEOUT_MS` as its budget — the
+  env's first caller — and stages its units like any built-in parser's, with the plugin's
+  `id@version` mixed into their hashes, so a new version re-derives exactly that plugin's output
+  and nothing else. Every refusal — scripts disabled, nothing approved, a kind the slot does not
+  take, a sandbox failure — is a run warning naming `id@version` and the reason, and the run
+  continues with the other parsers. The approval check behind the run now carries the resolved
+  row, not a boolean. (#1720)
+- A stored pipeline's **plugin builder selection now runs** — the builder half of the plugin
+  host. The component writer resolves a selection whose id is a plugin ref to the workspace's
+  approved `id@version` row, executes it in the 6.2 QuickJS sandbox, and persists the edges it
+  emits as `code` edges, each anchored to the declaring page or connector link its `source`
+  resolves to. An edge whose source anchors to no page refuses that plugin's whole edge set, and
+  the built-ins still run and still write: one broken binding never costs its workspace the rest
+  of its graph. The sandbox reads the repository through the pull's context when one is threaded,
+  else through a bounded cache of the archive at the connector's indexed head, so a rebuild
+  between pulls downloads nothing. Every refusal — scripts disabled, nothing approved, a kind the
+  slot does not take, a sandbox failure — is a `builderFailed` warning naming the plugin and the
+  reason. Gated by `CONNECTOR_PLUGIN_SCRIPTS`. (#1721)
+
+### Fixed
+
+- A repository's `.knowledge/pipeline.yml` that named a plugin the connector itself had
+  pinned silently switched that plugin off on the next pull: when the connector's
+  `pipelineSource` was `connector`, the file's restatement of the id was refused as if it
+  were asking for a new capability, and the connector's own selection was dropped. Restating
+  a selected plugin now keeps it with the connector's version and config; a plugin the
+  connector never selected is still refused with `plugin-not-allowed`. (#1742)
+- After a deployment changed `EMBEDDINGS_DIM`, every ingestion job failed: the worker had
+  silently dropped the store's vector indexes and rebuilt them at the new width, and vectors
+  of the old width could no longer be written. A mismatch now fails the worker's boot with
+  both dimensions named and leaves the indexes untouched; readers keep their fallback, and
+  `ARCADE_VECTOR_REBUILD=1` is the only opt-in that drops and rebuilds. (#1704)
+- A workspace's section switches, sign-in policy and editing policy now reach every API,
+  worker, MCP and git process at once instead of after up to 30 seconds: each admin write
+  publishes `access.policy_changed`, and every process drops the named cache from the frame.
+  A missed event still waits out the 30 s TTL, which is unchanged. (#1653)
+- Merged merge requests retain their reviewed pages, line diffs, inline comment anchors
+  and API changes for both merge-commit and squash. Older requests recover the opening
+  page comparison from the merge revision's parents. (#1639)
+
+### Operations
+
+- Apply the additive `code_files.exports` migration before starting the new API. It needs no
+  backfill — each connector's next pull fills it — and the previous image ignores the column,
+  so a code rollback needs no database change. A binding whose pipeline selects a mention
+  builder reads its declaring pages' head text at rebuild time; nothing is copied onto the
+  declaration. Run `make code-edges-rebuild ARGS="--workspace <id>"` (or with no argument for
+  every workspace) once after the deploy: it sweeps the code edges written before
+  `connectorId` existed and rebuilds each connector's set. `--dry-run` prints the per-workspace
+  connector and declaration counts and writes nothing.
+- Apply the additive nullable `connectors.pipeline` migration before starting the new API. It
+  needs no backfill: NULL means the pipeline derived from the connector's settings, which is what
+  every existing row does, and the previous image ignores the column, so a code rollback needs no
+  database change.
+- Apply the additive nullable `merge_requests.merged_pages` migration before starting
+  the new API. It needs no backfill and remains compatible with the previous image
+  on code rollback; historical multi-page requests recover only their opening page.
+- `ACCESS_CACHE_TTL_MS` (default `5000`, `0` disables) bounds how long an API, worker, MCP
+  or git process trusts a cached membership row and `AccessScope`. A grant or role change
+  drops it at once — locally at the write and in every other process from the existing
+  ACL events — so expect no migration and no visible change; the knob is the ceiling for a
+  missed event, and `0` restores a PostgreSQL read per check. A platform-admin flag change
+  drops the person in the writing process; other processes wait out that TTL, because the
+  frame it sends names a workspace membership. The subscriber this needs now rides every
+  ACL-checking graph and no longer holds a process's boot while Redis is unreachable, so
+  the stdio MCP entrypoint starts without Redis as documented.
+
 ## [0.67.0] — 2026-12-07
 
 ### Added
@@ -8989,7 +9219,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.67.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.68.0...HEAD
+[0.68.0]: https://github.com/hrustalq/knowledge/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/hrustalq/knowledge/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/hrustalq/knowledge/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/hrustalq/knowledge/compare/v0.64.0...v0.65.0

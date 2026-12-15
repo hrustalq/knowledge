@@ -1,7 +1,17 @@
 import type { ScopedSetting } from '@knowledge/contracts/core';
 import type { DocumentCategory } from '@knowledge/contracts/documents';
 import type { ApiSpecKind } from '@knowledge/contracts/api';
+import type { ConnectorBuilderSelection, ConnectorPipeline } from '@knowledge/contracts/connectors/pipeline';
+import type { PipelineSteeringWarningCode } from '@knowledge/contracts/connectors/pipeline-warning-codes';
+import type { ConnectorPluginKind, ConnectorPluginManifest } from '@knowledge/contracts/connectors/plugins';
 import { FIGMA_ALLOWLIST_CONFIG_KEY, FIGMA_TOKEN_EXPIRES_CONFIG_KEY } from '@knowledge/contracts/embeds';
+
+// The binding pipeline's catalogue and pure functions (#1694, docs/features/91)
+// are a separate file and entry (`./connectors/pipeline`), re-exported from the
+// package's root `src/index.ts`. This module does not re-export them: the package
+// is buildless, so `pipeline.ts` reaches `ConnectorConfigField` by name through
+// this entry, and a runtime re-export here would close that edge into a cycle
+// dependency-cruiser refuses.
 
 // configured sources and destinations. A connector is one configured
 // connection; a link is the recorded identity between an external item and a
@@ -966,13 +976,69 @@ export interface ConnectionResource {
   url: string | null;
   /** The connector config keys this resource fills in. */
   config: Record<string, string>;
+  /**
+   * Repositories only: upstream says the repository is archived. Absent for
+   * every other kind, and absent — not false — when the payload never carried
+   * the flag, so a caller must read a missing value as "unknown", not "live".
+   */
+  archived?: boolean;
+  /**
+   * Repositories only: GitHub says the repository is a fork. GitLab's payload
+   * carries no such flag, so a GitLab resource never has it.
+   */
+  fork?: boolean;
 }
-// GET /v1/connections/:id/resources?kind=&q=
+// GET /v1/connections/:id/resources?kind=&namespace=&recursive=&q=&page=
 export interface ConnectionResourcesResponse {
   /** False when this kind has no listing: the link screen shows its typed fields instead. */
   listable: boolean;
   resources: ConnectionResource[];
   /** Upstream's refusal, in its words, when the listing failed. */
+  error: string | null;
+  /** The page answered, 1-based. Absent on the flat listing, which is one page by construction. */
+  page?: number;
+  /** True when another page exists inside the page cap; the caller may ask for `page + 1`. */
+  hasMore?: boolean;
+  /** True only when the page cap (not the end of the listing) stopped a listing that had more. */
+  truncated?: boolean;
+}
+
+/**
+ * One node of a provider's hierarchy — a GitLab group or subgroup, a GitHub org
+ * or a personal account — as the connect flow's tree browses it, one level at a
+ * time. A node the platform cannot see is not here at all.
+ */
+export interface ConnectionNamespace {
+  /**
+   * The node's identity *and* its address: the GitLab `full_path`
+   * (`acme/platform`) or the GitHub login (`acme`). A caller passes it back
+   * verbatim as `parent` to read the next level down.
+   */
+  id: string;
+  label: string;
+  /** `group` and `subgroup` are GitLab; `org` and `user` are GitHub accounts. */
+  type: 'group' | 'subgroup' | 'org' | 'user';
+  /**
+   * Proved upstream, never guessed: a leaf must never draw an expander, and a
+   * node already at the depth cap reports false because nothing below it is
+   * reachable in this read.
+   */
+  hasChildren: boolean;
+  /**
+   * How many repositories the node holds. Always null today: neither provider
+   * returns it without an extra request, and the field is contract-ready for
+   * the scope preview rather than filled with an invented zero.
+   */
+  projectCount: number | null;
+  url: string | null;
+}
+// GET /v1/connections/:id/namespaces?kind=&parent=&q=
+export interface ConnectionNamespacesResponse {
+  /** False when this kind has no namespace tree: the link screen shows its flat listing instead. */
+  listable: boolean;
+  /** One level — the roots when `parent` is absent, that node's direct children otherwise. */
+  namespaces: ConnectionNamespace[];
+  /** Upstream's refusal, in its words. A level that could only be read in part carries it too. */
   error: string | null;
 }
 // GET /v1/connections/:id/branches?repo=
@@ -1003,6 +1069,358 @@ export interface ConnectionLinkResult {
 }
 export interface ConnectionLinksResponse {
   results: ConnectionLinkResult[];
+}
+
+// ---------------------------------------------------------------------------
+// Repository scopes (#1663, docs/features/91): a namespace bound to a project.
+// It discovers and reconciles one connector per repository; it never becomes a
+// second binding entity.
+// ---------------------------------------------------------------------------
+
+/**
+ * The provider hierarchies a scope can name: a GitLab group, a GitHub
+ * organisation or a personal account. A scope's `scopeType` must be one its
+ * provider actually has — GitLab `group`, GitHub `org` or `user` — and the API
+ * refuses the rest rather than storing a namespace nothing can list.
+ */
+export const CONNECTOR_SCOPE_TYPES = ['group', 'org', 'user'] as const;
+export type ConnectorScopeType = (typeof CONNECTOR_SCOPE_TYPES)[number];
+
+/** The kinds with a repository tree behind them; the API refuses the rest. */
+export const CONNECTOR_SCOPE_KINDS = ['codebase', 'markdown-git'] as const;
+export type ConnectorScopeKind = (typeof CONNECTOR_SCOPE_KINDS)[number];
+
+/**
+ * Which side may choose a plugin id (#1735, #1736): the connector's own
+ * pipeline (`connector`), or the repository's `.knowledge/pipeline.yml`
+ * (`repo`). One switch, on the connector column and in a scope's settings —
+ * there is no separate `allowRepoPlugins` flag (docs/features/91 § The
+ * repository file).
+ */
+export const CONNECTOR_PIPELINE_SOURCES = ['connector', 'repo'] as const;
+export type ConnectorPipelineSource = (typeof CONNECTOR_PIPELINE_SOURCES)[number];
+
+/**
+ * What every child a scope creates inherits, plus the scope's own schedule.
+ * The defaults are `auto` / `manual` / `null` / `off` / `null` / `connector`,
+ * so a scope created without a settings object behaves exactly like a
+ * hand-made connector.
+ */
+export interface ConnectorScopeSettings {
+  /** Default mode for runs the children start (docs/features/26). */
+  syncMode: ConnectorSyncMode;
+  /** What a conflicting child pull does: `manual` opens a merge request. */
+  conflict: ConnectorConflictPolicy;
+  /** Minutes between reconciles; null = manual only, like a connector. */
+  syncIntervalMinutes: number | null;
+  /** Access mirroring for the children (#76). */
+  aclMode: ConnectorAclMode;
+  /**
+   * The child's `config.subdir`, copied verbatim. `{repo}` expands to the
+   * repository's short name when a child is created (session 2.2).
+   */
+  subdir: string | null;
+  /**
+   * Which side may choose a plugin for the children (#1736). Copied into a new
+   * child's `pipelineSource` column at creation — an ordinary inherited
+   * setting, not part of the pipeline Apply action.
+   */
+  pipelineSource: ConnectorPipelineSource;
+}
+
+/**
+ * A repository scope as the Connections tab reads it. `scopeName` does not
+ * exist here on purpose: a scope has no name column, and `externalId` is
+ * already its identity in the provider's tree.
+ *
+ * The three counts are computed over `connectors.scope_id`, in grouped
+ * queries — never one read per row, because the tab lists every scope.
+ */
+export interface ConnectorScopeSummary {
+  id: string;
+  workspaceId: string;
+  connectionId: string;
+  kind: ConnectorScopeKind;
+  projectId: string;
+  parentId: string | null;
+  category: DocumentCategory;
+  provider: ConnectionProvider;
+  scopeType: ConnectorScopeType;
+  /** The phase 1 namespace id: a GitLab `full_path`, a GitHub login. */
+  externalId: string;
+  /** Walk subgroups. A no-op on a GitHub org, which is flat by construction. */
+  recursive: boolean;
+  /** Globs over the full repository path; empty include = every repository. */
+  include: string[];
+  exclude: string[];
+  includeArchived: boolean;
+  includeForks: boolean;
+  /**
+   * The template a new child copies (#1736); null = today's derivation. A scope
+   * edit never rewrites an existing child — `POST /v1/scopes/:id/pipeline/apply`
+   * does, and only for children that still inherit it.
+   */
+  pipeline: Record<string, unknown> | null;
+  settings: ConnectorScopeSettings;
+  enabled: boolean;
+  /** The scope's own schedule; null = manual only. */
+  syncIntervalMinutes: number | null;
+  /** The reconcile lease (session 2.2); null = nobody is reconciling it. */
+  lockedAt: string | null;
+  lastReconciledAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Every child connector, paused or not. */
+  connectorCount: number;
+  /** Children the reconciler paused (`scope_paused`), not ones a person disabled. */
+  pausedCount: number;
+  /** Children with no `lastSyncedAt` yet — what the card's "N never synced" shows. */
+  neverSyncedCount: number;
+}
+
+/** Workspace and connection come from the `:id` path, so they are absent here. */
+export interface PreviewConnectorScopeRequest {
+  kind: ConnectorScopeKind;
+  scopeType: ConnectorScopeType;
+  /** A namespace id from `GET /v1/connections/:id/namespaces`. */
+  externalId: string;
+  /** Defaults to true; stored as given. */
+  recursive?: boolean;
+  include?: string[];
+  exclude?: string[];
+  /** Defaults to false: an archived repository is not linked unless asked for. */
+  includeArchived?: boolean;
+  /** Defaults to true: a fork is a repository like any other. */
+  includeForks?: boolean;
+}
+
+export interface CreateConnectorScopeRequest extends PreviewConnectorScopeRequest {
+  projectId: string;
+  /** A page to nest the children under; no FK, like a connector's own. */
+  parentId?: string | null;
+  /** Defaults to `other`, as a connector's does. */
+  category?: DocumentCategory;
+  /** Absent fields take the defaults: auto / manual / null / off / null. */
+  settings?: Partial<ConnectorScopeSettings>;
+  /** Defaults to true. */
+  enabled?: boolean;
+  /** The scope's own schedule; defaults to null (manual only). */
+  syncIntervalMinutes?: number | null;
+}
+
+/**
+ * The mutable half of a scope: everything but its namespace, its connection
+ * and its project. Moving a scope between projects is deliberately not a field
+ * — recreate it instead (doc 91, § Reconciliation).
+ */
+export interface UpdateConnectorScopeRequest {
+  include?: string[];
+  exclude?: string[];
+  includeArchived?: boolean;
+  includeForks?: boolean;
+  recursive?: boolean;
+  settings?: Partial<ConnectorScopeSettings>;
+  enabled?: boolean;
+  syncIntervalMinutes?: number | null;
+}
+
+/**
+ * A no-write answer to "what would this scope link?".
+ *
+ * `total` is the upstream count before any filter, capped at `SCOPE_MAX_RESOURCES + 1`
+ * — a lower bound once `overCap`. `matched` is after include/exclude and the
+ * archived/fork rules. Over the cap nothing is truncated: `overCap` is true,
+ * `resources` is empty, and `error` says to narrow with include/exclude.
+ */
+export interface ConnectorScopePreviewResponse {
+  /** False when this kind has no namespace tree at all. */
+  listable: boolean;
+  total: number;
+  matched: number;
+  overCap: boolean;
+  /** The matched resources; empty over the cap, where they would be a lie. */
+  resources: ConnectionResource[];
+  /** Upstream's refusal, or the over-cap sentence. */
+  error: string | null;
+}
+// GET /v1/connections/:id/scopes
+export interface ListConnectorScopesResponse {
+  workspaceId: string;
+  connectionId: string;
+  scopes: ConnectorScopeSummary[];
+}
+export interface ConnectorScopeResponse {
+  scope: ConnectorScopeSummary;
+}
+
+/** PUT /v1/scopes/:id/pipeline — the same validated pipeline document, or `null` to clear the template. */
+export interface PutConnectorScopePipelineRequest {
+  pipeline: ConnectorPipeline | null;
+}
+
+/**
+ * POST /v1/scopes/:id/pipeline/apply (#1736): the template copied to every
+ * child that has not chosen its own pipeline. `skipped` counts the children
+ * with an override (`pipelineInherited = false`), which Apply never touches.
+ */
+export interface ConnectorScopePipelineApplyResponse {
+  updated: number;
+  skipped: number;
+}
+
+/**
+ * A reconcile run's lifecycle (#1663, session 2.2). `succeeded` may still carry
+ * per-repository errors: those are creates that failed while the listing and the
+ * rest of the pass worked. `failed` means the listing or the pass itself could
+ * not run, and then nothing was written.
+ */
+export const CONNECTOR_SCOPE_RUN_STATUSES = ['queued', 'running', 'succeeded', 'failed'] as const;
+export type ConnectorScopeRunStatus = (typeof CONNECTOR_SCOPE_RUN_STATUSES)[number];
+
+/**
+ * One thing a run could not do. `externalId` is the repository whose create
+ * failed; null when the listing or the pass itself failed — the case where no
+ * child moved at all.
+ */
+export interface ConnectorScopeRunError {
+  externalId: string | null;
+  message: string;
+}
+
+/**
+ * One reconcile run, as the runs table reads it.
+ *
+ * The counts describe what this pass changed, not what the scope holds:
+ * `added` includes an adopted hand-linked connector, and `unchanged` covers a
+ * child that still matches, one owned by another scope and one a person
+ * disabled. `errors` is null when the pass had none, and capped at 50.
+ */
+export interface ConnectorScopeRunSummary {
+  id: string;
+  scopeId: string;
+  workspaceId: string;
+  status: ConnectorScopeRunStatus;
+  added: number;
+  resumed: number;
+  paused: number;
+  unchanged: number;
+  errors: ConnectorScopeRunError[] | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+}
+// GET /v1/scopes/:id/runs
+export interface ListConnectorScopeRunsResponse {
+  workspaceId: string;
+  scopeId: string;
+  /** Newest first; the cursor is the last row's id, as every runs feed pages. */
+  runs: ConnectorScopeRunSummary[];
+  nextCursor: string | null;
+}
+// POST /v1/scopes/:id/reconcile
+export interface ConnectorScopeRunResponse {
+  run: ConnectorScopeRunSummary;
+}
+
+// PUT /v1/connectors/:id/pipeline — a dedicated route rather than fields on
+// create/update: a pipeline is structured, and phase 7 edits it with its own
+// form. `null` clears to the legacy pipeline derived from `config`.
+export interface PutConnectorPipelineRequest {
+  /**
+   * The whole pipeline, or `null`. Required: an absent key is refused, because
+   * "clear it" and "I forgot the field" must not look alike.
+   */
+  pipeline: ConnectorPipeline | null;
+}
+
+/**
+ * What `.knowledge/pipeline.yml` did to the connector's pipeline (#1736,
+ * docs/features/91 § Scope inheritance and the repository file) — the loader's
+ * reading plus the narrowing result, as `GET /v1/connectors/:id/pipeline/effective`
+ * reports it.
+ */
+export interface ConnectorPipelineRepoSteering {
+  /** Whether the repository at its indexed head carries the file at all. */
+  present: boolean;
+  /** The loader's 16-hex sha256 of the file bytes, or `default` when absent. */
+  hash: string;
+  /** Why the file was rejected, one line per failure. Empty when it parsed or was absent. */
+  errors: string[];
+  /** Parser ids a present `parsers` list left out (narrowing, not a warning). */
+  disabledParsers: string[];
+  /** Builder ids a present `builders` list left out. */
+  disabledBuilders: string[];
+  /** Refusals and ignored keys the file carried, in file order. */
+  refused: ConnectorPipelineWarning[];
+}
+
+/** The stable warning codes the effective view reports for the web to localize. */
+export type ConnectorPipelineWarningCode = PipelineSteeringWarningCode | 'required-omitted' | 'plugin-not-approved';
+
+/** One stable effective-view warning; codes are localized by the client, never embedded prose. */
+export interface ConnectorPipelineWarning {
+  code: ConnectorPipelineWarningCode;
+  slot: 'parsers' | 'builders';
+  id: string;
+}
+
+/** A named failure to read the repository at the indexed head — never an empty view. */
+export interface ConnectorPipelineEffectiveError {
+  code: 'archive-unavailable';
+  message: string;
+}
+
+/**
+ * GET /v1/connectors/:id/pipeline/effective (#1736): what the next run executes
+ * — the stored (or legacy) pipeline narrowed by the repository file — what the
+ * file removed or refused, and every stable warning code the editor localizes.
+ */
+export interface ConnectorPipelineEffectiveResponse {
+  connectorId: string;
+  /** The pipeline the connector stores, or `null` (legacy derived from `config`). */
+  stored: ConnectorPipeline | null;
+  /** `stored === null`: the legacy derivation from `config` is what runs. */
+  legacy: boolean;
+  /** The pipeline the next run executes, after the repository file narrowed it. */
+  effective: ConnectorPipeline;
+  /** The effective builder list, the same array as `effective.builders`. */
+  builders: ConnectorBuilderSelection[];
+  /** What the repository file did; `null` only when the archive could not be read (see `error`). */
+  repoSteering: ConnectorPipelineRepoSteering | null;
+  /** Every refusal a stable code, in parsers-then-builders order. */
+  warnings: ConnectorPipelineWarning[];
+  /** Set when the repository archive could not be downloaded; `repoSteering` is then `null`. */
+  error: ConnectorPipelineEffectiveError | null;
+}
+
+/**
+ * One package the repository ships under `.knowledge/plugins/`, as the
+ * candidate scan (#1736) reports it: never executed, only read.
+ */
+export interface ConnectorPluginCandidate {
+  pluginId: string;
+  /** The manifest's version, or `null` when the manifest did not validate. */
+  version: string | null;
+  kind: ConnectorPluginKind | null;
+  /** The validated manifest, or `null` when it did not validate. */
+  manifest: ConnectorPluginManifest | null;
+  /** SHA-256 hex of the entry bytes, or `null` when the entry could not be read. */
+  checksum: string | null;
+  /** The exact id@version is already approved in this workspace. */
+  approved: boolean;
+  /** Why the package could not be read (validator reason, `missing`, `skipped`); `null` when it could. */
+  defect: string | null;
+}
+
+/** POST /v1/connectors/:id/pipeline/plugin-candidates (#1736): a read, never a run. */
+export interface ConnectorPluginCandidatesResponse {
+  connectorId: string;
+  /** The commit the archive was cut from (the connector's indexed head), or `null` when never pulled. */
+  commit: string | null;
+  /** The repository the packages were read from. */
+  sourceRepo: string;
+  candidates: ConnectorPluginCandidate[];
 }
 
 // GET /v1/connectors?workspaceId=
@@ -1039,6 +1457,30 @@ export interface ConnectorSummary {
   /** Access mirroring (#76); the details are on `GET /v1/connectors/:id/acl`. */
   aclMode: ConnectorAclMode;
   aclSyncedAt: string | null;
+  /** The repository scope that discovered this connector (#1663); null = linked by hand. */
+  scopeId: string | null;
+  /** The scope's `externalId` — its namespace path; null when unscoped. */
+  scopeName: string | null;
+  /** True only when the reconciler paused this child, never when a person disabled it. */
+  scopePaused: boolean;
+  /**
+   * Which side may choose a plugin: the connector's own pipeline (`connector`),
+   * or `.knowledge/pipeline.yml` (`repo`, #1736).
+   */
+  pipelineSource: ConnectorPipelineSource;
+  /**
+   * False once a person edited a scoped child's pipeline directly — the
+   * override a scope's Apply action skips. True for a child that still
+   * inherits its scope template, and for every unscoped connector.
+   */
+  pipelineInherited: boolean;
+  /**
+   * The stored pipeline (#1694, docs/features/91); `null` means the legacy
+   * pipeline derived from `config`, which is what every connector created
+   * before phase 4 carries. The effective view — the legacy pipeline resolved,
+   * and a scope's template applied — is phase 7's editor, not this field.
+   */
+  pipeline: ConnectorPipeline | null;
   hasWebhookSecret: boolean;
   /** Absolute path to POST external events at; null when no secret is set. */
   webhookPath: string | null;
@@ -1449,21 +1891,12 @@ export const SUPERSEDING_CONFLICT_REASONS: readonly ConnectorConflictReason[] = 
 // ---------------------------------------------------------------------------
 // API spec files in a repository (#78, phase 7)
 // ---------------------------------------------------------------------------
-
-export const API_SPECS_CONFIG_KEY = 'apiSpecs';
-/** More patterns than this is a typo, not a configuration. */
-export const MAX_API_SPEC_GLOBS = 20;
-
-/**
- * The connector's spec globs, `[]` when unset — which is every connector that
- * existed before this, so they sync exactly what they did. Config values are
- * strings, so the list is written comma- or newline-separated.
- */
-export function apiSpecGlobs(config: Record<string, unknown> | null | undefined): string[] {
-  const raw = config?.[API_SPECS_CONFIG_KEY];
-  if (typeof raw !== 'string') return [];
-  return [...new Set(raw.split(/[\n,]/u).map((g) => g.trim()).filter(Boolean))].slice(0, MAX_API_SPEC_GLOBS);
-}
+//
+// `API_SPECS_CONFIG_KEY`, `MAX_API_SPEC_GLOBS` and `apiSpecGlobs` live in
+// `./pipeline.ts` since #1694: the legacy pipeline resolver is their second
+// reader. That sub-entry is re-exported from the package's root `src/index.ts`,
+// not from this module (see the note at the top); the names and behaviour are
+// unchanged.
 
 /** `wiki:architecture` — a section's `connector_links` key, and therefore permanent. */
 export function wikiUnitKey(section: WikiPageSection): string {
@@ -1512,6 +1945,14 @@ export interface GithubRepoSummary {
   /** ISO-8601, for "most recently pushed first" ordering in the list. */
   pushedAt: string | null;
   language: string | null;
+  /**
+   * The App listing's archived flag (#1663). Optional because the payload has
+   * not always carried it: a scope filter reads a missing value as false, and
+   * a caller that has no flag must not pretend the repository is live.
+   */
+  archived?: boolean;
+  /** The App listing's fork flag (#1663); same optionality, same reading. */
+  fork?: boolean;
 }
 
 export interface GithubBranchSummary {

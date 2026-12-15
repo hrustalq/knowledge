@@ -8,6 +8,7 @@ import { ROLE_ORDER, type Principal } from '../src/auth/principal.js';
 import { GroupsService } from '../src/permissions/groups.service.js';
 import { WorkspacesService } from '../src/workspaces/workspaces.service.js';
 import { noAuthPolicy } from './auth-policy-fakes.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 /**
  * Page permissions, phase 1 (issue #76): groups and the guest role.
@@ -53,7 +54,7 @@ function accessAs(role: string, workspaceId = WS) {
       ),
     },
     userGroup: { findUnique: vi.fn(async () => ({ workspaceId: WS_B })) },
-  } as never, noAuthPolicy);
+  } as never, noAuthPolicy, noAccessCache());
 }
 
 describe('the guest role', () => {

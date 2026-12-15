@@ -118,6 +118,30 @@ function tokenize(source: string): Token[] {
   let lineAt = 0
   let i = 0
   const push = (t: Token['t'], v: string, from: number) => out.push({ t, v, line, col: from - lineAt, end: i - lineAt })
+  function quotedString(from: number) {
+    let v = ''
+    i++
+    while (i < source.length && source[i] !== '"' && source[i] !== '\n') {
+      if (source[i] === '\\' && i + 1 < source.length && source[i + 1] !== '\n') i++
+      v += source[i++]
+    }
+    if (source[i] !== '"') throw new C4SyntaxError('unterminated string', line)
+    i++
+    push('s', v, from)
+  }
+
+  function blockComment() {
+    const end = source.indexOf('*/', i + 2)
+    const stop = end < 0 ? source.length : end + 2
+    for (let k = i; k < stop; k++) {
+      if (source[k] === '\n') {
+        line++
+        lineAt = k + 1
+      }
+    }
+    i = stop
+  }
+
   while (i < source.length) {
     const c = source[i]
     const from = i
@@ -135,25 +159,9 @@ function tokenize(source: string): Token[] {
       const text = source.slice(from, i).replace(/^(\/\/|#)\s*/, '')
       if (text.startsWith(LAYOUT_MARK)) push('L', text.slice(LAYOUT_MARK.length).trim(), from)
     } else if (source.startsWith('/*', i)) {
-      const end = source.indexOf('*/', i + 2)
-      const stop = end < 0 ? source.length : end + 2
-      for (let k = i; k < stop; k++) {
-        if (source[k] === '\n') {
-          line++
-          lineAt = k + 1
-        }
-      }
-      i = stop
+      blockComment()
     } else if (c === '"') {
-      let v = ''
-      i++
-      while (i < source.length && source[i] !== '"' && source[i] !== '\n') {
-        if (source[i] === '\\' && i + 1 < source.length && source[i + 1] !== '\n') i++
-        v += source[i++]
-      }
-      if (source[i] !== '"') throw new C4SyntaxError('unterminated string', line)
-      i++
-      push('s', v, from)
+      quotedString(from)
     } else if (c === '{' || c === '}' || c === '=') {
       i++
       push(c, '', from)
@@ -248,6 +256,52 @@ export function parseStructurizr(source: string): C4Model {
     }
   }
 
+  function relationship(tok: Token, parent: C4Element | null, start: number) {
+    const from: string | C4Element =
+      tok.t === '->' || tok.v === 'this' ? (parent ?? fail('a relationship needs a source', tok)) : tok.v
+    if (tok.t === 'w') p++
+    next()
+    const to = next()
+    if (to?.t !== 'w') fail('expected a relationship destination', to)
+    const rest = args()
+    pending.push({
+      from,
+      to: to.v,
+      args: strings(rest),
+      line: tok.line,
+      src: { line: to.line, cut: to.end, alone: startsLine(start) && peek()?.t === 'n' },
+    })
+    skipBlock()
+  }
+
+  function element(tok: Token, parent: C4Element | null, start: number, id: string | null) {
+    next()
+    const kind = tok.v as C4Kind
+    if (NESTS[kind] !== (parent?.kind ?? null)) {
+      fail(NESTS[kind] ? `${kind} belongs inside a ${NESTS[kind]}` : `${kind} belongs at the top of the model`, tok)
+    }
+    const [name = '', description = '', ...rest] = strings(args())
+    const hasTech = kind === 'container' || kind === 'component'
+    const opensOnLine = peek()?.t === '{'
+    const el: C4Element = {
+      id: id ?? `${kind}-${elements.length}`,
+      kind,
+      name,
+      description,
+      technology: hasTech ? (rest[0] ?? '') : '',
+      tags: splitTags(hasTech ? rest[1] : rest[0]),
+      parent,
+      children: [],
+      src: { line: tok.line, close: null, col: tok.col, opensOnLine, alone: startsLine(start) && endsLine(), explicitId: !!id },
+    }
+    if (!name) fail(`${kind} needs a name`, tok)
+    elements.push(el)
+    parent?.children.push(el)
+    if (id) byId.set(id, el)
+    if (id && parent) byId.set(`${pathOf(parent)}.${id}`, el)
+    if (opensOnLine) el.src.close = block(() => model(el))
+  }
+
   function model(parent: C4Element | null) {
     const start = p
     const head = peek()
@@ -259,52 +313,14 @@ export function parseStructurizr(source: string): C4Model {
     }
     const tok = peek()
     if (tok.t === '->' || (tok.t === 'w' && tokens[p + 1]?.t === '->')) {
-      const from: string | C4Element =
-        tok.t === '->' || tok.v === 'this' ? (parent ?? fail('a relationship needs a source', tok)) : tok.v
-      if (tok.t === 'w') p++
-      next()
-      const to = next()
-      if (to?.t !== 'w') fail('expected a relationship destination', to)
-      const rest = args()
-      pending.push({
-        from,
-        to: to.v,
-        args: strings(rest),
-        line: tok.line,
-        src: { line: to.line, cut: to.end, alone: startsLine(start) && peek()?.t === 'n' },
-      })
-      skipBlock()
+      relationship(tok, parent, start)
       return
     }
     if (tok.t === 'w' && KINDS.has(tok.v)) {
-      next()
-      const kind = tok.v as C4Kind
-      if (NESTS[kind] !== (parent?.kind ?? null)) {
-        fail(NESTS[kind] ? `${kind} belongs inside a ${NESTS[kind]}` : `${kind} belongs at the top of the model`, tok)
-      }
-      const [name = '', description = '', ...rest] = strings(args())
-      const hasTech = kind === 'container' || kind === 'component'
-      const opensOnLine = peek()?.t === '{'
-      const el: C4Element = {
-        id: id ?? `${kind}-${elements.length}`,
-        kind,
-        name,
-        description,
-        technology: hasTech ? (rest[0] ?? '') : '',
-        tags: splitTags(hasTech ? rest[1] : rest[0]),
-        parent,
-        children: [],
-        src: { line: tok.line, close: null, col: tok.col, opensOnLine, alone: startsLine(start) && endsLine(), explicitId: !!id },
-      }
-      if (!name) fail(`${kind} needs a name`, tok)
-      elements.push(el)
-      parent?.children.push(el)
-      if (id) byId.set(id, el)
-      if (id && parent) byId.set(`${pathOf(parent)}.${id}`, el)
-      if (opensOnLine) el.src.close = block(() => model(el))
+      element(tok, parent, start, id)
       return
     }
-    if (tok.t === 'w' && parent && (tok.v === 'description' || tok.v === 'technology' || tok.v === 'tags' || tok.v === 'tag')) {
+    if (tok.t === 'w' && parent && ['description', 'technology', 'tags', 'tag'].includes(tok.v)) {
       next()
       const value = strings(args())
       if (tok.v === 'description') parent.description = value[0] ?? ''

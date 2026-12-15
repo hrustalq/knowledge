@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Logger } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { cosine, GraphService } from '../src/graph/graph.service.js';
 import type { ArcadeClient } from '../src/graph/arcade.client.js';
 import type { EntityAliasService } from '../src/graph/entity-alias.service.js';
+import type { Env } from '../src/config/env.js';
 import { UNFILTERED, type DocumentAclFilter } from '../src/common/document-acl.js';
 
 /**
@@ -55,7 +57,7 @@ function matcher(where: string): (r: Row, p: Record<string, unknown>) => boolean
  * `ensureVectorIndex` call fails and is swallowed exactly as an older store's
  * would be — none of the cases here reads them.
  */
-function fakeArcade(rows: Row[], opts: { indexDim: number | null; voiceDim?: number | null; rejectIndex?: boolean; rejectBootstrapOnce?: boolean; dropVoiceDdl?: boolean }) {
+function fakeArcade(rows: Row[], opts: { indexDim: number | null; voiceDim?: number | null; rejectIndex?: boolean; rejectBootstrapOnce?: boolean; dropVoiceDdl?: boolean; rebuild?: boolean }) {
   const state = {
     ddl: [] as string[],
     efSearch: [] as number[],
@@ -144,7 +146,11 @@ function fakeArcade(rows: Row[], opts: { indexDim: number | null; voiceDim?: num
     if (drop) state.indexDims[drop[1]] = null;
     return [];
   });
-  const graph = new GraphService({ query, command } as unknown as ArcadeClient, {} as EntityAliasService);
+  // #1704: the rebuild opt-in when a case asks for it; absent reads as false.
+  const config = opts.rebuild
+    ? ({ get: (key: string) => (key === 'ARCADE_VECTOR_REBUILD' ? true : undefined) } as unknown as ConfigService<Env, true>)
+    : undefined;
+  const graph = new GraphService({ query, command } as unknown as ArcadeClient, {} as EntityAliasService, config);
   return { graph, state, query };
 }
 
@@ -306,9 +312,11 @@ describe('ensureSchema builds each vector index at its own dimension (#304, #155
     expect(state.ddl.filter((s) => s.includes('LSM_VECTOR'))).toHaveLength(2);
   });
 
-  it('rebuilds Chunk only when the text dimension changed, leaving the 192 voice index alone', async () => {
+  it('rebuilds Chunk only under ARCADE_VECTOR_REBUILD, leaving the 192 voice index alone (#1704)', async () => {
+    // #1704: a dimension change rebuilds nothing by default — the flag is the
+    // only opt-in, and the flag-off path is pinned in vector-index-guard.spec.ts.
     const rows = [chunk('old', { embedding: [1, 0, 0] }), chunk('new', { embedding: [1, 0] })];
-    const { graph, state } = fakeArcade(rows, { indexDim: 3, voiceDim: 192 });
+    const { graph, state } = fakeArcade(rows, { indexDim: 3, voiceDim: 192, rebuild: true });
     expect((await graph.searchChunks(WS, [1, 0, 0], 5, UNFILTERED)).map((h) => h.chunkId)).toEqual(['old']);
     await graph.ensureSchema(2);
     expect(state.ddl).toContain('DROP INDEX `Chunk[embedding]`');

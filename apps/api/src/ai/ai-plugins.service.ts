@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import type { AiPlugin } from '@prisma/client';
 import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions';
 import type { AiPluginSummary, AiPluginTestResponse, AiPluginTool, AiPluginTransport } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
+import { stringArray } from '@knowledge/utils/string-array';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiConfigService } from './ai-config.service.js';
@@ -155,7 +157,7 @@ export class AiPluginsService {
       this.cache.delete(plugin.workspaceId);
       return { ok: true, tools };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       await this.prisma.aiPlugin.update({
         where: { id },
         data: { lastStatus: 'error', lastError: message.slice(0, 500), lastCheckedAt: new Date() },
@@ -281,7 +283,7 @@ function readTools(raw: unknown): AiPluginTool[] {
 }
 
 function readStrings(raw: unknown): string[] {
-  return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [];
+  return stringArray(raw);
 }
 
 function toSummary(plugin: AiPlugin): AiPluginSummary {

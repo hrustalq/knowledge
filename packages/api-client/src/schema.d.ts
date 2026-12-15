@@ -2268,6 +2268,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/merge-requests/{id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Changed tags/relations and visible pages outside the merge request that link to it or reference its changed operations */
+        get: operations["MergeRequestsController_impact"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/merge-requests/{id}/api-changes": {
         parameters: {
             query?: never;
@@ -4416,6 +4433,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/connectors/{id}/pipeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace the connector's pipeline; null restores the legacy derivation from config */
+        put: operations["ConnectorsController_setPipeline"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/{id}/pipeline/effective": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The pipeline the next run executes, narrowed by the repository file, with what it removed or refused */
+        get: operations["ConnectorsController_effectivePipeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connectors/{id}/pipeline/plugin-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Scan the repository for pipeline plugin packages: manifest, checksum and approval state, without running a byte */
+        post: operations["ConnectorsController_pluginCandidates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connectors/{id}": {
         parameters: {
             query?: never;
@@ -5213,6 +5281,23 @@ export interface paths {
         patch: operations["ConnectionsController_update"];
         trace?: never;
     };
+    "/v1/connections/{id}/namespaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One level of what this connection can browse: GitLab groups/subgroups, GitHub orgs and users */
+        get: operations["ConnectionsController_namespaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/connections/{id}/resources": {
         parameters: {
             query?: never;
@@ -5297,6 +5382,163 @@ export interface paths {
         head?: never;
         /** Rotate one of my credentials (same account only), in every workspace using it */
         patch: operations["CredentialsController_rotate"];
+        trace?: never;
+    };
+    "/v1/connections/{id}/scopes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What this namespace would link: counts and resources after the filters, and no write */
+        post: operations["ConnectorScopesController_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connections/{id}/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** This connection's repository scopes, newest first, with each one's child counts */
+        get: operations["ConnectorScopesController_list"];
+        put?: never;
+        /** Create a scope; refused (400) when the namespace cannot be listed or is over the cap */
+        post: operations["ConnectorScopesController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scopes/{id}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a reconcile of this scope; a second call while one is in flight returns it */
+        post: operations["ConnectorScopesController_reconcile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scopes/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reconcile runs of this scope, newest first, with counts and errors */
+        get: operations["ConnectorScopesController_listRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scopes/{id}/pipeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the scope's pipeline template; null clears it; never touches an existing child */
+        put: operations["ConnectorScopesController_setPipeline"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scopes/{id}/pipeline/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy the pipeline template to children without an override, reporting { updated, skipped } */
+        post: operations["ConnectorScopesController_applyPipeline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scopes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One repository scope */
+        get: operations["ConnectorScopesController_get"];
+        put?: never;
+        post?: never;
+        /** Delete a scope; its connectors stay as ordinary connectors */
+        delete: operations["ConnectorScopesController_remove"];
+        options?: never;
+        head?: never;
+        /** Change the filters or switches of a scope; its namespace and project never move */
+        patch: operations["ConnectorScopesController_update"];
+        trace?: never;
+    };
+    "/v1/connector-plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The workspace's approved and disabled plugins, newest first, without the entry bytes */
+        get: operations["ConnectorPluginsController_list"];
+        put?: never;
+        /** Approve one exact id@version: the manifest and the entry are read from the repository and verified against the request */
+        post: operations["ConnectorPluginsController_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/connector-plugins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Move a plugin's status from approved to disabled; a disabled version is never re-enabled */
+        patch: operations["ConnectorPluginsController_disable"];
         trace?: never;
     };
     "/v1/lint-policy": {
@@ -10314,6 +10556,23 @@ export interface components {
             /** @description An option value, the ticked values of a checklist, free text, or null to skip an optional question */
             value: (string | string[]) | null;
         };
+        A2uiActionBodyDto: {
+            /** @example confirm */
+            name: string;
+            surfaceId: string;
+            sourceComponentId: string;
+            /** @description ISO 8601, stamped by the renderer */
+            timestamp: string;
+            /** @description The event context, bindings resolved */
+            context: {
+                [key: string]: unknown;
+            };
+        };
+        A2uiActionDto: {
+            /** @enum {string} */
+            version: "1.0";
+            action: components["schemas"]["A2uiActionBodyDto"];
+        };
         PostAssistantMessageDto: {
             /** @example Draft a short onboarding page for new hires */
             content: string;
@@ -10346,6 +10605,8 @@ export interface components {
             draft?: components["schemas"]["AssistantDraftDto"];
             /** @description Set when this message answers the open step of a question flow (#425); `content` is the readable form the transcript shows. An answer to anything but the open question (or the one answered last) is a 409. */
             answer?: components["schemas"]["AssistantFlowAnswerDto"];
+            /** @description Set when a component inside an A2UI surface was clicked (docs/features/92); `content` is the readable form the transcript shows. The action's name and resolved context reach the model as wrapped data. */
+            a2uiAction?: components["schemas"]["A2uiActionDto"];
         };
         UpdateAiSettingsDto: {
             /** Format: uuid */
@@ -10966,6 +11227,11 @@ export interface components {
             webhookSecret?: string | null;
             /** @description Defaults to true */
             enabled?: boolean;
+            /**
+             * @description Which side may choose a plugin: 'connector' (default) — the connector's own pipeline — or 'repo' — `.knowledge/pipeline.yml` may name approved plugins too.
+             * @enum {string}
+             */
+            pipelineSource?: "connector" | "repo";
         };
         UpdateConnectorRunItemDto: {
             /** @description The title the page will be created with */
@@ -10989,6 +11255,12 @@ export interface components {
         ConnectorRunEventDto: {
             /** @enum {string} */
             type: "PAUSE" | "RESUME" | "FILL" | "NEXT" | "CANCEL" | "APPROVE_ALL";
+        };
+        PutConnectorPipelineDto: {
+            /** @description The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS, CONNECTOR_BUILDERS and plugin refs (a plugin id with a strict major.minor.patch version); unknown ids, versions and keys are refused with a stable reason. */
+            pipeline: {
+                [key: string]: unknown;
+            } | null;
         };
         UpdateConnectorDto: {
             name?: string;
@@ -11020,6 +11292,8 @@ export interface components {
             /** @description Write-only. null disables the inbound webhook. */
             webhookSecret?: string | null;
             enabled?: boolean;
+            /** @enum {string} */
+            pipelineSource?: "connector" | "repo";
         };
         UpdateConnectorAclDto: {
             /** @enum {string} */
@@ -11304,6 +11578,134 @@ export interface components {
         UpdateCredentialDto: {
             /** @description A new token for the same account, in every workspace using it. Write-only. */
             credential: string;
+        };
+        PreviewConnectorScopeDto: {
+            /** @enum {string} */
+            kind: "codebase" | "markdown-git";
+            /**
+             * @description GitLab: group. GitHub: org or user
+             * @enum {string}
+             */
+            scopeType: "group" | "org" | "user";
+            /** @description A namespace id from GET /v1/connections/:id/namespaces: a GitLab full path, a GitHub login */
+            externalId: string;
+            /** @description GitLab: walk subgroups. A no-op on a GitHub org. Defaults to true */
+            recursive?: boolean;
+            /** @description Globs over the full repository path; a whitelist when non-empty */
+            include?: string[];
+            /** @description Globs over the full repository path; always removed */
+            exclude?: string[];
+            /** @description Defaults to false: an archived repository is not linked unless asked for */
+            includeArchived?: boolean;
+            /** @description Defaults to true: a fork is a repository like any other */
+            includeForks?: boolean;
+        };
+        ConnectorScopeSettingsDto: {
+            /**
+             * @description Defaults to 'auto'
+             * @enum {string}
+             */
+            syncMode?: "auto" | "review" | "step";
+            /**
+             * @description Defaults to 'manual' — a child's conflict opens a merge request
+             * @enum {string}
+             */
+            conflict?: "manual" | "external-wins" | "local-wins";
+            /** @description null = children sync manually */
+            syncIntervalMinutes?: number | null;
+            /**
+             * @description Defaults to 'off'
+             * @enum {string}
+             */
+            aclMode?: "off" | "mirror" | "mirror_strict";
+            /** @description The child's config.subdir; `{repo}` expands to the repository's short name */
+            subdir?: string | null;
+            /**
+             * @description Which side may choose a plugin for the scope's children (#1736); defaults to 'connector'
+             * @enum {string}
+             */
+            pipelineSource?: "connector" | "repo";
+        };
+        CreateConnectorScopeDto: {
+            /** @enum {string} */
+            kind: "codebase" | "markdown-git";
+            /**
+             * @description GitLab: group. GitHub: org or user
+             * @enum {string}
+             */
+            scopeType: "group" | "org" | "user";
+            /** @description A namespace id from GET /v1/connections/:id/namespaces: a GitLab full path, a GitHub login */
+            externalId: string;
+            /** @description GitLab: walk subgroups. A no-op on a GitHub org. Defaults to true */
+            recursive?: boolean;
+            /** @description Globs over the full repository path; a whitelist when non-empty */
+            include?: string[];
+            /** @description Globs over the full repository path; always removed */
+            exclude?: string[];
+            /** @description Defaults to false: an archived repository is not linked unless asked for */
+            includeArchived?: boolean;
+            /** @description Defaults to true: a fork is a repository like any other */
+            includeForks?: boolean;
+            /**
+             * Format: uuid
+             * @description Where the scope links its children
+             */
+            projectId: string;
+            /**
+             * Format: uuid
+             * @description Create the children under this page
+             */
+            parentId?: string | null;
+            /**
+             * @description Defaults to 'other'
+             * @enum {string}
+             */
+            category?: "process" | "use-case" | "contract" | "erd" | "architecture" | "guide" | "reference" | "other";
+            /** @description Inherited by every child; absent fields take the defaults */
+            settings?: components["schemas"]["ConnectorScopeSettingsDto"];
+            /** @description Defaults to true */
+            enabled?: boolean;
+            /** @description The scope schedule; null = manual only */
+            syncIntervalMinutes?: number | null;
+        };
+        UpdateConnectorScopeDto: {
+            /** @description Globs over the full repository path; a whitelist when non-empty */
+            include?: string[];
+            /** @description Globs over the full repository path; always removed */
+            exclude?: string[];
+            /** @description GitLab: walk subgroups. A no-op on a GitHub org */
+            recursive?: boolean;
+            includeArchived?: boolean;
+            includeForks?: boolean;
+            /** @description Merged over the stored settings; affects children created from now on */
+            settings?: components["schemas"]["ConnectorScopeSettingsDto"];
+            enabled?: boolean;
+            /** @description null = manual only */
+            syncIntervalMinutes?: number | null;
+        };
+        ApproveConnectorPluginDto: {
+            /**
+             * Format: uuid
+             * @description The workspace the row belongs to; the connector must sit in it
+             */
+            workspaceId: string;
+            /**
+             * Format: uuid
+             * @description The binding whose config.repoUrl the artifact must come from
+             */
+            connectorId: string;
+            /** @description The plugin id, dotted and lowercase; `knowledge.` is reserved for built-ins */
+            pluginId: string;
+            /** @description Strict major.minor.patch; compared against the manifest, which is the authority */
+            version: string;
+            /** @description The commit the manifest and the entry were read at */
+            commit: string;
+            /** @description SHA-256 lowercase hex of the entry bytes; a mismatch refuses the approval */
+            checksum: string;
+        };
+        UpdateConnectorPluginDto: {
+            /** @description The only accepted value is 'disabled'; anything else is a keyed 400 */
+            status: string;
         };
         UpdateLintPolicyDto: {
             /** Format: uuid */
@@ -12603,6 +13005,84 @@ export interface components {
             /** @description Correlation id — echoed from the x-request-id request header (also set as a response header) */
             requestId: string;
         };
+        A2uiAction: components["schemas"]["A2uiEventAction"] | components["schemas"]["A2uiFunctionAction"];
+        A2uiBinding: {
+            "@path": components["schemas"]["A2uiPointer"];
+        } | components["schemas"]["A2uiFunctionCall"];
+        A2uiChildListTemplate: {
+            path: components["schemas"]["A2uiPointer"];
+            componentId: string;
+        };
+        A2uiComponent: {
+            id: string;
+            component: string;
+            child?: string;
+            children?: string[] | components["schemas"]["A2uiChildListTemplate"];
+            action?: components["schemas"]["A2uiAction"];
+        } & {
+            [key: string]: unknown;
+        };
+        A2uiCreateSurfaceMessage: {
+            version: components["schemas"]["A2uiVersion"];
+            createSurface: {
+                surfaceId: string;
+                catalogId?: string;
+                sendDataModel?: boolean;
+                components?: components["schemas"]["A2uiComponent"][];
+                dataModel?: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        A2uiDeleteSurfaceMessage: {
+            version: components["schemas"]["A2uiVersion"];
+            deleteSurface: {
+                surfaceId: string;
+            };
+        };
+        "A2uiDynamic<string>": string | components["schemas"]["A2uiBinding"];
+        A2uiEventAction: {
+            event: {
+                name: string;
+                context?: {
+                    [key: string]: unknown;
+                };
+                userMessage?: components["schemas"]["A2uiDynamic<string>"];
+            };
+        };
+        A2uiFunctionAction: {
+            functionCall: {
+                call: string;
+                args?: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        A2uiFunctionCall: {
+            "@call": string;
+            args?: {
+                [key: string]: unknown;
+            };
+        };
+        A2uiMessage: components["schemas"]["A2uiCreateSurfaceMessage"] | components["schemas"]["A2uiUpdateComponentsMessage"] | components["schemas"]["A2uiUpdateDataModelMessage"] | components["schemas"]["A2uiDeleteSurfaceMessage"];
+        A2uiPointer: string;
+        A2uiUpdateComponentsMessage: {
+            version: components["schemas"]["A2uiVersion"];
+            updateComponents: {
+                surfaceId: string;
+                components: components["schemas"]["A2uiComponent"][];
+            };
+        };
+        A2uiUpdateDataModelMessage: {
+            version: components["schemas"]["A2uiVersion"];
+            updateDataModel: {
+                surfaceId: string;
+                path?: components["schemas"]["A2uiPointer"];
+                value?: unknown;
+            };
+        };
+        /** @enum {string} */
+        A2uiVersion: "1.0";
         AccessGrantEntry: {
             subjectType: components["schemas"]["AccessSubjectType"];
             subjectId: string;
@@ -14053,6 +14533,12 @@ export interface components {
         };
         /** @enum {string} */
         AsOfKind: "date" | "revision" | "tag" | "now";
+        AssistantA2uiBlock: {
+            /** @enum {string} */
+            component: "a2ui";
+            surfaceId: string;
+            messages: components["schemas"]["A2uiMessage"][];
+        };
         AssistantAskResponse: {
             enabled: boolean;
             answer: string;
@@ -14214,14 +14700,15 @@ export interface components {
             ok: boolean;
             label?: string;
         };
-        AssistantUiBlock: {
+        AssistantUiBlock: components["schemas"]["AssistantViewBlock"] | components["schemas"]["AssistantA2uiBlock"];
+        /** @enum {string} */
+        AssistantUiComponent: "graph" | "activity" | "search";
+        AssistantViewBlock: {
             component: components["schemas"]["AssistantUiComponent"];
             props: {
                 [key: string]: unknown;
             };
         };
-        /** @enum {string} */
-        AssistantUiComponent: "graph" | "activity" | "search";
         AssistantWebSource: {
             /** @enum {string} */
             kind: "web";
@@ -14814,6 +15301,20 @@ export interface components {
         };
         /** @enum {string} */
         ConnectionMethod: "token" | "app" | "oauth";
+        ConnectionNamespace: {
+            id: string;
+            label: string;
+            /** @enum {string} */
+            type: "group" | "subgroup" | "org" | "user";
+            hasChildren: boolean;
+            projectCount: number | null;
+            url: string | null;
+        };
+        ConnectionNamespacesResponse: {
+            listable: boolean;
+            namespaces: components["schemas"]["ConnectionNamespace"][];
+            error: string | null;
+        };
         /** @enum {string} */
         ConnectionProvider: "github" | "gitlab" | "git" | "atlassian" | "confluence-server" | "notion" | "google" | "linear" | "zendesk" | "intercom" | "figma" | "web";
         ConnectionResource: {
@@ -14828,11 +15329,16 @@ export interface components {
             config: {
                 [key: string]: string;
             };
+            archived?: boolean;
+            fork?: boolean;
         };
         ConnectionResourcesResponse: {
             listable: boolean;
             resources: components["schemas"]["ConnectionResource"][];
             error: string | null;
+            page?: number;
+            hasMore?: boolean;
+            truncated?: boolean;
         };
         ConnectionResponse: {
             connection: components["schemas"]["ConnectionSummary"];
@@ -14877,6 +15383,15 @@ export interface components {
             groupCount: number;
             identities: components["schemas"]["ExternalIdentityEntry"][];
         };
+        /** @enum {string} */
+        ConnectorBuilderId: "knowledge.component-usage" | "knowledge.path-mentions" | "knowledge.symbol-mentions";
+        ConnectorBuilderSelection: {
+            id: components["schemas"]["ConnectorBuilderId"] | string;
+            version: number | string;
+            config: {
+                [key: string]: unknown;
+            };
+        };
         ConnectorCapabilities: {
             pull: boolean;
             push: boolean;
@@ -14886,6 +15401,19 @@ export interface components {
             acl?: boolean;
             harvest?: boolean;
             embeds?: boolean;
+        };
+        ConnectorConfigField: {
+            key: string;
+            label: string;
+            /** @enum {string} */
+            kind: "text" | "select";
+            required: boolean;
+            placeholder?: string;
+            help?: string;
+            options?: {
+                value: string;
+                label: string;
+            }[];
         };
         /** @enum {string} */
         ConnectorConflictPolicy: "manual" | "external-wins" | "local-wins";
@@ -14946,6 +15474,109 @@ export interface components {
             lastPulledAt: string | null;
             lastPushedAt: string | null;
             createdAt: string;
+        };
+        /** @enum {string} */
+        ConnectorParserId: "knowledge.repo-map" | "knowledge.wiki" | "knowledge.changelog" | "knowledge.api-specs" | "knowledge.imports";
+        ConnectorParserSelection: {
+            id: components["schemas"]["ConnectorParserId"] | string;
+            version: number | string;
+            config: {
+                [key: string]: unknown;
+            };
+        };
+        ConnectorPipeline: {
+            /** @enum {number} */
+            version: 1;
+            parsers: components["schemas"]["ConnectorParserSelection"][];
+            builders: components["schemas"]["ConnectorBuilderSelection"][];
+        };
+        ConnectorPipelineEffectiveError: {
+            /** @enum {string} */
+            code: "archive-unavailable";
+            message: string;
+        };
+        ConnectorPipelineEffectiveResponse: {
+            connectorId: string;
+            stored: components["schemas"]["ConnectorPipeline"] | null;
+            legacy: boolean;
+            effective: components["schemas"]["ConnectorPipeline"];
+            builders: components["schemas"]["ConnectorBuilderSelection"][];
+            repoSteering: components["schemas"]["ConnectorPipelineRepoSteering"] | null;
+            warnings: components["schemas"]["ConnectorPipelineWarning"][];
+            error: components["schemas"]["ConnectorPipelineEffectiveError"] | null;
+        };
+        ConnectorPipelineRepoSteering: {
+            present: boolean;
+            hash: string;
+            errors: string[];
+            disabledParsers: string[];
+            disabledBuilders: string[];
+            refused: components["schemas"]["ConnectorPipelineWarning"][];
+        };
+        /** @enum {string} */
+        ConnectorPipelineSource: "connector" | "repo";
+        ConnectorPipelineWarning: {
+            code: components["schemas"]["ConnectorPipelineWarningCode"];
+            /** @enum {string} */
+            slot: "parsers" | "builders";
+            id: string;
+        };
+        ConnectorPipelineWarningCode: components["schemas"]["PipelineSteeringWarningCode"] | "required-omitted" | "plugin-not-approved";
+        ConnectorPluginCandidate: {
+            pluginId: string;
+            version: string | null;
+            kind: components["schemas"]["ConnectorPluginKind"] | null;
+            manifest: components["schemas"]["ConnectorPluginManifest"] | null;
+            checksum: string | null;
+            approved: boolean;
+            defect: string | null;
+        };
+        ConnectorPluginCandidatesResponse: {
+            connectorId: string;
+            commit: string | null;
+            sourceRepo: string;
+            candidates: components["schemas"]["ConnectorPluginCandidate"][];
+        };
+        ConnectorPluginCapabilities: {
+            units?: boolean;
+            edges?: boolean;
+            codeIndex?: boolean;
+        };
+        /** @enum {string} */
+        ConnectorPluginKind: "parser" | "builder" | "both";
+        ConnectorPluginManifest: {
+            id: string;
+            version: string;
+            kind: components["schemas"]["ConnectorPluginKind"];
+            /** @enum {number} */
+            apiVersion: 1;
+            entry: string;
+            config: components["schemas"]["ConnectorConfigField"][];
+            capabilities: components["schemas"]["ConnectorPluginCapabilities"];
+            description: string;
+        };
+        ConnectorPluginResponse: {
+            plugin: components["schemas"]["ConnectorPluginSummary"];
+        };
+        /** @enum {string} */
+        ConnectorPluginSource: "repo" | "registry";
+        /** @enum {string} */
+        ConnectorPluginStatus: "approved" | "disabled";
+        ConnectorPluginSummary: {
+            id: string;
+            pluginId: string;
+            version: string;
+            kind: components["schemas"]["ConnectorPluginKind"];
+            manifest: components["schemas"]["ConnectorPluginManifest"];
+            checksum: string;
+            source: components["schemas"]["ConnectorPluginSource"];
+            sourceRepo: string;
+            sourceCommit: string;
+            sizeBytes: number;
+            status: components["schemas"]["ConnectorPluginStatus"];
+            approvedBy: string | null;
+            createdAt: string;
+            disabledAt: string | null;
         };
         ConnectorResponse: {
             connector: components["schemas"]["ConnectorSummary"];
@@ -15024,6 +15655,87 @@ export interface components {
             title: string | null;
             message: string;
         };
+        /** @enum {string} */
+        ConnectorScopeKind: "codebase" | "markdown-git";
+        ConnectorScopePipelineApplyResponse: {
+            updated: number;
+            skipped: number;
+        };
+        ConnectorScopePreviewResponse: {
+            listable: boolean;
+            total: number;
+            matched: number;
+            overCap: boolean;
+            resources: components["schemas"]["ConnectionResource"][];
+            error: string | null;
+        };
+        ConnectorScopeResponse: {
+            scope: components["schemas"]["ConnectorScopeSummary"];
+        };
+        ConnectorScopeRunError: {
+            externalId: string | null;
+            message: string;
+        };
+        ConnectorScopeRunResponse: {
+            run: components["schemas"]["ConnectorScopeRunSummary"];
+        };
+        /** @enum {string} */
+        ConnectorScopeRunStatus: "queued" | "running" | "succeeded" | "failed";
+        ConnectorScopeRunSummary: {
+            id: string;
+            scopeId: string;
+            workspaceId: string;
+            status: components["schemas"]["ConnectorScopeRunStatus"];
+            added: number;
+            resumed: number;
+            paused: number;
+            unchanged: number;
+            errors: components["schemas"]["ConnectorScopeRunError"][] | null;
+            startedAt: string | null;
+            finishedAt: string | null;
+            createdAt: string;
+        };
+        ConnectorScopeSettings: {
+            syncMode: components["schemas"]["ConnectorSyncMode"];
+            conflict: components["schemas"]["ConnectorConflictPolicy"];
+            syncIntervalMinutes: number | null;
+            aclMode: components["schemas"]["ConnectorAclMode"];
+            subdir: string | null;
+            pipelineSource: components["schemas"]["ConnectorPipelineSource"];
+        };
+        ConnectorScopeSummary: {
+            id: string;
+            workspaceId: string;
+            connectionId: string;
+            kind: components["schemas"]["ConnectorScopeKind"];
+            projectId: string;
+            parentId: string | null;
+            category: components["schemas"]["DocumentCategory"];
+            provider: components["schemas"]["ConnectionProvider"];
+            scopeType: components["schemas"]["ConnectorScopeType"];
+            externalId: string;
+            recursive: boolean;
+            include: string[];
+            exclude: string[];
+            includeArchived: boolean;
+            includeForks: boolean;
+            pipeline: {
+                [key: string]: unknown;
+            } | null;
+            settings: components["schemas"]["ConnectorScopeSettings"];
+            enabled: boolean;
+            syncIntervalMinutes: number | null;
+            lockedAt: string | null;
+            lastReconciledAt: string | null;
+            createdBy: string | null;
+            createdAt: string;
+            updatedAt: string;
+            connectorCount: number;
+            pausedCount: number;
+            neverSyncedCount: number;
+        };
+        /** @enum {string} */
+        ConnectorScopeType: "group" | "org" | "user";
         ConnectorSummary: {
             id: string;
             workspaceId: string;
@@ -15048,6 +15760,12 @@ export interface components {
             syncIntervalMinutes: number | null;
             aclMode: components["schemas"]["ConnectorAclMode"];
             aclSyncedAt: string | null;
+            scopeId: string | null;
+            scopeName: string | null;
+            scopePaused: boolean;
+            pipelineSource: components["schemas"]["ConnectorPipelineSource"];
+            pipelineInherited: boolean;
+            pipeline: components["schemas"]["ConnectorPipeline"] | null;
             hasWebhookSecret: boolean;
             webhookPath: string | null;
             capabilities: components["schemas"]["ConnectorCapabilities"];
@@ -16025,6 +16743,8 @@ export interface components {
             htmlUrl: string;
             pushedAt: string | null;
             language: string | null;
+            archived?: boolean;
+            fork?: boolean;
         };
         GithubReposResponse: {
             ok: boolean;
@@ -16657,6 +17377,9 @@ export interface components {
             links: components["schemas"]["ConnectorLinkSummary"][];
             nextCursor: string | null;
         };
+        ListConnectorPluginsResponse: {
+            plugins: components["schemas"]["ConnectorPluginSummary"][];
+        };
         ListConnectorRunItemsResponse: {
             runId: string;
             items: components["schemas"]["ConnectorRunItemInfo"][];
@@ -16666,6 +17389,17 @@ export interface components {
             connectorId: string;
             runs: components["schemas"]["ConnectorRunInfo"][];
             nextCursor: string | null;
+        };
+        ListConnectorScopeRunsResponse: {
+            workspaceId: string;
+            scopeId: string;
+            runs: components["schemas"]["ConnectorScopeRunSummary"][];
+            nextCursor: string | null;
+        };
+        ListConnectorScopesResponse: {
+            workspaceId: string;
+            connectionId: string;
+            scopes: components["schemas"]["ConnectorScopeSummary"][];
         };
         ListConnectorWorkItemsResponse: {
             workItems: components["schemas"]["ConnectorWorkItemInfo"][];
@@ -17168,6 +17902,13 @@ export interface components {
             mergeRequest: components["schemas"]["MergeRequestInfo"];
             mergedRevision: components["schemas"]["RevisionInfo"] | null;
         };
+        MergeRequestAffectedPage: {
+            documentId: string;
+            title: string;
+            projectId: string | null;
+            reasons: ("links-here" | "calls-operation")[];
+            operationKeys?: string[];
+        };
         MergeRequestApiChangesResponse: {
             mergeRequestId: string;
             documentId: string;
@@ -17234,6 +17975,23 @@ export interface components {
             mergeRequest: components["schemas"]["MergeRequestInfo"];
             compare: components["schemas"]["CompareResponse"];
             pages: components["schemas"]["MergeRequestPage"][];
+            hiddenPages: number;
+        };
+        MergeRequestImpactFacts: {
+            tagsAdded: string[];
+            tagsRemoved: string[];
+            relationsAdded: components["schemas"]["SemanticRelationChange"][];
+            relationsRemoved: components["schemas"]["SemanticRelationChange"][];
+        };
+        MergeRequestImpactPage: {
+            documentId: string;
+            title: string;
+            facts: components["schemas"]["MergeRequestImpactFacts"];
+            affected: components["schemas"]["MergeRequestAffectedPage"][];
+        };
+        MergeRequestImpactResponse: {
+            mergeRequestId: string;
+            pages: components["schemas"]["MergeRequestImpactPage"][];
             hiddenPages: number;
         };
         MergeRequestInfo: {
@@ -17690,6 +18448,8 @@ export interface components {
             projectId: string | null;
             source: string;
         };
+        /** @enum {string} */
+        PipelineSteeringWarningCode: "unknown-id" | "not-selected" | "plugin-not-allowed" | "built-in-version" | "plugin-version" | "plugin-version-locked" | "duplicate";
         PlaudAuthorizeResponse: {
             url: string;
         };
@@ -27632,6 +28392,48 @@ export interface operations {
             };
         };
     };
+    MergeRequestsController_impact: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeRequestImpactResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     MergeRequestsController_apiChanges: {
         parameters: {
             query?: never;
@@ -34573,6 +35375,136 @@ export interface operations {
             };
         };
     };
+    ConnectorsController_setPipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutConnectorPipelineDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorsController_effectivePipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPipelineEffectiveResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorsController_pluginCandidates: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPluginCandidatesResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     ConnectorsController_get: {
         parameters: {
             query?: never;
@@ -37258,11 +38190,64 @@ export interface operations {
             };
         };
     };
+    ConnectionsController_namespaces: {
+        parameters: {
+            query: {
+                kind: "confluence" | "confluence-server" | "jira" | "notion" | "markdown-git" | "codebase" | "google-drive" | "linear" | "zendesk" | "intercom" | "figma" | "web";
+                q?: unknown;
+                /** @description A namespace id from this route; omit for the roots */
+                parent?: unknown;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionNamespacesResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     ConnectionsController_resources: {
         parameters: {
             query: {
                 kind: "confluence" | "confluence-server" | "jira" | "notion" | "markdown-git" | "codebase" | "google-drive" | "linear" | "zendesk" | "intercom" | "figma" | "web";
                 q?: unknown;
+                /** @description 1-based, clamped to 1..10; only read with a namespace */
+                page?: unknown;
+                /** @description GitLab: read the subgroups too. A no-op on GitHub */
+                recursive?: unknown;
+                /** @description A namespace id from /namespaces; omit for the flat listing */
+                namespace?: unknown;
             };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
@@ -37498,6 +38483,577 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CredentialResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_preview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewConnectorScopeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopePreviewResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_list: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListConnectorScopesResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_create: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateConnectorScopeDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopeResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_reconcile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopeRunResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_listRuns: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` from the previous page */
+                cursor?: string;
+                /** @description Page size, 1–100. Defaults to 30 for runs, 50 for links */
+                limit?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListConnectorScopeRunsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_setPipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutConnectorPipelineDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopeResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_applyPipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopePipelineApplyResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopeResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorScopesController_update: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateConnectorScopeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorScopeResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorPluginsController_list: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListConnectorPluginsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorPluginsController_approve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveConnectorPluginDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPluginResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    ConnectorPluginsController_disable: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateConnectorPluginDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPluginResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

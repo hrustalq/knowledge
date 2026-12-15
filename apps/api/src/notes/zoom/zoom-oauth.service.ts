@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Credential } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type { NoteProviderCheckResponse, NoteZoomLinkResponse } from '@knowledge/contracts';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import { decryptSecret, encryptSecret, parseKey } from '../../ai/secret-box.js';
 import { slots } from '../../ai/secret-slots.js';
 import type { Env } from '../../config/env.js';
@@ -296,5 +297,5 @@ function lapsed(row: Pick<Credential, 'refreshSecret'>): boolean {
  * answers, so the card never reads two different names for one account.
  */
 function labelOf(account: Pick<ZoomUser, 'email' | 'first_name' | 'last_name'>): string | null {
-  return (account.email || [account.first_name, account.last_name].filter(Boolean).join(' ')).trim() || null;
+  return blankToNull((account.email || [account.first_name, account.last_name].filter(Boolean).join(' ')));
 }

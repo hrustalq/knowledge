@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { NoteErrorAnalysis } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { Ticker } from '../common/ticker.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { readAuditDetails, replaceWorkspaceFindings, stampAudit } from './note-audit.persist.js';
@@ -200,5 +201,5 @@ function runIdsOf(payload: unknown): string[] | null {
 function skippedWorkspacesOf(payload: unknown): string[] {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
   const skipped = (payload as { skippedWorkspaces?: unknown }).skippedWorkspaces;
-  return Array.isArray(skipped) ? skipped.filter((id): id is string => typeof id === 'string') : [];
+  return stringArray(skipped);
 }

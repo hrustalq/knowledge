@@ -99,8 +99,9 @@ when that workspace has the section off, after the membership check. So a key th
 workspaces A (QA on) and B (QA off) lists the QA tools, and a QA call naming B is still a
 404. Each handler's `guard.*` role check is unchanged.
 
-A section switched off may stay listed for up to the 30 s features cache, and for as long
-as a client keeps its own tool list. The transport is stateless, so there is no
+A section switched off stays listed until the `access.policy_changed` frame lands (on a
+missed frame, up to the 30 s features cache), and for as long as a client keeps its own
+tool list. The transport is stateless, so there is no
 `tools/list_changed`.
 
 ## Described as offered

@@ -1,6 +1,7 @@
 import { BadRequestException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { DRIFT_CHECK_CONFIG_KEY, type ConfigurationChange, type ConfigurationProposal } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import { ReadCache, READ_CACHE_FAMILIES } from '../cache/read-cache.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AccessService } from '../auth/access.service.js';
@@ -135,18 +136,19 @@ export class ConfigurationApplyService {
       case 'agent-schedule': {
         // Shape and note only, never `scheduleEnabled`: a new schedule stays off,
         // and whoever turns it on becomes the owner its runs execute as.
+        const update = definedProperties({
+          workspaceId,
+          scheduleKind: spec.scheduleKind,
+          scheduleMinutes: spec.scheduleMinutes,
+          scheduleTime: spec.scheduleTime,
+          scheduleWeekdays: spec.scheduleWeekdays,
+          scheduleTimezone: spec.scheduleTimezone,
+          scheduleNote: spec.scheduleNote ?? undefined,
+        });
         const agent = await this.agents.update(
           workspaceId,
           spec.agentKey,
-          {
-            workspaceId,
-            scheduleKind: spec.scheduleKind,
-            scheduleMinutes: spec.scheduleMinutes,
-            scheduleTime: spec.scheduleTime,
-            scheduleWeekdays: spec.scheduleWeekdays,
-            scheduleTimezone: spec.scheduleTimezone,
-            ...(spec.scheduleNote === null ? {} : { scheduleNote: spec.scheduleNote }),
-          },
+          update,
           actor,
         );
         this.afterCommit(workspaceId, actor, 'ai.agent.updated', agent.id ?? undefined, { key: agent.key, ...via });

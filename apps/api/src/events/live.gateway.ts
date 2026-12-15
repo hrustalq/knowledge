@@ -17,6 +17,7 @@ import {
   type LiveServerMessage,
   type LiveTrackingConfig,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { AccessService } from '../auth/access.service.js';
 import { TokenAuthService } from '../auth/token-auth.service.js';
 import type { Principal } from '../auth/principal.js';
@@ -119,7 +120,9 @@ export class LiveGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
    */
   recheck(): Promise<void> {
     return this.ticker.exclusive(async () => {
-      for (const [socket, st] of [...this.state]) {
+      // Each pass checks the sockets present at its start, even across awaited reads.
+      const sockets = [...this.state];
+      for (const [socket, st] of sockets) {
         const locale = this.localeOf(socket);
         const credential = await credentialStanding(this.tokenAuth, st.principal);
         if (credential === 'unknown') {
@@ -132,7 +135,8 @@ export class LiveGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
           this.handleDisconnect(socket);
           continue;
         }
-        for (const workspaceId of [...st.subscriptions.keys()]) {
+        const workspaceIds = [...st.subscriptions.keys()];
+        for (const workspaceId of workspaceIds) {
           const standing = await withLocale(locale, () => workspaceStands(this.access, st.principal, workspaceId));
           if (standing === 'ok') continue;
           if (standing === 'unknown') {
@@ -274,8 +278,8 @@ export class LiveGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
           await this.access.requireRole(st.principal, msg.workspaceId, 'viewer');
           bindTrace({ workspaceId: msg.workspaceId });
           const tracking: LiveTrackingConfig = {
-            events: Array.isArray(msg.tracking?.events) ? msg.tracking.events.filter((e) => typeof e === 'string').slice(0, 64) : undefined,
-            documents: Array.isArray(msg.tracking?.documents) ? msg.tracking.documents.filter((d) => typeof d === 'string').slice(0, 256) : undefined,
+            events: Array.isArray(msg.tracking?.events) ? stringArray(msg.tracking.events).slice(0, 64) : undefined,
+            documents: Array.isArray(msg.tracking?.documents) ? stringArray(msg.tracking.documents).slice(0, 256) : undefined,
           };
           st.subscriptions.set(msg.workspaceId, tracking);
           this.send(socket, { type: 'subscribed', workspaceId: msg.workspaceId, tracking });

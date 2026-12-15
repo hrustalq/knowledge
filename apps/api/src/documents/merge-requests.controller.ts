@@ -24,6 +24,7 @@ import type {
   MergeRequestCheckInfo,
   MergeRequestConflictsResponse,
   MergeRequestDiffResponse,
+  MergeRequestImpactResponse,
   MergeRequestThreadResponse,
   PublishBranchResponse,
   SavedFilter,
@@ -254,6 +255,17 @@ export class MergeRequestsController {
     @Query('semantic') semantic?: string,
   ): Promise<MergeRequestDiffResponse> {
     return this.mergeRequests.diff(id, await this.scopeForMr(id, principal), { semantic: semantic === 'true' });
+  }
+
+  @Get('merge-requests/:id/impact')
+  @Returns('MergeRequestImpactResponse')
+  @Access('viewer', 'merge-request')
+  @ApiOperation({ summary: 'Changed tags/relations and visible pages outside the merge request that link to it or reference its changed operations' })
+  async impact(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<MergeRequestImpactResponse> {
+    return this.mergeRequests.impact(id, await this.scopeForMr(id, principal));
   }
 
   @Get('merge-requests/:id/api-changes')

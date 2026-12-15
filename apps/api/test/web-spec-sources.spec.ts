@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { pipelineFromConfig } from '@knowledge/contracts';
 
 /**
  * OpenAPI URL sources (#674, phase 4).
@@ -25,10 +26,13 @@ const { ApiSpecError } = await import('../src/api-specs/api-spec.parser.js');
 const fetchMock = vi.mocked(safeFetch);
 const SPEC_URL = 'https://api.example.com/openapi.json';
 
+const settings = { url: SPEC_URL };
+
 const ctx = {
   connectorId: 'c1',
   workspaceId: 'w1',
-  config: { url: SPEC_URL },
+  config: settings,
+  pipeline: { source: 'legacy' as const, parsers: pipelineFromConfig(settings).parsers },
   credential: null,
   onStage: async () => undefined,
   debug: () => undefined,

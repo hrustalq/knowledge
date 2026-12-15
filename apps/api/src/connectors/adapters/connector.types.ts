@@ -3,6 +3,10 @@ import type {
   ApiSpecSyntax,
   ConnectorCapabilities,
   ConnectorKind,
+  ConnectorPipelineResolution,
+  ConnectorPipelineSource,
+  ConnectorPluginKind,
+  ConnectorPluginManifest,
   ExternalAclAudience,
   Locale,
 } from '@knowledge/contracts';
@@ -159,6 +163,29 @@ export interface CodeImportIndex {
    * adapter that cannot list them, and then nothing is ever reported missing.
    */
   files?: string[];
+  /**
+   * The names each file exports at the head (#1708) — what the
+   * `knowledge.symbol-mentions` builder claims a page names. A file with no
+   * public name may be absent; the store writes `[]` for it. Ignored when
+   * `files` is absent: without a file list there is no row to hang them on.
+   */
+  exports?: Array<{ path: string; names: string[] }>;
+}
+
+/**
+ * What the worker resolves an approved `id@version` to (#1713): the row's
+ * identity, its stored manifest and its entry bytes. The pipeline host turns
+ * a `null` into a run warning (#1720); the lookup never throws for a missing
+ * or disabled row.
+ */
+export interface ResolvedConnectorPlugin {
+  id: string;
+  pluginId: string;
+  version: string;
+  kind: ConnectorPluginKind;
+  manifest: ConnectorPluginManifest;
+  artifact: Uint8Array;
+  checksum: string;
 }
 
 export interface ConnectorContext {
@@ -166,6 +193,24 @@ export interface ConnectorContext {
   workspaceId: string;
   /** Non-secret, kind-specific settings (validated by the adapter's own `fields`). */
   config: Record<string, unknown>;
+  /**
+   * What this connector's row runs (docs/features/91, #1694): the stored
+   * selection (`explicit`), or the derivation its `config` implies (`legacy`).
+   *
+   * Resolved once by the caller (`ConnectorsService.bareContext` calls
+   * `resolveConnectorPipeline(row)`), never by an adapter — the coding adapter
+   * host is the only reader, and the worker's processor and the API both hold a
+   * row rather than a request. Required because a context without it would let
+   * the host silently fall back to a derivation nobody asked for.
+   */
+  pipeline: ConnectorPipelineResolution;
+  /**
+   * Which side may choose a plugin: the connector, or the repository's
+   * `.knowledge/pipeline.yml` (#1736). The connector's own column, resolved by
+   * `ConnectorsService.bareContext` — never a key inside `config`. Absence (a
+   * hand-built harness) reads as `'connector'`, the column's default.
+   */
+  pipelineSource?: ConnectorPipelineSource;
   /** Decrypted for the duration of the call; never persisted or logged. */
   credential: string | null;
   /** The credential is an OAuth access token (a Figma grant, #557), sent as a bearer token. */
@@ -196,6 +241,26 @@ export interface ConnectorContext {
    * Optional because only a pull run has somewhere to put it.
    */
   warn?(message: string): void;
+  /**
+   * The approved row for this exact `id@version` in this workspace (#1720),
+   * or null when the id is unknown or the version is disabled — the collapse
+   * #1713 shipped, deliberately not distinguished. Set by
+   * `ConnectorsService.bareContext`, closed over the row's workspace; plugin
+   * discovery asks it once per package the archive ships under
+   * `.knowledge/plugins/`, and the pipeline host asks it per plugin selection
+   * to execute what it resolved. Absence reads as not-approved: a context
+   * without the registry (a hand-built harness) runs nothing and claims
+   * approval for nothing.
+   */
+  resolvePlugin?(pluginId: string, version: string): Promise<ResolvedConnectorPlugin | null>;
+  /**
+   * The newest approved version of `pluginId` in this workspace, or null when
+   * none is approved (#1735). A `.knowledge/pipeline.yml` entry may name a plugin
+   * id with no version: the newest approved row is what it runs, and a
+   * workspace with nothing approved for that id warns and runs nothing. Absence
+   * reads as not-approved, like `resolvePlugin` above.
+   */
+  resolveLatestPlugin?(pluginId: string): Promise<ResolvedConnectorPlugin | null>;
   /**
    * Who owns this connector — `connectors.created_by` (docs/features/27).
    *
@@ -236,6 +301,16 @@ export interface ConnectorAdapter {
 
   /** Enumerate the connector's scope. Paginates internally; the caller bounds it. */
   list(ctx: ConnectorContext): AsyncIterable<ExternalRef>;
+
+  /**
+   * The ids of the parsers this run will actually execute — the connector's
+   * selection narrowed by `.knowledge/pipeline.yml` (#1735). Absent on an
+   * adapter with no pipeline: the caller falls back to the stored selection.
+   *
+   * Asked instead of the stored selection by `ConnectorSyncService.indexCode`,
+   * so a parser the repository file disabled leaves what it stored alone.
+   */
+  effectiveParserIds?(ctx: ConnectorContext): Promise<string[]>;
 
   /**
    * Direct children of `parent`, or the roots of the scope when it is null

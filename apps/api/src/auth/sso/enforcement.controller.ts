@@ -10,6 +10,7 @@ import { Access, CurrentPrincipal } from '../access.decorator.js';
 import { AuthPolicyService } from '../auth-policy.service.js';
 import type { Principal } from '../principal.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../../common/validation.js';
+import { AclEventsService } from '../../permissions/acl-events.service.js';
 import { ClaimSsoDomainDto, PutAuthPolicyDto, UpdateSsoDomainDto, VerifySsoDomainDto } from './enforcement.dto.js';
 import { SsoDomainsService } from './sso-domains.service.js';
 import { SsoEnabledGuard } from './sso-enabled.guard.js';
@@ -23,7 +24,10 @@ import { Returns } from '../../common/returns.decorator.js';
 @ApiTags('auth')
 @Controller('v1/workspaces')
 export class AuthPolicyController {
-  constructor(private readonly policy: AuthPolicyService) {}
+  constructor(
+    private readonly policy: AuthPolicyService,
+    private readonly events: AclEventsService,
+  ) {}
 
   @Get(':id/auth-policy')
   @Returns('WorkspaceAuthPolicyView')
@@ -39,12 +43,12 @@ export class AuthPolicyController {
   @ApiOperation({
     summary: 'Replace the sign-in policy. 409 policyLocksYouOut when the caller would fail it; 400 without a provider to enforce',
   })
-  put(
+  async put(
     @CurrentPrincipal() principal: Principal,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: PutAuthPolicyDto,
   ): Promise<WorkspaceAuthPolicyView> {
-    return this.policy.put(
+    const view = await this.policy.put(
       id,
       {
         ssoEnforced: dto.ssoEnforced ?? null,
@@ -54,6 +58,10 @@ export class AuthPolicyController {
       },
       principal,
     );
+    // After the write, before the answer: every other API, the worker, MCP and
+    // git drop their copy of this workspace's policy from the frame (#1653).
+    await this.events.policyChanged(id, 'auth');
+    return view;
   }
 }
 

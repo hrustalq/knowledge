@@ -74,6 +74,16 @@ export const envSchema = z.object({
   ARCADE_DB: z.string().min(1),
   ARCADE_USER: z.string().min(1),
   ARCADE_PASSWORD: z.string().min(1),
+  /**
+   * #1704: the only opt-in that lets a process drop and rebuild a vector index
+   * whose stored dimension differs from the configured one. Off by default: a
+   * mismatch fails the worker's boot instead, the index untouched — the
+   * existing index wins, the config is a claim. Setting it destroys the serving
+   * index: every vector search falls back to the scan until the corpus is
+   * re-embedded at the new dimension. One flag for the four text types;
+   * `VoiceProfile` (a code constant, #1403) never consults it.
+   */
+  ARCADE_VECTOR_REBUILD: boolish(false),
 
   EMBEDDINGS_PROVIDER: z.enum(['stub', 'openai-compatible']).default('stub'),
   EMBEDDINGS_BASE_URL: z.string().optional().default(''),
@@ -216,6 +226,16 @@ export const envSchema = z.object({
    * at once; this bounds what a missed one costs.
    */
   ACL_CACHE_TTL_MS: z.coerce.number().int().min(0).default(5000),
+  /**
+   * How long this process trusts a cached membership row and `AccessScope`
+   * (#1652, docs/features/90 phase 2) before reading PostgreSQL again. Dropped
+   * at once by `acl.changed` / `permissions.changed` — locally at the write and
+   * in every other process from the bus — so this only bounds what a missed
+   * frame costs. `0` disables the cache. Not `ACL_CACHE_TTL_MS`: that one is
+   * the live stream's per-connection visibility cache.
+   */
+  ACCESS_CACHE_TTL_MS: z.coerce.number().int().min(0).default(5000),
+
   /** Days a pending access request waits on a manager before it expires (#76). */
   ACCESS_REQUEST_TTL_DAYS: z.coerce.number().int().positive().default(30),
   /**
@@ -997,6 +1017,22 @@ export const envSchema = z.object({
    * content fetch; a due check inside the schedule sweeper's tick.
    */
   CONNECTOR_ACL_SYNC_DEFAULT_MIN: z.coerce.number().int().positive().default(60),
+  /**
+   * Pipeline plugins (docs/features/91 § Plugins, #1713): the whole feature
+   * gate, deployment-wide — deliberately not a per-workspace `@Feature`. Off,
+   * the three `/v1/connector-plugins` routes answer 404 exactly as if they
+   * were not mounted, and nothing reads or writes `connector_plugins`. The
+   * worker's own gate lands with 6.3; nothing executes a plugin byte yet.
+   */
+  CONNECTOR_PLUGIN_SCRIPTS: boolish(false),
+  /**
+   * The sandbox host's per-plugin wall budget (docs/features/91 § Plugins,
+   * #1716): the interrupt that stops one plugin's evaluation once it has run
+   * this long. The host is pure — it takes this as `runPlugin`'s `timeoutMs`
+   * and reads no env itself; no route reads the key yet, 6.3 wires the worker
+   * to pass it through.
+   */
+  CONNECTOR_PLUGIN_TIMEOUT_MS: z.coerce.number().int().positive().default(5_000),
 
   /**
    * Code research (docs/features/31). A repository read by the code tools is

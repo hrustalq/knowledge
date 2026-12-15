@@ -21,6 +21,7 @@ import {
   type ListAiModelsResponse,
   type ListConnectorsResponse,
 } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { getWorkspaceId, relativeTime } from '@/shared/api/api'
 import { formatCalendarPart, formatDateTime, formatList } from '@/shared/utils/format'
@@ -286,7 +287,7 @@ async function submit() {
         body.scheduleTimezone = f.scheduleTimezone || null
         if (f.scheduleKind === 'weekly') body.scheduleWeekdays = f.scheduleWeekdays
       }
-      if (f.scheduleNote !== s.scheduleNote) body.scheduleNote = f.scheduleNote.trim() || null
+      if (f.scheduleNote !== s.scheduleNote) body.scheduleNote = blankToNull(f.scheduleNote)
       if (Object.keys(body).length === 1) {
         open.value = false
         return

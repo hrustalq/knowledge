@@ -15,6 +15,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Globe, KeyRound } from 'lucide-vue-next'
 import { SOURCE_DEFAULT_INTERVAL_MIN } from '@knowledge/contracts'
+import { definedProperties } from '@knowledge/utils/defined-properties'
+import { when } from '@knowledge/utils/when'
 import { getProjectId, getWorkspaceId } from '@/shared/api/api'
 import { api, isApiRequestError } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
@@ -47,16 +49,21 @@ async function submit() {
   reading.value = true
   error.value = null
   try {
+    const parentId = typeof route.query.parent === 'string' ? route.query.parent : undefined
+    const trimmedTitle = title.value.trim()
+    const trimmedCredential = credential.value.trim()
     const res = await api.post('/v1/sources', {
       body: {
         workspaceId: getWorkspaceId(),
         projectId: getProjectId() ?? '',
-        ...(typeof route.query.parent === 'string' ? { parentId: route.query.parent } : {}),
+        ...definedProperties({
+          parentId,
+          title: when(trimmedTitle, trimmedTitle),
+          credential: when(trimmedCredential, trimmedCredential),
+          crawl: when(crawl.value, true),
+        }),
         url: url.value.trim(),
-        ...(title.value.trim() ? { title: title.value.trim() } : {}),
         intervalMinutes: toInterval(interval.value),
-        ...(credential.value.trim() ? { credential: credential.value.trim() } : {}),
-        ...(crawl.value ? { crawl: true } : {}),
       },
     })
     await router.push(`/documents/${res.documentId}`)

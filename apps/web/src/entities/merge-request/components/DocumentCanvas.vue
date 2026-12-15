@@ -461,6 +461,10 @@ function onPageMove(event: MouseEvent) {
    */
   if (!block || !root.contains(block)) return
   if (block === hoverBlock && hoverAt.value) return
+  showBlockHover(block)
+}
+
+function showBlockHover(block: Element) {
   // A diagram or a whiteboard holds nothing the document can quote, so it gets
   // no comment control rather than one that fails on click — but it still has
   // lines, so it can be linked (#708).

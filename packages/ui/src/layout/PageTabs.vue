@@ -27,7 +27,7 @@
  * focus where it belongs, and a programmatic change — restoring `?tab=` from a
  * link — must not yank focus out of whatever the reader was doing.
  */
-import { nextTick } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { panelId, tabId, type PageTab } from './page-chrome'
 
 const props = defineProps<{
@@ -40,6 +40,20 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ 'update:modelValue': [K] }>()
+const tablist = ref<HTMLElement | null>(null)
+
+/** Keep a restored or asynchronously added tab visible without moving focus or the page. */
+function revealSelected() {
+  const list = tablist.value
+  const selected = document.getElementById(tabId(props.modelValue, props.scope))
+  if (!list || !selected) return
+  const listBox = list.getBoundingClientRect()
+  const tabBox = selected.getBoundingClientRect()
+  if (tabBox.left < listBox.left) list.scrollLeft -= listBox.left - tabBox.left
+  else if (tabBox.right > listBox.right) list.scrollLeft += tabBox.right - listBox.right
+}
+onMounted(() => void nextTick(revealSelected))
+watch(() => [props.modelValue, props.tabs], () => void nextTick(revealSelected))
 
 function onKeydown(event: KeyboardEvent) {
   const total = props.tabs.length
@@ -76,6 +90,7 @@ function onKeydown(event: KeyboardEvent) {
 
 <template>
   <div
+    ref="tablist"
     role="tablist"
     :aria-label="label"
     class="kn-scroll-strip flex gap-0.5 overflow-x-auto border-b"

@@ -6,6 +6,7 @@ import type {
   CompareRevisionRef,
   DiffHunk,
   DiffLine,
+  MergeRequestImpactFacts,
   SemanticDiff,
   SemanticRelationChange,
   StructuralDiff,
@@ -14,7 +15,7 @@ import { isApiSpecKind } from '@knowledge/contracts';
 import type { DocumentBranch, DocumentRevision } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
-import { GraphService } from '../graph/graph.service.js';
+import { GraphService, type DocumentRelation } from '../graph/graph.service.js';
 import { ApiSpecDiffService } from '../api-specs/api-spec-diff.service.js';
 import { parseStructured, structuralDiff } from './structural-diff.js';
 import { t } from '../i18n/t.js';
@@ -275,6 +276,26 @@ export class CompareService {
     return result;
   }
 
+  /** Revision-scoped tag/relation changes for merge-request impact, without the embedding read. */
+  async impactFacts(
+    workspaceId: string,
+    documentId: string,
+    fromRevisionId: string | null,
+    toRevisionId: string,
+  ): Promise<MergeRequestImpactFacts> {
+    const relations = await this.graph.getDocumentRelations(workspaceId, documentId);
+    const diff = revisionFactDiff(relations, fromRevisionId, toRevisionId);
+    const tags = (changes: SemanticRelationChange[]) =>
+      changes.filter((r) => r.type === 'TAGGED_WITH').map((r) => r.targetKey).sort();
+    const typed = (changes: SemanticRelationChange[]) => changes.filter((r) => r.type !== 'TAGGED_WITH');
+    return {
+      tagsAdded: tags(diff.relations.added),
+      tagsRemoved: tags(diff.relations.removed),
+      relationsAdded: typed(diff.relations.added),
+      relationsRemoved: typed(diff.relations.removed),
+    };
+  }
+
   /**
    * Semantic diff (plan.md §8): compare the graph projections the two
    * revisions asserted. Phase 3 covers deterministic sources (frontmatter
@@ -288,30 +309,8 @@ export class CompareService {
     to: RevisionWithBranch,
   ): Promise<SemanticDiff> {
     const relations = await this.graph.getDocumentRelations(workspaceId, documentId);
-    const keyOf = (r: { type: string; targetKey: string }) => `${r.type}|${r.targetKey}`;
-
-    const fromRels = new Map(relations.filter((r) => r.revisionId === from.id).map((r) => [keyOf(r), r]));
-    const toRels = new Map(relations.filter((r) => r.revisionId === to.id).map((r) => [keyOf(r), r]));
-
-    const toChange = (r: { type: string; targetKey: string; extractor: string; confidence: number }): SemanticRelationChange => ({
-      type: r.type,
-      targetKey: r.targetKey,
-      extractor: r.extractor,
-      confidence: r.confidence,
-    });
-
-    const added = [...toRels.values()].filter((r) => !fromRels.has(keyOf(r))).map(toChange);
-    const removed = [...fromRels.values()].filter((r) => !toRels.has(keyOf(r))).map(toChange);
-
-    const fromEntities = new Set([...fromRels.values()].map((r) => r.targetKey));
-    const toEntities = new Set([...toRels.values()].map((r) => r.targetKey));
-
     return {
-      entities: {
-        added: [...toEntities].filter((k) => !fromEntities.has(k)).sort(),
-        removed: [...fromEntities].filter((k) => !toEntities.has(k)).sort(),
-      },
-      relations: { added, removed },
+      ...revisionFactDiff(relations, from.id, to.id),
       embeddingShift: await this.graph.revisionEmbeddingShift(workspaceId, from.id, to.id),
     };
   }
@@ -340,6 +339,38 @@ export class CompareService {
       contentHash: r.contentHash,
     };
   }
+}
+
+type FactRelation = Pick<DocumentRelation, 'revisionId' | 'type' | 'targetKey' | 'extractor' | 'confidence'>;
+
+/** The graph facts two revisions assert, shared by the semantic and merge-request impact reads. */
+function revisionFactDiff(
+  relations: readonly FactRelation[],
+  fromRevisionId: string | null,
+  toRevisionId: string,
+): Omit<SemanticDiff, 'embeddingShift'> {
+  const keyOf = (r: { type: string; targetKey: string }) => `${r.type}|${r.targetKey}`;
+  const fromRels = new Map(
+    relations.filter((r) => fromRevisionId !== null && r.revisionId === fromRevisionId).map((r) => [keyOf(r), r]),
+  );
+  const toRels = new Map(relations.filter((r) => r.revisionId === toRevisionId).map((r) => [keyOf(r), r]));
+  const toChange = (r: FactRelation): SemanticRelationChange => ({
+    type: r.type,
+    targetKey: r.targetKey,
+    extractor: r.extractor,
+    confidence: r.confidence,
+  });
+  const added = [...toRels.values()].filter((r) => !fromRels.has(keyOf(r))).map(toChange);
+  const removed = [...fromRels.values()].filter((r) => !toRels.has(keyOf(r))).map(toChange);
+  const fromEntities = new Set([...fromRels.values()].map((r) => r.targetKey));
+  const toEntities = new Set([...toRels.values()].map((r) => r.targetKey));
+  return {
+    entities: {
+      added: [...toEntities].filter((k) => !fromEntities.has(k)).sort(),
+      removed: [...fromEntities].filter((k) => !toEntities.has(k)).sort(),
+    },
+    relations: { added, removed },
+  };
 }
 
 /** A unified line diff as the contract's hunks, with the added/deleted line counts. */

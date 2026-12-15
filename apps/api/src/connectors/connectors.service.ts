@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { hasUrlLogin, stripUrlLogins } from './url-login.js';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type Connector, type ConnectorRun } from '@prisma/client';
@@ -7,16 +7,27 @@ import {
   connectorKindInfo,
   CHANGELOG_CONFIG_KEY,
   connectionProviderFor,
+  CONNECTOR_PIPELINE_VERSION,
+  defaultConnectorBuilders,
+  effectiveWikiConfig,
   FIGMA_GRANT_CONFIG_KEY,
   FIGMA_HANDLE_CONFIG_KEY,
   GITHUB_INSTALLATION_CONFIG_KEY,
+  isConnectorPluginId,
   webCrawls,
   wikiAutoRegenerate,
   wikiEnabled,
+  applyRepoPipeline,
   type ConnectorAclMode,
+  type ConnectorBuilderSelection,
   type ConnectorConflictPolicy,
   type ConnectorDirection,
   type ConnectorKind,
+  type ConnectorParserSelection,
+  type ConnectorPipeline,
+  type ConnectorPipelineEffectiveResponse,
+  type ConnectorPipelineSource,
+  type ConnectorPipelineWarning,
   type ConnectorRunDirection,
   type ConnectorRunInfo,
   type ConnectorRunPhase,
@@ -44,13 +55,45 @@ import { bindConnection, connectionSecret, type ConnectorToken } from './connect
 import { GithubAppService } from './github/github-app.service.js';
 import { FigmaOauthService } from '../embeds/figma-oauth.service.js';
 import { SourceSettingsService } from './source-settings.service.js';
+import { resolveConnectorPipeline } from './pipeline.js';
 import type { ConnectorContext } from './adapters/connector.types.js';
+import { downloadRepoArchive, downloadRepoArchiveAtCommit, type RepoArchive } from './adapters/repo-archive.js';
+import { readWikiSteering } from './adapters/wiki-steering.js';
+import {
+  mergedWikiSteering,
+  readPipelineSteering,
+  repoPipelineSource,
+  requiredOmitted,
+  resolveBareSelections,
+  type BarePluginResolver,
+} from './adapters/pipeline-steering.js';
+import { insertAtCataloguePosition, parserInfo } from './adapters/pipeline/pipeline.types.js';
+import {
+  CONNECTOR_PLUGIN_LATEST_RESOLVER,
+  CONNECTOR_PLUGIN_RESOLVER,
+  type ConnectorPluginLatestResolver,
+  type ConnectorPluginResolver,
+} from './plugin-resolver.module.js';
 
 /** Warnings are capped: a run over a 5 000-page space must not write a novel into one row. */
 const MAX_WARNINGS = 200;
 
 /** One lock per connector for every writer that queues a run (#815). */
 const connectorRunLockKey = (connectorId: string): string => `connector-run:${connectorId}`;
+
+/**
+ * Whether a stored pipeline names a plugin ref: any parser or builder
+ * selection whose id satisfies {@link isConnectorPluginId}. The DTO has
+ * already validated the shape, so the selections are trusted here; the
+ * reserved `knowledge.` prefix is excluded by the id rule itself, so a
+ * built-in id can never read as a plugin ref. A phase-4 row may omit
+ * `builders` entirely — the read boundary defaults it to the built-in
+ * component-usage builder, which names no plugin ref.
+ */
+function namesPluginRef(pipeline: ConnectorPipeline): boolean {
+  const builders: readonly ConnectorBuilderSelection[] = Array.isArray(pipeline.builders) ? pipeline.builders : [];
+  return [...pipeline.parsers, ...builders].some((selection) => isConnectorPluginId(selection.id));
+}
 
 export interface CreateConnectorInput {
   workspaceId: string;
@@ -71,13 +114,47 @@ export interface CreateConnectorInput {
   syncIntervalMinutes?: number | null;
   webhookSecret?: string | null;
   enabled?: boolean;
+  /**
+   * The repository scope that discovered this connector (#1663). Provenance
+   * only; the reconciler is the single writer. Null = linked by hand.
+   */
+  scopeId?: string | null;
+  /** Access mirroring (#76) at creation, copied from a scope's settings. */
+  aclMode?: ConnectorAclMode;
+  /**
+   * Which side may choose a plugin (#1736), copied from a scope's settings —
+   * the direct create/update DTO sets it too. Absent reads as `'connector'`.
+   */
+  pipelineSource?: ConnectorPipelineSource;
+  /**
+   * The pipeline a scope's template copies into a new child (#1736). Only a
+   * `codebase` child stores one; every other kind ignores it.
+   */
+  pipeline?: ConnectorPipeline | null;
+  /** Whether the child still inherits its scope's pipeline template (#1736). */
+  pipelineInherited?: boolean;
 }
-export type UpdateConnectorInput = Partial<Omit<CreateConnectorInput, 'workspaceId' | 'kind' | 'credential' | 'connectionId'>> & {
+export type UpdateConnectorInput = Partial<
+  Omit<
+    CreateConnectorInput,
+    'workspaceId' | 'kind' | 'credential' | 'connectionId' | 'scopeId' | 'aclMode' | 'pipeline' | 'pipelineInherited'
+  >
+> & {
   /** `null` clears the stored credential; absent keeps it. */
   credential?: string | null;
   /** Switch to this connection (#564); absent keeps the current one. */
   connectionId?: string;
 };
+
+/**
+ * The body of `PUT /v1/connectors/:id/pipeline` after the DTO's validator ran.
+ * A plain shape rather than the DTO class, so the worker-loadable service does
+ * not import class-validator or Swagger.
+ */
+export interface SetConnectorPipelineInput {
+  /** The validated pipeline, or `null` to clear to the legacy derivation. */
+  pipeline: ConnectorPipeline | null;
+}
 
 /**
  * Connector configuration, credentials and run bookkeeping (docs/features/19).
@@ -111,6 +188,17 @@ export class ConnectorsService {
     private readonly figmaOauth: FigmaOauthService,
     // Optional only so the unit specs that build this by hand need not; Nest always injects it.
     private readonly sourceSettings?: SourceSettingsService,
+    // The workspace's plugin approval check (#1719), token-indirected — see
+    // CONNECTOR_PLUGIN_RESOLVER. Absent in a hand-built harness: discovery
+    // then reports not-installed for every package and the parser dispatch
+    // refuses every plugin selection, which is the honest answer.
+    @Optional() @Inject(CONNECTOR_PLUGIN_RESOLVER)
+    private readonly pluginResolver?: ConnectorPluginResolver,
+    // The newest-approved-version lookup for a bare plugin id (#1735). Absent in
+    // a hand-built harness: a `.knowledge/pipeline.yml` entry naming a plugin
+    // without a version then reads as not approved, the same honest answer.
+    @Optional() @Inject(CONNECTOR_PLUGIN_LATEST_RESOLVER)
+    private readonly latestPluginResolver?: ConnectorPluginLatestResolver,
   ) {
     this.key = parseKey(this.config.get('SETTINGS_ENCRYPTION_KEY', { infer: true }));
     this.allowPrivateUrls = this.config.get('CONNECTOR_ALLOW_PRIVATE_URLS', { infer: true });
@@ -212,6 +300,12 @@ export class ConnectorsService {
     if (taken) throw new ConflictException(t('error.connector.nameTaken', { name: input.name }));
 
     const id = randomUUID();
+    // Only a codebase binding reads a pipeline; a markdown-git scope's template
+    // is never stored on its children.
+    const pipeline =
+      info.kind === 'codebase' && input.pipeline
+        ? (input.pipeline as unknown as Prisma.InputJsonValue)
+        : Prisma.DbNull;
     const row = await this.prisma.connector.create({
       data: {
         id,
@@ -231,6 +325,11 @@ export class ConnectorsService {
         syncIntervalMinutes: input.syncIntervalMinutes ?? null,
         webhookSecret: this.encrypt(input.webhookSecret ?? null, { id, workspaceId: input.workspaceId }),
         enabled: input.enabled ?? true,
+        aclMode: input.aclMode ?? 'off',
+        scopeId: input.scopeId ?? null,
+        pipelineSource: repoPipelineSource(input.pipelineSource),
+        pipelineInherited: input.pipelineInherited ?? true,
+        pipeline,
         locale: currentLocale(),
         createdBy: userId ?? null,
       },
@@ -283,6 +382,7 @@ export class ConnectorsService {
         ...keep('conflict'),
         ...keep('pushOnPublish'),
         ...keep('syncMode'),
+        ...keep('pipelineSource'),
         ...keep('preserveHierarchy'),
         ...keep('syncIntervalMinutes'),
         ...keep('enabled'),
@@ -295,6 +395,175 @@ export class ConnectorsService {
     // A new token, installation or repository host can mean another account.
     if (rebind) updated.connectionId = await bindConnection(this.prisma, updated, this.key, token);
     return this.toSummary(updated);
+  }
+
+  /**
+   * Replace a `codebase` connector's pipeline, or clear it to the legacy
+   * derivation with `pipeline: null`.
+   *
+   * Clearing writes `Prisma.DbNull`, never `Prisma.JsonNull`: the column has to
+   * read SQL NULL, which is what "no pipeline stored" means and what a
+   * `where: { pipeline: null }` filter sees. `Prisma.JsonNull` would store the
+   * JSON value `null` and read back as a stored (invalid) pipeline.
+   *
+   * Only `codebase` may carry one — the parsers read a repository archive, and
+   * session 4.2 reads the column in `CodebaseAdapter` alone, so a pipeline on
+   * any other kind is dead configuration. The kind is checked here rather than
+   * in the DTO because it is a property of the row, not of the body.
+   *
+   * A pipeline naming a plugin ref is refused while `CONNECTOR_PLUGIN_SCRIPTS`
+   * is off (docs/features/91 § Plugins): the contract validator admits the
+   * shape, but the feature gate is the door, and the refusal is the raw token
+   * `pipeline-plugin-scripts-off` — the same verbatim-reason vocabulary every
+   * `pipeline-*` validator reason uses, so a client branches on it. When the
+   * gate is on, the shape validation is the whole check: approval and slot
+   * kind are run-time concerns the 6.3 siblings own, never checked at the door.
+   */
+  async setPipeline(connectorId: string, input: SetConnectorPipelineInput): Promise<ConnectorSummary> {
+    const row = await this.require(connectorId);
+    if (row.kind !== 'codebase') throw new BadRequestException(t('error.connector.pipelineKind', { kind: row.kind }));
+    if (input.pipeline !== null && namesPluginRef(input.pipeline) && !this.config.get('CONNECTOR_PLUGIN_SCRIPTS', { infer: true })) {
+      throw new BadRequestException('pipeline-plugin-scripts-off');
+    }
+    const data: Prisma.ConnectorUpdateInput = {
+      pipeline: input.pipeline === null ? Prisma.DbNull : (input.pipeline as unknown as Prisma.InputJsonValue),
+    };
+    // #1736: editing a scoped child's pipeline directly is the override a
+    // scope's Apply action skips. An unscoped connector has nothing to inherit
+    // from, so its flag stays as it is.
+    if (row.scopeId) data.pipelineInherited = false;
+    const updated = await this.prisma.connector.update({ where: { id: connectorId }, data });
+    return this.toSummary(updated);
+  }
+
+  /**
+   * GET /v1/connectors/:id/pipeline/effective (#1736, docs/features/91 § Scope
+   * inheritance and the repository file): the pipeline the next run executes —
+   * the stored (or legacy) selection narrowed by `.knowledge/pipeline.yml` —
+   * plus what the file removed or refused, as stable codes the web localizes.
+   *
+   * The host resolves the same thing from the same pure functions
+   * (`applyRepoPipeline`, `effectiveWikiConfig`, `resolveBareSelections`); this
+   * method adds only the HTTP-shaped reporting. A download failure is the named
+   * `archive-unavailable` error with `repoSteering: null` — never an empty view
+   * that would read as "the file says nothing".
+   */
+  async effectivePipeline(connectorId: string): Promise<ConnectorPipelineEffectiveResponse> {
+    const row = await this.require(connectorId);
+    if (row.kind !== 'codebase') throw new BadRequestException(t('error.connector.pipelineKind', { kind: row.kind }));
+
+    const stored = this.storedPipeline(row);
+    const resolved = resolveConnectorPipeline(row);
+    const baseBuilders = resolved.builders;
+    const unavailable = (message: string): ConnectorPipelineEffectiveResponse => ({
+      connectorId: row.id,
+      stored,
+      legacy: stored === null,
+      effective: { version: CONNECTOR_PIPELINE_VERSION, parsers: resolved.parsers, builders: baseBuilders },
+      builders: baseBuilders,
+      repoSteering: null,
+      warnings: [],
+      error: { code: 'archive-unavailable', message },
+    });
+
+    let archive: RepoArchive;
+    try {
+      archive = await this.pipelineArchive(row);
+    } catch (err) {
+      return unavailable(((err as Error).message || String(err)).slice(0, 500));
+    }
+
+    const config = (row.config ?? {}) as Record<string, unknown>;
+    const ceiling = {
+      maxEffort: this.config.get('WIKI_MAX_EFFORT', { infer: true }),
+      maxDiagramNodes: this.config.get('WIKI_DIAGRAM_MAX_NODES', { infer: true }),
+    };
+    const wikiSteering = readWikiSteering(archive.files);
+    const steering = readPipelineSteering(archive.files);
+    // The same legacy completion the host does: a wiki-on connector whose wiki
+    // section names the changelog has that parser without a stored pipeline.
+    const wiki = effectiveWikiConfig(config, mergedWikiSteering(wikiSteering.config, steering.file), ceiling);
+    const baseParsers = [...resolved.parsers];
+    if (resolved.source === 'legacy' && wiki.changelog.enabled && !baseParsers.some((p) => p.id === 'knowledge.changelog')) {
+      insertAtCataloguePosition(baseParsers, {
+        id: 'knowledge.changelog',
+        version: parserInfo('knowledge.changelog').version,
+        config: {},
+      });
+    }
+
+    const source = repoPipelineSource(row.pipelineSource);
+    const file = steering.file;
+    const parserFile = file && file.parsers ? { parsers: file.parsers } : null;
+    const builderFile = file && file.builders ? { builders: file.builders } : null;
+    // Each slot is narrowed on its own so the answer can say which list removed
+    // what; an absent key is no narrowing in that slot, never an empty list.
+    const parserApp = applyRepoPipeline({ parsers: baseParsers, builders: [] }, parserFile, { pipelineSource: source });
+    const builderApp = applyRepoPipeline({ parsers: [], builders: baseBuilders }, builderFile, { pipelineSource: source });
+
+    const warnings: ConnectorPipelineWarning[] = [
+      ...parserApp.warnings.map((w) => ({ code: w.code, slot: w.slot, id: w.id })),
+      ...builderApp.warnings.map((w) => ({ code: w.code, slot: w.slot, id: w.id })),
+    ];
+    for (const id of requiredOmitted(baseParsers, file)) {
+      warnings.push({ code: 'required-omitted', slot: 'parsers', id });
+    }
+
+    const latest: BarePluginResolver | undefined = this.latestPluginResolver
+      ? async (id) => (await this.latestPluginResolver!(row.workspaceId, id))?.version ?? null
+      : undefined;
+    const locale = row.locale as ConnectorContext['locale'];
+    const effectiveParsers = await resolveBareSelections(locale, parserApp.parsers, latest);
+    const effectiveBuilders = await resolveBareSelections(locale, builderApp.builders, latest);
+    // A bare plugin id nothing is approved for is refused at run time; say so
+    // here with a stable code instead of silently dropping the selection.
+    const bare = [
+      ...parserApp.parsers
+        .filter((selection) => selection.version === null)
+        .map((selection) => ({ slot: 'parsers' as const, selection, kept: effectiveParsers.selections })),
+      ...builderApp.builders
+        .filter((selection) => selection.version === null)
+        .map((selection) => ({ slot: 'builders' as const, selection, kept: effectiveBuilders.selections })),
+    ];
+    for (const { slot, selection, kept } of bare) {
+      if (!kept.some((s) => s.id === selection.id)) warnings.push({ code: 'plugin-not-approved', slot, id: selection.id });
+    }
+
+    const parsers = effectiveParsers.selections as ConnectorParserSelection[];
+    const builders = effectiveBuilders.selections as ConnectorBuilderSelection[];
+    return {
+      connectorId: row.id,
+      stored,
+      legacy: stored === null,
+      effective: { version: CONNECTOR_PIPELINE_VERSION, parsers, builders },
+      builders,
+      repoSteering: {
+        present: steering.hash !== 'default',
+        hash: steering.hash,
+        errors: steering.errors,
+        disabledParsers: parserApp.disabled,
+        disabledBuilders: builderApp.disabled,
+        refused: [...parserApp.warnings, ...builderApp.warnings],
+      },
+      warnings,
+      error: null,
+    };
+  }
+
+  /**
+   * The archive the effective view reads `.knowledge/pipeline.yml` from: the
+   * connector's repository at its indexed head (or the default branch when it
+   * was never pulled), through the connector's own credential. A seam a spec
+   * overrides instead of mocking the network.
+   */
+  protected async pipelineArchive(row: Connector): Promise<RepoArchive> {
+    const ctx = await this.pluginApprovalContext(row);
+    const head = await this.prisma.codeImport.findFirst({
+      where: { connectorId: row.id },
+      select: { headSha: true },
+    });
+    const headSha = head?.headSha ?? null;
+    return headSha === null ? downloadRepoArchive(ctx) : downloadRepoArchiveAtCommit(ctx, headSha);
   }
 
   async remove(connectorId: string): Promise<void> {
@@ -400,6 +669,17 @@ export class ConnectorsService {
     return { ...this.bareContext(row, async () => undefined), credential: null };
   }
 
+  /**
+   * The context a plugin approval dials with (#1713): the binding's own
+   * credential — a minted GitHub App token included — through the path every
+   * run already uses, and no stage callback. `bareContext` stays private; this
+   * is the one public seam the approval service gets, and it is the same seam
+   * a pull uses, so a private repository downloads with its own credential.
+   */
+  pluginApprovalContext(row: Connector): Promise<ConnectorContext> {
+    return this.contextFor(row, async () => undefined);
+  }
+
   private bareContext(
     row: Connector,
     onStage: (stage: string, progress?: number | null) => Promise<void>,
@@ -422,10 +702,28 @@ export class ConnectorsService {
         }
       : () => undefined;
 
+    // The workspace's plugin approval check (#1719, widened in #1720), closed
+    // over the row's workspace: discovery asks it per package the archive
+    // ships, and the pipeline host asks it per plugin selection to execute
+    // what it resolved. No resolver wired means no field — absence reads as
+    // not-approved.
+    const pluginResolver = this.pluginResolver;
+    const resolvePlugin: ConnectorContext['resolvePlugin'] = pluginResolver
+      ? async (pluginId, version) => pluginResolver(row.workspaceId, pluginId, version)
+      : undefined;
+    const latestPluginResolver = this.latestPluginResolver;
+    const resolveLatestPlugin: ConnectorContext['resolveLatestPlugin'] = latestPluginResolver
+      ? async (pluginId) => latestPluginResolver(row.workspaceId, pluginId)
+      : undefined;
+
     return {
       connectorId: row.id,
       workspaceId: row.workspaceId,
       config: (row.config ?? {}) as Record<string, string>,
+      // Resolved once per context, like `debug`: the row cannot change mid-run,
+      // and the adapter host keys its plan on this resolution.
+      pipeline: resolveConnectorPipeline(row),
+      pipelineSource: repoPipelineSource(row.pipelineSource),
       webhookSecret: decryptSecret(row.webhookSecret, this.key, slots.connectorWebhook(row)),
       onStage,
       debug,
@@ -440,6 +738,8 @@ export class ConnectorsService {
       userId: row.createdBy,
       locale: row.locale as ConnectorContext['locale'],
       signal,
+      resolvePlugin,
+      resolveLatestPlugin,
     };
   }
 
@@ -467,6 +767,10 @@ export class ConnectorsService {
     options: { externalIds?: string[]; actorId?: string; mode?: ConnectorSyncMode } = {},
   ): Promise<ConnectorRun> {
     if (!row.enabled) throw new BadRequestException(t('error.connector.disabled'));
+    // A scope pause is a suppression of syncing, not a second `enabled`: the
+    // repository left the namespace upstream, and syncing it would write pages
+    // for something deleted. Only the reconciler resumes it.
+    if (row.scopePaused) throw new BadRequestException(t('error.connector.scopePaused'));
     this.assertKindEnabled(row.kind);
 
     const adapter = this.adapterFor(row);
@@ -527,7 +831,9 @@ export class ConnectorsService {
    * that is already queued.
    */
   async queueWebhookRefs(row: Connector, externalIds: string[]): Promise<ConnectorRun | null> {
-    if (!row.enabled || (row.kind === 'web' && !this.webSourcesEnabled)) return null;
+    // A scope-paused child gets no webhook run either: the repository is gone
+    // upstream, so a delivery would only produce a run the processor fails.
+    if (!row.enabled || row.scopePaused || (row.kind === 'web' && !this.webSourcesEnabled)) return null;
 
     // Under the run lock (#815): two webhooks at once must merge, not both create.
     return withSubjectLock(this.prisma, connectorRunLockKey(row.id), async () => {
@@ -779,14 +1085,40 @@ export class ConnectorsService {
     return direction;
   }
 
+  /**
+   * The connector's stored pipeline, narrowed from Prisma's `JsonValue`.
+   *
+   * The only writer is {@link setPipeline}, which stores exactly what
+   * `validateConnectorPipeline` accepted, so a read trusts the shape and never
+   * re-validates: a row written by an older image must not turn into a refusal
+   * on the way out. Anything that is not a stored object (a NULL column, a
+   * hand-edited scalar) reads as `null` — the legacy pipeline.
+   *
+   * `builders` is filled on read when a row written before phase 5 has no key,
+   * so the summary has one shape whatever the row's age; the column is never
+   * rewritten.
+   */
+  private storedPipeline(row: Connector): ConnectorPipeline | null {
+    // Only a codebase row may carry one (`setPipeline` refuses the rest), so a
+    // value on any other kind is not configuration and never reaches a client.
+    if (row.kind !== 'codebase') return null;
+    const value = row.pipeline;
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+    const pipeline = value as unknown as ConnectorPipeline;
+    return Array.isArray(pipeline.builders) ? pipeline : { ...pipeline, builders: defaultConnectorBuilders() };
+  }
+
   private async toSummary(row: Connector): Promise<ConnectorSummary> {
     const info = connectorKindInfo(row.kind);
-    const [linkCount, lastRun, connection] = await Promise.all([
+    const [linkCount, lastRun, connection, scope] = await Promise.all([
       this.prisma.connectorLink.count({ where: { connectorId: row.id } }),
       this.prisma.connectorRun.findFirst({ where: { connectorId: row.id }, orderBy: { createdAt: 'desc' } }),
       row.connectionId
         ? this.prisma.connection.findUnique({ where: { id: row.connectionId }, select: { credentialRow: { select: { secretHint: true } } } })
         : null,
+      // A scope has no name column: its namespace path is its identity, so that
+      // is what the connector card shows (#1663). Unscoped connectors read nothing.
+      row.scopeId ? this.prisma.connectorScope.findUnique({ where: { id: row.scopeId }, select: { externalId: true } }) : null,
     ]);
 
     return {
@@ -812,6 +1144,12 @@ export class ConnectorsService {
       syncIntervalMinutes: row.syncIntervalMinutes,
       aclMode: row.aclMode as ConnectorAclMode,
       aclSyncedAt: row.aclSyncedAt?.toISOString() ?? null,
+      scopeId: row.scopeId,
+      scopeName: scope?.externalId ?? null,
+      scopePaused: row.scopePaused,
+      pipelineSource: repoPipelineSource(row.pipelineSource),
+      pipelineInherited: row.pipelineInherited ?? true,
+      pipeline: this.storedPipeline(row),
       hasWebhookSecret: row.webhookSecret !== null,
       webhookPath: row.webhookSecret ? `/v1/connectors/${row.id}/webhook` : null,
       capabilities: info?.capabilities ?? { pull: false, push: false, webhook: false, tree: false },

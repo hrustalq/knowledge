@@ -26,6 +26,8 @@ import {
   type ShareExpiryPreset,
   type ShareLinkListResponse,
 } from '@knowledge/contracts'
+import { definedProperties } from '@knowledge/utils/defined-properties'
+import { when } from '@knowledge/utils/when'
 import { api } from '@/shared/api/client'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { errorMessage, errorReason } from '@/shared/api/errors'
@@ -90,7 +92,7 @@ async function create() {
         includeSubtree: includeSubtree.value,
         allowDownload: allowDownload.value,
         expiresAt: shareExpiryFor(expiry.value)?.toISOString() ?? null,
-        ...(password.value ? { password: password.value } : {}),
+        ...definedProperties({ password: when(password.value, password.value) }),
       },
     })
     created.value = res

@@ -44,6 +44,19 @@ function splitLines(text: string): string[] {
   return lines
 }
 
+function commonSuffix(before: string[], after: string[], head: number): number {
+  // Common suffix, measured but emitted last.
+  let tail = 0
+  while (
+    tail < before.length - head &&
+    tail < after.length - head &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  ) {
+    tail++
+  }
+  return tail
+}
+
 /** The edit script, as a flat run of lines with no hunking yet. */
 function editScript(before: string[], after: string[]): DiffLine[] {
   const out: DiffLine[] = []
@@ -57,24 +70,13 @@ function editScript(before: string[], after: string[]): DiffLine[] {
     head++
   }
 
-  // Common suffix, measured but emitted last.
-  let tail = 0
-  while (
-    tail < before.length - head &&
-    tail < after.length - head &&
-    before[before.length - 1 - tail] === after[after.length - 1 - tail]
-  ) {
-    tail++
-  }
+  const tail = commonSuffix(before, after, head)
 
   const a = before.slice(head, before.length - tail)
   const b = after.slice(head, after.length - tail)
 
-  if (a.length * b.length > MAX_CELLS) {
+  if (a.length * b.length > MAX_CELLS || !a.length || !b.length) {
     // Too big to align meaningfully: report the block as replaced.
-    for (const text of a) out.push({ kind: 'deleted', old: oldNo++, text })
-    for (const text of b) out.push({ kind: 'added', new: newNo++, text })
-  } else if (a.length === 0 || b.length === 0) {
     for (const text of a) out.push({ kind: 'deleted', old: oldNo++, text })
     for (const text of b) out.push({ kind: 'added', new: newNo++, text })
   } else {

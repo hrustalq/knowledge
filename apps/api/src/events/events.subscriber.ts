@@ -26,11 +26,20 @@ export class EventsSubscriber implements OnModuleInit, OnModuleDestroy {
   private subscribed = false;
 
   constructor(config: ConfigService<Env, true>) {
-    this.redis = new Redis(config.get('REDIS_URL', { infer: true }), { lazyConnect: true });
+    // Bounded like `SharedRedis`: this client is reachable from the stdio MCP
+    // entrypoint now, so a boot with no Redis must not sit in ioredis's default
+    // 20 retries. The `error` listener keeps a reconnect storm off the console;
+    // every subscribe failure is handled by `attach`.
+    this.redis = new Redis(config.get('REDIS_URL', { infer: true }), {
+      lazyConnect: true,
+      maxRetriesPerRequest: 1,
+      connectTimeout: 2_000,
+    });
+    this.redis.on('error', () => undefined);
   }
 
   async onModuleInit(): Promise<void> {
-    // Two ordering rules here, both load-bearing.
+    // Three ordering rules here, all load-bearing.
     //
     // 1. The message listener is registered BEFORE the subscribe and outside the
     //    try. Registering it after the await meant a rejected subscribe skipped
@@ -41,6 +50,14 @@ export class EventsSubscriber implements OnModuleInit, OnModuleDestroy {
     //    not up yet at boot — ordinary container start ordering — nothing ever
     //    reattaches. That left the process deaf for its whole lifetime: no SSE,
     //    no WS frames, and no WorkflowTriggerService, behind one boot-time warn.
+    // 3. The first attach is NOT awaited (#1652). The access cache's invalidator
+    //    rides PermissionsCoreModule, which the stdio MCP entrypoint loads, and
+    //    that entrypoint boots with no Redis at all. Awaiting the subscribe held
+    //    Nest's init for as long as ioredis retried — ~74 s against a refused
+    //    port — so the MCP client's initialize handshake timed out before the
+    //    server answered. The `ready` listener attaches on every (re)connection;
+    //    the bus can miss only frames published before it attaches, which a
+    //    failed first subscribe missed in the old code too.
     this.redis.on('message', (_channel, message) => {
       try {
         this.subject.next(JSON.parse(message) as KnowledgeEvent);
@@ -53,7 +70,7 @@ export class EventsSubscriber implements OnModuleInit, OnModuleDestroy {
     this.redis.on('ready', () => {
       if (!this.subscribed) void this.attach();
     });
-    await this.attach();
+    void this.attach();
   }
 
   /**

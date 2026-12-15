@@ -331,13 +331,18 @@ describe('configurator project settings (#1313)', () => {
 
   /** Today: the workspace asks `block` for lint under a `warn` ceiling, 60 days for review, nothing for the gate. */
   function settingsReader(opts: { linterEnabled?: boolean; maxPerTick?: number; projectLint?: string | null } = {}) {
-    const scoped = <T>(project: T | null, workspace: T | null, fallback: T) => ({
-      workspace,
-      project,
-      inherited: workspace ?? fallback,
-      effective: project ?? workspace ?? fallback,
-      source: project !== null ? 'project' : workspace !== null ? 'workspace' : 'default',
-    });
+    const scoped = <T>(project: T | null, workspace: T | null, fallback: T) => {
+      let source = 'default';
+      if (workspace !== null) source = 'workspace';
+      if (project !== null) source = 'project';
+      return {
+        workspace,
+        project,
+        inherited: workspace ?? fallback,
+        effective: project ?? workspace ?? fallback,
+        source,
+      };
+    };
     const lintFor = (projectId: string | null) => ({
       workspaceId: WS,
       projectId,

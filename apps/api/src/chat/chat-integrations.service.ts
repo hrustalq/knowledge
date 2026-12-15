@@ -26,6 +26,8 @@ import {
   type Locale,
   type ChatAnswerMode,
 } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
+import { blankToNull } from '@knowledge/utils/blank-to-null';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgentRegistryService } from '../agents/agent-registry.service.js';
@@ -230,7 +232,7 @@ export class ChatIntegrationsService {
       const webhookError = await this.registerWebhook({ ...row, botUsername: username });
       return { ok: webhookError === null, botUsername: username, error: webhookError };
     } catch (err) {
-      return { ok: false, botUsername: row.botUsername, error: err instanceof Error ? err.message : String(err) };
+      return { ok: false, botUsername: row.botUsername, error: errorText(err) };
     }
   }
 
@@ -258,7 +260,7 @@ export class ChatIntegrationsService {
       });
       return null;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err);
       this.logger.warn({ msg: 'chat webhook registration refused', integrationId: row.id, error: message });
       await this.prisma.chatIntegration.update({ where: { id: row.id }, data: { webhookError: message.slice(0, 500) } });
       return message;
@@ -390,7 +392,7 @@ export class ChatIntegrationsService {
           integrationId,
           workspaceId: integration.workspaceId,
           externalChatId: dto.externalChatId.trim(),
-          title: dto.title?.trim() || null,
+          title: blankToNull(dto.title),
           projectId: dto.projectId ?? null,
           agentKey: dto.agentKey ?? null,
           answerMode: dto.answerMode ?? 'mention',
@@ -437,7 +439,7 @@ export class ChatIntegrationsService {
       return this.prisma.chatChannelBinding.update({
         where: { id },
         data: {
-          ...(dto.title !== undefined ? { title: dto.title?.trim() || null } : {}),
+          ...(dto.title !== undefined ? { title: blankToNull(dto.title) } : {}),
           ...(dto.projectId !== undefined ? { projectId: dto.projectId } : {}),
           ...(dto.agentKey !== undefined ? { agentKey: dto.agentKey } : {}),
           ...(dto.answerMode !== undefined ? { answerMode: dto.answerMode } : {}),

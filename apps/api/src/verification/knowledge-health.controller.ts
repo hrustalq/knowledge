@@ -6,9 +6,7 @@ import type {
   KnowledgeHealthSettingsResponse,
   KnowledgeHealthSummaryResponse,
 } from '@knowledge/contracts';
-import { HEALTH_ADMIN_BULK_ACTIONS } from '@knowledge/contracts';
-import { Access, CurrentPrincipal, Feature } from '../auth/access.decorator.js';
-import { AccessService } from '../auth/access.service.js';
+import { Access, CurrentPrincipal, Feature, Policy } from '../auth/access.decorator.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import type { Principal } from '../auth/principal.js';
 import { KnowledgeHealthService } from './knowledge-health.service.js';
@@ -26,9 +24,10 @@ import { Returns } from '../common/returns.decorator.js';
  * filtered list, its counts, bulk actions and the per-workspace settings.
  *
  * Its own controller, so none of these literal segments competes with
- * `DocumentsController`'s `:id`. Reads are `viewer`; bulk is `editor` with an
- * explicit `admin` check for archive/unarchive — a sweep that puts away other
- * people's pages is an admin's act, and `@Access` can express one role only.
+ * `DocumentsController`'s `:id`. Reads are `viewer`; bulk is `editor` with the
+ * `knowledge-health-admin-bulk` policy (#1651) raising archive/unarchive to
+ * admin — a sweep that puts away other people's pages is an admin's act, and
+ * `@Access` can express one role only.
  */
 @ApiTags('knowledge-health')
 @Feature('knowledge-health')
@@ -36,7 +35,6 @@ import { Returns } from '../common/returns.decorator.js';
 export class KnowledgeHealthController {
   constructor(
     private readonly health: KnowledgeHealthService,
-    private readonly access: AccessService,
     private readonly permissions: PermissionService,
   ) {}
 
@@ -65,6 +63,7 @@ export class KnowledgeHealthController {
   @Post('bulk')
   @Returns('KnowledgeHealthBulkResponse')
   @Access('editor', 'body')
+  @Policy('knowledge-health-admin-bulk')
   @ApiOperation({
     summary:
       'One action over up to 200 pages, results per id. A single id from another workspace is a 403 with nothing ' +
@@ -72,7 +71,6 @@ export class KnowledgeHealthController {
   })
   @ApiResponse({ status: 403, description: 'Some ids belong to another workspace, or archive/unarchive without admin' })
   async bulk(@Body() dto: KnowledgeHealthBulkDto, @CurrentPrincipal() principal: Principal): Promise<KnowledgeHealthBulkResponse> {
-    if (HEALTH_ADMIN_BULK_ACTIONS.includes(dto.action)) await this.access.requireRole(principal, dto.workspaceId, 'admin');
     return this.health.bulk(await this.permissions.scopeFor(principal, dto.workspaceId), dto, principal.userId);
   }
 

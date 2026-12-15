@@ -39,9 +39,11 @@ export function cleanRecipe(recipe: SourceRecipe): SourceRecipe {
     strip: list(recipe.strip),
     headings: Object.fromEntries(Object.entries(recipe.headings).filter(([, level]) => !!level)),
     landmarks: list(recipe.landmarks),
-    rules: recipe.rules.filter((r) =>
-      r.kind === 'drop-section' ? !!r.heading.trim() : r.kind === 'rename-heading' ? !!r.from.trim() && !!r.to.trim() : !!r.from.trim(),
-    ),
+    rules: recipe.rules.filter((r) => {
+      if (r.kind === 'drop-section') return !!r.heading.trim()
+      if (r.kind === 'rename-heading') return !!r.from.trim() && !!r.to.trim()
+      return !!r.from.trim()
+    }),
   }
 }
 

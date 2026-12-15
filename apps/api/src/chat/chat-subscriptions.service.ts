@@ -12,6 +12,7 @@ import {
   type ChatSubscriptionEventKind,
   type Locale,
 } from '@knowledge/contracts';
+import { errorText } from '@knowledge/utils/error-text';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { GraphService } from '../graph/graph.service.js';
@@ -231,7 +232,7 @@ export class ChatSubscriptionsService {
     } catch (e: unknown) {
       // Put the cursor back — guarded, so a rule edited or claimed again
       // meanwhile is left alone — and say why on the settings page.
-      const message = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+      const message = (errorText(e)).slice(0, 500);
       await this.prisma.chatSubscription.updateMany({
         where: { id: sub.id, cursorAt: through.createdAt, cursorId: through.id },
         data: { cursorAt: sub.cursorAt, cursorId: sub.cursorId, ...(window ? { nextDueAt: sub.nextDueAt } : {}), lastError: message },

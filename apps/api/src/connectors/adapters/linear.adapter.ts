@@ -47,9 +47,8 @@ export class LinearAdapter implements ConnectorAdapter {
     return { ok: true, detail: [viewer?.organization?.name, viewer?.name].filter(Boolean).join(' · ') || undefined };
   }
 
-  // eslint-disable-next-line require-yield
   async *list(): AsyncIterable<ExternalRef> {
-    return;
+    yield* [];
   }
 
   fetch(): Promise<ExternalDocument> {

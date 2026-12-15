@@ -21,6 +21,7 @@ import {
   REJECTING_FEEDBACK_REASONS,
   feedbackCaseFromVote,
 } from '@knowledge/contracts';
+import { stringArray } from '@knowledge/utils/string-array';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { t } from '../i18n/t.js';
 
@@ -270,7 +271,7 @@ function dateOf(name: string, value: string): Date {
 
 function citedIds(row: AnswerFeedback): string[] {
   const raw = row.citedDocumentIds;
-  return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
+  return stringArray(raw);
 }
 
 /** A vote row as the pure builder reads it; `null` for a row that is not a well-formed vote. */

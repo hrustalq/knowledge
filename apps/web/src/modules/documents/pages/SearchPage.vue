@@ -21,10 +21,11 @@ const chat = useQuery(apiQueryOptions('/v1/chat/search', { query: { workspaceId:
 const chatReadable = computed(() => (chat.data.value as ChatSearchAvailability | undefined)?.readable === true)
 
 type TabKey = 'pages' | 'chat'
-const tabs = computed<PageTab<TabKey>[]>(() => [
-  { key: 'pages', label: t('search.tabs.pages') },
-  ...(chatReadable.value ? [{ key: 'chat' as const, label: t('search.tabs.chat') }] : []),
-])
+const tabs = computed<PageTab<TabKey>[]>(() => {
+  const items: PageTab<TabKey>[] = [{ key: 'pages', label: t('search.tabs.pages') }]
+  if (chatReadable.value) items.push({ key: 'chat', label: t('search.tabs.chat') })
+  return items
+})
 const tab = usePageTabs(tabs, 'pages')
 </script>
 

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { stringArray } from '@knowledge/utils/string-array';
 import type { Env } from '../config/env.js';
 import { t } from '../i18n/t.js';
 import type { ChunkTranscript, ScribeWord } from './transcript.js';
@@ -88,7 +89,7 @@ export class TranscriptionClient {
       form.append('is_sync', 'true');
       const body = (await this.post(GEN_STT_URL, form)) as { response?: unknown; cost?: unknown };
       if (!Array.isArray(body.response)) throw new Error(t('error.memo.speechServerRefused', { status: 200 }));
-      const text = body.response.filter((s): s is string => typeof s === 'string').join(' ');
+      const text = stringArray(body.response).join(' ');
       // No segments: `stitchTranscript` makes the whole chunk one, which is why gen-api chunks are short.
       return { offset, duration, language: null, text, segments: [], ...(typeof body.cost === 'number' ? { cost: body.cost } : {}) };
     }

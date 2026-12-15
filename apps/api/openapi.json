@@ -13414,6 +13414,70 @@
         ]
       }
     },
+    "/v1/merge-requests/{id}/impact": {
+      "get": {
+        "operationId": "MergeRequestsController_impact",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeRequestImpactResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Changed tags/relations and visible pages outside the merge request that link to it or reference its changed operations",
+        "tags": [
+          "merge-requests"
+        ]
+      }
+    },
     "/v1/merge-requests/{id}/api-changes": {
       "get": {
         "operationId": "MergeRequestsController_apiChanges",
@@ -24555,6 +24619,208 @@
         ]
       }
     },
+    "/v1/connectors/{id}/pipeline": {
+      "put": {
+        "operationId": "ConnectorsController_setPipeline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutConnectorPipelineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Replace the connector's pipeline; null restores the legacy derivation from config",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/{id}/pipeline/effective": {
+      "get": {
+        "operationId": "ConnectorsController_effectivePipeline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorPipelineEffectiveResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The pipeline the next run executes, narrowed by the repository file, with what it removed or refused",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
+    "/v1/connectors/{id}/pipeline/plugin-candidates": {
+      "post": {
+        "operationId": "ConnectorsController_pluginCandidates",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorPluginCandidatesResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Scan the repository for pipeline plugin packages: manifest, checksum and approval state, without running a byte",
+        "tags": [
+          "connectors"
+        ]
+      }
+    },
     "/v1/connectors/{id}": {
       "get": {
         "operationId": "ConnectorsController_get",
@@ -28759,6 +29025,105 @@
         ]
       }
     },
+    "/v1/connections/{id}/namespaces": {
+      "get": {
+        "operationId": "ConnectionsController_namespaces",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "confluence",
+                "confluence-server",
+                "jira",
+                "notion",
+                "markdown-git",
+                "codebase",
+                "google-drive",
+                "linear",
+                "zendesk",
+                "intercom",
+                "figma",
+                "web"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "parent",
+            "required": false,
+            "in": "query",
+            "description": "A namespace id from this route; omit for the roots",
+            "schema": {}
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionNamespacesResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One level of what this connection can browse: GitLab groups/subgroups, GitHub orgs and users",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/v1/connections/{id}/resources": {
       "get": {
         "operationId": "ConnectionsController_resources",
@@ -28797,6 +29162,27 @@
             "name": "q",
             "required": false,
             "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "1-based, clamped to 1..10; only read with a namespace",
+            "schema": {}
+          },
+          {
+            "name": "recursive",
+            "required": false,
+            "in": "query",
+            "description": "GitLab: read the subgroups too. A no-op on GitHub",
+            "schema": {}
+          },
+          {
+            "name": "namespace",
+            "required": false,
+            "in": "query",
+            "description": "A namespace id from /namespaces; omit for the flat listing",
             "schema": {}
           },
           {
@@ -29180,6 +29566,893 @@
         "summary": "Disconnect one of my credentials (409 while a workspace uses it)",
         "tags": [
           "credentials"
+        ]
+      }
+    },
+    "/v1/connections/{id}/scopes/preview": {
+      "post": {
+        "operationId": "ConnectorScopesController_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewConnectorScopeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopePreviewResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "What this namespace would link: counts and resources after the filters, and no write",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/connections/{id}/scopes": {
+      "get": {
+        "operationId": "ConnectorScopesController_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListConnectorScopesResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "This connection's repository scopes, newest first, with each one's child counts",
+        "tags": [
+          "connections"
+        ]
+      },
+      "post": {
+        "operationId": "ConnectorScopesController_create",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateConnectorScopeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopeResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create a scope; refused (400) when the namespace cannot be listed or is over the cap",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/scopes/{id}/reconcile": {
+      "post": {
+        "operationId": "ConnectorScopesController_reconcile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopeRunResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Queue a reconcile of this scope; a second call while one is in flight returns it",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/scopes/{id}/runs": {
+      "get": {
+        "operationId": "ConnectorScopesController_listRuns",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "`nextCursor` from the previous page",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Page size, 1–100. Defaults to 30 for runs, 50 for links",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListConnectorScopeRunsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reconcile runs of this scope, newest first, with counts and errors",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/scopes/{id}/pipeline": {
+      "put": {
+        "operationId": "ConnectorScopesController_setPipeline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutConnectorPipelineDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopeResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set the scope's pipeline template; null clears it; never touches an existing child",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/scopes/{id}/pipeline/apply": {
+      "post": {
+        "operationId": "ConnectorScopesController_applyPipeline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopePipelineApplyResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Copy the pipeline template to children without an override, reporting { updated, skipped }",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/scopes/{id}": {
+      "get": {
+        "operationId": "ConnectorScopesController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopeResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One repository scope",
+        "tags": [
+          "connections"
+        ]
+      },
+      "patch": {
+        "operationId": "ConnectorScopesController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConnectorScopeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorScopeResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Change the filters or switches of a scope; its namespace and project never move",
+        "tags": [
+          "connections"
+        ]
+      },
+      "delete": {
+        "operationId": "ConnectorScopesController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a scope; its connectors stay as ordinary connectors",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/connector-plugins": {
+      "get": {
+        "operationId": "ConnectorPluginsController_list",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListConnectorPluginsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The workspace's approved and disabled plugins, newest first, without the entry bytes",
+        "tags": [
+          "connections"
+        ]
+      },
+      "post": {
+        "operationId": "ConnectorPluginsController_approve",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveConnectorPluginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorPluginResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Approve one exact id@version: the manifest and the entry are read from the repository and verified against the request",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/v1/connector-plugins/{id}": {
+      "patch": {
+        "operationId": "ConnectorPluginsController_disable",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateConnectorPluginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorPluginResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Move a plugin's status from approved to disabled; a disabled version is never re-enabled",
+        "tags": [
+          "connections"
         ]
       }
     },
@@ -49454,7 +50727,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.66.0",
+    "version": "0.67.0",
     "contact": {}
   },
   "tags": [],
@@ -52622,6 +53895,55 @@
           "value"
         ]
       },
+      "A2uiActionBodyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "confirm"
+          },
+          "surfaceId": {
+            "type": "string"
+          },
+          "sourceComponentId": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "ISO 8601, stamped by the renderer"
+          },
+          "context": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The event context, bindings resolved"
+          }
+        },
+        "required": [
+          "name",
+          "surfaceId",
+          "sourceComponentId",
+          "timestamp",
+          "context"
+        ]
+      },
+      "A2uiActionDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "enum": [
+              "1.0"
+            ]
+          },
+          "action": {
+            "$ref": "#/components/schemas/A2uiActionBodyDto"
+          }
+        },
+        "required": [
+          "version",
+          "action"
+        ]
+      },
       "PostAssistantMessageDto": {
         "type": "object",
         "properties": {
@@ -52693,6 +54015,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/AssistantFlowAnswerDto"
+              }
+            ]
+          },
+          "a2uiAction": {
+            "description": "Set when a component inside an A2UI surface was clicked (docs/features/92); `content` is the readable form the transcript shows. The action's name and resolved context reach the model as wrapped data.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/A2uiActionDto"
               }
             ]
           }
@@ -54205,6 +55535,14 @@
           "enabled": {
             "type": "boolean",
             "description": "Defaults to true"
+          },
+          "pipelineSource": {
+            "type": "string",
+            "enum": [
+              "connector",
+              "repo"
+            ],
+            "description": "Which side may choose a plugin: 'connector' (default) — the connector's own pipeline — or 'repo' — `.knowledge/pipeline.yml` may name approved plugins too."
           }
         },
         "required": [
@@ -54283,6 +55621,20 @@
         },
         "required": [
           "type"
+        ]
+      },
+      "PutConnectorPipelineDto": {
+        "type": "object",
+        "properties": {
+          "pipeline": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true,
+            "description": "The whole pipeline, or null to fall back to the legacy pipeline derived from config. Validated against CONNECTOR_PARSERS, CONNECTOR_BUILDERS and plugin refs (a plugin id with a strict major.minor.patch version); unknown ids, versions and keys are refused with a stable reason."
+          }
+        },
+        "required": [
+          "pipeline"
         ]
       },
       "UpdateConnectorDto": {
@@ -54372,6 +55724,13 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "pipelineSource": {
+            "type": "string",
+            "enum": [
+              "connector",
+              "repo"
+            ]
           }
         }
       },
@@ -55095,6 +56454,314 @@
         },
         "required": [
           "credential"
+        ]
+      },
+      "PreviewConnectorScopeDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "codebase",
+              "markdown-git"
+            ]
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "group",
+              "org",
+              "user"
+            ],
+            "description": "GitLab: group. GitHub: org or user"
+          },
+          "externalId": {
+            "type": "string",
+            "description": "A namespace id from GET /v1/connections/:id/namespaces: a GitLab full path, a GitHub login"
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "GitLab: walk subgroups. A no-op on a GitHub org. Defaults to true"
+          },
+          "include": {
+            "description": "Globs over the full repository path; a whitelist when non-empty",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude": {
+            "description": "Globs over the full repository path; always removed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "includeArchived": {
+            "type": "boolean",
+            "description": "Defaults to false: an archived repository is not linked unless asked for"
+          },
+          "includeForks": {
+            "type": "boolean",
+            "description": "Defaults to true: a fork is a repository like any other"
+          }
+        },
+        "required": [
+          "kind",
+          "scopeType",
+          "externalId"
+        ]
+      },
+      "ConnectorScopeSettingsDto": {
+        "type": "object",
+        "properties": {
+          "syncMode": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "review",
+              "step"
+            ],
+            "description": "Defaults to 'auto'"
+          },
+          "conflict": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "external-wins",
+              "local-wins"
+            ],
+            "description": "Defaults to 'manual' — a child's conflict opens a merge request"
+          },
+          "syncIntervalMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 5,
+            "maximum": 10080,
+            "description": "null = children sync manually"
+          },
+          "aclMode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "mirror",
+              "mirror_strict"
+            ],
+            "description": "Defaults to 'off'"
+          },
+          "subdir": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "description": "The child's config.subdir; `{repo}` expands to the repository's short name"
+          },
+          "pipelineSource": {
+            "type": "string",
+            "enum": [
+              "connector",
+              "repo"
+            ],
+            "description": "Which side may choose a plugin for the scope's children (#1736); defaults to 'connector'"
+          }
+        }
+      },
+      "CreateConnectorScopeDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "codebase",
+              "markdown-git"
+            ]
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "group",
+              "org",
+              "user"
+            ],
+            "description": "GitLab: group. GitHub: org or user"
+          },
+          "externalId": {
+            "type": "string",
+            "description": "A namespace id from GET /v1/connections/:id/namespaces: a GitLab full path, a GitHub login"
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "GitLab: walk subgroups. A no-op on a GitHub org. Defaults to true"
+          },
+          "include": {
+            "description": "Globs over the full repository path; a whitelist when non-empty",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude": {
+            "description": "Globs over the full repository path; always removed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "includeArchived": {
+            "type": "boolean",
+            "description": "Defaults to false: an archived repository is not linked unless asked for"
+          },
+          "includeForks": {
+            "type": "boolean",
+            "description": "Defaults to true: a fork is a repository like any other"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Where the scope links its children"
+          },
+          "parentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Create the children under this page"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "process",
+              "use-case",
+              "contract",
+              "erd",
+              "architecture",
+              "guide",
+              "reference",
+              "other"
+            ],
+            "description": "Defaults to 'other'"
+          },
+          "settings": {
+            "description": "Inherited by every child; absent fields take the defaults",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorScopeSettingsDto"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Defaults to true"
+          },
+          "syncIntervalMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 5,
+            "maximum": 10080,
+            "description": "The scope schedule; null = manual only"
+          }
+        },
+        "required": [
+          "kind",
+          "scopeType",
+          "externalId",
+          "projectId"
+        ]
+      },
+      "UpdateConnectorScopeDto": {
+        "type": "object",
+        "properties": {
+          "include": {
+            "description": "Globs over the full repository path; a whitelist when non-empty",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude": {
+            "description": "Globs over the full repository path; always removed",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "GitLab: walk subgroups. A no-op on a GitHub org"
+          },
+          "includeArchived": {
+            "type": "boolean"
+          },
+          "includeForks": {
+            "type": "boolean"
+          },
+          "settings": {
+            "description": "Merged over the stored settings; affects children created from now on",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorScopeSettingsDto"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "syncIntervalMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 5,
+            "maximum": 10080,
+            "description": "null = manual only"
+          }
+        }
+      },
+      "ApproveConnectorPluginDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The workspace the row belongs to; the connector must sit in it"
+          },
+          "connectorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The binding whose config.repoUrl the artifact must come from"
+          },
+          "pluginId": {
+            "type": "string",
+            "description": "The plugin id, dotted and lowercase; `knowledge.` is reserved for built-ins"
+          },
+          "version": {
+            "type": "string",
+            "description": "Strict major.minor.patch; compared against the manifest, which is the authority"
+          },
+          "commit": {
+            "type": "string",
+            "description": "The commit the manifest and the entry were read at"
+          },
+          "checksum": {
+            "type": "string",
+            "description": "SHA-256 lowercase hex of the entry bytes; a mismatch refuses the approval"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "connectorId",
+          "pluginId",
+          "version",
+          "commit",
+          "checksum"
+        ]
+      },
+      "UpdateConnectorPluginDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "The only accepted value is 'disabled'; anything else is a keyed 400"
+          }
+        },
+        "required": [
+          "status"
         ]
       },
       "UpdateLintPolicyDto": {
@@ -58419,6 +60086,302 @@
           "path",
           "timestamp",
           "requestId"
+        ]
+      },
+      "A2uiAction": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/A2uiEventAction"
+          },
+          {
+            "$ref": "#/components/schemas/A2uiFunctionAction"
+          }
+        ]
+      },
+      "A2uiBinding": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "@path": {
+                "$ref": "#/components/schemas/A2uiPointer"
+              }
+            },
+            "required": [
+              "@path"
+            ]
+          },
+          {
+            "$ref": "#/components/schemas/A2uiFunctionCall"
+          }
+        ]
+      },
+      "A2uiChildListTemplate": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "$ref": "#/components/schemas/A2uiPointer"
+          },
+          "componentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "componentId"
+        ]
+      },
+      "A2uiComponent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "component": {
+            "type": "string"
+          },
+          "child": {
+            "type": "string"
+          },
+          "children": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "$ref": "#/components/schemas/A2uiChildListTemplate"
+              }
+            ]
+          },
+          "action": {
+            "$ref": "#/components/schemas/A2uiAction"
+          }
+        },
+        "required": [
+          "id",
+          "component"
+        ],
+        "additionalProperties": {}
+      },
+      "A2uiCreateSurfaceMessage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/A2uiVersion"
+          },
+          "createSurface": {
+            "type": "object",
+            "properties": {
+              "surfaceId": {
+                "type": "string"
+              },
+              "catalogId": {
+                "type": "string"
+              },
+              "sendDataModel": {
+                "type": "boolean"
+              },
+              "components": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/A2uiComponent"
+                }
+              },
+              "dataModel": {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "surfaceId"
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "createSurface"
+        ]
+      },
+      "A2uiDeleteSurfaceMessage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/A2uiVersion"
+          },
+          "deleteSurface": {
+            "type": "object",
+            "properties": {
+              "surfaceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "surfaceId"
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "deleteSurface"
+        ]
+      },
+      "A2uiDynamic<string>": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/components/schemas/A2uiBinding"
+          }
+        ]
+      },
+      "A2uiEventAction": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "context": {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "userMessage": {
+                "$ref": "#/components/schemas/A2uiDynamic%3Cstring%3E"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "event"
+        ]
+      },
+      "A2uiFunctionAction": {
+        "type": "object",
+        "properties": {
+          "functionCall": {
+            "type": "object",
+            "properties": {
+              "call": {
+                "type": "string"
+              },
+              "args": {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "call"
+            ]
+          }
+        },
+        "required": [
+          "functionCall"
+        ]
+      },
+      "A2uiFunctionCall": {
+        "type": "object",
+        "properties": {
+          "@call": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "@call"
+        ]
+      },
+      "A2uiMessage": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/A2uiCreateSurfaceMessage"
+          },
+          {
+            "$ref": "#/components/schemas/A2uiUpdateComponentsMessage"
+          },
+          {
+            "$ref": "#/components/schemas/A2uiUpdateDataModelMessage"
+          },
+          {
+            "$ref": "#/components/schemas/A2uiDeleteSurfaceMessage"
+          }
+        ]
+      },
+      "A2uiPointer": {
+        "type": "string"
+      },
+      "A2uiUpdateComponentsMessage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/A2uiVersion"
+          },
+          "updateComponents": {
+            "type": "object",
+            "properties": {
+              "surfaceId": {
+                "type": "string"
+              },
+              "components": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/A2uiComponent"
+                }
+              }
+            },
+            "required": [
+              "surfaceId",
+              "components"
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "updateComponents"
+        ]
+      },
+      "A2uiUpdateDataModelMessage": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "$ref": "#/components/schemas/A2uiVersion"
+          },
+          "updateDataModel": {
+            "type": "object",
+            "properties": {
+              "surfaceId": {
+                "type": "string"
+              },
+              "path": {
+                "$ref": "#/components/schemas/A2uiPointer"
+              },
+              "value": {}
+            },
+            "required": [
+              "surfaceId"
+            ]
+          }
+        },
+        "required": [
+          "version",
+          "updateDataModel"
+        ]
+      },
+      "A2uiVersion": {
+        "type": "string",
+        "enum": [
+          "1.0"
         ]
       },
       "AccessGrantEntry": {
@@ -64788,6 +66751,31 @@
           "now"
         ]
       },
+      "AssistantA2uiBlock": {
+        "type": "object",
+        "properties": {
+          "component": {
+            "type": "string",
+            "enum": [
+              "a2ui"
+            ]
+          },
+          "surfaceId": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/A2uiMessage"
+            }
+          }
+        },
+        "required": [
+          "component",
+          "surfaceId",
+          "messages"
+        ]
+      },
       "AssistantAskResponse": {
         "type": "object",
         "properties": {
@@ -65474,6 +67462,24 @@
         ]
       },
       "AssistantUiBlock": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AssistantViewBlock"
+          },
+          {
+            "$ref": "#/components/schemas/AssistantA2uiBlock"
+          }
+        ]
+      },
+      "AssistantUiComponent": {
+        "type": "string",
+        "enum": [
+          "graph",
+          "activity",
+          "search"
+        ]
+      },
+      "AssistantViewBlock": {
         "type": "object",
         "properties": {
           "component": {
@@ -65487,14 +67493,6 @@
         "required": [
           "component",
           "props"
-        ]
-      },
-      "AssistantUiComponent": {
-        "type": "string",
-        "enum": [
-          "graph",
-          "activity",
-          "search"
         ]
       },
       "AssistantWebSource": {
@@ -68107,6 +70105,68 @@
           "oauth"
         ]
       },
+      "ConnectionNamespace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "group",
+              "subgroup",
+              "org",
+              "user"
+            ]
+          },
+          "hasChildren": {
+            "type": "boolean"
+          },
+          "projectCount": {
+            "type": "number",
+            "nullable": true
+          },
+          "url": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "type",
+          "hasChildren",
+          "projectCount",
+          "url"
+        ]
+      },
+      "ConnectionNamespacesResponse": {
+        "type": "object",
+        "properties": {
+          "listable": {
+            "type": "boolean"
+          },
+          "namespaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionNamespace"
+            }
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "listable",
+          "namespaces",
+          "error"
+        ]
+      },
       "ConnectionProvider": {
         "type": "string",
         "enum": [
@@ -68161,6 +70221,12 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "fork": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -68190,6 +70256,15 @@
           "error": {
             "type": "string",
             "nullable": true
+          },
+          "page": {
+            "type": "number"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -68382,6 +70457,48 @@
           "identities"
         ]
       },
+      "ConnectorBuilderId": {
+        "type": "string",
+        "enum": [
+          "knowledge.component-usage",
+          "knowledge.path-mentions",
+          "knowledge.symbol-mentions"
+        ]
+      },
+      "ConnectorBuilderSelection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorBuilderId"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "config"
+        ]
+      },
       "ConnectorCapabilities": {
         "type": "object",
         "properties": {
@@ -68415,6 +70532,57 @@
           "push",
           "webhook",
           "tree"
+        ]
+      },
+      "ConnectorConfigField": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "select"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "help": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            }
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "required"
         ]
       },
       "ConnectorConflictPolicy": {
@@ -68690,6 +70858,480 @@
           "lastPulledAt",
           "lastPushedAt",
           "createdAt"
+        ]
+      },
+      "ConnectorParserId": {
+        "type": "string",
+        "enum": [
+          "knowledge.repo-map",
+          "knowledge.wiki",
+          "knowledge.changelog",
+          "knowledge.api-specs",
+          "knowledge.imports"
+        ]
+      },
+      "ConnectorParserSelection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorParserId"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "config"
+        ]
+      },
+      "ConnectorPipeline": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "number",
+            "enum": [
+              1
+            ]
+          },
+          "parsers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorParserSelection"
+            }
+          },
+          "builders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorBuilderSelection"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "parsers",
+          "builders"
+        ]
+      },
+      "ConnectorPipelineEffectiveError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "archive-unavailable"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "ConnectorPipelineEffectiveResponse": {
+        "type": "object",
+        "properties": {
+          "connectorId": {
+            "type": "string"
+          },
+          "stored": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorPipeline"
+              }
+            ],
+            "nullable": true
+          },
+          "legacy": {
+            "type": "boolean"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/ConnectorPipeline"
+          },
+          "builders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorBuilderSelection"
+            }
+          },
+          "repoSteering": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorPipelineRepoSteering"
+              }
+            ],
+            "nullable": true
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorPipelineWarning"
+            }
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorPipelineEffectiveError"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "connectorId",
+          "stored",
+          "legacy",
+          "effective",
+          "builders",
+          "repoSteering",
+          "warnings",
+          "error"
+        ]
+      },
+      "ConnectorPipelineRepoSteering": {
+        "type": "object",
+        "properties": {
+          "present": {
+            "type": "boolean"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disabledParsers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "disabledBuilders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "refused": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorPipelineWarning"
+            }
+          }
+        },
+        "required": [
+          "present",
+          "hash",
+          "errors",
+          "disabledParsers",
+          "disabledBuilders",
+          "refused"
+        ]
+      },
+      "ConnectorPipelineSource": {
+        "type": "string",
+        "enum": [
+          "connector",
+          "repo"
+        ]
+      },
+      "ConnectorPipelineWarning": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ConnectorPipelineWarningCode"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "parsers",
+              "builders"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "slot",
+          "id"
+        ]
+      },
+      "ConnectorPipelineWarningCode": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/PipelineSteeringWarningCode"
+          },
+          {
+            "type": "string",
+            "enum": [
+              "required-omitted"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "plugin-not-approved"
+            ]
+          }
+        ]
+      },
+      "ConnectorPluginCandidate": {
+        "type": "object",
+        "properties": {
+          "pluginId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorPluginKind"
+              }
+            ],
+            "nullable": true
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorPluginManifest"
+              }
+            ],
+            "nullable": true
+          },
+          "checksum": {
+            "type": "string",
+            "nullable": true
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "defect": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "pluginId",
+          "version",
+          "kind",
+          "manifest",
+          "checksum",
+          "approved",
+          "defect"
+        ]
+      },
+      "ConnectorPluginCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "connectorId": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string",
+            "nullable": true
+          },
+          "sourceRepo": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorPluginCandidate"
+            }
+          }
+        },
+        "required": [
+          "connectorId",
+          "commit",
+          "sourceRepo",
+          "candidates"
+        ]
+      },
+      "ConnectorPluginCapabilities": {
+        "type": "object",
+        "properties": {
+          "units": {
+            "type": "boolean"
+          },
+          "edges": {
+            "type": "boolean"
+          },
+          "codeIndex": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ConnectorPluginKind": {
+        "type": "string",
+        "enum": [
+          "parser",
+          "builder",
+          "both"
+        ]
+      },
+      "ConnectorPluginManifest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorPluginKind"
+          },
+          "apiVersion": {
+            "type": "number",
+            "enum": [
+              1
+            ]
+          },
+          "entry": {
+            "type": "string"
+          },
+          "config": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorConfigField"
+            }
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/ConnectorPluginCapabilities"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "kind",
+          "apiVersion",
+          "entry",
+          "config",
+          "capabilities",
+          "description"
+        ]
+      },
+      "ConnectorPluginResponse": {
+        "type": "object",
+        "properties": {
+          "plugin": {
+            "$ref": "#/components/schemas/ConnectorPluginSummary"
+          }
+        },
+        "required": [
+          "plugin"
+        ]
+      },
+      "ConnectorPluginSource": {
+        "type": "string",
+        "enum": [
+          "repo",
+          "registry"
+        ]
+      },
+      "ConnectorPluginStatus": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "disabled"
+        ]
+      },
+      "ConnectorPluginSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "pluginId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorPluginKind"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/ConnectorPluginManifest"
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ConnectorPluginSource"
+          },
+          "sourceRepo": {
+            "type": "string"
+          },
+          "sourceCommit": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConnectorPluginStatus"
+          },
+          "approvedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "disabledAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "pluginId",
+          "version",
+          "kind",
+          "manifest",
+          "checksum",
+          "source",
+          "sourceRepo",
+          "sourceCommit",
+          "sizeBytes",
+          "status",
+          "approvedBy",
+          "createdAt",
+          "disabledAt"
         ]
       },
       "ConnectorResponse": {
@@ -69051,6 +71693,348 @@
           "message"
         ]
       },
+      "ConnectorScopeKind": {
+        "type": "string",
+        "enum": [
+          "codebase",
+          "markdown-git"
+        ]
+      },
+      "ConnectorScopePipelineApplyResponse": {
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "number"
+          },
+          "skipped": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "updated",
+          "skipped"
+        ]
+      },
+      "ConnectorScopePreviewResponse": {
+        "type": "object",
+        "properties": {
+          "listable": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "number"
+          },
+          "matched": {
+            "type": "number"
+          },
+          "overCap": {
+            "type": "boolean"
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionResource"
+            }
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "listable",
+          "total",
+          "matched",
+          "overCap",
+          "resources",
+          "error"
+        ]
+      },
+      "ConnectorScopeResponse": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/ConnectorScopeSummary"
+          }
+        },
+        "required": [
+          "scope"
+        ]
+      },
+      "ConnectorScopeRunError": {
+        "type": "object",
+        "properties": {
+          "externalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "externalId",
+          "message"
+        ]
+      },
+      "ConnectorScopeRunResponse": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/ConnectorScopeRunSummary"
+          }
+        },
+        "required": [
+          "run"
+        ]
+      },
+      "ConnectorScopeRunStatus": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed"
+        ]
+      },
+      "ConnectorScopeRunSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConnectorScopeRunStatus"
+          },
+          "added": {
+            "type": "number"
+          },
+          "resumed": {
+            "type": "number"
+          },
+          "paused": {
+            "type": "number"
+          },
+          "unchanged": {
+            "type": "number"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ConnectorScopeRunError"
+                }
+              }
+            ],
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "finishedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "scopeId",
+          "workspaceId",
+          "status",
+          "added",
+          "resumed",
+          "paused",
+          "unchanged",
+          "errors",
+          "startedAt",
+          "finishedAt",
+          "createdAt"
+        ]
+      },
+      "ConnectorScopeSettings": {
+        "type": "object",
+        "properties": {
+          "syncMode": {
+            "$ref": "#/components/schemas/ConnectorSyncMode"
+          },
+          "conflict": {
+            "$ref": "#/components/schemas/ConnectorConflictPolicy"
+          },
+          "syncIntervalMinutes": {
+            "type": "number",
+            "nullable": true
+          },
+          "aclMode": {
+            "$ref": "#/components/schemas/ConnectorAclMode"
+          },
+          "subdir": {
+            "type": "string",
+            "nullable": true
+          },
+          "pipelineSource": {
+            "$ref": "#/components/schemas/ConnectorPipelineSource"
+          }
+        },
+        "required": [
+          "syncMode",
+          "conflict",
+          "syncIntervalMinutes",
+          "aclMode",
+          "subdir",
+          "pipelineSource"
+        ]
+      },
+      "ConnectorScopeSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorScopeKind"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "category": {
+            "$ref": "#/components/schemas/DocumentCategory"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ConnectionProvider"
+          },
+          "scopeType": {
+            "$ref": "#/components/schemas/ConnectorScopeType"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean"
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exclude": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "includeArchived": {
+            "type": "boolean"
+          },
+          "includeForks": {
+            "type": "boolean"
+          },
+          "pipeline": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            ],
+            "nullable": true
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ConnectorScopeSettings"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "syncIntervalMinutes": {
+            "type": "number",
+            "nullable": true
+          },
+          "lockedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastReconciledAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "connectorCount": {
+            "type": "number"
+          },
+          "pausedCount": {
+            "type": "number"
+          },
+          "neverSyncedCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "workspaceId",
+          "connectionId",
+          "kind",
+          "projectId",
+          "parentId",
+          "category",
+          "provider",
+          "scopeType",
+          "externalId",
+          "recursive",
+          "include",
+          "exclude",
+          "includeArchived",
+          "includeForks",
+          "pipeline",
+          "settings",
+          "enabled",
+          "syncIntervalMinutes",
+          "lockedAt",
+          "lastReconciledAt",
+          "createdBy",
+          "createdAt",
+          "updatedAt",
+          "connectorCount",
+          "pausedCount",
+          "neverSyncedCount"
+        ]
+      },
+      "ConnectorScopeType": {
+        "type": "string",
+        "enum": [
+          "group",
+          "org",
+          "user"
+        ]
+      },
       "ConnectorSummary": {
         "type": "object",
         "properties": {
@@ -69125,6 +72109,31 @@
             "type": "string",
             "nullable": true
           },
+          "scopeId": {
+            "type": "string",
+            "nullable": true
+          },
+          "scopeName": {
+            "type": "string",
+            "nullable": true
+          },
+          "scopePaused": {
+            "type": "boolean"
+          },
+          "pipelineSource": {
+            "$ref": "#/components/schemas/ConnectorPipelineSource"
+          },
+          "pipelineInherited": {
+            "type": "boolean"
+          },
+          "pipeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectorPipeline"
+              }
+            ],
+            "nullable": true
+          },
           "hasWebhookSecret": {
             "type": "boolean"
           },
@@ -69179,6 +72188,12 @@
           "syncIntervalMinutes",
           "aclMode",
           "aclSyncedAt",
+          "scopeId",
+          "scopeName",
+          "scopePaused",
+          "pipelineSource",
+          "pipelineInherited",
+          "pipeline",
           "hasWebhookSecret",
           "webhookPath",
           "capabilities",
@@ -73363,6 +76378,12 @@
           "language": {
             "type": "string",
             "nullable": true
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "fork": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -76165,6 +79186,20 @@
           "nextCursor"
         ]
       },
+      "ListConnectorPluginsResponse": {
+        "type": "object",
+        "properties": {
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorPluginSummary"
+            }
+          }
+        },
+        "required": [
+          "plugins"
+        ]
+      },
       "ListConnectorRunItemsResponse": {
         "type": "object",
         "properties": {
@@ -76208,6 +79243,55 @@
           "connectorId",
           "runs",
           "nextCursor"
+        ]
+      },
+      "ListConnectorScopeRunsResponse": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorScopeRunSummary"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "workspaceId",
+          "scopeId",
+          "runs",
+          "nextCursor"
+        ]
+      },
+      "ListConnectorScopesResponse": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorScopeSummary"
+            }
+          }
+        },
+        "required": [
+          "workspaceId",
+          "connectionId",
+          "scopes"
         ]
       },
       "ListConnectorWorkItemsResponse": {
@@ -78417,6 +81501,43 @@
           "mergedRevision"
         ]
       },
+      "MergeRequestAffectedPage": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "links-here",
+                "calls-operation"
+              ]
+            }
+          },
+          "operationKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "documentId",
+          "title",
+          "projectId",
+          "reasons"
+        ]
+      },
       "MergeRequestApiChangesResponse": {
         "type": "object",
         "properties": {
@@ -78717,6 +81838,89 @@
         "required": [
           "mergeRequest",
           "compare",
+          "pages",
+          "hiddenPages"
+        ]
+      },
+      "MergeRequestImpactFacts": {
+        "type": "object",
+        "properties": {
+          "tagsAdded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tagsRemoved": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "relationsAdded": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SemanticRelationChange"
+            }
+          },
+          "relationsRemoved": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SemanticRelationChange"
+            }
+          }
+        },
+        "required": [
+          "tagsAdded",
+          "tagsRemoved",
+          "relationsAdded",
+          "relationsRemoved"
+        ]
+      },
+      "MergeRequestImpactPage": {
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "facts": {
+            "$ref": "#/components/schemas/MergeRequestImpactFacts"
+          },
+          "affected": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MergeRequestAffectedPage"
+            }
+          }
+        },
+        "required": [
+          "documentId",
+          "title",
+          "facts",
+          "affected"
+        ]
+      },
+      "MergeRequestImpactResponse": {
+        "type": "object",
+        "properties": {
+          "mergeRequestId": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MergeRequestImpactPage"
+            }
+          },
+          "hiddenPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "mergeRequestId",
           "pages",
           "hiddenPages"
         ]
@@ -80702,6 +83906,18 @@
           "description",
           "projectId",
           "source"
+        ]
+      },
+      "PipelineSteeringWarningCode": {
+        "type": "string",
+        "enum": [
+          "unknown-id",
+          "not-selected",
+          "plugin-not-allowed",
+          "built-in-version",
+          "plugin-version",
+          "plugin-version-locked",
+          "duplicate"
         ]
       },
       "PlaudAuthorizeResponse": {

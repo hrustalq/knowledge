@@ -8,7 +8,6 @@ import {
   testRunCounts,
   type TestRunPlan,
   type TestRunRequest,
-  type TestRunResult,
   type TestRunTarget,
 } from '@knowledge/contracts';
 import { AccessService } from '../auth/access.service.js';

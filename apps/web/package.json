@@ -18,17 +18,18 @@
     "typecheck": "vue-tsc -b",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "generate:docs": "node scripts/generate-docs-reference.mjs",
-    "lint:i18n-baseline": "eslint src --prune-suppressions"
+    "generate:docs": "node scripts/generate-docs-reference.mjs"
   },
   "dependencies": {
     "@floating-ui/vue": "^2.0.1",
     "@hocuspocus/provider": "4.9.0",
     "@knowledge/api-client": "workspace:*",
+    "@knowledge/a2ui": "workspace:*",
     "@knowledge/contracts": "workspace:*",
     "@knowledge/editor-schema": "workspace:*",
     "@knowledge/observability": "workspace:*",
     "@knowledge/ui": "workspace:*",
+    "@knowledge/utils": "workspace:*",
     "@knowledge/workflow": "workspace:*",
     "@tanstack/vue-query": "^5.108.4",
     "@tanstack/vue-virtual": "^3.13.57",

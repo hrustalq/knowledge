@@ -10,6 +10,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useQueryClient } from '@tanstack/vue-query'
 import type { GraphTimelineResponse, ResolvedAsOf } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
+import { errorText } from '@knowledge/utils/error-text'
 import { fetchApi } from '@/shared/api/queries'
 import { diffSince, type GraphPair } from './graph-model'
 import { asOfParam, timelineWindow, type TimePoint } from './graph-time'
@@ -30,7 +32,7 @@ export function useGraphTime(opts: {
   const queryClient = useQueryClient()
   const point = ref<TimePoint | null>(null)
   /** A deep-linked `tag:`/`rev:` waiting for the API to say which instant it is. */
-  const pendingParam = ref<string | null>(opts.initial?.trim() || null)
+  const pendingParam = ref<string | null>(blankToNull(opts.initial))
   const past = shallowRef<GraphPair | null>(null)
   const compare = ref(false)
   const timeline = shallowRef<GraphTimelineResponse | null>(null)
@@ -64,7 +66,7 @@ export function useGraphTime(opts: {
       }
     } catch (e) {
       if (mine !== token) return
-      error.value = e instanceof Error ? e.message : String(e)
+      error.value = errorText(e)
       pendingParam.value = null
     } finally {
       if (mine === token) loading.value = false

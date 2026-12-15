@@ -10,6 +10,7 @@ import { useI18n } from 'vue-i18n'
 import { useQueryClient } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import type { MemoType } from '@knowledge/contracts'
+import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { request } from '@/shared/api/client'
 import { errorMessage } from '@/shared/api/errors'
 import { Button } from '@knowledge/ui/button'
@@ -83,7 +84,7 @@ function save() {
     () =>
       request('put', '/v1/memos/types/{key}', {
         path: { key },
-        body: { workspaceId: props.workspaceId, name: name.value.trim() || null, guidance: guidance.value.trim() || null, hidden: hidden.value, projectId: project.value === HERE ? null : project.value, auto: auto.value },
+        body: { workspaceId: props.workspaceId, name: blankToNull(name.value), guidance: blankToNull(guidance.value), hidden: hidden.value, projectId: project.value === HERE ? null : project.value, auto: auto.value },
       }),
     () => {
       selected.value = key

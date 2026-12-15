@@ -43,7 +43,7 @@ function update(next: string) {
 <template>
   <NodeViewWrapper class="kn-block kn-drawing" v-bind="layoutAttrs" :data-selected="selected" :data-editing="editing">
     <div v-if="!editing" class="kn-drawing-view" @dblclick="editor.isEditable && (editing = true)">
-      <!-- eslint-disable-next-line vue/no-v-html -- checked by parseScene and sanitized above -->
+      <!-- checked by parseScene and sanitized above -->
       <div v-if="!isEmpty" class="kn-drawing-canvas" v-bind="zoomAttrs()" v-html="preview" />
       <div v-else class="kn-drawing-placeholder">
         <PenLine class="size-5 opacity-50" />

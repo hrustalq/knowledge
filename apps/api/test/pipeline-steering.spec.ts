@@ -257,6 +257,63 @@ describe('applyRepoPipeline', () => {
     expect(applied.warnings).toEqual([{ code: 'plugin-not-allowed', slot: 'parsers', id: 'acme.terraform-docs' }]);
   });
 
+  it('keeps a connector-pinned plugin the file restates, with no refusal', () => {
+    const base: ConnectorPipeline = {
+      ...BASE,
+      parsers: [
+        { id: 'knowledge.repo-map', version: 1, config: {} },
+        { id: 'acme.foo', version: '1.0.0', config: { format: 'md' } },
+      ],
+      builders: [{ id: 'acme.edges', version: '1.0.0', config: { depth: 1 } }],
+    };
+    const applied = apply(
+      {
+        parsers: [{ id: 'knowledge.repo-map' }, { id: 'acme.foo', config: { extra: true } }],
+        builders: [{ id: 'acme.edges' }],
+      },
+      'connector',
+      base,
+    );
+    expect(applied.parsers).toEqual([
+      { id: 'knowledge.repo-map', version: 1, config: {} },
+      { id: 'acme.foo', version: '1.0.0', config: { format: 'md', extra: true } },
+    ]);
+    expect(applied.builders).toEqual([{ id: 'acme.edges', version: '1.0.0', config: { depth: 1 } }]);
+    expect(applied.disabled).toEqual([]);
+    expect(applied.warnings).toEqual([]);
+  });
+
+  it('still disables a connector-selected plugin the file omits', () => {
+    const base: ConnectorPipeline = {
+      ...BASE,
+      parsers: [
+        { id: 'knowledge.repo-map', version: 1, config: {} },
+        { id: 'acme.foo', version: '1.0.0', config: {} },
+      ],
+    };
+    const applied = apply({ parsers: [{ id: 'knowledge.repo-map' }] }, 'connector', base);
+    expect(applied.parsers.map((p) => p.id)).toEqual(['knowledge.repo-map']);
+    expect(applied.disabled).toEqual(['acme.foo']);
+    expect(applied.warnings).toEqual([]);
+  });
+
+  it('warns when the file restates a connector-pinned plugin with another version', () => {
+    const base: ConnectorPipeline = {
+      ...BASE,
+      parsers: [
+        { id: 'knowledge.repo-map', version: 1, config: {} },
+        { id: 'acme.foo', version: '1.0.0', config: {} },
+      ],
+    };
+    const applied = apply(
+      { parsers: [{ id: 'knowledge.repo-map' }, { id: 'acme.foo', version: '2.0.0' }] },
+      'connector',
+      base,
+    );
+    expect(applied.parsers[1]).toEqual({ id: 'acme.foo', version: '1.0.0', config: {} });
+    expect(applied.warnings).toEqual([{ code: 'plugin-version-locked', slot: 'parsers', id: 'acme.foo' }]);
+  });
+
   it('accepts a plugin when pipelineSource is repo: bare is unresolved, pinned keeps its semver', () => {
     const applied = apply(
       {

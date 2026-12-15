@@ -50,7 +50,12 @@ import { FigmaOauthService } from '../embeds/figma-oauth.service.js';
 import { SourceSettingsService } from './source-settings.service.js';
 import { resolveConnectorPipeline } from './pipeline.js';
 import type { ConnectorContext } from './adapters/connector.types.js';
-import { CONNECTOR_PLUGIN_RESOLVER, type ConnectorPluginResolver } from './plugin-resolver.module.js';
+import {
+  CONNECTOR_PLUGIN_LATEST_RESOLVER,
+  CONNECTOR_PLUGIN_RESOLVER,
+  type ConnectorPluginLatestResolver,
+  type ConnectorPluginResolver,
+} from './plugin-resolver.module.js';
 
 /** Warnings are capped: a run over a 5 000-page space must not write a novel into one row. */
 const MAX_WARNINGS = 200;
@@ -156,6 +161,11 @@ export class ConnectorsService {
     // refuses every plugin selection, which is the honest answer.
     @Optional() @Inject(CONNECTOR_PLUGIN_RESOLVER)
     private readonly pluginResolver?: ConnectorPluginResolver,
+    // The newest-approved-version lookup for a bare plugin id (#1735). Absent in
+    // a hand-built harness: a `.knowledge/pipeline.yml` entry naming a plugin
+    // without a version then reads as not approved, the same honest answer.
+    @Optional() @Inject(CONNECTOR_PLUGIN_LATEST_RESOLVER)
+    private readonly latestPluginResolver?: ConnectorPluginLatestResolver,
   ) {
     this.key = parseKey(this.config.get('SETTINGS_ENCRYPTION_KEY', { infer: true }));
     this.allowPrivateUrls = this.config.get('CONNECTOR_ALLOW_PRIVATE_URLS', { infer: true });
@@ -524,6 +534,10 @@ export class ConnectorsService {
     const resolvePlugin: ConnectorContext['resolvePlugin'] = pluginResolver
       ? async (pluginId, version) => pluginResolver(row.workspaceId, pluginId, version)
       : undefined;
+    const latestPluginResolver = this.latestPluginResolver;
+    const resolveLatestPlugin: ConnectorContext['resolveLatestPlugin'] = latestPluginResolver
+      ? async (pluginId) => latestPluginResolver(row.workspaceId, pluginId)
+      : undefined;
 
     return {
       connectorId: row.id,
@@ -547,6 +561,7 @@ export class ConnectorsService {
       locale: row.locale as ConnectorContext['locale'],
       signal,
       resolvePlugin,
+      resolveLatestPlugin,
     };
   }
 

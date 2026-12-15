@@ -43,7 +43,7 @@ export class ApiSpecsParser implements BuiltInParser {
   async parse(run: PipelineRun): Promise<ParsedUnits> {
     const { ctx, plan } = run;
     const config = specConfig(run);
-    const salt = parserVersionSalt(run, this.info.id);
+    const salt = [...parserVersionSalt(run, this.info.id), ...run.appliedSalt(this.info.id)];
     const units: ExternalRef[] = [];
 
     for (const spec of repoSpecFiles(plan.archive.files, config, ctx.locale).values()) {

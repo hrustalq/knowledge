@@ -1,5 +1,6 @@
 import { CONNECTOR_PARSERS } from '@knowledge/contracts';
 import type {
+  ConnectorBuilderSelection,
   ConnectorParserId,
   ConnectorParserInfo,
   ConnectorParserSelection,
@@ -15,6 +16,7 @@ import type { RepoMap, RepoModule } from '../repo-map.js';
 import type { RepoArchive } from '../repo-archive.js';
 import type { RepoTag } from '../repo-history.js';
 import type { WikiSteering } from '../wiki-steering.js';
+import type { PipelineSteering } from '../pipeline-steering.js';
 import { mermaidBlock } from '../wiki-diagrams.js';
 import type { CodeImportIndex, ConnectorContext, ExternalDocument, ExternalRef } from '../connector.types.js';
 
@@ -94,10 +96,29 @@ export interface PipelinePlan {
   archive: RepoArchive;
   map: RepoMap;
   steering: WikiSteering;
+  /**
+   * `.knowledge/pipeline.yml` as the loader read it (#1735) — the file, its
+   * byte hash and why it was refused when it was. Null `file` covers an absent
+   * and an invalid file alike, so nothing downstream can tell them apart by
+   * pretending an invalid file narrowed something.
+   */
+  repoSteering: PipelineSteering;
   wiki: EffectiveWikiConfig;
   /** Declared flows, or ones seeded from entrypoints when the file declares none. */
   flows: WikiFlow[];
+  /**
+   * The parsers the run executes: the connector's selection (a legacy
+   * resolution's file-driven changelog already completed into it) narrowed by
+   * `.knowledge/pipeline.yml`.
+   */
   parsers: ConnectorParserSelection[];
+  /** The builders the binding runs, narrowed by the same file (#1735). */
+  builders: ConnectorBuilderSelection[];
+  /**
+   * `id → pipeline:<digest>` for every parser the file changed (#1735): what
+   * `PipelineRun.appliedSalt` answers, and nothing for a connector with no file.
+   */
+  appliedSalts: Map<string, string>;
   key: string;
 }
 
@@ -113,7 +134,10 @@ export interface PipelinePlan {
  * `versionSalt()` and `parserSalt()` are the two salts a unit version may add:
  * the first is today's steering/effort salt (empty with the wiki off), the
  * second is this parser's selection version (empty at v1), so a legacy run's
- * versions are byte-identical to the pre-4.2 ones.
+ * versions are byte-identical to the pre-4.2 ones. `appliedSalt()` is the third
+ * (#1735): it is present only when the repository's `.knowledge/pipeline.yml`
+ * changed this parser's effective selection, so a connector without a file adds
+ * nothing to any hash.
  */
 export interface PipelineRun {
   readonly ctx: ConnectorContext;
@@ -124,8 +148,13 @@ export interface PipelineRun {
   selectionOf(id: ConnectorParserId): ConnectorParserSelection | undefined;
   /** `parser:<id>@<version>` when the selection is above v1, else null. */
   parserSalt(id: ConnectorParserId): string | null;
-  /** The wiki's steering hash and applied effort; empty with the wiki off. */
-  versionSalt(): string[];
+  /** The wiki's steering hash and applied effort, per parser (`wiki:` or `changelog:`); empty with the wiki off. */
+  versionSalt(id: ConnectorParserId): string[];
+  /**
+   * `pipeline:<sha256(canonical effective selection)>` when `.knowledge/pipeline.yml`
+   * changed this parser's effective selection; empty otherwise (#1735).
+   */
+  appliedSalt(id: string): string[];
   /** `<repo> — <section>` in the run's locale. */
   sectionTitle(section: WikiPageSection): string;
   /** What generated a page, for its frontmatter. */

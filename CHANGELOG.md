@@ -17,6 +17,15 @@ in the pull request that introduces them — see
 
 ### Added
 
+- A repository can now actually narrow its own sync with `.knowledge/pipeline.yml`: the file
+  is read from the repository root on every codebase pull, the parsers it leaves out stage
+  nothing and the connector's own selection, config and versions otherwise apply unchanged.
+  Editing the file re-derives only the pages whose parser selection it changed (the unit
+  carries a `pipeline:<digest>` salt), a bad, oversized or refused file is a run warning and
+  never a failed pull, and the graph rebuild between pulls applies the same builder narrowing.
+  A file may name an approved pipeline plugin only when the connector sets
+  `pipelineSource: 'repo'`; a versionless plugin id runs the newest approved version, an
+  unapproved one warns and runs nothing. (#1735)
 - A repository can narrow its own pipeline through `.knowledge/pipeline.yml`: the file may
   disable an optional built-in, set a parser's or builder's config, and — only when the
   connector's `pipelineSource` is `repo` — name an approved plugin, and it can never add a

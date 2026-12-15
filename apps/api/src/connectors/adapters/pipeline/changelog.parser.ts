@@ -89,10 +89,10 @@ export class ChangelogParser implements BuiltInParser {
     const url = `${host.origin}/${host.owner}/${host.repo}`;
     const { tags } = await this.tags(run);
     const generated = tags.slice(0, this.maxReleases);
-    const salt = [`changelog:${plan.steering.hash}`, `effort:${plan.wiki.effort.applied}`];
+    const salt = run.versionSalt(this.info.id);
     // A v2 selection moves this parser's versions and nothing else; at v1 the
     // list is empty, so every version below is the pre-4.2 one.
-    const parserSalt = parserVersionSalt(run, this.info.id);
+    const parserSalt = [...parserVersionSalt(run, this.info.id), ...run.appliedSalt(this.info.id)];
     const head = plan.archive.headSha ?? (await resolveHeadSha(ctx, plan.archive.branch)) ?? plan.archive.branch;
 
     return [

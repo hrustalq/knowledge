@@ -24,11 +24,24 @@ import type { ResolvedConnectorPlugin } from './adapters/connector.types.js';
  */
 export const CONNECTOR_PLUGIN_RESOLVER = 'connector-plugin-resolver';
 
+/** The newest-approved-version lookup (#1735): the same factory, asked without a version. */
+export const CONNECTOR_PLUGIN_LATEST_RESOLVER = 'connector-plugin-latest-resolver';
+
 /** The token's shape: the workspace's approved row for the exact `id@version`, or null. */
 export type ConnectorPluginResolver = (
   workspaceId: string,
   pluginId: string,
   version: string,
+) => Promise<ResolvedConnectorPlugin | null>;
+
+/**
+ * The same token, asked for the newest approved version of one plugin id
+ * (#1735): what a `.knowledge/pipeline.yml` entry naming `acme.foo` with no
+ * version resolves to.
+ */
+export type ConnectorPluginLatestResolver = (
+  workspaceId: string,
+  pluginId: string,
 ) => Promise<ResolvedConnectorPlugin | null>;
 
 /**
@@ -48,6 +61,7 @@ export const CONNECTOR_PLUGINS_SERVICE = 'connector-plugins-service';
  */
 interface PluginsApproval {
   resolveApproved(workspaceId: string, pluginId: string, version: string): Promise<ResolvedConnectorPlugin | null>;
+  resolveLatestApproved(workspaceId: string, pluginId: string): Promise<ResolvedConnectorPlugin | null>;
 }
 
 /**
@@ -79,18 +93,38 @@ interface PluginsApproval {
         pluginId: string,
         version: string,
       ): Promise<ResolvedConnectorPlugin | null> => {
-        let service: PluginsApproval;
-        try {
-          service = moduleRef.get<PluginsApproval>(CONNECTOR_PLUGINS_SERVICE, { strict: false });
-        } catch {
-          // No provider registered (a hand-built harness, or the rebuild-all
-          // script): absence reads as not-approved rather than crashing a sweep.
-          return null;
-        }
+        const service = approvalService(moduleRef);
+        if (!service) return null;
         return service.resolveApproved(workspaceId, pluginId, version);
       },
     },
+    {
+      // The newest approved version of one id (#1735), behind the same token's
+      // service lookup: a `.knowledge/pipeline.yml` entry names a bare plugin id.
+      provide: CONNECTOR_PLUGIN_LATEST_RESOLVER,
+      inject: [ModuleRef],
+      useFactory: (moduleRef: ModuleRef): ConnectorPluginLatestResolver => async (
+        workspaceId: string,
+        pluginId: string,
+      ): Promise<ResolvedConnectorPlugin | null> => {
+        const service = approvalService(moduleRef);
+        if (!service) return null;
+        return service.resolveLatestApproved(workspaceId, pluginId);
+      },
+    },
   ],
-  exports: [CONNECTOR_PLUGIN_RESOLVER],
+  exports: [CONNECTOR_PLUGIN_RESOLVER, CONNECTOR_PLUGIN_LATEST_RESOLVER],
 })
 export class PluginResolverModule {}
+
+/**
+ * The approval service, or null when this process boots no `ConnectorsCoreModule`
+ * (a hand-built harness, the rebuild-all script): absence reads as not-approved.
+ */
+function approvalService(moduleRef: ModuleRef): PluginsApproval | null {
+  try {
+    return moduleRef.get<PluginsApproval>(CONNECTOR_PLUGINS_SERVICE, { strict: false });
+  } catch {
+    return null;
+  }
+}

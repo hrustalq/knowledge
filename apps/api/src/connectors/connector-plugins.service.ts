@@ -186,15 +186,23 @@ export class ConnectorPluginsService {
       where: { workspaceId_pluginId_version: { workspaceId, pluginId, version } },
     });
     if (!row || row.status !== 'approved') return null;
-    return {
-      id: row.id,
-      pluginId: row.pluginId,
-      version: row.version,
-      kind: row.kind as ConnectorPluginKind,
-      manifest: row.manifest as unknown as ConnectorPluginManifest,
-      artifact: row.artifact,
-      checksum: row.checksum,
-    };
+    return toResolved(row);
+  }
+
+  /**
+   * The newest approved version of one plugin id (#1735): what a
+   * `.knowledge/pipeline.yml` entry that names `acme.foo` with no version runs.
+   * "Newest" is the most recently approved row, the order `list` already reads
+   * (`created_at desc, id desc`) — a version is not a number in SQL, and an
+   * approval is the act that makes a row selectable. Null when the workspace has
+   * approved none: the caller warns and runs nothing.
+   */
+  async resolveLatestApproved(workspaceId: string, pluginId: string): Promise<ResolvedConnectorPlugin | null> {
+    const row = await this.prisma.connectorPlugin.findFirst({
+      where: { workspaceId, pluginId, status: 'approved' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return row ? toResolved(row) : null;
   }
 
   // --- internals ---
@@ -266,6 +274,19 @@ export class ConnectorPluginsService {
 
 /** A row without its bytes or its workspace — the shape every route answers with. */
 type PluginRow = Omit<ConnectorPlugin, 'artifact' | 'workspaceId'>;
+
+/** The approved row the sandbox runs: the row's bytes and identity, nothing else. */
+function toResolved(row: ConnectorPlugin): ResolvedConnectorPlugin {
+  return {
+    id: row.id,
+    pluginId: row.pluginId,
+    version: row.version,
+    kind: row.kind as ConnectorPluginKind,
+    manifest: row.manifest as unknown as ConnectorPluginManifest,
+    artifact: row.artifact,
+    checksum: row.checksum,
+  };
+}
 
 function toSummary(row: PluginRow): ConnectorPluginSummary {
   return {

@@ -346,6 +346,36 @@ describe('the plugin parser path', () => {
     expect(builtIns(rerun)).toEqual(builtIns(first));
   });
 
+  it('keeps a pinned plugin version when the repository file names the same plugin without one', async () => {
+    const base = fixtureArchive();
+    base.files.set(
+      '.knowledge/pipeline.yml',
+      enc.encode(['parsers:', '  - id: knowledge.repo-map', '  - id: acme.foo', ''].join('\n')),
+    );
+    download.mockResolvedValue(base);
+    const approvals = resolver({ 'acme.foo@1.0.0': { row: rowFor('acme.foo', '1.0.0', 'deterministic-echo.js') } });
+    const latest = vi.fn(async () => rowFor('acme.foo', '2.0.0', 'deterministic-echo.js'));
+    const c = ctx(
+      [
+        { id: 'acme.foo', version: '1.0.0', config: {} },
+        { id: 'knowledge.repo-map', version: 1, config: {} },
+      ],
+      approvals.fn,
+    );
+    // The file may steer the plugin only when the connector lets it, and it never
+    // bumps a version the connector pinned: the newest-approved lookup is not asked.
+    c.config = { ...c.config, pipelineSource: 'repo' };
+    c.resolveLatestPlugin = latest;
+    const warnings: string[] = [];
+    c.warn = (message) => warnings.push(message);
+
+    const units = await host(true, 5_000, [injectedParser([])]).units(c);
+    expect(latest).not.toHaveBeenCalled();
+    expect(approvals.asked).toEqual(['acme.foo@1.0.0']);
+    expect(units.map((unit) => unit.externalId)).toEqual(['echo-1']);
+    expect(warnings.filter((warning) => warning.includes('pipeline.yml'))).toEqual([]);
+  });
+
   it('executes nothing and warns when the gate is off, without ever calling the resolver', async () => {
     download.mockResolvedValue(fixtureArchive());
     const approvals = resolver({ 'acme.foo@1.0.0': { row: rowFor('acme.foo', '1.0.0', 'deterministic-echo.js') } });

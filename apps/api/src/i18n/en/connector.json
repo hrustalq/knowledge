@@ -56,6 +56,18 @@
       "duplicateUnit": "{unit} was emitted by both {first} and {second}; the first parser's page was kept.",
       "parserDegraded": "{parser} did not run, so its pages were left out: {error}"
     },
+    "pipelineSteering": {
+      "invalid": "{path} was not applied ({reason}); the connector's own pipeline runs.",
+      "unknownId": "{slot} entry {id} in {path} is neither a built-in nor a plugin id; ignored.",
+      "notSelected": "{slot} entry {id} in {path} was refused: this connector does not select it.",
+      "pluginNotAllowed": "{slot} entry {id} in {path} was refused: this connector does not let the repository choose plugins.",
+      "builtInVersion": "{slot} entry {id} in {path} names a version; a built-in keeps the catalogue's version.",
+      "pluginVersion": "{slot} entry {id} in {path} has a version that is not major.minor.patch; the newest approved version is used instead.",
+      "pluginVersionLocked": "{slot} entry {id} in {path} names another version, but this connector already pinned one; the connector's version wins.",
+      "duplicate": "{slot} entry {id} appears twice in {path}; the first entry wins.",
+      "pluginNotApproved": "{id} was named by {path} but did not run: this workspace has no approved version of that plugin.",
+      "disableNotPermitted": "{id} is required and cannot be disabled by {path}; it stays selected."
+    },
     "plugins": {
       "found": "{count} plugin(s) found in .knowledge/plugins: {installed} installed, {notInstalled} not installed.",
       "packageInstalled": "{id}@{version} ({kind}) - entry sha256 {sha256} - installed.",

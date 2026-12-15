@@ -43,7 +43,7 @@ export class RepoMapParser implements BuiltInParser {
     const { archive, map, wiki } = plan;
     const { files, branch } = archive;
     const host = repoHost(ctx);
-    const extra = [...run.versionSalt(), ...parserVersionSalt(run, this.info.id)];
+    const extra = [...run.versionSalt(this.info.id), ...parserVersionSalt(run, this.info.id), ...run.appliedSalt(this.info.id)];
 
     const modules = !wiki.enabled || wiki.sections.includes('modules') ? map.modules : [];
     const sections = wiki.enabled

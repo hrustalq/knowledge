@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CONNECTOR_BUILDERS,
+  applyRepoPipeline,
   validateConnectorPipeline,
   type ConnectorBuilderSelection,
 } from '@knowledge/contracts';
@@ -412,5 +413,49 @@ describe('a bumped selection', () => {
       builders: [{ id: 'knowledge.path-mentions', version: 2, config: {} }],
     });
     expect(refused).toEqual({ ok: false, reason: 'pipeline-unknown-builder-version:knowledge.path-mentions@2' });
+  });
+});
+
+// `.knowledge/pipeline.yml` narrows a stored builder list (#1735): the list the
+// rebuild runs is `applyRepoPipeline`'s answer, so what the host runs is what the
+// narrowing left — with the file's config under the connector's.
+describe('a builder list narrowed by the repository file (#1735)', () => {
+  const FILES = [{ path: 'src/a/one.ts', exports: ['Widget'] }];
+  const DOC = page({ markdown: 'Names `src/a/one.ts` and `Widget`.' });
+  const base: ConnectorBuilderSelection[] = [
+    select('knowledge.component-usage'),
+    { id: 'knowledge.path-mentions', version: 1, config: { minSegments: 4 } },
+  ];
+  const narrow = (file: Parameters<typeof applyRepoPipeline>[1]) =>
+    applyRepoPipeline({ parsers: [], builders: base }, file, { pipelineSource: 'connector' }).builders;
+
+  it('runs only the builders the file leaves, and disables the ones it omits', () => {
+    const narrowed = narrow({ builders: [{ id: 'knowledge.path-mentions' }] });
+    expect(narrowed.map((b) => b.id)).toEqual(['knowledge.path-mentions']);
+    const runs = runBuilders(input(narrowed, { pages: [DOC], files: FILES }));
+    expect(runs.map((run) => run.builder)).toEqual(['knowledge.path-mentions']);
+    expect(runs[0]!.edges).toEqual([]);
+  });
+
+  it('lets the file fill a config field the connector left unset, the connector’s own value still winning', () => {
+    // The connector demands 4 segments; the file asks for 2 — the connector's wins,
+    // so `src/a/one.ts` (three segments) still falls short.
+    const kept = narrow({ builders: [{ id: 'knowledge.path-mentions', config: { minSegments: 2 } }] });
+    expect(kept).toEqual([
+      { id: 'knowledge.path-mentions', version: 1, config: { minSegments: 4 } },
+    ]);
+    expect(runBuilders(input(kept, { pages: [DOC], files: FILES }))[0]!.edges).toEqual([]);
+
+    // With no connector value the file's own setting applies.
+    const unset: ConnectorBuilderSelection[] = [
+      { id: 'knowledge.path-mentions', version: 1, config: {} },
+    ];
+    const filled = applyRepoPipeline(
+      { parsers: [], builders: unset },
+      { builders: [{ id: 'knowledge.path-mentions', config: { minSegments: 3 } }] },
+      { pipelineSource: 'connector' },
+    ).builders;
+    expect(filled).toEqual([{ id: 'knowledge.path-mentions', version: 1, config: { minSegments: 3 } }]);
+    expect(runBuilders(input(filled, { pages: [DOC], files: FILES }))[0]!.edges).toHaveLength(1);
   });
 });

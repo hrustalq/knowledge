@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@prisma/client';
 import {
+  PIPELINE_CONFIG_PATH,
+  applyRepoPipeline,
   isConnectorPluginId,
   type ComponentDeclarationView,
   type ComponentDeclarationWarning,
@@ -29,7 +31,19 @@ import {
   type PluginDeclaringPage,
 } from '../connectors/builders/plugin-builders.js';
 import type { PluginSlotResolver } from '../connectors/plugin-resolution.js';
-import { CONNECTOR_PLUGIN_RESOLVER, type ConnectorPluginResolver } from '../connectors/plugin-resolver.module.js';
+import {
+  CONNECTOR_PLUGIN_LATEST_RESOLVER,
+  CONNECTOR_PLUGIN_RESOLVER,
+  type ConnectorPluginLatestResolver,
+  type ConnectorPluginResolver,
+} from '../connectors/plugin-resolver.module.js';
+import {
+  pipelineSteeringWarnings,
+  readPipelineSteering,
+  repoPipelineSource,
+  resolveBareSelections,
+  type BarePluginResolver,
+} from '../connectors/adapters/pipeline-steering.js';
 import { resolveConnectorPipeline } from '../connectors/pipeline.js';
 import type { CodeEdge } from '../graph/code-edge.js';
 import { GraphService } from '../graph/graph.service.js';
@@ -120,6 +134,9 @@ export class ComponentsService {
     private readonly storage: StorageService,
     @Optional() private readonly config?: ConfigService<Env, true>,
     @Optional() @Inject(CONNECTOR_PLUGIN_RESOLVER) private readonly pluginResolver?: ConnectorPluginResolver,
+    // The newest-approved lookup a bare plugin builder id resolves through (#1735).
+    @Optional() @Inject(CONNECTOR_PLUGIN_LATEST_RESOLVER)
+    private readonly latestPluginResolver?: ConnectorPluginLatestResolver,
   ) {
     this.pluginScriptsEnabled = this.config?.get('CONNECTOR_PLUGIN_SCRIPTS', { infer: true }) ?? false;
     this.pluginTimeoutMs = this.config?.get('CONNECTOR_PLUGIN_TIMEOUT_MS', { infer: true }) ?? 5_000;
@@ -251,7 +268,11 @@ export class ComponentsService {
     // `runBuilders` looks ids up in BUILDER_IMPLEMENTATIONS and warns on unknown
     // ones, so a plugin id must never reach that map. Built-in and unknown
     // non-plugin ids go to `runBuilders` unchanged.
-    const selection = resolveConnectorPipeline(connector).builders;
+    const warnings: BuilderWarning[] = [];
+    // #1735: the repository's `.knowledge/pipeline.yml` narrows the builders
+    // too — the same effective selection a pull runs, so a rebuild between
+    // pulls cannot re-assert a builder the file disabled.
+    const selection = await this.effectiveBuilders(connector, resolveConnectorPipeline(connector).builders, opts.ctx, warnings);
     const builtinSelections = selection.filter((b) => !isConnectorPluginId(b.id));
     const pluginSelections = selection.filter((b) => isConnectorPluginId(b.id));
     const rows = await this.resolveDeclarations(workspaceId);
@@ -316,9 +337,7 @@ export class ComponentsService {
       modules,
       files,
     });
-    const warnings: BuilderWarning[] = runs.flatMap((run) =>
-      run.warnings.map((error) => ({ builder: run.builder, error })),
-    );
+    warnings.push(...runs.flatMap((run) => run.warnings.map((error) => ({ builder: run.builder, error }))));
 
     // The plugin builders (#1721): run after the built-ins, their edges
     // concatenated behind the built-ins' (the writer does not care about order;
@@ -347,6 +366,67 @@ export class ComponentsService {
       edges: [...runs.flatMap((run) => run.edges), ...pluginEdges],
     });
     return { written, warnings };
+  }
+
+  /**
+   * The builders a rebuild runs (#1735): the connector's stored selection
+   * narrowed by `.knowledge/pipeline.yml`, exactly as the parser host narrows
+   * the parsers. The archive comes from the pull's context when one is threaded,
+   * else the bounded cache at the connector's indexed head.
+   *
+   * An archive that cannot be read (the no-ctx path carries no credential, so a
+   * private repository fails here) leaves the stored selection in place and is
+   * logged: the next credentialed pull reads the file, and a rebuild that
+   * cannot see it must still write the edges the stored selection names.
+   */
+  private async effectiveBuilders(
+    connector: PluginConnectorRow,
+    base: ConnectorBuilderSelection[],
+    ctx: ConnectorContext | undefined,
+    warnings: BuilderWarning[],
+  ): Promise<ConnectorBuilderSelection[]> {
+    let archive: RepoArchive;
+    try {
+      archive = ctx ? await downloadRepoArchive(ctx) : await this.pluginArchive(connector);
+    } catch (err) {
+      this.logger.warn(`cannot read ${PIPELINE_CONFIG_PATH} for connector ${connector.id}: ${(err as Error).message}`);
+      return base;
+    }
+
+    const steering = readPipelineSteering(archive.files);
+    const config = (connector.config ?? {}) as Record<string, unknown>;
+    // The parsers slot is stripped: this pass narrows the builders only.
+    const file = steering.file ? { builders: steering.file.builders } : null;
+    const application = applyRepoPipeline({ parsers: [], builders: base }, file, {
+      pipelineSource: repoPipelineSource(config),
+    });
+    // A pull threads the context, and the parser host already reported this
+    // file's refusals and its bare-plugin refusals for the same run: saying it
+    // again here would put every warning in the run row twice.
+    const report = ctx === undefined;
+    const locale = connector.locale as ConnectorContext['locale'];
+    if (report) {
+      for (const message of pipelineSteeringWarnings(locale, steering, application, [])) {
+        warnings.push({ builder: PIPELINE_CONFIG_PATH, error: message });
+      }
+    }
+
+    const latest = this.barePluginResolver(connector.workspaceId, ctx);
+    const resolved = await resolveBareSelections(locale, application.builders, latest);
+    if (report) {
+      for (const message of resolved.warnings) warnings.push({ builder: PIPELINE_CONFIG_PATH, error: message });
+    }
+    return resolved.selections;
+  }
+
+  /** The newest-approved lookup for a bare builder plugin id: the run's context first, else the registry token. */
+  private barePluginResolver(workspaceId: string, ctx: ConnectorContext | undefined): BarePluginResolver | undefined {
+    if (ctx?.resolveLatestPlugin) {
+      const latest = ctx.resolveLatestPlugin;
+      return async (id) => (await latest(id))?.version ?? null;
+    }
+    const resolver = this.latestPluginResolver;
+    return resolver ? async (id) => (await resolver(workspaceId, id))?.version ?? null : undefined;
   }
 
   /**

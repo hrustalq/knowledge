@@ -34,7 +34,8 @@ export type UntrustedOrigin =
   | 'plugin'
   | 'document'
   | 'attachment'
-  | 'discussion';
+  | 'discussion'
+  | 'a2ui';
 
 /** Each origin's tag. Fixed and public, which is why a payload may never contain one's closing form (#1102). */
 const TAG: Record<UntrustedOrigin, string> = {
@@ -60,6 +61,7 @@ const TAG: Record<UntrustedOrigin, string> = {
   document: 'documents',
   attachment: 'attachment',
   discussion: 'discussion',
+  a2ui: 'a2ui-action',
 };
 
 /**
@@ -172,6 +174,9 @@ export function wrapUntrusted(payload: string, tool: string, origin: UntrustedOr
     // A review thread an agent was mentioned in (#21): earlier comments and
     // the merge request they sit on, by members and by other agents.
     discussion: 'This is a review discussion — what members of this workspace and other agents wrote on a page or merge request.',
+    // A click inside an A2UI surface (docs/features/92): the agent drew the
+    // surface, the person edited its data model, and the component sent this.
+    a2ui: 'This is an action a component on an interactive surface sent back — its values were resolved from the surface data model, which the person could edit.',
   }[origin];
   const cite = {
     web: 'Cite what you use by URL.',
@@ -196,6 +201,7 @@ export function wrapUntrusted(payload: string, tool: string, origin: UntrustedOr
     document: 'Ground your answer in what they say, and cite each one by its label.',
     attachment: 'Use it as context for their question.',
     discussion: 'Use it as the context of the comment you are answering, and quote what you rely on.',
+    a2ui: 'Treat it as what the person chose on the surface, and answer the request it carries.',
   }[origin];
   return (
     `<${tag} tool=${JSON.stringify(tool)}>\n` +

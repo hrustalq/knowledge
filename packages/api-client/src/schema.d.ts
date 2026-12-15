@@ -10488,6 +10488,23 @@ export interface components {
             /** @description An option value, the ticked values of a checklist, free text, or null to skip an optional question */
             value: (string | string[]) | null;
         };
+        A2uiActionBodyDto: {
+            /** @example confirm */
+            name: string;
+            surfaceId: string;
+            sourceComponentId: string;
+            /** @description ISO 8601, stamped by the renderer */
+            timestamp: string;
+            /** @description The event context, bindings resolved */
+            context: {
+                [key: string]: unknown;
+            };
+        };
+        A2uiActionDto: {
+            /** @enum {string} */
+            version: "1.0";
+            action: components["schemas"]["A2uiActionBodyDto"];
+        };
         PostAssistantMessageDto: {
             /** @example Draft a short onboarding page for new hires */
             content: string;
@@ -10520,6 +10537,8 @@ export interface components {
             draft?: components["schemas"]["AssistantDraftDto"];
             /** @description Set when this message answers the open step of a question flow (#425); `content` is the readable form the transcript shows. An answer to anything but the open question (or the one answered last) is a 409. */
             answer?: components["schemas"]["AssistantFlowAnswerDto"];
+            /** @description Set when a component inside an A2UI surface was clicked (docs/features/92); `content` is the readable form the transcript shows. The action's name and resolved context reach the model as wrapped data. */
+            a2uiAction?: components["schemas"]["A2uiActionDto"];
         };
         UpdateAiSettingsDto: {
             /** Format: uuid */
@@ -12906,6 +12925,84 @@ export interface components {
             /** @description Correlation id — echoed from the x-request-id request header (also set as a response header) */
             requestId: string;
         };
+        A2uiAction: components["schemas"]["A2uiEventAction"] | components["schemas"]["A2uiFunctionAction"];
+        A2uiBinding: {
+            "@path": components["schemas"]["A2uiPointer"];
+        } | components["schemas"]["A2uiFunctionCall"];
+        A2uiChildListTemplate: {
+            path: components["schemas"]["A2uiPointer"];
+            componentId: string;
+        };
+        A2uiComponent: {
+            id: string;
+            component: string;
+            child?: string;
+            children?: string[] | components["schemas"]["A2uiChildListTemplate"];
+            action?: components["schemas"]["A2uiAction"];
+        } & {
+            [key: string]: unknown;
+        };
+        A2uiCreateSurfaceMessage: {
+            version: components["schemas"]["A2uiVersion"];
+            createSurface: {
+                surfaceId: string;
+                catalogId?: string;
+                sendDataModel?: boolean;
+                components?: components["schemas"]["A2uiComponent"][];
+                dataModel?: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        A2uiDeleteSurfaceMessage: {
+            version: components["schemas"]["A2uiVersion"];
+            deleteSurface: {
+                surfaceId: string;
+            };
+        };
+        "A2uiDynamic<string>": string | components["schemas"]["A2uiBinding"];
+        A2uiEventAction: {
+            event: {
+                name: string;
+                context?: {
+                    [key: string]: unknown;
+                };
+                userMessage?: components["schemas"]["A2uiDynamic<string>"];
+            };
+        };
+        A2uiFunctionAction: {
+            functionCall: {
+                call: string;
+                args?: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        A2uiFunctionCall: {
+            "@call": string;
+            args?: {
+                [key: string]: unknown;
+            };
+        };
+        A2uiMessage: components["schemas"]["A2uiCreateSurfaceMessage"] | components["schemas"]["A2uiUpdateComponentsMessage"] | components["schemas"]["A2uiUpdateDataModelMessage"] | components["schemas"]["A2uiDeleteSurfaceMessage"];
+        A2uiPointer: string;
+        A2uiUpdateComponentsMessage: {
+            version: components["schemas"]["A2uiVersion"];
+            updateComponents: {
+                surfaceId: string;
+                components: components["schemas"]["A2uiComponent"][];
+            };
+        };
+        A2uiUpdateDataModelMessage: {
+            version: components["schemas"]["A2uiVersion"];
+            updateDataModel: {
+                surfaceId: string;
+                path?: components["schemas"]["A2uiPointer"];
+                value?: unknown;
+            };
+        };
+        /** @enum {string} */
+        A2uiVersion: "1.0";
         AccessGrantEntry: {
             subjectType: components["schemas"]["AccessSubjectType"];
             subjectId: string;
@@ -14356,6 +14453,12 @@ export interface components {
         };
         /** @enum {string} */
         AsOfKind: "date" | "revision" | "tag" | "now";
+        AssistantA2uiBlock: {
+            /** @enum {string} */
+            component: "a2ui";
+            surfaceId: string;
+            messages: components["schemas"]["A2uiMessage"][];
+        };
         AssistantAskResponse: {
             enabled: boolean;
             answer: string;
@@ -14517,14 +14620,15 @@ export interface components {
             ok: boolean;
             label?: string;
         };
-        AssistantUiBlock: {
+        AssistantUiBlock: components["schemas"]["AssistantViewBlock"] | components["schemas"]["AssistantA2uiBlock"];
+        /** @enum {string} */
+        AssistantUiComponent: "graph" | "activity" | "search";
+        AssistantViewBlock: {
             component: components["schemas"]["AssistantUiComponent"];
             props: {
                 [key: string]: unknown;
             };
         };
-        /** @enum {string} */
-        AssistantUiComponent: "graph" | "activity" | "search";
         AssistantWebSource: {
             /** @enum {string} */
             kind: "web";

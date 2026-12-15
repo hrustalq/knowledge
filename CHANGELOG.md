@@ -17,6 +17,19 @@ in the pull request that introduces them — see
 
 ### Added
 
+- The assistant can draw an **interactive surface** in the chat pane (A2UI v1.0): the model
+  writes declarative JSON in an `<a2ui>` block, the API validates every component against one
+  closed catalog (the A2UI basic subset plus the **Graph**, **Activity** and **Search** views)
+  and the pane draws it with the product's own components. A bound input writes to the surface's
+  data model, and a button's `action.event` posts the next turn with the action's name and
+  resolved context — the answer updates the same surface instead of opening a second one. The
+  surface is stored in the existing `assistant_messages.ui_blocks` JSON, so there is no
+  migration; a block the catalog refuses costs the view, not the turn (the answer is kept with
+  the block stripped and the issues logged). `@knowledge/a2ui` is a new buildless package; both
+  images now copy it. (#1730)
+  **Operations:** `Dockerfile.api` and `Dockerfile.web` gained `packages/a2ui` copies — the API
+  image also imports it at runtime, so a build from an older Dockerfile fails its type-strip
+  check rather than at request time. No env var, no data migration, no manual step.
 - A connector can carry its own **pipeline**: an ordered, versioned selection of parsers
   (`knowledge.repo-map`, `wiki`, `changelog`, `api-specs`, `imports`) stored on the binding and
   edited through `PUT /v1/connectors/:id/pipeline`; `null` keeps today's derivation from the

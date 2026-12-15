@@ -24,6 +24,7 @@
     "@floating-ui/vue": "^2.0.1",
     "@hocuspocus/provider": "4.9.0",
     "@knowledge/api-client": "workspace:*",
+    "@knowledge/a2ui": "workspace:*",
     "@knowledge/contracts": "workspace:*",
     "@knowledge/editor-schema": "workspace:*",
     "@knowledge/observability": "workspace:*",

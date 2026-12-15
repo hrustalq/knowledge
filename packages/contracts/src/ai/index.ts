@@ -18,6 +18,7 @@ import type { NoteAuditDropReason, NoteAuditFinding } from '@knowledge/contracts
 import type { WorkspaceFeature, WorkspaceUse } from '@knowledge/contracts/identity';
 import type { LintPolicy, ReviewThreadAnchor } from '@knowledge/contracts/reviews';
 import type { WorkflowGraph, WorkflowTrigger } from '@knowledge/contracts/workflows';
+import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui';
 
 // (docs/features/09 follow-up). The chat is an append-only intent log; the
 // sidebar materializes from each assistant message's toolCalls trace rather
@@ -61,10 +62,27 @@ export interface AssistantChatAttachment {
  * Vue component; the backend tool that produces a block validates/resolves everything in it (workspace
  * ownership of any documentId) before it ever reaches the client, so the client can render blindly. */
 export type AssistantUiComponent = 'graph' | 'activity' | 'search';
-export interface AssistantUiBlock {
+export interface AssistantViewBlock {
   component: AssistantUiComponent;
   props: Record<string, unknown>;
 }
+
+/**
+ * An A2UI surface (docs/features/92): the agent→renderer messages one turn
+ * produced, validated server-side against the catalog and safe to replay.
+ *
+ * A turn carries only what it added — a follow-up turn sends `updateComponents`
+ * or `updateDataModel` for the same `surfaceId`, and the client folds every
+ * turn's messages for that surface together in order. Nothing here is code.
+ */
+export interface AssistantA2uiBlock {
+  component: 'a2ui';
+  surfaceId: string;
+  messages: A2uiMessage[];
+}
+
+/** One block in a turn: a `render_component` view, or an A2UI surface. */
+export type AssistantUiBlock = AssistantViewBlock | AssistantA2uiBlock;
 
 /**
  * The assistant asking the user something, instead of guessing.
@@ -499,6 +517,12 @@ export interface PostAssistantMessageRequest {
   draft?: AssistantDraft;
   /** This message answers a step of a question flow (#425); `content` is its readable form. */
   answer?: AssistantFlowAnswer;
+  /**
+   * Set when the turn was triggered by a component inside an A2UI surface
+   * (docs/features/92): the action's resolved context becomes wrapped data in
+   * the prompt, and `content` is the readable form the transcript shows.
+   */
+  a2uiAction?: A2uiActionMessage;
 }
 
 /** Longest draft the editor may send — a long page, not a book. The prompt still slices it. */

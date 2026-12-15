@@ -106,6 +106,10 @@ describe('AssistantService.runChatTurn', () => {
       't-1',
       { content: 'how do we deploy?', mode: 'ask', agentKey: 'researcher' },
       DEV_PRINCIPAL,
+      // no bound project, memory on, and no chat pane to draw a surface in (#1730)
+      null,
+      true,
+      false,
     );
     expect(h.offered()).toContain('search_knowledge');
     for (const name of [...ASSISTANT_WRITE_TOOL_NAMES, ...PANE_TOOLS]) expect(h.offered()).not.toContain(name);
@@ -119,6 +123,7 @@ describe('AssistantService.runChatTurn', () => {
       { content: 'how do we deploy?', mode: 'ask' },
       DEV_PRINCIPAL,
       null,
+      false,
       false,
     );
   });

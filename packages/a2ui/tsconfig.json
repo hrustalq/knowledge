@@ -1,0 +1,20 @@
+{
+  "extends": "@knowledge/tsconfig/vue.json",
+  "compilerOptions": {
+    "declaration": false,
+    "sourceMap": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "types": ["vite/client", "node"],
+    // Self-resolution for the typechecker, so `vue-tsc` does not depend on the
+    // workspace symlink bun writes for the apps. Runtime resolves through the
+    // `exports` map either way.
+    "paths": {
+      "@knowledge/a2ui": ["./src/core/index.ts"],
+      "@knowledge/a2ui/components": ["./src/components/index.ts"],
+      "@knowledge/a2ui/*": ["./src/core/*/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.vue", "test/**/*.ts"]
+}

@@ -2116,6 +2116,9 @@
     "block": {
       "activity": "Activity"
     },
+    "a2ui": {
+      "action": "Action: {name}"
+    },
     "feedback": {
       "up": "Helpful",
       "down": "Not helpful",

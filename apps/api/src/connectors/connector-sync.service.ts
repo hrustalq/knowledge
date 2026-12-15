@@ -234,7 +234,7 @@ export class ConnectorSyncService {
 
       // Again after applying: a first pull only now has the module pages a
       // usage site falls back to (#236).
-      if (adapter.codeImports) await this.rebuildCodeEdges(row, warnings);
+      if (adapter.codeImports) await this.rebuildCodeEdges(row, warnings, ctx);
       await this.finish(row, runRow, totals, warnings);
       return { done: true };
     }
@@ -500,7 +500,7 @@ export class ConnectorSyncService {
     }
     // A reviewed run may park before it applies; its declarations still see
     // the new head now rather than whenever the review ends.
-    await this.rebuildCodeEdges(row, warnings);
+    await this.rebuildCodeEdges(row, warnings, ctx);
   }
 
   /**
@@ -511,10 +511,13 @@ export class ConnectorSyncService {
    * bindings in the workspace rebuild on their own pulls. The other direction
    * is handled by ingestion — a declaration that moves between connectors
    * returns both ids there, so neither side keeps a stale edge.
+   *
+   * The run's `ctx` is threaded through (#1721, D2) so a plugin builder reads
+   * the archive the pull already downloaded, instead of downloading again.
    */
-  private async rebuildCodeEdges(row: Connector, warnings: RunWarning[]): Promise<void> {
+  private async rebuildCodeEdges(row: Connector, warnings: RunWarning[], ctx: ConnectorContext): Promise<void> {
     try {
-      const { warnings: builderWarnings } = await this.components.rebuildConnector(row.id);
+      const { warnings: builderWarnings } = await this.components.rebuildConnector(row.id, { ctx });
       // A selected builder this image cannot run, or one whose edges were
       // refused, rides the run: the alternative is a graph that is quietly
       // missing a binding's edges.

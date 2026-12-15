@@ -88,6 +88,17 @@ in the pull request that introduces them — see
   take, a sandbox failure — is a run warning naming `id@version` and the reason, and the run
   continues with the other parsers. The approval check behind the run now carries the resolved
   row, not a boolean. (#1720)
+- A stored pipeline's **plugin builder selection now runs** — the builder half of the plugin
+  host. The component writer resolves a selection whose id is a plugin ref to the workspace's
+  approved `id@version` row, executes it in the 6.2 QuickJS sandbox, and persists the edges it
+  emits as `code` edges, each anchored to the declaring page or connector link its `source`
+  resolves to. An edge whose source anchors to no page refuses that plugin's whole edge set, and
+  the built-ins still run and still write: one broken binding never costs its workspace the rest
+  of its graph. The sandbox reads the repository through the pull's context when one is threaded,
+  else through a bounded cache of the archive at the connector's indexed head, so a rebuild
+  between pulls downloads nothing. Every refusal — scripts disabled, nothing approved, a kind the
+  slot does not take, a sandbox failure — is a `builderFailed` warning naming the plugin and the
+  reason. Gated by `CONNECTOR_PLUGIN_SCRIPTS`. (#1721)
 
 ### Fixed
 

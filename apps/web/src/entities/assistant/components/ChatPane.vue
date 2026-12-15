@@ -13,6 +13,7 @@ import type {
   AssistantMessageInfo,
   AssistantThreadSummary,
 } from '@knowledge/contracts'
+import type { A2uiActionMessage } from '@knowledge/a2ui'
 import { useAssistantStore } from '@/entities/assistant/model/assistant.store'
 import { usePermission } from '@/stores/permissions'
 import { Button } from '@knowledge/ui/button'
@@ -105,6 +106,16 @@ async function handlePromptAnswer(text: string, answer?: AssistantFlowAnswer) {
   const next = assistant.messages.at(-1)?.prompt
   if (next?.kind === 'form' && next.flow) return
   void nextTick(() => composerEl.value?.focus())
+}
+
+/**
+ * A click inside an A2UI surface (docs/features/92) goes back as an ordinary
+ * turn carrying the action — the same surface id, so the answer updates the
+ * view the person is looking at rather than opening a second one.
+ */
+async function handleSurfaceAction(text: string, action: A2uiActionMessage) {
+  transcriptEl.value?.scrollToEnd()
+  await assistant.sendMessage(text, props.documentId, { mode: assistantMode.value, a2uiAction: action })
 }
 
 /**
@@ -270,6 +281,7 @@ function startNewThread() {
       @switch-mode="handleModeSwitch"
       @reset="resetting = $event"
       @edit="handleEdit"
+      @surface-action="handleSurfaceAction"
       @prompt="prefill"
     >
       <template v-if="$slots.empty" #empty>

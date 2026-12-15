@@ -83,6 +83,7 @@ export {
 export {
   A2uiCompileError,
   compileAgentTurn,
+  stripA2uiBlocks,
   type A2uiCompileOptions,
   type CompiledA2uiTurn,
 } from '@knowledge/a2ui/compile'

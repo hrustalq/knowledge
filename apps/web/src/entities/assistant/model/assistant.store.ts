@@ -24,7 +24,9 @@ import type {
   AssistantUiBlock,
   CaptureResult,
   ListAssistantThreadsResponse,
+  PostAssistantMessageRequest,
 } from '@knowledge/contracts'
+import type { A2uiActionMessage } from '@knowledge/a2ui'
 import { assistantSourceKey } from '@knowledge/contracts'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api, fetchApi } from '@/shared/api/queries'
@@ -108,10 +110,12 @@ interface SendOptions {
   answer?: AssistantFlowAnswer
   /** The assistant message whose mode-switch offered this handoff (#1478); sent only with `agentKey`. */
   handoffFrom?: string
+  /** Set when a click inside an A2UI surface started this turn (docs/features/92). */
+  a2uiAction?: A2uiActionMessage
 }
 
 function turnBody(content: string, documentId: string | undefined, opts: SendOptions, bridge: DraftBridge | null) {
-  return {
+  const body: PostAssistantMessageRequest = {
     content,
     ...(bridge ? { draft: bridge.read() } : {}),
     ...(documentId ? { documentId } : {}),
@@ -128,6 +132,12 @@ function turnBody(content: string, documentId: string | undefined, opts: SendOpt
     // the gathered context from. Never sent without its target agent.
     ...(opts.agentKey && opts.handoffFrom ? { handoffFrom: opts.handoffFrom } : {}),
   }
+  // A click on a component in an A2UI surface: the action's resolved context
+  // is what the turn is about, so it rides beside the readable content. Set
+  // after the literal rather than as another conditional spread; a turn with
+  // no action has the key undefined, which JSON.stringify drops.
+  body.a2uiAction = opts.a2uiAction
+  return body
 }
 
 function emptyTurn(): LiveTurn {

@@ -12,7 +12,7 @@ import {
   resolveComponentProps,
 } from '@knowledge/a2ui/surface'
 import { validateComponents } from '@knowledge/a2ui/validate'
-import { A2uiCompileError, compileAgentTurn } from '@knowledge/a2ui/compile'
+import { A2uiCompileError, compileAgentTurn, stripA2uiBlocks } from '@knowledge/a2ui/compile'
 import { knowledgeCatalog } from '@knowledge/a2ui/catalog'
 
 describe('json pointers', () => {
@@ -219,6 +219,11 @@ describe('compiling a model answer', () => {
 
   it('keeps a turn with no block as plain prose', () => {
     expect(compileAgentTurn('Just text.', { surfaceId: 't' })).toEqual({ prose: 'Just text.', messages: [] })
+  })
+
+  it('strips a block even when the catalog refused it, leaving the words', () => {
+    const answer = 'Here you go.\n\n<a2ui>{"components":[{"id":"root","component":"Nope"}]}</a2ui>\n\nAnything else.'
+    expect(stripA2uiBlocks(answer)).toBe('Here you go.\n\nAnything else.')
   })
 })
 

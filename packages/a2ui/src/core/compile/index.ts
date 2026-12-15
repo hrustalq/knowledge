@@ -84,6 +84,18 @@ export function compileAgentTurn(output: string, options: A2uiCompileOptions): C
   return { prose: normalizeProse(prose), messages }
 }
 
+/**
+ * The answer with every `<a2ui>` block removed, valid or not.
+ *
+ * The fallback when a block is refused: the prose is still the answer, and a
+ * transcript that showed the raw JSON that failed would be worse than one that
+ * shows only what the model said in words. The live pane uses the same rule on
+ * the streamed text, where a block has not finished arriving yet.
+ */
+export function stripA2uiBlocks(output: string): string {
+  return normalizeProse(output.replace(BLOCK, ''))
+}
+
 function normalizeProse(prose: string): string {
   return prose.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
 }

@@ -1,4 +1,300 @@
 {
+  "A2uiAction": {
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/A2uiEventAction"
+      },
+      {
+        "$ref": "#/components/schemas/A2uiFunctionAction"
+      }
+    ]
+  },
+  "A2uiBinding": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "@path": {
+            "$ref": "#/components/schemas/A2uiPointer"
+          }
+        },
+        "required": [
+          "@path"
+        ]
+      },
+      {
+        "$ref": "#/components/schemas/A2uiFunctionCall"
+      }
+    ]
+  },
+  "A2uiChildListTemplate": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "$ref": "#/components/schemas/A2uiPointer"
+      },
+      "componentId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "componentId"
+    ]
+  },
+  "A2uiComponent": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "component": {
+        "type": "string"
+      },
+      "child": {
+        "type": "string"
+      },
+      "children": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/schemas/A2uiChildListTemplate"
+          }
+        ]
+      },
+      "action": {
+        "$ref": "#/components/schemas/A2uiAction"
+      }
+    },
+    "required": [
+      "id",
+      "component"
+    ],
+    "additionalProperties": {}
+  },
+  "A2uiCreateSurfaceMessage": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "$ref": "#/components/schemas/A2uiVersion"
+      },
+      "createSurface": {
+        "type": "object",
+        "properties": {
+          "surfaceId": {
+            "type": "string"
+          },
+          "catalogId": {
+            "type": "string"
+          },
+          "sendDataModel": {
+            "type": "boolean"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/A2uiComponent"
+            }
+          },
+          "dataModel": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "surfaceId"
+        ]
+      }
+    },
+    "required": [
+      "version",
+      "createSurface"
+    ]
+  },
+  "A2uiDeleteSurfaceMessage": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "$ref": "#/components/schemas/A2uiVersion"
+      },
+      "deleteSurface": {
+        "type": "object",
+        "properties": {
+          "surfaceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "surfaceId"
+        ]
+      }
+    },
+    "required": [
+      "version",
+      "deleteSurface"
+    ]
+  },
+  "A2uiDynamic<string>": {
+    "anyOf": [
+      {
+        "type": "string"
+      },
+      {
+        "$ref": "#/components/schemas/A2uiBinding"
+      }
+    ]
+  },
+  "A2uiEventAction": {
+    "type": "object",
+    "properties": {
+      "event": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "context": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "userMessage": {
+            "$ref": "#/components/schemas/A2uiDynamic%3Cstring%3E"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "required": [
+      "event"
+    ]
+  },
+  "A2uiFunctionAction": {
+    "type": "object",
+    "properties": {
+      "functionCall": {
+        "type": "object",
+        "properties": {
+          "call": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "call"
+        ]
+      }
+    },
+    "required": [
+      "functionCall"
+    ]
+  },
+  "A2uiFunctionCall": {
+    "type": "object",
+    "properties": {
+      "@call": {
+        "type": "string"
+      },
+      "args": {
+        "type": "object",
+        "additionalProperties": {}
+      }
+    },
+    "required": [
+      "@call"
+    ]
+  },
+  "A2uiMessage": {
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/A2uiCreateSurfaceMessage"
+      },
+      {
+        "$ref": "#/components/schemas/A2uiUpdateComponentsMessage"
+      },
+      {
+        "$ref": "#/components/schemas/A2uiUpdateDataModelMessage"
+      },
+      {
+        "$ref": "#/components/schemas/A2uiDeleteSurfaceMessage"
+      }
+    ]
+  },
+  "A2uiPointer": {
+    "type": "string"
+  },
+  "A2uiUpdateComponentsMessage": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "$ref": "#/components/schemas/A2uiVersion"
+      },
+      "updateComponents": {
+        "type": "object",
+        "properties": {
+          "surfaceId": {
+            "type": "string"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/A2uiComponent"
+            }
+          }
+        },
+        "required": [
+          "surfaceId",
+          "components"
+        ]
+      }
+    },
+    "required": [
+      "version",
+      "updateComponents"
+    ]
+  },
+  "A2uiUpdateDataModelMessage": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "$ref": "#/components/schemas/A2uiVersion"
+      },
+      "updateDataModel": {
+        "type": "object",
+        "properties": {
+          "surfaceId": {
+            "type": "string"
+          },
+          "path": {
+            "$ref": "#/components/schemas/A2uiPointer"
+          },
+          "value": {}
+        },
+        "required": [
+          "surfaceId"
+        ]
+      }
+    },
+    "required": [
+      "version",
+      "updateDataModel"
+    ]
+  },
+  "A2uiVersion": {
+    "type": "string",
+    "enum": [
+      "1.0"
+    ]
+  },
   "AccessGrantEntry": {
     "type": "object",
     "properties": {
@@ -6366,6 +6662,31 @@
       "now"
     ]
   },
+  "AssistantA2uiBlock": {
+    "type": "object",
+    "properties": {
+      "component": {
+        "type": "string",
+        "enum": [
+          "a2ui"
+        ]
+      },
+      "surfaceId": {
+        "type": "string"
+      },
+      "messages": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/A2uiMessage"
+        }
+      }
+    },
+    "required": [
+      "component",
+      "surfaceId",
+      "messages"
+    ]
+  },
   "AssistantAskResponse": {
     "type": "object",
     "properties": {
@@ -7052,6 +7373,24 @@
     ]
   },
   "AssistantUiBlock": {
+    "anyOf": [
+      {
+        "$ref": "#/components/schemas/AssistantViewBlock"
+      },
+      {
+        "$ref": "#/components/schemas/AssistantA2uiBlock"
+      }
+    ]
+  },
+  "AssistantUiComponent": {
+    "type": "string",
+    "enum": [
+      "graph",
+      "activity",
+      "search"
+    ]
+  },
+  "AssistantViewBlock": {
     "type": "object",
     "properties": {
       "component": {
@@ -7065,14 +7404,6 @@
     "required": [
       "component",
       "props"
-    ]
-  },
-  "AssistantUiComponent": {
-    "type": "string",
-    "enum": [
-      "graph",
-      "activity",
-      "search"
     ]
   },
   "AssistantWebSource": {

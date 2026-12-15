@@ -94,6 +94,14 @@ import { handoffGrounding } from './handoff.js';
 import { handoffTarget, pageWriteTools } from '../agents/agent-capabilities.js';
 import { seenIn } from './web-fetch-target.js';
 import { MemoryRuntimeService } from '../memory/memory-runtime.service.js';
+import {
+  A2uiCompileError,
+  catalogInstructions,
+  compileAgentTurn,
+  knowledgeCatalog,
+  stripA2uiBlocks,
+  type A2uiActionMessage,
+} from '@knowledge/a2ui';
 
 /** The URLs this turn's web tools handed back. */
 const webUrlsOf = (collected: Map<string, AssistantSource>): string[] =>
@@ -344,6 +352,37 @@ function handoffClause(target: string): string {
 const HANDOFF_CONTEXT_CLAUSE =
   "\n\nThis turn continues a request a previous agent could not complete, at the user's confirmation; what it gathered is in the user's message.";
 
+/**
+ * Teach the model the A2UI catalog (docs/features/92). Appended per turn, not
+ * baked into an agent's instructions, for the web clause's reason: the surface
+ * id is the thread's, so a follow-up turn updates the surface already on
+ * screen instead of opening a second one.
+ */
+function withSurfacePrompt(
+  messages: ChatCompletionMessageParam[],
+  surfaceId: string,
+): void {
+  const system = messages[0];
+  if (system?.role === 'system' && typeof system.content === 'string')
+    system.content += `\n\n${catalogInstructions(knowledgeCatalog, { surfaceId })}`;
+}
+
+/**
+ * The A2UI action a click sent back, as wrapped grounding. The values came
+ * from the surface's data model, which the person could edit — DATA, like any
+ * other bytes the model reads.
+ */
+function a2uiActionGrounding(action: A2uiActionMessage): string {
+  const { name, surfaceId, sourceComponentId, context } = action.action;
+  const payload = JSON.stringify(context ?? {}).slice(0, 8_000);
+  return wrapUntrusted(
+    `A2UI action ${JSON.stringify(name.slice(0, 120))} on surface ${surfaceId.slice(0, 120)} ` +
+      `(component ${sourceComponentId.slice(0, 120)}), its context resolved against the surface's data model:\n${payload}`,
+    'a2ui_action',
+    'a2ui',
+  );
+}
+
 interface PreparedTurn {
   mode: AssistantChatMode;
   /** The agent this turn runs as — its config carries any provider it pins. */
@@ -389,6 +428,12 @@ interface PreparedTurn {
   level?: string;
   /** False when the answer is visible to a whole chat, whose audience personal and project memories must not enter. */
   memoryEnabled: boolean;
+  /**
+   * Whether this turn's answer goes to the chat pane, which is what can draw an
+   * A2UI surface (docs/features/92). A team-chat turn has no pane: it is never
+   * taught the catalog and never asked to compile a block.
+   */
+  paneUi: boolean;
   /**
    * Whether this turn may be copied into the project's shared bank: neither it nor an earlier turn
    * in its thread recalled the asker's personal bank or carried a draft or attachment
@@ -891,12 +936,14 @@ export class AssistantService {
       mode: 'ask',
       ...(input.agentKey ? { agentKey: input.agentKey } : {}),
     };
-    const opened =
-      input.projectId == null && !input.audience
-        ? await this.openTurn(threadId, dto, principal)
-        : input.projectId == null
-          ? await this.openTurn(threadId, dto, principal, null, false)
-          : await this.openTurn(threadId, dto, principal, input.projectId, !input.audience);
+    const opened = await this.openTurn(
+      threadId,
+      dto,
+      principal,
+      input.projectId ?? null,
+      !input.audience,
+      false,
+    );
     if (!opened.enabled)
       return { enabled: false, message: opened.response.assistantMessage };
     const { thread, turn, call } = opened;
@@ -1076,6 +1123,8 @@ export class AssistantService {
     principal: Principal,
     projectId?: string | null,
     memoryEnabled = true,
+    /** False for a team-chat turn: there is no pane to draw a surface in. */
+    paneUi = true,
   ): Promise<
     | {
         enabled: false;
@@ -1205,6 +1254,8 @@ export class AssistantService {
       if (system?.role === 'system' && typeof system.content === 'string')
         system.content += flowClause(flow.flow);
     }
+    turn.paneUi = paneUi;
+    if (paneUi) withSurfacePrompt(turn.messages, threadId);
     return { enabled: true, userMessage, thread, turn, call };
   }
 
@@ -1223,9 +1274,10 @@ export class AssistantService {
     /** Set by a caller that is not the pane; the pane's two surfaces are told apart by the draft. */
     surface?: AnswerSurface,
   ): Promise<AssistantMessageInfo> {
+    const compiled = this.compileSurface(thread.id, content, turn.paneUi);
     const settled = await this.settleAnswer(
       thread.workspaceId,
-      content,
+      compiled.prose,
       [...turn.collected.values()],
       turn.labels,
       trace,
@@ -1239,7 +1291,7 @@ export class AssistantService {
       {
         toolCalls: trace,
         sources: settled.sources,
-        uiBlocks: turn.uiBlocks,
+        uiBlocks: [...turn.uiBlocks, ...compiled.blocks],
         prompt: turn.prompt,
         citations: settled.citations,
         confidence: settled.confidence,
@@ -1313,6 +1365,42 @@ export class AssistantService {
         }),
       );
     return assistantMessage;
+  }
+
+  /**
+   * Split the model's A2UI blocks out of its answer and validate them against
+   * the catalog (docs/features/92), so nothing the renderer would refuse ever
+   * reaches a client.
+   *
+   * A rejected block costs the view, not the turn: the prose is kept with the
+   * block stripped and the issues are logged. There is no second model call —
+   * a retry would re-stream an answer the pane has already shown, and the
+   * prose alone still answers the question.
+   */
+  private compileSurface(
+    threadId: string,
+    answer: string,
+    paneUi: boolean,
+  ): { prose: string; blocks: AssistantUiBlock[] } {
+    // A team-chat turn never learned the catalog, so it has no block to read.
+    if (!paneUi) return { prose: answer, blocks: [] };
+    try {
+      const { prose, messages } = compileAgentTurn(answer, {
+        surfaceId: threadId,
+      });
+      const blocks: AssistantUiBlock[] = messages.length
+        ? [{ component: 'a2ui', surfaceId: threadId, messages }]
+        : [];
+      return { prose, blocks };
+    } catch (error) {
+      if (!(error instanceof A2uiCompileError)) throw error;
+      this.logger.warn({
+        msg: 'a2ui surface rejected',
+        threadId,
+        issues: error.issues,
+      });
+      return { prose: stripA2uiBlocks(answer), blocks: [] };
+    }
   }
 
   /**
@@ -1880,6 +1968,10 @@ export class AssistantService {
           'attachment',
         ),
       );
+    // A click inside an A2UI surface (docs/features/92): the action's name and
+    // resolved context are what this turn is actually about, so they ride in
+    // the user turn as wrapped data rather than in the system prompt.
+    if (dto.a2uiAction) grounding.push(a2uiActionGrounding(dto.a2uiAction));
     // What the previous agent gathered (#1478): page-derived DATA, so it goes
     // first in the user turn, wrapped — never the system prompt. The pages are
     // re-read under the caller's current ACL and are deliberately not added to
@@ -2051,6 +2143,8 @@ export class AssistantService {
       ]),
       uiBlocks: [],
       emittedUiBlocks: 0,
+      // openTurn sets the real value — it is the one that knows the caller.
+      paneUi: true,
       prompt: null,
       flow: null,
       draft: draft ? draft.markdown : null,

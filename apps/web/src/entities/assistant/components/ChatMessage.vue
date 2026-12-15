@@ -13,6 +13,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, Pencil, RotateCcw, Sparkles, X } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantMessageInfo, AssistantToolCall, AssistantUiBlock } from '@knowledge/contracts'
+import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui'
 import { assistantSourceHref, assistantSourceKey, isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { useHydratedMediaQuery } from '@knowledge/ui/use-hydrated'
@@ -72,10 +73,11 @@ const emit = defineEmits<{
   reset: [AssistantMessageInfo]
   /** Rewind past this message and send it again, changed. */
   edit: [{ message: AssistantMessageInfo; content: string }]
+  /** A component inside this turn's A2UI surface was clicked (docs/features/92). */
+  surfaceAction: [text: string, action: A2uiActionMessage]
 }>()
 
 const body = computed(() => props.streamingText ?? props.message.content)
-const blocks = computed(() => props.streamingBlocks ?? props.message.uiBlocks)
 const isUser = computed(() => props.message.role === 'user')
 
 // Sentence-level citations (docs/features/38). The rendered answer carries
@@ -425,6 +427,40 @@ async function copy() {
 const canContribute = usePermission('workspace:contribute')
 const canSave = computed(() => canContribute.value && props.message.sources.some(isPageSource))
 const assistant = useAssistantStore()
+
+/**
+ * A2UI surfaces (docs/features/92): a turn carries only what it added, so one
+ * surface is the messages of every turn that wrote to it, in order. Only the
+ * newest of those turns renders it — an older turn keeps its words, and a
+ * second live copy of the same form would be a second place to type in it.
+ */
+const surfaces = computed(() => {
+  const logs = new Map<string, A2uiMessage[]>()
+  const owner = new Map<string, string>()
+  for (const turn of assistant.messages) {
+    for (const block of turn.uiBlocks) {
+      if (block.component !== 'a2ui') continue
+      logs.set(block.surfaceId, [...(logs.get(block.surfaceId) ?? []), ...block.messages])
+      owner.set(block.surfaceId, turn.id)
+    }
+  }
+  return [...logs]
+    .filter(([surfaceId]) => owner.get(surfaceId) === props.message.id)
+    .map(([surfaceId, messages]) => ({ component: 'a2ui' as const, surfaceId, messages }))
+})
+
+/** This turn's `render_component` views, then the surfaces it is the newest carrier of. */
+const blocks = computed(() => [
+  ...(props.streamingBlocks ?? props.message.uiBlocks).filter((block) => block.component !== 'a2ui'),
+  ...surfaces.value,
+])
+
+/** A click on a surface component becomes the next turn, on the same surface. */
+function onSurfaceAction(action: A2uiActionMessage) {
+  const said = action.action.context.userMessage
+  const text = typeof said === 'string' && said ? said : t('assistant.a2ui.action', { name: action.action.name })
+  emit('surfaceAction', text, action)
+}
 const captureReply = useCaptureReply()
 const saving = ref(false)
 const saved = computed(() => assistant.capturedReplies[props.message.id] ?? null)
@@ -548,7 +584,7 @@ function saveEdit() {
         @rendered="onRendered"
       />
 
-      <GenerativeUiBlock v-for="(block, i) in blocks" :key="i" :block="block" />
+      <GenerativeUiBlock v-for="(block, i) in blocks" :key="i" :block="block" @action="onSurfaceAction" />
 
       <AssistantPrompt
         v-if="message.prompt"

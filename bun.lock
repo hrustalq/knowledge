@@ -58,6 +58,7 @@
         "@aws-sdk/s3-request-presigner": "^3.1184.0",
         "@hocuspocus/extension-redis": "4.9.0",
         "@hocuspocus/server": "4.9.0",
+        "@knowledge/a2ui": "workspace:*",
         "@knowledge/contracts": "workspace:*",
         "@knowledge/editor-schema": "workspace:*",
         "@knowledge/observability": "workspace:*",
@@ -286,6 +287,7 @@
       "name": "@knowledge/contracts",
       "version": "0.0.0",
       "devDependencies": {
+        "@knowledge/a2ui": "workspace:*",
         "@knowledge/tsconfig": "workspace:*",
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "typescript7": "npm:typescript@^7.0.2",

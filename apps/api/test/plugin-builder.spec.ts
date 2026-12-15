@@ -129,12 +129,13 @@ const dWidget = () =>
 const dCard = () =>
   declaration({ documentId: 'doc-card', componentKey: 'component:card', componentName: 'Card', paths: ['src/card/'] });
 
-const connectorRow = (pipeline: unknown, config: Record<string, unknown> = {}) => ({
+const connectorRow = (pipeline: unknown, config: Record<string, unknown> = {}, pipelineSource = 'connector') => ({
   id: 'B',
   workspaceId: 'w1',
   projectId: 'p2',
   config: { repoUrl: 'https://github.com/acme/api', ...config },
   pipeline,
+  pipelineSource,
   kind: 'codebase',
   locale: 'en',
 });
@@ -159,12 +160,14 @@ interface ServiceOptions {
   headSha?: string | null;
   /** The connector's own config, beside `repoUrl`. */
   config?: Record<string, unknown>;
+  /** The connector's `pipeline_source` column (#1736); defaults to `'connector'`. */
+  pipelineSource?: string;
   /** Files the no-ctx archive carries beside the README (e.g. `.knowledge/pipeline.yml`). */
   archive?: Record<string, string>;
 }
 
 function service(opts: ServiceOptions = {}) {
-  const connector = connectorRow(opts.pipeline ?? PLUGIN(['acme.edges']), opts.config);
+  const connector = connectorRow(opts.pipeline ?? PLUGIN(['acme.edges']), opts.config, opts.pipelineSource);
   const declarations = opts.declarations ?? [dWidget()];
   const imports = opts.imports ?? [];
   const files = opts.files ?? [];
@@ -401,7 +404,8 @@ describe('the repository pipeline file narrows the builders a rebuild runs (#173
       pipeline: { version: 1, parsers: [], builders: [] },
       declarations: [dWidget()],
       links: [{ externalId: 'card-1', documentId: 'doc-card' }],
-      config: { repoUrl: 'https://github.com/acme/api', pipelineSource: 'repo' },
+      config: { repoUrl: 'https://github.com/acme/api' },
+      pipelineSource: 'repo',
       resolver,
       latest,
       archive: { '.knowledge/pipeline.yml': ['builders:', '  - id: acme.edges', ''].join('\n') },

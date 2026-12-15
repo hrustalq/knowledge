@@ -206,6 +206,17 @@ export function parserInfo(id: ConnectorParserId): ConnectorParserInfo {
   return info;
 }
 
+/** Insert a completed legacy parser where the catalogue orders it — after `wiki`, before `api-specs`. */
+export function insertAtCataloguePosition(parsers: ConnectorParserSelection[], added: ConnectorParserSelection): void {
+  const rank = CONNECTOR_PARSERS.findIndex((info) => info.id === added.id);
+  const at = parsers.findIndex((selection) => {
+    const index = CONNECTOR_PARSERS.findIndex((info) => info.id === selection.id);
+    return index > rank;
+  });
+  if (at === -1) parsers.push(added);
+  else parsers.splice(at, 0, added);
+}
+
 /**
  * `parser:<id>@<version>` as a version-salt list, empty at v1.
  *

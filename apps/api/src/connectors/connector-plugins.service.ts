@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { ConnectorPlugin, Prisma } from '@prisma/client';
+import type { Connector, ConnectorPlugin, Prisma } from '@prisma/client';
 import {
   validateConnectorPluginManifest,
   type ApproveConnectorPluginRequest,
+  type ConnectorPluginCandidate,
+  type ConnectorPluginCandidatesResponse,
   type ConnectorPluginKind,
   type ConnectorPluginManifest,
   type ConnectorPluginSource,
@@ -16,8 +18,9 @@ import type { Env } from '../config/env.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { optionalConfig, type ResolvedConnectorPlugin } from './adapters/connector.types.js';
-import { downloadRepoArchiveAtCommit, type RepoArchive } from './adapters/repo-archive.js';
+import { downloadRepoArchive, downloadRepoArchiveAtCommit, type RepoArchive } from './adapters/repo-archive.js';
 import { ConnectorsService } from './connectors.service.js';
+import { discoverPlugins, type DiscoveredPlugin } from './plugin-discovery.js';
 import {
   MAX_PLUGIN_BYTES,
   MAX_PLUGIN_MANIFEST_BYTES,
@@ -208,6 +211,64 @@ export class ConnectorPluginsService {
   // --- internals ---
 
   /**
+   * POST /v1/connectors/:id/pipeline/plugin-candidates (#1736): the packages the
+   * repository ships under `.knowledge/plugins/`, discovered from the archive at
+   * the connector's indexed head — never a byte executed.
+   *
+   * The archive is cached per connector + head behind the bounded FIFO the
+   * components service's no-ctx rebuilds use, so a card re-opening does not
+   * download again. `commit` is the indexed head the archive was cut from (or
+   * the archive's own comment when the connector was never pulled).
+   */
+  async candidates(connectorId: string): Promise<ConnectorPluginCandidatesResponse> {
+    this.assertPluginScriptsEnabled();
+    const connector = await this.prisma.connector.findUnique({ where: { id: connectorId } });
+    if (!connector) throw new NotFoundException(t('error.connector.notFound', { id: connectorId }));
+    const repoUrl = optionalConfig((connector.config ?? {}) as Record<string, unknown>, 'repoUrl');
+    if (!repoUrl) throw new BadRequestException(t('error.connectorPlugin.sourceNotRepo'));
+
+    const head = await this.prisma.codeImport.findFirst({
+      where: { connectorId: connector.id },
+      select: { headSha: true },
+    });
+    const headSha = head?.headSha ?? null;
+    const archive = await this.pluginArchive(connector, headSha);
+    const discovered = await discoverPlugins(archive, (pluginId, version) =>
+      this.resolveApproved(connector.workspaceId, pluginId, version),
+    );
+    return {
+      connectorId: connector.id,
+      commit: headSha ?? archive.headSha ?? null,
+      sourceRepo: repoUrl,
+      candidates: discovered.map(toCandidate),
+    };
+  }
+
+  /** The bounded archive cache (`ComponentsService.pluginArchive` shape): four archives, oldest out first. */
+  private readonly archives = new Map<string, { headSha: string | null; archive: RepoArchive }>();
+  private static readonly ARCHIVE_CACHE_CAP = 4;
+
+  /** A cache hit never reaches the download seam, so the spec's download count proves the cache. */
+  private async pluginArchive(connector: Connector, headSha: string | null): Promise<RepoArchive> {
+    const cached = this.archives.get(connector.id);
+    if (cached && cached.headSha === headSha) return cached.archive;
+    const archive = await this.downloadCandidateArchive(connector, headSha);
+    this.archives.delete(connector.id);
+    if (this.archives.size >= ConnectorPluginsService.ARCHIVE_CACHE_CAP) {
+      const oldest = this.archives.keys().next().value;
+      if (oldest !== undefined) this.archives.delete(oldest);
+    }
+    this.archives.set(connector.id, { headSha, archive });
+    return archive;
+  }
+
+  /** The download seam: the archive at the indexed head through the binding's own credential. */
+  protected async downloadCandidateArchive(connector: Connector, headSha: string | null): Promise<RepoArchive> {
+    const ctx = await this.connectors.pluginApprovalContext(connector);
+    return headSha === null ? downloadRepoArchive(ctx) : downloadRepoArchiveAtCommit(ctx, headSha);
+  }
+
+  /**
    * `.knowledge/plugins/<pluginId>/plugin.json`: missing → `notFoundInRepo`;
    * over the size cap → `manifestInvalid` before parsing; unparseable or
    * validator-refused → `manifestInvalid` carrying the reason; then the two
@@ -270,6 +331,30 @@ export class ConnectorPluginsService {
     }
     return bytes;
   }
+}
+
+/** One discovered package as the candidate scan answers: manifest, checksum, approval state, or its defect. */
+function toCandidate(plugin: DiscoveredPlugin): ConnectorPluginCandidate {
+  if ('manifestError' in plugin) {
+    return {
+      pluginId: plugin.pluginId,
+      version: null,
+      kind: null,
+      manifest: null,
+      checksum: null,
+      approved: false,
+      defect: plugin.manifestError,
+    };
+  }
+  return {
+    pluginId: plugin.pluginId,
+    version: plugin.manifest.version,
+    kind: plugin.kind,
+    manifest: plugin.manifest,
+    checksum: plugin.entrySha256,
+    approved: plugin.installed,
+    defect: plugin.entryDefect,
+  };
 }
 
 /** A row without its bytes or its workspace — the shape every route answers with. */

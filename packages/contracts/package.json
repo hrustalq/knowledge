@@ -29,6 +29,7 @@
     "./connectors": "./src/connectors/index.ts",
     "./connectors/pipeline": "./src/connectors/pipeline.ts",
     "./connectors/pipeline-steering": "./src/connectors/pipeline-steering.ts",
+    "./connectors/pipeline-warning-codes": "./src/connectors/pipeline-warning-codes.ts",
     "./connectors/plugin-refs": "./src/connectors/plugin-refs.ts",
     "./connectors/plugins": "./src/connectors/plugins.ts",
     "./chat": "./src/chat/index.ts",

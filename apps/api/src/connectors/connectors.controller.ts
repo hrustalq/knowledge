@@ -4,6 +4,8 @@ import type {
   ConnectorAclResponse,
   ConnectorGithubAccessResponse,
   ConnectorItemEventResponse,
+  ConnectorPipelineEffectiveResponse,
+  ConnectorPluginCandidatesResponse,
   ConnectorResponse,
   ConnectorRunEventResponse,
   ConnectorRunItemInfo,
@@ -31,6 +33,7 @@ import { ConnectorLinksService } from './connector-links.service.js';
 import { ConnectorWorkItemsService } from './connector-work-items.service.js';
 import { ConnectorItemAiService } from './connector-item-ai.service.js';
 import { ConnectorItemsService } from './connector-items.service.js';
+import { ConnectorPluginsService } from './connector-plugins.service.js';
 import { ConnectorProducer } from './connector.producer.js';
 import { ConnectorsService, toRunInfo, type InstallationReach } from './connectors.service.js';
 import { GithubAccessService } from './github/github-access.service.js';
@@ -84,6 +87,7 @@ export class ConnectorsController {
     private readonly handoffs: WorkItemHandoffService,
     private readonly permissions: PermissionService,
     private readonly githubBrowse: GithubBrowseService,
+    private readonly plugins: ConnectorPluginsService,
   ) {}
 
   /** Binding an `app` connection needs the caller's own GitHub account to reach it (GHSA-52pw-fwcw-7mmf). */
@@ -250,6 +254,32 @@ export class ConnectorsController {
       metadata: { title: connector.name, fields: ['pipeline'] },
     });
     return { connector };
+  }
+
+  /**
+   * What the next run will execute after `.knowledge/pipeline.yml` narrowed
+   * the connector's pipeline, and what the file removed or refused (#1736).
+   */
+  @Get(':id/pipeline/effective')
+  @Returns('ConnectorPipelineEffectiveResponse')
+  @Access('admin', 'connector')
+  @ApiOperation({ summary: 'The pipeline the next run executes, narrowed by the repository file, with what it removed or refused' })
+  effectivePipeline(@Param('id', ParseUUIDPipe) id: string): Promise<ConnectorPipelineEffectiveResponse> {
+    return this.connectors.effectivePipeline(id);
+  }
+
+  /**
+   * The repository's `.knowledge/plugins/` packages, read and never executed
+   * (#1736) — what the plugin candidate card reviews before **Publish**
+   * (`POST /v1/connector-plugins`). 404 while `CONNECTOR_PLUGIN_SCRIPTS` is off,
+   * exactly like the registry routes.
+   */
+  @Post(':id/pipeline/plugin-candidates')
+  @Returns('ConnectorPluginCandidatesResponse')
+  @Access('admin', 'connector')
+  @ApiOperation({ summary: 'Scan the repository for pipeline plugin packages: manifest, checksum and approval state, without running a byte' })
+  pluginCandidates(@Param('id', ParseUUIDPipe) id: string): Promise<ConnectorPluginCandidatesResponse> {
+    return this.plugins.candidates(id);
   }
 
   @Get(':id')

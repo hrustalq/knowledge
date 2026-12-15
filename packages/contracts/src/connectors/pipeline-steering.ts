@@ -18,7 +18,17 @@
 // ---------------------------------------------------------------------------
 
 import { CONNECTOR_BUILDERS, CONNECTOR_PARSERS, type ConnectorPipeline } from '@knowledge/contracts/connectors/pipeline';
+import {
+  PIPELINE_STEERING_WARNING_CODES,
+  type PipelineSteeringWarningCode,
+} from '@knowledge/contracts/connectors/pipeline-warning-codes';
 import { isConnectorPluginId, isConnectorPluginVersion } from '@knowledge/contracts/connectors/plugin-refs';
+
+// The codes live in a leaf module (#1736): the connectors barrel needs the same
+// vocabulary for the effective view and must not import this file (it already
+// reaches the barrel type-only through `pipeline.ts`). Re-exported here so the
+// root and subpath exports keep carrying them.
+export { PIPELINE_STEERING_WARNING_CODES, type PipelineSteeringWarningCode };
 
 /** The repository-side pipeline file, at the repository root, independent of `subdir`. */
 export const PIPELINE_CONFIG_PATH = '.knowledge/pipeline.yml';
@@ -55,24 +65,6 @@ export interface PipelineSteeringFile {
  * on it. A disabled optional is not one of these — narrowing is the point, and
  * it is reported through `disabled` instead.
  */
-export const PIPELINE_STEERING_WARNING_CODES = [
-  /** The id is neither a built-in catalogue id nor a plugin id. */
-  'unknown-id',
-  /** A built-in the connector did not select — the connector's selection wins. */
-  'not-selected',
-  /** A plugin id the connector did not select, and its `pipelineSource` is not `'repo'`. */
-  'plugin-not-allowed',
-  /** A `version` key on a built-in entry; the catalogue's version is used and the key ignored. */
-  'built-in-version',
-  /** A plugin entry's `version` that is not a strict `major.minor.patch`; treated as bare. */
-  'plugin-version',
-  /** A plugin the connector already selected with another version — the file never bumps a version. */
-  'plugin-version-locked',
-  /** The same id listed twice in one slot; the first entry wins. */
-  'duplicate',
-] as const;
-export type PipelineSteeringWarningCode = (typeof PIPELINE_STEERING_WARNING_CODES)[number];
-
 export interface PipelineSteeringWarning {
   code: PipelineSteeringWarningCode;
   /** Which list the entry appeared in. */

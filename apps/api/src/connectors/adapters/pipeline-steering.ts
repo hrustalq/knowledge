@@ -110,15 +110,18 @@ export function parsePipelineSteering(text: string): { file: PipelineSteeringFil
 }
 
 /**
- * Which side may choose a plugin: the connector, or the repository file (#1735).
+ * Which side may choose a plugin: the connector, or the repository file (#1735,
+ * #1736).
  *
- * `pipelineSource: 'repo'` is what `applyRepoPipeline` reads. Until 7.3 adds the
- * connector column, the switch lives in the connector's own `config` — the one
- * place a per-connector string setting already has — so a row can carry it
- * today and the column only has to take over this one reader.
+ * `pipelineSource: 'repo'` is what `applyRepoPipeline` reads. Since #1736 the
+ * switch is the connector's own `pipeline_source` column (and a scope's
+ * `settings.pipelineSource` copied into it at creation) — never a key inside
+ * `config`. This one reader takes the column value, so the host, the effective
+ * view and the builder pass cannot disagree; anything but `'repo'` reads as
+ * `'connector'`, which is what every row written before the column carries.
  */
-export function repoPipelineSource(config: Record<string, unknown> | null | undefined): RepoPipelineSource {
-  return config?.pipelineSource === 'repo' ? 'repo' : 'connector';
+export function repoPipelineSource(pipelineSource: string | null | undefined): RepoPipelineSource {
+  return pipelineSource === 'repo' ? 'repo' : 'connector';
 }
 
 /**

@@ -2418,6 +2418,15 @@ model Connector {
   /// only `codebase` may carry one.
   pipeline Json?
 
+  /// Which side may choose a plugin: the connector, or `.knowledge/pipeline.yml`
+  /// (#1736, docs/features/91 § Scope inheritance and the repository file).
+  /// 'connector' | 'repo'; the one reader is `repoPipelineSource`.
+  pipelineSource String @default("connector") @map("pipeline_source")
+  /// False once a person edited this scoped child's pipeline directly — the
+  /// override a scope's Apply action must not touch. A new child inherits its
+  /// scope template with this still true (#1736).
+  pipelineInherited Boolean @default(true) @map("pipeline_inherited")
+
   /// Where pulled pages land. project_id carries a real FK like documents does;
   /// parent_id does not, mirroring documents.parent_id.
   projectId String  @map("project_id") @db.Uuid

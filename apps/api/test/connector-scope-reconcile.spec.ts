@@ -555,8 +555,21 @@ beforeEach(() => {
 
 describe('the run body (#1683)', () => {
   it('creates one child per repository, copies the scope settings, and settles one succeeded run', async () => {
+    const template = {
+      version: 1,
+      parsers: [{ id: 'knowledge.repo-map', version: 1, config: {} }],
+      builders: [{ id: 'knowledge.component-usage', version: 1, config: {} }],
+    };
     const scope = scopeRow({
-      settings: { syncMode: 'review', conflict: 'external-wins', syncIntervalMinutes: 60, aclMode: 'mirror', subdir: 'docs/{repo}' },
+      pipeline: template,
+      settings: {
+        syncMode: 'review',
+        conflict: 'external-wins',
+        syncIntervalMinutes: 60,
+        aclMode: 'mirror',
+        subdir: 'docs/{repo}',
+        pipelineSource: 'repo',
+      },
     });
     const h = harness(world({ scopes: [scope] }), acme);
 
@@ -579,6 +592,11 @@ describe('the run body (#1683)', () => {
         conflict: 'external-wins',
         syncIntervalMinutes: 60,
         aclMode: 'mirror',
+        // #1736: the new child copies the scope's pipeline template, still
+        // inherits it, and carries the scope's pipelineSource setting.
+        pipeline: template,
+        pipelineInherited: true,
+        pipelineSource: 'repo',
       });
       expect(child.config.repoUrl).toMatch(/^https:\/\/gitlab\.com\/acme\//);
     }

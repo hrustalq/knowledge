@@ -4,6 +4,7 @@ import type {
   ConnectorCapabilities,
   ConnectorKind,
   ConnectorPipelineResolution,
+  ConnectorPipelineSource,
   ConnectorPluginKind,
   ConnectorPluginManifest,
   ExternalAclAudience,
@@ -203,6 +204,13 @@ export interface ConnectorContext {
    * the host silently fall back to a derivation nobody asked for.
    */
   pipeline: ConnectorPipelineResolution;
+  /**
+   * Which side may choose a plugin: the connector, or the repository's
+   * `.knowledge/pipeline.yml` (#1736). The connector's own column, resolved by
+   * `ConnectorsService.bareContext` — never a key inside `config`. Absence (a
+   * hand-built harness) reads as `'connector'`, the column's default.
+   */
+  pipelineSource?: ConnectorPipelineSource;
   /** Decrypted for the duration of the call; never persisted or logged. */
   credential: string | null;
   /** The credential is an OAuth access token (a Figma grant, #557), sent as a bearer token. */

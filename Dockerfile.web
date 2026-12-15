@@ -40,6 +40,7 @@ COPY packages/workflow/package.json      packages/workflow/
 COPY packages/editor-schema/package.json packages/editor-schema/
 COPY packages/tsconfig/package.json      packages/tsconfig/
 COPY packages/ui/package.json            packages/ui/
+COPY packages/utils/package.json         packages/utils/
 
 # `--filter @knowledge/web` installs web and its workspace dependency closure.
 RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
@@ -57,6 +58,7 @@ COPY packages/observability/ packages/observability/
 COPY packages/tsconfig/      packages/tsconfig/
 COPY packages/ui/            packages/ui/
 COPY packages/workflow/      packages/workflow/
+COPY packages/utils/         packages/utils/
 COPY apps/web/ apps/web/
 
 # VITE_* are INLINED into the client bundle at build time, so they must be build
@@ -89,6 +91,7 @@ COPY packages/workflow/package.json      packages/workflow/
 COPY packages/editor-schema/package.json packages/editor-schema/
 COPY packages/tsconfig/package.json      packages/tsconfig/
 COPY packages/ui/package.json            packages/ui/
+COPY packages/utils/package.json         packages/utils/
 
 RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
     bun install --production --frozen-lockfile --filter '@knowledge/web'
@@ -117,6 +120,7 @@ COPY --chown=node:node package.json ./
 # runtime import appears.
 COPY --chown=node:node packages/contracts/     ./packages/contracts/
 COPY --chown=node:node packages/observability/ ./packages/observability/
+COPY --chown=node:node packages/utils/        ./packages/utils/
 # server.js is unbundled Node and imports @knowledge/observability at runtime.
 COPY --chown=node:node apps/web/package.json apps/web/server.js ./apps/web/
 COPY --chown=node:node apps/web/server/ ./apps/web/server/

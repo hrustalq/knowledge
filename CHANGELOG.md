@@ -13,6 +13,12 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.68.1] — 2026-12-15
+
+### Fixed
+
+- **The images build again with `@knowledge/utils`.** The workspace package added in #1682 was listed in `bun.lock` but not copied by `Dockerfile.api`, `Dockerfile.web` or `Dockerfile.admin`, so `bun install` refused every image build (`workspace @knowledge/api depends on workspace @knowledge/utils (packages/utils), which is listed in bun.lock but not on disk`). The manifests and sources are copied now. This blocked the v0.68.0 deploy before any image was pushed; production stayed on 0.67.0. No env var, no migration, no manual step. (#1752)
+
 ## [0.68.0] — 2026-12-15
 
 ### Added
@@ -9219,7 +9225,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.68.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.68.1...HEAD
+[0.68.1]: https://github.com/hrustalq/knowledge/compare/v0.68.0...v0.68.1
 [0.68.0]: https://github.com/hrustalq/knowledge/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/hrustalq/knowledge/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/hrustalq/knowledge/compare/v0.65.0...v0.66.0

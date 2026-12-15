@@ -17,6 +17,15 @@ in the pull request that introduces them — see
 
 ### Added
 
+- A repository can narrow its own pipeline through `.knowledge/pipeline.yml`: the file may
+  disable an optional built-in, set a parser's or builder's config, and — only when the
+  connector's `pipelineSource` is `repo` — name an approved plugin, and it can never add a
+  selection the connector did not make, bump a version or override the connector's config.
+  The contracts module holds the file shape and one pure narrowing function
+  (`applyRepoPipeline`), and the API loader reads the file with the `.knowledge/wiki.yml`
+  treatment (64 KB cap before parsing, `JSON_SCHEMA` with an alias cap, zod field by field,
+  16-hex byte hash) and reports a bad file instead of failing the sync. Nothing reads the
+  file yet, so the legacy pipeline and its golden snapshot are unchanged. (#1734)
 - **Pipeline plugins are phase-gate verified** through the real worker path: the whole
   escape/limit corpus (network, process and import probes, an infinite loop, a memory hog,
   oversized units, edges, logs and markdown, malformed emissions) runs from an approved

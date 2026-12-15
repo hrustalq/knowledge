@@ -246,6 +246,14 @@ export interface ConnectorContext {
    */
   resolvePlugin?(pluginId: string, version: string): Promise<ResolvedConnectorPlugin | null>;
   /**
+   * The newest approved version of `pluginId` in this workspace, or null when
+   * none is approved (#1735). A `.knowledge/pipeline.yml` entry may name a plugin
+   * id with no version: the newest approved row is what it runs, and a
+   * workspace with nothing approved for that id warns and runs nothing. Absence
+   * reads as not-approved, like `resolvePlugin` above.
+   */
+  resolveLatestPlugin?(pluginId: string): Promise<ResolvedConnectorPlugin | null>;
+  /**
    * Who owns this connector — `connectors.created_by` (docs/features/27).
    *
    * Null is a real state: the column is nullable, and a connector whose creator
@@ -285,6 +293,16 @@ export interface ConnectorAdapter {
 
   /** Enumerate the connector's scope. Paginates internally; the caller bounds it. */
   list(ctx: ConnectorContext): AsyncIterable<ExternalRef>;
+
+  /**
+   * The ids of the parsers this run will actually execute — the connector's
+   * selection narrowed by `.knowledge/pipeline.yml` (#1735). Absent on an
+   * adapter with no pipeline: the caller falls back to the stored selection.
+   *
+   * Asked instead of the stored selection by `ConnectorSyncService.indexCode`,
+   * so a parser the repository file disabled leaves what it stored alone.
+   */
+  effectiveParserIds?(ctx: ConnectorContext): Promise<string[]>;
 
   /**
    * Direct children of `parent`, or the roots of the scope when it is null

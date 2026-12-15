@@ -485,9 +485,14 @@ export class ConnectorSyncService {
     // A pipeline that does not assert imports leaves the previous index alone:
     // the adapter answers an empty index, and replacing the stored facts with
     // it would erase what an earlier pull read for a binding that simply
-    // stopped running the parser (#1696).
-    const pipeline = resolveConnectorPipeline(row);
-    if (!pipeline.parsers.some((parser) => parser.id === 'knowledge.imports')) return;
+    // stopped running the parser (#1696). The **effective** pipeline decides
+    // (#1735): a `.knowledge/pipeline.yml` that disables `knowledge.imports`
+    // must leave the stored index alone just as a stored selection without it
+    // does.
+    const parserIds = adapter.effectiveParserIds
+      ? await adapter.effectiveParserIds(ctx)
+      : resolveConnectorPipeline(row).parsers.map((parser) => parser.id);
+    if (!parserIds.includes('knowledge.imports')) return;
     try {
       const index = await adapter.codeImports!(ctx);
       const rows = await this.codeImports.replace(row, index);

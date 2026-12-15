@@ -2,10 +2,22 @@ import { createHash } from 'node:crypto';
 import { JSON_SCHEMA, load } from 'js-yaml';
 import { z } from 'zod';
 import {
+  CONNECTOR_PARSERS,
   PIPELINE_CONFIG_MAX_BYTES,
   PIPELINE_CONFIG_PATH,
+  WIKI_EFFORT_LEVELS,
+  WIKI_SECTIONS,
+  pipelineHash,
+  type Locale,
   type PipelineSteeringFile,
+  type RepoPipelineApplication,
+  type RepoPipelineSelection,
+  type RepoPipelineSource,
+  type WikiEffort,
+  type WikiSection,
+  type WikiSteeringConfig,
 } from '@knowledge/contracts';
+import { t } from '../../i18n/t.js';
 
 /**
  * `.knowledge/pipeline.yml` — the file a repository writes to narrow its own
@@ -95,4 +107,182 @@ export function parsePipelineSteering(text: string): { file: PipelineSteeringFil
     };
   }
   return { file: result.data as PipelineSteeringFile, errors: [] };
+}
+
+/**
+ * Which side may choose a plugin: the connector, or the repository file (#1735).
+ *
+ * `pipelineSource: 'repo'` is what `applyRepoPipeline` reads. Until 7.3 adds the
+ * connector column, the switch lives in the connector's own `config` — the one
+ * place a per-connector string setting already has — so a row can carry it
+ * today and the column only has to take over this one reader.
+ */
+export function repoPipelineSource(config: Record<string, unknown> | null | undefined): RepoPipelineSource {
+  return config?.pipelineSource === 'repo' ? 'repo' : 'connector';
+}
+
+/**
+ * The canonical digest of one effective selection, for the applied-selection
+ * salt (#1735): `pipelineHash` over a one-element pipeline, so the digest is
+ * the same canonical JSON the plan key is built from — key order never counts.
+ */
+function selectionDigest(selection: RepoSelectionLike): string {
+  return pipelineHash({ source: 'explicit', parsers: [selection], builders: [] });
+}
+
+/** One selection's three fields — the shape both a parser and a builder selection share. */
+export interface RepoSelectionLike {
+  id: string;
+  version: number | string;
+  config: Record<string, unknown>;
+}
+
+/**
+ * The salt an effective selection that the repository file changed carries:
+ * `pipeline:<sha256 of the canonical effective selection>` (#1735, the salt rule
+ * of docs/features/91). Mixed into the units of the parsers the file moved, and
+ * into nothing else — a connector with no file adds no salt, so a legacy run's
+ * unit versions stay byte-identical.
+ */
+function appliedSelectionSalt(selection: RepoSelectionLike): string {
+  return `pipeline:${selectionDigest(selection)}`;
+}
+
+/**
+ * For every selection the file changed, its salt — an id absent from the map
+ * keeps its stored version. "Changed" is a digest comparison, so a file that
+ * restates the connector's own value (`config: { globs: [...] }` equal to the
+ * connector's) moves nothing.
+ */
+export function appliedSalts(
+  base: readonly RepoSelectionLike[],
+  effective: readonly RepoSelectionLike[],
+): Map<string, string> {
+  const before = new Map(base.map((selection) => [selection.id, selectionDigest(selection)]));
+  const salts = new Map<string, string>();
+  for (const selection of effective) {
+    if (before.get(selection.id) === selectionDigest(selection)) continue;
+    salts.set(selection.id, appliedSelectionSalt(selection));
+  }
+  return salts;
+}
+
+/**
+ * A `knowledge.wiki` entry's `config: { sections, effort }`, mapped into the wiki
+ * steering config (#1735). Both fields are validated here the way the file's own
+ * schema validates them — an entry's `config` is open-ended by contract, so a
+ * value that is not a section or an effort is dropped rather than trusted.
+ */
+function fileWikiConfig(file: PipelineSteeringFile | null): Pick<WikiSteeringConfig, 'sections' | 'effort'> {
+  const config = file?.parsers?.find((entry) => entry.id === 'knowledge.wiki')?.config;
+  if (!config) return {};
+  const result: Pick<WikiSteeringConfig, 'sections' | 'effort'> = {};
+  if (Array.isArray(config.sections)) {
+    const listed = config.sections as unknown[];
+    result.sections = WIKI_SECTIONS.filter((section): section is WikiSection => listed.includes(section));
+  }
+  if (typeof config.effort === 'string' && (WIKI_EFFORT_LEVELS as readonly unknown[]).includes(config.effort)) {
+    result.effort = config.effort as WikiEffort;
+  }
+  return result;
+}
+
+/**
+ * The wiki steering config the run applies: the pipeline file's `knowledge.wiki`
+ * settings over `.knowledge/wiki.yml`'s (connector `config` still wins inside
+ * `effectiveWikiConfig`) — precedence connector > pipeline file > wiki.yml >
+ * default (#1735). Null stays null when neither file says anything.
+ */
+export function mergedWikiSteering(
+  wikiYml: WikiSteeringConfig | null,
+  file: PipelineSteeringFile | null,
+): WikiSteeringConfig | null {
+  const fromFile = fileWikiConfig(file);
+  if (Object.keys(fromFile).length === 0) return wikiYml;
+  return { ...wikiYml, ...fromFile };
+}
+
+/** The required parsers a present `parsers` list left out: the file asked to disable what the contract keeps. */
+export function requiredOmitted(
+  base: readonly { id: string }[],
+  file: PipelineSteeringFile | null,
+): string[] {
+  if (!file?.parsers) return [];
+  const listed = new Set(file.parsers.map((entry) => entry.id));
+  return base
+    .filter((selection) => CONNECTOR_PARSERS.some((p) => p.id === selection.id && p.required) && !listed.has(selection.id))
+    .map((selection) => selection.id);
+}
+
+/**
+ * Every run warning the pipeline file raises, localized (#1735): the host's
+ * `warn` and the builder pass's warning channel say the same sentence, and one
+ * table maps the contract's stable codes to the catalogue's keys.
+ */
+export function pipelineSteeringWarnings(
+  locale: Locale,
+  steering: PipelineSteering,
+  application: RepoPipelineApplication,
+  omittedRequired: readonly string[],
+): string[] {
+  const warnings = steering.errors.map((reason) =>
+    t('connector.warning.pipelineSteering.invalid', { path: PIPELINE_CONFIG_PATH, reason }, locale),
+  );
+  for (const warning of application.warnings) {
+    warnings.push(
+      t(
+        `connector.warning.pipelineSteering.${STEERING_WARNING_KEYS[warning.code]}`,
+        { path: PIPELINE_CONFIG_PATH, slot: warning.slot, id: warning.id },
+        locale,
+      ),
+    );
+  }
+  for (const id of omittedRequired) {
+    warnings.push(t('connector.warning.pipelineSteering.disableNotPermitted', { path: PIPELINE_CONFIG_PATH, id }, locale));
+  }
+  return warnings;
+}
+
+/** The contract's stable warning codes, as the catalogue's key for each. */
+const STEERING_WARNING_KEYS: Record<RepoPipelineApplication['warnings'][number]['code'], string> = {
+  'unknown-id': 'unknownId',
+  'not-selected': 'notSelected',
+  'plugin-not-allowed': 'pluginNotAllowed',
+  'built-in-version': 'builtInVersion',
+  'plugin-version': 'pluginVersion',
+  'plugin-version-locked': 'pluginVersionLocked',
+  duplicate: 'duplicate',
+};
+
+/** The newest approved version of a bare plugin id, or null when the workspace has approved none. */
+export type BarePluginResolver = (id: string) => Promise<string | null>;
+
+/**
+ * The selections the run executes: every bare plugin id (the file named an id
+ * with no version) is resolved to the newest approved version, and one the
+ * workspace has approved nothing for is dropped with a warning — the same
+ * "warn and do not run" the host already applies to an unapproved ref (#1735).
+ */
+export async function resolveBareSelections(
+  locale: Locale,
+  selections: readonly RepoPipelineSelection[],
+  latest: BarePluginResolver | undefined,
+): Promise<{ selections: RepoSelectionLike[]; warnings: string[] }> {
+  const resolved: RepoSelectionLike[] = [];
+  const warnings: string[] = [];
+  for (const selection of selections) {
+    if (selection.version !== null) {
+      resolved.push({ id: selection.id, version: selection.version, config: selection.config });
+      continue;
+    }
+    const version = latest ? await latest(selection.id) : null;
+    if (!version) {
+      warnings.push(
+        t('connector.warning.pipelineSteering.pluginNotApproved', { path: PIPELINE_CONFIG_PATH, id: selection.id }, locale),
+      );
+      continue;
+    }
+    resolved.push({ id: selection.id, version, config: selection.config });
+  }
+  return { selections: resolved, warnings };
 }

@@ -86,7 +86,7 @@ export class WikiParser implements BuiltInParser {
   private async sectionVersion(run: PipelineRun, section: WikiPageSection): Promise<string> {
     const { plan } = run;
     const { map, archive, flows } = plan;
-    const extra = [...run.versionSalt(), ...parserVersionSalt(run, this.info.id)];
+    const extra = [...run.versionSalt(this.info.id), ...parserVersionSalt(run, this.info.id), ...run.appliedSalt(this.info.id)];
     switch (section) {
       case 'architecture': {
         // The manifests and the module list — not the source bytes. A body-only

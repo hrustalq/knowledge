@@ -123,4 +123,12 @@ export class CodebaseAdapter implements ConnectorAdapter {
   codeImports(ctx: ConnectorContext): Promise<CodeImportIndex> {
     return this.pipeline.codeImports(ctx);
   }
+
+  /**
+   * The parser ids the run executes: the plan's effective selection, which is
+   * the connector's pipeline narrowed by `.knowledge/pipeline.yml` (#1735).
+   */
+  async effectiveParserIds(ctx: ConnectorContext): Promise<string[]> {
+    return (await this.pipeline.plan(ctx)).parsers.map((parser) => parser.id);
+  }
 }

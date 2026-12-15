@@ -4,9 +4,11 @@ import {
   CONNECTOR_PARSERS,
   WIKI_DEFAULT_FLOWS,
   apiSpecGlobs,
+  applyRepoPipeline,
   effectiveWikiConfig,
   isConnectorPluginId,
   pipelineHash,
+  type ConnectorBuilderSelection,
   type ConnectorParserId,
   type ConnectorParserSelection,
   type EffectiveWikiConfig,
@@ -37,6 +39,16 @@ import { OVERVIEW_KEY, buildRepoMap, unitInputHash, type RepoMap, type RepoModul
 import { blobUrl, downloadRepoArchive, repoHost, type RepoArchive } from '../repo-archive.js';
 import { SPEC_KEY_PREFIX, suggestSpecFiles } from '../repo-specs.js';
 import { readWikiSteering, wikiPathFilter, type WikiSteering } from '../wiki-steering.js';
+import {
+  appliedSalts,
+  mergedWikiSteering,
+  pipelineSteeringWarnings,
+  readPipelineSteering,
+  repoPipelineSource,
+  requiredOmitted,
+  resolveBareSelections,
+  type BarePluginResolver,
+} from '../pipeline-steering.js';
 import { TreeSitterService } from '../tree-sitter.service.js';
 import { ApiSpecsParser } from './api-specs.parser.js';
 import { ChangelogParser } from './changelog.parser.js';
@@ -224,7 +236,7 @@ export class PipelineHost {
   private async buildState(ctx: ConnectorContext): Promise<RunState> {
     const archive = await downloadRepoArchive(ctx);
     await this.discover(ctx, archive);
-    const plan = this.buildPlan(ctx, archive);
+    const plan = await this.buildPlan(ctx, archive);
     const run = new Run(ctx, plan, {
       logger: this.logger,
       agents: this.agents,
@@ -318,7 +330,14 @@ export class PipelineHost {
     );
   }
 
-  private buildPlan(ctx: ConnectorContext, archive: RepoArchive): PipelinePlan {
+  /**
+   * One plan per run: the archive, the map, the steering files, the effective
+   * selection and its key. The repository's `.knowledge/pipeline.yml` (#1735) is
+   * read here and nowhere else: it narrows the connector's pipeline after the
+   * legacy changelog completion, so a file can disable changelog on a
+   * `pipeline = null` connector too.
+   */
+  private async buildPlan(ctx: ConnectorContext, archive: RepoArchive): Promise<PipelinePlan> {
     const ceiling = { maxEffort: this.maxEffort, maxDiagramNodes: this.maxDiagramNodes };
     const resolved = ctx.pipeline;
     const selects = (id: ConnectorParserId): boolean => resolved.parsers.some((parser) => parser.id === id);
@@ -333,28 +352,59 @@ export class PipelineHost {
       ? readWikiSteering(archive.files)
       : { config: null, source: 'default', errors: [], hash: 'default' };
 
-    const computed = effectiveWikiConfig(ctx.config, steering.config, ceiling);
-    // An explicit pipeline's effective wiki config follows its selection: a
-    // stored selection is authoritative. A legacy resolution keeps the values
-    // `ctx.config` and the file compute, which is what keeps `pipeline = null`
-    // byte-identical.
-    const wiki: EffectiveWikiConfig =
-      resolved.source === 'explicit'
-        ? {
-            ...computed,
-            enabled: selects('knowledge.wiki'),
-            changelog: { ...computed.changelog, enabled: selects('knowledge.changelog') },
-          }
-        : computed;
+    // The repository's pipeline file (#1735): the connector decides, the file
+    // narrows. A bad or oversized file is a warning and the connector's own
+    // pipeline still stages — a typo in a steering file must not stop a sync.
+    const repoSteering = readPipelineSteering(archive.files);
 
-    const parsers = [...resolved.parsers];
-    if (resolved.source === 'legacy' && wiki.changelog.enabled && !selects('knowledge.changelog')) {
-      insertAtCataloguePosition(parsers, {
+    // Precedence: connector `config` > pipeline file > `.knowledge/wiki.yml` >
+    // default. The connector's value still wins inside `effectiveWikiConfig`;
+    // the file only takes the place of the wiki file it outranks.
+    const computed = effectiveWikiConfig(ctx.config, mergedWikiSteering(steering.config, repoSteering.file), ceiling);
+
+    // A legacy resolution cannot read the archive, so its file-driven changelog
+    // is completed here. An explicit pipeline is never completed: a stored
+    // selection is authoritative.
+    const baseParsers = [...resolved.parsers];
+    if (resolved.source === 'legacy' && computed.changelog.enabled && !selects('knowledge.changelog')) {
+      insertAtCataloguePosition(baseParsers, {
         id: 'knowledge.changelog',
         version: parserInfo('knowledge.changelog').version,
         config: {},
       });
     }
+
+    const application = applyRepoPipeline(
+      // A hand-built context may carry a resolution without builders (they are
+      // only read from the plan, never to derive a unit).
+      { parsers: baseParsers, builders: resolved.builders ?? [] },
+      repoSteering.file,
+      { pipelineSource: repoPipelineSource(ctx.config) },
+    );
+    // A bare plugin id in the file names no version: it resolves to the newest
+    // approved one, and a plugin nothing is approved for warns and does not run.
+    const latest = this.latestPluginResolver(ctx);
+    const effectiveParsers = await resolveBareSelections(ctx.locale, application.parsers, latest);
+    const effectiveBuilders = await resolveBareSelections(ctx.locale, application.builders, latest);
+    const parsers: ConnectorParserSelection[] = effectiveParsers.selections;
+    const builders: ConnectorBuilderSelection[] = effectiveBuilders.selections;
+    for (const message of [
+      ...pipelineSteeringWarnings(ctx.locale, repoSteering, application, requiredOmitted(baseParsers, repoSteering.file)),
+      ...effectiveParsers.warnings,
+      ...effectiveBuilders.warnings,
+    ]) {
+      this.warn(ctx, message);
+    }
+
+    // The effective wiki config follows the effective selection: a file that
+    // disables the wiki or the changelog turns those pages off, and a connector
+    // with no file reads exactly what it read before.
+    const effectiveSelects = (id: ConnectorParserId): boolean => parsers.some((parser) => parser.id === id);
+    const wiki: EffectiveWikiConfig = {
+      ...computed,
+      enabled: effectiveSelects('knowledge.wiki'),
+      changelog: { ...computed.changelog, enabled: effectiveSelects('knowledge.changelog') },
+    };
 
     const repoMap = parsers.find((parser) => parser.id === 'knowledge.repo-map')?.config ?? {};
     const map = buildRepoMap(archive.files, {
@@ -366,19 +416,31 @@ export class PipelineHost {
       titles: wiki.enabled ? wiki.modules.titles : {},
     });
 
+    // The plan's identity is the effective pipeline and the file's bytes: a
+    // file that moved a selection is a different plan even at the same head.
+    const identity = `${pipelineHash({ source: resolved.source, parsers, builders })}:${repoSteering.hash}`;
     const key = archive.headSha
-      ? `${ctx.connectorId}:${archive.headSha}:${pipelineHash(resolved)}`
-      : `${ctx.connectorId}:branch:${archive.branch}:${++this.nonce}:${pipelineHash(resolved)}`;
+      ? `${ctx.connectorId}:${archive.headSha}:${identity}`
+      : `${ctx.connectorId}:branch:${archive.branch}:${++this.nonce}:${identity}`;
 
     return {
       archive,
       map,
       steering,
+      repoSteering,
       wiki,
       flows: wiki.enabled ? flowsFor(wiki, map) : [],
       parsers,
+      builders,
+      appliedSalts: appliedSalts(baseParsers, parsers),
       key,
     };
+  }
+
+  /** The bare-plugin lookup the pipeline file's versionless plugin ids resolve through, or undefined (nothing approved). */
+  private latestPluginResolver(ctx: ConnectorContext): BarePluginResolver | undefined {
+    const latest = ctx.resolveLatestPlugin;
+    return latest ? async (id) => (await latest(id))?.version ?? null : undefined;
   }
 
   private merge(state: RunState): Promise<MergedUnits> {
@@ -554,6 +616,9 @@ export class PipelineHost {
       unit.version = unitInputHash(run.plan.archive.files, [], [
         `plugin:${plugin.pluginId}@${plugin.version}`,
         unit.externalId,
+        // The repository file changed this selection (added the plugin, or set
+        // its config): its units re-derive with the file, and nothing else's do.
+        ...run.appliedSalt(selection.id),
       ]);
       stage(unit, plugin.pluginId);
     }
@@ -700,9 +765,19 @@ class Run implements PipelineRun {
       : null;
   }
 
-  versionSalt(): string[] {
+  versionSalt(id: ConnectorParserId): string[] {
+    const effort = `effort:${this.plan.wiki.effort.applied}`;
+    // The changelog carried its own key before the wiki shared this salt, and a
+    // legacy run's versions are pinned byte-for-byte by the golden snapshot: one
+    // prefix per parser, one place that says it.
+    if (id === 'knowledge.changelog') return [`changelog:${this.plan.steering.hash}`, effort];
     if (!this.plan.wiki.enabled) return [];
-    return [`wiki:${this.plan.steering.hash}`, `effort:${this.plan.wiki.effort.applied}`];
+    return [`wiki:${this.plan.steering.hash}`, effort];
+  }
+
+  appliedSalt(id: string): string[] {
+    const salt = this.plan.appliedSalts.get(id);
+    return salt ? [salt] : [];
   }
 
   sectionTitle(section: WikiPageSection): string {

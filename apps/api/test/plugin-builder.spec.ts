@@ -10,7 +10,7 @@ import {
 } from '@knowledge/contracts';
 import { ComponentsService } from '../src/components/components.service.js';
 import type { ResolvedConnectorPlugin } from '../src/connectors/adapters/connector.types.js';
-import type { ConnectorPluginResolver } from '../src/connectors/plugin-resolver.module.js';
+import type { ConnectorPluginLatestResolver, ConnectorPluginResolver } from '../src/connectors/plugin-resolver.module.js';
 import type { RepoArchive } from '../src/connectors/adapters/repo-archive.js';
 import type { CodeEdge } from '../src/graph/code-edge.js';
 
@@ -95,9 +95,14 @@ function fakeArchive(): RepoArchive {
  */
 class CountingService extends ComponentsService {
   downloads = 0;
+  /** Extra archive files beside the README — a `.knowledge/pipeline.yml` for the steering cases. */
+  entries: Record<string, string> = {};
   protected override async downloadPluginArchive(): Promise<RepoArchive> {
     this.downloads += 1;
-    return fakeArchive();
+    const base = fakeArchive();
+    const files = new Map(base.files);
+    for (const [path, text] of Object.entries(this.entries)) files.set(path, new TextEncoder().encode(text));
+    return { ...base, files };
   }
 }
 
@@ -124,11 +129,11 @@ const dWidget = () =>
 const dCard = () =>
   declaration({ documentId: 'doc-card', componentKey: 'component:card', componentName: 'Card', paths: ['src/card/'] });
 
-const connectorRow = (pipeline: unknown) => ({
+const connectorRow = (pipeline: unknown, config: Record<string, unknown> = {}) => ({
   id: 'B',
   workspaceId: 'w1',
   projectId: 'p2',
-  config: { repoUrl: 'https://github.com/acme/api' },
+  config: { repoUrl: 'https://github.com/acme/api', ...config },
   pipeline,
   kind: 'codebase',
   locale: 'en',
@@ -150,11 +155,16 @@ interface ServiceOptions {
   docs?: Array<{ id: string; title: string }>;
   gate?: boolean;
   resolver?: ConnectorPluginResolver;
+  latest?: ConnectorPluginLatestResolver;
   headSha?: string | null;
+  /** The connector's own config, beside `repoUrl`. */
+  config?: Record<string, unknown>;
+  /** Files the no-ctx archive carries beside the README (e.g. `.knowledge/pipeline.yml`). */
+  archive?: Record<string, string>;
 }
 
 function service(opts: ServiceOptions = {}) {
-  const connector = connectorRow(opts.pipeline ?? PLUGIN(['acme.edges']));
+  const connector = connectorRow(opts.pipeline ?? PLUGIN(['acme.edges']), opts.config);
   const declarations = opts.declarations ?? [dWidget()];
   const imports = opts.imports ?? [];
   const files = opts.files ?? [];
@@ -215,7 +225,15 @@ function service(opts: ServiceOptions = {}) {
     },
   };
   const storage = { getObjectText: vi.fn(async () => '') };
-  const svc = new CountingService(prisma as never, graph as never, storage as never, config as never, resolver as never);
+  const svc = new CountingService(
+    prisma as never,
+    graph as never,
+    storage as never,
+    config as never,
+    resolver as never,
+    opts.latest as never,
+  );
+  svc.entries = opts.archive ?? {};
   return { svc, resolver, head, edges: () => writtenEdges };
 }
 
@@ -312,5 +330,85 @@ describe('plugin builders in a stored pipeline (#1721)', () => {
     expect(resolver).not.toHaveBeenCalled();
     expect(result.warnings).toEqual([{ builder: 'acme.edges', error: 'plugin scripts are disabled' }]);
     expect(edges()).toEqual([]);
+  });
+});
+
+// The repository pipeline file narrows the builders a rebuild runs (#1735): the
+// same `.knowledge/pipeline.yml` the host reads for parsers, applied to the
+// builder list `rebuildConnector` selects.
+describe('the repository pipeline file narrows the builders a rebuild runs (#1735)', () => {
+  it('runs none when the file disables every optional builder, and clears the edges it used to assert', async () => {
+    const { svc, edges } = service({
+      pipeline: {
+        version: 1,
+        parsers: [],
+        builders: [{ id: 'knowledge.component-usage', version: 1, config: {} }],
+      },
+      declarations: [dCard()],
+      imports: [{ importerPath: 'src/app/b.ts', importedPath: 'src/card/Card.vue', names: ['default'] }],
+      files: [{ path: 'src/card/Card.vue', exports: [] }],
+      links: [{ externalId: 'module:src/app', documentId: 'm-app-b' }],
+      docs: [
+        { id: 'doc-card', title: 'Card' },
+        { id: 'm-app-b', title: 'App B' },
+      ],
+      archive: { '.knowledge/pipeline.yml': 'builders: []\n' },
+    });
+    const result = await svc.rebuildConnector('B');
+    expect(result).toEqual({ written: 0, warnings: [] });
+    expect(edges()).toEqual([]);
+  });
+
+  it('applies the file’s builder config under the connector’s, and reports a refused entry', async () => {
+    // The connector selected no mention builder, so the file cannot add one. This
+    // spec boots no i18n registry, so a warning is the catalogue key it translates
+    // from — the sentence itself is asserted in pipeline-steering-host.spec.ts.
+    const { svc } = service({
+      pipeline: {
+        version: 1,
+        parsers: [],
+        builders: [{ id: 'knowledge.component-usage', version: 1, config: {} }],
+      },
+      declarations: [dCard()],
+      links: [{ externalId: 'module:src/app', documentId: 'm-app-b' }],
+      docs: [
+        { id: 'doc-card', title: 'Card' },
+        { id: 'm-app-b', title: 'App B' },
+      ],
+      archive: {
+        '.knowledge/pipeline.yml': [
+          'builders:',
+          '  - id: knowledge.component-usage',
+          '  - id: knowledge.path-mentions',
+          '',
+        ].join('\n'),
+      },
+    });
+    const result = await svc.rebuildConnector('B');
+    expect(result.warnings).toEqual([
+      { builder: '.knowledge/pipeline.yml', error: 'connector.warning.pipelineSteering.notSelected' },
+    ]);
+  });
+
+  it('resolves a bare plugin builder id in the file to the newest approved version', async () => {
+    const resolver = vi.fn(async (): Promise<ResolvedConnectorPlugin | null> => edgesRow('acme.edges'));
+    // The registry's newest-approved lookup answers 1.0.0; the connector itself
+    // pins nothing, so the file's bare id is what names the selection.
+    const latest = vi.fn(async (_workspaceId: string, pluginId: string) =>
+      pluginId === 'acme.edges' ? edgesRow('acme.edges') : null,
+    );
+    const { svc, edges } = service({
+      pipeline: { version: 1, parsers: [], builders: [] },
+      declarations: [dWidget()],
+      links: [{ externalId: 'card-1', documentId: 'doc-card' }],
+      config: { repoUrl: 'https://github.com/acme/api', pipelineSource: 'repo' },
+      resolver,
+      latest,
+      archive: { '.knowledge/pipeline.yml': ['builders:', '  - id: acme.edges', ''].join('\n') },
+    });
+    const result = await svc.rebuildConnector('B');
+    expect(result.warnings).toEqual([]);
+    expect(latest).toHaveBeenCalledWith('w1', 'acme.edges');
+    expect(edges().map((e) => e.target.key)).toEqual(['component:widget', 'component:card']);
   });
 });

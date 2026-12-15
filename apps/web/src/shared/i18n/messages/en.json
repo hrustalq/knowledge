@@ -943,6 +943,87 @@
       "mapHint": "A match by email is only as trustworthy as the email: only verified addresses match. A mapping by hand is never overwritten."
     },
     "tabAccess": "Access",
+    "tabPipeline": "Pipeline",
+    "pipeline": {
+      "parsersTitle": "Parsers",
+      "parsersHint": "What the next run derives from the repository: built-in parsers at the catalogue's version, and any approved plugin this connector pins. A required parser cannot be removed.",
+      "buildersTitle": "Builders",
+      "buildersHint": "Relation builders that run after the parsers. Every one is optional; an empty list runs none.",
+      "required": "Required",
+      "pluginBadge": "Plugin",
+      "updateAvailable": "v{version} is approved — use it",
+      "addPlugin": "Add an approved plugin",
+      "save": "Save pipeline",
+      "saved": "Pipeline saved.",
+      "override": "Override",
+      "overridden": "Pipeline saved as this connector's own.",
+      "inheritedHint": "While this connector inherits its scope's pipeline it is read-only. Override saves the document that runs today as this connector's own and makes it editable.",
+      "warningsTitle": "Warnings",
+      "slotParsers": "Parsers",
+      "slotBuilders": "Builders",
+      "pluginKind": {
+        "parser": "Parser",
+        "builder": "Builder",
+        "both": "Parser and builder"
+      },
+      "errors": {
+        "notObject": "The pipeline must be an object.",
+        "unknownKey": "Unknown field: {key}",
+        "version": "Unsupported pipeline version.",
+        "empty": "Select at least one parser.",
+        "invalidParser": "A parser entry is not an object with an id.",
+        "invalidConfig": "{id} has a config that is not an object.",
+        "unknownParser": "Unknown parser: {id}",
+        "unknownVersion": "{id} has no version {version} in the catalogue.",
+        "pluginVersion": "{id} needs a strict major.minor.patch version.",
+        "duplicate": "{id} is selected twice.",
+        "missingRequired": "{id} is required and cannot be removed.",
+        "buildersNotArray": "Builders must be a list.",
+        "invalidBuilder": "A builder entry is not an object with an id.",
+        "unknownBuilder": "Unknown builder: {id}",
+        "unknownBuilderVersion": "{id} has no version {version} in the catalogue.",
+        "unknown": "The pipeline was refused: {reason}"
+      },
+      "effective": {
+        "title": "Effective pipeline",
+        "hint": "What the next run executes after .knowledge/pipeline.yml narrowed this pipeline.",
+        "archiveUnavailable": "The repository archive could not be read, so the connector's pipeline applies unchanged."
+      },
+      "repoFile": {
+        "title": "Repository file",
+        "present": "Applied from the repository at its indexed head (hash {hash}).",
+        "absent": "The repository carries no such file, so nothing was narrowed.",
+        "disabled": "Disabled by the file: {ids}"
+      },
+      "warnings": {
+        "unknownId": "{slot}: {id} is not a known parser or builder.",
+        "notSelected": "{slot}: {id} was not selected by the connector.",
+        "pluginNotAllowed": "{slot}: {id} is a plugin the connector did not select and may not choose from the repository.",
+        "builtInVersion": "{slot}: {id} is built in — its version key was ignored.",
+        "pluginVersion": "{slot}: {id} has a version that is not major.minor.patch — treated as a bare id.",
+        "pluginVersionLocked": "{slot}: {id} is pinned to another version by the connector.",
+        "duplicate": "{slot}: {id} is listed twice; the first entry wins.",
+        "requiredOmitted": "{slot}: {id} is required and was omitted — it still runs.",
+        "pluginNotApproved": "{slot}: {id} is not approved in this workspace."
+      },
+      "candidates": {
+        "title": "Pipeline plugins in this repository",
+        "hint": "Scan .knowledge/plugins/ at the connector's indexed head. The packages are read, never executed, and only an approved id@version can be selected.",
+        "scan": "Scan repository",
+        "source": "Read from {repo} at {commit}.",
+        "notPulled": "Read from {repo}; no archive has been pulled yet.",
+        "empty": "No pipeline plugin packages in this repository.",
+        "noVersion": "No version",
+        "defect": "Could not be read: {reason}",
+        "approved": "Approved",
+        "publish": "Publish",
+        "published": "{ref} published.",
+        "checksum": "sha256:{hash}…",
+        "publishRef": "Publish {ref}"
+      },
+      "version": "v{version}",
+      "configLegend": "Settings for {id}"
+    },
     "guidance": {
       "title": "Agent guidance",
       "body": "Guidance files in this repository are imported as disabled skills after each sync. Enabling one makes its text trusted; later commits only propose changes.",

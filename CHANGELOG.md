@@ -17,6 +17,15 @@ in the pull request that introduces them — see
 
 ### Added
 
+- A codebase connector's admin page now has a **Pipeline** tab: it edits the
+  parsers and builders the next pull runs against the catalogue (catalogue
+  version, `required`, settings), can pin an approved repository plugin as
+  `id@version` and points out a newer approved version, shows the pipeline the
+  repository file actually leaves in force — including what it disabled or
+  refused and every warning code — and lists the plugin packages a repository
+  ships for review and one-step **Publish**. A scoped child shows **Inherited
+  from `<scope>`** and stays read-only until **Override** saves the document
+  that runs today as this connector's own pipeline. (#1737)
 - A connector now exposes the pipeline its next pull will actually run: `GET
   /v1/connectors/:id/pipeline/effective` answers the stored (or legacy) selection narrowed by
   `.knowledge/pipeline.yml` — what the file disabled, refused or failed on, and the required

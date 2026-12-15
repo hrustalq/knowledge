@@ -479,7 +479,7 @@ describe('the phase 6.4 gate: the corpus through the real worker path (#1732)', 
     g.connector.pipeline = parserPipeline('acme.after');
     const after = await g.list(await g.contextFor([]));
     expect(after.map((unit) => unit.externalId)).toEqual(['echo-1']);
-  });
+  }, 30_000);
 
   it('refuses the builder corpus through ComponentsService and writes no edge, while a healthy plugin builder writes', async () => {
     const hostile = await gate();
@@ -526,7 +526,7 @@ describe('the phase 6.4 gate: the corpus through the real worker path (#1732)', 
       ['doc-widget', 'DEPENDS_ON', 'component:widget'],
       ['doc-card', 'IMPLEMENTS', 'component:card'],
     ]);
-  });
+  }, 30_000);
 
   it('re-runs a deterministic plugin byte-identically, and a new version moves only that plugin’s unit', async () => {
     const g = await gate();

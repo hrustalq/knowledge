@@ -70,8 +70,10 @@ filter ask the same questions and must get the same answers.
   ([46](46-repo-wiki.md)) containing it. A page that only mentions the file
   never counts: a mention is a claim about the text, not about the code.
 - **Resolves.** `repository` matches a connector whose URL ends with it, so
-  `repo`, `owner/repo` and the full URL all work. Two matches are as unusable
-  as none.
+  `repo`, `owner/repo` and the full URL all work. Since feature 91 the page's own
+  project wins: among matching connectors, the page's project's connector is
+  chosen first; only when none matches does the unique workspace connector win,
+  and only two or more remaining matches are `ambiguous-repository`.
 - **Missing.** A declared path is missing when no file at the head answers to
   it: a file that is gone, a directory with nothing left under it, or a glob
   matching nothing. A connector never indexed with its file list reports
@@ -104,10 +106,17 @@ the run.
 **The declaration is a row; the edges are derived.** Ingestion records a page's
 `component:` block into `component_declarations` when its default-branch head
 indexes. Every codebase pull, and every change to a declaration, re-resolves
-the workspace's declarations and rebuilds the `code` edges through
-`GraphService.replaceCodeFacts`. Those edges are document-level, owned by that
-one method and never editable; a `relations:` entry cannot claim the `code`
-extractor.
+the declarations and rebuilds the `code` edges through
+`GraphService.replaceCodeFacts({ workspaceId, connectorId, edges })`. Since
+feature 91 those edges carry the binding that produced them: a rebuild deletes
+and rewrites only that connector's edges, so rebuilding connector A leaves B's
+intact even when both point at one repository. The edge set comes from the
+connector's selected builders; the two mention builders (`knowledge.path-mentions`
+and `knowledge.symbol-mentions`) emit weaker, inferred edges and never feed
+**Used by**, `documentingPages` or `knowledge_code_usages` — a mention is a
+claim about the text, not about the code. Those edges are document-level, owned
+by that one method and never editable; a `relations:` entry cannot claim the
+`code` extractor.
 
 **Read-time, never written.** Used by is computed per request under the
 viewer's `AccessScope` and is never written into the markdown or the search

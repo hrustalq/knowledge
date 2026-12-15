@@ -132,6 +132,21 @@ render.
 here is a literal segment, and that controller already has to declare literals
 ahead of `@Get(':id')` to stop `:id` claiming them.
 
+### Namespace tree (feature 91)
+
+The flat repository list is browsed as a namespace tree: `GET
+/v1/connections/:id/namespaces` returns one level and `GET
+/v1/connections/:id/resources?namespace=&recursive=&page=` returns the
+repositories under a node. GitHub orgs come from `/user/orgs` (with the caller's
+own login as a `user` node) and `/orgs/:org/repos` + `/users/:login/repos`; a
+token without `read:org` is answered with the namespaces derivable from
+`/user/repos` plus an error naming the missing scope, never a 500. App connections
+reuse the account switcher above (`GithubBrowseService.installations()` →
+`/user/installations/:id/repositories`, filtered by owner). The tree is capped at
+6 levels and 10 × 100 repositories per node, reports `hasChildren: false` for a
+leaf rather than guessing, and is the picker a repository scope uses
+([91](91-repo-scopes-and-pipelines.md)).
+
 ## Setup
 
 Register at `https://github.com/settings/apps/new`:

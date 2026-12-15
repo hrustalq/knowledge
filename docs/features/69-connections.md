@@ -67,9 +67,18 @@ tab that started the flow updated only when it regained focus.
 - **Probes, listings and branches are per provider, not per adapter.** One GitHub connection backs two
   kinds; methods on eleven adapters would duplicate the probe. The module reuses each adapter's header
   helper, so a probe dials exactly as a sync does. GitHub App listings go through `GithubBrowseService`
-  as the person (doc 30); a token lists `/user/repos`; GitLab `/projects?membership=true`; Confluence
-  Cloud spaces; Jira projects; Notion databases. Everything else answers `listable: false` and the link
-  screen shows that kind's typed fields.
+  as the person (doc 30) and a token connection lists namespaces through `/user/orgs` + `/user/repos`;
+  GitLab lists groups and projects through `/groups` + `/groups/:id/projects?include_subgroups=…` (the
+  hierarchical view of feature 91, `GET /v1/connections/:id/namespaces` and `resources?namespace=`);
+  Confluence Cloud spaces; Jira projects; Notion databases. Everything else answers `listable: false`
+  and the link screen shows that kind's typed fields. The flat `/resources` path (no `namespace`) stays
+  byte-identical for kinds without a tree.
+- **A repository scope discovers; the connector is still the binding (feature 91).** A scope
+  (`connector_scopes`) is a namespace bound to a project that reconciles one connector per repository —
+  creating new ones, adopting existing ones, pausing missing ones and never deleting anything. One
+  connector per repository↔project pair is unchanged, the connection a scope reads through is the one
+  its children inherit, and deleting a scope sets `scope_id = null` and leaves the connectors as
+  ordinary connectors.
 - **No token once signed in through OAuth or the App.** `offeredMethods` offers a provider's methods
   this server can finish (`app` / `oauth` need their env keys) and drops the token as soon as an `app` /
   `oauth` connection exists for the provider, or — GitHub — the person's own GitHub sign-in is done. With
@@ -138,8 +147,15 @@ PATCH  /v1/me/credentials/:id                       self   rotate in every works
 DELETE /v1/me/credentials/:id                       self   409 naming workspaces + connectors while in use
 DELETE /v1/connections/:id                          admin  409 with connector names while in use
 GET    /v1/connections/:id/resources?kind=&q=        admin  what it reaches, newest activity first
+GET    /v1/connections/:id/namespaces?kind=&parent=&q=  admin  one tree level (feature 91)
+GET    /v1/connections/:id/resources?namespace=&recursive=&page=  admin  repositories under a node
 GET    /v1/connections/:id/branches?repo=            admin  default branch first
 POST   /v1/connections/:id/links                    admin  one connector per resource↔project pair
+POST   /v1/connections/:id/scopes/preview            admin  scope preview, no writes
+POST   /v1/connections/:id/scopes                  admin  create a repository scope
+GET|PATCH|DELETE /v1/scopes/:id                      admin  a scope (delete keeps its connectors)
+POST   /v1/scopes/:id/reconcile                      admin  enqueue a reconcile run
+GET    /v1/scopes/:id/runs                           admin  scope runs
 GET    /v1/connectors/figma/authorize?workspaceId=   admin  Figma OAuth for the workspace (no connector)
 ```
 

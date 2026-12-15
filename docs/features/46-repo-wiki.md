@@ -10,6 +10,12 @@ It is an option on the connector, not a new connector kind. The connector's
 **Repo wiki** setting (`config.wiki = 'on'`) turns it on. Off is the default,
 and with it off the sync output is exactly what feature 27 produced.
 
+**Since feature 91 the wiki is the `knowledge.wiki` parser** in the connector's
+pipeline, with its own version and generator salt. A `null` pipeline still derives
+it from `config.wiki`; an explicit pipeline that omits the parser produces no wiki
+units. The repository may narrow the pipeline through `.knowledge/pipeline.yml`
+beside `.knowledge/wiki.yml` (see [91](91-repo-scopes-and-pipelines.md)).
+
 ## Units, and why the old keys stay
 
 | `externalId`           | page                                                            | version hashes                                         |
@@ -46,7 +52,8 @@ live codebase page once. That was a deliberate call (#72), recorded under
 ## `.knowledge/wiki.yml`
 
 Read from the archive at the repository root, independent of `subdir`, by
-`adapters/wiki-steering.ts`. The file is anyone-with-push-access input, so it
+`adapters/wiki-steering.ts` (the same loader shape `.knowledge/pipeline.yml`
+reuses, feature 91). The file is anyone-with-push-access input, so it
 is treated like any other untrusted bytes:
 
 - **capped before parsing** (64 KB) — an alias bomb or a pasted log is refused

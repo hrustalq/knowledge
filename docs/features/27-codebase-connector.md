@@ -83,6 +83,16 @@ reason — so the module stays importable by the worker, which is the property i
 doc comment was really protecting. What is still deliberately absent is anything
 that can write.
 
+**Since feature 91 the adapter is a pipeline host.** The derivation above is split
+into versioned parsers (`knowledge.repo-map`, `knowledge.wiki`,
+`knowledge.changelog`, `knowledge.api-specs`, `knowledge.imports`) selected by a
+connector's stored `pipeline`; each parser carries its own version and generator
+salt, so a parser's version moves only the units it emits. A `null` pipeline still
+runs the derivation derived from the connector's config, byte-identically to before
+phase 4 — see [91 § The binding pipeline](91-repo-scopes-and-pipelines.md#the-binding-pipeline).
+The pipeline is replaced through `PUT /v1/connectors/:id/pipeline`, not through a
+config field.
+
 ## Two layers, and the second one is optional
 
 **The deterministic layer is tree-sitter.** Modules, exported symbols with their

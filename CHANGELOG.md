@@ -13,6 +13,12 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.68.2] — 2026-12-15
+
+### Fixed
+
+- **The admin image builds again with `@knowledge/a2ui`.** The workspace package added in #1730 is in `bun.lock` and was copied by `Dockerfile.api` and `Dockerfile.web`, but `Dockerfile.admin`'s install list omitted its manifest, so `bun install --filter @knowledge/admin` refused the workspace (`listed in bun.lock but not on disk`). All three Dockerfiles now cover every workspace in `bun.lock`. This blocked the v0.68.1 deploy before any image was pushed; production stayed on 0.67.0. No env var, no migration, no manual step. (#1756)
+
 ## [0.68.1] — 2026-12-15
 
 ### Fixed
@@ -9225,7 +9231,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.68.1...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.68.2...HEAD
+[0.68.2]: https://github.com/hrustalq/knowledge/compare/v0.68.1...v0.68.2
 [0.68.1]: https://github.com/hrustalq/knowledge/compare/v0.68.0...v0.68.1
 [0.68.0]: https://github.com/hrustalq/knowledge/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/hrustalq/knowledge/compare/v0.66.0...v0.67.0

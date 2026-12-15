@@ -17,6 +17,13 @@ in the pull request that introduces them — see
 
 ### Added
 
+- A repository scope's card and edit form now carry its pipeline template: the same parser
+  and builder editor as a connector's Pipeline tab (a scope has no repository of its own, so
+  no effective view or plugin candidates), saved through `PUT /v1/scopes/:id/pipeline`, plus
+  the scope's **Plugin source** setting (`connector` or `repo`). The card summarises the
+  template's parsers and builders with versions and adds **Apply to children without an
+  override**, which confirms before skipping children that chose their own pipeline and
+  reports how many were updated and skipped. (#1738)
 - A codebase connector's admin page now has a **Pipeline** tab: it edits the
   parsers and builders the next pull runs against the catalogue (catalogue
   version, `required`, settings), can pin an approved repository plugin as

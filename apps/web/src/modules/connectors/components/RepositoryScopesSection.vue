@@ -11,11 +11,13 @@
  * different answers and the tab must not dress one as the other.
  *
  * Editing happens in place: the card becomes the same form the connect flow
- * uses, with the scope's own values as its base.
+ * uses, with the scope's own values as its base. The section owns the
+ * invalidation: a saved template or an apply makes the scope list and every
+ * child view (the connector page, its effective pipeline) stale.
  */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useQuery, useQueries } from '@tanstack/vue-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { ConnectionNamespace, ConnectionSummary, ConnectorScopeSummary, ListConnectionsResponse, ListConnectorScopesResponse } from '@knowledge/contracts'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
@@ -68,6 +70,18 @@ function nodeOf(scope: ConnectorScopeSummary): ConnectionNamespace {
 }
 
 const editing = ref<string | null>(null)
+const queryClient = useQueryClient()
+
+/**
+ * A template edit changes the scope row; an Apply also rewrites children. Both
+ * invalidate the scope lists and every connector view — a child's detail and its
+ * effective pipeline read the pipeline that just moved.
+ */
+function refreshFamilies() {
+  void queryClient.invalidateQueries({ queryKey: ['/v1/scopes'] })
+  void queryClient.invalidateQueries({ queryKey: ['/v1/connections/{id}/scopes'] })
+  void queryClient.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/v1/connectors') })
+}
 
 function stopEditing() {
   editing.value = null
@@ -106,6 +120,7 @@ function onDeleted(scopeId: string) {
           :node="nodeOf(row.scope)"
           :scope="row.scope"
           @saved="stopEditing"
+          @changed="refreshFamilies"
           @cancel="stopEditing"
         />
         <RepositoryScopeCard
@@ -115,6 +130,7 @@ function onDeleted(scopeId: string) {
           :can-manage="props.canManage"
           @edit="editing = row.scope.id"
           @deleted="onDeleted"
+          @applied="refreshFamilies"
         />
       </template>
     </div>

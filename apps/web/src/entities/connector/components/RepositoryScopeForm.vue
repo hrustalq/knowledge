@@ -12,26 +12,34 @@
  *
  * The request is built field by field, and `recursive` is sent only for a
  * GitLab connection: a GitHub org is flat by construction and the server's
- * default is the right one there (decision 5). Children's `settings` are left
- * out on purpose — the server's defaults are what a scope created here gets
- * (decision 4).
+ * default is the right one there (decision 5). In edit mode the same form
+ * carries the scope's pipeline template (#1738) through the connector's own
+ * `PipelineEditor`, saved through `PUT /v1/scopes/:id/pipeline`; a template
+ * edit never rewrites an existing child.
  */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useQueryClient } from '@tanstack/vue-query'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { toast } from 'vue-sonner'
 import { ArrowLeft, Loader2 } from 'lucide-vue-next'
 import type {
   ConnectionNamespace,
   ConnectionSummary,
+  ConnectorPipeline,
+  ConnectorPipelineSource,
+  ConnectorPluginSummary,
   ConnectorScopeKind,
   ConnectorScopePreviewResponse,
   ConnectorScopeSummary,
   CreateConnectorScopeRequest,
+  ListConnectorPluginsResponse,
   PreviewConnectorScopeRequest,
   UpdateConnectorScopeRequest,
 } from '@knowledge/contracts'
 import { api } from '@/shared/api/client'
+import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
+import { getWorkspaceId } from '@/shared/api/api'
 import { Badge } from '@knowledge/ui/badge'
 import { Button } from '@knowledge/ui/button'
 import { Checkbox } from '@knowledge/ui/checkbox'
@@ -45,9 +53,11 @@ import {
   previewNames,
   scopeMembershipKey,
   scopeMembershipOf,
+  scopeTemplateDraft,
   scopeTypeOf,
   type ScopeMembership,
 } from '../model/repository-scope'
+import PipelineEditor from './PipelineEditor.vue'
 
 const props = defineProps<{
   connection: ConnectionSummary
@@ -59,7 +69,7 @@ const props = defineProps<{
   /** Edit mode: the scope being changed. Its namespace and project never move. */
   scope?: ConnectorScopeSummary
 }>()
-const emit = defineEmits<{ created: [ConnectorScopeSummary]; saved: [ConnectorScopeSummary]; cancel: [] }>()
+const emit = defineEmits<{ created: [ConnectorScopeSummary]; saved: [ConnectorScopeSummary]; changed: []; cancel: [] }>()
 
 const { t } = useI18n()
 const queryClient = useQueryClient()
@@ -69,6 +79,48 @@ if (!projects.loaded) void projects.fetchList()
 const editing = computed(() => props.scope !== undefined)
 const kind = computed<ConnectorScopeKind>(() => props.scope?.kind ?? props.kind)
 const isGitlab = computed(() => props.connection.provider === 'gitlab')
+const workspaceId = getWorkspaceId()
+
+// --- the scope's pipeline template and plugin source (#1736, #1738) ---
+
+/** Which side may choose a plugin for children this scope creates (copied at creation). */
+const pipelineSource = ref<ConnectorPipelineSource>(props.scope?.settings.pipelineSource ?? 'connector')
+/**
+ * The editor opens on the stored template, or on the legacy derivation a fresh
+ * child runs. Held once: a background scope-list refetch must not reset a draft
+ * someone is typing in.
+ */
+const templatePipeline = ref<ConnectorPipeline>(scopeTemplateDraft(props.scope))
+/** The editor's plugin options: the workspace registry, approved only; a 404 means no plugin API. */
+const plugins = useQuery(
+  computed(() => ({
+    ...apiQueryOptions('/v1/connector-plugins', { query: { workspaceId } }),
+    enabled: editing.value,
+    retry: false,
+  })),
+)
+const approvedPlugins = computed<readonly ConnectorPluginSummary[]>(() =>
+  ((plugins.data.value as ListConnectorPluginsResponse | undefined)?.plugins ?? []).filter((plugin) => plugin.status === 'approved'),
+)
+const saveTemplateMutation = useApiMutation('put', '/v1/scopes/{id}/pipeline')
+
+/** The generated client types the DTO's `pipeline` as a plain record; the contract type is narrower. */
+function pipelineBody(pipeline: ConnectorPipeline): Record<string, unknown> {
+  return pipeline as unknown as Record<string, unknown>
+}
+
+async function saveTemplate(pipeline: ConnectorPipeline) {
+  if (!props.scope || saveTemplateMutation.isPending.value) return
+  try {
+    await saveTemplateMutation.mutateAsync({ path: { id: props.scope.id }, body: { pipeline: pipelineBody(pipeline) } })
+    templatePipeline.value = pipeline
+    toast.success(t('connectors.scopes.templateSaved'))
+    // The scope list carries the template now, and every child view may follow it later.
+    emit('changed')
+  } catch (e) {
+    toast.error(errorMessage(e, t))
+  }
+}
 
 // --- fields ---
 
@@ -203,6 +255,7 @@ async function submit() {
         includeArchived: membership.value.includeArchived,
         includeForks: membership.value.includeForks,
         syncIntervalMinutes: intervalMinutes.value,
+        settings: { pipelineSource: pipelineSource.value },
       }
       if (isGitlab.value) body.recursive = recursive.value
       const res = await api.patch('/v1/scopes/{id}', { path: { id: props.scope.id }, body })
@@ -219,6 +272,7 @@ async function submit() {
         includeForks: membership.value.includeForks,
         projectId: projectId.value,
         syncIntervalMinutes: intervalMinutes.value,
+        settings: { pipelineSource: pipelineSource.value },
       }
       if (isGitlab.value) body.recursive = recursive.value
       const res = await api.post('/v1/connections/{id}/scopes', { path: { id: props.connection.id }, body })
@@ -298,6 +352,20 @@ async function submit() {
       </label>
     </div>
 
+    <div class="block max-w-sm space-y-1">
+      <span class="text-sm font-medium">{{ t('connectors.scopes.pipelineSource') }}</span>
+      <Select v-model="pipelineSource">
+        <SelectTrigger class="w-full" :aria-label="t('connectors.scopes.pipelineSource')">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="connector">{{ t('connectors.scopes.pipelineSourceConnector') }}</SelectItem>
+          <SelectItem value="repo">{{ t('connectors.scopes.pipelineSourceRepo') }}</SelectItem>
+        </SelectContent>
+      </Select>
+      <span class="text-muted-foreground block text-xs">{{ t('connectors.scopes.pipelineSourceHint') }}</span>
+    </div>
+
     <!-- What the server says the membership matches, in its own words when it refuses.
          The announcement lives in the always-mounted region above; this block is the visible half. -->
     <p class="sr-only" role="status">{{ announcement }}</p>
@@ -328,5 +396,22 @@ async function submit() {
         {{ submitLabel }}
       </Button>
     </div>
+
+    <!-- The scope's pipeline template (#1736): the editor, never the effective view or the
+         connector's plugin candidates — a scope has no repository of its own. -->
+    <section v-if="editing" class="space-y-3 border-t pt-4">
+      <header>
+        <h2 class="text-sm font-medium">{{ t('connectors.scopes.templateTitle') }}</h2>
+        <p class="text-muted-foreground kn-measure mt-0.5 text-xs">{{ t('connectors.scopes.templateHint') }}</p>
+        <p v-if="!scope?.pipeline" class="text-muted-foreground kn-measure mt-0.5 text-xs">{{ t('connectors.scopes.templateNone') }}</p>
+      </header>
+      <PipelineEditor
+        :pipeline="templatePipeline"
+        :plugins="approvedPlugins"
+        template
+        :saving="saveTemplateMutation.isPending.value"
+        @save="saveTemplate"
+      />
+    </section>
   </div>
 </template>

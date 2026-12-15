@@ -60,7 +60,7 @@ export const PIPELINE_STEERING_WARNING_CODES = [
   'unknown-id',
   /** A built-in the connector did not select — the connector's selection wins. */
   'not-selected',
-  /** A plugin id, but the connector's `pipelineSource` is not `'repo'`. */
+  /** A plugin id the connector did not select, and its `pipelineSource` is not `'repo'`. */
   'plugin-not-allowed',
   /** A `version` key on a built-in entry; the catalogue's version is used and the key ignored. */
   'built-in-version',
@@ -130,8 +130,10 @@ const SLOTS = {
  *   (`knowledge.repo-map`) always stays.
  * - A built-in id the connector did not select is refused — the file can never
  *   add a selection the admin did not make, and never bumps a version.
- * - A plugin id is honoured only when `pipelineSource` is `'repo'`; a bare id
- *   carries no version and the host resolves the newest approved one.
+ * - A plugin the connector already selected is kept when the file restates it,
+ *   whatever `pipelineSource` is; the connector's pinned version stands.
+ * - Any other plugin id is honoured only when `pipelineSource` is `'repo'`; a
+ *   bare id carries no version and the host resolves the newest approved one.
  * - Config merges field-wise with the connector's value winning: `{ ...file, ...selection }`.
  */
 export function applyRepoPipeline(
@@ -189,14 +191,16 @@ function narrowSlot(
       warnings.push({ code: 'unknown-id', slot, id: entry.id });
       continue;
     }
-    if (!pluginAllowed) {
+    const existing = baseById.get(entry.id);
+    // Restating a plugin the connector already selected is not asking for a
+    // capability, so it is never refused and the connector's selection stands.
+    if (!pluginAllowed && !existing) {
       warnings.push({ code: 'plugin-not-allowed', slot, id: entry.id });
       continue;
     }
     if (entry.version !== undefined && !isConnectorPluginVersion(entry.version)) {
       warnings.push({ code: 'plugin-version', slot, id: entry.id });
     }
-    const existing = baseById.get(entry.id);
     if (existing && typeof existing.version === 'string' && entry.version !== undefined && entry.version !== existing.version) {
       warnings.push({ code: 'plugin-version-locked', slot, id: entry.id });
     }

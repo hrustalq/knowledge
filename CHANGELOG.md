@@ -144,6 +144,12 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- A repository's `.knowledge/pipeline.yml` that named a plugin the connector itself had
+  pinned silently switched that plugin off on the next pull: when the connector's
+  `pipelineSource` was `connector`, the file's restatement of the id was refused as if it
+  were asking for a new capability, and the connector's own selection was dropped. Restating
+  a selected plugin now keeps it with the connector's version and config; a plugin the
+  connector never selected is still refused with `plugin-not-allowed`. (#1742)
 - After a deployment changed `EMBEDDINGS_DIM`, every ingestion job failed: the worker had
   silently dropped the store's vector indexes and rebuilt them at the new width, and vectors
   of the old width could no longer be written. A mismatch now fails the worker's boot with

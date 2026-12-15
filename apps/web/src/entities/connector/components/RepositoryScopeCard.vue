@@ -29,7 +29,7 @@ import type {
   ListConnectorsResponse,
 } from '@knowledge/contracts'
 import { api } from '@/shared/api/client'
-import { apiQueryOptions } from '@/shared/api/queries'
+import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { getWorkspaceId, relativeTime } from '@/shared/api/api'
 import { formatDateTime } from '@/shared/utils/format'
@@ -38,7 +38,7 @@ import { Button } from '@knowledge/ui/button'
 import { confirm } from '@knowledge/ui/confirm'
 import { useProjectsStore } from '@/stores/projects'
 import { providerMeta } from '../model/connection-providers'
-import { isScopeRunActive, neverSyncedChildren } from '../model/repository-scope'
+import { isScopeRunActive, neverSyncedChildren, overriddenChildren, scopeTemplateOf, templateEntries } from '../model/repository-scope'
 
 const props = defineProps<{
   scope: ConnectorScopeSummary
@@ -46,7 +46,7 @@ const props = defineProps<{
   connection: ConnectionSummary
   canManage: boolean
 }>()
-const emit = defineEmits<{ edit: []; deleted: [string] }>()
+const emit = defineEmits<{ edit: []; deleted: [string]; applied: [] }>()
 
 const { t } = useI18n()
 const workspaceId = getWorkspaceId()
@@ -56,6 +56,10 @@ if (!projects.loaded) void projects.fetchList()
 
 const projectName = computed(() => projects.items.find((p) => p.projectId === props.scope.projectId)?.name ?? props.scope.projectId)
 const providerLabel = computed(() => providerMeta(props.scope.provider).label ?? props.scope.provider)
+
+/** The stored template (#1736): what a new child copies, summarised as parsers and builders. */
+const template = computed(() => scopeTemplateOf(props.scope))
+const entries = computed(() => (template.value ? templateEntries(template.value) : null))
 
 /** The same message keys the connector run page uses: one vocabulary for a run's state. */
 const RUN_STATUS_LABEL: Record<ConnectorScopeRunStatus, string> = {
@@ -157,6 +161,35 @@ async function syncNow() {
   }
 }
 
+// --- template: apply to the children that still inherit it ---
+
+/** Children that chose their own pipeline — the ones Apply skips, counted before the call. */
+const overridden = computed(() =>
+  overriddenChildren((connectors.data.value as ListConnectorsResponse | undefined)?.connectors ?? [], props.scope.id).length,
+)
+const applyMutation = useApiMutation('post', '/v1/scopes/{id}/pipeline/apply')
+const applying = computed(() => applyMutation.isPending.value)
+
+async function applyTemplate() {
+  if (!template.value || applying.value) return
+  if (overridden.value > 0) {
+    const ok = await confirm({
+      title: t('connectors.scopes.applyConfirmTitle'),
+      description: t('connectors.scopes.applyConfirmBody', { count: overridden.value }, overridden.value),
+      action: t('connectors.scopes.applyToChildren'),
+    })
+    if (!ok) return
+  }
+  try {
+    const res = await applyMutation.mutateAsync({ path: { id: props.scope.id } })
+    toast.success(t('connectors.scopes.pipelineApplied', { updated: res.updated, skipped: res.skipped }))
+    // The scope list and every child view may have moved: the section refreshes both.
+    emit('applied')
+  } catch (e) {
+    toast.error(errorMessage(e, t))
+  }
+}
+
 // --- delete: the connectors stay, only the link goes ---
 
 const deleting = ref(false)
@@ -220,6 +253,10 @@ async function remove() {
           <RefreshCw v-else class="size-3.5" aria-hidden="true" />
           {{ t('connectors.scopes.syncNow') }}
         </Button>
+        <Button v-if="template" size="sm" variant="outline" :disabled="applying" @click="applyTemplate">
+          <Loader2 v-if="applying" class="size-3.5 animate-spin" aria-hidden="true" />
+          {{ t('connectors.scopes.applyToChildren') }}
+        </Button>
         <Button size="sm" variant="ghost" @click="emit('edit')">{{ t('common.edit') }}</Button>
         <Button size="sm" variant="ghost" :disabled="deleting" :aria-label="t('common.deleteNamed', { name: scope.externalId })" @click="remove">
           <Trash2 class="text-destructive size-3.5" aria-hidden="true" />
@@ -227,7 +264,7 @@ async function remove() {
       </div>
     </div>
 
-    <p class="text-muted-foreground mt-2 flex flex-wrap items-center gap-x-1.5 text-xs" role="status">
+    <p class="text-muted-foreground mt-2 text-xs" role="status">
       <span>{{ t('connectors.scopes.lastRun') }}</span>
       <template v-if="newest">
         <span aria-hidden="true">·</span>
@@ -241,5 +278,29 @@ async function remove() {
       </template>
       <span v-else>{{ t('connectors.scopes.neverReconciled') }}</span>
     </p>
+
+    <p class="text-muted-foreground mt-1.5 text-xs">
+      <span>{{ t('connectors.scopes.templateTitle') }}</span>
+      <template v-if="template">
+        <span aria-hidden="true">·</span>
+        <span>{{ t('connectors.scopes.templateParsers', { count: template.parsers.length }, template.parsers.length) }}</span>
+        <span aria-hidden="true">·</span>
+        <span>{{ t('connectors.scopes.templateBuilders', { count: template.builders.length }, template.builders.length) }}</span>
+      </template>
+      <template v-else>
+        <span aria-hidden="true">·</span>
+        <span>{{ t('connectors.scopes.templateNone') }}</span>
+      </template>
+    </p>
+    <div v-if="entries" class="text-muted-foreground mt-1 space-y-0.5 text-caption">
+      <p v-if="entries.parsers.length" class="break-words">
+        <span class="text-foreground font-sans font-medium">{{ t('connectors.pipeline.parsersTitle') }}:</span>
+        <span class="font-mono">{{ entries.parsers.join(' · ') }}</span>
+      </p>
+      <p v-if="entries.builders.length" class="break-words">
+        <span class="text-foreground font-sans font-medium">{{ t('connectors.pipeline.buildersTitle') }}:</span>
+        <span class="font-mono">{{ entries.builders.join(' · ') }}</span>
+      </p>
+    </div>
   </article>
 </template>

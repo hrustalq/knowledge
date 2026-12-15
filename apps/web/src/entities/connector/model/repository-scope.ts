@@ -1,11 +1,13 @@
-import type {
-  ConnectorScopeKind,
-  ConnectorScopePreviewResponse,
-  ConnectorScopeRunStatus,
-  ConnectorScopeSummary,
-  ConnectorScopeType,
-  ConnectorSummary,
-  ConnectionNamespace,
+import {
+  pipelineFromConfig,
+  type ConnectorPipeline,
+  type ConnectorScopeKind,
+  type ConnectorScopePreviewResponse,
+  type ConnectorScopeRunStatus,
+  type ConnectorScopeSummary,
+  type ConnectorScopeType,
+  type ConnectorSummary,
+  type ConnectionNamespace,
 } from '@knowledge/contracts'
 
 /**
@@ -169,4 +171,42 @@ export function neverSyncedChildren<T extends Pick<ConnectorSummary, 'scopeId' |
 export function previewNames(preview: Pick<ConnectorScopePreviewResponse, 'matched' | 'resources'>): { names: string[]; more: number } {
   const names = preview.resources.slice(0, PREVIEW_NAMES).map((resource) => resource.label)
   return { names, more: Math.max(0, preview.matched - names.length) }
+}
+
+/**
+ * A scope's stored pipeline template (#1736), or null when it carries none. The
+ * API validated the document on write, so the stored record is the contract shape.
+ */
+export function scopeTemplateOf(scope: { pipeline: Record<string, unknown> | null }): ConnectorPipeline | null {
+  return (scope.pipeline ?? null) as ConnectorPipeline | null
+}
+
+/**
+ * The document the template editor opens with: the stored template, or the
+ * legacy derivation a fresh codebase child runs, so a person starts from today's
+ * pipeline rather than an empty form.
+ */
+export function scopeTemplateDraft(scope: { pipeline: Record<string, unknown> | null } | undefined): ConnectorPipeline {
+  return (scope ? scopeTemplateOf(scope) : null) ?? pipelineFromConfig({})
+}
+
+/** A template's parsers and builders as `id@version` labels — the card's summary. */
+export function templateEntries(pipeline: ConnectorPipeline): { parsers: string[]; builders: string[] } {
+  const label = (selection: { id: string; version: number | string }) => `${selection.id}@${selection.version}`
+  return {
+    parsers: pipeline.parsers.map(label),
+    builders: pipeline.builders.map(label),
+  }
+}
+
+/**
+ * A scope's children that chose their own pipeline — the ones **Apply to children
+ * without an override** leaves alone. Counted before the call so the confirm can
+ * say how many will be skipped.
+ */
+export function overriddenChildren<T extends Pick<ConnectorSummary, 'scopeId' | 'pipelineInherited'>>(
+  connectors: readonly T[],
+  scopeId: string,
+): T[] {
+  return connectors.filter((connector) => connector.scopeId === scopeId && !connector.pipelineInherited)
 }

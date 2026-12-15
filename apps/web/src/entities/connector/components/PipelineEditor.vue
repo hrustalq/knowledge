@@ -13,7 +13,8 @@
  *
  * It takes the pipeline, the registry list and a `disabled` flag as props, so
  * the scope template mode (7.5) renders this same form against a scope's
- * pipeline instead of a connector's.
+ * pipeline instead of a connector's — `template` swaps the hints and the save
+ * label to speak of the children a scope creates.
  */
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -48,6 +49,8 @@ const props = defineProps<{
   plugins: readonly ConnectorPluginSummary[]
   disabled?: boolean
   saving?: boolean
+  /** Scope template (7.5): the hints and save label speak of children, not this connector's run. */
+  template?: boolean
 }>()
 const emit = defineEmits<{ save: [ConnectorPipeline] }>()
 const { t } = useI18n()
@@ -75,10 +78,18 @@ const ERROR_KEY: Record<string, string> = {
   unknown: 'connectors.pipeline.errors.unknown',
 }
 
-const SLOTS: readonly { slot: PipelineSlot; title: string; hint: string }[] = [
-  { slot: 'parsers', title: 'connectors.pipeline.parsersTitle', hint: 'connectors.pipeline.parsersHint' },
-  { slot: 'builders', title: 'connectors.pipeline.buildersTitle', hint: 'connectors.pipeline.buildersHint' },
-]
+const SLOTS = computed<readonly { slot: PipelineSlot; title: string; hint: string }[]>(() => [
+  {
+    slot: 'parsers',
+    title: 'connectors.pipeline.parsersTitle',
+    hint: props.template ? 'connectors.pipeline.parsersHintTemplate' : 'connectors.pipeline.parsersHint',
+  },
+  {
+    slot: 'builders',
+    title: 'connectors.pipeline.buildersTitle',
+    hint: props.template ? 'connectors.pipeline.buildersHintTemplate' : 'connectors.pipeline.buildersHint',
+  },
+])
 
 const draft = reactive<PipelineDraft>(draftFromPipeline(props.pipeline))
 const error = ref<PipelineError | null>(null)
@@ -234,6 +245,11 @@ function save() {
   error.value = null
   emit('save', result.pipeline)
 }
+
+/** Two literal keys so the catalogue check resolves both. */
+const saveLabel = computed(() =>
+  props.template ? t('connectors.pipeline.saveTemplate') : t('connectors.pipeline.save'),
+)
 </script>
 
 <template>
@@ -335,7 +351,7 @@ function save() {
       <p v-if="formError" class="text-destructive text-xs" role="alert">{{ formError }}</p>
       <Button type="submit" size="sm" :disabled="disabled || saving">
         <Loader2 v-if="saving" class="size-3.5 animate-spin" aria-hidden="true" />
-        {{ t('connectors.pipeline.save') }}
+        {{ saveLabel }}
       </Button>
     </div>
   </form>

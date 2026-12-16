@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ConnectorCapabilities, ConnectorKind } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import { htmlToMarkdown } from '../../import/parsers/html-to-markdown.js';
 import { t } from '../../i18n/t.js';
 import { countMacros } from './confluence.adapter.js';
@@ -166,14 +167,14 @@ export class ConfluenceServerAdapter implements ConnectorAdapter {
       const results = body.results ?? [];
       ctx.debug('children (bulk)', { parent: parent?.externalId ?? 'root', count: results.length });
       for (const page of results) {
-        yield {
+        yield definedProperties({
           externalId: String(page.id),
           title: page.title,
           url: this.pageUrl(base, String(page.id)),
           version: page.version ? String(page.version.number) : undefined,
-          ...(parent ? { parentExternalId: parent.externalId } : {}),
+          parentExternalId: parent?.externalId,
           hasChildren: page.hasChildren ?? false,
-        };
+        });
       }
       cursor = body.nextCursor ?? null;
     } while (cursor);
@@ -230,13 +231,13 @@ export class ConfluenceServerAdapter implements ConnectorAdapter {
   private toRef(base: string, page: ServerContent): ExternalRef {
     const ancestors = page.ancestors ?? [];
     const parent = ancestors.length > 0 ? ancestors[ancestors.length - 1] : null;
-    return {
+    return definedProperties({
       externalId: page.id,
       title: page.title,
       url: this.pageUrl(base, page.id),
       version: page.version ? String(page.version.number) : undefined,
-      ...(parent ? { parentExternalId: String(parent.id) } : {}),
-    };
+      parentExternalId: parent ? String(parent.id) : undefined,
+    });
   }
 
   async fetch(ctx: ConnectorContext, ref: ExternalRef): Promise<ExternalDocument> {

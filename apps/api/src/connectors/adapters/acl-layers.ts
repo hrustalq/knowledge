@@ -1,3 +1,4 @@
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import type { ExternalAcl, ExternalGroupMember, ExternalPrincipal } from './connector.types.js';
 
 /** Upstream names are source text: this long and no longer, wherever they are kept. */
@@ -71,14 +72,10 @@ export function normalizePrincipals(principals: ExternalPrincipal[]): ExternalPr
     if (!externalId) continue;
     const key = `${p.type}:${externalId}`;
     const prior = byKey.get(key);
-    const level = prior?.level === 'edit' || p.level === 'edit' ? 'edit' : 'view';
-    byKey.set(key, {
-      type: p.type,
-      externalId,
-      level,
-      ...(p.name ? { name: String(p.name).slice(0, MAX_PRINCIPAL_NAME) } : prior?.name ? { name: prior.name } : {}),
-      ...(p.email ? { email: String(p.email).slice(0, MAX_PRINCIPAL_NAME).toLowerCase() } : prior?.email ? { email: prior.email } : {}),
-    });
+    const level: ExternalPrincipal['level'] = prior?.level === 'edit' || p.level === 'edit' ? 'edit' : 'view';
+    const name = p.name ? String(p.name).slice(0, MAX_PRINCIPAL_NAME) : prior?.name;
+    const email = p.email ? String(p.email).slice(0, MAX_PRINCIPAL_NAME).toLowerCase() : prior?.email;
+    byKey.set(key, definedProperties({ type: p.type, externalId, level, name, email }));
   }
   return [...byKey.values()].sort((a, b) => `${a.type}:${a.externalId}`.localeCompare(`${b.type}:${b.externalId}`));
 }

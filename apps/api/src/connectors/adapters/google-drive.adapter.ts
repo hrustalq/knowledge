@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readCapped } from '../../common/read-capped.js';
 import { Injectable } from '@nestjs/common';
 import { importFormatFor, type ConnectorCapabilities, type ConnectorKind } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import { t } from '../../i18n/t.js';
 import { ParserRegistry } from '../../import/parsers/parser.registry.js';
 import { stripLeadingTitle } from '../../import/parsers/parser.types.js';
@@ -157,11 +158,11 @@ export function drivePermissionsToAcl(permissions: DrivePermission[], serviceAcc
     if (!p.emailAddress) continue;
     const email = p.emailAddress.toLowerCase();
     if (p.type === 'user' && email === self) continue;
-    const level = EDIT_ROLES.has(p.role) ? 'edit' : 'view';
+    const level: ExternalPrincipal['level'] = EDIT_ROLES.has(p.role) ? 'edit' : 'view';
     const key = `${p.type}:${email}`;
     const prior = byKey.get(key);
     if (prior && prior.level === 'edit') continue;
-    byKey.set(key, { type: p.type, externalId: email, email, level, ...(p.displayName ? { name: p.displayName } : {}) });
+    byKey.set(key, definedProperties({ type: p.type, externalId: email, email, level, name: p.displayName || undefined }));
   }
   return { audience: 'restricted', principals: [...byKey.values()] };
 }
@@ -200,7 +201,7 @@ export function serviceAccountAssertion(
 ): string {
   const iat = Math.floor(now / 1000);
   return signRs256Jwt(
-    { iss: key.clientEmail, scope, aud: TOKEN_URL, iat, exp: iat + 3600, ...(subject ? { sub: subject } : {}) },
+    definedProperties({ iss: key.clientEmail, scope, aud: TOKEN_URL, iat, exp: iat + 3600, sub: subject || undefined }),
     key.privateKey,
   );
 }
@@ -454,8 +455,8 @@ export class GoogleDriveAdapter implements ConnectorAdapter {
         includeRemoved: 'true',
         includeItemsFromAllDrives: 'true',
         fields: `nextPageToken,newStartPageToken,changes(changeType,removed,fileId,file(${FILE_FIELDS}))`,
-        ...(root.driveId ? { driveId: root.driveId } : {}),
       });
+      if (root.driveId) params.set('driveId', root.driveId);
       const body = (await this.get(ctx, `${DRIVE}/changes?${params}`)) as {
         changes?: Array<{ changeType?: string; removed?: boolean; fileId?: string; file?: DriveFile }>;
         nextPageToken?: string;
@@ -520,14 +521,14 @@ export class GoogleDriveAdapter implements ConnectorAdapter {
   }
 
   private toRef(file: DriveFile, parentExternalId: string | undefined): ExternalRef {
-    return {
+    return definedProperties({
       externalId: file.id,
       title: titleOf(file),
-      ...(file.webViewLink ? { url: file.webViewLink } : {}),
-      ...(file.version ? { version: file.version } : {}),
-      ...(parentExternalId ? { parentExternalId } : {}),
+      url: file.webViewLink || undefined,
+      version: file.version || undefined,
+      parentExternalId: parentExternalId || undefined,
       hasChildren: file.mimeType === FOLDER,
-    };
+    });
   }
 
   /**
@@ -548,7 +549,7 @@ export class GoogleDriveAdapter implements ConnectorAdapter {
       const drive = (await this.get(ctx, `${DRIVE}/drives/${id}?fields=name`)) as { name?: string };
       name = drive.name ?? name;
     }
-    const root: DriveRoot = { id: file.id, name, ...(file.driveId ? { driveId: file.driveId } : {}) };
+    const root: DriveRoot = definedProperties({ id: file.id, name, driveId: file.driveId || undefined });
     this.roots.set(cacheKey, { root, at: Date.now() });
     if (this.roots.size > 1_000) this.roots.clear();
     return root;

@@ -58,7 +58,10 @@ export class GitlabTrackerService implements TrackerAdapter {
     let m = /^#?(\d+)$/.exec(raw);
     if (m) return { number: Number(m[1]), externalKey: null };
     m = /^([\w./-]+)#(\d+)$/.exec(raw);
-    if (m) return own(m[1]) ? { number: Number(m[2]), externalKey: null } : null;
+    if (m) {
+      if (!own(m[1])) return null;
+      return { number: Number(m[2]), externalKey: null };
+    }
     if (raw.toLowerCase().startsWith(host.origin.toLowerCase() + '/')) {
       m = /^\/(.+)\/-\/issues\/(\d+)\/?$/.exec(raw.slice(host.origin.length));
       if (m && own(m[1])) return { number: Number(m[2]), externalKey: null };
@@ -77,7 +80,9 @@ export class GitlabTrackerService implements TrackerAdapter {
 
   /** `opened` reopens, `closed` closes: the only two states GitLab has. */
   async transition(row: Connector, ref: TrackerRef, externalStatus: string): Promise<TrackerIssue | null> {
-    const event = externalStatus === 'closed' ? 'close' : externalStatus === 'opened' ? 'reopen' : null;
+    let event: string | null = null;
+    if (externalStatus === 'closed') event = 'close';
+    else if (externalStatus === 'opened') event = 'reopen';
     if (!event) throw new BadRequestException(t('error.workItem.unknownStatus', { status: externalStatus }));
     const { ctx, project } = await this.target(row);
     const res = await this.call(ctx, `${project}/issues/${ref.number}`, { method: 'PUT', body: JSON.stringify({ state_event: event }) });
@@ -121,11 +126,9 @@ export class GitlabTrackerService implements TrackerAdapter {
   /** A 404 is "gone, or the token cannot see it": null. Anything else non-2xx throws. */
   private async call(ctx: ConnectorContext, url: string, init: { method?: string; body?: string } = {}): Promise<Response | null> {
     try {
-      return await connectorFetch(
-        url,
-        { ...init, headers: { ...gitlabHeaders(ctx), ...(init.body ? { 'content-type': 'application/json' } : {}) }, signal: ctx.signal },
-        ctx,
-      );
+      const headers = gitlabHeaders(ctx);
+      if (init.body) headers['content-type'] = 'application/json';
+      return await connectorFetch(url, { ...init, headers, signal: ctx.signal }, ctx);
     } catch (err) {
       if (err instanceof ConnectorRequestError && err.status === 404) return null;
       throw err;

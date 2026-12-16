@@ -170,11 +170,12 @@ function readSpecFile(path: string, files: Map<string, Uint8Array>, locale: Loca
   if (!kind) return null;
 
   const bundled = bundleSpec(path, files);
-  const text = !bundled.changed
-    ? raw
-    : syntax === 'json'
+  let text = raw;
+  if (bundled.changed) {
+    text = syntax === 'json'
       ? `${JSON.stringify(bundled.document, null, 2)}\n`
       : dumpYaml(bundled.document, { noRefs: true, lineWidth: -1 });
+  }
 
   const info = isRecord(bundled.document.info) ? bundled.document.info : {};
   const warnings = bundled.issues.map((issue) =>

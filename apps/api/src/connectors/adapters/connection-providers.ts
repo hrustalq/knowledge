@@ -231,8 +231,8 @@ export async function listResources(
         order_by: 'last_activity_at',
         per_page: String(PER_PAGE),
         page: String(page),
-        ...(needle ? { search: needle } : {}),
       });
+      if (needle) params.set('search', needle);
       const batch = await json<RawGitlabProject[]>(`${site}/api/v4/projects?${params}`, ctx, gitlab(ctx));
       rows.push(...batch.map(gitlabProjectResource));
       truncated = batch.length >= PER_PAGE && page === MAX_PAGES;
@@ -265,7 +265,8 @@ export async function listResources(
   }
 
   if (provider === 'atlassian' && kind === 'jira') {
-    const params = new URLSearchParams({ maxResults: '100', orderBy: 'name', ...(needle ? { query: needle } : {}) });
+    const params = new URLSearchParams({ maxResults: '100', orderBy: 'name' });
+    if (needle) params.set('query', needle);
     const body = await json<{ values?: Array<{ key: string; name: string; isPrivate?: boolean }> }>(
       `${site}/rest/api/3/project/search?${params}`,
       ctx,
@@ -402,15 +403,14 @@ export async function namespaceResources(
     !needle || r.label.toLowerCase().includes(needle) || (r.description?.toLowerCase().includes(needle) ?? false);
 
   if (provider === 'gitlab') {
-    const params = new URLSearchParams({
-      ...(recursive ? { include_subgroups: 'true' } : {}),
-      archived: 'false',
-      with_shared: 'false',
-      simple: 'true',
-      order_by: 'last_activity_at',
-      per_page: String(PER_PAGE),
-      page: String(asked),
-    });
+    const params = new URLSearchParams();
+    if (recursive) params.set('include_subgroups', 'true');
+    params.set('archived', 'false');
+    params.set('with_shared', 'false');
+    params.set('simple', 'true');
+    params.set('order_by', 'last_activity_at');
+    params.set('per_page', String(PER_PAGE));
+    params.set('page', String(asked));
     const { body, res } = await jsonPage<RawGitlabProject[]>(
       `${site}/api/v4/groups/${encodeURIComponent(namespace)}/projects?${params}`,
       ctx,

@@ -36,10 +36,11 @@ export function markdownToStorageFormat(markdown: string): string {
  * reject the `<figure>` itself.
  */
 function embedsAsSmartLinks(markdown: string): string {
-  return rewriteEmbedGroups(markdown, (group) =>
-    [
-      ...group.items.map((item) => `<p><a href="${escapeHtml(item.url)}" data-card-appearance="embed">${escapeHtml(item.url)}</a></p>`),
-      ...(group.caption ? [`<p>${escapeHtml(group.caption)}</p>`] : []),
-    ].join('\n'),
-  );
+  return rewriteEmbedGroups(markdown, (group) => {
+    const lines = group.items.map(
+      (item) => `<p><a href="${escapeHtml(item.url)}" data-card-appearance="embed">${escapeHtml(item.url)}</a></p>`,
+    );
+    if (group.caption) lines.push(`<p>${escapeHtml(group.caption)}</p>`);
+    return lines.join('\n');
+  });
 }

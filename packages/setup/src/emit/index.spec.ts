@@ -190,10 +190,15 @@ describe('emitPowerShell', () => {
     const scriptPath = join(home, 'setup.ps1');
     writeFileSync(scriptPath, emitPowerShell(plan));
     chmodSync(scriptPath, 0o755);
-    execFileSync('pwsh', ['-NoProfile', '-File', scriptPath], { cwd: home, env: { PATH: process.env.PATH, HOME: home } });
+    // PowerShell's first start on a CI runner is slower than vitest's 5 s default.
+    execFileSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', scriptPath], {
+      cwd: home,
+      env: { PATH: process.env.PATH, HOME: home },
+      timeout: 25_000,
+    });
     const merged = JSON.parse(readFileSync(target, 'utf8'));
     expect(merged.keep).toBe(true);
     expect(merged.mcpServers.other).toEqual({ command: 'x' });
     expect(merged.mcpServers.knowledge.url).toBe(URL);
-  });
+  }, 30_000);
 });

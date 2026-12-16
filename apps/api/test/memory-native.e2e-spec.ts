@@ -1061,4 +1061,314 @@ describe('native memory behaviour (e2e, #1762)', () => {
       ).toBe(1);
     });
   });
+
+  describe('native API routes (#1763)', () => {
+    const mem = `api-${nonce}`;
+    let bankRowId = '';
+
+    beforeAll(async () => {
+      await retain(people.alice, mem, [
+        {
+          content: 'Who maintains billing: Alice',
+          document_id: 'billing-native',
+          tags: ['team:core'],
+        },
+      ]);
+      bankRowId = (await bankRow(mem)).id;
+    });
+
+    const post = (key: string, path: string, body: Record<string, unknown> = {}) =>
+      as(key, http().post(path)).send(body);
+    const patch = (key: string, path: string, body: Record<string, unknown>) =>
+      as(key, http().patch(path)).send(body);
+    const put = (key: string, path: string, body: Record<string, unknown>) =>
+      as(key, http().put(path)).send(body);
+    const get = (key: string, path: string) => as(key, http().get(path));
+    const del = (key: string, path: string) => as(key, http().delete(path));
+
+    it('creates a bank, refuses an id the workspace already holds, and keeps its profile and settings', async () => {
+      const made = `made-${nonce}`;
+      const created = await post(people.alice.key, '/v1/memory/banks', {
+        workspaceId: WS_A,
+        bankId: made,
+        name: `Native ${nonce}`,
+        mission: 'Remember who maintains what.',
+      });
+      expect(created.status).toBe(201);
+      expect(created.body).toMatchObject({ bankId: made, name: `Native ${nonce}`, projectId: null, facts: 0 });
+
+      const again = await post(people.alice.key, '/v1/memory/banks', { workspaceId: WS_A, bankId: made });
+      expect(again.status).toBe(409);
+      expect(again.body).toMatchObject({ statusCode: 409, code: 'CONFLICT' });
+      expect(again.body.detail).toBeUndefined();
+
+      const row = await bankRow(made);
+      const profile = await put(people.alice.key, `/v1/memory/banks/${row.id}/profile`, {
+        mission: 'Who owns what.',
+        disposition: { skepticism: 5, literalism: 2, empathy: 1 },
+      });
+      expect(profile.status).toBe(200);
+      expect(profile.body).toMatchObject({
+        bankId: made,
+        mission: 'Who owns what.',
+        disposition: { skepticism: 5, literalism: 2, empathy: 1 },
+      });
+
+      const settings = await patch(people.alice.key, `/v1/memory/banks/${row.id}/settings`, {
+        enableObservations: false,
+        maxObservationsPerScope: 7,
+        consolidationStrategies: [
+          { scopes: [{ tags: ['team:*'], tagsMatch: 'exact' }], observationsMission: 'Team only' },
+        ],
+      });
+      expect(settings.status).toBe(200);
+      expect(settings.body).toMatchObject({
+        bankId: made,
+        enableObservations: false,
+        maxObservationsPerScope: 7,
+        consolidationStrategies: [
+          { scopes: [{ tags: ['team:*'], tagsMatch: 'exact' }], observationsMission: 'Team only' },
+        ],
+        disposition: { skepticism: 5, literalism: 2, empathy: 1 },
+      });
+
+      const read = await get(people.viewer.key, `/v1/memory/banks/${row.id}/settings`);
+      expect(read.status).toBe(200);
+      expect(read.body).toMatchObject(settings.body as Record<string, unknown>);
+
+      const reset = await del(people.alice.key, `/v1/memory/banks/${row.id}/settings`);
+      expect(reset.status).toBe(200);
+      expect(reset.body).toMatchObject({
+        enableObservations: true,
+        consolidationStrategies: [],
+        disposition: { skepticism: 3, literalism: 3, empathy: 3 },
+      });
+
+      const renamed = await patch(people.alice.key, `/v1/memory/banks/${row.id}`, { name: `Renamed ${nonce}` });
+      expect(renamed.status).toBe(200);
+      expect(renamed.body).toMatchObject({ id: row.id, name: `Renamed ${nonce}` });
+    });
+
+    it('retains, recalls, reads a memory, lists observations and deletes over the native routes', async () => {
+      const retained = await post(people.alice.key, `/v1/memory/banks/${bankRowId}/retain`, {
+        items: [{ content: 'Who approves releases: Bob', documentId: 'release-native', tags: ['team:core'] }],
+      });
+      expect(retained.status).toBe(200);
+      expect(retained.body).toMatchObject({ bankId: mem, itemsCount: 1, async: false, operationId: null });
+
+      const recalled = await post(people.viewer.key, `/v1/memory/banks/${bankRowId}/recall`, {
+        query: 'who approves releases',
+        tags: ['team:core'],
+        tagsMatch: 'any_strict',
+        sourceFacts: {},
+      });
+      expect(recalled.status).toBe(200);
+      const result = (recalled.body.results as Array<Record<string, unknown>>).find(
+        (r) => r.text === 'Who approves releases: Bob',
+      );
+      expect(result).toMatchObject({ documentId: 'release-native', type: 'world', sourceFactIds: [] });
+
+      const unitId = result!.id as string;
+      const detail = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/memories/${unitId}`);
+      expect(detail.status).toBe(200);
+      expect(detail.body).toMatchObject({
+        id: unitId,
+        text: 'Who approves releases: Bob',
+        documentId: 'release-native',
+        proofCount: 1,
+      });
+
+      const stats = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/stats`);
+      expect(stats.status).toBe(200);
+      expect(stats.body.bankId).toBe(mem);
+      expect(stats.body.totalNodes).toBeGreaterThanOrEqual(2);
+
+      const observations = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/observations`);
+      expect(observations.status).toBe(200);
+      expect(Array.isArray(observations.body.items)).toBe(true);
+
+      const scopes = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/observations/scopes`);
+      expect(scopes.status).toBe(200);
+      expect(scopes.body).toMatchObject({ scopes: expect.any(Array), total: expect.any(Number) });
+
+      const cleared = await del(people.alice.key, `/v1/memory/banks/${bankRowId}/observations`);
+      expect(cleared.status).toBe(200);
+      expect(cleared.body).toEqual({ deleted: expect.any(Number) });
+
+      // No consolidator model is routed here: the route says so, in the platform's error shape.
+      const consolidate = await post(people.alice.key, `/v1/memory/banks/${bankRowId}/consolidate`);
+      expect(consolidate.status).toBe(409);
+      expect(consolidate.body).toMatchObject({ statusCode: 409, code: 'CONFLICT' });
+      expect(consolidate.body.detail).toBeUndefined();
+
+      // A fact has no observation history: 404 in the platform's error shape.
+      const history = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/memories/${unitId}/history`);
+      expect(history.status).toBe(404);
+      expect(history.body).toMatchObject({ statusCode: 404, code: 'NOT_FOUND' });
+      expect(history.body.detail).toBeUndefined();
+
+      const deleted = await del(people.alice.key, `/v1/memory/banks/${bankRowId}/memories/${unitId}`);
+      expect(deleted.status).toBe(204);
+      expect(await prisma.memoryUnit.count({ where: { id: unitId } })).toBe(0);
+
+      let audited: { actor: string; ok: boolean } | undefined;
+      for (let i = 0; i < 50 && !audited; i++) {
+        audited =
+          (await prisma.auditLog.findFirst({
+            where: { workspaceId: WS_A, target: mem, action: 'memory.retained' },
+            select: { actor: true, ok: true },
+          })) ?? undefined;
+        if (!audited) await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(audited).toMatchObject({ actor: people.alice.id, ok: true });
+    });
+
+    it('runs directives, mental models and operations over the native routes', async () => {
+      const made = await post(people.alice.key, `/v1/memory/banks/${bankRowId}/directives`, {
+        name: 'One sentence',
+        content: 'Answer in one sentence.',
+        priority: 5,
+        tags: ['billing'],
+      });
+      expect(made.status).toBe(201);
+      expect(made.body).toMatchObject({ bankId: mem, name: 'One sentence', isActive: true, priority: 5, tags: ['billing'] });
+      const directiveId = made.body.id as string;
+
+      const listed = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/directives?tags=billing&tagsMatch=exact`);
+      expect(listed.status).toBe(200);
+      expect(listed.body.total).toBe(1);
+      expect(listed.body.items[0]).toMatchObject({ id: directiveId, isActive: true });
+
+      const off = await post(people.alice.key, `/v1/memory/banks/${bankRowId}/directives/${directiveId}/deactivate`);
+      expect(off.status).toBe(200);
+      expect(off.body.isActive).toBe(false);
+      const activeOnly = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/directives?activeOnly=true`);
+      expect(activeOnly.body.total).toBe(0);
+      const on = await post(people.alice.key, `/v1/memory/banks/${bankRowId}/directives/${directiveId}/activate`);
+      expect(on.body.isActive).toBe(true);
+
+      const changed = await patch(people.alice.key, `/v1/memory/banks/${bankRowId}/directives/${directiveId}`, {
+        content: 'Answer in two sentences.',
+      });
+      expect(changed.status).toBe(200);
+      expect(changed.body.content).toBe('Answer in two sentences.');
+
+      const modelId = `billing-${nonce}`;
+      const model = await post(people.alice.key, `/v1/memory/banks/${bankRowId}/mental-models`, {
+        id: modelId,
+        name: 'Billing ownership',
+        sourceQuery: 'Who maintains billing?',
+        trigger: { mode: 'delta', refreshCron: '0 3 * * *' },
+      });
+      expect(model.status).toBe(201);
+      expect(model.body).toMatchObject({ mentalModelId: modelId, operationId: expect.any(String) });
+
+      const models = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/mental-models`);
+      expect(models.status).toBe(200);
+      expect((models.body.items as Array<{ id: string }>).map((m) => m.id)).toContain(modelId);
+
+      const oneModel = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/mental-models/${modelId}`);
+      expect(oneModel.status).toBe(200);
+      expect(oneModel.body).toMatchObject({
+        id: modelId,
+        bankId: mem,
+        trigger: { mode: 'delta', refreshCron: '0 3 * * *' },
+      });
+
+      const history = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/mental-models/${modelId}/history`);
+      expect(history.status).toBe(200);
+      expect(Array.isArray(history.body.items)).toBe(true);
+
+      const clearedModel = await post(people.alice.key, `/v1/memory/banks/${bankRowId}/mental-models/${modelId}/clear`);
+      expect(clearedModel.status).toBe(200);
+      expect(clearedModel.body.content).toBe('');
+
+      const deletedModel = await del(people.alice.key, `/v1/memory/banks/${bankRowId}/mental-models/${modelId}`);
+      expect(deletedModel.status).toBe(204);
+
+      const { MemoryProducer } = await import('../src/memory/memory.producer.js');
+      const enqueue = vi.spyOn(app.get(MemoryProducer), 'enqueue').mockRejectedValue(new Error('redis down'));
+      let operationId = '';
+      try {
+        const queued = await post(people.alice.key, `/v1/memory/banks/${bankRowId}/retain`, {
+          items: [{ content: 'Fiona keeps the native runbook', documentId: 'fiona-native' }],
+          async: true,
+        });
+        expect(queued.status).toBe(200);
+        operationId = queued.body.operationId as string;
+        expect(operationId).toEqual(expect.any(String));
+
+        const list = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/operations?status=pending`);
+        expect(list.status).toBe(200);
+        expect((list.body.operations as Array<{ id: string }>).map((o) => o.id)).toContain(operationId);
+
+        const status = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/operations/${operationId}`);
+        expect(status.status).toBe(200);
+        expect(status.body).toMatchObject({ operationId, status: 'pending' });
+
+        const cancelled = await del(people.alice.key, `/v1/memory/banks/${bankRowId}/operations/${operationId}`);
+        expect(cancelled.status).toBe(200);
+        expect(cancelled.body).toEqual({ operationId, status: 'cancelled' });
+
+        const unknown = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/operations/${randomUUID()}`);
+        expect(unknown.status).toBe(200);
+        expect(unknown.body).toMatchObject({ status: 'not_found' });
+      } finally {
+        enqueue.mockRestore();
+      }
+
+      const removed = await del(people.alice.key, `/v1/memory/banks/${bankRowId}/directives/${directiveId}`);
+      expect(removed.status).toBe(204);
+    });
+
+    it('holds the auth matrix (viewer, editor, capture key) and the project-bound bank ACL', async () => {
+      // A viewer reads, recalls and reflects, and writes nothing.
+      expect((await get(people.viewer.key, `/v1/memory/banks/${bankRowId}`)).status).toBe(200);
+      expect((await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/profile`)).status).toBe(200);
+      expect((await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/operations`)).status).toBe(200);
+      expect((await post(people.viewer.key, `/v1/memory/banks/${bankRowId}/retain`, { items: [{ content: 'x' }] })).status).toBe(403);
+      expect((await post(people.viewer.key, `/v1/memory/banks/${bankRowId}/directives`, { name: 'n', content: 'c' })).status).toBe(403);
+      expect((await patch(people.viewer.key, `/v1/memory/banks/${bankRowId}/settings`, { enableObservations: false })).status).toBe(403);
+      expect((await put(people.viewer.key, `/v1/memory/banks/${bankRowId}/profile`, { mission: 'x' })).status).toBe(403);
+      expect((await del(people.viewer.key, `/v1/memory/banks/${bankRowId}/observations`)).status).toBe(403);
+      expect((await post(people.alice.key, '/v1/memory/banks', { workspaceId: WS_A, bankId: `viewer-${nonce}` })).status).toBe(201);
+      expect((await post(people.viewer.key, '/v1/memory/banks', { workspaceId: WS_A, bankId: `viewer2-${nonce}` })).status).toBe(403);
+
+      // A capture key retains, and is refused every other write.
+      const captureKey = await mintKey(people.alice.id, { workspaceId: WS_A, scope: 'capture' });
+      const captured = await post(captureKey.key, `/v1/memory/banks/${bankRowId}/retain`, {
+        items: [{ content: 'A capture key may retain' }],
+      });
+      expect(captured.status).toBe(200);
+      expect(captured.body).toMatchObject({ itemsCount: 1, async: false });
+      expect((await post(captureKey.key, `/v1/memory/banks/${bankRowId}/directives`, { name: 'n', content: 'c' })).status).toBe(403);
+      expect((await patch(captureKey.key, `/v1/memory/banks/${bankRowId}/settings`, { enableObservations: false })).status).toBe(403);
+      expect((await del(captureKey.key, `/v1/memory/banks/${bankRowId}/observations`)).status).toBe(403);
+      expect((await del(captureKey.key, `/v1/memory/banks/${bankRowId}?confirm=${mem}`)).status).toBe(403);
+
+      // A bank bound to a restricted project is a 404 to a member who cannot see it, and 200 to one granted view.
+      const project = await prisma.project.create({ data: { workspaceId: WS_A, name: `Native secret ${nonce}` } });
+      const set = await as(people.admin.key, http().put(`/v1/projects/${project.id}/access`)).send({
+        restricted: true,
+        grants: [{ subjectType: 'user', subjectId: people.alice.id, level: 'view' }],
+      });
+      expect(set.status).toBe(200);
+      // Binding needs manage on the project the bank joins; a view grant is not enough.
+      const refused = await patch(people.alice.key, `/v1/memory/banks/${bankRowId}`, { projectId: project.id });
+      expect(refused.status).toBe(403);
+      await prisma.memoryBank.update({ where: { id: bankRowId }, data: { projectId: project.id } });
+      expect((await get(people.alice.key, `/v1/memory/banks/${bankRowId}`)).body.projectId).toBe(project.id);
+
+      expect((await get(people.alice.key, `/v1/memory/banks/${bankRowId}`)).status).toBe(200);
+      expect((await get(people.bob.key, `/v1/memory/banks/${bankRowId}`)).status).toBe(404);
+      expect((await post(people.bob.key, `/v1/memory/banks/${bankRowId}/recall`, { query: 'who' })).status).toBe(404);
+
+      // Another workspace's key never reaches this bank, and the section off answers 404.
+      expect((await get(people.carol.key, `/v1/memory/banks/${bankRowId}`)).status).toBe(403);
+      const offBank = await prisma.memoryBank.create({
+        data: { workspaceId: WS_OFF, bankId: `off-${nonce}`, name: `Off ${nonce}`, createdBy: people.erin.id },
+      });
+      expect((await get(people.erin.key, `/v1/memory/banks/${offBank.id}`)).status).toBe(404);
+    });
+  });
 });

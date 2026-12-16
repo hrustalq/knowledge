@@ -619,6 +619,33 @@ Everything a bank holds is agent-written from sources nobody reviewed: memories,
 names and file contents are shown as plain text, never rendered markdown. Editing a file or an entity
 in the UI is not built; the wires are the only writers.
 
+## The native API (#1763)
+
+`/v1/memory/banks/:id/…` is the one memory API: everything a bank keeps is reachable
+there, documented in `apps/api/openapi.json` and typed in
+`packages/api-client/src/schema.d.ts` and `packages/contracts/src/memory/index.ts`.
+Bodies and answers are this platform's (camelCase, `ApiErrorPayload` errors — never
+`{"detail": …}`); every write is audited (`@MemoryAudit`), and every route carries
+`@Access` and `@Feature('memory')`, so `:id` resolves the bank's workspace first and a
+bank bound to a project the caller cannot see is a 404. Each route delegates to the
+service the Hindsight wire also calls, and the native shapes live in
+`memory-api.dto.ts` / `memory-api.map.ts`.
+
+| Group | Routes (`/v1/memory`) | Role |
+| --- | --- | --- |
+| Banks | `POST banks`, `GET banks/:id`, `PATCH banks/:id` (bind + profile), `DELETE banks/:id?confirm=` | editor for writes |
+| Profile & settings | `GET`/`PUT banks/:id/profile` (mission, disposition), `GET`/`PATCH`/`DELETE banks/:id/settings` (observations on/off, missions, caps, tag-scoped consolidation strategies, disposition) | viewer / editor |
+| Retain, recall, reflect, consolidation | `POST banks/:id/retain`, `…/recall`, `…/reflect`, `…/consolidate` | retain: editor or capture key; recall/reflect: viewer |
+| Memories & observations | `GET banks/:id/memories`, `GET`/`DELETE banks/:id/memories/:memoryId`, `GET …/history`, `DELETE …/observations`, `GET`/`DELETE banks/:id/observations`, `GET banks/:id/observations/scopes` | viewer / editor |
+| Mental models | `GET`/`POST banks/:id/mental-models`, `GET`/`PATCH`/`DELETE …/:mentalModelId`, `POST …/refresh`, `POST …/clear`, `GET …/history` | viewer / editor |
+| Directives | `GET`/`POST banks/:id/directives`, `GET`/`PATCH`/`DELETE …/:directiveId`, `POST …/activate`, `POST …/deactivate` | viewer / editor |
+| Operations & stats | `GET banks/:id/operations`, `GET`/`DELETE banks/:id/operations/:operationId`, `GET banks/:id/stats` | viewer / editor |
+
+Not in the native API, by milestone decision (#1762): aliases, bank templates,
+export/import/transfer/clone, `documents`/`chunks`, `tags`, and recall's
+`include.entities`/`include.chunks`. The Hindsight-shaped routes stay until #1766
+deletes them; #1764 (MCP toolset) and #1765 (web rewrite, this doc) come next.
+
 ## Promote to a page
 
 `POST …/memories/:memoryId/promote` (`{ projectId, title, kind }`, kind `gotcha` | `convention` |

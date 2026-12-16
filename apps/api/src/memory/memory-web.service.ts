@@ -23,6 +23,7 @@ import { t } from '../i18n/t.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MemoryAccessService, type MemoryCaller } from './memory-access.service.js';
+import type { UpdateMemoryBankDto } from './memory-api.dto.js';
 import { MemoryBanksService } from './memory-banks.service.js';
 import { MemoryConsolidationService } from './memory-consolidation.service.js';
 import { FILE_DOCUMENT_PREFIX } from './memory-files.js';
@@ -150,19 +151,29 @@ export class MemoryWebService {
   }
 
   /**
-   * Binds the bank to a project, or to the whole workspace (null). Moving a
-   * bank changes who can read it, so the caller must be able to manage the
-   * project it leaves and the one it joins (`requireProjectManage`), not just
-   * hold the editor role.
+   * `PATCH /v1/memory/banks/:id` (#1763): binds the bank to a project, or to
+   * the whole workspace (null), and/or updates its name, mission and
+   * disposition. Moving a bank changes who can read it, so the caller must be
+   * able to manage the project it leaves and the one it joins
+   * (`requireProjectManage`), not just hold the editor role.
    */
-  async bind(principal: Principal, id: string, projectId: string | null): Promise<MemoryBankSummary> {
+  async updateBank(principal: Principal, id: string, dto: UpdateMemoryBankDto): Promise<MemoryBankSummary> {
     const { bank } = await this.bankFor(principal, id);
-    if (projectId) {
-      const project = await this.prisma.project.findFirst({ where: { id: projectId, workspaceId: bank.workspaceId }, select: { id: true } });
-      if (!project) throw new NotFoundException(t('error.project.notFound', { id: projectId }));
+    if (dto.projectId !== undefined) {
+      if (dto.projectId) {
+        const project = await this.prisma.project.findFirst({ where: { id: dto.projectId, workspaceId: bank.workspaceId }, select: { id: true } });
+        if (!project) throw new NotFoundException(t('error.project.notFound', { id: dto.projectId }));
+      }
+      for (const touched of new Set([bank.projectId, dto.projectId])) if (touched) await this.permissions.requireProjectManage(principal, touched);
+      await this.prisma.memoryBank.update({ where: { id: bank.id }, data: { projectId: dto.projectId } });
     }
-    for (const touched of new Set([bank.projectId, projectId])) if (touched) await this.permissions.requireProjectManage(principal, touched);
-    const updated = await this.prisma.memoryBank.update({ where: { id: bank.id }, data: { projectId } });
+    const profile: Prisma.MemoryBankUpdateInput = {};
+    if (dto.name !== undefined) profile.name = dto.name ?? bank.bankId;
+    if (dto.mission !== undefined) profile.mission = dto.mission ?? '';
+    if (dto.disposition !== undefined) profile.disposition = dto.disposition as unknown as Prisma.InputJsonObject;
+    const updated = Object.keys(profile).length
+      ? await this.prisma.memoryBank.update({ where: { id: bank.id }, data: profile })
+      : await this.prisma.memoryBank.findUniqueOrThrow({ where: { id: bank.id } });
     return (await this.summaries([updated]))[0]!;
   }
 
@@ -296,7 +307,7 @@ export class MemoryWebService {
   }
 
   /** The bank row `@Access` resolved, held to the bank's own visibility rule. */
-  private async bankFor(principal: Principal, id: string): Promise<{ bank: MemoryBank; caller: MemoryCaller }> {
+  async bankFor(principal: Principal, id: string): Promise<{ bank: MemoryBank; caller: MemoryCaller }> {
     const bank = await this.prisma.memoryBank.findUnique({ where: { id } });
     if (!bank) throw new NotFoundException(t('error.memory.bankRowNotFound', { id }));
     const caller = await this.callerFor(principal, bank.workspaceId);
@@ -304,11 +315,13 @@ export class MemoryWebService {
     return { bank, caller };
   }
 
-  private async callerFor(principal: Principal, workspaceId: string): Promise<MemoryCaller> {
+  /** A caller of a workspace this route already resolved: the principal, the workspace and its scope. */
+  async callerFor(principal: Principal, workspaceId: string): Promise<MemoryCaller> {
     return { principal, workspaceId, scope: await this.permissions.scopeFor(principal, workspaceId) };
   }
 
-  private async summaries(banks: MemoryBank[]): Promise<MemoryBankSummary[]> {
+  /** The listed shape of these bank rows: counts, last write and own fields. */
+  async summaries(banks: MemoryBank[]): Promise<MemoryBankSummary[]> {
     const ids = banks.map((b) => b.id);
     const [byType, last, entities, files] = ids.length
       ? await Promise.all([

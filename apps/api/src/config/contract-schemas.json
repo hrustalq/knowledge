@@ -21188,12 +21188,6 @@
       "observations": {
         "type": "number"
       },
-      "entities": {
-        "type": "number"
-      },
-      "files": {
-        "type": "number"
-      },
       "lastWriteAt": {
         "type": "string",
         "nullable": true
@@ -21209,8 +21203,6 @@
       "projectId",
       "facts",
       "observations",
-      "entities",
-      "files",
       "lastWriteAt",
       "createdAt"
     ]
@@ -21610,24 +21602,8 @@
         ],
         "nullable": true
       },
-      "includeChunks": {
-        "type": "boolean",
-        "nullable": true
-      },
       "recallMaxTokens": {
         "type": "number",
-        "nullable": true
-      },
-      "recallChunksMaxTokens": {
-        "type": "number",
-        "nullable": true
-      },
-      "reflectSearchObservationsMaxTokens": {
-        "type": "number",
-        "nullable": true
-      },
-      "reflectSearchObservationsIncludeEntities": {
-        "type": "boolean",
         "nullable": true
       },
       "budget": {
@@ -21661,11 +21637,7 @@
       "excludeMentalModels",
       "excludeMentalModelIds",
       "tagsMatch",
-      "includeChunks",
       "recallMaxTokens",
-      "recallChunksMaxTokens",
-      "reflectSearchObservationsMaxTokens",
-      "reflectSearchObservationsIncludeEntities",
       "budget",
       "responseSchema",
       "keepTrace"
@@ -21851,8 +21823,8 @@
   "MemoryOperationStatus": {
     "type": "string",
     "enum": [
-      "pending",
-      "processing",
+      "queued",
+      "running",
       "completed",
       "failed",
       "cancelled",
@@ -21938,12 +21910,6 @@
       "type": {
         "type": "string"
       },
-      "entities": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      },
       "context": {
         "type": "string",
         "nullable": true
@@ -21989,7 +21955,6 @@
       "id",
       "text",
       "type",
-      "entities",
       "context",
       "occurredStart",
       "occurredEnd",
@@ -22250,12 +22215,6 @@
           "type": "string"
         }
       },
-      "entities": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      },
       "sourceMemoryIds": {
         "type": "array",
         "items": {
@@ -22292,7 +22251,6 @@
       "context",
       "documentId",
       "tags",
-      "entities",
       "sourceMemoryIds",
       "proofCount",
       "metadata",
@@ -22354,12 +22312,6 @@
           "type": "string"
         }
       },
-      "entities": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      },
       "proofCount": {
         "type": "number"
       },
@@ -22369,26 +22321,6 @@
       },
       "createdAt": {
         "type": "string"
-      },
-      "file": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "path"
-            ]
-          }
-        ],
-        "nullable": true
       }
     },
     "required": [
@@ -22397,11 +22329,9 @@
       "text",
       "context",
       "tags",
-      "entities",
       "proofCount",
       "occurredAt",
-      "createdAt",
-      "file"
+      "createdAt"
     ]
   },
   "MemoryUnitType": {

@@ -26,6 +26,29 @@ in the pull request that introduces them — see
   that is a chunk of a memory-tool file still names its file — and create, delete
   or reflect through the rest of `/v1/memory/banks/:id/…` or the MCP `memory`
   toolset. (#1765)
+- **The legacy wire-shaped memory API is gone; `/v1/memory` and the platform MCP
+  `memory` toolset are the only memory surfaces.** Removed routes:
+  `/v1/default/banks…`, `/version`, `/health` (the `/healthz` liveness probe
+  stays), `/v1/bank-template-schema`, `/v1/default/chunks…`,
+  `/v1/default/files/download…`, `/mcp/{bank}/{profile}` and its `graph`/`files`
+  profiles. `HTTP` **Migration:** move clients to `/v1/memory/banks/:id/…` or
+  `POST /v1/mcp` with the `memory` toolset, and drop any client configured for
+  `/v1/default` or `/mcp/…`. (#1766)
+- **Memory responses drop entity and file fields, and operations use the stored
+  statuses.** `MemoryBankSummary` drops `entities`/`files`;
+  `MemoryUnitSummary` drops `entities`/`file`; `MemoryUnitDetail` and
+  `MemoryRecallResult` drop `entities`; retain no longer accepts `entities`; an
+  operation's status is `queued` or `running` (formerly `pending`/`processing`).
+  `HTTP` **Migration:** stop reading those fields and map `pending` to `queued`
+  and `processing` to `running`. (#1766)
+
+### Removed
+
+- **The compatibility wire, graph/files stores and management API were deleted**
+  with `@vectorize-io/hindsight-client`, `MEMORY_GRAPH_READ_MAX_ENTITIES`, their
+  i18n keys and compatibility specs. Memory keeps facts, observations,
+  directives, mental models, operations, `/v1/memory` and the MCP `memory`
+  toolset. (#1766)
 
 ### Changed
 
@@ -64,6 +87,17 @@ in the pull request that introduces them — see
   recalls, reflects and lists, an editor's key (or a `capture` key, for the retain)
   writes, and only an editor's key forgets. No env var, no migration, no manual step.
   (#1764)
+
+### Operations
+
+- **One migration drops `memory_bank_aliases`, `memory_transfer_archives`,
+  `memory_files`, `memory_entities`, `memory_relations` and
+  `memory_unit_entities`.** Existing banks, memories, observations, directives,
+  mental models and operations are kept; aliases and files are discarded with no
+  export. Code rolls back by retagging, but the database does not: the previous
+  image expects those tables for its graph/file/alias routes, so restore a
+  backup if the dropped rows are needed. Remove `MEMORY_GRAPH_READ_MAX_ENTITIES`
+  from deployment config if it was set. (#1766)
 
 ## [0.68.2] — 2026-12-15
 

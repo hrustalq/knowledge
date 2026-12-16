@@ -5,8 +5,7 @@ import { IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
  * `?workspaceId=` on all three routes (#1403, docs/features/89 § Consent). The
  * query is the only place the workspace can ride: a multipart body is parsed by
  * an interceptor, which runs after `AclGuard`, so `@Access(…, 'body')` would
- * resolve nothing on the POST (`memory-upload.guard.ts` exists for the same
- * reason). The guard resolves it in PG before the handler runs, so a workspace
+ * resolve nothing on the POST. The guard resolves it in PG before the handler runs, so a workspace
  * the caller is not a member of never reaches the service.
  */
 export class VoiceWorkspaceQueryDto {

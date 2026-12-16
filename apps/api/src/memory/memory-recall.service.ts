@@ -11,7 +11,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { fuseHits } from '../search/ranking.js';
 import { tagsWhere, type TagsMatch } from './memory-facts.js';
 import { MEMORY_RERANKER_PROVIDER, type MemoryRerankerProvider } from './memory-reranker.js';
-import type { RecallResponse, RecallResult } from './memory-wire.js';
+import type { RecallResponse, RecallResult } from './memory-service.types.js';
 
 export interface RecallQuery {
   query: string;
@@ -23,9 +23,6 @@ export interface RecallQuery {
   window?: { start: Date; end: Date };
   minScores?: { semantic?: number | null; keyword?: number | null; reranker?: number | null; final?: number | null };
   prune?: boolean;
-  /** `include.entities`: the map of entities the results name. On unless the client sent null. */
-  entities?: boolean;
-  chunks?: boolean;
   /** `include.source_facts`: the facts the returned observations stand on, within these budgets (-1 = none). */
   sourceFacts?: { maxTokens: number; perObservation: number } | null;
   /** `prefer_observations`: drop a raw fact a returned observation stands on, and backfill. */
@@ -37,16 +34,14 @@ export interface RecallQuery {
 }
 
 type Hit = { chunkId: string; score: number };
-type Row = MemoryUnit & { entities: Array<{ entityKey: string; name: string }>; evidence: Array<{ factId: string }> };
-const ROW_INCLUDE = { entities: { select: { entityKey: true, name: true } }, evidence: { select: { factId: true } } } as const;
+type Row = MemoryUnit & { evidence: Array<{ factId: string }> };
+const ROW_INCLUDE = { evidence: { select: { factId: true } } } as const;
 
 /** How many candidates each leg fetches, by the request's `budget`. */
 export const BUDGET_FETCH = { low: 20, mid: 50, high: 100 } as const;
-/** Hindsight's default for `max_tokens`. */
+/** The default `max_tokens` cut. */
 export const DEFAULT_MAX_TOKENS = 4096;
 const RRF_K = 60;
-/** The best hits of the semantic and keyword legs whose entities seed the entity leg. */
-const ENTITY_SEEDS = 5;
 /**
  * A tag or type filter is decided in PG first and handed to every leg as an
  * id list, so a filtered-out memory never takes a slot.
@@ -75,10 +70,10 @@ export function cutToTokens<T extends { text: string }>(rows: T[], maxTokens: nu
   return kept;
 }
 
-/** Four rankings into one: the two retrieval legs fused, the two expansion legs fused, then both — `fuseHits` each time, so ranks decide and raw scores never mix. */
-export function fuseLegs(semantic: Hit[], keyword: Hit[], entity: Hit[], temporal: Hit[], k: number): Hit[] {
+/** The retrieval legs fused, then the temporal expansion fused over them — `fuseHits` each time, so ranks decide and raw scores never mix. */
+export function fuseLegs(semantic: Hit[], keyword: Hit[], temporal: Hit[], k: number): Hit[] {
   const plain = (hits: Hit[]): Hit[] => hits.map(({ chunkId, score }) => ({ chunkId, score }));
-  return plain(fuseHits(plain(fuseHits(semantic, keyword, k, RRF_K)), plain(fuseHits(entity, temporal, k, RRF_K)), k, RRF_K));
+  return plain(fuseHits(plain(fuseHits(semantic, keyword, k, RRF_K)), temporal, k, RRF_K));
 }
 
 /**
@@ -106,14 +101,12 @@ export class MemoryRecallService {
   ) {}
 
   async recall(bank: MemoryBank, q: RecallQuery): Promise<RecallResponse> {
-    // Rank-only providers cannot apply a meaningful relevance floor, as Hindsight documents.
+    // Rank-only providers cannot apply a meaningful relevance floor.
     if (q.minScores?.reranker != null && !this.reranker) throw new BadRequestException(t('error.memory.noReranker'));
     const rows = await this.ranked(bank, q);
     const kept = q.preferObservations && mixesRaw(q.types) ? preferObservations(rows, q.maxTokens ?? DEFAULT_MAX_TOKENS) : cutToTokens(rows, q.maxTokens ?? DEFAULT_MAX_TOKENS);
     return {
       results: kept.map(({ row, scores }) => result(row, scores)),
-      ...(q.entities === false ? {} : { entities: entityStates(kept.map((k) => k.row)) }),
-      ...(q.chunks ? { chunks: {} } : {}),
       ...(q.sourceFacts ? await this.sourceFacts(bank, kept.map((k) => k.row), q.sourceFacts) : {}),
     };
   }
@@ -152,7 +145,7 @@ export class MemoryRecallService {
 
   /** The bank's memories for a query, best first and uncut, as text a model may read: wrapped untrusted. */
   async recallForModel(bank: MemoryBank, q: RecallQuery, tool: string): Promise<{ text: string; results: RecallResult[] }> {
-    const { results } = await this.recall(bank, { ...q, entities: false });
+    const { results } = await this.recall(bank, q);
     const body = results.map((r, i) => `[M${i + 1}] ${r.occurred_start ? `(${r.occurred_start.slice(0, 10)}) ` : ''}${r.text}`).join('\n');
     return { text: wrapUntrusted(body || '(no memories found)', tool, 'memory'), results };
   }
@@ -202,22 +195,7 @@ export class MemoryRecallService {
              LIMIT ${fetchK}`
         : [],
     ]);
-    const seeds = fuseHits(semantic, keyword, ENTITY_SEEDS, RRF_K).map((h) => h.chunkId);
-    // Memories that share an entity with the best hits, most shared first.
-    const entity = seeds.length
-      ? await this.prisma.$queryRaw<Hit[]>`
-          SELECT u.id AS "chunkId", count(DISTINCT theirs.entity_key)::float8 AS score
-            FROM memory_unit_entities mine
-            JOIN memory_unit_entities theirs ON theirs.bank_id = mine.bank_id AND theirs.entity_key = mine.entity_key
-            JOIN memory_units u ON u.id = theirs.unit_id
-           WHERE mine.bank_id = ${bank.id}::uuid AND mine.unit_id = ANY(${seeds}::uuid[])
-             AND theirs.unit_id <> ALL(${seeds}::uuid[]) ${among}
-           GROUP BY u.id
-           ORDER BY score DESC
-           LIMIT ${fetchK}`
-      : [];
-
-    const fused = fuseLegs(semantic, keyword, entity, temporal, fetchK);
+    const fused = fuseLegs(semantic, keyword, temporal, fetchK);
     if (fused.length === 0) return [];
     // The final say: rows that exist, in this bank of this workspace, and pass the filter.
     const rows = await this.prisma.memoryUnit.findMany({
@@ -303,28 +281,14 @@ function result(row: Row, scores?: RecallResult['scores']): RecallResult {
     id: row.id,
     text: row.text,
     type: row.factType,
-    entities: row.entities.map((e) => e.name),
     context: row.context,
     occurred_start: iso(row.occurredStart),
     occurred_end: iso(row.occurredEnd),
     mentioned_at: iso(row.mentionedAt),
     document_id: row.documentId,
     metadata: (row.metadata ?? {}) as Record<string, string>,
-    chunk_id: null,
     tags: row.tags,
     source_fact_ids: row.evidence.map((e) => e.factId),
     ...(scores ? { scores } : {}),
   };
-}
-
-/** The entities the results name, keyed by name, each with the returned observations that name it. */
-function entityStates(rows: Row[]): NonNullable<RecallResponse['entities']> {
-  const out: NonNullable<RecallResponse['entities']> = {};
-  for (const r of rows) {
-    for (const e of r.entities) {
-      const state = (out[e.name] ??= { entity_id: e.entityKey, canonical_name: e.name, observations: [] });
-      if (r.factType === 'observation') state.observations.push({ text: r.text, mentioned_at: r.mentionedAt?.toISOString() ?? null });
-    }
-  }
-  return out;
 }

@@ -32,7 +32,7 @@ import type { Principal } from '../src/auth/principal.js';
 
 /**
  * #1763 — the native memory API, `/v1/memory/banks/:id/…`: the mapping of
- * native camelCase requests and answers onto the services the Hindsight wire
+ * native camelCase requests and answers onto the services
  * also calls, and each route's delegation. The store-level behaviour is the
  * services' own and is pinned by their specs and `memory-native.e2e-spec.ts`.
  */
@@ -51,7 +51,6 @@ describe('native memory API: requests (#1763)', () => {
           documentId: 'doc-1',
           timestamp: '2026-01-01T00:00:00Z',
           metadata: { source: 'chat' },
-          entities: [{ text: 'Alice', type: 'person' }, { text: 'billing' }],
           tags: ['team:core'],
           observationScopes: 'per_tag',
           updateMode: 'append',
@@ -70,7 +69,6 @@ describe('native memory API: requests (#1763)', () => {
           document_id: 'doc-1',
           timestamp: '2026-01-01T00:00:00Z',
           metadata: { source: 'chat' },
-          entities: [{ text: 'Alice', type: 'person' }, { text: 'billing' }],
           tags: ['team:core'],
           observation_scopes: 'per_tag',
           update_mode: 'append',
@@ -83,7 +81,7 @@ describe('native memory API: requests (#1763)', () => {
     });
   });
 
-  it('recall: reads the native body into a RecallQuery, with the source-facts budget defaulted and entities/chunks off', () => {
+  it('recall: reads the native body into a RecallQuery, with the source-facts budget defaulted', () => {
     const query = recallQuery(
       {
         query: 'What does Alice do?',
@@ -109,8 +107,6 @@ describe('native memory API: requests (#1763)', () => {
       minScores: { semantic: 0.4 },
       prune: true,
       preferObservations: true,
-      entities: false,
-      chunks: false,
       userId: 'u1',
     });
     expect(query.window).toEqual({ start: new Date('2026-01-01T00:00:00Z'), end: new Date('2026-02-01T00:00:00Z') });
@@ -196,11 +192,7 @@ describe('native memory API: requests (#1763)', () => {
       exclude_mental_model_ids: null,
       tags_match: null,
       tag_groups: null,
-      include_chunks: null,
       recall_max_tokens: null,
-      recall_chunks_max_tokens: null,
-      reflect_search_observations_max_tokens: null,
-      reflect_search_observations_include_entities: null,
       budget: null,
       response_schema: null,
       keep_trace: false,
@@ -303,7 +295,6 @@ describe('native memory API: answers (#1763)', () => {
           id: 'u1',
           text: 'Alice owns billing',
           type: 'world',
-          entities: ['Alice'],
           context: null,
           occurred_start: null,
           occurred_end: null,
@@ -325,7 +316,6 @@ describe('native memory API: answers (#1763)', () => {
           id: 'u1',
           text: 'Alice owns billing',
           type: 'world',
-          entities: ['Alice'],
           context: null,
           occurredStart: null,
           occurredEnd: null,
@@ -419,7 +409,6 @@ describe('native memory API: answers (#1763)', () => {
       context: null,
       documentId: 'doc',
       tags: [],
-      entities: ['Alice', 'billing'],
       sourceMemoryIds: ['f1', 'f2'],
       proofCount: 2,
       metadata: {},
@@ -599,7 +588,7 @@ function serviceWith(overrides: Record<string, unknown> = {}) {
     get: vi.fn(async () => modelRow()),
     update: vi.fn(async () => modelRow()),
     delete: vi.fn(async () => undefined),
-    refresh: vi.fn(async () => ({ operation_id: 'op-1', status: 'pending' })),
+    refresh: vi.fn(async () => ({ operation_id: 'op-1', status: 'queued' })),
     clear: vi.fn(async () => modelRow()),
     historyList: vi.fn(async () => []),
     ...(overrides.models as object | undefined),
@@ -607,7 +596,7 @@ function serviceWith(overrides: Record<string, unknown> = {}) {
   const operations = {
     consolidate: vi.fn(async () => ({ operation_id: 'op-1', deduplicated: false })),
     list: vi.fn(async () => ({ bank_id: 'mine', total: 0, limit: 20, offset: 0, operations: [] })),
-    status: vi.fn(async () => ({ operation_id: 'op-1', status: 'pending' })),
+    status: vi.fn(async () => ({ operation_id: 'op-1', status: 'queued' })),
     cancel: vi.fn(async () => ({ success: true, message: 'cancelled', operation_id: 'op-1' })),
     counts: vi.fn(async () => ({ pending: 1, failed: 2 })),
     ...(overrides.operations as object | undefined),
@@ -736,7 +725,7 @@ describe('native memory API: routes delegate to the kept services (#1763)', () =
     });
     await expect(service.refreshModel(principal, 'bank-row', 'm1', { mode: 'full' })).resolves.toEqual({
       operationId: 'op-1',
-      status: 'pending',
+      status: 'queued',
     });
     expect(models.refresh).toHaveBeenCalledWith(BANK, 'm1', { mode: 'full' }, 'u1', 'en');
     await service.clearModel(principal, 'bank-row', 'm1');

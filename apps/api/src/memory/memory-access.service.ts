@@ -63,11 +63,6 @@ export class MemoryAccessService {
       throw new NotFoundException(t('error.memory.disabled'));
   }
 
-  /** The database answers: what a Hindsight client's `/health` probe asks. */
-  async ping(): Promise<void> {
-    await this.prisma.$queryRaw`SELECT 1`;
-  }
-
   async caller(
     principal: Principal,
     workspaceHeader: string | undefined,
@@ -106,23 +101,11 @@ export class MemoryAccessService {
     return row;
   }
 
-  /**
-   * A bank made bound to project `projectId` (a restore or clone of a project bank) binds it as the bank
-   * page's `PATCH` would, so it asks the same: `requireProjectManage`, not the editor role alone (#1166).
-   */
-  async requireBindable(caller: MemoryCaller, projectId: string | null): Promise<void> {
-    if (projectId) await this.permissions.requireProjectManage(caller.principal, projectId);
-  }
-
-  /** The bank a path names in a workspace, by its id or an alias. No visibility test: `find` adds it. */
+  /** The bank a path names in a workspace, by its id. No visibility test: `find` adds it. */
   async named(workspaceId: string, bankId: string): Promise<MemoryBank | null> {
-    const direct = await this.prisma.memoryBank.findUnique({
+    return this.prisma.memoryBank.findUnique({
       where: { workspaceId_bankId: { workspaceId, bankId } },
     });
-    return direct ?? (await this.prisma.memoryBankAlias.findUnique({
-      where: { workspaceId_alias: { workspaceId, alias: bankId } },
-      include: { bank: true },
-    }))?.bank ?? null;
   }
 
   /** Personal banks are owner-only; project banks follow `canSeeProject`. An admin bypass never opens somebody else's personal memory. */

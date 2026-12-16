@@ -4,22 +4,20 @@ import type { AuditAction } from '@knowledge/contracts';
 import { AuditService } from '../auth/audit.service.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { StorageService } from '../storage/storage.service.js';
 import {
   MemoryAccessService,
   type MemoryCaller,
 } from './memory-access.service.js';
 import { isReservedBankId } from './memory-reserved.js';
 import { MemoryUnitsService } from './memory-units.service.js';
-import type { BankBodyDto, DispositionDto } from './memory.dto.js';
 import {
   DEFAULT_DISPOSITION,
   type BankConfigResponse,
-  type BankListResponse,
+  type BankPatch,
   type BankProfileResponse,
   type DeleteResponse,
   type Disposition,
-} from './memory-wire.js';
+} from './memory-service.types.js';
 
 const dispositionOf = (row: Pick<MemoryBank, 'disposition'>): Disposition => ({
   ...DEFAULT_DISPOSITION,
@@ -32,11 +30,10 @@ export function bankProfile(row: MemoryBank): BankProfileResponse {
     name: row.name,
     disposition: dispositionOf(row),
     mission: row.mission,
-    background: null,
   };
 }
 
-/** The Hindsight bank config keys this server keeps per bank (#993, #1157); any other is a 400 that names these. */
+/** The bank config keys this server keeps per bank (#993, #1157); any other is a 400 that names these. */
 export const BANK_CONFIG_KEYS = [
   'enable_observations',
   'reflect_mission',
@@ -111,9 +108,9 @@ function readStrategies(value: unknown): Prisma.InputJsonValue {
   return value as Prisma.InputJsonValue;
 }
 
-/** A config PATCH's updates, accepting both Hindsight's field and HINDSIGHT_API_* spellings. */
+/** A config PATCH's updates, in the stored field names. */
 export function readConfigUpdates(updates: Record<string, unknown>, current: MemoryBank): Prisma.MemoryBankUpdateInput {
-  const named = Object.entries(updates).map(([k, v]) => [k.replace(/^HINDSIGHT_API_/i, '').toLowerCase(), v] as const);
+  const named = Object.entries(updates).map(([k, v]) => [k.toLowerCase(), v] as const);
   const unknown = named.filter(([k]) => !(BANK_CONFIG_KEYS as readonly string[]).includes(k)).map(([k]) => k);
   if (unknown.length) throw new BadRequestException(t('error.memory.configKeyUnknown', { keys: unknown.join(', '), allowed: BANK_CONFIG_KEYS.join(', ') }));
   const data: Prisma.MemoryBankUpdateInput = {};
@@ -146,27 +143,16 @@ export function readConfigUpdates(updates: Record<string, unknown>, current: Mem
   return data;
 }
 
-/** What a bank body changes; a field the client left out is absent, so it is left as stored. */
-function changesOf(
-  dto: BankBodyDto,
-  current: Disposition,
-): Prisma.MemoryBankUpdateInput {
-  const mission = dto.reflect_mission ?? dto.mission ?? dto.background;
+/** What a patch changes; a field the client left out is absent, so it is left as stored. */
+function changesOf(dto: BankPatch, current: Disposition): Prisma.MemoryBankUpdateInput {
   const disposition: Disposition = {
-    skepticism:
-      dto.disposition_skepticism ??
-      dto.disposition?.skepticism ??
-      current.skepticism,
-    literalism:
-      dto.disposition_literalism ??
-      dto.disposition?.literalism ??
-      current.literalism,
-    empathy:
-      dto.disposition_empathy ?? dto.disposition?.empathy ?? current.empathy,
+    skepticism: dto.disposition?.skepticism ?? current.skepticism,
+    literalism: dto.disposition?.literalism ?? current.literalism,
+    empathy: dto.disposition?.empathy ?? current.empathy,
   };
   return {
     ...(dto.name != null ? { name: dto.name } : {}),
-    ...(mission != null ? { mission } : {}),
+    ...(dto.mission != null ? { mission: dto.mission } : {}),
     disposition: disposition as unknown as Prisma.InputJsonObject,
   };
 }
@@ -187,12 +173,12 @@ export class MemoryBanksService {
     private readonly access: MemoryAccessService,
     private readonly audit: AuditService,
     private readonly units: MemoryUnitsService,
-    private readonly storage: StorageService,
   ) {}
 
   /**
-   * One audit row for a write to a bank (#1168), under the bank's own id: the `target` its `…/audit-logs` reads.
-   * `params` holds the ids the request named and the operation, never memory text. Never throws, never awaited.
+   * One audit row for a write to a bank (#1168), under the bank's own id. `params`
+   * holds the ids the request named and the operation, never memory text. Never
+   * throws, never awaited.
    */
   recordWrite(
     workspaceId: string,
@@ -201,51 +187,6 @@ export class MemoryBanksService {
     entry: { action: AuditAction; params?: Record<string, unknown> },
   ): void {
     void this.audit.record({ workspaceId, actor, action: entry.action, params: entry.params ?? {}, target: bankId, ok: true });
-  }
-
-  async list(
-    caller: MemoryCaller,
-    query: { q?: string; limit?: number; offset?: number },
-  ): Promise<BankListResponse> {
-    const q = query.q?.trim();
-    const rows = await this.prisma.memoryBank.findMany({
-      where: {
-        workspaceId: caller.workspaceId,
-        ...(q
-          ? {
-              OR: [
-                { bankId: { contains: q, mode: 'insensitive' } },
-                { name: { contains: q, mode: 'insensitive' } },
-                { aliases: { some: { alias: { contains: q, mode: 'insensitive' } } } },
-              ],
-            }
-          : {}),
-      },
-      include: { aliases: true },
-      orderBy: { createdAt: 'asc' },
-    });
-    // ponytail: filtered and paged in memory, a workspace holds a handful of banks; page in SQL if one holds thousands.
-    const visible = await this.access.visible(caller.scope, rows);
-    const limit = query.limit ?? 100;
-    const offset = query.offset ?? 0;
-    const page = visible.slice(offset, offset + limit);
-    const counts = await this.units.counts(page.map((b) => b.id));
-    return {
-      banks: page.map((b) => ({
-        bank_id: b.bankId,
-        name: b.name,
-        disposition: dispositionOf(b),
-        mission: b.mission,
-        created_at: b.createdAt.toISOString(),
-        updated_at: b.updatedAt.toISOString(),
-        fact_count: counts.get(b.id) ?? 0,
-        display_alias: b.aliases.find((alias) => alias.primary)?.alias ?? null,
-        matched_aliases: q ? b.aliases.filter((alias) => alias.alias.toLowerCase().includes(q.toLowerCase())).map((alias) => alias.alias) : [],
-      })),
-      total: visible.length,
-      limit,
-      offset,
-    };
   }
 
   /**
@@ -276,8 +217,8 @@ export class MemoryBanksService {
   }
 
   /**
-   * The runtime's own bank (`agent:<key>:user:<id>`, `project:<id>`), by its id and never an alias,
-   * and only while the row still holds the identity the runtime gives it — a row someone else
+   * The runtime's own bank (`agent:<key>:user:<id>`, `project:<id>`), by its id, and only while
+   * the row still holds the identity the runtime gives it — a row someone else
    * created under that name (before ids were reserved) or rebound since is not it, and reads as null.
    * `create: true` is the one door that creates a reserved id.
    */
@@ -335,24 +276,11 @@ export class MemoryBanksService {
     }
   }
 
-  /** PUT: create or update. */
-  async put(
-    caller: MemoryCaller,
-    bankId: string,
-    dto: BankBodyDto,
-  ): Promise<BankProfileResponse> {
-    const existing = await this.access.find(caller, bankId);
-    const out = await this.update(existing ?? (await this.ensure(caller, bankId)), dto);
-    // A PUT that made the bank is audited as its creation alone (#1168).
-    if (existing) this.recordWrite(caller.workspaceId, caller.principal.userId, existing.bankId, { action: 'memory.bank_updated', params: { op: 'put' } });
-    return out;
-  }
-
   /** PATCH: update a bank that exists. */
   async patch(
     caller: MemoryCaller,
     bankId: string,
-    dto: BankBodyDto,
+    dto: BankPatch,
   ): Promise<BankProfileResponse> {
     return this.update(await this.access.bank(caller, bankId), dto);
   }
@@ -362,14 +290,6 @@ export class MemoryBanksService {
     bankId: string,
   ): Promise<BankProfileResponse> {
     return bankProfile(await this.access.bank(caller, bankId));
-  }
-
-  async setDisposition(
-    caller: MemoryCaller,
-    bankId: string,
-    disposition: DispositionDto,
-  ): Promise<BankProfileResponse> {
-    return this.update(await this.access.bank(caller, bankId), { disposition });
   }
 
   async config(
@@ -421,8 +341,6 @@ export class MemoryBanksService {
     ).map((u) => u.id);
     await this.prisma.memoryBank.delete({ where: { id: bank.id } });
     await this.units.dropVectors(bank.workspaceId, unitIds);
-    // Uploads and export archives (#1165); a failure leaves them to workspace teardown's purge.
-    await this.storage.purgePrefix(this.storage.memoryBankPrefix(bank.workspaceId, bank.id)).catch(() => undefined);
     void this.audit.record({
       workspaceId: caller.workspaceId,
       actor: caller.principal.userId,
@@ -440,7 +358,7 @@ export class MemoryBanksService {
 
   private async update(
     bank: MemoryBank,
-    dto: BankBodyDto,
+    dto: BankPatch,
   ): Promise<BankProfileResponse> {
     return bankProfile(
       await this.prisma.memoryBank.update({

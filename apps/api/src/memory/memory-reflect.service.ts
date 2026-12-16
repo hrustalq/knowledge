@@ -30,7 +30,7 @@ import {
   type ReflectMentalModel,
   type ReflectResponse,
   type TokenUsage,
-} from './memory-wire.js';
+} from './memory-service.types.js';
 
 export interface ReflectQuery extends Pick<
   RecallQuery,
@@ -157,7 +157,6 @@ const fact = (r: RecallResult) => ({
   occurred_end: r.occurred_end,
   mentioned_at: r.mentioned_at,
   document_id: r.document_id,
-  chunk_id: null,
   tags: r.tags,
   metadata: r.metadata,
 });

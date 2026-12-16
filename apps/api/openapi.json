@@ -237,19 +237,9 @@
                 "memory.bank_deleted",
                 "memory.bank_updated",
                 "memory.retained",
-                "memory.files_uploaded",
-                "memory.file_changed",
-                "memory.graph_changed",
                 "memory.memories_deleted",
-                "memory.document_updated",
-                "memory.document_deleted",
                 "memory.observations_cleared",
                 "memory.consolidation_requested",
-                "memory.alias_changed",
-                "memory.template_imported",
-                "memory.exported",
-                "memory.imported",
-                "memory.cloned",
                 "memory.mental_model_changed",
                 "memory.directive_changed",
                 "memory.operation_cancelled",
@@ -537,19 +527,9 @@
                 "memory.bank_deleted",
                 "memory.bank_updated",
                 "memory.retained",
-                "memory.files_uploaded",
-                "memory.file_changed",
-                "memory.graph_changed",
                 "memory.memories_deleted",
-                "memory.document_updated",
-                "memory.document_deleted",
                 "memory.observations_cleared",
                 "memory.consolidation_requested",
-                "memory.alias_changed",
-                "memory.template_imported",
-                "memory.exported",
-                "memory.imported",
-                "memory.cloned",
                 "memory.mental_model_changed",
                 "memory.directive_changed",
                 "memory.operation_cancelled",
@@ -821,19 +801,9 @@
                 "memory.bank_deleted",
                 "memory.bank_updated",
                 "memory.retained",
-                "memory.files_uploaded",
-                "memory.file_changed",
-                "memory.graph_changed",
                 "memory.memories_deleted",
-                "memory.document_updated",
-                "memory.document_deleted",
                 "memory.observations_cleared",
                 "memory.consolidation_requested",
-                "memory.alias_changed",
-                "memory.template_imported",
-                "memory.exported",
-                "memory.imported",
-                "memory.cloned",
                 "memory.mental_model_changed",
                 "memory.directive_changed",
                 "memory.operation_cancelled",
@@ -1112,19 +1082,9 @@
                 "memory.bank_deleted",
                 "memory.bank_updated",
                 "memory.retained",
-                "memory.files_uploaded",
-                "memory.file_changed",
-                "memory.graph_changed",
                 "memory.memories_deleted",
-                "memory.document_updated",
-                "memory.document_deleted",
                 "memory.observations_cleared",
                 "memory.consolidation_requested",
-                "memory.alias_changed",
-                "memory.template_imported",
-                "memory.exported",
-                "memory.imported",
-                "memory.cloned",
                 "memory.mental_model_changed",
                 "memory.directive_changed",
                 "memory.operation_cancelled",
@@ -49826,69 +49786,6 @@
       }
     },
     "/v1/memory/banks": {
-      "get": {
-        "operationId": "MemoryWebController_list",
-        "parameters": [
-          {
-            "name": "workspaceId",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "name": "Accept-Language",
-            "in": "header",
-            "required": false,
-            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "en",
-                "ru"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemoryBankListResponse"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "summary": "The memory banks of a workspace the caller may read, with their size and how to connect a client",
-        "tags": [
-          "memory"
-        ]
-      },
       "post": {
         "operationId": "MemoryApiController_createBank",
         "parameters": [
@@ -49952,57 +49849,17 @@
         "tags": [
           "memory"
         ]
-      }
-    },
-    "/v1/memory/banks/{id}/memories": {
+      },
       "get": {
-        "operationId": "MemoryWebController_units",
+        "operationId": "MemoryWebController_list",
         "parameters": [
           {
-            "name": "id",
+            "name": "workspaceId",
             "required": true,
-            "in": "path",
+            "in": "query",
             "schema": {
+              "format": "uuid",
               "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "required": false,
-            "in": "query",
-            "description": "Words the text contains: a memory's, an entity's name, type or observations, a file's path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "description": "At most 200; 50 when left out",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "offset",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "number"
-            }
-          },
-          {
-            "name": "type",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "world",
-                "experience",
-                "observation"
-              ]
             }
           },
           {
@@ -50025,7 +49882,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemoryUnitListResponse"
+                  "$ref": "#/components/schemas/MemoryBankListResponse"
                 }
               }
             }
@@ -50051,13 +49908,75 @@
             }
           }
         },
-        "summary": "A memory bank's facts and observations, newest first",
+        "summary": "The memory banks of a workspace the caller may read, with their size and how to connect a client",
         "tags": [
           "memory"
         ]
       }
     },
     "/v1/memory/banks/{id}": {
+      "get": {
+        "operationId": "MemoryApiController_bank",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryBankSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One memory bank: its size, project binding and last write",
+        "tags": [
+          "memory"
+        ]
+      },
       "patch": {
         "operationId": "MemoryWebController_update",
         "parameters": [
@@ -50190,285 +50109,6 @@
           }
         },
         "summary": "Delete a memory bank and everything it holds; `confirm` must be its bank id",
-        "tags": [
-          "memory"
-        ]
-      },
-      "get": {
-        "operationId": "MemoryApiController_bank",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Accept-Language",
-            "in": "header",
-            "required": false,
-            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "en",
-                "ru"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemoryBankSummary"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "summary": "One memory bank: its size, project binding and last write",
-        "tags": [
-          "memory"
-        ]
-      }
-    },
-    "/v1/memory/banks/{id}/memories/{memoryId}": {
-      "delete": {
-        "operationId": "MemoryWebController_deleteUnit",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "memoryId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Accept-Language",
-            "in": "header",
-            "required": false,
-            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "en",
-                "ru"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": ""
-          },
-          "4XX": {
-            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Delete one memory. A fact leaves the observations it supported; one left with no evidence goes too",
-        "tags": [
-          "memory"
-        ]
-      },
-      "get": {
-        "operationId": "MemoryApiController_memory",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "memoryId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Accept-Language",
-            "in": "header",
-            "required": false,
-            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "en",
-                "ru"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemoryUnitDetail"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "summary": "One memory of a bank in full",
-        "tags": [
-          "memory"
-        ]
-      }
-    },
-    "/v1/memory/banks/{id}/memories/{memoryId}/promote": {
-      "post": {
-        "operationId": "MemoryWebController_promote",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "memoryId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Accept-Language",
-            "in": "header",
-            "required": false,
-            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "en",
-                "ru"
-              ]
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PromoteMemoryDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CaptureResult"
-                }
-              }
-            }
-          },
-          "4XX": {
-            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          },
-          "5XX": {
-            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Propose a memory as a page: a capture, and so a merge request someone reviews. The memory stays in the bank",
         "tags": [
           "memory"
         ]
@@ -51099,6 +50739,141 @@
           }
         },
         "summary": "Run one consolidation pass: facts folded into observations with verbatim evidence",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/memories/{memoryId}": {
+      "get": {
+        "operationId": "MemoryApiController_memory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "memoryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryUnitDetail"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One memory of a bank in full",
+        "tags": [
+          "memory"
+        ]
+      },
+      "delete": {
+        "operationId": "MemoryWebController_deleteUnit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "memoryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete one memory. A fact leaves the observations it supported; one left with no evidence goes too",
         "tags": [
           "memory"
         ]
@@ -52967,6 +52742,191 @@
           }
         },
         "summary": "A bank's size: nodes by fact type, observations, documents, pending operations and consolidation",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/memories": {
+      "get": {
+        "operationId": "MemoryWebController_units",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Words the text contains",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "At most 200; 50 when left out",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "world",
+                "experience",
+                "observation"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryUnitListResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A memory bank's facts and observations, newest first",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/memories/{memoryId}/promote": {
+      "post": {
+        "operationId": "MemoryWebController_promote",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "memoryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoteMemoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureResult"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Propose a memory as a page: a capture, and so a merge request someone reviews. The memory stays in the bank",
         "tags": [
           "memory"
         ]
@@ -62234,83 +62194,6 @@
           "activeMs"
         ]
       },
-      "MemoryDispositionDto": {
-        "type": "object",
-        "properties": {
-          "skepticism": {
-            "type": "number",
-            "minimum": 1,
-            "maximum": 5,
-            "description": "Treat memories as claims, not facts"
-          },
-          "literalism": {
-            "type": "number",
-            "minimum": 1,
-            "maximum": 5
-          },
-          "empathy": {
-            "type": "number",
-            "minimum": 1,
-            "maximum": 5
-          }
-        },
-        "required": [
-          "skepticism",
-          "literalism",
-          "empathy"
-        ]
-      },
-      "UpdateMemoryBankDto": {
-        "type": "object",
-        "properties": {
-          "projectId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true,
-            "description": "The project whose restriction the bank follows, or null for the whole workspace"
-          },
-          "name": {
-            "type": "string",
-            "nullable": true
-          },
-          "mission": {
-            "type": "string",
-            "nullable": true,
-            "description": "What this bank is for"
-          },
-          "disposition": {
-            "$ref": "#/components/schemas/MemoryDispositionDto"
-          }
-        }
-      },
-      "PromoteMemoryDto": {
-        "type": "object",
-        "properties": {
-          "projectId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The project the page is proposed in"
-          },
-          "title": {
-            "type": "string",
-            "description": "The page title"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "gotcha",
-              "convention",
-              "howto"
-            ],
-            "description": "Which kind of note the page is written as"
-          }
-        },
-        "required": [
-          "projectId",
-          "title",
-          "kind"
-        ]
-      },
       "CreateMemoryBankDto": {
         "type": "object",
         "properties": {
@@ -62341,6 +62224,32 @@
         "required": [
           "workspaceId",
           "bankId"
+        ]
+      },
+      "MemoryDispositionDto": {
+        "type": "object",
+        "properties": {
+          "skepticism": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Treat memories as claims, not facts"
+          },
+          "literalism": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "empathy": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5
+          }
+        },
+        "required": [
+          "skepticism",
+          "literalism",
+          "empathy"
         ]
       },
       "MemoryBankProfileDto": {
@@ -62452,22 +62361,6 @@
           }
         }
       },
-      "MemoryRetainEntityDto": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string",
-            "description": "The entity's name as written"
-          },
-          "type": {
-            "type": "string",
-            "description": "The entity's type, e.g. `person`, `service`"
-          }
-        },
-        "required": [
-          "text"
-        ]
-      },
       "MemoryRetainItemDto": {
         "type": "object",
         "properties": {
@@ -62491,12 +62384,6 @@
             "type": "object",
             "additionalProperties": true,
             "description": "Client metadata, kept as strings"
-          },
-          "entities": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MemoryRetainEntityDto"
-            }
           },
           "tags": {
             "type": "array",
@@ -62861,24 +62748,8 @@
             ],
             "nullable": true
           },
-          "includeChunks": {
-            "type": "boolean",
-            "nullable": true
-          },
           "recallMaxTokens": {
             "type": "number",
-            "nullable": true
-          },
-          "recallChunksMaxTokens": {
-            "type": "number",
-            "nullable": true
-          },
-          "reflectSearchObservationsMaxTokens": {
-            "type": "number",
-            "nullable": true
-          },
-          "reflectSearchObservationsIncludeEntities": {
-            "type": "boolean",
             "nullable": true
           },
           "budget": {
@@ -63040,6 +62911,57 @@
             }
           }
         }
+      },
+      "UpdateMemoryBankDto": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The project whose restriction the bank follows, or null for the whole workspace"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "mission": {
+            "type": "string",
+            "nullable": true,
+            "description": "What this bank is for"
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/MemoryDispositionDto"
+          }
+        }
+      },
+      "PromoteMemoryDto": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The project the page is proposed in"
+          },
+          "title": {
+            "type": "string",
+            "description": "The page title"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "gotcha",
+              "convention",
+              "howto"
+            ],
+            "description": "Which kind of note the page is written as"
+          }
+        },
+        "required": [
+          "projectId",
+          "title",
+          "kind"
+        ]
       },
       "ApiErrorResponse": {
         "type": "object",
@@ -84293,12 +84215,6 @@
           "observations": {
             "type": "number"
           },
-          "entities": {
-            "type": "number"
-          },
-          "files": {
-            "type": "number"
-          },
           "lastWriteAt": {
             "type": "string",
             "nullable": true
@@ -84314,8 +84230,6 @@
           "projectId",
           "facts",
           "observations",
-          "entities",
-          "files",
           "lastWriteAt",
           "createdAt"
         ]
@@ -84715,24 +84629,8 @@
             ],
             "nullable": true
           },
-          "includeChunks": {
-            "type": "boolean",
-            "nullable": true
-          },
           "recallMaxTokens": {
             "type": "number",
-            "nullable": true
-          },
-          "recallChunksMaxTokens": {
-            "type": "number",
-            "nullable": true
-          },
-          "reflectSearchObservationsMaxTokens": {
-            "type": "number",
-            "nullable": true
-          },
-          "reflectSearchObservationsIncludeEntities": {
-            "type": "boolean",
             "nullable": true
           },
           "budget": {
@@ -84766,11 +84664,7 @@
           "excludeMentalModels",
           "excludeMentalModelIds",
           "tagsMatch",
-          "includeChunks",
           "recallMaxTokens",
-          "recallChunksMaxTokens",
-          "reflectSearchObservationsMaxTokens",
-          "reflectSearchObservationsIncludeEntities",
           "budget",
           "responseSchema",
           "keepTrace"
@@ -84956,8 +84850,8 @@
       "MemoryOperationStatus": {
         "type": "string",
         "enum": [
-          "pending",
-          "processing",
+          "queued",
+          "running",
           "completed",
           "failed",
           "cancelled",
@@ -85043,12 +84937,6 @@
           "type": {
             "type": "string"
           },
-          "entities": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "context": {
             "type": "string",
             "nullable": true
@@ -85094,7 +84982,6 @@
           "id",
           "text",
           "type",
-          "entities",
           "context",
           "occurredStart",
           "occurredEnd",
@@ -85355,12 +85242,6 @@
               "type": "string"
             }
           },
-          "entities": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "sourceMemoryIds": {
             "type": "array",
             "items": {
@@ -85397,7 +85278,6 @@
           "context",
           "documentId",
           "tags",
-          "entities",
           "sourceMemoryIds",
           "proofCount",
           "metadata",
@@ -85459,12 +85339,6 @@
               "type": "string"
             }
           },
-          "entities": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "proofCount": {
             "type": "number"
           },
@@ -85474,26 +85348,6 @@
           },
           "createdAt": {
             "type": "string"
-          },
-          "file": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "path": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "path"
-                ]
-              }
-            ],
-            "nullable": true
           }
         },
         "required": [
@@ -85502,11 +85356,9 @@
           "text",
           "context",
           "tags",
-          "entities",
           "proofCount",
           "occurredAt",
-          "createdAt",
-          "file"
+          "createdAt"
         ]
       },
       "MemoryUnitType": {

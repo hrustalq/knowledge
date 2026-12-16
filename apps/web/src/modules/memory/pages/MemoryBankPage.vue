@@ -190,23 +190,13 @@ const promoting = ref<MemoryUnitSummary | null>(null)
                 </p>
                 <p class="kn-measure text-sm break-words whitespace-pre-wrap">{{ m.text }}</p>
                 <p v-if="m.context" class="kn-measure text-xs break-words text-muted-foreground">{{ m.context }}</p>
-                <p v-if="m.entities.length || m.tags.length || m.file" class="text-caption break-words text-muted-foreground">
-                  <span v-if="m.entities.length">{{ m.entities.join(', ') }}</span>
-                  <span v-if="m.entities.length && m.tags.length"> · </span>
-                  <span v-if="m.tags.length" class="font-mono">{{ m.tags.join(' ') }}</span>
-                  <template v-if="m.file">
-                    <span v-if="m.entities.length || m.tags.length"> · </span>
-                    <span>{{ t('memory.bank.chunkOf', { path: m.file.path }) }}</span>
-                  </template>
-                </p>
+                <p v-if="m.tags.length" class="font-mono text-caption break-words text-muted-foreground">{{ m.tags.join(' ') }}</p>
               </div>
               <div v-if="canContribute" class="-my-1 flex shrink-0 items-start gap-0.5">
                 <Button size="icon" variant="ghost" class="size-8 text-muted-foreground" :aria-label="t('memory.promote.action')" :title="t('memory.promote.action')" @click="promoting = m">
                   <FileUp class="size-4" />
                 </Button>
-                <!-- A chunk of a memory-tool file deletes with its file (#1018); the delete route refuses it. -->
                 <Button
-                  v-if="!m.file"
                   size="icon"
                   variant="ghost"
                   class="size-8 text-muted-foreground hover:text-destructive"

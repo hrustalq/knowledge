@@ -169,23 +169,12 @@ jobs:
       - name: Build the API and the web
         run: bun run build --filter=@knowledge/api --filter=@knowledge/web
 
-      # The Hindsight wire (#986, #1000): the official client against the memory
-      # routes, on this job's Postgres, Redis and ArcadeDB. The spec boots its
-      # own app in-process with stub embeddings and a stubbed reflect model, so
-      # it reaches no provider. Before the processes below start, so nothing
-      # else is consuming the queues it uses.
-      - name: Hindsight compatibility
-        if: matrix.shard == 1
-        run: |
-          for i in $(seq 1 30); do curl -sf http://localhost:2480/api/v1/ready && break; sleep 2; done
-          bun run --filter @knowledge/api test:e2e hindsight-compat
-
       # Notes (#1507, phase 8.4). Two steps, because the filter is a substring of the file name:
       # `notes-` collects notes-audio (the 30-minute recording and its retention), notes-milestone (the
       # two-workspace audit and owner isolation), notes-mcp (the external key) and notes-off (the ceiling,
       # set before the import so it is its own process); `note-ingest` collects the signed-ingest spec,
       # whose name the `notes-` filter does not match. Both run before the worker/API/web processes
-      # start, like Hindsight above, so nothing else is consuming the queues they use. Not part of
+      # start, so nothing else is consuming the queues they use. Not part of
       # `make verify`: e2e needs infra, and these are the specs that need it.
       #
       # Serial files: notes-audio and notes-milestone each boot their own `note` queue consumer, and both
@@ -246,8 +235,8 @@ jobs:
             -v "$RUNNER_TEMP/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine
           # exec keeps $! the worker's own pid, so a worker that dies at start
           # (#983: a provider missing from WorkerModule) fails within one poll,
-          # in both waits: the schema can already exist (the Hindsight step
-          # creates it), so the first wait may end before the worker has died.
+          # in both waits: the schema can already exist, so the first wait may end
+          # before the worker has died.
           (cd apps/api && exec nohup node dist/worker.main.js > "$RUNNER_TEMP/worker.log" 2>&1) & WORKER=$!
           worker_alive() {
             kill -0 "$WORKER" 2>/dev/null && return

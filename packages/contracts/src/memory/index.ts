@@ -17,10 +17,6 @@ export interface MemoryBankSummary {
   projectId: string | null;
   facts: number;
   observations: number;
-  /** Entity rows the bank holds. */
-  entities: number;
-  /** Files the bank's memory-tool store holds. */
-  files: number;
   /** When a memory of this bank was last written; null while it holds none. */
   lastWriteAt: string | null;
   createdAt: string;
@@ -44,17 +40,10 @@ export interface MemoryUnitSummary {
   text: string;
   context: string | null;
   tags: string[];
-  entities: string[];
   /** An observation's supporting facts; a fact's own count is 1. */
   proofCount: number;
   occurredAt: string | null;
   createdAt: string;
-  /**
-   * The memory tool's file this memory is a chunk of (#1018), or null. A chunk
-   * is an index of the file, so it is not deleted on its own: the delete
-   * route refuses it (409) and the file is deleted instead.
-   */
-  file: { id: string; path: string } | null;
 }
 
 export interface MemoryUnitListResponse {
@@ -71,7 +60,6 @@ export interface MemoryUnitDetail {
   context: string | null;
   documentId: string;
   tags: string[];
-  entities: string[];
   /** The facts an observation stands on, by id; a fact is its own. */
   sourceMemoryIds: string[];
   proofCount: number;
@@ -165,7 +153,6 @@ export interface MemoryRecallResult {
   id: string;
   text: string;
   type: string;
-  entities: string[];
   context: string | null;
   occurredStart: string | null;
   occurredEnd: string | null;
@@ -262,11 +249,7 @@ export interface MemoryMentalModelTrigger {
   excludeMentalModels: boolean;
   excludeMentalModelIds: string[] | null;
   tagsMatch: MemoryTagsMatch | null;
-  includeChunks: boolean | null;
   recallMaxTokens: number | null;
-  recallChunksMaxTokens: number | null;
-  reflectSearchObservationsMaxTokens: number | null;
-  reflectSearchObservationsIncludeEntities: boolean | null;
   budget: MemoryReferenceBudget | null;
   responseSchema: Record<string, unknown> | null;
   keepTrace: boolean;
@@ -343,7 +326,7 @@ export interface MemoryDirectiveListResponse {
   offset: number;
 }
 
-export const MEMORY_OPERATION_STATUSES = ['pending', 'processing', 'completed', 'failed', 'cancelled', 'not_found'] as const;
+export const MEMORY_OPERATION_STATUSES = ['queued', 'running', 'completed', 'failed', 'cancelled', 'not_found'] as const;
 export type MemoryOperationStatus = (typeof MEMORY_OPERATION_STATUSES)[number];
 
 export interface MemoryOperation {

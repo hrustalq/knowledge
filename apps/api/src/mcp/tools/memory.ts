@@ -22,7 +22,7 @@ const MEMORY = 'Long-term memory: an agent’s own notes from earlier sessions. 
 /**
  * The `memory` toolset (#1764): the agent's own memory banks on the platform's
  * single MCP server, so no second MCP server is needed to give an agent memory.
- * The five tools name Hindsight's capabilities in this platform's shapes —
+ * The five tools expose memory in this platform's shapes —
  * `knowledge_retain_memory` (sync or `async`, tags, `documentId`, metadata),
  * `knowledge_recall_memory`, `knowledge_reflect_memory` (directives, mental
  * models, structured output), `knowledge_list_memories`,
@@ -65,11 +65,6 @@ export function registerMemoryTools(ctx: McpToolContext): void {
               timestamp: z.string().optional().describe('ISO 8601 time the event occurred, or "unset" for a timeless item. Defaults to now'),
               tags: z.array(z.string()).optional().describe('Tags to file this memory under; recall filters by them, e.g. "user:alice"'),
               metadata: z.record(z.string(), z.string()).optional().describe('Key-value metadata to attach'),
-              entities: z
-                .array(z.object({ text: z.string().max(120).describe('The entity’s name as written'), type: z.string().max(40).optional().describe('e.g. person, service') }))
-                .max(20)
-                .optional()
-                .describe('Entities this memory names'),
               observationScopes: z
                 .unknown()
                 .optional()
@@ -160,7 +155,7 @@ export function registerMemoryTools(ctx: McpToolContext): void {
     'knowledge_list_memories',
     {
       description:
-        `${MEMORY} A bank’s memories, newest first, with their type, tags, entities and when each occurred. ` +
+        `${MEMORY} A bank’s memories, newest first, with their type, tags and when each occurred. ` +
         'Unlike `knowledge_recall_memory` it ranks nothing: it pages through what a bank holds, optionally filtered by words the text contains.',
       inputSchema: {
         ...BANK,

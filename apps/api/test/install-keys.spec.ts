@@ -122,7 +122,7 @@ describe('the OAuth rendering of the client table', () => {
   it('carries no credential for a client that can sign in, and marks it', () => {
     const oauth = signedIn.filter((c) => c.oauth);
     expect(oauth.map((c) => c.id)).toEqual(keyed.filter((c) => c.signIn).map((c) => c.id));
-    expect(oauth.length).toBe(14);
+    expect(oauth.length).toBe(15);
     for (const c of oauth) {
       const text = `${c.command ?? ''}\n${c.config.code}`;
       expect(text, c.id).not.toMatch(/Authorization|Bearer|bearer|KNOWLEDGE_API_KEY|api-key|input:/);
@@ -131,6 +131,9 @@ describe('the OAuth rendering of the client table', () => {
     expect(signedIn.find((c) => c.id === 'opencode')!.config.code).not.toContain('"oauth"');
     expect(signedIn.find((c) => c.id === 'hermes')!.config.code).toContain('auth: oauth');
     expect(signedIn.find((c) => c.id === 'claude-desktop')!.config.code).toBe(url);
+    expect(JSON.parse(signedIn.find((c) => c.id === 'antigravity')!.config.code)).toEqual({
+      mcpServers: { knowledge: { serverUrl: url } },
+    });
   });
 
   it('keeps the key snippet for a client with no documented OAuth', () => {

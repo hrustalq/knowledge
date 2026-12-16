@@ -108,6 +108,9 @@ const json = (value: unknown) => JSON.stringify(value, null, 2)
  */
 const PROJECT: Record<string, { path: string; docs: string } | ProjectRefusal> = {
   'claude-code': { path: '.mcp.json', docs: 'https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json' },
+  // Antigravity 2.0 reads `.agents/mcp_config.json` in a workspace, but header
+  // environment expansion is undocumented: the config cannot be committed key-free.
+  antigravity: 'no-env-in-headers',
   cursor: { path: '.cursor/mcp.json', docs: 'https://cursor.com/docs/context/mcp' },
   kimi: { path: '.kimi-code/mcp.json', docs: 'https://www.kimi.com/code/docs/en/kimi-code-cli/customization/mcp.html' },
   pi: { path: '.pi/mcp.json', docs: 'https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md' },
@@ -193,6 +196,26 @@ function clientTable(input: McpClientInput, oauth: boolean): Omit<McpClientGuide
       note: 'codex',
       docs: 'https://developers.openai.com/codex/mcp',
       signIn: { command: `codex mcp login ${name}` },
+    },
+    {
+      // Antigravity 2.0 (App / CLI / IDE): global ~/.gemini/config/mcp_config.json,
+      // workspace .agents/mcp_config.json; remote servers use serverUrl + headers.
+      // Header environment expansion is undocumented, so a key is written inline
+      // (or the client signs in through /mcp).
+      id: 'antigravity',
+      name: 'Antigravity',
+      command: null,
+      config: {
+        path: '~/.gemini/config/mcp_config.json  ·  .agents/mcp_config.json',
+        lang: 'json',
+        code: json({ mcpServers: { [name]: { serverUrl: url, ...header(literal) } } }),
+      },
+      skillDir: SKILL_DIRS.agents,
+      usesEnv: false,
+      captureKit: null,
+      note: 'antigravity',
+      docs: 'https://antigravity.google/docs/mcp/',
+      signIn: { command: '/mcp' },
     },
     {
       id: 'gemini',

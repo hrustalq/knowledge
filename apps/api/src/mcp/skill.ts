@@ -3,7 +3,9 @@ import { MCP_TOOLSET_KEYS, SKILL_NAME } from '@knowledge/contracts';
 import type { ApiKeyScope, McpToolset, McpToolSummary, PublishMode, WorkspaceRole } from '@knowledge/contracts';
 import { CAPTURE_TOOLS, authoringOf } from './mcp-tools.js';
 import { TOOLSET_SKILLS, cell, joinSections, skillSections, type SkillSection } from './skill-sections.js';
-import { PUT_FN } from './installer-shell.js';
+import { SKILL_STACK_VERSION, STACK_MARKER, renderSkillStackInstaller } from '@knowledge/setup/skill-installer';
+
+export { SKILL_STACK_VERSION, STACK_MARKER, renderSkillStackInstaller };
 
 /** knowledge_whoami's answer — also the "your access" table in the skill. */
 export interface McpWhoami {
@@ -263,11 +265,7 @@ function hostOf(url: string): string {
   }
 }
 
-/** Bumped when the stack's layout changes. */
-export const SKILL_STACK_VERSION = 1;
 export const STACK_CORE_SKILL = 'knowledge-core';
-/** In every stack skill, and what the installer looks for before it replaces or removes a folder. */
-export const STACK_MARKER = 'knowledge-skill-stack';
 
 export interface StackSkill {
   /** Lowercase-hyphenated, and the name of its folder: opencode and VS Code require the two to match. */
@@ -342,52 +340,4 @@ ${marker}`,
       };
     }),
   ];
-}
-
-/**
- * A POSIX shell script that installs `skills` under a client's skills
- * directory: `curl … /skills/install?dir=… | sh`. It writes one folder per
- * skill, replaces only a folder an earlier run wrote (it holds the marker),
- * and removes a stack skill this caller is no longer offered. A folder of the
- * same name that it did not write is left alone and reported.
- */
-export function renderSkillStackInstaller(skills: readonly StackSkill[], dir: string, sourceUrl: string): string {
-  const eof = 'KNOWLEDGE_SKILL_EOF';
-  const names = skills.map((skill) => skill.name);
-  const body = skills.map((skill) => {
-    if (skill.content.split('\n').includes(eof)) throw new Error(`skill stack: ${skill.name} contains the heredoc delimiter`);
-    return [
-      `if [ -e "$dir/${skill.name}" ] && ! ours "$dir/${skill.name}"; then`,
-      `  echo "  skipped ${skill.name}: $dir/${skill.name} exists and this installer did not write it" >&2`,
-      `else`,
-      `  mkdir -p "$dir/${skill.name}"`,
-      `  put "$dir/${skill.name}/SKILL.md" ${skill.name} <<'${eof}'\n${skill.content.replace(/\n$/, '')}\n${eof}`,
-      `fi`,
-    ].join('\n');
-  });
-  return `#!/bin/sh
-# Knowledge skill stack v${SKILL_STACK_VERSION}: ${names.length} skills.
-# Fetched from ${sourceUrl}
-# Run it again to update. KNOWLEDGE_SKILLS_DIR overrides the directory.
-set -eu
-dir="\${KNOWLEDGE_SKILLS_DIR:-${dir.replace(/^~/, '$HOME')}}"
-mkdir -p "$dir"
-echo "Installing the knowledge skill stack into $dir"
-ours() { [ -f "$1/SKILL.md" ] && grep -q '${STACK_MARKER}' "$1/SKILL.md"; }
-${PUT_FN}
-
-# A stack skill from an earlier run that this connection is no longer offered.
-for old in "$dir"/knowledge-*; do
-  [ -d "$old" ] || continue
-  case " ${names.join(' ')} " in *" \${old##*/} "*) continue ;; esac
-  if ours "$old"; then
-    rm -rf "$old"
-    echo "  removed \${old##*/}"
-  fi
-done
-
-${body.join('\n\n')}
-
-echo "Done. Start a new session to load the skills."
-`;
 }

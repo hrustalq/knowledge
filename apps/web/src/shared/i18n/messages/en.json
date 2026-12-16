@@ -5742,7 +5742,8 @@
         "pi": "pi reads the key from the variable named by --bearer-token-env-var; the file form expands the variable in the header. Check with `pi mcp list`. A repository's .pi/mcp.json is ignored until the project is trusted: start pi there once, or pass --approve. The file form keeps knowledge_whoami and knowledge_context out of pi's tool search (toolExposure \"direct\"), so a ticket starts with them; `pi mcp add` cannot set that, so add the toolExposure block to the file after it.",
         "omp": "Oh My Pi expands environment variables in headers. Use ~/.omp/agent/mcp.json, not the older ~/.omp/mcp.json, then run `/mcp reload` and `/mcp list` in a session.",
         "hermes": "Hermes expands the variable from your environment or ~/.hermes/.env. Run `/reload-mcp` in a chat after editing. Install Hermes with its MCP extra (`pipx install 'hermes-agent[mcp]'`): without it the server fails with “mcp.client.streamable_http is not available”.",
-        "http": "Any MCP client that speaks Streamable HTTP works: POST JSON-RPC with the bearer header. This call answers who the key acts as — a quick way to test a key."
+        "http": "Any MCP client that speaks Streamable HTTP works: POST JSON-RPC with the bearer header. This call answers who the key acts as — a quick way to test a key.",
+        "antigravity": "The Antigravity CLI's /mcp menu signs this server in through your browser. Antigravity does not document environment expansion in headers, so with a key the config holds it inline (or use the custom connector / return from Settings → AI → Connect AI). Restart Antigravity after editing mcp_config.json, and trust a workspace before its .agents/hooks.json runs."
       },
       "oauthNotes": {
         "claudeCode": "No --header: Claude Code signs in itself. Run `/mcp` in a session, pick knowledge and choose Authenticate; your browser opens. `claude -p` and the SDK cannot sign in: give those an API key.",

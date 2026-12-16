@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ConnectorCapabilities, ConnectorKind } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import { htmlToMarkdown } from '../../import/parsers/html-to-markdown.js';
 import { t } from '../../i18n/t.js';
 import { markdownToStorageFormat } from './markdown-to-html.js';
@@ -126,13 +127,13 @@ export class ConfluenceAdapter implements ConnectorAdapter {
   }
 
   private toRef(base: string, page: ConfluencePage): ExternalRef {
-    return {
+    return definedProperties({
       externalId: page.id,
       title: page.title,
       url: this.pageUrl(base, page.id),
       version: page.version ? String(page.version.number) : undefined,
-      ...(page.parentId ? { parentExternalId: String(page.parentId) } : {}),
-    };
+      parentExternalId: page.parentId ? String(page.parentId) : undefined,
+    });
   }
 
   async fetch(ctx: ConnectorContext, ref: ExternalRef): Promise<ExternalDocument> {

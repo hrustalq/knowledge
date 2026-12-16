@@ -3,6 +3,7 @@ import { readCapped } from '../../common/read-capped.js';
 import { Injectable } from '@nestjs/common';
 import { load as parseYaml } from 'js-yaml';
 import { webCrawls, type ApiSpecKind, type ApiSpecSyntax, type ConnectorCapabilities, type ConnectorKind } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import { t } from '../../i18n/t.js';
 import { extractSource, isHtmlBody, isMarkdownBody } from '../source-recipe.js';
 import { crawlScope, foldUrl, inScope, pageLinks, pathParents, sitemapLocs } from '../web-crawl.js';
@@ -118,7 +119,10 @@ export class WebAdapter implements ConnectorAdapter {
 
   async fetch(ctx: ConnectorContext, ref: ExternalRef): Promise<ExternalDocument> {
     const kept = this.take(ctx, ref.externalId);
-    if (kept) return { ...kept, ref: { ...ref, ...(kept.ref.version ? { version: kept.ref.version } : {}), url: kept.ref.url ?? ref.url } };
+    if (kept) {
+      const nextRef = definedProperties({ ...ref, version: kept.ref.version || undefined, url: kept.ref.url ?? ref.url });
+      return { ...kept, ref: nextRef };
+    }
     return this.read(ctx, ref);
   }
 
@@ -213,13 +217,13 @@ export class WebAdapter implements ConnectorAdapter {
   private async request(ctx: ConnectorContext, ref: ExternalRef): Promise<ExternalDocument> {
     const url = ref.url ?? ref.externalId;
     const known = readValidators(ref.knownVersion);
-    const headers: Record<string, string> = {
+    const headers: Record<string, string> = definedProperties({
       accept: 'text/markdown, text/x-markdown, text/html;q=0.9, application/json;q=0.8, application/yaml;q=0.8, text/plain;q=0.8',
       'user-agent': WEB_SOURCE_USER_AGENT,
-      ...(known.etag ? { 'if-none-match': known.etag } : {}),
-      ...(known.lastModified ? { 'if-modified-since': known.lastModified } : {}),
+      'if-none-match': known.etag || undefined,
+      'if-modified-since': known.lastModified || undefined,
       ...credentialHeaders(ctx.credential),
-    };
+    });
     let res: Response;
     try {
       res = await connectorFetch(url, { headers, signal: this.signal(ctx), redirect: 'follow' }, ctx);
@@ -238,7 +242,7 @@ export class WebAdapter implements ConnectorAdapter {
     const body = new TextDecoder().decode(read.bytes);
 
     const version = writeValidators(res.headers.get('etag'), res.headers.get('last-modified'));
-    const nextRef: ExternalRef = { ...ref, url, ...(version ? { version } : {}) };
+    const nextRef: ExternalRef = definedProperties({ ...ref, url, version: version || undefined });
     const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
 
     // An OpenAPI/AsyncAPI document (phase 4): stored as written, never through a recipe, so no `source`.
@@ -325,10 +329,10 @@ function readValidators(version: string | undefined): { etag?: string; lastModif
   if (!version) return {};
   try {
     const parsed = JSON.parse(version) as { etag?: unknown; lastModified?: unknown };
-    return {
-      ...(typeof parsed.etag === 'string' ? { etag: parsed.etag } : {}),
-      ...(typeof parsed.lastModified === 'string' ? { lastModified: parsed.lastModified } : {}),
-    };
+    return definedProperties({
+      etag: typeof parsed.etag === 'string' ? parsed.etag : undefined,
+      lastModified: typeof parsed.lastModified === 'string' ? parsed.lastModified : undefined,
+    });
   } catch {
     return {};
   }

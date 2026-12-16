@@ -174,11 +174,12 @@ export function repoSubdir(ctx: ConnectorContext): string {
 }
 
 export function githubHeaders(ctx: ConnectorContext): Record<string, string> {
-  return {
+  const headers: Record<string, string> = {
     accept: 'application/vnd.github+json',
     'user-agent': 'knowledge-connector',
-    ...(ctx.credential ? { authorization: `Bearer ${ctx.credential}` } : {}),
   };
+  if (ctx.credential) headers.authorization = `Bearer ${ctx.credential}`;
+  return headers;
 }
 
 export function gitlabHeaders(ctx: ConnectorContext): Record<string, string> {

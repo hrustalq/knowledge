@@ -189,13 +189,12 @@ export function buildRepoMap(files: Map<string, Uint8Array>, options: RepoMapOpt
   const modules = all.slice(0, Math.max(1, maxModules));
 
   const rootManifest = manifestByDir.get(subdir) ?? manifestByDir.get('') ?? null;
-  const overviewPaths = [
-    ...manifests.map((m) => m.path),
-    ...(readmePath ? [readmePath] : []),
-    // The module list itself: adding or removing a module changes the hub even
-    // when no manifest did.
-    ...modules.map((m) => m.path),
-  ].sort();
+  const overviewPaths = manifests.map((m) => m.path);
+  if (readmePath) overviewPaths.push(readmePath);
+  // The module list itself: adding or removing a module changes the hub even
+  // when no manifest did.
+  overviewPaths.push(...modules.map((m) => m.path));
+  overviewPaths.sort();
 
   return {
     modules,

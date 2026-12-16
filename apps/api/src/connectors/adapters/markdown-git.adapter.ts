@@ -5,6 +5,8 @@ import { safeJson } from '../webhook-payload.js';
 import { verifyRepoDelivery } from '../drift/pull-request-delivery.js';
 import { safeFetch } from '../../common/safe-fetch.js';
 import type { ConnectorCapabilities, ConnectorKind } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
+import { when } from '@knowledge/utils/when';
 import { t } from '../../i18n/t.js';
 import {
   blobUrl,
@@ -87,7 +89,7 @@ export class MarkdownGitAdapter implements ConnectorAdapter {
         `${files.size} markdown file(s)` +
         (specs.size ? `, ${specs.size} API spec(s)` : '') +
         (pushable ? '' : ' — this host is pull-only'),
-      ...(suggestions.length ? { apiSpecSuggestions: suggestions } : {}),
+      ...definedProperties({ apiSpecSuggestions: when(suggestions.length > 0, suggestions) }),
     };
   }
 
@@ -135,19 +137,19 @@ export class MarkdownGitAdapter implements ConnectorAdapter {
     for (const path of childPathsOf(dir, files)) {
       const spec = specs.get(path);
       if (spec) {
-        yield { ...specRef(ctx, spec, branch), ...(parent ? { parentExternalId: parent.externalId } : {}) };
+        yield definedProperties({ ...specRef(ctx, spec, branch), parentExternalId: parent?.externalId });
         continue;
       }
       const bytes = files.get(path)!;
-      yield {
+      yield definedProperties({
         externalId: path,
         title: titleFor(path, bytes),
         url: blobUrl(ctx, path, branch),
         version: hashBytes(bytes),
-        ...(parent ? { parentExternalId: parent.externalId } : {}),
+        parentExternalId: parent?.externalId,
         // An index file's directory may hold more; a plain leaf never does.
         hasChildren: isIndexPath(path) && childPathsOf(dirOf(path), files).length > 0,
-      };
+      });
     }
   }
 
@@ -215,7 +217,7 @@ export class MarkdownGitAdapter implements ConnectorAdapter {
           method: 'PUT',
           headers: { ...githubHeaders(ctx), 'content-type': 'application/json' },
           signal: ctx.signal,
-          body: JSON.stringify({ message, content, branch, ...(sha ? { sha } : {}) }),
+          body: JSON.stringify({ message, content, branch, sha }),
         }, ctx)
       ).json()) as { content?: { sha?: string; html_url?: string } };
 
@@ -352,7 +354,9 @@ export function dirOf(path: string): string {
 /** The file that makes a directory a page rather than a transparent folder. */
 function indexNamesFor(dir: string): string[] {
   const base = dir.slice(dir.lastIndexOf('/') + 1);
-  return ['README.md', 'readme.md', 'index.md', ...(base ? [`${base}.md`] : [])];
+  const names = ['README.md', 'readme.md', 'index.md'];
+  if (base) names.push(`${base}.md`);
+  return names;
 }
 
 /** Is this path its own directory's index file? */

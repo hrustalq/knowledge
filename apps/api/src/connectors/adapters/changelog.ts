@@ -76,8 +76,12 @@ export function classifyCommits(commits: RepoCommit[], opts: ClassifyOptions): R
     if (parsed?.breaking) sources.push('conventional-commit');
     if (number !== null && opts.labelled.has(number)) sources.push('label');
 
+    let group: ReleaseEntry['group'] = 'other';
+    if (sources.length > 0) group = 'breaking';
+    else if (parsed) group = GROUP_BY_TYPE[parsed.type] ?? 'other';
+
     const entry: ReleaseEntry = {
-      group: sources.length > 0 ? 'breaking' : parsed ? (GROUP_BY_TYPE[parsed.type] ?? 'other') : 'other',
+      group,
       // The request number is the link; it is not part of what changed.
       text: (parsed?.description ?? subjectLine).replace(/\s*\(#\d+\)\s*$/, '').slice(0, 200),
       scope: parsed?.scope ?? null,

@@ -179,9 +179,9 @@ function readNest(root: Node, file: string, out: FileRoutes): void {
   for (const cls of root.descendantsOfType(['class_declaration', 'abstract_class_declaration'])) {
     if (!cls) continue;
     // `@Controller() export class X` hangs the decorator on the export statement.
-    const decorators = [...cls.namedChildren, ...(cls.parent?.type === 'export_statement' ? cls.parent.namedChildren : [])].filter(
-      (n): n is Node => n?.type === 'decorator',
-    );
+    const children = [...cls.namedChildren];
+    if (cls.parent?.type === 'export_statement') children.push(...cls.parent.namedChildren);
+    const decorators = children.filter((n): n is Node => n?.type === 'decorator');
     const calls = decorators.map(decoratorCall);
     const controller = calls.find((d) => d?.name === 'Controller');
     if (!controller || calls.some((d) => d?.name === 'ApiExcludeController')) continue;

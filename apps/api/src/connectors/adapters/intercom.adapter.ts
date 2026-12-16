@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { ConnectorCapabilities, ConnectorKind } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import { t } from '../../i18n/t.js';
 import {
   ConnectorRequestError,
@@ -99,11 +100,11 @@ export class IntercomAdapter implements ConnectorAdapter {
     return {
       item: {
         externalId: String(conversation.id),
-        actor: {
+        actor: definedProperties({
           externalId: String(author.id),
-          ...(author.name ? { name: author.name } : {}),
-          ...(author.email ? { email: author.email } : {}),
-        },
+          name: author.name || undefined,
+          email: author.email || undefined,
+        }),
       },
     };
   }
@@ -120,15 +121,13 @@ export class IntercomAdapter implements ConnectorAdapter {
       throw err;
     }
     const opening = conversation.source;
-    const parts = [
-      ...(opening?.author?.id && opening.author.type !== 'bot'
-        ? [{ authorId: String(opening.author.id), html: opening.body, at: conversation.created_at }]
-        : []),
-      // ponytail: the parts the conversation returns (Intercom caps them at 500); page if longer threads get harvested
-      ...(conversation.conversation_parts?.conversation_parts ?? [])
-        .filter((p) => SPOKEN_PARTS.has(p.part_type ?? '') && p.author?.id && p.author.type !== 'bot')
-        .map((p) => ({ authorId: String(p.author!.id), html: p.body, at: p.created_at })),
-    ];
+    // ponytail: the parts the conversation returns (Intercom caps them at 500); page if longer threads get harvested
+    const parts = (conversation.conversation_parts?.conversation_parts ?? [])
+      .filter((p) => SPOKEN_PARTS.has(p.part_type ?? '') && p.author?.id && p.author.type !== 'bot')
+      .map((p) => ({ authorId: String(p.author!.id), html: p.body, at: p.created_at }));
+    if (opening?.author?.id && opening.author.type !== 'bot') {
+      parts.unshift({ authorId: String(opening.author.id), html: opening.body, at: conversation.created_at });
+    }
     const messages = parts
       .map((p) => ({ authorId: p.authorId, text: intercomText(p.html), at: new Date((p.at ?? 0) * 1000) }))
       .filter((m) => m.text)

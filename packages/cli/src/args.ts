@@ -25,6 +25,50 @@ const FLAGS: Record<string, FlagKind> = {
   'keep-config': 'boolean',
   help: 'boolean',
   version: 'boolean',
+  // memory (#1783), memory hooks and `memory import|revoke`
+  memory: 'string',
+  bank: 'string',
+  query: 'string',
+  before: 'string',
+  file: 'string',
+  stdin: 'boolean',
+  tag: 'multi',
+  tags: 'multi',
+  type: 'string',
+  q: 'string',
+  limit: 'string',
+  offset: 'string',
+  'max-tokens': 'string',
+  'include-facts': 'boolean',
+  context: 'string',
+  'document-id': 'string',
+  'update-mode': 'string',
+  async: 'boolean',
+  mission: 'string',
+  name: 'string',
+  skepticism: 'string',
+  literalism: 'string',
+  empathy: 'string',
+  observations: 'string',
+  'reflect-mission': 'string',
+  'observations-mission': 'string',
+  'max-observations': 'string',
+  'consolidation-tokens': 'string',
+  'consolidation-tokens-per-observation': 'string',
+  strategies: 'string',
+  scope: 'string',
+  title: 'string',
+  kind: 'string',
+  priority: 'string',
+  content: 'string',
+  active: 'string',
+  id: 'string',
+  'source-query': 'string',
+  trigger: 'string',
+  mode: 'string',
+  confirm: 'string',
+  detail: 'string',
+  status: 'string',
 };
 
 export interface Flags {
@@ -49,6 +93,49 @@ export interface Flags {
   keepConfig?: boolean;
   help?: boolean;
   version?: boolean;
+  memory?: string;
+  bank?: string;
+  query?: string;
+  before?: string;
+  file?: string;
+  stdin?: boolean;
+  tag?: string[];
+  tags?: string[];
+  type?: string;
+  q?: string;
+  limit?: string;
+  offset?: string;
+  maxTokens?: string;
+  includeFacts?: boolean;
+  context?: string;
+  documentId?: string;
+  updateMode?: string;
+  async?: boolean;
+  mission?: string;
+  name?: string;
+  skepticism?: string;
+  literalism?: string;
+  empathy?: string;
+  observations?: string;
+  reflectMission?: string;
+  observationsMission?: string;
+  maxObservations?: string;
+  consolidationTokens?: string;
+  consolidationTokensPerObservation?: string;
+  strategies?: string;
+  scope?: string;
+  title?: string;
+  kind?: string;
+  priority?: string;
+  content?: string;
+  active?: string;
+  id?: string;
+  sourceQuery?: string;
+  trigger?: string;
+  mode?: string;
+  confirm?: string;
+  detail?: string;
+  status?: string;
 }
 
 export interface Parsed {

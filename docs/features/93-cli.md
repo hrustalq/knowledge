@@ -4,7 +4,7 @@ Issue [#1781](https://github.com/hrustalq/knowledge/issues/1781) — issue 2 of 
 Connect AI milestone ([#1784](https://github.com/hrustalq/knowledge/issues/1784)
 shipped the shared engine; [#1782](https://github.com/hrustalq/knowledge/issues/1782)
 is the web wizard and [#1783](https://github.com/hrustalq/knowledge/issues/1783)
-the memory subcommands and hooks).
+ships the memory subcommands and hooks — see below).
 
 **Status: shipped.** One published package, `@knowledge/cli`, binary `knowledge`:
 a cross-harness, cross-OS, re-runnable way to connect an AI client to a
@@ -36,7 +36,8 @@ with `npx @knowledge/cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 | `knowledge doctor [--json]` | Config file (exists, 0600), server reachability (`/healthz`), auth (`/v1/me`), connection (`/v1/mcp/connection`), the key in use (scope, workspace pin), memory availability, and per harness the installed MCP entry and URL, the skill stamp and the capture kit version. Non-zero exit when any check fails, for CI. |
 | `knowledge uninstall [--harness …] [--keep-config]` | Removes exactly what the ledger says the CLI wrote: a marked file, the MCP entry it merged in, the TOML table it upserted, the hook entries that run its script, the `.git/info/exclude` lines. Leaves everything it did not write. |
 | `knowledge config` / `profile` | `list`, `use <name>`, `get <key>`, `set <key> <value>`, `path`. Profiles carry `url`, `workspaceId`, `projectId`, `bankId`, `apiKey` and `defaults.*`. `apiKey` reads back masked. |
-| `knowledge hook <event>` | Runtime a harness hook entry calls (`session-start`, `stop`, `session-end`, `pre-compact`): reads the hook's JSON on stdin, resolves the profile and dispatches to a handler. Handlers land with [#1783](https://github.com/hrustalq/knowledge/issues/1783); it always exits 0 and prints nothing when an event has no handler, so a broken CLI can never wedge a session. |
+| `knowledge memory …` | The whole `/v1/memory` surface (#1783): `banks list\|create\|get\|bind\|delete`, `profile`, `settings`, `retain`, `recall`, `reflect`, `consolidate`, `memories list\|show\|forget\|promote\|history`, `forget <id>`, `observations list\|scopes\|delete`, `mental-models`, `directives`, `operations`, `stats`, plus `import <path>` (a `memory.jsonl`, a `memories/`/`memory-bank/` folder, or a bounded `CLAUDE.md`/`AGENTS.md` extract as a loop of ≤100-item retains) and `revoke --query\|--before` (list → confirm → delete). `--bank` else the profile's `bankId` else `default`. |
+| `knowledge hook <event>` | Runtime a harness hook entry calls (`session-start`, `stop`, `session-end`, `pre-compact`): reads the hook's JSON on stdin, resolves the profile and runs the event under the profile's `defaults.memory` mode — `auto` recalls and injects memories at session start and retains a bounded digest (≤ 4000 chars, newest transcript messages) as `session:<harness>:<id>` at stop/session-end/pre-compact; `nudge` prints a one-line reminder; `off` does nothing. Always exits 0 so a broken CLI can never wedge a session. |
 | `knowledge version` / `--version` | CLI version (from the package, stamped at build) and the server product version when a profile is configured and reachable. |
 
 ### Flags
@@ -45,8 +46,11 @@ with `npx @knowledge/cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 `--os macos|linux|windows` (auto-detected from `process.platform`), `--knowledge
 all|workspace|project`, `--workspace <id>`, `--project <id>`, `--mcp global|project`,
 `--hooks global|project`, `--skills global|project`, `--skill stack|single`,
-`--kit yes|no`, `--auth env|flag|prompt|browser`, `--api-key`, `--yes`,
-`--dry-run`, `--force`, `--json`, `--keep-config`, `--help`.
+`--kit yes|no`, `--memory auto|nudge|off`, `--auth env|flag|prompt|browser`, `--api-key`, `--yes`,
+`--dry-run`, `--force`, `--json`, `--keep-config`, `--help`; `memory` adds `--bank`,
+`--query`, `--before`, `--file`, `--stdin`, `--tag`, `--type`, `--limit`/`--offset`,
+`--document-id`, `--context`, `--name`/`--mission`/`--title`/`--kind`/`--content` and the
+resource flags.
 
 `--dry-run` writes nothing at all — not a harness file, not the config, not the
 ledger. `--json` prints one JSON document on stdout and moves the human lines to
@@ -70,7 +74,7 @@ version 1:
       "bankId": "…",               // memory bank (#1783)
       "apiKey": "kn_…",            // never written when it came from the environment
       "harnesses": ["claude-code", "codex"],
-      "defaults": { "os": "macos", "knowledge": "workspace", "mcp": "global", "skills": "global", "hooks": "project", "skill": "stack", "kit": true }
+      "defaults": { "os": "macos", "knowledge": "workspace", "mcp": "global", "skills": "global", "hooks": "project", "skill": "stack", "kit": true, "memory": "nudge" }
     }
   },
   "installs": [
@@ -136,8 +140,18 @@ render. The CLI adds the filesystem side:
   settings, for Claude Code, Cursor and Codex. Project scope (the default) writes
   into the repository and is committable; `--hooks global` puts it under the
   harness's home directory and points the hook command at `$HOME` — Claude Code
-  only, since Codex and Cursor have no global hooks (`no-global-hooks`). Memory
-  hooks arrive with [#1783](https://github.com/hrustalq/knowledge/issues/1783).
+  only, since Codex and Cursor have no global hooks (`no-global-hooks`).
+- **Memory hooks** (`--memory auto|nudge|off`, default `nudge`; `init` always
+  asks) — #1783. `knowledge-memory.sh` and `knowledge-memory.ps1` (neither holds
+  a URL or a key; they call `knowledge hook <event> --harness <id>`) plus the
+  entries merged into the harness settings for Claude Code (global, project),
+  Antigravity (global, project) and Codex (project only), registering the form
+  for the target OS. The entries sit beside the capture kit's and a re-run
+  converges. Refused with the reason when the key is not workspace-pinned
+  (`memory-key-unpinned`), is limited to MCP toolsets
+  (`memory-key-toolset-limited`), the server offers no memory toolset
+  (`memory-not-offered`), or the harness has no memory hooks
+  (`memory-hooks-unsupported`). Ledger part `memory-hooks`.
 - **Project-scope per-user files** (the skill stack, future hooks) also get a
   line in `.git/info/exclude` under a `# knowledge CLI — per-user generated files
   (not for commit)` header, so they stay out of `git status` without touching
@@ -163,6 +177,7 @@ Checks (`--json` carries the same list as `{ id, status, message, details }`):
 | `mcp:<harness>:<scope>` | the installed config has our entry and it points at the server's MCP URL (fail on missing/other URL) |
 | `skills:<harness>:<scope>` | every installed skill file exists and carries the server's current stamp (fail on drift) |
 | `kit:<harness>:<scope>` | the installed hook script's kit version equals `connection.skill.kitVersion` (fail on drift) |
+| `memory-hooks:<harness>:<scope>` | the installed memory hook scripts exist and the harness settings carry our entries for every event the harness supports, matching the profile's memory mode (fail on a missing entry, warn when mode is `off` and hooks are still installed) |
 
 Exit code 1 when any check is `fail`; warnings never fail. A harness named with
 `--harness` that has no ledger entries reports `warn: not installed`.
@@ -193,21 +208,19 @@ through **npm trusted publishing** (OIDC, no stored token) with `--provenance`.
 - `fileops.spec.ts` — JSON/TOML merge planning (add / unchanged / replace /
   unreadable) and unmerge.
 - `config.spec.ts` — 0600, schema, env overrides, dotted keys, paths.
-- `hooks.spec.ts` — the hook runtime's never-throw contract.
+- `hooks.spec.ts` — the hook runtime's never-throw contract and the memory handlers: nudge / auto / off, injected context capped, the bounded session digest, transcript parsing, retained document id and update modes.
+- `hook-install.spec.ts` — the memory hook plan: shell and PowerShell scripts, merged entries beside the capture kit's Stop hook, convergence, per-harness scopes and every refusal reason.
+- `memory.spec.ts` — route mapping for every `knowledge memory` subcommand, `import` sources and caps, and `revoke`'s list → confirm → delete.
 
 `apps/web/src/entities/access/model/cli-handshake.spec.ts` — only a loopback
 callback is accepted and the POST reports delivery.
 
 ## Deliberate deferrals
 
-- **Memory subcommands and hooks** — `knowledge memory …` and the hook handlers
-  are [#1783](https://github.com/hrustalq/knowledge/issues/1783); this issue ships
-  the `hook` runtime skeleton and its contract.
 - **The Connect wizard's multi-harness/OS/scope answers** —
   [#1782](https://github.com/hrustalq/knowledge/issues/1782). This issue adds only
   the `cli_callback` handshake to the existing wizard.
-- **`--hooks global` writes only the capture kit**; global hooks for other
-  harnesses are refused by their descriptors and nothing else installs there
-  yet.
+- **`--hooks global` writes the capture kit and the memory hooks**; global hooks
+  for the other harnesses are refused by their descriptors.
 - **`uninstall` acts for the active profile** (or `--profile`), not every profile
   in the config at once.

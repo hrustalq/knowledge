@@ -10,8 +10,12 @@ import {
 import { STACK_MARKER } from '@knowledge/setup/skill-installer';
 import { harnessOf, HARNESS_IDS, type HarnessDescriptor, type HarnessScope, type Os } from '@knowledge/setup/harness';
 import { planFiles, resolveScopeTarget, scopeTarget, type PlannedFile } from '@knowledge/setup/plan';
-import type { LedgerPart } from './config.js';
+import type { LedgerPart, MemoryHookMode } from './config.js';
 import { CliError } from './errors.js';
+import { planMemoryHooks, type MemoryHookKey } from './hook-install.js';
+import type { PlannedChange, Refusal } from './plan-types.js';
+
+export type { PlannedChange, Refusal } from './plan-types.js';
 import { absolutePlannedPath, displayPlannedPath, homeDir } from './paths.js';
 
 /** What a harness's files are drawn from: the server's skill and capture-kit renders. */
@@ -19,31 +23,6 @@ export interface ContentProvider {
   skillStack(dir: 'claude' | 'agents'): Promise<{ path: string; content: string }[]>;
   skill(): Promise<string>;
   captureKit(client: CaptureKitClient): Promise<CaptureKitResponse>;
-}
-
-/** One file the CLI would write, and how it must be written. */
-export interface PlannedChange {
-  harness: string;
-  part: LedgerPart;
-  scope: HarnessScope;
-  /** Portable spelling shown in reports and stored in the ledger: `~/.claude.json` or `.mcp.json`. */
-  path: string;
-  absPath: string;
-  action: 'write' | 'merge-json' | 'upsert-toml';
-  /** The full desired content, or the patch/snippet a merge applies. */
-  content: string;
-  /** Proves a `write` file is ours (checked before replacing or deleting it). */
-  marker: string | null;
-  executable: boolean;
-  repoRoot: string | null;
-  skillStamp: string | null;
-  kitVersion: number | null;
-}
-
-export interface Refusal {
-  part: LedgerPart;
-  scope: HarnessScope;
-  reason: string;
 }
 
 export interface HarnessPlan {
@@ -67,6 +46,10 @@ export interface HarnessPlanOptions {
   hooks?: HarnessScope | null;
   skill?: 'stack' | 'single';
   kit?: boolean;
+  /** Memory hooks (#1783): `off` installs none. */
+  memory?: MemoryHookMode | null;
+  key?: MemoryHookKey | null;
+  profileWorkspaceId?: string | null;
   repoRoot: string | null;
   env?: NodeJS.ProcessEnv;
 }
@@ -169,7 +152,28 @@ export async function planHarness(opts: HarnessPlanOptions): Promise<HarnessPlan
   }
 
   await planKit(harness, opts, result);
+  planMemory(harness, opts, result);
   return result;
+}
+
+/** The memory hook files and settings entries for this harness, or the refusal that names why not. */
+function planMemory(harness: HarnessDescriptor, opts: HarnessPlanOptions, result: HarnessPlan): void {
+  if (!opts.memory || opts.memory === 'off') return;
+  const plan = planMemoryHooks({
+    harness: harness.id,
+    os: opts.os,
+    mode: opts.memory,
+    scope: opts.hooks ?? 'project',
+    repoRoot: opts.repoRoot,
+    ...(opts.env ? { env: opts.env } : {}),
+    key: opts.key ?? null,
+    profileWorkspaceId: opts.profileWorkspaceId ?? null,
+    memoryOffered: opts.connection.tools.some((t) => t.toolset === 'memory'),
+    memoryNotOfferedReason: opts.connection.notOffered.find((n) => n.toolset === 'memory')?.reason ?? null,
+  });
+  result.changes.push(...plan.changes);
+  result.refused.push(...plan.refused);
+  result.notes.push(...plan.notes);
 }
 
 /**

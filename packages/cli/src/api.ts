@@ -52,23 +52,25 @@ export class ApiClient {
     this.timeoutMs = opts.timeoutMs ?? 15_000;
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  /** One JSON call; `timeoutMs` overrides the client's default for a slow route (reflect, consolidate). */
+  async request<T>(method: string, path: string, body?: unknown, opts: { timeoutMs?: number } = {}): Promise<T> {
     let res: Response;
+    const budget = opts.timeoutMs ?? this.timeoutMs;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), budget);
     try {
       res = await this.fetchImpl(`${this.base}${path}`, {
         method,
         headers: {
           accept: 'application/json',
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-          ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}),
+          ...this.authHeaders(),
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: controller.signal,
       });
     } catch (err) {
-      const reason = (err as Error).name === 'AbortError' ? `timed out after ${this.timeoutMs}ms` : (err as Error).message;
+      const reason = (err as Error).name === 'AbortError' ? `timed out after ${budget}ms` : (err as Error).message;
       throw new ApiError(`cannot reach ${this.base}: ${reason}`, 0);
     } finally {
       clearTimeout(timer);
@@ -89,16 +91,16 @@ export class ApiClient {
   private async requestText(path: string): Promise<string> {
     let res: Response;
     try {
-      res = await this.fetchImpl(`${this.base}${path}`, {
-        headers: {
-          ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}),
-        },
-      });
+      res = await this.fetchImpl(`${this.base}${path}`, { headers: this.authHeaders() });
     } catch (err) {
       throw new ApiError(`cannot reach ${this.base}: ${(err as Error).message}`, 0);
     }
     if (!res.ok) throw new ApiError(`GET ${path} → ${res.status}${errorDetail(await res.text().catch(() => ''))}`, res.status);
     return res.text();
+  }
+
+  private authHeaders(): Record<string, string> {
+    return this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {};
   }
 
   /** `GET /healthz`: the public liveness probe. */

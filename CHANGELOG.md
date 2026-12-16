@@ -23,6 +23,21 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **Memory banks are now reachable from the CLI, with harness hooks that recall and retain for you.**
+  `knowledge memory …` covers the whole `/v1/memory` API (banks, profile, settings, retain, recall, reflect,
+  consolidate, memories, observations, mental models, directives, operations, stats) and adds two local
+  workflows: `knowledge memory import <path>` turns an existing `memory.jsonl`, a `memories/` or
+  `memory-bank/` folder, or a bounded `CLAUDE.md`/`AGENTS.md` extract into a loop of retains (≤100 items per
+  request; `--dry-run` sends nothing), and `knowledge memory revoke --query|--before` lists the matches, asks
+  for confirmation, then deletes them. `knowledge install --memory auto|nudge|off` (interactive `init` asks;
+  default `nudge`) installs harness hook entries for Claude Code, Antigravity and Codex (project only) that
+  call `knowledge hook <event>`: `auto` recalls and injects memories at session start and retains a bounded
+  session digest at session end or before compaction, `nudge` only reminds the agent, `off` installs none;
+  memory hooks are refused with the reason when the API key is unpinned or limited to MCP toolsets, or the
+  server offers no memory toolset. `knowledge doctor` reports installed memory hooks against the profile's
+  mode. The generated MCP skill now covers hooks, choosing a bank, the forget/revoke rule and promoting a
+  memory to a page. Every plain TypeScript package now carries an `oxlint` lint script against a shared
+  root config. (#1783)
 - **The chat shows how full the model's context window is, and refuses a turn that would not fit.** A
   small ring beside the model picker rises with the thread's use of the window, and its hover/focus popup
   gives used, window, remaining tokens and the model; it turns amber from 80% and red at 100%. The window

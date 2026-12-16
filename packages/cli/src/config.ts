@@ -14,6 +14,16 @@ export const DEFAULT_PROFILE = 'default';
 
 export type KnowledgeScope = 'all' | 'workspace' | 'project';
 
+/** How the installed memory hooks behave (#1783): act, nudge the agent, or stay off. */
+export const MEMORY_HOOK_MODES = ['auto', 'nudge', 'off'] as const;
+export type MemoryHookMode = (typeof MEMORY_HOOK_MODES)[number];
+
+/** The memory hook mode a profile carries; `nudge` when it carries none (#1783). */
+export function memoryModeOf(profile: Profile): MemoryHookMode {
+  const mode = profile.defaults?.memory;
+  return mode && (MEMORY_HOOK_MODES as readonly string[]).includes(mode) ? mode : 'nudge';
+}
+
 export interface InstallDefaults {
   os?: Os;
   knowledge?: KnowledgeScope;
@@ -22,6 +32,7 @@ export interface InstallDefaults {
   skills?: HarnessScope;
   skill?: 'stack' | 'single';
   kit?: boolean;
+  memory?: MemoryHookMode;
 }
 
 export interface Profile {
@@ -38,7 +49,7 @@ export interface Profile {
   defaults?: InstallDefaults;
 }
 
-export type LedgerPart = 'mcp' | 'skills' | 'hooks' | 'kit';
+export type LedgerPart = 'mcp' | 'skills' | 'hooks' | 'kit' | 'memory-hooks';
 
 export interface LedgerEntry {
   profile: string;
@@ -159,7 +170,7 @@ export function resolveProfile(
 
 /** The profile as stored (no environment overrides) so a save never persists one. */
 export function storedProfile(cfg: ConfigFile, name: string): Profile {
-  return { ...(cfg.profiles[name] ?? {}) };
+  return { ...cfg.profiles[name] };
 }
 
 export function putProfile(cfg: ConfigFile, name: string, profile: Profile): void {

@@ -61,6 +61,19 @@ the provider listed a price; the create-provider request carries that price onto
 first model, so one Save stores connection, model and price together. The post-save
 fetch dialog shows the same name and price per row.
 
+**OpenCode has two provider kinds (#1761).** `opencode` dials the pay-as-you-go
+Console API at `https://opencode.ai/inference/openai/v1`; `opencode-go` dials the
+Go subscription at `https://opencode.ai/inference/go/openai/v1`. Both are
+OpenAI-compatible chat endpoints whose `PROVIDER_DEFAULTS` name the base URL and
+a default model, so adding one asks only for a key. Go refuses inference without
+`x-opencode-session` (400 `MissingSessionID`), so `AssistantClient.clientFor`
+sends a per-client `ses_…` header as `defaultHeaders` when the resolved kind is
+`opencode-go` — the client cache key includes the kind so a client built for
+another kind cannot carry the wrong header or drop it. Model discovery is the
+same `GET {baseUrl}/models`: both lists answer in the opencode/models.dev shape
+(and Go's `go` monthly-limit block is ignored), so picking a model shows its
+list price the same way.
+
 **Everything pins a model.** Purpose routes (chat and agent turns, background review
 and suggestion, the worker's relation extraction, decisions), agents and threads hold
 an `ai_models` id. Resolution is `resolveFor(workspaceId, purpose, ...pins)`,

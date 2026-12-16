@@ -3476,7 +3476,9 @@
       "none",
       "openai-compatible",
       "deepseek",
-      "gen-api"
+      "gen-api",
+      "opencode",
+      "opencode-go"
     ]
   },
   "AiProviderKind": {
@@ -3484,7 +3486,9 @@
     "enum": [
       "openai-compatible",
       "deepseek",
-      "gen-api"
+      "gen-api",
+      "opencode",
+      "opencode-go"
     ]
   },
   "AiProviderStatus": {

@@ -206,6 +206,8 @@ describe('providerHost', () => {
   it('names the endpoint a row dials, falling back to the kind', () => {
     expect(providerHost('http://localhost:11434/v1', 'openai-compatible')).toBe('localhost:11434')
     expect(providerHost(null, 'gen-api')).toBe('proxy.gen-api.ru')
+    expect(providerHost(null, 'opencode')).toBe('opencode.ai')
+    expect(providerHost(null, 'opencode-go')).toBe('opencode.ai')
     expect(providerHost('', 'openai-compatible')).toBeNull()
     expect(providerHost('not a url', 'openai-compatible')).toBe('not a url')
   })

@@ -24,6 +24,8 @@ const { t } = useI18n()
 const KIND_LABELS: Record<Exclude<AiProvider, 'none' | 'openai-compatible'>, string> = {
   deepseek: 'DeepSeek',
   'gen-api': 'GenAPI',
+  opencode: 'OpenCode API',
+  'opencode-go': 'OpenCode Go',
 }
 
 const kindLabel = computed(() => {

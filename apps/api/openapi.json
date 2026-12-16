@@ -56254,7 +56254,9 @@
               "none",
               "openai-compatible",
               "deepseek",
-              "gen-api"
+              "gen-api",
+              "opencode",
+              "opencode-go"
             ],
             "nullable": true
           },
@@ -56494,7 +56496,9 @@
             "enum": [
               "openai-compatible",
               "deepseek",
-              "gen-api"
+              "gen-api",
+              "opencode",
+              "opencode-go"
             ]
           },
           "baseUrl": {
@@ -56580,7 +56584,9 @@
             "enum": [
               "openai-compatible",
               "deepseek",
-              "gen-api"
+              "gen-api",
+              "opencode",
+              "opencode-go"
             ]
           },
           "baseUrl": {
@@ -56626,7 +56632,9 @@
             "enum": [
               "openai-compatible",
               "deepseek",
-              "gen-api"
+              "gen-api",
+              "opencode",
+              "opencode-go"
             ],
             "description": "Ask the connection the admin is typing, before it is saved (#1760). Ignored when providerId is given."
           },
@@ -66546,7 +66554,9 @@
           "none",
           "openai-compatible",
           "deepseek",
-          "gen-api"
+          "gen-api",
+          "opencode",
+          "opencode-go"
         ]
       },
       "AiProviderKind": {
@@ -66554,7 +66564,9 @@
         "enum": [
           "openai-compatible",
           "deepseek",
-          "gen-api"
+          "gen-api",
+          "opencode",
+          "opencode-go"
         ]
       },
       "AiProviderStatus": {

@@ -21,6 +21,10 @@ import { Type } from 'class-transformer';
 import { MAX_DEFINITION_CHARS, MAX_TERM_CHARS } from '../glossary/glossary.dto.js';
 import {
   MODEL_TIERS,
+  AI_PROVIDERS,
+  AI_PROVIDER_KINDS,
+  type AiProvider,
+  type AiProviderKind,
   type ModelTier,
   AGENT_CAPABILITIES,
   AGENT_LEARNING_MAX_CHARS,
@@ -72,11 +76,11 @@ export class UpdateAiSettingsDto {
   @IsUUID()
   workspaceId!: string;
 
-  @ApiPropertyOptional({ enum: ['none', 'openai-compatible', 'deepseek', 'gen-api'], type: String, nullable: true })
+  @ApiPropertyOptional({ enum: AI_PROVIDERS, type: String, nullable: true })
   @IsOptional()
   @NULLABLE<UpdateAiSettingsDto>('provider')
-  @IsIn(['none', 'openai-compatible', 'deepseek', 'gen-api'])
-  provider?: 'none' | 'openai-compatible' | 'deepseek' | 'gen-api' | null;
+  @IsIn(AI_PROVIDERS)
+  provider?: AiProvider | null;
 
   @ApiPropertyOptional({ type: String, nullable: true, example: 'https://api.deepseek.com' })
   @IsOptional()
@@ -435,9 +439,9 @@ export class CreateAiProviderDto {
   @MaxLength(120, { message: vmsg('maxLength') })
   name!: string;
 
-  @ApiProperty({ enum: ['openai-compatible', 'deepseek', 'gen-api'] })
-  @IsIn(['openai-compatible', 'deepseek', 'gen-api'])
-  provider!: 'openai-compatible' | 'deepseek' | 'gen-api';
+  @ApiProperty({ enum: AI_PROVIDER_KINDS })
+  @IsIn(AI_PROVIDER_KINDS)
+  provider!: AiProviderKind;
 
   @ApiPropertyOptional({ type: String, nullable: true, example: 'https://api.deepseek.com' })
   @IsOptional()
@@ -533,10 +537,10 @@ export class UpdateAiProviderDto {
   @MaxLength(120, { message: vmsg('maxLength') })
   name?: string;
 
-  @ApiPropertyOptional({ enum: ['openai-compatible', 'deepseek', 'gen-api'] })
+  @ApiPropertyOptional({ enum: AI_PROVIDER_KINDS })
   @IsOptional()
-  @IsIn(['openai-compatible', 'deepseek', 'gen-api'])
-  provider?: 'openai-compatible' | 'deepseek' | 'gen-api';
+  @IsIn(AI_PROVIDER_KINDS)
+  provider?: AiProviderKind;
 
   @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
@@ -598,12 +602,12 @@ export class DiscoverAiModelsDto {
   providerId?: string;
 
   @ApiPropertyOptional({
-    enum: ['openai-compatible', 'deepseek', 'gen-api'],
+    enum: AI_PROVIDER_KINDS,
     description: 'Ask the connection the admin is typing, before it is saved (#1760). Ignored when providerId is given.',
   })
   @IsOptional()
-  @IsIn(['openai-compatible', 'deepseek', 'gen-api'])
-  provider?: 'openai-compatible' | 'deepseek' | 'gen-api';
+  @IsIn(AI_PROVIDER_KINDS)
+  provider?: AiProviderKind;
 
   @ApiPropertyOptional({ type: String, nullable: true, description: 'With provider: the base URL typed. Empty means the provider default.' })
   @IsOptional()

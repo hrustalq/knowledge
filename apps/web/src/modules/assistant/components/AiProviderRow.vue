@@ -24,6 +24,8 @@ const { t } = useI18n()
 const KIND_LABELS: Record<Exclude<AiProvider, 'none' | 'openai-compatible'>, string> = {
   deepseek: 'DeepSeek',
   'gen-api': 'GenAPI',
+  opencode: 'OpenCode API',
+  'opencode-go': 'OpenCode Go',
 }
 
 const kindLabel = computed(() => {
@@ -101,7 +103,7 @@ const keyLabel = computed(() => {
           {{ keyLabel }}
         </span>
       </p>
-      <p v-else class="text-muted-foreground mt-0.5 text-xs">{{ t('ai.providerRow.noneHint') }}</p>
+      <p v-else class="text-muted-foreground mt-0.5 text-xs">{{ t(row.assistantOff ? 'ai.providerRow.noneHint' : 'ai.providerRow.noneIdle') }}</p>
     </div>
 
     <div v-if="canManage" class="col-start-2 -ml-2 flex flex-wrap items-center gap-0.5 @lg:col-start-3 @lg:-mt-1 @lg:ml-0">

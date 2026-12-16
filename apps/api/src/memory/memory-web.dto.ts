@@ -1,10 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { CAPTURE_TITLE_MAX_CHARS, MEMORY_PROMOTE_KINDS, MEMORY_UNIT_TYPES, type MemoryPromoteKind, type MemoryUnitType } from '@knowledge/contracts';
 import { vmsg } from '../common/validation.js';
 
-/** This platform's own memory routes (#994), for the web. The Hindsight-shaped bodies are in memory.dto.ts. */
+/** This platform's own memory routes (#994), for the web. */
 
 export class MemoryBanksQueryDto {
   @ApiProperty({ format: 'uuid' })
@@ -12,9 +12,9 @@ export class MemoryBanksQueryDto {
   workspaceId!: string;
 }
 
-/** A page of a bank's memories, entities or files. */
+/** A page of a bank's memories. */
 export class MemoryPageQueryDto {
-  @ApiPropertyOptional({ description: 'Words the text contains: a memory\'s, an entity\'s name, type or observations, a file\'s path' })
+  @ApiPropertyOptional({ description: 'Words the text contains' })
   @IsOptional()
   @IsString()
   @MaxLength(200, { message: vmsg('maxLength') })
@@ -47,13 +47,6 @@ export class DeleteMemoryBankQueryDto {
   @ApiProperty({ description: 'The bank id, typed: a delete without it is refused' })
   @IsString()
   confirm!: string;
-}
-
-export class BindMemoryBankDto {
-  @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'The project whose restriction the bank follows, or null for the whole workspace' })
-  @ValidateIf((_, value) => value !== null)
-  @IsUUID()
-  projectId!: string | null;
 }
 
 export class PromoteMemoryDto {

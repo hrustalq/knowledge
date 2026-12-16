@@ -47,6 +47,33 @@ never removes a model, and a repeat never duplicates or resets one: `createMany`
 also create a first model and route chat, review and extraction to it in one transaction;
 **Make default** on any existing model row sets those same three routes in one save.
 
+**Discovery carries an aggregator's price (#1760).** The answer is descriptors
+(`AiDiscoveredModel`), not bare codes: `parseModelList` reads the opencode / models.dev
+shape — `name`, `limit.context` / `limit.output`, `cost.text.input.price`,
+`cost.text.output.price`, `cost.text.input.cache.read`, per 1M tokens in USD — and
+leaves out whatever an upstream did not send rather than guessing. The add-provider
+dialog's **Fetch models** asks the connection the admin is typing, before it is saved:
+`POST /v1/ai/models/discover` takes `provider`, `baseUrl` and `apiKey` in place of
+`providerId`, dials that one request through the same URL guard and `safeFetch` a save
+does, and stores nothing — the typed key is write-only, never returned or logged.
+Picking a model from the list fills the code and prefills the three price inputs when
+the provider listed a price; the create-provider request carries that price onto its
+first model, so one Save stores connection, model and price together. The post-save
+fetch dialog shows the same name and price per row.
+
+**OpenCode has two provider kinds (#1761).** `opencode` dials the pay-as-you-go
+Console API at `https://opencode.ai/inference/openai/v1`; `opencode-go` dials the
+Go subscription at `https://opencode.ai/inference/go/openai/v1`. Both are
+OpenAI-compatible chat endpoints whose `PROVIDER_DEFAULTS` name the base URL and
+a default model, so adding one asks only for a key. Go refuses inference without
+`x-opencode-session` (400 `MissingSessionID`), so `AssistantClient.clientFor`
+sends a per-client `ses_…` header as `defaultHeaders` when the resolved kind is
+`opencode-go` — the client cache key includes the kind so a client built for
+another kind cannot carry the wrong header or drop it. Model discovery is the
+same `GET {baseUrl}/models`: both lists answer in the opencode/models.dev shape
+(and Go's `go` monthly-limit block is ignored), so picking a model shows its
+list price the same way.
+
 **Everything pins a model.** Purpose routes (chat and agent turns, background review
 and suggestion, the worker's relation extraction, decisions), agents and threads hold
 an `ai_models` id. Resolution is `resolveFor(workspaceId, purpose, ...pins)`,
@@ -81,7 +108,11 @@ route at a model of a provider that is off lands on the default's own model), an
 provider's Test tests that provider, on a model members can use, then any of its models,
 then its kind's default. `useDefault` on `POST settings/test` asks for the default config
 even while chat is routed elsewhere. A provider's result is stored on its row; the
-default's lasts as long as the page.
+default's lasts as long as the page. A workspace with no default and no routing opens
+the add-provider dialog with **Use for all work** ticked (#1759); that box only writes
+the three routes — the resolver tries a route before the inline config, so `provider`
+stays `none` — and once every purpose is routed the default row reads as idle rather
+than as the reason the assistant is off.
 
 **A price belongs to a model.** Prices are per 1M tokens in a currency
 (`COST_CURRENCIES`), set in a model's dialog, and in the provider's dialog for the
@@ -240,7 +271,9 @@ skills and plugins; **Test connection** needs `AssistantClient`.
 `POST /v1/ai/plugins/:id/test`; `GET /v1/ai/usage`, `/usage/logs`, `/usage/me`,
 `GET /v1/ai/budgets`, `PUT/DELETE /v1/ai/budgets/:userId`;
 `GET/POST /v1/ai/providers`, `PATCH/DELETE /v1/ai/providers/:id`;
-`GET/POST /v1/ai/models`, `PATCH/DELETE /v1/ai/models/:id`, `POST /v1/ai/models/discover`,
+`GET/POST /v1/ai/models`, `PATCH/DELETE /v1/ai/models/:id`, `POST /v1/ai/models/discover`
+(a saved provider, the default config, or an unsaved connection the add-provider dialog
+is typing),
 and `GET /v1/ai/models/choices` (viewer — code and provider name only, never
 endpoints or credentials). `PATCH /v1/assistant/threads/:id` takes `modelId`. The
 `WorkspaceSource` values `ai-skill`, `ai-plugin`, `ai-provider` and `ai-model` resolve

@@ -5,6 +5,7 @@ import {
   DEFAULT_ROW_ID,
   groupModels,
   IMPLICIT_MODEL_ID,
+  noDefaultYet,
   parsePrice,
   providerHost,
   type ProviderRow,
@@ -117,6 +118,20 @@ describe('buildProviderRows', () => {
     expect(row).toMatchObject({ enabled: false, models: [], host: null, key: { source: 'missing' } })
   })
 
+  // #1759: adding the first provider with "use for all work" routes everything away
+  // from the default, and the row must not call the assistant disabled over it.
+  it('calls the assistant off only while some purpose falls to an unset default', () => {
+    const unset = settings({ provider: 'none', hasApiKey: false, model: '' })
+    const all = { chat: 'm1', review: 'm1', extraction: 'm1', decision: null }
+    expect(buildProviderRows(unset, [], [])[0]!.assistantOff).toBe(true)
+    expect(buildProviderRows({ ...unset, routing: all }, [profile()], [model()])[0]!.assistantOff).toBe(false)
+    expect(buildProviderRows({ ...unset, routing: { ...all, review: null } }, [profile()], [model()])[0]!.assistantOff).toBe(true)
+    expect(buildProviderRows({ ...unset, routing: all }, [profile({ enabled: false })], [model({ available: false })])[0]!.assistantOff).toBe(
+      true,
+    )
+    expect(buildProviderRows(unset, [profile()], [model()])[1]!.assistantOff).toBe(false)
+  })
+
   it('says where a key comes from', () => {
     const stored = settings({ sources: { ...env, apiKey: 'db' }, apiKeyHint: '…1234' } as never)
     expect(buildProviderRows(stored, [], [])[0]!.key).toEqual({ source: 'stored', hint: '…1234' })
@@ -162,6 +177,17 @@ describe('buildProviderRows', () => {
   })
 })
 
+describe('noDefaultYet', () => {
+  it('ticks "use for all work" only while the workspace serves nothing', () => {
+    const routing = { chat: null, review: null, extraction: null, decision: null }
+    expect(noDefaultYet(settings({ provider: 'none', routing }))).toBe(true)
+    expect(noDefaultYet(settings())).toBe(false)
+    for (const purpose of ['chat', 'review', 'extraction', 'decision'] as const) {
+      expect(noDefaultYet(settings({ provider: 'none', routing: { ...routing, [purpose]: 'm1' } }))).toBe(false)
+    }
+  })
+})
+
 describe('groupModels', () => {
   const luna = model()
   const off = model({ id: 'm2', providerId: 'p2', providerName: 'Off', available: false })
@@ -180,6 +206,8 @@ describe('providerHost', () => {
   it('names the endpoint a row dials, falling back to the kind', () => {
     expect(providerHost('http://localhost:11434/v1', 'openai-compatible')).toBe('localhost:11434')
     expect(providerHost(null, 'gen-api')).toBe('proxy.gen-api.ru')
+    expect(providerHost(null, 'opencode')).toBe('opencode.ai')
+    expect(providerHost(null, 'opencode-go')).toBe('opencode.ai')
     expect(providerHost('', 'openai-compatible')).toBeNull()
     expect(providerHost('not a url', 'openai-compatible')).toBe('not a url')
   })

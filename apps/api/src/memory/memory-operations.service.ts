@@ -11,16 +11,12 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { MemoryConsolidationService } from './memory-consolidation.service.js';
 import { readObservationScopes, type RetainItem } from './memory-facts.js';
 import { MemoryMentalModelsService } from './memory-mental-models.service.js';
-import { MemoryManagementService } from './memory-management.service.js';
 import { maskItems, MemoryRetainService } from './memory-retain.service.js';
 import { MemoryProducer } from './memory.producer.js';
-import type { CancelOperationResponse, ConsolidationResponse, OperationResponse, OperationStatusResponse, OperationsListResponse } from './memory-wire.js';
+import type { MemoryOperationStatus } from '@knowledge/contracts';
+import type { CancelOperationResponse, ConsolidationResponse, OperationResponse, OperationStatusResponse, OperationsListResponse } from './memory-service.types.js';
 
-/** Our row status, as Hindsight names it on the wire. */
-const WIRE_STATUS = { queued: 'pending', running: 'processing', completed: 'completed', failed: 'failed', cancelled: 'cancelled' } as const;
-type Status = keyof typeof WIRE_STATUS;
-const ROW_STATUS = Object.fromEntries(Object.entries(WIRE_STATUS).map(([row, wire]) => [wire, row])) as Record<string, Status>;
-const wireStatus = (row: Pick<MemoryOperation, 'status'>) => WIRE_STATUS[row.status as Status] ?? 'failed';
+type Status = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 
 /** A queued row this old has outlived any honest queue delay: its job is taken for lost and enqueued again. */
 const LOST_JOB_MS = 2 * 60_000;
@@ -34,17 +30,14 @@ const NO_PAYLOAD = { payload: true } as const;
 function operation(row: Omit<MemoryOperation, 'payload'>): OperationResponse {
   return {
     id: row.id,
-    task_type: row.type,
     operation_id: row.id,
     operation_type: row.type,
     items_count: row.itemsCount,
-    document_id: null,
     created_at: row.createdAt.toISOString(),
     updated_at: row.updatedAt.toISOString(),
-    status: wireStatus(row),
+    status: row.status as MemoryOperationStatus,
     error_message: row.error,
     retry_count: Math.max(0, row.attempts - 1),
-    next_retry_at: row.notBefore?.toISOString() ?? null,
   };
 }
 
@@ -68,7 +61,6 @@ export class MemoryOperationsService {
     private readonly retainer: MemoryRetainService,
     private readonly consolidation: MemoryConsolidationService,
     private readonly mentalModels: MemoryMentalModelsService,
-    private readonly management: MemoryManagementService,
     private readonly producer: MemoryProducer,
     config: ConfigService<Env, true>,
   ) {
@@ -159,14 +151,7 @@ export class MemoryOperationsService {
   private async execute(row: MemoryOperation & { bank: MemoryBank }): Promise<void> {
     if (row.type === 'consolidation') return this.runConsolidation(row);
     if (row.type !== 'retain') {
-      try {
-        const result = await this.management.execute(row);
-        await this.settle(row.id, { status: 'completed', payload: [], result: result ?? Prisma.DbNull });
-      } catch (e) {
-        this.logger.warn(`Memory operation ${row.id} failed: ${(e as Error).message}`);
-        await this.settle(row.id, { status: 'failed', error: (e as Error).message.slice(0, 1000), payload: [] });
-      }
-      await this.management.discardUpload(row);
+      await this.settle(row.id, { status: 'failed', error: `Unsupported operation type ${row.type}`, payload: [] });
       return;
     }
     try {
@@ -206,7 +191,7 @@ export class MemoryOperationsService {
     const where: Prisma.MemoryOperationWhereInput = {
       bankId: bank.id,
       // A status this server never writes matches nothing, rather than everything.
-      ...(query.status ? { status: ROW_STATUS[query.status] ?? '' } : {}),
+      ...(query.status ? { status: query.status } : {}),
       ...(query.type ? { type: query.type } : {}),
     };
     const limit = query.limit ?? 20;
@@ -218,12 +203,12 @@ export class MemoryOperationsService {
     return { bank_id: bank.bankId, total, limit, offset, operations: rows.map(operation) };
   }
 
-  /** One operation of this bank. An id it does not hold — never made, or purged since — reads `not_found`, as Hindsight's does. */
+  /** One operation of this bank. An id it does not hold — never made, or purged since — reads `not_found`. */
   async status(bank: MemoryBank, operationId: string): Promise<OperationStatusResponse> {
     const row = UUID_RE.test(operationId) ? await this.prisma.memoryOperation.findFirst({ where: { id: operationId, bankId: bank.id }, omit: NO_PAYLOAD }) : null;
     if (!row) return { operation_id: operationId, status: 'not_found' };
-    const { id, task_type, operation_type, created_at, updated_at, error_message, retry_count } = operation(row);
-    return { operation_id: id, id, status: wireStatus(row), operation_type, task_type, created_at, updated_at, completed_at: row.completedAt?.toISOString() ?? null, error_message, retry_count, result_metadata: row.result as Record<string, unknown> | null };
+    const { id, operation_type, created_at, updated_at, error_message, retry_count } = operation(row);
+    return { operation_id: id, status: row.status as MemoryOperationStatus, operation_type, created_at, updated_at, completed_at: row.completedAt?.toISOString() ?? null, error_message, retry_count, result_metadata: row.result as Record<string, unknown> | null };
   }
 
   async delete(bank: MemoryBank, operationId: string) {
@@ -231,7 +216,6 @@ export class MemoryOperationsService {
     if (!row) throw new NotFoundException(t('error.memory.operationNotFound', { id: operationId }));
     if (!['completed', 'failed', 'cancelled'].includes(row.status)) throw new ConflictException(t('error.memory.operationNotTerminal', { id: operationId }));
     await this.prisma.memoryOperation.delete({ where: { id: row.id } });
-    await this.management.purgeOperations([row]);
     return { success: true, message: `Operation ${operationId} deleted`, operation_id: operationId };
   }
 
@@ -241,7 +225,6 @@ export class MemoryOperationsService {
       ? await this.prisma.memoryOperation.updateMany({ where: { id: operationId, bankId: bank.id, status: 'queued' }, data: { status: 'cancelled', completedAt: new Date(), payload: [] } })
       : { count: 0 };
     if (cancelled.count === 0) throw new ConflictException(t('error.memory.operationNotPending', { id: operationId }));
-    await this.management.discardUpload({ id: operationId, workspaceId: bank.workspaceId, bankId: bank.id });
     return { success: true, message: `Operation ${operationId} cancelled`, operation_id: operationId };
   }
 
@@ -282,12 +265,7 @@ export class MemoryOperationsService {
         : this.prisma.memoryOperation.updateMany({ where, data: { status: 'failed', completedAt: new Date(), error: staleFailure(row.attempts), payload: [] } }),
       enqueue: (row) => this.producer.enqueue(row.id, row.attempts),
     });
-    const expired = await this.prisma.memoryOperation.findMany({
-      where: { status: { in: ['completed', 'failed', 'cancelled'] }, completedAt: { lt: new Date(now - this.retentionMs) } },
-      select: { id: true, workspaceId: true, bankId: true },
-    });
-    const purged = await this.prisma.memoryOperation.deleteMany({ where: { id: { in: expired.map((row) => row.id) } } });
-    await this.management.purgeOperations(expired);
+    const purged = await this.prisma.memoryOperation.deleteMany({ where: { status: { in: ['completed', 'failed', 'cancelled'] }, completedAt: { lt: new Date(now - this.retentionMs) } } });
     return { enqueued: lost.length, requeued: requeued.length, failed: failed.length, purged: purged.count };
   }
 }

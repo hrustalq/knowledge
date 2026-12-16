@@ -103,7 +103,7 @@ describe('saving a provider', () => {
     expect(update.mock.calls[1]![0].data.apiKeyCipher).toEqual(expect.any(String));
   });
 
-  it('creates the first model and all three routes in one transaction', async () => {
+  it('creates the first model and all three routes in one transaction, leaving the default config alone', async () => {
     const { service, createModel, upsertSettings, transaction } = providers(stored);
     await service.create(
       WS,
@@ -112,10 +112,43 @@ describe('saving a provider', () => {
     );
     expect(transaction).toHaveBeenCalledOnce();
     expect(createModel).toHaveBeenCalledWith({
-      data: { workspaceId: WS, providerId: expect.any(String), code: 'x', source: 'manual', createdBy: 'u1' },
+      data: {
+        workspaceId: WS,
+        providerId: expect.any(String),
+        code: 'x',
+        source: 'manual',
+        createdBy: 'u1',
+        pricePromptPerMTok: null,
+        priceCompletionPerMTok: null,
+        priceCachedPerMTok: null,
+        priceCurrency: null,
+      },
     });
+    // Routing is enough: `resolveFor` tries the route before the inline config.
     const routes = { chatModelId: 'm1', reviewModelId: 'm1', extractionModelId: 'm1', updatedBy: 'u1' };
     expect(upsertSettings).toHaveBeenCalledWith({ where: { workspaceId: WS }, create: { workspaceId: WS, ...routes }, update: routes });
+  });
+
+  it('stores the price accepted in the same save on the model it creates (#1760)', async () => {
+    const { service, createModel } = providers(stored);
+    await service.create(WS, {
+      name: 'X',
+      provider: 'openai-compatible',
+      baseUrl: 'https://203.0.113.67/v1',
+      model: 'claude-fable-5',
+      price: { pricePromptPerMTok: 10, priceCompletionPerMTok: 50, priceCachedPerMTok: 1, priceCurrency: 'USD' },
+    });
+    expect(createModel.mock.calls[0]![0].data).toMatchObject({
+      code: 'claude-fable-5',
+      pricePromptPerMTok: 10,
+      priceCompletionPerMTok: 50,
+      priceCachedPerMTok: 1,
+      priceCurrency: 'USD',
+    });
+    // A price with no model to hang it on is ignored, not an error.
+    const second = providers(stored);
+    await second.service.create(WS, { name: 'Y', provider: 'openai-compatible', baseUrl: 'https://203.0.113.68/v1' });
+    expect(second.createModel).not.toHaveBeenCalled();
   });
 
   it('refuses to make a missing model default before writing anything', async () => {

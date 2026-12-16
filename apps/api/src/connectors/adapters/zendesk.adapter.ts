@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { ConnectorCapabilities, ConnectorKind } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import { t } from '../../i18n/t.js';
 import {
   ConnectorRequestError,
@@ -85,11 +86,11 @@ export class ZendeskAdapter implements ConnectorAdapter {
     return {
       item: {
         externalId: ticket,
-        actor: {
+        actor: definedProperties({
           externalId: actor,
-          ...(body?.updated_by_name ? { name: String(body.updated_by_name) } : {}),
-          ...(body?.updated_by_email ? { email: String(body.updated_by_email) } : {}),
-        },
+          name: body?.updated_by_name ? String(body.updated_by_name) : undefined,
+          email: body?.updated_by_email ? String(body.updated_by_email) : undefined,
+        }),
       },
     };
   }

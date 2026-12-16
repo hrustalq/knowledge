@@ -3145,6 +3145,35 @@
       "latencyMs"
     ]
   },
+  "AiDiscoveredModel": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "contextLimit": {
+        "type": "number"
+      },
+      "outputLimit": {
+        "type": "number"
+      },
+      "pricePromptPerMTok": {
+        "type": "number"
+      },
+      "priceCompletionPerMTok": {
+        "type": "number"
+      },
+      "priceCachedPerMTok": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "code"
+    ]
+  },
   "AiModelChoice": {
     "type": "object",
     "properties": {
@@ -3447,7 +3476,9 @@
       "none",
       "openai-compatible",
       "deepseek",
-      "gen-api"
+      "gen-api",
+      "opencode",
+      "opencode-go"
     ]
   },
   "AiProviderKind": {
@@ -3455,7 +3486,9 @@
     "enum": [
       "openai-compatible",
       "deepseek",
-      "gen-api"
+      "gen-api",
+      "opencode",
+      "opencode-go"
     ]
   },
   "AiProviderStatus": {
@@ -13347,10 +13380,10 @@
       "ok": {
         "type": "boolean"
       },
-      "codes": {
+      "models": {
         "type": "array",
         "items": {
-          "type": "string"
+          "$ref": "#/components/schemas/AiDiscoveredModel"
         }
       },
       "error": {
@@ -13359,7 +13392,7 @@
     },
     "required": [
       "ok",
-      "codes"
+      "models"
     ]
   },
   "DismissAgentFindingResponse": {
@@ -20257,6 +20290,7 @@
       "graph",
       "conflicts",
       "captures",
+      "memory",
       "qa",
       "api-reference",
       "code",
@@ -21045,6 +21079,126 @@
       "consolidation"
     ]
   },
+  "MemoryBankProfile": {
+    "type": "object",
+    "properties": {
+      "bankId": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "mission": {
+        "type": "string"
+      },
+      "disposition": {
+        "$ref": "#/components/schemas/MemoryDisposition"
+      }
+    },
+    "required": [
+      "bankId",
+      "name",
+      "mission",
+      "disposition"
+    ]
+  },
+  "MemoryBankSettings": {
+    "type": "object",
+    "properties": {
+      "bankId": {
+        "type": "string"
+      },
+      "enableObservations": {
+        "type": "boolean"
+      },
+      "reflectMission": {
+        "type": "string"
+      },
+      "observationsMission": {
+        "type": "string"
+      },
+      "maxObservationsPerScope": {
+        "type": "number"
+      },
+      "consolidationSourceFactsMaxTokens": {
+        "type": "number"
+      },
+      "consolidationSourceFactsMaxTokensPerObservation": {
+        "type": "number"
+      },
+      "consolidationStrategies": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoryConsolidationStrategy"
+        }
+      },
+      "disposition": {
+        "$ref": "#/components/schemas/MemoryDisposition"
+      }
+    },
+    "required": [
+      "bankId",
+      "enableObservations",
+      "reflectMission",
+      "observationsMission",
+      "maxObservationsPerScope",
+      "consolidationSourceFactsMaxTokens",
+      "consolidationSourceFactsMaxTokensPerObservation",
+      "consolidationStrategies",
+      "disposition"
+    ]
+  },
+  "MemoryBankStats": {
+    "type": "object",
+    "properties": {
+      "bankId": {
+        "type": "string"
+      },
+      "totalNodes": {
+        "type": "number"
+      },
+      "totalDocuments": {
+        "type": "number"
+      },
+      "nodesByFactType": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "number"
+        }
+      },
+      "pendingOperations": {
+        "type": "number"
+      },
+      "failedOperations": {
+        "type": "number"
+      },
+      "lastMemoryWriteAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "pendingConsolidation": {
+        "type": "number"
+      },
+      "totalObservations": {
+        "type": "number"
+      },
+      "pausedMentalModels": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "bankId",
+      "totalNodes",
+      "totalDocuments",
+      "nodesByFactType",
+      "pendingOperations",
+      "failedOperations",
+      "lastMemoryWriteAt",
+      "pendingConsolidation",
+      "totalObservations",
+      "pausedMentalModels"
+    ]
+  },
   "MemoryBankSummary": {
     "type": "object",
     "properties": {
@@ -21067,12 +21221,6 @@
       "observations": {
         "type": "number"
       },
-      "entities": {
-        "type": "number"
-      },
-      "files": {
-        "type": "number"
-      },
       "lastWriteAt": {
         "type": "string",
         "nullable": true
@@ -21088,144 +21236,531 @@
       "projectId",
       "facts",
       "observations",
-      "entities",
-      "files",
       "lastWriteAt",
       "createdAt"
     ]
   },
-  "MemoryEntityListResponse": {
+  "MemoryClearedResponse": {
     "type": "object",
     "properties": {
-      "bank": {
-        "$ref": "#/components/schemas/MemoryBankSummary"
-      },
-      "entities": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/MemoryEntitySummary"
-        }
-      },
-      "relations": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/MemoryRelationSummary"
-        }
-      },
-      "total": {
+      "deleted": {
         "type": "number"
       }
     },
     "required": [
-      "bank",
-      "entities",
-      "relations",
-      "total"
+      "deleted"
     ]
   },
-  "MemoryEntitySummary": {
+  "MemoryConsolidationResponse": {
+    "type": "object",
+    "properties": {
+      "operationId": {
+        "type": "string"
+      },
+      "deduplicated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "operationId",
+      "deduplicated"
+    ]
+  },
+  "MemoryConsolidationStrategy": {
+    "type": "object",
+    "properties": {
+      "scopes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "tagsMatch": {
+              "type": "string",
+              "enum": [
+                "all",
+                "exact"
+              ]
+            }
+          }
+        }
+      },
+      "observationsMission": {
+        "type": "string"
+      },
+      "maxObservationsPerScope": {
+        "type": "number"
+      },
+      "consolidationSourceFactsMaxTokens": {
+        "type": "number"
+      },
+      "consolidationSourceFactsMaxTokensPerObservation": {
+        "type": "number"
+      }
+    }
+  },
+  "MemoryDirective": {
     "type": "object",
     "properties": {
       "id": {
+        "type": "string"
+      },
+      "bankId": {
         "type": "string"
       },
       "name": {
         "type": "string"
       },
-      "entityType": {
+      "content": {
         "type": "string"
       },
-      "observations": {
+      "priority": {
+        "type": "number"
+      },
+      "isActive": {
+        "type": "boolean"
+      },
+      "tags": {
         "type": "array",
         "items": {
-          "$ref": "#/components/schemas/MemoryGraphObservation"
+          "type": "string"
         }
       },
       "createdAt": {
         "type": "string"
-      }
-    },
-    "required": [
-      "id",
-      "name",
-      "entityType",
-      "observations",
-      "createdAt"
-    ]
-  },
-  "MemoryFileContent": {
-    "type": "object",
-    "properties": {
-      "id": {
-        "type": "string"
-      },
-      "path": {
-        "type": "string"
-      },
-      "size": {
-        "type": "number"
       },
       "updatedAt": {
         "type": "string"
-      },
-      "content": {
-        "type": "string"
       }
     },
     "required": [
-      "content",
       "id",
-      "path",
-      "size",
+      "bankId",
+      "name",
+      "content",
+      "priority",
+      "isActive",
+      "tags",
+      "createdAt",
       "updatedAt"
     ]
   },
-  "MemoryFileListResponse": {
+  "MemoryDirectiveListResponse": {
     "type": "object",
     "properties": {
-      "bank": {
-        "$ref": "#/components/schemas/MemoryBankSummary"
-      },
-      "files": {
+      "items": {
         "type": "array",
         "items": {
-          "$ref": "#/components/schemas/MemoryFileSummary"
+          "$ref": "#/components/schemas/MemoryDirective"
         }
       },
       "total": {
         "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
       }
     },
     "required": [
-      "bank",
-      "files",
-      "total"
+      "items",
+      "total",
+      "limit",
+      "offset"
     ]
   },
-  "MemoryFileSummary": {
+  "MemoryDisposition": {
+    "type": "object",
+    "properties": {
+      "skepticism": {
+        "type": "number"
+      },
+      "literalism": {
+        "type": "number"
+      },
+      "empathy": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "skepticism",
+      "literalism",
+      "empathy"
+    ]
+  },
+  "MemoryMentalModel": {
     "type": "object",
     "properties": {
       "id": {
         "type": "string"
       },
-      "path": {
+      "bankId": {
         "type": "string"
       },
-      "size": {
-        "type": "number"
-      },
-      "updatedAt": {
+      "name": {
         "type": "string"
+      },
+      "sourceQuery": {
+        "type": "string",
+        "nullable": true
+      },
+      "content": {
+        "type": "string",
+        "nullable": true
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "maxTokens": {
+        "type": "number",
+        "nullable": true
+      },
+      "trigger": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemoryMentalModelTrigger"
+          }
+        ],
+        "nullable": true
+      },
+      "lastRefreshedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "lastMemorySeenAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "lastRefreshFailedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "lastFullRefreshedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "isStale": {
+        "type": "boolean"
+      },
+      "reflectResponse": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        ],
+        "nullable": true
       }
     },
     "required": [
       "id",
-      "path",
-      "size",
-      "updatedAt"
+      "bankId",
+      "name",
+      "sourceQuery",
+      "content",
+      "tags",
+      "maxTokens",
+      "trigger",
+      "lastRefreshedAt",
+      "lastMemorySeenAt",
+      "lastRefreshFailedAt",
+      "lastFullRefreshedAt",
+      "createdAt",
+      "isStale",
+      "reflectResponse"
     ]
   },
-  "MemoryGraphObservation": {
+  "MemoryMentalModelCreatedResponse": {
+    "type": "object",
+    "properties": {
+      "mentalModelId": {
+        "type": "string"
+      },
+      "operationId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "mentalModelId",
+      "operationId"
+    ]
+  },
+  "MemoryMentalModelHistoryEntry": {
+    "type": "object",
+    "properties": {
+      "previousContent": {
+        "type": "string",
+        "nullable": true
+      },
+      "changedAt": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string"
+      },
+      "outcome": {
+        "type": "string"
+      },
+      "failureReason": {
+        "type": "string"
+      },
+      "errorMessage": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "previousContent",
+      "changedAt"
+    ]
+  },
+  "MemoryMentalModelHistoryResponse": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoryMentalModelHistoryEntry"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "MemoryMentalModelListResponse": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoryMentalModel"
+        }
+      },
+      "total": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "items",
+      "total",
+      "limit",
+      "offset"
+    ]
+  },
+  "MemoryMentalModelRefreshResponse": {
+    "type": "object",
+    "properties": {
+      "operationId": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "operationId",
+      "status"
+    ]
+  },
+  "MemoryMentalModelTrigger": {
+    "type": "object",
+    "properties": {
+      "mode": {
+        "$ref": "#/components/schemas/MemoryModelTriggerMode"
+      },
+      "refreshAfterConsolidation": {
+        "type": "boolean"
+      },
+      "refreshCron": {
+        "type": "string",
+        "nullable": true
+      },
+      "fullRefreshCron": {
+        "type": "string",
+        "nullable": true
+      },
+      "minRefreshIntervalSeconds": {
+        "type": "number",
+        "nullable": true
+      },
+      "factTypes": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryUnitKind"
+            }
+          }
+        ],
+        "nullable": true
+      },
+      "excludeMentalModels": {
+        "type": "boolean"
+      },
+      "excludeMentalModelIds": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
+        "nullable": true
+      },
+      "tagsMatch": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemoryTagsMatch"
+          }
+        ],
+        "nullable": true
+      },
+      "recallMaxTokens": {
+        "type": "number",
+        "nullable": true
+      },
+      "budget": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemoryReferenceBudget"
+          }
+        ],
+        "nullable": true
+      },
+      "responseSchema": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        ],
+        "nullable": true
+      },
+      "keepTrace": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "mode",
+      "refreshAfterConsolidation",
+      "refreshCron",
+      "fullRefreshCron",
+      "minRefreshIntervalSeconds",
+      "factTypes",
+      "excludeMentalModels",
+      "excludeMentalModelIds",
+      "tagsMatch",
+      "recallMaxTokens",
+      "budget",
+      "responseSchema",
+      "keepTrace"
+    ]
+  },
+  "MemoryModelTriggerMode": {
+    "type": "string",
+    "enum": [
+      "full",
+      "delta"
+    ]
+  },
+  "MemoryObservationHistoryEntry": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "sourceFacts": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoryObservationSourceFact"
+        }
+      }
+    },
+    "required": [
+      "text",
+      "createdAt",
+      "sourceFacts"
+    ]
+  },
+  "MemoryObservationHistoryResponse": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoryObservationHistoryEntry"
+        }
+      }
+    },
+    "required": [
+      "items"
+    ]
+  },
+  "MemoryObservationScopeListResponse": {
+    "type": "object",
+    "properties": {
+      "scopes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "count": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "tags",
+            "count"
+          ]
+        }
+      },
+      "total": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "scopes",
+      "total",
+      "limit",
+      "offset"
+    ]
+  },
+  "MemoryObservationSourceFact": {
     "type": "object",
     "properties": {
       "id": {
@@ -21233,42 +21768,537 @@
       },
       "text": {
         "type": "string"
+      },
+      "quote": {
+        "type": "string"
       }
     },
     "required": [
       "id",
-      "text"
+      "text",
+      "quote"
     ]
   },
-  "MemoryRelationSummary": {
+  "MemoryOperation": {
     "type": "object",
     "properties": {
       "id": {
         "type": "string"
       },
-      "fromId": {
+      "operationId": {
         "type": "string"
       },
-      "from": {
+      "operationType": {
         "type": "string"
       },
-      "toId": {
+      "itemsCount": {
+        "type": "number"
+      },
+      "status": {
+        "$ref": "#/components/schemas/MemoryOperationStatus"
+      },
+      "errorMessage": {
+        "type": "string",
+        "nullable": true
+      },
+      "retryCount": {
+        "type": "number"
+      },
+      "createdAt": {
         "type": "string"
       },
-      "to": {
-        "type": "string"
-      },
-      "relationType": {
+      "updatedAt": {
         "type": "string"
       }
     },
     "required": [
       "id",
-      "fromId",
-      "from",
-      "toId",
-      "to",
-      "relationType"
+      "operationId",
+      "operationType",
+      "itemsCount",
+      "status",
+      "errorMessage",
+      "retryCount",
+      "createdAt",
+      "updatedAt"
+    ]
+  },
+  "MemoryOperationListResponse": {
+    "type": "object",
+    "properties": {
+      "bankId": {
+        "type": "string"
+      },
+      "total": {
+        "type": "number"
+      },
+      "limit": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      },
+      "operations": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoryOperation"
+        }
+      }
+    },
+    "required": [
+      "bankId",
+      "total",
+      "limit",
+      "offset",
+      "operations"
+    ]
+  },
+  "MemoryOperationStatus": {
+    "type": "string",
+    "enum": [
+      "queued",
+      "running",
+      "completed",
+      "failed",
+      "cancelled",
+      "not_found"
+    ]
+  },
+  "MemoryOperationStatusResponse": {
+    "type": "object",
+    "properties": {
+      "operationId": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/MemoryOperationStatus"
+      },
+      "operationType": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "updatedAt": {
+        "type": "string"
+      },
+      "completedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "errorMessage": {
+        "type": "string",
+        "nullable": true
+      },
+      "retryCount": {
+        "type": "number"
+      },
+      "resultMetadata": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        ],
+        "nullable": true
+      }
+    },
+    "required": [
+      "operationId",
+      "status"
+    ]
+  },
+  "MemoryRecallResponse": {
+    "type": "object",
+    "properties": {
+      "results": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/MemoryRecallResult"
+        }
+      },
+      "sourceFacts": {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/MemoryRecallResult"
+        }
+      },
+      "sourceFactsTruncated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "results"
+    ]
+  },
+  "MemoryRecallResult": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "context": {
+        "type": "string",
+        "nullable": true
+      },
+      "occurredStart": {
+        "type": "string",
+        "nullable": true
+      },
+      "occurredEnd": {
+        "type": "string",
+        "nullable": true
+      },
+      "mentionedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "documentId": {
+        "type": "string"
+      },
+      "metadata": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "sourceFactIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "scores": {
+        "$ref": "#/components/schemas/MemoryRecallScores"
+      }
+    },
+    "required": [
+      "id",
+      "text",
+      "type",
+      "context",
+      "occurredStart",
+      "occurredEnd",
+      "mentionedAt",
+      "documentId",
+      "metadata",
+      "tags",
+      "sourceFactIds"
+    ]
+  },
+  "MemoryRecallScores": {
+    "type": "object",
+    "properties": {
+      "final": {
+        "type": "number"
+      },
+      "reranker": {
+        "type": "number"
+      },
+      "semantic": {
+        "type": "number"
+      },
+      "keyword": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "final"
+    ]
+  },
+  "MemoryReferenceBudget": {
+    "type": "string",
+    "enum": [
+      "low",
+      "mid",
+      "high"
+    ]
+  },
+  "MemoryReflectMemory": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "context": {
+        "type": "string",
+        "nullable": true
+      },
+      "occurredStart": {
+        "type": "string",
+        "nullable": true
+      },
+      "occurredEnd": {
+        "type": "string",
+        "nullable": true
+      },
+      "mentionedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "documentId": {
+        "type": "string"
+      },
+      "metadata": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "id",
+      "text",
+      "type",
+      "context",
+      "occurredStart",
+      "occurredEnd",
+      "mentionedAt",
+      "documentId",
+      "metadata",
+      "tags"
+    ]
+  },
+  "MemoryReflectResponse": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "basedOn": {
+        "type": "object",
+        "properties": {
+          "memories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryReflectMemory"
+            }
+          },
+          "mentalModels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "context": {
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "text"
+              ]
+            }
+          },
+          "directives": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "content"
+              ]
+            }
+          }
+        },
+        "required": [
+          "memories",
+          "mentalModels",
+          "directives"
+        ]
+      },
+      "structuredOutput": {
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        ],
+        "nullable": true
+      },
+      "structuredOutputError": {
+        "type": "string",
+        "nullable": true
+      },
+      "usage": {
+        "$ref": "#/components/schemas/MemoryTokenUsage"
+      }
+    },
+    "required": [
+      "text"
+    ]
+  },
+  "MemoryRetainResponse": {
+    "type": "object",
+    "properties": {
+      "bankId": {
+        "type": "string"
+      },
+      "itemsCount": {
+        "type": "number"
+      },
+      "async": {
+        "type": "boolean"
+      },
+      "operationId": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "bankId",
+      "itemsCount",
+      "async",
+      "operationId"
+    ]
+  },
+  "MemoryTagsMatch": {
+    "type": "string",
+    "enum": [
+      "any",
+      "all",
+      "any_strict",
+      "all_strict",
+      "exact"
+    ]
+  },
+  "MemoryTokenUsage": {
+    "type": "object",
+    "properties": {
+      "inputTokens": {
+        "type": "number"
+      },
+      "outputTokens": {
+        "type": "number"
+      },
+      "totalTokens": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "inputTokens",
+      "outputTokens",
+      "totalTokens"
+    ]
+  },
+  "MemoryUnitDetail": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "type": {
+        "type": "string"
+      },
+      "text": {
+        "type": "string"
+      },
+      "context": {
+        "type": "string",
+        "nullable": true
+      },
+      "documentId": {
+        "type": "string"
+      },
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "sourceMemoryIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "proofCount": {
+        "type": "number"
+      },
+      "metadata": {
+        "type": "object",
+        "additionalProperties": {}
+      },
+      "occurredStart": {
+        "type": "string",
+        "nullable": true
+      },
+      "occurredEnd": {
+        "type": "string",
+        "nullable": true
+      },
+      "mentionedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "updatedAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "type",
+      "text",
+      "context",
+      "documentId",
+      "tags",
+      "sourceMemoryIds",
+      "proofCount",
+      "metadata",
+      "occurredStart",
+      "occurredEnd",
+      "mentionedAt",
+      "updatedAt"
+    ]
+  },
+  "MemoryUnitKind": {
+    "type": "string",
+    "enum": [
+      "world",
+      "experience",
+      "observation"
     ]
   },
   "MemoryUnitListResponse": {
@@ -21315,12 +22345,6 @@
           "type": "string"
         }
       },
-      "entities": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      },
       "proofCount": {
         "type": "number"
       },
@@ -21330,26 +22354,6 @@
       },
       "createdAt": {
         "type": "string"
-      },
-      "file": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "path"
-            ]
-          }
-        ],
-        "nullable": true
       }
     },
     "required": [
@@ -21358,11 +22362,9 @@
       "text",
       "context",
       "tags",
-      "entities",
       "proofCount",
       "occurredAt",
-      "createdAt",
-      "file"
+      "createdAt"
     ]
   },
   "MemoryUnitType": {

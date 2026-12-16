@@ -27,8 +27,17 @@ import {
 } from './memory-mental-models.js';
 import { MemoryReflectService } from './memory-reflect.service.js';
 import { MemoryProducer } from './memory.producer.js';
-import type { CreateMentalModelDto, ListMentalModelsQueryDto, RefreshMentalModelDto, UpdateMentalModelDto } from './memory.dto.js';
-import type { CreateMentalModelResponse, MentalModelHistoryResponse, MentalModelListResponse, MentalModelResponse, ReflectResponse } from './memory-wire.js';
+import type {
+  CreateMentalModelDto,
+  CreateMentalModelResponse,
+  ListMentalModelsQueryDto,
+  MentalModelHistoryResponse,
+  MentalModelListResponse,
+  MentalModelResponse,
+  RefreshMentalModelDto,
+  ReflectResponse,
+  UpdateMentalModelDto,
+} from './memory-service.types.js';
 
 const REFRESH_TYPES = ['create_mental_model', 'refresh_mental_model'] as const;
 type RefreshOperation = MemoryOperation & { bank: MemoryBank };
@@ -199,7 +208,7 @@ export class MemoryMentalModelsService {
   async refresh(bank: MemoryBank, id: string, dto: RefreshMentalModelDto, userId: string, locale: Locale): Promise<{ operation_id: string; status: string }> {
     const model = await this.one(bank, id);
     const operationId = await this.queue(model, { mode: dto.mode ?? null, automatic: false }, userId, locale);
-    return { operation_id: operationId, status: 'pending' };
+    return { operation_id: operationId, status: 'queued' };
   }
 
   private async queue(model: MemoryMentalModel, refresh: { mode?: 'full' | null; automatic: boolean }, userId: string, locale: Locale): Promise<string> {
@@ -537,8 +546,6 @@ export class MemoryMentalModelsService {
       last_refresh_failed_at: iso(row.lastRefreshFailedAt),
       last_full_refreshed_at: iso(row.lastFullRefreshedAt),
       created_at: row.createdAt.toISOString(),
-      is_page: false,
-      is_knowledge_page: false,
       reflect_response: detail === 'full' ? row.reflectResponse as Record<string, unknown> | null : null,
       is_stale: isStale,
     };

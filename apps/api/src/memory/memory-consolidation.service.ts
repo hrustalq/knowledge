@@ -45,7 +45,7 @@ export interface PassResult {
   stopped: ConsolidationStop | null;
 }
 
-type Fact = MemoryUnit & { entities: Array<{ entityKey: string; name: string }> };
+type Fact = MemoryUnit;
 /** `claimedAt` is the stamp this run wrote: a write or a release touches only memberships still carrying it. */
 type Claimed = { scopeId: string; tags: string[]; facts: Fact[]; claimedAt: Date };
 
@@ -233,7 +233,6 @@ export class MemoryConsolidationService {
     const facts = await this.prisma.memoryUnit.findMany({
       where: { id: { in: rows.map((r) => r.unit_id) }, bankId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      include: { entities: { select: { entityKey: true, name: true } } },
     });
     return { scopeId: scope.id, tags: scope.tags, facts, claimedAt };
   }
@@ -357,8 +356,6 @@ export class MemoryConsolidationService {
         };
         const rows = (observationId: string, e: ConsolidationEntry) =>
           evidenceOf(e).map((ev) => ({ workspaceId: bank.workspaceId, bankId: bank.id, observationId, factId: facts[ev.fact]!.id, quote: ev.quote }));
-        const entityRows = (unitId: string, e: ConsolidationEntry) =>
-          evidenceOf(e).flatMap((ev) => facts[ev.fact]!.entities.map((x) => ({ workspaceId: bank.workspaceId, bankId: bank.id, unitId, entityKey: x.entityKey, name: x.name })));
         const existing = await this.prisma.memoryUnit.count({ where: { bankId: bank.id, observationScopeId: scopeId, factType: 'observation' } });
         const remaining = settings.maxObservations < 0 ? creates.length : Math.max(0, settings.maxObservations - existing);
         let created = 0;
@@ -388,7 +385,6 @@ export class MemoryConsolidationService {
             },
           });
           await this.prisma.memoryObservationEvidence.createMany({ data: evidence });
-          await this.prisma.memoryUnitEntity.createMany({ data: entityRows(id, entry), skipDuplicates: true });
           created++;
         }
         const current = new Map(
@@ -407,7 +403,6 @@ export class MemoryConsolidationService {
             changed.add(id);
           }
           await this.prisma.memoryObservationEvidence.createMany({ data: evidence, skipDuplicates: true });
-          await this.prisma.memoryUnitEntity.createMany({ data: entityRows(id, entry), skipDuplicates: true });
           refined++;
         }
         if (alive.size) {

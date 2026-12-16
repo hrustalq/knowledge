@@ -1,3 +1,4 @@
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import type { Node, Tree } from 'web-tree-sitter';
 import type { CodeLanguage } from './tree-sitter.service.js';
 
@@ -183,7 +184,7 @@ export function extractImports(language: CodeLanguage, tree: Tree): ImportRef[] 
   }
   return [...out].map(([specifier, names]) => {
     const reexport = reexports.get(specifier);
-    return { specifier, names: [...names].sort(), ...(reexport ? { reexport } : {}) };
+    return { specifier, names: [...names].sort(), ...definedProperties({ reexport }) };
   });
 }
 

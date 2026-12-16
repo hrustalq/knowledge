@@ -6,20 +6,17 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { cleanTags, type TagsMatch } from './memory-facts.js';
 import type {
   CreateDirectiveDto,
-  ListDirectivesQueryDto,
-  UpdateDirectiveDto,
-} from './memory.dto.js';
-import type {
   DeleteResponse,
   DirectiveListResponse,
   DirectiveResponse,
-} from './memory-wire.js';
+  ListDirectivesQueryDto,
+  UpdateDirectiveDto,
+} from './memory-service.types.js';
 
 /**
- * Directive tags select a reflect scope, matched as the reference server matches them (#1166,
- * `list_directives` in Hindsight's memory engine): an untagged directive always applies; a tagged
- * one never applies to an untagged reflect, and otherwise its tags are filtered by the request's
- * tags exactly as a memory's are — `all` wants the directive to carry every requested tag (`@>`),
+ * Directive tags select a reflect scope, matched as a memory's tags are filtered (#1166): an untagged
+ * directive always applies; a tagged one never applies to an untagged reflect, and otherwise its tags
+ * are filtered by the request's tags — `all` wants the directive to carry every requested tag (`@>`),
  * `any` one of them (`&&`), `exact` the same set.
  */
 export function directiveMatches(

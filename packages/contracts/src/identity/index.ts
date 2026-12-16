@@ -160,19 +160,9 @@ export const AUDIT_ACTIONS = [
    */
   'memory.bank_updated',
   'memory.retained',
-  'memory.files_uploaded',
-  'memory.file_changed',
-  'memory.graph_changed',
   'memory.memories_deleted',
-  'memory.document_updated',
-  'memory.document_deleted',
   'memory.observations_cleared',
   'memory.consolidation_requested',
-  'memory.alias_changed',
-  'memory.template_imported',
-  'memory.exported',
-  'memory.imported',
-  'memory.cloned',
   'memory.mental_model_changed',
   'memory.directive_changed',
   'memory.operation_cancelled',
@@ -1853,7 +1843,7 @@ export const WORKSPACE_FEATURES = [
   'git',
   // Source-backed pages (#674); also under the WEB_SOURCES_ENABLED ceiling.
   'sources',
-  // Memory banks (#986): the Hindsight-compatible routes; also under the MEMORY_ENABLED ceiling.
+  // Memory banks (#986): the memory API, the MCP memory toolset and the web section; also under the MEMORY_ENABLED ceiling.
   'memory',
 ] as const;
 export type WorkspaceFeature = (typeof WORKSPACE_FEATURES)[number];
@@ -2158,6 +2148,18 @@ export const MCP_TOOLSETS = {
       'knowledge_propose_relation',
       'knowledge_propose_answer',
       'knowledge_list_captures',
+    ],
+  },
+  // #1764: the agent's own memory banks, on the platform's single MCP server.
+  // The toolset every workspace may switch off with its `memory` section.
+  memory: {
+    feature: 'memory',
+    tools: [
+      'knowledge_retain_memory',
+      'knowledge_recall_memory',
+      'knowledge_reflect_memory',
+      'knowledge_list_memories',
+      'knowledge_forget_memory',
     ],
   },
   qa: {

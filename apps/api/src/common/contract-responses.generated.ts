@@ -280,10 +280,27 @@ import type {
   MemoSpeakersResponse,
   MemoTypesResponse,
   MemoryBankListResponse,
+  MemoryBankProfile,
+  MemoryBankSettings,
+  MemoryBankStats,
   MemoryBankSummary,
-  MemoryEntityListResponse,
-  MemoryFileContent,
-  MemoryFileListResponse,
+  MemoryClearedResponse,
+  MemoryConsolidationResponse,
+  MemoryDirective,
+  MemoryDirectiveListResponse,
+  MemoryMentalModel,
+  MemoryMentalModelCreatedResponse,
+  MemoryMentalModelHistoryResponse,
+  MemoryMentalModelListResponse,
+  MemoryMentalModelRefreshResponse,
+  MemoryObservationHistoryResponse,
+  MemoryObservationScopeListResponse,
+  MemoryOperationListResponse,
+  MemoryOperationStatusResponse,
+  MemoryRecallResponse,
+  MemoryReflectResponse,
+  MemoryRetainResponse,
+  MemoryUnitDetail,
   MemoryUnitListResponse,
   MergeMergeRequestResponse,
   MergeRequestApiChangesResponse,
@@ -710,10 +727,27 @@ export interface ContractResponses {
   MemoSpeakersResponse: MemoSpeakersResponse;
   MemoTypesResponse: MemoTypesResponse;
   MemoryBankListResponse: MemoryBankListResponse;
+  MemoryBankProfile: MemoryBankProfile;
+  MemoryBankSettings: MemoryBankSettings;
+  MemoryBankStats: MemoryBankStats;
   MemoryBankSummary: MemoryBankSummary;
-  MemoryEntityListResponse: MemoryEntityListResponse;
-  MemoryFileContent: MemoryFileContent;
-  MemoryFileListResponse: MemoryFileListResponse;
+  MemoryClearedResponse: MemoryClearedResponse;
+  MemoryConsolidationResponse: MemoryConsolidationResponse;
+  MemoryDirective: MemoryDirective;
+  MemoryDirectiveListResponse: MemoryDirectiveListResponse;
+  MemoryMentalModel: MemoryMentalModel;
+  MemoryMentalModelCreatedResponse: MemoryMentalModelCreatedResponse;
+  MemoryMentalModelHistoryResponse: MemoryMentalModelHistoryResponse;
+  MemoryMentalModelListResponse: MemoryMentalModelListResponse;
+  MemoryMentalModelRefreshResponse: MemoryMentalModelRefreshResponse;
+  MemoryObservationHistoryResponse: MemoryObservationHistoryResponse;
+  MemoryObservationScopeListResponse: MemoryObservationScopeListResponse;
+  MemoryOperationListResponse: MemoryOperationListResponse;
+  MemoryOperationStatusResponse: MemoryOperationStatusResponse;
+  MemoryRecallResponse: MemoryRecallResponse;
+  MemoryReflectResponse: MemoryReflectResponse;
+  MemoryRetainResponse: MemoryRetainResponse;
+  MemoryUnitDetail: MemoryUnitDetail;
   MemoryUnitListResponse: MemoryUnitListResponse;
   MergeMergeRequestResponse: MergeMergeRequestResponse;
   MergeRequestApiChangesResponse: MergeRequestApiChangesResponse;

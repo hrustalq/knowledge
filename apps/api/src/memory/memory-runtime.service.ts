@@ -16,7 +16,7 @@ import { MemoryBanksService } from './memory-banks.service.js';
 import type { RetainItem } from './memory-facts.js';
 import { MemoryRecallService } from './memory-recall.service.js';
 import { MemoryRetainService } from './memory-retain.service.js';
-import type { RecallResult } from './memory-wire.js';
+import type { RecallResult } from './memory-service.types.js';
 
 export const personalMemoryBankId = (
   agentKey: string,
@@ -198,7 +198,6 @@ export class MemoryRuntimeService {
             query: input.query,
             maxTokens: PROJECT_RECALL_TOKENS,
             preferObservations: true,
-            entities: false,
             userId: input.principal.userId,
             minScores: { semantic: this.minSemantic },
           });
@@ -276,7 +275,6 @@ export class MemoryRuntimeService {
               memory_scope: target.kind,
             },
             documentId: `${input.sourceKind}:${input.sourceId}`,
-            entities: [],
             tags: [
               `agent:${input.agentKey}`,
               `runtime:${input.sourceKind}`,

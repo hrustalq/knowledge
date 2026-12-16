@@ -13,6 +13,122 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.69.0] — 2026-12-16
+
+### Breaking
+
+- **`POST /v1/ai/models/discover` answers `models` instead of `codes`.** Each entry is
+  an `AiDiscoveredModel`: the `code`, plus the display name, limits and list price an
+  aggregator sent. `HTTP` **Migration:** read `models[].code` where you read `codes[]`.
+  (#1760)
+- **A memory bank's graph entities and memory-tool files are no longer served by the
+  web routes.** `GET /v1/memory/banks/:id/entities`,
+  `DELETE …/entities/:entityId`, `DELETE …/relations/:relationId`,
+  `GET /v1/memory/banks/:id/files`, `GET …/files/:fileId` and
+  `DELETE …/files/:fileId` are gone, with their response types. `HTTP`
+  **Migration:** read a bank through `GET /v1/memory/banks/:id/memories` — an item
+  that is a chunk of a memory-tool file still names its file — and create, delete
+  or reflect through the rest of `/v1/memory/banks/:id/…` or the MCP `memory`
+  toolset. (#1765)
+- **The legacy wire-shaped memory API is gone; `/v1/memory` and the platform MCP
+  `memory` toolset are the only memory surfaces.** Removed routes:
+  `/v1/default/banks…`, `/version`, `/health` (the `/healthz` liveness probe
+  stays), `/v1/bank-template-schema`, `/v1/default/chunks…`,
+  `/v1/default/files/download…`, `/mcp/{bank}/{profile}` and its `graph`/`files`
+  profiles. `HTTP` **Migration:** move clients to `/v1/memory/banks/:id/…` or
+  `POST /v1/mcp` with the `memory` toolset, and drop any client configured for
+  `/v1/default` or `/mcp/…`. (#1766)
+- **Memory responses drop entity and file fields, and operations use the stored
+  statuses.** `MemoryBankSummary` drops `entities`/`files`;
+  `MemoryUnitSummary` drops `entities`/`file`; `MemoryUnitDetail` and
+  `MemoryRecallResult` drop `entities`; retain no longer accepts `entities`; an
+  operation's status is `queued` or `running` (formerly `pending`/`processing`).
+  `HTTP` **Migration:** stop reading those fields and map `pending` to `queued`
+  and `processing` to `running`. (#1766)
+
+### Removed
+
+- **The compatibility wire, graph/files stores and management API were deleted**
+  with `@vectorize-io/hindsight-client`, `MEMORY_GRAPH_READ_MAX_ENTITIES`, their
+  i18n keys and compatibility specs. Memory keeps facts, observations,
+  directives, mental models, operations, `/v1/memory` and the MCP `memory`
+  toolset. (#1766)
+
+### Changed
+
+- **The memory pages read only the native API, and doc 80 describes the native
+  memory.** Settings → Memory banks no longer mentions a compatible client or a
+  memory-tool handler: it shows the memory API base URL, the platform MCP server
+  (`POST /v1/mcp`, the `memory` toolset) and the `mcp-remote` config for
+  stdio-only clients. A bank's page has four tabs over `/v1/memory` — memories,
+  directives, mental models and settings (profile, resolved settings, recent
+  operations) — and no entities or files tab; a chunk of a memory-tool file shows
+  its file and is deleted with it. No env var, no migration, no manual step.
+  (#1765)
+
+### Added
+
+- **AI provider settings support OpenCode API and OpenCode Go as provider kinds.**
+  Both are OpenAI-compatible chat endpoints in `PROVIDER_DEFAULTS` (base URL and a
+  default model), selectable in the add-provider dialog with the base URL and model
+  prefilled, and listed by model discovery with prices where they are sent. Choosing
+  OpenCode Go sends the `x-opencode-session` header its inference calls require.
+  (#1761)
+- **Fetch a provider's models and prices before saving the provider.** The add-provider
+  dialog's **Fetch models** asks the connection as typed — kind, base URL and API key —
+  and lists what it serves; picking a model from the searchable list fills the code.
+  `POST /v1/ai/models/discover` now takes `provider`, `baseUrl` and `apiKey` in place of
+  `providerId` for an unsaved connection: it dials that one request through the same URL
+  guard and `safeFetch` a save does and stores nothing, so the typed key is never
+  returned or logged. Where an aggregator lists a price (`cost.text` — opencode,
+  models.dev), the dialog shows it and prefills the prompt, completion and cached price
+  inputs, and adding the provider saves its first model with that price in the same
+  action; a server that lists none leaves the fields to type. The post-save fetch
+  dialog shows the same name and price per row, and a provider with no model list still
+  reports the upstream message verbatim and accepts a typed code. (#1760)
+- **Everything a memory bank keeps is reachable over this platform's own API.**
+  `/v1/memory/banks/:id/…` now covers retain (sync, or queued as an operation with
+  `async`), recall, reflect, consolidation, observations (list, scopes, clear),
+  mental models (create, read, refresh, clear, history, delete), directives (create,
+  read, update, activate/deactivate, delete), memories (read, delete, observation
+  history), operations (list, status, cancel), bank stats, bank profile and settings
+  (mission, disposition, observation caps and tag-scoped strategies), and creating a
+  bank. Each route is in the OpenAPI document and the generated typed client, answers
+  in camelCase with the platform error shape, checks access with `@Access` and
+  `@Feature('memory')`, and audits every write. The Hindsight-shaped routes are
+  unchanged while they still exist. (#1763)
+- **An MCP agent gets memory from the platform's own MCP server, with no second
+  server.** The `memory` toolset adds `knowledge_retain_memory`,
+  `knowledge_recall_memory`, `knowledge_reflect_memory`, `knowledge_list_memories`
+  and `knowledge_forget_memory` to `POST /v1/mcp` and the stdio server, carrying the
+  memory capabilities — tags, `documentId`, `async` retain, recall budgets and score
+  floors, reflect directives, mental models and structured output — in the native
+  camelCase shapes. Each delegates to the service the `/v1/memory` route calls and
+  runs the same access rules: the `memory` section (and `MEMORY_ENABLED`) switches
+  the toolset off, a key limited to other toolsets is not offered it, a `read` key
+  recalls, reflects and lists, an editor's key (or a `capture` key, for the retain)
+  writes, and only an editor's key forgets. No env var, no migration, no manual step.
+  (#1764)
+
+### Fixed
+
+- **Adding the first AI provider no longer leaves the page saying the assistant is
+  off.** In a workspace with no provider and no `ASSISTANT_*` environment, the
+  add-provider dialog arrives with **Use for all work** ticked, and once every purpose
+  is routed the Default row reads as idle instead of "None — assistant disabled".
+  Unticking the box keeps the previous behaviour. (#1773)
+
+### Operations
+
+- **One migration drops `memory_bank_aliases`, `memory_transfer_archives`,
+  `memory_files`, `memory_entities`, `memory_relations` and
+  `memory_unit_entities`.** Existing banks, memories, observations, directives,
+  mental models and operations are kept; aliases and files are discarded with no
+  export. Code rolls back by retagging, but the database does not: the previous
+  image expects those tables for its graph/file/alias routes, so restore a
+  backup if the dropped rows are needed. Remove `MEMORY_GRAPH_READ_MAX_ENTITIES`
+  from deployment config if it was set. (#1766)
+
 ## [0.68.2] — 2026-12-15
 
 ### Fixed
@@ -9231,7 +9347,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.68.2...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.69.0...HEAD
+[0.69.0]: https://github.com/hrustalq/knowledge/compare/v0.68.2...v0.69.0
 [0.68.2]: https://github.com/hrustalq/knowledge/compare/v0.68.1...v0.68.2
 [0.68.1]: https://github.com/hrustalq/knowledge/compare/v0.68.0...v0.68.1
 [0.68.0]: https://github.com/hrustalq/knowledge/compare/v0.67.0...v0.68.0

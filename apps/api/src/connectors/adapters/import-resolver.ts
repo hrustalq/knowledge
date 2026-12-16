@@ -206,11 +206,10 @@ export function createFileResolver(files: Map<string, Uint8Array>): FileResolver
     const cached = aliasesByDir.get(dir);
     if (cached) return cached;
     const own = configsByDir.get(dir);
-    const found = own
-      ? own.map((path) => loadTsconfig(path, files, packages, 0))
-      : dir === ''
-        ? []
-        : aliasesFor(dirOf(dir));
+    let found: AliasConfig[];
+    if (own) found = own.map((path) => loadTsconfig(path, files, packages, 0));
+    else if (dir === '') found = [];
+    else found = aliasesFor(dirOf(dir));
     aliasesByDir.set(dir, found);
     return found;
   };
@@ -240,7 +239,8 @@ function resolvePythonRelative(fromFile: string, specifier: string, files: Map<s
     dir = dirOf(dir);
   }
   const rest = specifier.slice(dots).replace(/\./g, '/');
-  const base = rest ? (dir ? `${dir}/${rest}` : rest) : dir;
+  const joined = dir ? `${dir}/${rest}` : rest;
+  const base = rest ? joined : dir;
   const candidates = rest ? [`${base}.py`, `${base}.pyi`, `${base}/__init__.py`] : [dir ? `${dir}/__init__.py` : '__init__.py'];
   return candidates.find((c) => files.has(c)) ?? null;
 }
@@ -291,7 +291,10 @@ function loadTsconfig(
 
   let inherited: AliasConfig = { paths: [], baseUrl: null };
   if (depth < MAX_EXTENDS) {
-    const parents = typeof json?.extends === 'string' ? [json.extends] : Array.isArray(json?.extends) ? json.extends : [];
+    const extended = json?.extends;
+    let parents: unknown[] = [];
+    if (typeof extended === 'string') parents = [extended];
+    else if (Array.isArray(extended)) parents = extended;
     for (const parent of parents) {
       const parentPath = typeof parent === 'string' ? tsconfigPath(dir, parent, files, packages) : null;
       if (!parentPath) continue;
@@ -395,12 +398,10 @@ function workspacePackages(files: Map<string, Uint8Array>): WorkspacePackage[] {
     if (path !== 'package.json' && !path.endsWith('/package.json')) continue;
     const json = readJson(files, path, false);
     if (typeof json?.name !== 'string' || !json.name) continue;
-    out.push({
-      name: json.name,
-      dir: dirOf(path),
-      exports: json.exports ?? null,
-      main: typeof json.main === 'string' ? json.main : typeof json.module === 'string' ? json.module : null,
-    });
+    let main: string | null = null;
+    if (typeof json.main === 'string') main = json.main;
+    else if (typeof json.module === 'string') main = json.module;
+    out.push({ name: json.name, dir: dirOf(path), exports: json.exports ?? null, main });
   }
   return out;
 }

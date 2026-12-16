@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { ConnectorCapabilities, ConnectorKind } from '@knowledge/contracts';
+import { definedProperties } from '@knowledge/utils/defined-properties';
 import { t } from '../../i18n/t.js';
 import {
   ConnectorRequestError,
@@ -76,7 +77,7 @@ export class LinearAdapter implements ConnectorAdapter {
     return {
       item: {
         externalId: body.data.id,
-        actor: { externalId: actor.id, ...(actor.name ? { name: actor.name } : {}), ...(actor.email ? { email: actor.email } : {}) },
+        actor: definedProperties({ externalId: actor.id, name: actor.name || undefined, email: actor.email || undefined }),
       },
     };
   }
@@ -100,12 +101,13 @@ export class LinearAdapter implements ConnectorAdapter {
       throw err;
     });
     if (!issue) return null;
-    const messages = [
-      ...(issue.description?.trim() && issue.creator?.id ? [{ authorId: issue.creator.id, text: issue.description.trim(), at: new Date(issue.createdAt ?? 0) }] : []),
-      ...(issue.comments?.nodes ?? [])
-        .filter((c) => c.body?.trim() && c.user?.id)
-        .map((c) => ({ authorId: c.user!.id!, text: c.body!.trim(), at: new Date(c.createdAt ?? 0) })),
-    ].sort((a, b) => a.at.getTime() - b.at.getTime());
+    const messages = (issue.comments?.nodes ?? [])
+      .filter((c) => c.body?.trim() && c.user?.id)
+      .map((c) => ({ authorId: c.user!.id!, text: c.body!.trim(), at: new Date(c.createdAt ?? 0) }));
+    if (issue.description?.trim() && issue.creator?.id) {
+      messages.push({ authorId: issue.creator.id, text: issue.description.trim(), at: new Date(issue.createdAt ?? 0) });
+    }
+    messages.sort((a, b) => a.at.getTime() - b.at.getTime());
     return {
       key: issue.identifier ?? externalId,
       title: issue.title ?? '',
@@ -123,7 +125,7 @@ export class LinearAdapter implements ConnectorAdapter {
       {
         method: 'POST',
         headers: { authorization: ctx.credential, 'content-type': 'application/json' },
-        body: JSON.stringify({ query, ...(variables ? { variables } : {}) }),
+        body: JSON.stringify({ query, variables }),
         signal: ctx.signal,
       },
       ctx,

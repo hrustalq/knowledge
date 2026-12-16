@@ -5,10 +5,9 @@
  * (a capture, so a merge request) and bind the bank to a project, which the
  * API allows only to someone who can manage that project.
  *
- * Two more tabs (#1010) show what the other wires wrote into the same bank:
- * the graph's entities and relations, and the memory tool's files. Both are
- * read-only but for delete. `?tab=entities|files` opens one; it is an opening
- * instruction, not two-way state.
+ * Three more sections show what the bank is: its directives, its mental models
+ * and its settings, each over `/v1/memory` (#1765). `?tab=directives|models|settings`
+ * opens one; it is an opening instruction, not two-way state.
  *
  * A memory is an agent's own note from sources nobody reviewed: shown as
  * plain text, never rendered as markdown.
@@ -19,7 +18,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { refDebounced } from '@vueuse/core'
 import { toast } from 'vue-sonner'
-import { ArrowLeft, Brain, FileText, FileUp, Search, Trash2 } from 'lucide-vue-next'
+import { ArrowLeft, Brain, FileUp, Search, Trash2 } from 'lucide-vue-next'
 import type { MemoryUnitListResponse, MemoryUnitSummary, MemoryUnitType } from '@knowledge/contracts'
 import { api } from '@/shared/api/client'
 import { apiQueryOptions } from '@/shared/api/queries'
@@ -31,8 +30,9 @@ import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
 import { PageHeader, PageState, PageTabs, panelId, tabId, type PageTab } from '@knowledge/ui/layout'
-import BankEntitiesPanel from '../components/BankEntitiesPanel.vue'
-import BankFilesPanel from '../components/BankFilesPanel.vue'
+import BankDirectivesPanel from '../components/BankDirectivesPanel.vue'
+import BankModelsPanel from '../components/BankModelsPanel.vue'
+import BankSettingsPanel from '../components/BankSettingsPanel.vue'
 import PromoteMemoryDialog from '../components/PromoteMemoryDialog.vue'
 
 const PAGE = 50
@@ -40,7 +40,8 @@ const PAGE = 50
 const MAX = 200
 const WORKSPACE = '__workspace'
 type Filter = 'all' | MemoryUnitType
-type Section = 'memories' | 'entities' | 'files'
+const SECTIONS = ['memories', 'directives', 'models', 'settings'] as const
+type Section = (typeof SECTIONS)[number]
 const SECTION_SCOPE = 'bank'
 
 const { t } = useI18n()
@@ -49,7 +50,7 @@ const canContribute = usePermission('workspace:contribute')
 const projects = useProjectsStore()
 const queryClient = useQueryClient()
 const id = computed(() => String(route.params.id))
-const section = ref<Section>(route.query.tab === 'entities' || route.query.tab === 'files' ? route.query.tab : 'memories')
+const section = ref<Section>(SECTIONS.includes(route.query.tab as Section) ? (route.query.tab as Section) : 'memories')
 
 const filter = ref<Filter>('all')
 const search = ref('')
@@ -77,8 +78,9 @@ const tabs = computed<PageTab<Filter>[]>(() => [
 
 const sections = computed<PageTab<Section>[]>(() => [
   { key: 'memories', label: t('memory.bank.memories'), count: bank.value ? bank.value.facts + bank.value.observations : null },
-  { key: 'entities', label: t('memory.bank.entities'), count: bank.value?.entities ?? null },
-  { key: 'files', label: t('memory.bank.files'), count: bank.value?.files ?? null },
+  { key: 'directives', label: t('memory.bank.directives'), count: null },
+  { key: 'models', label: t('memory.bank.models'), count: null },
+  { key: 'settings', label: t('memory.bank.settings'), count: null },
 ])
 
 if (!projects.loaded) void projects.fetchList().catch(() => undefined)
@@ -119,16 +121,6 @@ async function remove(memory: MemoryUnitSummary) {
   }
 }
 const promoting = ref<MemoryUnitSummary | null>(null)
-
-/** A file chunk is not deleted on its own (#1018): its row opens the file on the Files tab, where the file deletes. */
-const openFile = ref<MemoryUnitSummary['file']>(null)
-function showFile(file: NonNullable<MemoryUnitSummary['file']>) {
-  openFile.value = file
-  section.value = 'files'
-}
-watch(section, (now) => {
-  if (now !== 'files') openFile.value = null
-})
 </script>
 
 <template>
@@ -198,29 +190,13 @@ watch(section, (now) => {
                 </p>
                 <p class="kn-measure text-sm break-words whitespace-pre-wrap">{{ m.text }}</p>
                 <p v-if="m.context" class="kn-measure text-xs break-words text-muted-foreground">{{ m.context }}</p>
-                <p v-if="m.entities.length || m.tags.length" class="text-caption break-words text-muted-foreground">
-                  <span v-if="m.entities.length">{{ m.entities.join(', ') }}</span>
-                  <span v-if="m.entities.length && m.tags.length"> · </span>
-                  <span v-if="m.tags.length" class="font-mono">{{ m.tags.join(' ') }}</span>
-                </p>
+                <p v-if="m.tags.length" class="font-mono text-caption break-words text-muted-foreground">{{ m.tags.join(' ') }}</p>
               </div>
               <div v-if="canContribute" class="-my-1 flex shrink-0 items-start gap-0.5">
                 <Button size="icon" variant="ghost" class="size-8 text-muted-foreground" :aria-label="t('memory.promote.action')" :title="t('memory.promote.action')" @click="promoting = m">
                   <FileUp class="size-4" />
                 </Button>
                 <Button
-                  v-if="m.file"
-                  size="icon"
-                  variant="ghost"
-                  class="size-8 text-muted-foreground"
-                  :aria-label="t('memory.bank.openFile', { path: m.file.path })"
-                  :title="t('memory.bank.openFile', { path: m.file.path })"
-                  @click="showFile(m.file)"
-                >
-                  <FileText class="size-4" />
-                </Button>
-                <Button
-                  v-else
                   size="icon"
                   variant="ghost"
                   class="size-8 text-muted-foreground hover:text-destructive"
@@ -241,8 +217,9 @@ watch(section, (now) => {
         </div>
       </div>
       <div v-else :id="panelId(section, SECTION_SCOPE)" role="tabpanel" :aria-labelledby="tabId(section, SECTION_SCOPE)" class="min-w-0">
-        <BankEntitiesPanel v-if="section === 'entities'" :bank-id="bank.id" />
-        <BankFilesPanel v-else :bank-id="bank.id" :open="openFile" />
+        <BankDirectivesPanel v-if="section === 'directives'" :bank-id="bank.id" />
+        <BankModelsPanel v-else-if="section === 'models'" :bank-id="bank.id" />
+        <BankSettingsPanel v-else :bank-id="bank.id" />
       </div>
 
       <PromoteMemoryDialog v-if="promoting" :open="!!promoting" :bank-id="bank.id" :memory="promoting" :project-id="bank.projectId" @update:open="(v) => { if (!v) promoting = null }" />

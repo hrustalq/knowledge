@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * /settings/memory (#994, docs/features/80): the workspace's memory banks —
- * what agents keep for themselves through the Hindsight-compatible API.
+ * what agents keep for themselves through the memory API and the MCP server's
+ * `memory` toolset.
  *
  * Three states, from the outside in. The server's ceiling (`MEMORY_ENABLED`)
  * is off: the nav row is gone and this page says so instead of offering a
@@ -10,10 +11,9 @@
  * `meta.feature`, unlike a bank's page — and everyone else one line. Both on:
  * the switch, how to connect a client, and the banks.
  *
- * Connecting (#1010) lists every wire into a bank: the Hindsight base URL,
- * the three MCP endpoints, the memory tool's REST endpoint with a handler to
- * paste, and the `mcp-remote` bridge for clients that start only stdio
- * servers. They all read and write the same bank.
+ * Connecting lists the two native ways in: the memory API, and the platform
+ * MCP server whose `memory` toolset reads and writes every bank, plus the
+ * `mcp-remote` bridge for clients that start only stdio servers.
  */
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -33,9 +33,9 @@ import { useFeaturesStore } from '@/stores/features'
 import { useProjectsStore } from '@/stores/projects'
 import { Button } from '@knowledge/ui/button'
 import { Checkbox } from '@knowledge/ui/checkbox'
-import { PageHeader, PageState, PageTabs, panelId, tabId, type PageTab } from '@knowledge/ui/layout'
+import { PageHeader, PageState } from '@knowledge/ui/layout'
 import DeleteBankDialog from '../components/DeleteBankDialog.vue'
-import { BRIDGE_COMMAND, HANDLER_LANGS, MEMORY_TOOL_TYPE, memoryEndpoints, memoryToolHandler, stdioBridgeConfig, type HandlerLang } from '../model/connection'
+import { BRIDGE_COMMAND, memoryEndpoints, stdioBridgeConfig } from '../model/connection'
 
 const { t } = useI18n()
 const canContribute = usePermission('workspace:contribute')
@@ -78,22 +78,15 @@ const rows = computed(() =>
   endpoints.value
     ? (
         [
-          ['base', t('memory.connect.baseUrl')],
+          ['api', t('memory.connect.apiUrl')],
           ['mcp', t('memory.connect.mcpUrl')],
-          ['graph', t('memory.connect.graphUrl')],
-          ['files', t('memory.connect.filesUrl')],
-          ['tool', t('memory.connect.toolUrl')],
         ] as const
       ).map(([key, label]) => ({ key, label, value: endpoints.value![key] }))
     : [],
 )
-const copies = { base: useCopy(), mcp: useCopy(), graph: useCopy(), files: useCopy(), tool: useCopy() }
+const copies = { api: useCopy(), mcp: useCopy() }
 
-const HANDLER_SCOPE = 'memory-handler'
-const lang = ref<HandlerLang>('typescript')
-const langs: PageTab<HandlerLang>[] = HANDLER_LANGS.map((key) => ({ key, label: key === 'typescript' ? 'TypeScript' : 'Python' }))
-const handler = computed(() => (endpoints.value ? memoryToolHandler(lang.value, endpoints.value.tool) : ''))
-const bridge = computed(() => (endpoints.value ? stdioBridgeConfig(endpoints.value.graph) : ''))
+const bridge = computed(() => (endpoints.value ? stdioBridgeConfig(endpoints.value.mcp) : ''))
 
 /* ------------------------------------------------------------------ delete */
 
@@ -154,17 +147,6 @@ async function deleted(bank: MemoryBankSummary) {
           </dl>
 
           <template v-if="list">
-            <div class="space-y-2 pt-2">
-              <h3 class="text-sm font-medium">{{ t('memory.connect.handlerTitle') }}</h3>
-              <i18n-t keypath="memory.connect.handlerHint" tag="p" class="kn-measure text-sm text-muted-foreground" scope="global">
-                <template #tool><code class="font-mono text-ui">{{ MEMORY_TOOL_TYPE }}</code></template>
-              </i18n-t>
-              <PageTabs v-model="lang" :tabs="langs" :label="t('memory.connect.lang')" :scope="HANDLER_SCOPE" />
-              <div :id="panelId(lang, HANDLER_SCOPE)" role="tabpanel" :aria-labelledby="tabId(lang, HANDLER_SCOPE)">
-                <CopyBlock :code="handler" :label="lang === 'typescript' ? 'memory.ts' : 'memory.py'" />
-              </div>
-            </div>
-
             <div class="space-y-2 pt-2">
               <h3 class="text-sm font-medium">{{ t('memory.connect.stdioTitle') }}</h3>
               <i18n-t keypath="memory.connect.stdioHint" tag="p" class="kn-measure text-sm text-muted-foreground" scope="global">

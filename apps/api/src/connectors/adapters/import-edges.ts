@@ -51,7 +51,9 @@ export async function sfcOutline(treeSitter: Pick<TreeSitterService, 'withTree'>
   if (!bytes) return outline;
   for (const [, attrs, body] of Buffer.from(bytes).toString('utf8').matchAll(SCRIPT_BLOCK)) {
     const lang = /\blang\s*=\s*["']?(\w+)/.exec(attrs)?.[1];
-    const language: CodeLanguage = lang === 'tsx' ? 'tsx' : lang === 'ts' ? 'typescript' : 'javascript';
+    let language: CodeLanguage = 'javascript';
+    if (lang === 'tsx') language = 'tsx';
+    else if (lang === 'ts') language = 'typescript';
     const read = await treeSitter.withTree(language, body, (tree) => ({
       imports: extractImports(language, tree),
       exports: extractExportNames(language, tree),

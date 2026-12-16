@@ -71,7 +71,8 @@ export class JiraTrackerService implements TrackerAdapter {
       if (!m || !raw.toLowerCase().startsWith(base.toLowerCase() + '/')) return null;
       key = m[1].toUpperCase();
     }
-    return KEY.test(key) ? { number: 0, externalKey: key } : null;
+    if (!KEY.test(key)) return null;
+    return { number: 0, externalKey: key };
   }
 
   async createIssue(row: Connector, input: TrackerCreateInput): Promise<TrackerIssue> {
@@ -145,11 +146,9 @@ export class JiraTrackerService implements TrackerAdapter {
   /** A request whose 404 means "gone or not visible": null. Anything else non-2xx throws. */
   private async call(ctx: ConnectorContext, path: string, init: { method?: string; body?: string } = {}): Promise<Response | null> {
     try {
-      return await connectorFetch(
-        `${jiraBase(ctx)}${path}`,
-        { ...init, headers: { ...jiraHeaders(ctx), ...(init.body ? { 'content-type': 'application/json' } : {}) } },
-        ctx,
-      );
+      const headers = jiraHeaders(ctx);
+      if (init.body) headers['content-type'] = 'application/json';
+      return await connectorFetch(`${jiraBase(ctx)}${path}`, { ...init, headers }, ctx);
     } catch (err) {
       if (err instanceof ConnectorRequestError && err.status === 404) return null;
       throw err;

@@ -14,8 +14,6 @@ const SRC = new URL('../src/', import.meta.url).pathname;
 
 /** `basename → why the handler must still ask directly`. A stale entry is a failure too. */
 const ALLOWLIST: Record<string, string> = {
-  'memory-banks.controller.ts':
-    'free-text bank id: no @Access source resolves a bank, so the handler asserts requireEnabled() itself',
   'llms-txt.controller.ts':
     'a role probe that filters the hub list, not a route gate: each candidate workspace is asked and refused ones are dropped',
 };

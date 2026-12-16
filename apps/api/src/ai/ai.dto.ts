@@ -21,6 +21,10 @@ import { Type } from 'class-transformer';
 import { MAX_DEFINITION_CHARS, MAX_TERM_CHARS } from '../glossary/glossary.dto.js';
 import {
   MODEL_TIERS,
+  AI_PROVIDERS,
+  AI_PROVIDER_KINDS,
+  type AiProvider,
+  type AiProviderKind,
   type ModelTier,
   AGENT_CAPABILITIES,
   AGENT_LEARNING_MAX_CHARS,
@@ -72,11 +76,11 @@ export class UpdateAiSettingsDto {
   @IsUUID()
   workspaceId!: string;
 
-  @ApiPropertyOptional({ enum: ['none', 'openai-compatible', 'deepseek', 'gen-api'], type: String, nullable: true })
+  @ApiPropertyOptional({ enum: AI_PROVIDERS, type: String, nullable: true })
   @IsOptional()
   @NULLABLE<UpdateAiSettingsDto>('provider')
-  @IsIn(['none', 'openai-compatible', 'deepseek', 'gen-api'])
-  provider?: 'none' | 'openai-compatible' | 'deepseek' | 'gen-api' | null;
+  @IsIn(AI_PROVIDERS)
+  provider?: AiProvider | null;
 
   @ApiPropertyOptional({ type: String, nullable: true, example: 'https://api.deepseek.com' })
   @IsOptional()
@@ -435,9 +439,9 @@ export class CreateAiProviderDto {
   @MaxLength(120, { message: vmsg('maxLength') })
   name!: string;
 
-  @ApiProperty({ enum: ['openai-compatible', 'deepseek', 'gen-api'] })
-  @IsIn(['openai-compatible', 'deepseek', 'gen-api'])
-  provider!: 'openai-compatible' | 'deepseek' | 'gen-api';
+  @ApiProperty({ enum: AI_PROVIDER_KINDS })
+  @IsIn(AI_PROVIDER_KINDS)
+  provider!: AiProviderKind;
 
   @ApiPropertyOptional({ type: String, nullable: true, example: 'https://api.deepseek.com' })
   @IsOptional()
@@ -491,6 +495,33 @@ export class CreateAiProviderDto {
   @MaxLength(200, { message: vmsg('maxLength') })
   model?: string;
 
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Price of the model created with the provider, per 1M prompt tokens, in priceCurrency. Ignored without model.' })
+  @IsOptional()
+  @NULLABLE<CreateAiProviderDto>('pricePromptPerMTok')
+  @IsNumber()
+  @Min(0, { message: vmsg('min') })
+  pricePromptPerMTok?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Price of the created model per 1M completion tokens, in priceCurrency.' })
+  @IsOptional()
+  @NULLABLE<CreateAiProviderDto>('priceCompletionPerMTok')
+  @IsNumber()
+  @Min(0, { message: vmsg('min') })
+  priceCompletionPerMTok?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Price of the created model per 1M cached prompt tokens; null charges them at the prompt price.' })
+  @IsOptional()
+  @NULLABLE<CreateAiProviderDto>('priceCachedPerMTok')
+  @IsNumber()
+  @Min(0, { message: vmsg('min') })
+  priceCachedPerMTok?: number | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, enum: COST_CURRENCIES, description: 'The currency of these prices; null with a price set means USD.' })
+  @IsOptional()
+  @NULLABLE<CreateAiProviderDto>('priceCurrency')
+  @IsIn(COST_CURRENCIES)
+  priceCurrency?: CostCurrency | null;
+
   @ApiPropertyOptional({ description: 'Route chat, review and extraction to the new model. Requires model.' })
   @IsOptional()
   @IsBoolean()
@@ -506,10 +537,10 @@ export class UpdateAiProviderDto {
   @MaxLength(120, { message: vmsg('maxLength') })
   name?: string;
 
-  @ApiPropertyOptional({ enum: ['openai-compatible', 'deepseek', 'gen-api'] })
+  @ApiPropertyOptional({ enum: AI_PROVIDER_KINDS })
   @IsOptional()
-  @IsIn(['openai-compatible', 'deepseek', 'gen-api'])
-  provider?: 'openai-compatible' | 'deepseek' | 'gen-api';
+  @IsIn(AI_PROVIDER_KINDS)
+  provider?: AiProviderKind;
 
   @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
@@ -569,6 +600,28 @@ export class DiscoverAiModelsDto {
   @IsOptional()
   @IsUUID()
   providerId?: string;
+
+  @ApiPropertyOptional({
+    enum: AI_PROVIDER_KINDS,
+    description: 'Ask the connection the admin is typing, before it is saved (#1760). Ignored when providerId is given.',
+  })
+  @IsOptional()
+  @IsIn(AI_PROVIDER_KINDS)
+  provider?: AiProviderKind;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'With provider: the base URL typed. Empty means the provider default.' })
+  @IsOptional()
+  @NULLABLE<DiscoverAiModelsDto>('baseUrl')
+  @IsString()
+  @MaxLength(500, { message: vmsg('maxLength') })
+  baseUrl?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'With provider: a key for this one call only — never stored, returned or logged.' })
+  @IsOptional()
+  @NULLABLE<DiscoverAiModelsDto>('apiKey')
+  @IsString()
+  @MaxLength(500, { message: vmsg('maxLength') })
+  apiKey?: string | null;
 }
 
 export class AddAiModelsDto {

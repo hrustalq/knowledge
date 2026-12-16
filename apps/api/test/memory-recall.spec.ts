@@ -4,7 +4,7 @@ import { BUDGET_FETCH, MemoryRecallService, cutToTokens, fuseLegs } from '../src
 import { OpenAICompatibleMemoryReranker, RERANKER_COOLDOWN_MS } from '../src/memory/memory-reranker.js';
 
 const bank = { id: 'bank-1', workspaceId: 'ws-1', bankId: 'agent' } as never;
-const unit = (id: string, text = id) => ({ id, text, factType: 'world', context: null, tags: [], metadata: {}, documentId: 'd', occurredStart: null, occurredEnd: null, mentionedAt: null, entities: [], evidence: [] });
+const unit = (id: string, text = id) => ({ id, text, factType: 'world', context: null, tags: [], metadata: {}, documentId: 'd', occurredStart: null, occurredEnd: null, mentionedAt: null, evidence: [] });
 
 describe('recall, the pure half (#986)', () => {
   it('keeps results best first while the estimate fits', () => {
@@ -14,13 +14,13 @@ describe('recall, the pure half (#986)', () => {
     expect(cutToTokens(rows, 1000)).toHaveLength(3);
   });
 
-  it('fuses four legs by rank, so a memory several legs found rises', () => {
+  it('fuses by rank, so a memory several legs found rises', () => {
     const hit = (chunkId: string, score = 1) => ({ chunkId, score });
-    const fused = fuseLegs([hit('a', 0.9), hit('b', 0.8)], [hit('b', 3), hit('c', 2)], [hit('d', 2)], [hit('b', 1)], 10).map((h) => h.chunkId);
+    const fused = fuseLegs([hit('a', 0.9), hit('b', 0.8)], [hit('b', 3), hit('c', 2)], [hit('b', 1)], 10).map((h) => h.chunkId);
     expect(fused[0]).toBe('b');
-    expect([...fused].sort()).toEqual(['a', 'b', 'c', 'd']);
-    expect(fuseLegs([], [], [], [hit('t')], 10).map((h) => h.chunkId)).toEqual(['t']);
-    expect(fuseLegs([], [], [], [], 10)).toEqual([]);
+    expect([...fused].sort()).toEqual(['a', 'b', 'c']);
+    expect(fuseLegs([], [], [hit('t')], 10).map((h) => h.chunkId)).toEqual(['t']);
+    expect(fuseLegs([], [], [], 10)).toEqual([]);
   });
 });
 

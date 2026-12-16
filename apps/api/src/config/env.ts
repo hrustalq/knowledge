@@ -428,13 +428,13 @@ export const envSchema = z.object({
 
   /**
    * Feature 09 AI assistant (docs/features/09) — 'none' disables the LLM endpoints.
-   * All non-none providers use the official `openai` SDK. `deepseek` and
-   * `gen-api` are named shorthands that only pre-fill BASE_URL/MODEL from
-   * PROVIDER_DEFAULTS — https://api.deepseek.com and
-   * https://proxy.gen-api.ru/v1 respectively. gen-api.ru is an aggregator, so
-   * one credential reaches GPT, Claude and Gemini models by id.
+   * All non-none providers use the official `openai` SDK. `deepseek`,
+   * `gen-api`, `opencode` and `opencode-go` are named shorthands that only
+   * pre-fill BASE_URL/MODEL from PROVIDER_DEFAULTS. gen-api.ru is an
+   * aggregator, so one credential reaches GPT, Claude and Gemini models by id;
+   * the opencode kinds dial OpenCode's OpenAI-compatible inference endpoints.
    */
-  ASSISTANT_PROVIDER: z.enum(['none', 'openai-compatible', 'deepseek', 'gen-api']).default('none'),
+  ASSISTANT_PROVIDER: z.enum(['none', 'openai-compatible', 'deepseek', 'gen-api', 'opencode', 'opencode-go']).default('none'),
   ASSISTANT_BASE_URL: z.string().optional().default(''),
   ASSISTANT_MODEL: z.string().optional().default(''),
   ASSISTANT_API_KEY: z.string().optional().default(''),
@@ -929,7 +929,7 @@ export const envSchema = z.object({
    */
   WEB_SOURCES_ENABLED: boolish(false),
   /**
-   * Memory banks (#986): the Hindsight-compatible routes under `/v1/default`.
+   * Memory banks (#986): the native memory API under `/v1/memory`.
    * A ceiling over the workspace `memory` toggle: off, every memory route
    * answers 404 and no memory table is written.
    */
@@ -971,12 +971,6 @@ export const envSchema = z.object({
    * backlog waits for the next day rather than the budget.
    */
   MEMORY_CONSOLIDATION_DAILY_CALLS: z.coerce.number().int().min(0).default(20),
-  /**
-   * The graph wire (#1008): entities one `read_graph` or `search_nodes` call
-   * returns at most. The MCP reference memory server has no ceiling; here the
-   * result says when this one cut it.
-   */
-  MEMORY_GRAPH_READ_MAX_ENTITIES: z.coerce.number().int().min(1).default(500),
   /**
    * Let a `web` source fetch a private or loopback address. Separate from
    * CONNECTOR_ALLOW_PRIVATE_URLS because any editor can link a source, where

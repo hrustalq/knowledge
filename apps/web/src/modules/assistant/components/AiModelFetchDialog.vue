@@ -15,6 +15,9 @@ import { useApiMutation } from '@/shared/api/queries'
 import { errorMessage } from '@/shared/api/errors'
 import { getWorkspaceId } from '@/shared/api/api'
 import { createLocalSearch } from '@/shared/utils/local-search'
+import { formatPrice } from '@/shared/utils/format'
+import type { AiDiscoveredModel } from '@knowledge/contracts'
+import { hasDiscoveredPrice } from '@/modules/assistant/model/discovered'
 import { Button } from '@knowledge/ui/button'
 import { Checkbox } from '@knowledge/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@knowledge/ui/dialog'
@@ -38,31 +41,36 @@ const add = useApiMutation('post', '/v1/ai/models', {
 
 const loading = ref(false)
 const failure = ref<string | null>(null)
-const codes = ref<string[]>([])
+const models = ref<AiDiscoveredModel[]>([])
 const filter = ref('')
 const ticked = ref(new Set<string>())
 
 const have = computed(() => new Set(props.existing))
-// A `string[]` dataset, so the wrapper's `text` option rather than a shim row.
-const searchCodes = computed(() => createLocalSearch(codes.value, { text: (code) => code, allWords: true }))
+// One string per model, so the wrapper's `text` option: the code is what an admin searches for, the name helps.
+const searchModels = computed(() => createLocalSearch(models.value, { text: (model) => `${model.code} ${model.name ?? ''}`, allWords: true }))
 const shown = computed(() => {
   const needle = filter.value.trim()
-  return needle ? searchCodes.value(needle).map((hit) => hit.item) : codes.value
+  return needle ? searchModels.value(needle).map((hit) => hit.item) : models.value
 })
-const canTick = computed(() => shown.value.filter((code) => !have.value.has(code)))
+const canTick = computed(() => shown.value.map((model) => model.code).filter((code) => !have.value.has(code)))
+const priceText = (model: AiDiscoveredModel) =>
+  t('ai.providerRow.price', {
+    prompt: formatPrice(model.pricePromptPerMTok ?? 0),
+    completion: formatPrice(model.priceCompletionPerMTok ?? 0),
+  })
 
 watch(open, async (isOpen) => {
   if (!isOpen) return
   loading.value = true
   failure.value = null
-  codes.value = []
+  models.value = []
   filter.value = ''
   ticked.value = new Set()
   try {
     const result = await api.post('/v1/ai/models/discover', {
       body: { workspaceId, ...(props.providerId ? { providerId: props.providerId } : {}) },
     })
-    codes.value = result.codes
+    models.value = result.models
     if (!result.ok) failure.value = result.error ?? t('ai.models.fetchFailed')
   } catch (e) {
     failure.value = errorMessage(e, t)
@@ -106,7 +114,7 @@ async function submit() {
         <p class="text-destructive text-xs break-words">{{ failure }}</p>
       </div>
 
-      <p v-else-if="!codes.length" class="text-sm">{{ t('ai.models.fetchEmpty') }}</p>
+      <p v-else-if="!models.length" class="text-sm">{{ t('ai.models.fetchEmpty') }}</p>
 
       <template v-else>
         <div class="flex items-center gap-2">
@@ -123,15 +131,21 @@ async function submit() {
           </Button>
         </div>
         <ul class="min-h-0 flex-1 divide-y overflow-y-auto rounded-lg border">
-          <li v-for="code in shown" :key="code">
-            <label class="flex items-start gap-2 px-3 py-1.5 text-sm" :class="have.has(code) ? 'text-muted-foreground' : 'hover:bg-accent/50'">
+          <li v-for="model in shown" :key="model.code">
+            <label class="flex items-start gap-2 px-3 py-1.5 text-sm" :class="have.has(model.code) ? 'text-muted-foreground' : 'hover:bg-accent/50'">
               <Checkbox
                 class="mt-0.5"
-                :model-value="have.has(code) || ticked.has(code)"
-                :disabled="have.has(code)"
-                @update:model-value="toggle(code, $event === true)"
+                :model-value="have.has(model.code) || ticked.has(model.code)"
+                :disabled="have.has(model.code)"
+                @update:model-value="toggle(model.code, $event === true)"
               />
-              <span class="min-w-0 break-all font-mono text-xs leading-5">{{ code }}</span>
+              <span class="min-w-0">
+                <span class="block break-all font-mono text-xs leading-5">{{ model.code }}</span>
+                <span v-if="model.name" class="text-muted-foreground block truncate text-xs">{{ model.name }}</span>
+                <span v-if="hasDiscoveredPrice(model)" class="text-muted-foreground block text-[11px] tabular-nums">
+                  {{ priceText(model) }}
+                </span>
+              </span>
             </label>
           </li>
           <li v-if="!shown.length" class="text-muted-foreground px-3 py-3 text-sm">{{ t('ai.models.filterEmpty') }}</li>
@@ -140,7 +154,7 @@ async function submit() {
 
       <DialogFooter>
         <Button type="button" variant="outline" size="sm" @click="open = false">{{ t('common.cancel') }}</Button>
-        <Button v-if="codes.length" type="button" size="sm" :disabled="!ticked.size || add.isPending.value" @click="submit">
+        <Button v-if="models.length" type="button" size="sm" :disabled="!ticked.size || add.isPending.value" @click="submit">
           {{ t('count.addModels', { n: ticked.size }, ticked.size) }}
         </Button>
       </DialogFooter>

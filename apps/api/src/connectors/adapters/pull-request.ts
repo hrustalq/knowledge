@@ -169,6 +169,13 @@ interface GitlabDiff {
   diff?: string;
 }
 
+function gitlabDiffStatus(diff: GitlabDiff): PullRequestFileStatus {
+  if (diff.new_file) return 'added';
+  if (diff.deleted_file) return 'removed';
+  if (diff.renamed_file) return 'renamed';
+  return 'modified';
+}
+
 /**
  * `/diffs` is paginated and arrived in GitLab 15.7; `/changes` is the older,
  * unpaginated shape a self-hosted instance may still be running. The newer is
@@ -194,7 +201,7 @@ async function gitlabFiles(ctx: ConnectorContext, host: RepoHost, number: number
     (d): PullRequestFile => ({
       path: d.deleted_file ? d.old_path : d.new_path,
       previousPath: d.renamed_file ? d.old_path : null,
-      status: d.new_file ? 'added' : d.deleted_file ? 'removed' : d.renamed_file ? 'renamed' : 'modified',
+      status: gitlabDiffStatus(d),
       patch: d.diff || null,
     }),
   );

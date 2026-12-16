@@ -171,11 +171,9 @@ The twelve names and the routes that declare them:
 | `notification-subject-view` | `PUT /v1/notifications/subscriptions` | view on the subject, only while `state: watching` |
 | `web-source-page-view` | the three connector tree-recipe writes | view on the page the recipe reads |
 
-Two handlers keep an explicit call, and `test/controller-inline-acl.spec.ts` fails on a third:
-`memory-banks.controller.ts` (a free-text bank id, so no `@Access` source resolves it and the
-handler asserts `requireEnabled` itself) and `llms-txt.controller.ts` (a role probe that filters the
-hub list, not a route gate). The same spec fails any new call of the four moved names outside those
-two files.
+One handler keeps an explicit call, and `test/controller-inline-acl.spec.ts` fails on a second:
+`llms-txt.controller.ts` (a role probe that filters the hub list, not a route gate). The same spec
+fails any new call of the four moved names outside that file.
 
 Two consequences worth naming rather than discovering:
 

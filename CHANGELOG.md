@@ -15,6 +15,12 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Breaking
+
+- **`POST /v1/ai/models` takes `models` instead of `codes`.** Each item is `{ code, pricePromptPerMTok?, priceCompletionPerMTok?, priceCachedPerMTok? }`, so
+  the price discovery reported is stored on the row it creates. `HTTP` **Migration:** send
+  `models: [{ code: '…' }]` where you sent `codes: ['…']` (#1789).
+
 ### Added
 
 - **`@knowledge/cli` — a re-runnable installer and checker for every AI client.** `npx @knowledge/cli init`
@@ -42,6 +48,9 @@ in the pull request that introduces them — see
   call they make now carries the provider's session header, so indexing a document extracts its
   relations and importing an image transcribes it instead of the endpoint refusing the request as
   unroutable; OpenCode also receives a client User-Agent instead of the SDK's. (#1788)
+- **Models added from a provider's fetched list keep the price it published.** Ticking a priced model
+  in **Fetch models** now stores its prompt, completion and cached price (USD) on the model row, so
+  the list shows the price and turns are costed without editing each model by hand. (#1789)
 
 ### Operations
 

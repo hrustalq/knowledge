@@ -59,7 +59,13 @@ does, and stores nothing — the typed key is write-only, never returned or logg
 Picking a model from the list fills the code and prefills the three price inputs when
 the provider listed a price; the create-provider request carries that price onto its
 first model, so one Save stores connection, model and price together. The post-save
-fetch dialog shows the same name and price per row.
+fetch dialog shows the same name and price per row, and sends the ticked rows — not
+bare codes — to `POST /v1/ai/models`, so the price discovery reported is stored on
+the new row (#1789): `AddAiModelsDto.models` items carry an optional
+`pricePromptPerMTok` / `priceCompletionPerMTok` / `priceCachedPerMTok`, written in
+USD when at least one side is present. A model the provider already has is skipped
+by the unique index, so a repeat fetch never resets a price an admin edited, and a
+code typed by hand has no price.
 
 **OpenCode has two provider kinds (#1761).** `opencode` dials the pay-as-you-go
 Console API at `https://opencode.ai/inference/openai/v1`; `opencode-go` dials the

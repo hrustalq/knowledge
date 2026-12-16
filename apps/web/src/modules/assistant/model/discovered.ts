@@ -24,3 +24,29 @@ export function discoveredPrice(row: AiDiscoveredModel): Required<ConfiguredPric
     priceCurrency: 'USD',
   }
 }
+
+/** One model of an add request (#1789): its code and the price discovery listed for it. */
+export interface AddAiModelRow {
+  code: string
+  pricePromptPerMTok?: number
+  priceCompletionPerMTok?: number
+  priceCachedPerMTok?: number
+}
+
+/**
+ * The ticked rows of a discovery answer, as `POST /v1/ai/models` takes them. A
+ * price the provider did not publish is left out, not sent as null, so the
+ * server stores nothing for that side.
+ */
+export function addRows(models: AiDiscoveredModel[], ticked: Iterable<string>): AddAiModelRow[] {
+  const chosen = new Set(ticked)
+  return models
+    .filter((model) => chosen.has(model.code))
+    .map((model) => {
+      const row: AddAiModelRow = { code: model.code }
+      if (model.pricePromptPerMTok != null) row.pricePromptPerMTok = model.pricePromptPerMTok
+      if (model.priceCompletionPerMTok != null) row.priceCompletionPerMTok = model.priceCompletionPerMTok
+      if (model.priceCachedPerMTok != null) row.priceCachedPerMTok = model.priceCachedPerMTok
+      return row
+    })
+}

@@ -3467,7 +3467,7 @@ export interface paths {
         /** Every model of every provider, including those of a provider that is off */
         get: operations["AiController_listModels"];
         put?: never;
-        /** Add models to a provider by code name. One it already has is skipped. */
+        /** Add models to a provider by code name, with the price discovery reported. One it already has is skipped. */
         post: operations["AiController_addModels"];
         delete?: never;
         options?: never;
@@ -11076,6 +11076,19 @@ export interface components {
             /** @description With provider: a key for this one call only — never stored, returned or logged. */
             apiKey?: string | null;
         };
+        AddAiModelItemDto: {
+            /**
+             * @description The code name, as the provider's API knows it.
+             * @example deepseek-chat
+             */
+            code: string;
+            /** @description Per 1M prompt tokens, USD — the list price discovery reported. Omitted for a code typed by hand. */
+            pricePromptPerMTok?: number;
+            /** @description Per 1M completion tokens, USD. */
+            priceCompletionPerMTok?: number;
+            /** @description Per 1M cached prompt tokens, USD. */
+            priceCachedPerMTok?: number;
+        };
         AddAiModelsDto: {
             /** Format: uuid */
             workspaceId: string;
@@ -11084,13 +11097,8 @@ export interface components {
              * @description The provider serving them. Null is the default config.
              */
             providerId?: string | null;
-            /**
-             * @description Code names, as the provider's API knows them. One it already has is skipped.
-             * @example [
-             *       "deepseek-chat"
-             *     ]
-             */
-            codes: string[];
+            /** @description The models to add. A code the provider already has is skipped, and its price is left alone; the price discovery reported rides on the same request (#1789). */
+            models: components["schemas"]["AddAiModelItemDto"][];
             /** @enum {string} */
             source: "fetched" | "manual";
         };

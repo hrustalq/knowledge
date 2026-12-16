@@ -9,7 +9,7 @@ platform»
 
 Any MCP client — Claude Code, Codex, Gemini CLI, Qwen Code, Kimi Code, DeepSeek
 Harness, pi, Oh My Pi, Hermes Agent, Cursor, VS Code, Claude Desktop, Windsurf,
-opencode, Zed — can connect to a deployment of this platform
+opencode, Zed, Google Antigravity — can connect to a deployment of this platform
 and work in its knowledge base **as the person who connected it**:
 
 - **`POST /v1/mcp`** serves the MCP tool set over Streamable HTTP inside the API
@@ -416,14 +416,15 @@ memory-bank MCP and REST, and checking clients other than Claude live.
 | Write list, annotations, read-key filter, instructions | `apps/api/src/mcp/mcp-tools.ts`                                             |
 | SKILL.md renderer                                      | `apps/api/src/mcp/skill.ts`                                                 |
 | HTTP transport + `/connection` + `/skill` + `/capture-kit` + `/setup/install` | `apps/api/src/mcp/mcp.controller.ts`                    |
-| One setup command: register step + composed installers | `apps/api/src/mcp/setup.ts`                                                 |
-| Capture kit renderers + installer                      | `apps/api/src/mcp/capture-kit.ts`                                           |
+| One setup command: register step + composed installers | `apps/api/src/mcp/setup.ts` (re-exports `@knowledge/setup/setup`)             |
+| Capture kit renderers + installer                      | `apps/api/src/mcp/capture-kit.ts` (re-exports `@knowledge/setup/capture-kit`) |
 | Draft tools (HTTP only)                                | `apps/api/src/mcp/draft-tools.ts`, `collab/collab-draft-tools.service.ts`   |
 | Module split: core / stdio / HTTP                      | `mcp-core.module.ts`, `mcp.module.ts`, `mcp-http.module.ts`                 |
 | Key narrowing                                          | `AccessService.requireKeyAllows`, `AclGuard` (read keys on unscoped routes) |
 | Key resolution + `last_used_at`                        | `apps/api/src/auth/token-auth.service.ts`                                   |
 | Key CRUD                                               | `apps/api/src/auth/api-keys.service.ts`, `MeController`                     |
 | Client snippets                                        | `packages/contracts/src/clients/index.ts`                                          |
+| Shared setup engine: harness descriptors, plans, JSON/TOML merge, shell + PowerShell emitters | `packages/setup/src/{harness,plan,merge,emit}/`              |
 | Manage page                                            | `apps/web/src/modules/access/pages/ConnectAiPage.vue`                                      |
 | Setup wizard + its steps                               | `apps/web/src/modules/access/pages/ConnectWizardPage.vue`, `components/connect/`           |
 | What the answers mean                                  | `apps/web/src/entities/access/model/connect-plan.ts`                                       |
@@ -431,6 +432,41 @@ memory-bank MCP and REST, and checking clients other than Claude live.
 | OAuth: token resolution, URLs, SSO rule                | `token-auth.service.ts`, `auth/oauth-urls.ts`, `policyFailure`              |
 | OAuth consent screen                                   | `apps/web/src/modules/access/pages/OAuthConsentPage.vue`                    |
 | Tests                                                  | `apps/api/test/mcp-http.spec.ts`, `apps/api/test/mcp-oauth.spec.ts`         |
+
+## Shared setup engine (#1780)
+
+How a client connects is one shared engine in the private buildless package
+`packages/setup` (`@knowledge/setup`), so the API installers, the wizard's fallback
+and the CLI (separate feature) cannot drift. The prose snippets and CLI commands
+stay in the client table; the engine adds what a plan needs.
+
+- **Harness descriptors** (`harness/index.ts`): every client id, its name and docs,
+  MCP global/project file paths, format, env syntax, OAuth and key-inline flags,
+  skills global/project directories with the stack marker, hook events and paths,
+  and whether the client has its own CLI command. A spec holds the descriptors to
+  the client table (ids, names, skill directories, project refusals, OAuth).
+- **Antigravity 2.0** (App / CLI / IDE): MCP `~/.gemini/config/mcp_config.json`
+  (global) and `.agents/mcp_config.json` (project), `mcpServers` with
+  `serverUrl` + `headers`; skills `~/.agents/skills` (the stack directory) and
+  `.agents/skills`, with `~/.gemini/config/skills/` winning when present; hooks
+  `~/.gemini/config/hooks.json` and `.agents/hooks.json` (blocked in Restricted
+  Mode until the workspace is trusted) for `SessionStart`, `Stop`, `PreInvocation`,
+  `PostInvocation`, `PreToolUse`, `PostToolUse`; browser sign-in through `/mcp`.
+  Header environment-variable expansion is undocumented, so Antigravity is marked
+  key-inline and its project config is refused with `no-env-in-headers`.
+- **Refusals carry a reason** (`manual-client`, `no-global-config`,
+  `no-project-config`, `no-env-in-headers`, `no-skills`, `no-project-skills`,
+  `no-hooks`, `no-global-hooks`, `no-project-hooks`, `os-unsupported`). Codex hooks
+  are project-only (`.codex/hooks.json` needs a trusted project and trusted
+  entries); Claude Desktop's config is global on macOS only.
+- **Plans and emitters** (`plan/`, `merge/`, `emit/`) produce `{ path, content,
+  action, marker }` files for a harness × OS × scope, resolve `~` to `$HOME` or
+  `%USERPROFILE%`, merge JSON keeping other servers/settings, upsert a TOML table
+  in place keeping comments and other tables, and render the plan as a POSIX shell
+  or PowerShell script. `apps/api/src/mcp/{setup,capture-kit,installer-shell}.ts`
+  are delegators to the package; the existing API installer output is unchanged.
+  Antigravity's descriptor comes from the vendor docs and has not been through
+  the headless client-check table yet.
 
 ## Configuration
 

@@ -13,6 +13,18 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Added
+
+- **Connect AI supports Google Antigravity (2.0).** The wizard and installers know its global
+  `~/.gemini/config/mcp_config.json` and project `.agents/mcp_config.json` MCP config, the
+  `~/.agents/skills` / `.agents/skills` skill stack, its workspace and global `hooks.json`, and its `/mcp`
+  browser sign-in. Antigravity does not document header environment-variable expansion, so its config
+  holds a key inline (or signs in) and a project config is refused with that reason; Codex hooks are
+  offered only at project scope. The connect/install logic moves into the shared `@knowledge/setup`
+  package with OS-aware plans and POSIX/PowerShell emitters. (#1780)
+
 ## [0.69.0] — 2026-12-16
 
 ### Breaking

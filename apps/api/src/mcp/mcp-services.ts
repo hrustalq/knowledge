@@ -45,6 +45,12 @@ import { MemosService } from '../memos/memos.service.js';
 import { NotesService } from '../notes/notes.service.js';
 import { NoteSearchService } from '../notes/note-search.service.js';
 import { NoteSettingsService } from '../notes/note-settings.service.js';
+import { MemoryAccessService, type MemoryRole } from '../memory/memory-access.service.js';
+import { MemoryIntakeService } from '../memory/memory-intake.service.js';
+import { MemoryRateService } from '../memory/memory-rate.service.js';
+import { MemoryRecallService } from '../memory/memory-recall.service.js';
+import { MemoryReflectService } from '../memory/memory-reflect.service.js';
+import { MemoryWebService } from '../memory/memory-web.service.js';
 import { EmbedsService } from '../embeds/embeds.service.js';
 import { CaptureService } from '../captures/capture.service.js';
 import { ComponentUsagesService } from '../components/component-usages.service.js';
@@ -135,6 +141,14 @@ export class McpServices {
     readonly notes: NotesService,
     readonly noteSettings: NoteSettingsService,
     readonly noteSearch: NoteSearchService,
+    // The memory toolset (#1764): `memoryAccess` is the resolver every
+    // `/v1/memory` route asks, and the rest are the services those routes call.
+    readonly memoryAccess: MemoryAccessService,
+    readonly memoryIntake: MemoryIntakeService,
+    readonly memoryRecall: MemoryRecallService,
+    readonly memoryReflect: MemoryReflectService,
+    readonly memoryRate: MemoryRateService,
+    readonly memoryWeb: MemoryWebService,
   ) {}
 
   webUrl(): string {
@@ -253,6 +267,17 @@ export class McpServices {
           );
         }
       },
+      /**
+       * The memory gate (#1764): the twin of the `memory-bank` `@Access` and
+       * `@Feature('memory')` of every `/v1/memory` route, through
+       * `MemoryAccessService.caller` — `MEMORY_ENABLED`, the key's pinned
+       * workspace (the argument under AUTH_MODE=none), the role (viewer reads,
+       * editor or a `capture` key retains), the key's scope and the workspace's
+       * `memory` section. Returns that resolved caller, which the handler hands
+       * to the service the route uses and attaches the bank to.
+       */
+      memory: (workspaceId: string | undefined, role: MemoryRole = 'viewer', opts: { capture?: boolean } = {}) =>
+        this.memoryAccess.caller(principal, workspaceId, role, opts),
     };
   }
 }

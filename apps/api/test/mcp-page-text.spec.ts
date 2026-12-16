@@ -107,6 +107,8 @@ const PLAIN: Record<string, string> = {
   knowledge_create_document: 'ids of the caller\'s new page',
   knowledge_create_note: 'ids and status of the caller\'s own write',
   knowledge_reaudit_note: 'the queued pass’s audit state, the caller’s own stamps',
+  knowledge_retain_memory: 'ids and status of the caller\'s own memory write',
+  knowledge_forget_memory: 'the one id the caller forgot, and its bank',
   knowledge_start_upload: 'an upload ticket',
   knowledge_finalize_upload: 'ids and status of the caller\'s write',
   knowledge_create_release_tag: 'the tag the caller made',

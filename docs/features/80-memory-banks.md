@@ -644,7 +644,39 @@ service the Hindsight wire also calls, and the native shapes live in
 Not in the native API, by milestone decision (#1762): aliases, bank templates,
 export/import/transfer/clone, `documents`/`chunks`, `tags`, and recall's
 `include.entities`/`include.chunks`. The Hindsight-shaped routes stay until #1766
-deletes them; #1764 (MCP toolset) and #1765 (web rewrite, this doc) come next.
+deletes them; the MCP toolset below is #1764, and #1765 rewrites the web pages on
+these routes.
+
+## The memory toolset (#1764)
+
+The platform's one MCP server (`POST /v1/mcp` and the stdio server) carries the
+`memory` toolset, so giving an agent memory no longer needs a second MCP server. It
+is filed in `MCP_TOOLSETS` (`packages/contracts/src/identity/index.ts`) with
+`feature: 'memory'`, and the tools live in `apps/api/src/mcp/tools/memory.ts`.
+
+| Tool | Service the route uses | Who may call it |
+| --- | --- | --- |
+| `knowledge_retain_memory` | `MemoryIntakeService.retain` | editor, or a `capture` key (`CAPTURE_TOOLS`) |
+| `knowledge_recall_memory` | `MemoryRecallService.recall` + `MemoryRateService` | viewer |
+| `knowledge_reflect_memory` | `MemoryReflectService.reflect` + `MemoryRateService` | viewer |
+| `knowledge_list_memories` | `MemoryWebService.memories` | viewer |
+| `knowledge_forget_memory` | `MemoryWebService.deleteUnit` | editor (`WRITE_TOOLS`) |
+
+Arguments and answers are the native camelCase shapes of the `/v1/memory` routes.
+Every tool takes `bankId` (the bank's id in the workspace, `"default"` when left
+out) and, only under `AUTH_MODE=none`, `workspaceId`; a first retain creates the
+bank, and every other tool answers a 404 for a bank that does not exist. Each
+handler opens with `guard.memory(…)`, which is `MemoryAccessService.caller` —
+`MEMORY_ENABLED`, the key's pinned workspace, the role and its scope, and the
+workspace's `memory` section — and `MemoryAccessService.bank` then resolves the bank
+row, so offering is never the check. The toolset's `feature: 'memory'` is what
+switches it off wherever `MEMORY_ENABLED` is off or a workspace disabled the
+section: gone from the tool list, the instructions, the skill and
+`knowledge_whoami`'s `toolsets`. Recall, reflect and list wrap the bank's text as
+untrusted (`memories`), since a memory is what somebody wrote; retain and forget
+answer plain ids and status. The services behind them live in `MemoryCoreModule`
+(shared with the worker) and `MemoryWebCoreModule` (API and MCP only, because
+`promote` reaches captures).
 
 ## Promote to a page
 

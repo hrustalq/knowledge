@@ -5,6 +5,7 @@ import {
   DEFAULT_ROW_ID,
   groupModels,
   IMPLICIT_MODEL_ID,
+  noDefaultYet,
   parsePrice,
   providerHost,
   type ProviderRow,
@@ -117,6 +118,20 @@ describe('buildProviderRows', () => {
     expect(row).toMatchObject({ enabled: false, models: [], host: null, key: { source: 'missing' } })
   })
 
+  // #1759: adding the first provider with "use for all work" routes everything away
+  // from the default, and the row must not call the assistant disabled over it.
+  it('calls the assistant off only while some purpose falls to an unset default', () => {
+    const unset = settings({ provider: 'none', hasApiKey: false, model: '' })
+    const all = { chat: 'm1', review: 'm1', extraction: 'm1', decision: null }
+    expect(buildProviderRows(unset, [], [])[0]!.assistantOff).toBe(true)
+    expect(buildProviderRows({ ...unset, routing: all }, [profile()], [model()])[0]!.assistantOff).toBe(false)
+    expect(buildProviderRows({ ...unset, routing: { ...all, review: null } }, [profile()], [model()])[0]!.assistantOff).toBe(true)
+    expect(buildProviderRows({ ...unset, routing: all }, [profile({ enabled: false })], [model({ available: false })])[0]!.assistantOff).toBe(
+      true,
+    )
+    expect(buildProviderRows(unset, [profile()], [model()])[1]!.assistantOff).toBe(false)
+  })
+
   it('says where a key comes from', () => {
     const stored = settings({ sources: { ...env, apiKey: 'db' }, apiKeyHint: '…1234' } as never)
     expect(buildProviderRows(stored, [], [])[0]!.key).toEqual({ source: 'stored', hint: '…1234' })
@@ -159,6 +174,17 @@ describe('buildProviderRows', () => {
 
   it('stops calling the default environment-only once a price is set', () => {
     expect(buildProviderRows(settings({ pricePromptPerMTok: 1 }), [], [])[0]!.fromEnvironment).toBe(false)
+  })
+})
+
+describe('noDefaultYet', () => {
+  it('ticks "use for all work" only while the workspace serves nothing', () => {
+    const routing = { chat: null, review: null, extraction: null, decision: null }
+    expect(noDefaultYet(settings({ provider: 'none', routing }))).toBe(true)
+    expect(noDefaultYet(settings())).toBe(false)
+    for (const purpose of ['chat', 'review', 'extraction', 'decision'] as const) {
+      expect(noDefaultYet(settings({ provider: 'none', routing: { ...routing, [purpose]: 'm1' } }))).toBe(false)
+    }
   })
 })
 

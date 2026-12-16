@@ -3509,6 +3509,7 @@
     "providerRow": {
       "none": "No provider",
       "noneHint": "The assistant is off for this workspace until a provider is set.",
+      "noneIdle": "Nothing falls back here — the work is routed to a provider below.",
       "fromEnvironment": "from the server environment",
       "keyStored": "key stored",
       "keyEnvironment": "key from environment",

@@ -136,6 +136,12 @@ describe('AiConfigService.resolveFor', () => {
     expect((await svc.resolveFor(WS, 'chat', 'gone', undefined)).model).toBe('three');
   });
 
+  it('serves a routed model even while the default provider is none', async () => {
+    const svc = config({ rows: [model()], route: 'm1', base: { enabled: false, provider: 'none', apiKey: '', model: '' } });
+    expect(await svc.resolveFor(WS, 'chat')).toMatchObject({ enabled: true, model: 'gpt-6-luna', providerId: 'p1' });
+    expect(await svc.resolveFor(WS, 'review')).toMatchObject({ enabled: false, provider: 'none' });
+  });
+
   it('looks past a model of a provider that is off, down to the inline config', async () => {
     const providers = [provider({ enabled: false })];
     const svc = config({ rows: [model()], providers, route: 'm1' });

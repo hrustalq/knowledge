@@ -59,6 +59,13 @@ export interface ProviderRow {
   key: ProviderKeyState
   models: ModelRow[]
   enabled: boolean
+  /**
+   * The default is `none` while some purpose still falls through to it, so the
+   * assistant is really off for that work. False when every purpose is routed
+   * elsewhere: an unused default does not make the assistant unavailable.
+   * Always false on a named provider.
+   */
+  assistantOff: boolean
   /** The default row's nothing-is-overridden state; always false on a named provider. */
   fromEnvironment: boolean
   status: AiProviderStatus
@@ -75,6 +82,16 @@ export function providerHost(baseUrl: string | null | undefined, kind: AiProvide
   } catch {
     return url
   }
+}
+
+/**
+ * A workspace nothing serves yet: no default provider and no routing, so the
+ * add-provider dialog offers "Use for all work" ticked. A workspace that
+ * already routes work has made that choice and keeps the box unticked.
+ */
+export function noDefaultYet(settings: AiSettingsResponse): boolean {
+  const { routing } = settings
+  return settings.provider === 'none' && !routing.chat && !routing.review && !routing.extraction && !routing.decision
 }
 
 function servedBy(settings: AiSettingsResponse, models: AiModelSummary[]): Map<string, AiPurpose[]> {
@@ -100,6 +117,8 @@ export function buildProviderRows(
   models: AiModelSummary[],
 ): ProviderRow[] {
   const serves = servedBy(settings, models)
+  const served = new Set([...serves.values()].flat())
+  const assistantOff = settings.provider === 'none' && FALLBACK_PURPOSES.some((purpose) => !served.has(purpose))
   const { sources } = settings
   const fromEnvironment =
     sources.provider === 'env' &&
@@ -142,6 +161,7 @@ export function buildProviderRows(
             ...rowsOf(null),
           ],
     enabled: settings.provider !== 'none',
+    assistantOff,
     fromEnvironment,
     status: 'unknown',
     error: null,
@@ -160,6 +180,7 @@ export function buildProviderRows(
         key: p.apiKeyUnreadable ? { source: 'unreadable' } : p.hasApiKey ? { source: 'stored', hint: p.apiKeyHint } : { source: 'default' },
         models: rowsOf(p.id),
         enabled: p.enabled,
+        assistantOff: false,
         fromEnvironment: false,
         status: p.status,
         error: p.status === 'error' ? p.lastError : null,

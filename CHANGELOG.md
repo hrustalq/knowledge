@@ -88,6 +88,14 @@ in the pull request that introduces them — see
   writes, and only an editor's key forgets. No env var, no migration, no manual step.
   (#1764)
 
+### Fixed
+
+- **Adding the first AI provider no longer leaves the page saying the assistant is
+  off.** In a workspace with no provider and no `ASSISTANT_*` environment, the
+  add-provider dialog arrives with **Use for all work** ticked, and once every purpose
+  is routed the Default row reads as idle instead of "None — assistant disabled".
+  Unticking the box keeps the previous behaviour. (#1773)
+
 ### Operations
 
 - **One migration drops `memory_bank_aliases`, `memory_transfer_archives`,

@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
   Injectable,
   Logger,
@@ -25,6 +24,7 @@ import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { currentTrace, emitBacktest } from '@knowledge/observability';
 import { providerFetch } from '../ai/provider-endpoint.js';
+import { providerHeaders } from '../ai/provider-headers.js';
 
 /**
  * Everything one upstream call needs to know beyond its messages: which
@@ -74,12 +74,6 @@ export function withLocaleDirective(
 
 /** How many distinct provider configurations keep a live SDK instance. */
 const CLIENT_CACHE_MAX = 32;
-
-/**
- * OpenCode Go routes an inference call and keys its prompt cache by this
- * header; without it the endpoint answers 400 MissingSessionID (#1761).
- */
-const OPENCODE_GO_SESSION_HEADER = 'x-opencode-session';
 
 /** More than any admin will read: a limit on what one upstream answer can put in a response. */
 const MODEL_LIST_MAX = 2_000;
@@ -325,10 +319,10 @@ export class AssistantClient {
     const key = `${config.provider}|${config.baseUrl}|${config.apiKey}|${config.timeoutMs}|${config.privateOk}`;
     const hit = this.clients.get(key);
     if (hit) return hit;
-    const defaultHeaders: Record<string, string> = {};
-    if (config.provider === 'opencode-go') {
-      defaultHeaders[OPENCODE_GO_SESSION_HEADER] = `ses_${randomUUID()}`;
-    }
+    // The headers the provider kind needs besides the key (OpenCode Go's
+    // session id, #1761); the cache key above carries the kind so a client
+    // built for another kind cannot carry the wrong ones.
+    const defaultHeaders = providerHeaders(config.provider);
     const client = new OpenAI({
       baseURL: config.baseUrl || undefined,
       // Local OpenAI-compatible servers (Ollama, LM Studio) need no key.

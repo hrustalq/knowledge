@@ -76,7 +76,8 @@ export class ExtractorFactory {
       return { extractor: this.envExtractor, tuning, config: resolved };
     }
 
-    const key = `${resolved.baseUrl}|${resolved.model}|${resolved.apiKey}|${resolved.privateOk}`;
+    // The kind is in the key because it decides the request headers (#1788).
+    const key = `${resolved.baseUrl}|${resolved.provider}|${resolved.model}|${resolved.apiKey}|${resolved.privateOk}`;
     const hit = this.cache.get(key);
     if (hit) return { extractor: hit, tuning, config: resolved };
 
@@ -86,6 +87,7 @@ export class ExtractorFactory {
       resolved.apiKey,
       this.usage,
       resolved.privateOk,
+      resolved.provider,
     );
     // Bounded: a workspace churning provider settings must not grow this map.
     if (this.cache.size >= 32) {

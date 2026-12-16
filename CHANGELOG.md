@@ -44,6 +44,10 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **Relation extraction and image import no longer fail on an OpenCode Go workspace.** Every model
+  call they make now carries the provider's session header, so indexing a document extracts its
+  relations and importing an image transcribes it instead of the endpoint refusing the request as
+  unroutable; OpenCode also receives a client User-Agent instead of the SDK's. (#1788)
 - **Models added from a provider's fetched list keep the price it published.** Ticking a priced model
   in **Fetch models** now stores its prompt, completion and cached price (USD) on the model row, so
   the list shows the price and turns are costed without editing each model by hand. (#1789)

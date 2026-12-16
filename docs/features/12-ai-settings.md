@@ -72,10 +72,15 @@ Console API at `https://opencode.ai/inference/openai/v1`; `opencode-go` dials th
 Go subscription at `https://opencode.ai/inference/go/openai/v1`. Both are
 OpenAI-compatible chat endpoints whose `PROVIDER_DEFAULTS` name the base URL and
 a default model, so adding one asks only for a key. Go refuses inference without
-`x-opencode-session` (400 `MissingSessionID`), so `AssistantClient.clientFor`
-sends a per-client `ses_…` header as `defaultHeaders` when the resolved kind is
-`opencode-go` — the client cache key includes the kind so a client built for
-another kind cannot carry the wrong header or drop it. Model discovery is the
+`x-opencode-session` (400 `MissingSessionID`), and both kinds ask clients to send
+their own User-Agent rather than the SDK's. The headers come from one helper,
+`providerHeaders` in `apps/api/src/ai/provider-headers.ts` (#1788):
+`x-opencode-session: ses_…` for `opencode-go` and
+`User-Agent: knowledge-platform/<version>` for both kinds. Every inference dialer
+asks it — `AssistantClient.clientFor` (whose client cache key includes the kind),
+the relation extractor (`OpenAICompatibleExtractor`, whose cache key includes the
+kind too) and the OCR parser — so one header sent only by the chat path cannot
+leave extraction or image import failing behind it. Model discovery is the
 same `GET {baseUrl}/models`: both lists answer in the opencode/models.dev shape
 (and Go's `go` monthly-limit block is ignored), so picking a model shows its
 list price the same way.

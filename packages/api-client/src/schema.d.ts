@@ -11032,6 +11032,17 @@ export interface components {
              * @example deepseek-chat
              */
             model?: string;
+            /** @description Price of the model created with the provider, per 1M prompt tokens, in priceCurrency. Ignored without model. */
+            pricePromptPerMTok?: number | null;
+            /** @description Price of the created model per 1M completion tokens, in priceCurrency. */
+            priceCompletionPerMTok?: number | null;
+            /** @description Price of the created model per 1M cached prompt tokens; null charges them at the prompt price. */
+            priceCachedPerMTok?: number | null;
+            /**
+             * @description The currency of these prices; null with a price set means USD.
+             * @enum {string|null}
+             */
+            priceCurrency?: "USD" | "RUB" | null;
             /** @description Route chat, review and extraction to the new model. Requires model. */
             makeDefault?: boolean;
         };
@@ -11055,6 +11066,15 @@ export interface components {
              * @description The provider to ask. Absent asks the default config.
              */
             providerId?: string;
+            /**
+             * @description Ask the connection the admin is typing, before it is saved (#1760). Ignored when providerId is given.
+             * @enum {string}
+             */
+            provider?: "openai-compatible" | "deepseek" | "gen-api";
+            /** @description With provider: the base URL typed. Empty means the provider default. */
+            baseUrl?: string | null;
+            /** @description With provider: a key for this one call only — never stored, returned or logged. */
+            apiKey?: string | null;
         };
         AddAiModelsDto: {
             /** Format: uuid */
@@ -14299,6 +14319,15 @@ export interface components {
             latencyMs: number;
             error?: string;
         };
+        AiDiscoveredModel: {
+            code: string;
+            name?: string;
+            contextLimit?: number;
+            outputLimit?: number;
+            pricePromptPerMTok?: number;
+            priceCompletionPerMTok?: number;
+            priceCachedPerMTok?: number;
+        };
         AiModelChoice: {
             id: string;
             code: string;
@@ -16638,7 +16667,7 @@ export interface components {
         };
         DiscoverAiModelsResponse: {
             ok: boolean;
-            codes: string[];
+            models: components["schemas"]["AiDiscoveredModel"][];
             error?: string;
         };
         DismissAgentFindingResponse: {

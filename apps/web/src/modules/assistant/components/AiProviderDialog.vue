@@ -18,11 +18,15 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { toast } from 'vue-sonner'
 import { PROVIDER_DEFAULTS } from '@knowledge/contracts'
-import type { AiProvider, AiProviderKind, AiSettingsResponse } from '@knowledge/contracts'
+import type { AiDiscoveredModel, AiProvider, AiProviderKind, AiSettingsResponse } from '@knowledge/contracts'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { useApiMutation } from '@/shared/api/queries'
+import { api } from '@/shared/api/client'
 import { errorMessage } from '@/shared/api/errors'
 import { getWorkspaceId } from '@/shared/api/api'
+import { createLocalSearch } from '@/shared/utils/local-search'
+import { formatPrice } from '@/shared/utils/format'
+import { discoveredPrice, hasDiscoveredPrice } from '@/modules/assistant/model/discovered'
 import { Button } from '@knowledge/ui/button'
 import { Checkbox } from '@knowledge/ui/checkbox'
 import { confirm } from '@knowledge/ui/confirm'
@@ -60,6 +64,7 @@ const EMPTY_FORM = {
 const form = ref({ ...EMPTY_FORM })
 
 function reset() {
+  clearDiscovered()
   const s = props.settings
   const p = profile.value
   if (p) {
@@ -100,11 +105,75 @@ function inherited(field: 'baseUrl' | 'model'): string | undefined {
 const inheritedBaseUrl = computed(() => inherited('baseUrl'))
 const inheritedModel = computed(() => inherited('model'))
 
-/** The default's own model: what its price below applies to. */
+/** The default's own model: what its price below applies to. A new provider prices the model it is created with. */
 const price = usePriceFields(
-  () => form.value.model.trim() || inheritedModel.value || '',
+  () => form.value.model.trim() || (isDefault.value ? inheritedModel.value || '' : ''),
   () => form.value.provider,
 )
+
+/** A price applies to a model: the default's implicit one, or the one a new provider is created with (#1760). */
+const pricesApply = computed(() => isDefault.value || (props.target.kind === 'new' && form.value.model.trim() !== ''))
+
+// ---- Fetch models: ask the connection as typed, before anything is saved ----
+
+const discovering = ref(false)
+const discoverError = ref<string | null>(null)
+const discovered = ref<AiDiscoveredModel[]>([])
+const discoverFilter = ref('')
+
+const searchDiscovered = computed(() =>
+  createLocalSearch(discovered.value, { text: (model) => `${model.code} ${model.name ?? ''}`, allWords: true }),
+)
+const shownDiscovered = computed(() => {
+  const needle = discoverFilter.value.trim()
+  return needle ? searchDiscovered.value(needle).map((hit) => hit.item) : discovered.value
+})
+
+function clearDiscovered() {
+  discovering.value = false
+  discoverError.value = null
+  discovered.value = []
+  discoverFilter.value = ''
+}
+
+/**
+ * The key typed here rides on this one request and is never sent on save unless
+ * the admin saves it: the endpoint dials the connection, stores nothing and
+ * reports the upstream's refusal verbatim so typing a code by hand still works.
+ */
+async function fetchModels() {
+  clearDiscovered()
+  discovering.value = true
+  try {
+    const result = await api.post('/v1/ai/models/discover', {
+      body: {
+        workspaceId,
+        provider: form.value.provider as AiProviderKind,
+        baseUrl: blankToNull(form.value.baseUrl),
+        apiKey: blankToNull(form.value.apiKey),
+      },
+    })
+    discovered.value = result.models
+    if (!result.ok) discoverError.value = result.error ?? t('ai.models.fetchFailed')
+    else if (!result.models.length) discoverError.value = t('ai.models.fetchEmpty')
+  } catch (e) {
+    discoverError.value = errorMessage(e, t)
+  } finally {
+    discovering.value = false
+  }
+}
+
+function pickDiscovered(model: AiDiscoveredModel) {
+  form.value.model = model.code
+  const listed = discoveredPrice(model)
+  if (listed) price.load(listed)
+}
+
+const discoveredPriceText = (model: AiDiscoveredModel) =>
+  t('ai.providerRow.price', {
+    prompt: formatPrice(model.pricePromptPerMTok ?? 0),
+    completion: formatPrice(model.priceCompletionPerMTok ?? 0),
+  })
 
 /** Anything stored for the default that the reset below would hand back to the environment. */
 const hasOverrides = computed(() => {
@@ -137,7 +206,7 @@ const keyPlaceholder = computed(() => {
 const keyField = computed(() => (form.value.clearKey ? { apiKey: null } : form.value.apiKey ? { apiKey: form.value.apiKey } : {}))
 
 async function submit() {
-  if (isDefault.value && !price.valid.value) return
+  if (pricesApply.value && !price.valid.value) return
   const f = form.value
   try {
     if (isDefault.value) {
@@ -164,9 +233,11 @@ async function submit() {
         await updateProvider.mutateAsync({ path: { id: profile.value.id }, body: fields })
         toast.success(t('ai.providerUpdated'))
       } else {
-        await createProvider.mutateAsync({
-          body: { workspaceId, ...fields, model: f.model.trim() || undefined, makeDefault: f.makeDefault },
-        })
+        const model = f.model.trim()
+        const body = { workspaceId, ...fields, model: model || undefined, makeDefault: f.makeDefault }
+        // The model's price rides on the same save (#1760); without a model there is nothing to price.
+        if (model) Object.assign(body, price.prices.value)
+        await createProvider.mutateAsync({ body })
         toast.success(t('ai.providerAdded'))
       }
     }
@@ -227,14 +298,64 @@ async function useEnvironment() {
               </SelectContent>
             </Select>
           </label>
-          <label v-if="(isDefault || target.kind === 'new') && !off" class="block space-y-1.5">
-            <span class="text-muted-foreground text-xs font-medium">{{ t('ai.model') }}</span>
+          <div v-if="(isDefault || target.kind === 'new') && !off" class="block space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="provider-model" class="text-muted-foreground text-xs font-medium">{{ t('ai.model') }}</label>
+              <Button
+                v-if="target.kind === 'new'"
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-6 shrink-0 px-2 text-xs"
+                :disabled="discovering"
+                :aria-busy="discovering"
+                @click="fetchModels"
+              >
+                {{ discovering ? t('ai.models.fetching') : t('ai.models.fetch') }}
+              </Button>
+            </div>
             <Input
+              id="provider-model"
               v-model="form.model"
               :required="isDefault ? !inheritedModel : form.makeDefault"
               :placeholder="target.kind === 'new' ? t('ai.providerDialog.modelId') : (inheritedModel ?? t('ai.providerDialog.modelId'))"
             />
-          </label>
+          </div>
+        </div>
+
+        <div v-if="target.kind === 'new' && (discoverError || discovered.length)" class="space-y-2">
+          <p v-if="discoverError" role="alert" class="space-y-1 text-xs">
+            <span class="block">{{ t('ai.providerDialog.fetchRefused') }}</span>
+            <span class="text-destructive block break-words">{{ discoverError }}</span>
+          </p>
+          <template v-else>
+            <Input
+              v-model="discoverFilter"
+              type="search"
+              :placeholder="t('ai.models.filter')"
+              :aria-label="t('ai.models.filter')"
+            />
+            <ul class="max-h-56 divide-y overflow-y-auto rounded-lg border">
+              <li v-for="m in shownDiscovered" :key="m.code">
+                <button
+                  type="button"
+                  class="hover:bg-accent/50 focus-visible:ring-ring flex w-full flex-col items-start gap-0.5 px-3 py-1.5 text-left focus-visible:ring-2 focus-visible:outline-none"
+                  :class="form.model.trim() === m.code && 'bg-accent/60'"
+                  :aria-pressed="form.model.trim() === m.code"
+                  @click="pickDiscovered(m)"
+                >
+                  <span class="font-mono text-xs break-all">{{ m.code }}</span>
+                  <span v-if="m.name" class="text-muted-foreground text-xs">{{ m.name }}</span>
+                  <span v-if="hasDiscoveredPrice(m)" class="text-muted-foreground text-[11px] tabular-nums">
+                    {{ discoveredPriceText(m) }}
+                  </span>
+                </button>
+              </li>
+              <li v-if="!shownDiscovered.length" class="text-muted-foreground px-3 py-3 text-sm">
+                {{ t('ai.models.filterEmpty') }}
+              </li>
+            </ul>
+          </template>
         </div>
 
         <label v-if="target.kind === 'new'" class="flex items-start gap-2.5">
@@ -284,7 +405,7 @@ async function useEnvironment() {
             <p v-else-if="storedKeyHint && !form.clearKey" class="text-muted-foreground text-xs">{{ t('ai.leaveEmptyToKeep') }}</p>
           </div>
 
-          <AiPriceFields v-if="isDefault" :price="price" />
+          <AiPriceFields v-if="pricesApply" :price="price" />
         </template>
         <p v-else class="text-muted-foreground text-xs">{{ t('ai.providerRow.noneHint') }}</p>
       </form>
@@ -296,7 +417,7 @@ async function useEnvironment() {
         <span v-else class="hidden sm:block" aria-hidden="true" />
         <div class="flex flex-col-reverse gap-2 sm:flex-row">
           <Button type="button" variant="outline" size="sm" @click="open = false">{{ t('common.cancel') }}</Button>
-          <Button type="submit" form="provider-form" size="sm" :disabled="saving || (isDefault && !price.valid.value)">
+          <Button type="submit" form="provider-form" size="sm" :disabled="saving || (pricesApply && !price.valid.value)">
             {{ target.kind === 'new' ? t('common.add') : t('common.save') }}
           </Button>
         </div>

@@ -1123,11 +1123,30 @@ export interface ListAiModelChoicesResponse {
   defaultModel: string | null;
 }
 
+/**
+ * One model a provider says it serves (#1760), with the list price it publishes.
+ * The prices are per 1M tokens, in USD — the shape opencode and models.dev list
+ * (`cost.text.input.price`), which is the only one read; a provider that sends
+ * none leaves them out rather than guessing.
+ */
+export interface AiDiscoveredModel {
+  code: string;
+  /** The display name, when the upstream differs from the code. */
+  name?: string;
+  /** The context window, in tokens. */
+  contextLimit?: number;
+  /** The most tokens one reply may ask for. */
+  outputLimit?: number;
+  pricePromptPerMTok?: number;
+  priceCompletionPerMTok?: number;
+  priceCachedPerMTok?: number;
+}
+
 // POST /v1/ai/models/discover
 export interface DiscoverAiModelsResponse {
   ok: boolean;
-  /** What the provider says it serves, sorted. Nothing is added until an admin ticks it. */
-  codes: string[];
+  /** What the provider says it serves, sorted by code. Nothing is added until an admin ticks it. */
+  models: AiDiscoveredModel[];
   /** The upstream message, verbatim: many endpoints have no model list at all. */
   error?: string;
 }

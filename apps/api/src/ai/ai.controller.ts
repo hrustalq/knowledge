@@ -210,8 +210,9 @@ export class AiController {
     @Body() dto: CreateAiProviderDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<AiProviderSummary> {
-    const { workspaceId, ...input } = dto;
-    const provider = await this.providers.create(workspaceId, input, principal?.userId);
+    const { workspaceId, pricePromptPerMTok, priceCompletionPerMTok, priceCachedPerMTok, priceCurrency, ...input } = dto;
+    const price = { pricePromptPerMTok, priceCompletionPerMTok, priceCachedPerMTok, priceCurrency };
+    const provider = await this.providers.create(workspaceId, { ...input, price }, principal?.userId);
     if (dto.makeDefault) this.aiConfig.invalidate(workspaceId);
     await this.activity.record({
       workspaceId,
@@ -292,7 +293,7 @@ export class AiController {
   @Access('admin', 'body')
   @ApiOperation({ summary: 'Ask a provider what it serves. Adds nothing, and reports the upstream error verbatim.' })
   discoverModels(@Body() dto: DiscoverAiModelsDto): Promise<DiscoverAiModelsResponse> {
-    return this.settings.discoverModels(dto.workspaceId, dto.providerId);
+    return this.settings.discoverModels(dto.workspaceId, dto);
   }
 
   @Post('models')

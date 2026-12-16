@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AiProvider } from '@prisma/client';
-import type { AiProviderSummary, AiProviderKind } from '@knowledge/contracts';
+import type { AiProviderSummary, AiProviderKind, ConfiguredPrice } from '@knowledge/contracts';
 import type { Env } from '../config/env.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiModelsService } from './ai-models.service.js';
@@ -73,7 +73,7 @@ export class AiProvidersService {
 
   async create(
     workspaceId: string,
-    input: UpsertProviderInput & { model?: string; makeDefault?: boolean },
+    input: UpsertProviderInput & { model?: string; makeDefault?: boolean; price?: ConfiguredPrice },
     actorId?: string,
   ): Promise<AiProviderSummary> {
     const model = input.model?.trim();
@@ -103,7 +103,18 @@ export class AiProvidersService {
       });
       if (model) {
         const created = await tx.aiModel.create({
-          data: { workspaceId, providerId: id, code: model, source: 'manual', createdBy: actorId ?? null },
+          data: {
+            workspaceId,
+            providerId: id,
+            code: model,
+            source: 'manual',
+            createdBy: actorId ?? null,
+            // The price an admin accepted in the same dialog (#1760): one save, no second edit.
+            pricePromptPerMTok: input.price?.pricePromptPerMTok ?? null,
+            priceCompletionPerMTok: input.price?.priceCompletionPerMTok ?? null,
+            priceCachedPerMTok: input.price?.priceCachedPerMTok ?? null,
+            priceCurrency: input.price?.priceCurrency ?? null,
+          },
         });
         if (input.makeDefault) {
           const routes = { chatModelId: created.id, reviewModelId: created.id, extractionModelId: created.id, updatedBy: actorId ?? null };

@@ -56534,6 +56534,30 @@
             "example": "deepseek-chat",
             "description": "Create this model with the provider"
           },
+          "pricePromptPerMTok": {
+            "type": "number",
+            "nullable": true,
+            "description": "Price of the model created with the provider, per 1M prompt tokens, in priceCurrency. Ignored without model."
+          },
+          "priceCompletionPerMTok": {
+            "type": "number",
+            "nullable": true,
+            "description": "Price of the created model per 1M completion tokens, in priceCurrency."
+          },
+          "priceCachedPerMTok": {
+            "type": "number",
+            "nullable": true,
+            "description": "Price of the created model per 1M cached prompt tokens; null charges them at the prompt price."
+          },
+          "priceCurrency": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "USD",
+              "RUB"
+            ],
+            "description": "The currency of these prices; null with a price set means USD."
+          },
           "makeDefault": {
             "type": "boolean",
             "description": "Route chat, review and extraction to the new model. Requires model."
@@ -56596,6 +56620,25 @@
             "type": "string",
             "format": "uuid",
             "description": "The provider to ask. Absent asks the default config."
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "openai-compatible",
+              "deepseek",
+              "gen-api"
+            ],
+            "description": "Ask the connection the admin is typing, before it is saved (#1760). Ignored when providerId is given."
+          },
+          "baseUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "With provider: the base URL typed. Empty means the provider default."
+          },
+          "apiKey": {
+            "type": "string",
+            "nullable": true,
+            "description": "With provider: a key for this one call only — never stored, returned or logged."
           }
         },
         "required": [
@@ -66170,6 +66213,35 @@
           "ok",
           "model",
           "latencyMs"
+        ]
+      },
+      "AiDiscoveredModel": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "contextLimit": {
+            "type": "number"
+          },
+          "outputLimit": {
+            "type": "number"
+          },
+          "pricePromptPerMTok": {
+            "type": "number"
+          },
+          "priceCompletionPerMTok": {
+            "type": "number"
+          },
+          "priceCachedPerMTok": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code"
         ]
       },
       "AiModelChoice": {
@@ -76374,10 +76446,10 @@
           "ok": {
             "type": "boolean"
           },
-          "codes": {
+          "models": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AiDiscoveredModel"
             }
           },
           "error": {
@@ -76386,7 +76458,7 @@
         },
         "required": [
           "ok",
-          "codes"
+          "models"
         ]
       },
       "DismissAgentFindingResponse": {

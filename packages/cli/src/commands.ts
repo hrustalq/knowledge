@@ -1,0 +1,711 @@
+import type { McpConnectionInfo, MeResponse } from '@knowledge/contracts';
+import { HARNESSES, harnessOf, HARNESS_IDS, type HarnessScope } from '@knowledge/setup/harness';
+import { ApiClient, ApiError, normalizeUrl } from './api.js';
+import { oneOf, parseArgs, parseBoolFlag, type Flags, type Parsed } from './args.js';
+import { AUTH_MODES, openBrowser, resolveAuth, type AuthSource } from './auth.js';
+import { detectOs, parseOs, configPath } from './paths.js';
+import {
+  configMode,
+  DEFAULT_PROFILE,
+  getProfileValue,
+  putProfile,
+  readConfig,
+  resolveProfile,
+  setProfileValue,
+  writeConfig,
+  type ConfigFile,
+  type InstallDefaults,
+  type KnowledgeScope,
+  type Profile,
+} from './config.js';
+import { CliError } from './errors.js';
+import { runDoctor } from './doctor.js';
+import { findRepoRoot } from './git.js';
+import { runHook } from './hooks.js';
+import { runInstall, type InstallReport } from './install.js';
+import { detectedHarnesses, isKitClient } from './plan.js';
+import * as prompts from './prompts.js';
+import { Reporter } from './report.js';
+import { describeChange, summarizeInstall } from './summary.js';
+import { uninstall } from './uninstall.js';
+import { CLI_VERSION } from './version.js';
+
+export interface CommandContext {
+  env?: NodeJS.ProcessEnv;
+  cwd?: string;
+  fetch?: typeof globalThis.fetch;
+  reporter?: Reporter;
+  /** Overrides the TTY check: tests run `init` without prompts. */
+  interactive?: boolean;
+  /** What a `hook` call reads as its stdin (tests; the real command reads `process.stdin`). */
+  stdin?: string;
+  stdout?: NodeJS.WritableStream;
+  stderr?: NodeJS.WritableStream;
+}
+
+export async function main(argv: readonly string[], ctx: CommandContext = {}): Promise<number> {
+  const env = ctx.env ?? process.env;
+  const reporter = ctx.reporter ?? new Reporter(Boolean(argv.includes('--json')), ctx.stdout, ctx.stderr);
+  let parsed: Parsed;
+  try {
+    parsed = parseArgs(argv);
+  } catch (err) {
+    if (err instanceof CliError) {
+      reporter.error(err.message);
+      return err.exitCode;
+    }
+    throw err;
+  }
+  if (parsed.flags.version || parsed.command === 'version') return versionCommand(parsed, reporter, ctx);
+  if (parsed.flags.help || parsed.command === null || parsed.command === 'help') {
+    reporter.info(HELP);
+    return 0;
+  }
+  try {
+    switch (parsed.command) {
+      case 'init':
+        return await installFlow(parsed, reporter, ctx, 'init');
+      case 'install':
+        return await installFlow(parsed, reporter, ctx, 'install');
+      case 'doctor':
+        return await doctorCommand(parsed, reporter, ctx);
+      case 'uninstall':
+        return uninstallCommand(parsed, reporter, ctx);
+      case 'config':
+      case 'profile':
+        return configCommand(parsed, reporter, ctx);
+      case 'hook':
+        return await hookCommand(parsed, ctx);
+      default:
+        reporter.error(`unknown command: ${parsed.command}\n\n${HELP}`);
+        return 2;
+    }
+  } catch (err) {
+    if (err instanceof CliError) {
+      reporter.error(err.message);
+      return err.exitCode;
+    }
+    throw err;
+  }
+}
+
+export const HELP = `knowledge — connect AI clients to a Knowledge platform deployment
+
+Usage: knowledge <command> [flags]
+
+Commands
+  init         interactive setup: server, key, knowledge scope, harnesses, scopes — then install
+  install      re-apply the profile's harnesses (idempotent; prints add / replace / unchanged / skipped)
+  doctor       check the config, server, auth, connection, and what is installed (--json for CI)
+  uninstall    remove what the CLI installed (--harness <id>, --keep-config)
+  config       profiles: list | use <name> | get <key> | set <key> <value> | path   (alias: profile)
+  hook <event> runtime a harness hook entry calls; reads the hook JSON on stdin
+  version      CLI and server product version
+
+Flags
+  --url <url>              deployment root (default: $KNOWLEDGE_URL or the profile)
+  --profile <name>         profile to act for (default: $KNOWLEDGE_PROFILE or the active one)
+  --harness <id|id,id>     harness(es) to install for (repeatable)
+  --os <macos|linux|windows>  override the detected OS
+  --knowledge <all|workspace|project>  what this connection reaches
+  --workspace <id>         workspace to pin the key to and file captures in
+  --project <id>           default project for capture/memory filing
+  --mcp <global|project>   where the MCP config goes
+  --skills <global|project>  where the skill goes
+  --hooks <global|project>   where the harness hooks (capture kit) go
+  --skill <stack|single>   skill stack (default) or one SKILL.md
+  --kit <yes|no>           install the capture kit (Claude Code, Cursor, Codex) in the repository
+  --auth <env|flag|prompt|browser>  how the API key is obtained
+  --api-key <key>          the API key (or use $KNOWLEDGE_API_KEY)
+  --yes                    never prompt; take the defaults
+  --dry-run                plan and print the diff, write nothing (not even the config)
+  --force                  replace files that exist and were not written by this CLI
+  --json                   print one JSON document on stdout
+`;
+
+const SCOPES: readonly HarnessScope[] = ['global', 'project'];
+const KNOWLEDGE_SCOPES: readonly KnowledgeScope[] = ['all', 'workspace', 'project'];
+const SKILL_FORMS: readonly ('stack' | 'single')[] = ['stack', 'single'];
+
+function isInteractive(ctx: CommandContext, flags: Flags, mode: 'init' | 'install'): boolean {
+  if (mode !== 'init') return false;
+  if (ctx.interactive === false) return false;
+  if (flags.yes || flags.json) return false;
+  return Boolean(process.stdin.isTTY && process.stdout.isTTY);
+}
+
+function apiOf(ctx: CommandContext, url: string, apiKey: string | null): ApiClient {
+  return new ApiClient({ url, apiKey, ...(ctx.fetch ? { fetch: ctx.fetch } : {}) });
+}
+
+/* ------------------------------------------------------------------ install */
+
+interface Draft {
+  cfg: ConfigFile;
+  profileName: string;
+  stored: Profile;
+  effective: Profile;
+  url: string;
+  knowledge: KnowledgeScope;
+  workspaceId: string | null;
+  projectId: string | null;
+  harnesses: string[];
+  os: ReturnType<typeof detectOs>;
+  mcpScope: HarnessScope;
+  skillsScope: HarnessScope;
+  hooksScope: HarnessScope;
+  skillForm: 'stack' | 'single';
+  kit: boolean;
+  repoRoot: string | null;
+}
+
+async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandContext, mode: 'init' | 'install'): Promise<number> {
+  const flags = parsed.flags;
+  const env = ctx.env ?? process.env;
+  const cwd = ctx.cwd ?? process.cwd();
+  const interactive = isInteractive(ctx, flags, mode);
+  const configFile = configPath(env);
+  const cfg = readConfig(configFile);
+  const profileName = flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile || DEFAULT_PROFILE;
+  const stored: Profile = { ...(cfg.profiles[profileName] ?? {}) };
+  if (interactive) prompts.intro(`Knowledge CLI ${CLI_VERSION}`);
+
+  const url = await resolveUrl(flags, env, stored, interactive);
+  const auth = await resolveAuth({
+    ...(oneOf(flags.auth, 'auth', AUTH_MODES) ? { auth: oneOf(flags.auth, 'auth', AUTH_MODES)! } : {}),
+    ...(flags.apiKey ? { apiKeyFlag: flags.apiKey } : {}),
+    profile: stored,
+    env,
+    url,
+    interactive,
+    promptKey: async (hint) => prompts.askSecret(hint),
+    log: (line) => reporter.info(line),
+    open: ctx.interactive === false ? () => undefined : openBrowser,
+  });
+  let apiKey = auth.apiKey;
+  let source: AuthSource = auth.source;
+  let api = apiOf(ctx, url, apiKey);
+  const me = await whoamiOf(api, apiKey);
+
+  const knowledge = await resolveKnowledge(flags, stored, interactive, api);
+  let workspaceId = knowledge === 'all' ? null : (flags.workspace ?? stored.workspaceId ?? null);
+  if (knowledge !== 'all' && !workspaceId) {
+    if (!interactive) throw new CliError(`--knowledge ${knowledge} needs --workspace <id>`);
+    workspaceId = await pickWorkspace(api, me);
+  }
+  let projectId = knowledge === 'project' ? (flags.project ?? stored.projectId ?? null) : null;
+  if (knowledge === 'project' && !projectId) {
+    if (!workspaceId) throw new CliError('--knowledge project needs --workspace <id>');
+    if (!interactive) throw new CliError('--knowledge project needs --project <id>');
+    projectId = await pickProject(api, workspaceId);
+  }
+  if (knowledge !== 'all' && workspaceId && apiKey) {
+    const pinned = await ensurePinnedKey({ api, apiKey, source, workspaceId, env });
+    if (pinned.apiKey !== apiKey) {
+      apiKey = pinned.apiKey;
+      source = pinned.source;
+      api = apiOf(ctx, url, apiKey);
+    }
+  }
+
+  const harnesses = await resolveHarnesses(flags, stored, interactive, env);
+  const os = await resolveOs(flags, stored, interactive);
+  const defaults = { ...(stored.defaults ?? {}) };
+  const mcpScope = await resolveScope(
+    oneOf(flags.mcp, 'mcp', SCOPES) ?? defaults.mcp ?? 'global',
+    'Where should the MCP config go?',
+    interactive,
+  );
+  const skillsScope = await resolveScope(
+    oneOf(flags.skills, 'skills', SCOPES) ?? defaults.skills ?? 'global',
+    'Where should the skill go?',
+    interactive,
+  );
+  const hooksScope = await resolveScope(
+    oneOf(flags.hooks, 'hooks', SCOPES) ?? defaults.hooks ?? 'project',
+    'Where should the harness hooks go?',
+    interactive,
+    ['project', 'global'],
+  );
+  const skillForm =
+    oneOf(flags.skill, 'skill', SKILL_FORMS) ??
+    defaults.skill ??
+    (interactive
+      ? await prompts.askSelect('Skill format?', [
+          { value: 'stack' as const, label: 'Stack — one skill per toolset (recommended)' },
+          { value: 'single' as const, label: 'Single SKILL.md' },
+        ])
+      : 'stack');
+  const harnessHasKit = harnesses.some((id) => isKitClient(id));
+  const repoRoot = findRepoRoot(cwd);
+  const kitFlag = parseBoolFlag(flags.kit, 'kit');
+  const kit =
+    kitFlag ??
+    defaults.kit ??
+    (interactive && harnessHasKit
+      ? await prompts.askConfirm('Install the capture kit in this repository (or globally for Claude Code)?', Boolean(repoRoot))
+      : true);
+
+  const nextDefaults: InstallDefaults = {
+    ...defaults,
+    os,
+    knowledge,
+    mcp: mcpScope,
+    skills: skillsScope,
+    hooks: hooksScope,
+    skill: skillForm,
+    kit,
+  };
+  const nextStored: Profile = {
+    ...stored,
+    url,
+    harnesses,
+    defaults: nextDefaults,
+  };
+  delete nextStored.workspaceId;
+  delete nextStored.projectId;
+  if (workspaceId) nextStored.workspaceId = workspaceId;
+  if (projectId) nextStored.projectId = projectId;
+  if (apiKey && source !== 'env' && source !== 'stored' && source !== 'none') nextStored.apiKey = apiKey;
+  if (apiKey && source === 'stored' && !nextStored.apiKey) nextStored.apiKey = apiKey;
+
+  putProfile(cfg, profileName, nextStored);
+  cfg.activeProfile = profileName;
+
+  const report = await runInstall({
+    cfg,
+    profileName,
+    profile: {
+      ...nextStored,
+      ...(env.KNOWLEDGE_URL ? { url: env.KNOWLEDGE_URL } : {}),
+      ...(env.KNOWLEDGE_API_KEY ? { apiKey: env.KNOWLEDGE_API_KEY } : {}),
+      url,
+    },
+    env,
+    cliVersion: CLI_VERSION,
+    os,
+    harnesses,
+    mcpScope,
+    skillsScope,
+    hooksScope,
+    skillForm,
+    kit,
+    repoRoot,
+    force: Boolean(flags.force),
+    dryRun: Boolean(flags.dryRun),
+    api,
+  });
+  if (flags.json) reporter.document(summarizeInstall(report));
+  else printInstallReport(reporter, report);
+  if (interactive) prompts.outro('Done. Start a new session in the harness to load the skill and the MCP server.');
+  return 0;
+}
+
+async function resolveUrl(flags: Flags, env: NodeJS.ProcessEnv, stored: Profile, interactive: boolean): Promise<string> {
+  const given = flags.url ?? env.KNOWLEDGE_URL ?? stored.url;
+  if (given) return normalizeUrl(given);
+  if (!interactive) throw new CliError('no server URL: pass --url <url> or set KNOWLEDGE_URL');
+  const answer = await prompts.askText('Server URL', {
+    placeholder: 'https://knowledge.example.com',
+    validate: (value) => (value.trim() ? undefined : 'a server URL is required'),
+  });
+  if (!answer) throw new CliError('a server URL is required');
+  return normalizeUrl(answer);
+}
+
+async function whoamiOf(api: ApiClient, apiKey: string | null): Promise<MeResponse> {
+  try {
+    return await api.whoami();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401 && apiKey === null) {
+      throw new CliError(
+        'the server requires an API key: set KNOWLEDGE_API_KEY, pass --api-key, or run `knowledge init --auth browser`.',
+      );
+    }
+    if (err instanceof ApiError && err.status === 401) {
+      throw new CliError('the server refused the API key (401). Mint a new one or run `knowledge init --auth browser`.');
+    }
+    throw new CliError(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function resolveKnowledge(flags: Flags, stored: Profile, interactive: boolean, api: ApiClient): Promise<KnowledgeScope> {
+  const flag = oneOf(flags.knowledge, 'knowledge', KNOWLEDGE_SCOPES);
+  if (flag) return flag;
+  if (stored.defaults?.knowledge) return stored.defaults.knowledge;
+  if (!interactive) return 'all';
+  const hasMembership = await api
+    .workspaces()
+    .then((r) => r.workspaces.length > 0)
+    .catch(() => false);
+  if (!hasMembership) return 'all';
+  return prompts.askSelect<KnowledgeScope>(
+    'What should this connection reach?',
+    [
+      { value: 'workspace', label: 'One workspace — pin the key to it and file captures there' },
+      { value: 'project', label: 'One workspace and a default project' },
+      { value: 'all', label: 'All workspaces — leave the key unpinned' },
+    ],
+    'workspace',
+  );
+}
+
+async function pickWorkspace(api: ApiClient, me: MeResponse): Promise<string> {
+  const listed = await api.workspaces().then(
+    (r) => r.workspaces,
+    () => [] as { workspaceId: string; name: string }[],
+  );
+  if (listed.length === 0) {
+    const fallback = me.memberships.map((w) => w.workspaceId);
+    if (fallback.length === 1) return fallback[0]!;
+    throw new CliError('no workspace to pick from: pass --workspace <id>');
+  }
+  return prompts.askSelect(
+    'Which workspace?',
+    listed.map((w) => ({ value: w.workspaceId, label: `${w.name} (${w.workspaceId})` })),
+    listed[0]!.workspaceId,
+  );
+}
+
+async function pickProject(api: ApiClient, workspaceId: string): Promise<string> {
+  const { projects } = await api.projects(workspaceId);
+  if (projects.length === 0) throw new CliError(`no projects in workspace ${workspaceId}: pass --project <id>`);
+  return prompts.askSelect(
+    'Default project for capture and memory filing?',
+    projects.map((p) => ({ value: p.projectId, label: `${p.name} (${p.projectId})` })),
+    projects[0]!.projectId,
+  );
+}
+
+/**
+ * Pin the key to the workspace the person chose. A key minted for the CLI
+ * (browser sign-in, or a fresh one from the key given) is preferred; an
+ * unpinned key handed over through the environment is refused with the fix
+ * rather than silently minting something the env would keep overriding.
+ */
+async function ensurePinnedKey(input: {
+  api: ApiClient;
+  apiKey: string;
+  source: AuthSource;
+  workspaceId: string;
+  env: NodeJS.ProcessEnv;
+}): Promise<{ apiKey: string; source: AuthSource }> {
+  const { api, apiKey, source, workspaceId } = input;
+  let keys: Awaited<ReturnType<ApiClient['apiKeys']>>['keys'];
+  try {
+    keys = (await api.apiKeys()).keys;
+  } catch {
+    return { apiKey, source };
+  }
+  const current = keys.find((k) => k.prefix && apiKey.startsWith(k.prefix));
+  if (!current) return { apiKey, source };
+  if (current.workspaceId === workspaceId) return { apiKey, source };
+  if (current.workspaceId) {
+    throw new CliError(
+      `the API key in use is pinned to workspace ${current.workspaceId}, not ${workspaceId}. Use a key pinned to the right workspace, or drop workspaceId from the profile.`,
+    );
+  }
+  if (current.scope !== 'write') {
+    throw new CliError(
+      `the API key in use is a ${current.scope} key and cannot mint a workspace-pinned one. Create a key pinned to ${workspaceId} in Settings → AI → Connect and pass it with --api-key.`,
+    );
+  }
+  if (source === 'env') {
+    throw new CliError(
+      'KNOWLEDGE_API_KEY is not pinned to a workspace, and a workspace scope needs a workspace-pinned key. ' +
+        'Unset it and run `knowledge init --auth browser`, or pass a pinned key with --api-key.',
+    );
+  }
+  try {
+    const created = await api.createApiKey({ name: 'Knowledge CLI', workspaceId });
+    return { apiKey: created.apiKey, source: 'minted' };
+  } catch (err) {
+    throw new CliError(
+      `could not mint a workspace-pinned key with the key you gave (${err instanceof Error ? err.message : String(err)}). ` +
+        `Create a key pinned to ${workspaceId} in Settings → AI → Connect and pass it with --api-key.`,
+    );
+  }
+}
+
+async function resolveHarnesses(flags: Flags, stored: Profile, interactive: boolean, env: NodeJS.ProcessEnv): Promise<string[]> {
+  const explicit = flags.harness && flags.harness.length > 0 ? flags.harness : null;
+  const known = new Set(HARNESS_IDS);
+  const validate = (ids: string[]): string[] => {
+    for (const id of ids) {
+      if (!known.has(id as never)) throw new CliError(`unknown harness: ${id} (known: ${HARNESS_IDS.join(', ')})`, 2);
+    }
+    return ids;
+  };
+  if (explicit) return validate(explicit);
+  const detected = detectedHarnesses(env);
+  if (interactive) {
+    const choices = HARNESSES.filter((h) => h.id !== 'http').map((h) => ({
+      value: h.id,
+      label: h.name,
+      ...(detected.includes(h.id) ? { hint: 'detected on this machine' } : {}),
+    }));
+    const initial = stored.harnesses?.length ? stored.harnesses : detected.length ? detected : ['claude-code'];
+    return validate(await prompts.askMulti('Which AI clients should this connection configure?', choices, initial));
+  }
+  if (stored.harnesses?.length) return validate(stored.harnesses);
+  if (detected.length > 0) return validate(detected);
+  throw new CliError(`no harness chosen: pass --harness <id> (known: ${HARNESS_IDS.join(', ')})`);
+}
+
+async function resolveOs(flags: Flags, stored: Profile, interactive: boolean): Promise<ReturnType<typeof detectOs>> {
+  if (flags.os) return parseOs(flags.os);
+  if (stored.defaults?.os) return stored.defaults.os;
+  const detected = detectOs();
+  if (!interactive) return detected;
+  return prompts.askSelect(
+    'Operating system (paths in the written configs follow it)',
+    [
+      { value: 'macos' as const, label: 'macOS' },
+      { value: 'linux' as const, label: 'Linux' },
+      { value: 'windows' as const, label: 'Windows' },
+    ],
+    detected,
+  );
+}
+
+async function resolveScope(
+  chosen: HarnessScope,
+  question: string,
+  interactive: boolean,
+  order: readonly HarnessScope[] = SCOPES,
+): Promise<HarnessScope> {
+  if (!interactive) return chosen;
+  return prompts.askSelect(
+    question,
+    order.map((scope) => ({
+      value: scope,
+      label: scope === 'global' ? 'Global — for every repository' : 'Project — this repository only',
+    })),
+    chosen,
+  );
+}
+
+function printInstallReport(reporter: Reporter, report: InstallReport): void {
+  const server = report.server;
+  reporter.line(
+    `Installing for profile "${report.profile}" → ${report.url}${server ? ` (server ${server.serverName}, v${server.version})` : ''}`,
+  );
+  for (const harness of report.harnesses) {
+    reporter.line('');
+    reporter.line(harness.harness);
+    for (const change of harness.changes) reporter.line(`  ${describeChange(change)}`);
+    for (const refusal of harness.refused) reporter.line(`  skipped   ${refusal.part} (${refusal.scope}): ${refusal.reason}`);
+    for (const note of harness.notes) reporter.line(`  note      ${note}`);
+  }
+  reporter.line('');
+  const c = report.counts;
+  reporter.line(
+    `${c.add} add, ${c.replace} replace, ${c.unchanged} unchanged, ${c.skipped} skipped${report.dryRun ? ' (dry run: nothing written)' : ''}`,
+  );
+}
+
+/* ------------------------------------------------------------------- doctor */
+
+async function doctorCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
+  const env = ctx.env ?? process.env;
+  const cfg = readConfig(configPath(env));
+  const profileName = parsed.flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile;
+  const { profile } = resolveProfile(cfg, env, parsed.flags.profile);
+  const api = profile.url ? apiOf(ctx, profile.url, profile.apiKey ?? null) : undefined;
+  const report = await runDoctor({
+    cfg,
+    profileName,
+    profile,
+    env,
+    ...(parsed.flags.harness ? { harnessFilter: parsed.flags.harness } : {}),
+    ...(api ? { api } : {}),
+  });
+  if (parsed.flags.json) {
+    reporter.document(report);
+  } else {
+    reporter.line(`knowledge doctor — profile "${report.profile}"${report.url ? ` → ${report.url}` : ''}`);
+    for (const check of report.checks) {
+      reporter.line(`  ${check.status.padEnd(4)}  ${check.id.padEnd(28)} ${check.message}`);
+    }
+    const fails = report.checks.filter((c) => c.status === 'fail').length;
+    const warns = report.checks.filter((c) => c.status === 'warn').length;
+    reporter.line('');
+    reporter.line(`${fails} failure${fails === 1 ? '' : 's'}, ${warns} warning${warns === 1 ? '' : 's'}`);
+  }
+  return report.ok ? 0 : 1;
+}
+
+/* ---------------------------------------------------------------- uninstall */
+
+function uninstallCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): number {
+  const env = ctx.env ?? process.env;
+  const cfg = readConfig(configPath(env));
+  const profileName = parsed.flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile;
+  if (parsed.flags.dryRun) {
+    // Plan the same removals without touching the disk: report what the ledger lists.
+    const entries = cfg.installs.filter(
+      (e) => e.profile === profileName && (!parsed.flags.harness || parsed.flags.harness.includes(e.harness)),
+    );
+    if (parsed.flags.json) reporter.document({ dryRun: true, profile: profileName, wouldRemove: entries.map((e) => e.path) });
+    else {
+      reporter.line(`Would remove ${entries.length} file(s) for profile "${profileName}":`);
+      for (const e of entries) reporter.line(`  ${e.path}`);
+    }
+    return 0;
+  }
+  const outcome = uninstall({
+    cfg,
+    profileName,
+    env,
+    configFile: configPath(env),
+    ...(parsed.flags.harness ? { harnessFilter: parsed.flags.harness } : {}),
+    ...(parsed.flags.keepConfig ? { keepConfig: true } : {}),
+  });
+  if (parsed.flags.json) {
+    reporter.document({ profile: profileName, ...outcome });
+  } else {
+    for (const path of outcome.removed) reporter.line(`removed  ${path}`);
+    for (const skip of outcome.skipped) reporter.line(`left     ${skip.path} (${skip.reason})`);
+    reporter.line(
+      outcome.config === 'deleted'
+        ? `removed  ${configPath(env)}`
+        : outcome.config === 'updated'
+          ? `updated  ${configPath(env)} (other installs remain)`
+          : `kept     ${configPath(env)}`,
+    );
+  }
+  return 0;
+}
+
+/* ------------------------------------------------------------------- config */
+
+function configCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): number {
+  const env = ctx.env ?? process.env;
+  const file = configPath(env);
+  const cfg = readConfig(file);
+  const action = parsed.positionals[0] ?? 'list';
+  const profileName = parsed.flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile;
+  const stored: Profile = { ...(cfg.profiles[profileName] ?? {}) };
+  if (action === 'path') {
+    if (parsed.flags.json) reporter.document({ path: file, exists: configMode(file) !== null });
+    else reporter.line(file);
+    return 0;
+  }
+  if (action === 'list') {
+    const names = Object.keys(cfg.profiles);
+    if (parsed.flags.json) {
+      reporter.document({
+        activeProfile: cfg.activeProfile,
+        path: file,
+        profiles: names.map((name) => describeProfile(name, cfg.profiles[name]!, name === cfg.activeProfile)),
+        installs: cfg.installs.length,
+      });
+    } else if (names.length === 0) {
+      reporter.line(`no profiles yet (${file})`);
+    } else {
+      for (const name of names) {
+        const p = cfg.profiles[name]!;
+        const mark = name === cfg.activeProfile ? '*' : ' ';
+        reporter.line(`${mark} ${name}  ${p.url ?? '(no url)'}${p.workspaceId ? `  workspace ${p.workspaceId}` : ''}${p.projectId ? `  project ${p.projectId}` : ''}`);
+      }
+    }
+    return 0;
+  }
+  if (action === 'use') {
+    const name = parsed.positionals[1];
+    if (!name) throw new CliError('usage: knowledge config use <name>');
+    if (!cfg.profiles[name]) throw new CliError(`no profile named ${name} (known: ${Object.keys(cfg.profiles).join(', ') || 'none'})`);
+    cfg.activeProfile = name;
+    writeConfig(cfg, file);
+    if (parsed.flags.json) reporter.document({ activeProfile: name });
+    else reporter.line(`active profile: ${name}`);
+    return 0;
+  }
+  if (action === 'get') {
+    const key = parsed.positionals[1];
+    if (!key) throw new CliError('usage: knowledge config get <key>');
+    const value = getProfileValue(stored, key);
+    const shown = key === 'apiKey' && typeof value === 'string' ? `${value.slice(0, 8)}…` : value;
+    if (parsed.flags.json) reporter.document({ profile: profileName, key, value: shown ?? null });
+    else reporter.line(value === undefined ? '' : key === 'apiKey' ? String(shown) : String(value));
+    return 0;
+  }
+  if (action === 'set') {
+    const key = parsed.positionals[1];
+    const value = parsed.positionals[2];
+    if (!key || value === undefined) throw new CliError('usage: knowledge config set <key> <value>');
+    setProfileValue(stored, key, value);
+    putProfile(cfg, profileName, stored);
+    writeConfig(cfg, file);
+    if (parsed.flags.json) reporter.document({ profile: profileName, key, value: key === 'apiKey' ? '***' : value });
+    else reporter.line(`${profileName}.${key} set`);
+    return 0;
+  }
+  throw new CliError(`unknown config action: ${action} (known: list, use, get, set, path)`);
+}
+
+function describeProfile(name: string, profile: Profile, active: boolean) {
+  return {
+    name,
+    active,
+    url: profile.url ?? null,
+    workspaceId: profile.workspaceId ?? null,
+    projectId: profile.projectId ?? null,
+    bankId: profile.bankId ?? null,
+    apiKeyPrefix: profile.apiKey ? `${profile.apiKey.slice(0, 10)}…` : null,
+    harnesses: profile.harnesses ?? [],
+    defaults: profile.defaults ?? {},
+  };
+}
+
+/* -------------------------------------------------------------------- hooks */
+
+async function hookCommand(parsed: Parsed, ctx: CommandContext): Promise<number> {
+  const event = parsed.positionals[0];
+  if (!event) throw new CliError('usage: knowledge hook <event>', 2);
+  const input = ctx.stdin ?? (await readStdin());
+  const outcome = await runHook(event, input, {
+    env: ctx.env ?? process.env,
+    ...(ctx.env?.KNOWLEDGE_PROFILE ? { profileName: ctx.env.KNOWLEDGE_PROFILE } : {}),
+  });
+  if (outcome.stdout) process.stdout.write(outcome.stdout);
+  return outcome.exitCode;
+}
+
+function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) return Promise.resolve('');
+  return new Promise((resolve) => {
+    let data = '';
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (chunk: string) => {
+      data += chunk;
+      if (data.length > 1_000_000) {
+        process.stdin.destroy();
+        resolve(data);
+      }
+    });
+    process.stdin.on('end', () => resolve(data));
+    process.stdin.on('error', () => resolve(data));
+  });
+}
+
+/* ------------------------------------------------------------------ version */
+
+async function versionCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
+  const env = ctx.env ?? process.env;
+  const cfg = readConfig(configPath(env));
+  const { profile } = resolveProfile(cfg, env, parsed.flags.profile);
+  let server: { url: string; version: string; serverName: string } | null = null;
+  if (profile.url) {
+    const api = apiOf(ctx, profile.url, profile.apiKey ?? null);
+    const connection: McpConnectionInfo | null = await api.connection().catch(() => null);
+    if (connection) server = { url: profile.url, version: connection.version, serverName: connection.serverName };
+  }
+  if (parsed.flags.json) {
+    reporter.document({ cli: CLI_VERSION, server });
+  } else {
+    reporter.line(`knowledge ${CLI_VERSION}`);
+    reporter.line(server ? `server ${server.version} at ${server.url}` : 'server not configured or unreachable');
+  }
+  return 0;
+}

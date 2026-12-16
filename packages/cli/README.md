@@ -1,0 +1,48 @@
+# @knowledge/cli
+
+Connect AI clients to a Knowledge platform deployment — and keep them connected.
+
+```bash
+npx @knowledge/cli init          # interactive wizard
+npx @knowledge/cli doctor        # is everything still right?
+```
+
+Works on macOS, Linux and Windows, and knows every client in the Connect AI
+table (Claude Code, Codex, Antigravity, Gemini CLI, Qwen Code, Kimi Code,
+DeepSeek Harness, pi, Oh My Pi, Hermes, Cursor, VS Code, Claude Desktop, Windsurf,
+opencode, Zed).
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `knowledge init` | Server, key, knowledge scope, harnesses and per-component scopes — then installs. Every answer is also a flag. |
+| `knowledge install` | Idempotent re-apply of the saved profile: prints `add` / `replace` / `unchanged` / `skipped` per harness. |
+| `knowledge doctor [--json]` | Config permissions, server reachability, auth, connection, key scope, memory availability, and per harness the installed MCP entry, skill stamp and capture kit version. Exits non-zero for CI. |
+| `knowledge uninstall [--harness <id>] [--keep-config]` | Removes only what the CLI wrote. |
+| `knowledge config` (`profile`) | `list`, `use`, `get`, `set`, `path` — named server profiles. |
+| `knowledge hook <event>` | The runtime a harness hook entry calls; reads the hook JSON on stdin. |
+| `knowledge version` | CLI version and, when configured, the server product version. |
+
+## Flags
+
+`--url`, `--profile`, `--harness` (repeatable / comma-separated), `--os`,
+`--knowledge all|workspace|project`, `--workspace`, `--project`,
+`--mcp global|project`, `--skills global|project`, `--hooks global|project`,
+`--skill stack|single`, `--kit yes|no`, `--auth env|flag|prompt|browser`,
+`--api-key`, `--yes`, `--dry-run`, `--force`, `--json`, `--keep-config`.
+
+The key comes from `--api-key`, `$KNOWLEDGE_API_KEY`, the saved profile, a hidden
+prompt, or the browser: `--auth browser` opens the deployment's Connect page and
+the key it mints is handed back through a loopback callback on `127.0.0.1`
+(paste it into the terminal if the page cannot reach it).
+
+## Config
+
+`~/.config/knowledge/config.json`, mode `0600`: profiles and the ledger of what
+was written where. `$KNOWLEDGE_URL`, `$KNOWLEDGE_API_KEY` and
+`$KNOWLEDGE_PROFILE` override it without being written back.
+
+The full record — every command, what is written where, what each doctor check
+means, and the release plumbing — is
+[docs/features/93-cli.md](https://github.com/hrustalq/knowledge/blob/main/docs/features/93-cli.md).

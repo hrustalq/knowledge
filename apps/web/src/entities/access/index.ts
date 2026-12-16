@@ -14,6 +14,7 @@ export {
   skillStackInstallCommand,
   type McpClientGuide,
 } from '@knowledge/contracts'
+export { cliCallbackOf, CLI_CALLBACK_QUERY, sendKeyToCli } from './model/cli-handshake'
 export { clientMark } from './model/client-logos'
 export {
   CONNECT_ROLES,

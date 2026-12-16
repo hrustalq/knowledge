@@ -12,6 +12,15 @@ registry, so per-package semver would be bookkeeping nobody reads. `@knowledge/a
 `@knowledge/observability` and `@knowledge/tsconfig` stay at `0.0.0` **on purpose**
 — they are internal modules of one deployable, not distributable libraries.
 
+The one exception is **`@knowledge/cli`** (`packages/cli`), the published
+`knowledge` binary ([features/93-cli.md](features/93-cli.md)): it is on public npm,
+so it carries a real version — **the product version**, bumped by the same release
+PR that bumps `PRODUCT_VERSION`. It is not released ahead of or behind the tag:
+`vX.Y.Z` is the server, the images and `@knowledge/cli@X.Y.Z` in one step, and the
+`publish-cli` job in `deploy.yml` publishes it on that tag through npm trusted
+publishing with provenance. `CLI_VERSION` is stamped from `packages/cli/package.json`
+at build, so `--version` reports the number the tag promised.
+
 The version that means something is the **product version**, and it lives in the
 git tag `vX.Y.Z`. Nothing else is authoritative.
 
@@ -23,6 +32,7 @@ Three surfaces declare a version, and none of them derives it from the tag:
 | ------------------------------------------------------ | --------- | ------------------ |
 | `apps/api/src/config/version.ts` `PRODUCT_VERSION`     | `0.6.0`   | the tag            |
 | `apps/api/package.json`                                | `0.0.1`   | `0.0.0` (internal) |
+| `packages/cli/package.json`                            | `0.69.0`  | the tag (the one published package) |
 | root `package.json`                                    | _(unset)_ | the tag, or unset  |
 
 `PRODUCT_VERSION` is what both Swagger (`swagger.ts`) and the MCP server

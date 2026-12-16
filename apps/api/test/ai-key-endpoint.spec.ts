@@ -103,7 +103,7 @@ describe('saving a provider', () => {
     expect(update.mock.calls[1]![0].data.apiKeyCipher).toEqual(expect.any(String));
   });
 
-  it('creates the first model and all three routes in one transaction', async () => {
+  it('creates the first model and all three routes in one transaction, leaving the default config alone', async () => {
     const { service, createModel, upsertSettings, transaction } = providers(stored);
     await service.create(
       WS,
@@ -114,6 +114,7 @@ describe('saving a provider', () => {
     expect(createModel).toHaveBeenCalledWith({
       data: { workspaceId: WS, providerId: expect.any(String), code: 'x', source: 'manual', createdBy: 'u1' },
     });
+    // Routing is enough: `resolveFor` tries the route before the inline config.
     const routes = { chatModelId: 'm1', reviewModelId: 'm1', extractionModelId: 'm1', updatedBy: 'u1' };
     expect(upsertSettings).toHaveBeenCalledWith({ where: { workspaceId: WS }, create: { workspaceId: WS, ...routes }, update: routes });
   });

@@ -29,7 +29,7 @@ import { confirm } from '@knowledge/ui/confirm'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@knowledge/ui/dialog'
 import { Input } from '@knowledge/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
-import type { ProviderDialogTarget } from '@/modules/assistant/model/provider-rows'
+import { noDefaultYet, type ProviderDialogTarget } from '@/modules/assistant/model/provider-rows'
 import { usePriceFields } from '@/modules/assistant/model/use-price-fields'
 import AiPriceFields from './AiPriceFields.vue'
 
@@ -74,7 +74,7 @@ function reset() {
     }
     price.load(s)
   } else {
-    form.value = { ...EMPTY_FORM }
+    form.value = { ...EMPTY_FORM, makeDefault: noDefaultYet(s) }
     price.load()
   }
 }

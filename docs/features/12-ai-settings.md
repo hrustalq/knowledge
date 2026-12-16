@@ -81,7 +81,11 @@ route at a model of a provider that is off lands on the default's own model), an
 provider's Test tests that provider, on a model members can use, then any of its models,
 then its kind's default. `useDefault` on `POST settings/test` asks for the default config
 even while chat is routed elsewhere. A provider's result is stored on its row; the
-default's lasts as long as the page.
+default's lasts as long as the page. A workspace with no default and no routing opens
+the add-provider dialog with **Use for all work** ticked (#1759); that box only writes
+the three routes — the resolver tries a route before the inline config, so `provider`
+stays `none` — and once every purpose is routed the default row reads as idle rather
+than as the reason the assistant is off.
 
 **A price belongs to a model.** Prices are per 1M tokens in a currency
 (`COST_CURRENCIES`), set in a model's dialog, and in the provider's dialog for the

@@ -17,13 +17,21 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AssistantClient } from '../assistant/assistant.client.js';
 import { DecisionClient, isJevModel } from '../assistant/decision.client.js';
 import { DECISION_THRESHOLD_COLUMN } from './decision-settings.js';
-import { AiConfigService } from './ai-config.service.js';
+import { AiConfigService, type ResolvedAiConfig } from './ai-config.service.js';
 import { AiModelsService } from './ai-models.service.js';
 import { SourcePolicyService } from './source-policy.service.js';
 import { assertSafeBaseUrl, movesEndpoint } from './provider-endpoint.js';
 import { encryptSecret, maskSecret, MissingEncryptionKeyError } from './secret-box.js';
 import { slots } from './secret-slots.js';
 import { currentLocale, t } from '../i18n/t.js';
+
+/** Which connection a discovery asks: a saved provider, the default config, or one an admin is typing (#1760). */
+export interface DiscoverTarget {
+  providerId?: string;
+  provider?: string | null;
+  baseUrl?: string | null;
+  apiKey?: string | null;
+}
 
 export interface UpdateAiSettingsInput {
   /** Per-purpose routing; null clears a route back to the inline config. */
@@ -282,18 +290,29 @@ export class AiSettingsService {
   }
 
   /**
-   * Asks a provider what it serves (`providerId` absent: the default config).
-   * The upstream message comes back verbatim, like Test's: many OpenAI-compatible
-   * servers have no model list, and the page offers typing a code name instead.
+   * Asks a provider what it serves. A saved provider (`providerId`) or the
+   * default config when nothing else is given; a connection the admin is typing
+   * (`provider`, `baseUrl`, `apiKey`, #1760) is dialled from the request and never
+   * stored. The upstream message comes back verbatim, like Test's: many
+   * OpenAI-compatible servers have no model list, and the page offers typing a
+   * code name instead.
    */
-  async discoverModels(workspaceId: string, providerId?: string): Promise<DiscoverAiModelsResponse> {
-    const config = providerId ? await this.aiConfig.connection(workspaceId, providerId) : await this.aiConfig.resolve(workspaceId);
-    if (!config?.enabled) return { ok: false, codes: [], error: t('error.ai.providerNone') };
+  async discoverModels(workspaceId: string, where: DiscoverTarget): Promise<DiscoverAiModelsResponse> {
+    const config = await this.discoverTarget(workspaceId, where);
+    if (!config?.enabled) return { ok: false, models: [], error: t('error.ai.providerNone') };
     try {
-      return { ok: true, codes: await this.client.listModels(config) };
+      return { ok: true, models: await this.client.listModels(config) };
     } catch (err) {
-      return { ok: false, codes: [], error: errorText(err) };
+      return { ok: false, models: [], error: errorText(err) };
     }
+  }
+
+  private discoverTarget(workspaceId: string, where: DiscoverTarget): Promise<ResolvedAiConfig | null> {
+    if (where.providerId) return this.aiConfig.connection(workspaceId, where.providerId);
+    if (where.provider) {
+      return this.aiConfig.unsavedConnection(workspaceId, { provider: where.provider, baseUrl: where.baseUrl, apiKey: where.apiKey });
+    }
+    return this.aiConfig.resolve(workspaceId);
   }
 
   /**

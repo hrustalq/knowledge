@@ -3145,6 +3145,35 @@
       "latencyMs"
     ]
   },
+  "AiDiscoveredModel": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "contextLimit": {
+        "type": "number"
+      },
+      "outputLimit": {
+        "type": "number"
+      },
+      "pricePromptPerMTok": {
+        "type": "number"
+      },
+      "priceCompletionPerMTok": {
+        "type": "number"
+      },
+      "priceCachedPerMTok": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "code"
+    ]
+  },
   "AiModelChoice": {
     "type": "object",
     "properties": {
@@ -13347,10 +13376,10 @@
       "ok": {
         "type": "boolean"
       },
-      "codes": {
+      "models": {
         "type": "array",
         "items": {
-          "type": "string"
+          "$ref": "#/components/schemas/AiDiscoveredModel"
         }
       },
       "error": {
@@ -13359,7 +13388,7 @@
     },
     "required": [
       "ok",
-      "codes"
+      "models"
     ]
   },
   "DismissAgentFindingResponse": {

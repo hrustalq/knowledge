@@ -491,6 +491,33 @@ export class CreateAiProviderDto {
   @MaxLength(200, { message: vmsg('maxLength') })
   model?: string;
 
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Price of the model created with the provider, per 1M prompt tokens, in priceCurrency. Ignored without model.' })
+  @IsOptional()
+  @NULLABLE<CreateAiProviderDto>('pricePromptPerMTok')
+  @IsNumber()
+  @Min(0, { message: vmsg('min') })
+  pricePromptPerMTok?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Price of the created model per 1M completion tokens, in priceCurrency.' })
+  @IsOptional()
+  @NULLABLE<CreateAiProviderDto>('priceCompletionPerMTok')
+  @IsNumber()
+  @Min(0, { message: vmsg('min') })
+  priceCompletionPerMTok?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'Price of the created model per 1M cached prompt tokens; null charges them at the prompt price.' })
+  @IsOptional()
+  @NULLABLE<CreateAiProviderDto>('priceCachedPerMTok')
+  @IsNumber()
+  @Min(0, { message: vmsg('min') })
+  priceCachedPerMTok?: number | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, enum: COST_CURRENCIES, description: 'The currency of these prices; null with a price set means USD.' })
+  @IsOptional()
+  @NULLABLE<CreateAiProviderDto>('priceCurrency')
+  @IsIn(COST_CURRENCIES)
+  priceCurrency?: CostCurrency | null;
+
   @ApiPropertyOptional({ description: 'Route chat, review and extraction to the new model. Requires model.' })
   @IsOptional()
   @IsBoolean()
@@ -569,6 +596,28 @@ export class DiscoverAiModelsDto {
   @IsOptional()
   @IsUUID()
   providerId?: string;
+
+  @ApiPropertyOptional({
+    enum: ['openai-compatible', 'deepseek', 'gen-api'],
+    description: 'Ask the connection the admin is typing, before it is saved (#1760). Ignored when providerId is given.',
+  })
+  @IsOptional()
+  @IsIn(['openai-compatible', 'deepseek', 'gen-api'])
+  provider?: 'openai-compatible' | 'deepseek' | 'gen-api';
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'With provider: the base URL typed. Empty means the provider default.' })
+  @IsOptional()
+  @NULLABLE<DiscoverAiModelsDto>('baseUrl')
+  @IsString()
+  @MaxLength(500, { message: vmsg('maxLength') })
+  baseUrl?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'With provider: a key for this one call only — never stored, returned or logged.' })
+  @IsOptional()
+  @NULLABLE<DiscoverAiModelsDto>('apiKey')
+  @IsString()
+  @MaxLength(500, { message: vmsg('maxLength') })
+  apiKey?: string | null;
 }
 
 export class AddAiModelsDto {

@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Breaking
 
+- **`POST /v1/ai/models/discover` answers `models` instead of `codes`.** Each entry is
+  an `AiDiscoveredModel`: the `code`, plus the display name, limits and list price an
+  aggregator sent. `HTTP` **Migration:** read `models[].code` where you read `codes[]`.
+  (#1760)
 - **A memory bank's graph entities and memory-tool files are no longer served by the
   web routes.** `GET /v1/memory/banks/:id/entities`,
   `DELETE …/entities/:entityId`, `DELETE …/relations/:relationId`,
@@ -64,6 +68,18 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **Fetch a provider's models and prices before saving the provider.** The add-provider
+  dialog's **Fetch models** asks the connection as typed — kind, base URL and API key —
+  and lists what it serves; picking a model from the searchable list fills the code.
+  `POST /v1/ai/models/discover` now takes `provider`, `baseUrl` and `apiKey` in place of
+  `providerId` for an unsaved connection: it dials that one request through the same URL
+  guard and `safeFetch` a save does and stores nothing, so the typed key is never
+  returned or logged. Where an aggregator lists a price (`cost.text` — opencode,
+  models.dev), the dialog shows it and prefills the prompt, completion and cached price
+  inputs, and adding the provider saves its first model with that price in the same
+  action; a server that lists none leaves the fields to type. The post-save fetch
+  dialog shows the same name and price per row, and a provider with no model list still
+  reports the upstream message verbatim and accepts a typed code. (#1760)
 - **Everything a memory bank keeps is reachable over this platform's own API.**
   `/v1/memory/banks/:id/…` now covers retain (sync, or queued as an operation with
   `async`), recall, reflect, consolidation, observations (list, scopes, clear),

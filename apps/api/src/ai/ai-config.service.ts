@@ -20,7 +20,7 @@ import { resolveExternalAiActions } from './external-ai-actions.js';
 import { resolveCaptureSettings } from './capture-settings.js';
 import { resolveDecisionSettings } from './decision-settings.js';
 import { ttlCache } from '../common/ttl-cache.js';
-import { endpointOf } from './provider-endpoint.js';
+import { assertSafeBaseUrl, endpointOf } from './provider-endpoint.js';
 
 /** Effective assistant configuration for one workspace: DB overrides ∪ env ∪ provider defaults. */
 export interface ResolvedAiConfig {
@@ -345,6 +345,37 @@ export class AiConfigService {
     const own = (await this.models.roster(workspaceId)).filter((m) => m.providerId === providerId);
     const model = own.find((m) => m.inChat) ?? own[0];
     return model ? { ...connection, model: model.code, modelId: model.id, ...modelPrices(model) } : connection;
+  }
+
+  /**
+   * A connection an admin is typing but has not saved (the add-provider dialog's
+   * **Fetch models**, #1760). The typed key is used for this one call and never
+   * stored, returned or logged; an empty base URL means the provider's default,
+   * and a typed one goes through the same SSRF guard a save does.
+   */
+  async unsavedConnection(
+    workspaceId: string,
+    input: { provider: string; baseUrl?: string | null; apiKey?: string | null },
+  ): Promise<ResolvedAiConfig> {
+    const base = await this.resolve(workspaceId);
+    await assertSafeBaseUrl(input.baseUrl, this.allowPrivate);
+    const baseUrl = endpointOf(input.provider, input.baseUrl);
+    return {
+      ...base,
+      enabled: input.provider !== 'none',
+      provider: input.provider,
+      baseUrl,
+      model: PROVIDER_DEFAULTS[input.provider]?.model || '',
+      apiKey: input.apiKey ?? '',
+      apiKeyUnreadable: false,
+      privateOk: baseUrl === base.baseUrl ? base.privateOk : this.allowPrivate,
+      pricePromptPerMTok: null,
+      priceCompletionPerMTok: null,
+      priceCachedPerMTok: null,
+      priceCurrency: null,
+      providerId: null,
+      providerName: null,
+    };
   }
 
   /** Every model this workspace can call right now: a provider that is off hides all of its own. */

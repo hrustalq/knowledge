@@ -9,7 +9,8 @@ import type {
   ChatCompletionMessageFunctionToolCall,
   ChatCompletionMessageParam,
 } from 'openai/resources/chat/completions';
-import type { AssistantToolCall, AiUsageOperation } from '@knowledge/contracts';
+import type { AssistantToolCall, AiDiscoveredModel, AiUsageOperation } from '@knowledge/contracts';
+import { parseModelList } from './model-list.js';
 import { errorText } from '@knowledge/utils/error-text';
 import type { ResolvedAiConfig } from '../ai/ai-config.service.js';
 import {
@@ -330,13 +331,12 @@ export class AssistantClient {
     return client;
   }
 
-  /** What the endpoint says it serves, sorted. Throws with the upstream message when it has no list. */
-  async listModels(config: ResolvedAiConfig): Promise<string[]> {
+  /** What the endpoint says it serves, sorted, with whatever price it lists (#1760). Throws with the upstream message when it has no list. */
+  async listModels(config: ResolvedAiConfig): Promise<AiDiscoveredModel[]> {
     const page = await this.clientFor(config).models.list();
-    const codes = (page.data ?? [])
-      .map((model) => model.id)
-      .filter((id) => typeof id === 'string' && id.length <= 200);
-    return [...new Set(codes)].sort().slice(0, MODEL_LIST_MAX);
+    // The SDK's Model type knows only `id`; an aggregator's name, limits and
+    // cost ride on the same JSON, so they are read from the raw entry.
+    return parseModelList(page.data).slice(0, MODEL_LIST_MAX);
   }
 
   /** Single-shot completion (review / suggest). `json` asks for a JSON object response. */

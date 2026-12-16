@@ -164,7 +164,7 @@ import { MemoryModule } from './memory/memory.module.js';
     // Usage analytics (#79): the page-view beacon. API-only; recording is
     // AnalyticsCoreModule's, which search, MCP and the worker load.
     AnalyticsModule,
-    // Memory banks (#986): the Hindsight-compatible routes under /v1/default.
+    // Memory banks (#986): the native memory API and its web routes under /v1/memory.
     // API-only; every route 404s unless MEMORY_ENABLED.
     MemoryModule,
   ],

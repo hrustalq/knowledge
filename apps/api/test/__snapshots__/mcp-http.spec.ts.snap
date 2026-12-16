@@ -2860,7 +2860,7 @@ exports[`the offered tool set (#822) > a capture key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_list_memories",
-      "schema": "08cd35428253e145",
+      "schema": "37bbc50970acdfc0",
     },
     {
       "annotations": {
@@ -3000,7 +3000,7 @@ exports[`the offered tool set (#822) > a capture key 1`] = `
         "readOnlyHint": false,
       },
       "name": "knowledge_retain_memory",
-      "schema": "376cd8d98d8962fa",
+      "schema": "aeb752249342406f",
     },
     {
       "annotations": {
@@ -3364,7 +3364,7 @@ exports[`the offered tool set (#822) > a read key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_list_memories",
-      "schema": "08cd35428253e145",
+      "schema": "37bbc50970acdfc0",
     },
     {
       "annotations": {
@@ -3977,7 +3977,7 @@ exports[`the offered tool set (#822) > a write key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_list_memories",
-      "schema": "08cd35428253e145",
+      "schema": "37bbc50970acdfc0",
     },
     {
       "annotations": {
@@ -4173,7 +4173,7 @@ exports[`the offered tool set (#822) > a write key 1`] = `
         "readOnlyHint": false,
       },
       "name": "knowledge_retain_memory",
-      "schema": "376cd8d98d8962fa",
+      "schema": "aeb752249342406f",
     },
     {
       "annotations": {
@@ -4737,7 +4737,7 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_list_memories",
-      "schema": "08cd35428253e145",
+      "schema": "37bbc50970acdfc0",
     },
     {
       "annotations": {
@@ -4933,7 +4933,7 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
         "readOnlyHint": false,
       },
       "name": "knowledge_retain_memory",
-      "schema": "376cd8d98d8962fa",
+      "schema": "aeb752249342406f",
     },
     {
       "annotations": {

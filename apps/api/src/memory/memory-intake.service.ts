@@ -1,14 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { MemoryBank } from '@prisma/client';
 import type { Env } from '../config/env.js';
 import type { MemoryCaller } from './memory-access.service.js';
 import { MemoryBanksService } from './memory-banks.service.js';
-import { assertRetainCeilings, readRetainItems, type RetainItem } from './memory-facts.js';
+import { readRetainItems } from './memory-facts.js';
 import { MemoryOperationsService } from './memory-operations.service.js';
 import { MemoryRateService } from './memory-rate.service.js';
-import { MemoryRetainService, type RetainInput } from './memory-retain.service.js';
-import type { RetainResponse } from './memory-wire.js';
+import { MemoryRetainService } from './memory-retain.service.js';
+import type { RetainResponse } from './memory-service.types.js';
 
 export interface RetainRequest {
   items: ReadonlyArray<Record<string, unknown>>;
@@ -19,8 +18,8 @@ export interface RetainRequest {
 
 /**
  * The one door a retain comes in through (#986), whichever surface it arrived
- * on — the REST route or a per-bank MCP tool: the per-key rate, the request's
- * ceilings, the bank created on a first retain, then sync or async.
+ * on — the REST route or the MCP `memory` toolset: the per-key rate, the
+ * request's ceilings, the bank created on a first retain, then sync or async.
  *
  * API-only: the rate limiter is the API's (`MemoryRateService`), and the worker never takes a
  * request — it runs `MemoryRetainService` on an operation's row.
@@ -56,35 +55,5 @@ export class MemoryIntakeService {
     const { usage } = await this.retainer.retain({ workspaceId: caller.workspaceId, bank, userId: principal.userId, items });
     audit(false);
     return { ...done, async: false, ...(usage ? { usage } : {}) };
-  }
-
-  /**
-   * The door for a wire that builds its own items (#1007): the graph and file
-   * wires. Same rate, ceilings and bank creation as `retain`; always sync, as
-   * those wires answer from what they just wrote. Same role contract as `retain`.
-   */
-  async retainItems(caller: MemoryCaller, bankId: string, items: RetainItem[], options: Pick<RetainInput, 'verbatim' | 'consolidated'> = {}): Promise<{ bank: MemoryBank; units: number }> {
-    const bank = await this.admit(caller, bankId, items);
-    return { bank, units: await this.store(caller, bank, items, options) };
-  }
-
-  /**
-   * `retainItems` in two steps, for a wire that writes rows of its own between
-   * them (#1008: the graph's entities): the rate, the ceilings and the bank
-   * first, so a refusal comes before anything is written; then `store`.
-   * `allowEmpty` is for a write that may hold no text at all — creating
-   * entities with no observations still spends the retain rate.
-   */
-  async admit(caller: MemoryCaller, bankId: string, items: ReadonlyArray<{ content: string }>, opts: { allowEmpty?: boolean } = {}): Promise<MemoryBank> {
-    await this.rate.check('retain', caller.principal);
-    if (items.length || !opts.allowEmpty) assertRetainCeilings(items, this.limits);
-    return this.banks.ensure(caller, bankId);
-  }
-
-  /** The second step: the items `admit` let through, stored sync. Nothing to store is a no-op. */
-  async store(caller: MemoryCaller, bank: MemoryBank, items: RetainItem[], options: Pick<RetainInput, 'verbatim' | 'consolidated'> = {}): Promise<number> {
-    if (!items.length) return 0;
-    const { principal } = caller;
-    return (await this.retainer.retain({ workspaceId: caller.workspaceId, bank, userId: principal.userId, items, ...options })).units;
   }
 }

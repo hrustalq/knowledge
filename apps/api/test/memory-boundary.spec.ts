@@ -30,7 +30,7 @@ describe('memory never writes authoritative knowledge (#1162)', () => {
   const files = readdirSync(DIR).filter((name) => name.endsWith('.ts'));
 
   it('reads the memory sources', () => {
-    expect(files).toEqual(expect.arrayContaining(['memory-runtime.service.ts', 'memory-consolidation.service.ts', 'memory-reflect.service.ts', 'memory-mental-models.service.ts', 'memory-management.service.ts']));
+    expect(files).toEqual(expect.arrayContaining(['memory-runtime.service.ts', 'memory-consolidation.service.ts', 'memory-reflect.service.ts', 'memory-mental-models.service.ts']));
   });
 
   it('no memory path writes a page, a revision or a merge request; only promote reaches capture', () => {

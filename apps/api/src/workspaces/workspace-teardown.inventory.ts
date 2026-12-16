@@ -144,7 +144,6 @@ export const WORKSPACE_TEARDOWN = {
   // note, so a workspace's death must not touch it.
   NoteReference: 'platform',
   // Memory banks (#986), leaves to root.
-  MemoryTransferArchive: 'workspace',
   MemoryOperation: 'workspace',
   MemoryMentalModelHistory: 'workspace',
   MemoryMentalModel: 'workspace',
@@ -152,13 +151,8 @@ export const WORKSPACE_TEARDOWN = {
   MemoryObservationEvidence: 'workspace',
   MemoryObservationHistory: 'workspace',
   MemoryObservationScopeMember: 'workspace',
-  MemoryUnitEntity: 'workspace',
   MemoryUnit: 'workspace',
   MemoryObservationScope: 'workspace',
-  MemoryRelation: 'workspace',
-  MemoryEntity: 'workspace',
-  MemoryFile: 'workspace',
-  MemoryBankAlias: 'workspace',
   MemoryBank: 'workspace',
   MemoType: 'workspace',
   // Imports cascade from their link; listed first for the ones a link outlived.

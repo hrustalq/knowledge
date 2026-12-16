@@ -171,7 +171,7 @@
     },
     "src/assistant/assistant.service.ts": {
       "knowledge/no-complex-conditional": 11,
-      "no-nested-ternary": 2
+      "no-nested-ternary": 1
     },
     "src/assistant/assistant.tools.ts": {
       "knowledge/no-complex-conditional": 21
@@ -386,9 +386,6 @@
     },
     "src/connectors/adapters/code-symbols.ts": {
       "knowledge/no-complex-conditional": 1
-    },
-    "src/connectors/adapters/codebase.adapter.ts": {
-      "knowledge/no-complex-conditional": 16
     },
     "src/connectors/adapters/confluence-server.adapter.ts": {
       "knowledge/no-complex-conditional": 2
@@ -637,7 +634,7 @@
       "knowledge/no-complex-conditional": 1
     },
     "src/graph/graph.service.ts": {
-      "knowledge/no-complex-conditional": 4
+      "knowledge/no-complex-conditional": 2
     },
     "src/i18n/i18n.config.ts": {
       "knowledge/no-complex-conditional": 1
@@ -723,7 +720,7 @@
       "knowledge/no-complex-conditional": 1
     },
     "src/memory/memory-banks.service.ts": {
-      "knowledge/no-complex-conditional": 5
+      "knowledge/no-complex-conditional": 4
     },
     "src/memory/memory-consolidation.service.ts": {
       "knowledge/no-complex-conditional": 1
@@ -734,17 +731,8 @@
     "src/memory/memory-facts.ts": {
       "knowledge/no-complex-conditional": 1
     },
-    "src/memory/memory-files.ts": {
-      "knowledge/no-complex-conditional": 1
-    },
-    "src/memory/memory-graph.service.ts": {
-      "knowledge/no-complex-conditional": 1
-    },
     "src/memory/memory-intake.service.ts": {
       "knowledge/no-complex-conditional": 1
-    },
-    "src/memory/memory-management.service.ts": {
-      "knowledge/no-complex-conditional": 4
     },
     "src/memory/memory-mental-models.service.ts": {
       "knowledge/no-complex-conditional": 18
@@ -756,7 +744,7 @@
       "knowledge/no-complex-conditional": 2
     },
     "src/memory/memory-recall.service.ts": {
-      "knowledge/no-complex-conditional": 9
+      "knowledge/no-complex-conditional": 7
     },
     "src/memory/memory-reflect.service.ts": {
       "knowledge/no-complex-conditional": 7,
@@ -769,13 +757,10 @@
       "knowledge/no-complex-conditional": 2
     },
     "src/memory/memory-units.service.ts": {
-      "knowledge/no-complex-conditional": 13
+      "knowledge/no-complex-conditional": 1
     },
     "src/memory/memory-web.service.ts": {
-      "knowledge/no-complex-conditional": 3
-    },
-    "src/memory/memory.dto.ts": {
-      "no-nested-ternary": 1
+      "knowledge/no-complex-conditional": 2
     },
     "src/memos/memos.processor.ts": {
       "knowledge/no-complex-conditional": 1
@@ -1048,9 +1033,6 @@
     "test/graph-acl.spec.ts": {
       "knowledge/no-complex-conditional": 1
     },
-    "test/hindsight-compat.e2e-spec.ts": {
-      "knowledge/no-complex-conditional": 2
-    },
     "test/history-audience.spec.ts": {
       "no-nested-ternary": 1
     },
@@ -1078,9 +1060,6 @@
     },
     "test/memo-speakers.spec.ts": {
       "knowledge/no-complex-conditional": 1
-    },
-    "test/memory-graph-compat.e2e-spec.ts": {
-      "knowledge/no-complex-conditional": 2
     },
     "test/memory-mental-models-service.spec.ts": {
       "knowledge/no-complex-conditional": 1
@@ -1581,12 +1560,6 @@
     },
     "src/modules/insights/pages/KnowledgeHealthPage.vue": {
       "knowledge/no-complex-conditional": 7
-    },
-    "src/modules/memory/components/BankEntitiesPanel.vue": {
-      "knowledge/no-complex-conditional": 1
-    },
-    "src/modules/memory/components/BankFilesPanel.vue": {
-      "knowledge/no-complex-conditional": 1
     },
     "src/modules/memory/pages/MemoryBankPage.vue": {
       "knowledge/no-complex-conditional": 2

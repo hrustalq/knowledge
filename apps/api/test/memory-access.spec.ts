@@ -4,10 +4,6 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  isMemoryPath,
-  memoryErrorBody,
-} from '../src/common/memory-error-body.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { DEV_PRINCIPAL, type Principal } from '../src/auth/principal.js';
 import { MemoryAccessService } from '../src/memory/memory-access.service.js';
@@ -62,7 +58,6 @@ function service(
         opts.bank ? { id: 'b1', bankId: 'agent', ...opts.bank } : null,
       ),
     },
-    memoryBankAlias: { findUnique: vi.fn(async () => null) },
     project: {
       findMany: vi.fn(async () => (opts.restricted ? [{ id: PROJECT }] : [])),
     },
@@ -93,7 +88,7 @@ function service(
 }
 
 describe('memory request resolver (#986)', () => {
-  it('means the key’s pinned workspace by `default`, and refuses a key or session with none', async () => {
+  it('means the key’s pinned workspace, and refuses a key or session with none', async () => {
     expect(
       (await service().svc.caller(keyed({}), undefined, 'viewer')).workspaceId,
     ).toBe(WS);
@@ -204,45 +199,6 @@ describe('memory request resolver (#986)', () => {
         'agent',
       ),
     ).resolves.toMatchObject({ bankId: 'agent' });
-  });
-});
-
-describe('memory error body (#986)', () => {
-  it('recognises the Hindsight paths and nothing of ours', () => {
-    for (const url of [
-      '/v1/default/banks',
-      '/v1/default/banks/x/memories/recall?a=1',
-      '/mcp/agent/',
-      '/mcp',
-      '/mcp?x=1',
-      '/version',
-      '/health?x=1',
-      '/v1/bank-template-schema',
-    ])
-      expect(isMemoryPath(url)).toBe(true);
-    for (const url of [
-      '/v1/documents',
-      '/v1/mcp',
-      '/v1/mcp/skill',
-      '/v1/defaults',
-      '/versions',
-      '/mcps',
-      '/',
-    ])
-      expect(isMemoryPath(url)).toBe(false);
-  });
-
-  it('carries a message as `detail`, and a failed validation as FastAPI’s 422 list', () => {
-    expect(memoryErrorBody(404, 'gone')).toEqual({
-      status: 404,
-      body: { detail: 'gone' },
-    });
-    expect(memoryErrorBody(400, 'Validation failed', ['a must be x'])).toEqual({
-      status: 422,
-      body: {
-        detail: [{ loc: ['body'], msg: 'a must be x', type: 'value_error' }],
-      },
-    });
   });
 });
 

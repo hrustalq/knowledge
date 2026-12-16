@@ -14,7 +14,7 @@ describe('scoped reflect directives (#1159)', () => {
   });
 
   it("pins 'all' as the reference server filters directives: the directive carries every requested tag (#1166)", () => {
-    // Hindsight's `list_directives` applies the request's tag filter to the directive's tags as recall
+    // The directive list applies the request's tag filter to the directive's tags as recall
     // does to a memory's (`directive.tags @> request` for `all`), and isolation mode leaves a tagged
     // directive out of an untagged reflect.
     expect(directiveMatches(['user:a', 'team:x'], ['user:a'], 'all')).toBe(true);

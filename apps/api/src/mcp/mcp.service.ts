@@ -108,7 +108,7 @@ import { PRODUCT_VERSION } from '../config/version.js';
  *   knowledge_find_similar          → the nearest pages by raw cosine, and what a capture would decide
  *   knowledge_list_captures         → captures and where they went
  *
- *   The memory toolset (#1764) — an agent's own memory banks, Hindsight's capabilities in native shapes:
+ *   The memory toolset (#1764) — an agent's own memory banks, in native shapes:
  *   knowledge_retain_memory     → store items in a bank (sync or async), with tags, documentId and metadata
  *   knowledge_recall_memory     → the memories of a bank that answer a query, fused and ranked
  *   knowledge_reflect_memory    → an answer written from a bank's memories, its directives and mental models

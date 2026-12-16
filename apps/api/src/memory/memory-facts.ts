@@ -1,10 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { stringArray } from '@knowledge/utils/string-array';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { t } from '../i18n/t.js';
-import { FILE_DOCUMENT_PREFIX } from './memory-files.js';
 import { globMatch } from './memory-observations.js';
 
 /**
@@ -28,10 +26,8 @@ export interface RetainItem {
   timestamp: string | null;
   metadata: Record<string, string>;
   documentId: string;
-  /** Entities the client supplied: the name as written, and the key to fold — `type:name` when it gave a type. */
-  entities: Array<{ name: string; key: string }>;
   tags: string[];
-  /** The retain-time Hindsight observation_scopes value; undefined is combined. */
+  /** The retain-time observation_scopes value; undefined is combined. */
   observationScopes?: ObservationScopes;
   append: boolean;
 }
@@ -39,15 +35,12 @@ export interface RetainItem {
 export interface Fact {
   text: string;
   type: FactType;
-  entities: string[];
   occurredStart: Date | null;
   occurredEnd: Date | null;
 }
 
 const MAX_FACTS_PER_ITEM = 30;
 const MAX_FACT_CHARS = 2000;
-const MAX_ENTITIES = 20;
-const MAX_ENTITY_CHARS = 120;
 const MAX_TAGS = 50;
 const MAX_OBSERVATION_SCOPES = 100;
 const OBSERVATION_SCOPE_MODES = ['combined', 'shared', 'per_tag', 'all_combinations'] as const;
@@ -100,9 +93,6 @@ export function resolveObservationScopes(tags: string[], requested?: Observation
   return unique;
 }
 
-const cleanNames = (names: unknown[]): string[] =>
-  [...new Set(stringArray(names).map((x) => x.trim().slice(0, MAX_ENTITY_CHARS)).filter(Boolean))].slice(0, MAX_ENTITIES);
-
 const dateOf = (value: unknown): Date | null => {
   if (typeof value !== 'string' || !value) return null;
   const d = new Date(value);
@@ -115,18 +105,13 @@ export function assertRetainCeilings(items: ReadonlyArray<{ content?: unknown }>
   if (items.some((i) => typeof i.content === 'string' && i.content.length > limits.maxChars)) throw new BadRequestException(t('error.memory.itemTooLong', { max: limits.maxChars }));
 }
 
-/** Document ids only a wire writes: graph observations (`memory-graph.ts`) and a file's recall chunks (`FILE_DOCUMENT_PREFIX`). */
-const RESERVED_DOCUMENT_PREFIXES = ['graph:', FILE_DOCUMENT_PREFIX] as const;
-/** A document the graph or files wire owns: never retained, edited, deleted or transferred through the Hindsight document routes. */
-export const isWireDocumentId = (documentId: string): boolean => RESERVED_DOCUMENT_PREFIXES.some((p) => documentId.startsWith(p));
-
 /**
  * A retain body's items, as this server stores them. The global pipe checked
  * the envelope; what it cannot say is checked here: only text is retained, a
  * request and an item have ceilings, and a timestamp is a date or `unset`.
  *
- * `document_id`, as Hindsight assigns it: with none in the request, every item
- * shares one generated id; otherwise each item without one gets its own.
+ * `document_id`: with none in the request, every item shares one generated id;
+ * otherwise each item without one gets its own.
  */
 export function readRetainItems(
   items: ReadonlyArray<Record<string, unknown>>,
@@ -139,10 +124,6 @@ export function readRetainItems(
   const extraTags = cleanTags(documentTags);
   return items.map((item) => {
     if (typeof item.content !== 'string' || !item.content.trim()) throw new BadRequestException(t('error.memory.contentNotText'));
-    // The graph and files wires own these ids: a retain under one would replace their rows (#1108).
-    if (typeof item.document_id === 'string' && RESERVED_DOCUMENT_PREFIXES.some((p) => (item.document_id as string).startsWith(p))) {
-      throw new BadRequestException(t('error.memory.documentIdReserved'));
-    }
     let timestamp: string | null = now.toISOString();
     if (item.timestamp === 'unset') timestamp = null;
     else if (item.timestamp != null) {
@@ -151,7 +132,6 @@ export function readRetainItems(
       timestamp = parsed.toISOString();
     }
     const metadata = item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata) ? item.metadata : {};
-    const entities = Array.isArray(item.entities) ? item.entities : [];
     const tags = cleanTags([...(Array.isArray(item.tags) ? item.tags : []), ...extraTags]);
     const observationScopes = readObservationScopes(item.observation_scopes);
     resolveObservationScopes(tags, observationScopes);
@@ -161,11 +141,6 @@ export function readRetainItems(
       timestamp,
       metadata: Object.fromEntries(Object.entries(metadata).slice(0, 50).map(([k, v]) => [k.slice(0, 100), String(v).slice(0, 2000)])),
       documentId: typeof item.document_id === 'string' && item.document_id ? item.document_id.slice(0, 500) : (shared ?? randomUUID()),
-      entities: entities.slice(0, MAX_ENTITIES).flatMap((e: { text?: unknown; type?: unknown } | null) => {
-        const name = typeof e?.text === 'string' ? e.text.trim().slice(0, MAX_ENTITY_CHARS) : '';
-        if (!name) return [];
-        return [{ name, key: typeof e?.type === 'string' && e.type.trim() ? `${e.type.trim().slice(0, 40)}:${name}` : name }];
-      }),
       tags,
       observationScopes,
       append: item.update_mode === 'append',
@@ -223,7 +198,6 @@ export function readFacts(raw: unknown, count: number): Map<number, Fact[]> {
       facts.push({
         text,
         type: FACT_TYPES.includes(f?.type as FactType) ? (f!.type as FactType) : 'world',
-        entities: cleanNames(Array.isArray(f?.entities) ? f.entities : []),
         occurredStart: dateOf(f?.occurred_start),
         occurredEnd: dateOf(f?.occurred_end),
       });
@@ -234,7 +208,7 @@ export function readFacts(raw: unknown, count: number): Map<number, Fact[]> {
 }
 
 /**
- * Hindsight's tag filter as a `memory_units` predicate. `any` and `all` also
+ * The tag filter as a `memory_units` predicate. `any` and `all` also
  * return untagged memories; the `_strict` forms and `exact` do not. No tags is
  * no filter.
  */

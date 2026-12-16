@@ -6,7 +6,7 @@ import { MemoryRetainService } from '../src/memory/memory-retain.service.js';
 
 const WS = '11111111-1111-4111-8111-111111111111';
 const LIMITS = { maxItems: 3, maxChars: 100 };
-const item = (over: Partial<RetainItem> = {}): RetainItem => ({ content: 'Alice owns billing.', context: null, timestamp: '2026-11-10T09:00:00.000Z', metadata: {}, documentId: 'd1', entities: [], tags: [], append: false, ...over });
+const item = (over: Partial<RetainItem> = {}): RetainItem => ({ content: 'Alice owns billing.', context: null, timestamp: '2026-11-10T09:00:00.000Z', metadata: {}, documentId: 'd1', tags: [], append: false, ...over });
 
 describe('retain items (#986)', () => {
   it('shares one generated document id when none is given, and gives each item its own otherwise', () => {
@@ -17,11 +17,11 @@ describe('retain items (#986)', () => {
     expect(new Set(mixed.map((i) => i.documentId)).size).toBe(3);
   });
 
-  it('settles the timestamp, tags and entities', () => {
+  it('settles the timestamp and tags', () => {
     const now = new Date('2026-11-12T00:00:00Z');
     const [a, b, c] = readRetainItems(
       [
-        { content: 'a', tags: ['b', 'a', 'b'], entities: [{ text: 'Billing', type: 'service' }, { text: 'Alice' }, { text: '' }], update_mode: 'append' },
+        { content: 'a', tags: ['b', 'a', 'b'], update_mode: 'append' },
         { content: 'b', timestamp: 'unset' },
         { content: 'c', timestamp: '2026-01-02T03:04:05+03:00' },
       ],
@@ -29,7 +29,7 @@ describe('retain items (#986)', () => {
       LIMITS,
       now,
     );
-    expect(a).toMatchObject({ tags: ['a', 'b', 'doc'], entities: [{ name: 'Billing', key: 'service:Billing' }, { name: 'Alice', key: 'Alice' }], append: true, timestamp: now.toISOString() });
+    expect(a).toMatchObject({ tags: ['a', 'b', 'doc'], append: true, timestamp: now.toISOString() });
     expect(b!.timestamp).toBeNull();
     expect(c!.timestamp).toBe('2026-01-02T00:04:05.000Z');
   });
@@ -40,12 +40,6 @@ describe('retain items (#986)', () => {
     }
   });
 
-  it('refuses a document id another wire owns: a graph observation or a file’s recall chunks (#1108)', () => {
-    for (const document_id of ['graph:3f1c:0000000001', 'graph:', 'file:/memories/notes.md', 'file:']) {
-      expect(() => readRetainItems([{ content: 'mine now', document_id }], null, LIMITS)).toThrow(BadRequestException);
-    }
-    expect(readRetainItems([{ content: 'a', document_id: 'graphs-of-q3' }], null, LIMITS)[0]!.documentId).toBe('graphs-of-q3');
-  });
 });
 
 describe('observation scopes (#1157)', () => {
@@ -95,7 +89,7 @@ describe('fact extraction, the pure half (#986)', () => {
     const facts = readFacts(
       {
         items: [
-          { item: 'I1', facts: [{ text: ' Alice owns billing. ', type: 'experience', entities: ['Alice', 7, 'Alice'], occurred_start: '2026-11-10', occurred_end: 'never' }, { text: '' }, { type: 'world' }, 'junk'] },
+          { item: 'I1', facts: [{ text: ' Alice owns billing. ', type: 'experience', occurred_start: '2026-11-10', occurred_end: 'never' }, { text: '' }, { type: 'world' }, 'junk'] },
           { item: 'I2', facts: [{ text: 'Typed oddly.', type: 'opinion' }] },
           { item: 'I9', facts: [{ text: 'Never handed out.' }] },
           { item: 'I1', facts: [{ text: 'A second answer for I1.' }] },
@@ -105,12 +99,12 @@ describe('fact extraction, the pure half (#986)', () => {
       3,
     );
     expect([...facts.keys()]).toEqual([0, 1, 2]);
-    expect(facts.get(0)).toEqual([{ text: 'Alice owns billing.', type: 'experience', entities: ['Alice'], occurredStart: new Date('2026-11-10'), occurredEnd: null }]);
+    expect(facts.get(0)).toEqual([{ text: 'Alice owns billing.', type: 'experience', occurredStart: new Date('2026-11-10'), occurredEnd: null }]);
     expect(facts.get(1)![0]!.type).toBe('world');
     for (const junk of [null, 'text', {}, { items: {} }]) expect(readFacts(junk, 3).size).toBe(0);
   });
 
-  it('spells Hindsight’s tag filters as a predicate', () => {
+  it('spells the tag filters as a predicate', () => {
     expect(tagsWhere(undefined)).toEqual({});
     expect(tagsWhere(['b', 'a'])).toEqual({ OR: [{ tags: { hasSome: ['a', 'b'] } }, { tags: { isEmpty: true } }] });
     expect(tagsWhere(['a'], 'all')).toEqual({ OR: [{ tags: { hasEvery: ['a'] } }, { tags: { isEmpty: true } }] });
@@ -122,7 +116,7 @@ describe('fact extraction, the pure half (#986)', () => {
 
 describe('MemoryRetainService (#986)', () => {
   function service(opts: { routed?: boolean; answer?: string | Error | ((prompt: string) => string); budget?: Error; ready?: boolean } = {}) {
-    const created: { units: Array<Record<string, unknown>>; entities: Array<Record<string, unknown>> } = { units: [], entities: [] };
+    const created: { units: Array<Record<string, unknown>> } = { units: [] };
     const prisma = {
       withTransaction: (fn: () => Promise<unknown>) => fn(),
       $executeRaw: vi.fn(),
@@ -131,10 +125,8 @@ describe('MemoryRetainService (#986)', () => {
         deleteMany: vi.fn(),
         createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => void created.units.push(...data)),
       },
-      memoryUnitEntity: { createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => void created.entities.push(...data)) },
     };
     const graph = { memoryIndexReady: vi.fn(async () => opts.ready ?? true), upsertMemoryUnits: vi.fn(), deleteMemoryUnits: vi.fn(async () => undefined) };
-    const aliases = { resolveAll: vi.fn(async (_ws: string, names: string[]) => names.map((n) => (n.toLowerCase() === 'bill' ? 'person:william' : n.toLowerCase()))) };
     const embeddings = { dimension: 4, embedBatch: vi.fn(async (texts: string[]) => texts.map(() => [1, 0, 0, 0])) };
     const agents = { resolve: vi.fn(async () => ({ enabled: true, instructions: 'split', config: { enabled: true, modelId: opts.routed ? 'm1' : null } })) };
     const usage = { assertWithinBudget: vi.fn(async () => { if (opts.budget) throw opts.budget; }) };
@@ -146,26 +138,24 @@ describe('MemoryRetainService (#986)', () => {
       }),
     };
     const units = { deleteBareObservations: vi.fn(async () => [] as string[]), invalidateFacts: vi.fn(async () => [] as string[]), addScopeMemberships: vi.fn(async () => undefined) };
-    const svc = new MemoryRetainService(prisma as never, graph as never, aliases as never, embeddings as never, agents as never, usage as never, client as never, units as never);
-    const retain = (items: RetainItem[], extra: { verbatim?: boolean; durableOnly?: boolean; consolidated?: boolean; guard?: () => Promise<boolean> } = {}) => svc.retain({ workspaceId: WS, bank: { id: 'bank-1', mission: '' }, userId: 'u1', items, ...extra });
+    const svc = new MemoryRetainService(prisma as never, graph as never, embeddings as never, agents as never, usage as never, client as never, units as never);
+    const retain = (items: RetainItem[], extra: { durableOnly?: boolean } = {}) => svc.retain({ workspaceId: WS, bank: { id: 'bank-1', mission: '' }, userId: 'u1', items, ...extra });
     return { svc, retain, created, prisma, graph, client, embeddings };
   }
 
   it('stores the masked text verbatim, calling no model, when none is routed at extraction', async () => {
     const { retain, created, client, graph, prisma } = service();
-    const out = await retain([item({ content: 'Mail bob@example.com about billing.', context: 'from bob@example.com', entities: [{ name: 'Bill', key: 'Bill' }, { name: 'bill', key: 'bill' }] })]);
+    const out = await retain([item({ content: 'Mail bob@example.com about billing.', context: 'from bob@example.com' })]);
     expect(out).toEqual({ units: 1, usage: null });
     expect(client.chatWithUsage).not.toHaveBeenCalled();
     expect(created.units[0]).toMatchObject({ text: 'Mail [EMAIL_1] about billing.', sourceText: 'Mail [EMAIL_1] about billing.', context: 'from [EMAIL_1]', factType: 'world', bankId: 'bank-1', workspaceId: WS, createdBy: 'u1' });
-    // Two spellings the alias table resolves to one key are one entity row.
-    expect(created.entities.map((e) => [e.entityKey, e.name])).toEqual([['person:william', 'Bill']]);
     // Vector before row, and the document's previous units replaced with their vectors.
     expect(graph.upsertMemoryUnits.mock.invocationCallOrder[0]!).toBeLessThan(prisma.memoryUnit.createMany.mock.invocationCallOrder[0]!);
     expect(graph.deleteMemoryUnits).toHaveBeenCalledWith(WS, ['old-1']);
   });
 
   it('splits an item into the facts a routed model returned, masks before the model reads, and reports usage', async () => {
-    const answer = JSON.stringify({ items: [{ item: 'I1', facts: [{ text: 'Alice owns billing.', type: 'experience', entities: ['Alice'] }, { text: 'Billing runs on Tuesdays.', type: 'world', occurred_start: '2026-11-03' }] }] });
+    const answer = JSON.stringify({ items: [{ item: 'I1', facts: [{ text: 'Alice owns billing.', type: 'experience' }, { text: 'Billing runs on Tuesdays.', type: 'world', occurred_start: '2026-11-03' }] }] });
     const { retain, created, client, embeddings } = service({ routed: true, answer });
     const out = await retain([item({ content: 'Alice (alice@example.com) owns billing, which runs on Tuesdays.' }), item({ content: 'Unsplit.', documentId: 'd2' })]);
     expect(out).toEqual({ units: 3, usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 } });
@@ -180,7 +170,6 @@ describe('MemoryRetainService (#986)', () => {
     ]);
     expect(created.units[0]!.sourceText).toBe('Alice ([EMAIL_1]) owns billing, which runs on Tuesdays.');
     expect(created.units[1]!.occurredStart).toEqual(new Date('2026-11-03'));
-    expect(created.entities.map((e) => e.name)).toEqual(['Alice']);
     expect(embeddings.embedBatch).toHaveBeenCalledWith(['Alice owns billing.', 'Billing runs on Tuesdays.', 'Unsplit.']);
   });
 
@@ -247,44 +236,10 @@ describe('MemoryRetainService (#986)', () => {
     expect(created.units[0]!.text).toBe('Alice owns billing.');
   });
 
-  it('a verbatim retain calls no routed model and stores each item as one masked unit (#1007)', async () => {
-    const answer = JSON.stringify({ items: [{ item: 'I1', facts: [{ text: 'Split.' }, { text: 'Twice.' }] }] });
-    const { retain, created, client } = service({ routed: true, answer });
-    const out = await retain([item({ content: 'Mail bob@example.com about billing.' }), item({ content: 'Second.', documentId: 'd2' })], { verbatim: true });
-    expect(out).toEqual({ units: 2, usage: null });
-    expect(client.chatWithUsage).not.toHaveBeenCalled();
-    expect(created.units.map((u) => u.documentId)).toEqual(['d1', 'd2']);
-    expect(created.units[0]!.text).toBe('Mail [EMAIL_1] about billing.');
-    expect(created.units[0]!.text).toBe(created.units[0]!.sourceText);
-    // Not asked to be consolidated: left for the consolidation pass, as today.
-    expect(created.units.every((u) => u.consolidatedAt === null)).toBe(true);
-  });
-
-  it('writes units already consolidated when asked, so the pass (consolidated_at IS NULL) never claims them (#1007)', async () => {
-    const { retain, created } = service();
-    await retain([item()], { verbatim: true, consolidated: true });
-    expect(created.units[0]!.consolidatedAt).toBeInstanceOf(Date);
-  });
-
   it('says the index is missing instead of storing rows no recall could rank', async () => {
     const { retain, created } = service({ ready: false });
     await expect(retain([item()])).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(created.units).toEqual([]);
-  });
-
-  it('a guard that says no writes nothing, keeps the old units and drops the new vectors (#1009)', async () => {
-    const { retain, created, prisma, graph } = service();
-    const guard = vi.fn(async () => false);
-    expect(await retain([item()], { verbatim: true, guard })).toEqual({ units: 0, usage: null, superseded: true });
-    expect(guard).toHaveBeenCalledOnce();
-    expect(created.units).toEqual([]);
-    expect(prisma.memoryUnit.deleteMany).not.toHaveBeenCalled();
-    const [[, , written]] = graph.upsertMemoryUnits.mock.calls as unknown as [[string, string, Array<{ unitId: string }>]];
-    expect(graph.deleteMemoryUnits).toHaveBeenCalledWith(WS, written.map((w) => w.unitId));
-    // Asked before anything is replaced; a yes writes as usual.
-    const ok = service();
-    expect((await ok.retain([item()], { guard: async () => true })).units).toBe(1);
-    expect(ok.prisma.memoryUnit.deleteMany).toHaveBeenCalled();
   });
 
   it('keeps an appended document’s earlier units', async () => {
@@ -302,11 +257,11 @@ describe('MemoryRetainService (#986)', () => {
   });
 });
 
-describe('MemoryIntakeService.retainItems, the door for prebuilt items (#1007)', () => {
+describe('MemoryIntakeService (#986)', () => {
   function intake() {
     const calls: string[] = [];
     const bank = { id: 'bank-1', bankId: 'agent', mission: '' };
-    const banks = { ensure: vi.fn(async () => (calls.push('ensure'), bank)) };
+    const banks = { ensure: vi.fn(async () => (calls.push('ensure'), bank)), recordWrite: vi.fn() };
     const retainer = { retain: vi.fn(async () => (calls.push('retain'), { units: 1, usage: null })) };
     const rate = { check: vi.fn(async () => void calls.push('rate')) };
     const config = { get: (k: string) => ({ MEMORY_RETAIN_MAX_ITEMS: LIMITS.maxItems, MEMORY_RETAIN_MAX_CHARS: LIMITS.maxChars })[k] };
@@ -315,26 +270,17 @@ describe('MemoryIntakeService.retainItems, the door for prebuilt items (#1007)',
     return { svc, caller, calls, retainer, bank };
   }
 
-  it('applies the rate, then the ceilings, then creates the bank, and retains sync with the wire’s options', async () => {
-    const { svc, caller, calls, retainer, bank } = intake();
-    expect(await svc.retainItems(caller as never, 'agent', [item()], { verbatim: true, consolidated: true })).toEqual({ bank, units: 1 });
+  it('applies the rate, then the ceilings, then creates the bank, and retains sync', async () => {
+    const { svc, caller, calls, retainer } = intake();
+    expect(await svc.retain(caller as never, 'agent', { items: [{ content: 'Alice owns billing.' }] })).toEqual({ success: true, bank_id: 'agent', items_count: 1, async: false });
     expect(calls).toEqual(['rate', 'ensure', 'retain']);
-    expect(retainer.retain).toHaveBeenCalledWith({ workspaceId: WS, bank, userId: 'u1', items: [item()], verbatim: true, consolidated: true });
-  });
-
-  it('splits into admit and store for a wire that writes rows between them (#1008): an empty admit may pass, an empty store calls nothing', async () => {
-    const { svc, caller, calls, retainer, bank } = intake();
-    expect(await svc.admit(caller as never, 'agent', [], { allowEmpty: true })).toBe(bank);
-    expect(calls).toEqual(['rate', 'ensure']);
-    expect(await svc.store(caller as never, bank as never, [])).toBe(0);
-    expect(retainer.retain).not.toHaveBeenCalled();
-    await expect(svc.admit(caller as never, 'agent', [])).rejects.toBeInstanceOf(BadRequestException);
+    expect(retainer.retain).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: WS, bank: expect.objectContaining({ id: 'bank-1' }), userId: 'u1', items: [expect.objectContaining({ content: 'Alice owns billing.' })] }));
   });
 
   it('refuses an empty, oversized or too-long request before the bank is created', async () => {
-    for (const items of [[], [item(), item(), item(), item()], [item({ content: 'x'.repeat(101) })]]) {
+    for (const items of [[], [{ content: 'a' }, { content: 'b' }, { content: 'c' }, { content: 'd' }], [{ content: 'x'.repeat(101) }]]) {
       const { svc, caller, calls } = intake();
-      await expect(svc.retainItems(caller as never, 'agent', items)).rejects.toBeInstanceOf(BadRequestException);
+      await expect(svc.retain(caller as never, 'agent', { items })).rejects.toBeInstanceOf(BadRequestException);
       expect(calls).toEqual(['rate']);
     }
   });

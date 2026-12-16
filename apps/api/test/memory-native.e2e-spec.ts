@@ -28,10 +28,10 @@ import type { MemoryDirectivesService } from '../src/memory/memory-directives.se
 import type { MemoryUnitsService } from '../src/memory/memory-units.service.js';
 
 /**
- * #1762 — the behaviour the Hindsight compatibility spec proved, locked
- * against the native surface before the Hindsight wire and the graph/files
- * wires are deleted (#1766). The kept capabilities are driven through the
- * services and the `/v1/memory` routes that stay; the wire is never called.
+ * #1762 — the memory behaviour the removed compatibility specs proved, locked
+ * against the native surface after the graph/files wires were deleted (#1766).
+ * The kept capabilities are driven through the services and the `/v1/memory`
+ * routes that remain.
  *
  * Needs `make infra-up`. Not part of `make verify`:
  * `bun run --filter @knowledge/api test:e2e memory-native`.
@@ -566,7 +566,7 @@ describe('native memory behaviour (e2e, #1762)', () => {
       const bank = await bankRow(mem);
       for (let i = 0; i < 100; i++) {
         const status = await operations.status(bank, operationId);
-        if (status.status !== 'pending' && status.status !== 'processing')
+        if (status.status !== 'queued' && status.status !== 'running')
           return status;
         await new Promise((r) => setTimeout(r, 150));
       }
@@ -626,7 +626,7 @@ describe('native memory behaviour (e2e, #1762)', () => {
       ).toBe(1);
     });
 
-    it('cancels a pending operation, and deletes it once terminal', async () => {
+    it('cancels a queued operation, and deletes it once terminal', async () => {
       const { MemoryProducer } = await import(
         '../src/memory/memory.producer.js'
       );
@@ -644,7 +644,7 @@ describe('native memory behaviour (e2e, #1762)', () => {
         operationId = res.operation_id!;
         const bank = await bankRow(mem);
         expect((await operations.status(bank, operationId)).status).toBe(
-          'pending',
+          'queued',
         );
         await expect(
           operations.cancel(bank, operationId),
@@ -1298,13 +1298,13 @@ describe('native memory behaviour (e2e, #1762)', () => {
         operationId = queued.body.operationId as string;
         expect(operationId).toEqual(expect.any(String));
 
-        const list = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/operations?status=pending`);
+        const list = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/operations?status=queued`);
         expect(list.status).toBe(200);
         expect((list.body.operations as Array<{ id: string }>).map((o) => o.id)).toContain(operationId);
 
         const status = await get(people.viewer.key, `/v1/memory/banks/${bankRowId}/operations/${operationId}`);
         expect(status.status).toBe(200);
-        expect(status.body).toMatchObject({ operationId, status: 'pending' });
+        expect(status.body).toMatchObject({ operationId, status: 'queued' });
 
         const cancelled = await del(people.alice.key, `/v1/memory/banks/${bankRowId}/operations/${operationId}`);
         expect(cancelled.status).toBe(200);

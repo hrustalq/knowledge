@@ -54,7 +54,7 @@ import type {
   RefreshMentalModelDto,
   UpdateDirectiveDto,
   UpdateMentalModelDto,
-} from './memory.dto.js';
+} from './memory-service.types.js';
 import type { RetainRequest } from './memory-intake.service.js';
 import type { MentalModelTrigger } from './memory-mental-models.js';
 import type { RecallQuery } from './memory-recall.service.js';
@@ -80,12 +80,12 @@ import type {
   ReflectResponse,
   RetainResponse,
   TokenUsage,
-} from './memory-wire.js';
+} from './memory-service.types.js';
 
 /**
- * The seam between the native memory API (#1763) and the services the wire
- * routes also call: requests go in as the services read them, answers come
- * back in this platform's camelCase shapes. Nothing here touches the store.
+ * The seam between the native memory API (#1763) and its services: requests go
+ * in as the services read them, answers come back in this platform's camelCase
+ * shapes. Nothing here touches the store.
  */
 
 const DEFAULT_SOURCE_FACTS_TOKENS = 4096;
@@ -119,11 +119,6 @@ function retainItem(item: MemoryRetainItemDto): Record<string, unknown> {
       update_mode: item.updateMode,
     },
   );
-  if (item.entities !== undefined) {
-    row.entities = item.entities.map((entity) =>
-      copySet<Record<string, unknown>>({ text: entity.text }, { type: entity.type }),
-    );
-  }
   return row;
 }
 
@@ -134,14 +129,14 @@ export function retainRequest(dto: MemoryRetainDto): RetainRequest {
   );
 }
 
-/** A recall request as `MemoryRecallService` reads it. `include.entities`/`chunks` are dropped by the milestone decision (#1762). */
+/** A recall request as `MemoryRecallService` reads it. */
 export function recallQuery(dto: MemoryRecallDto, userId: string): RecallQuery {
   const window = dto.temporalWindow
     ? { start: new Date(dto.temporalWindow.start), end: new Date(dto.temporalWindow.end) }
     : undefined;
   if (window && window.start > window.end) throw new BadRequestException(t('error.memory.windowInvalid'));
   const query = copySet<RecallQuery>(
-    { query: dto.query, entities: false, chunks: false, sourceFacts: null, userId },
+    { query: dto.query, sourceFacts: null, userId },
     {
       types: dto.types,
       tags: dto.tags,
@@ -215,11 +210,7 @@ export function triggerToWire(trigger: CreateMemoryModelDto['trigger']): MentalM
       exclude_mental_models: trigger.excludeMentalModels,
       exclude_mental_model_ids: trigger.excludeMentalModelIds,
       tags_match: trigger.tagsMatch,
-      include_chunks: trigger.includeChunks,
       recall_max_tokens: trigger.recallMaxTokens,
-      recall_chunks_max_tokens: trigger.recallChunksMaxTokens,
-      reflect_search_observations_max_tokens: trigger.reflectSearchObservationsMaxTokens,
-      reflect_search_observations_include_entities: trigger.reflectSearchObservationsIncludeEntities,
       budget: trigger.budget,
       response_schema: trigger.responseSchema,
       keep_trace: trigger.keepTrace,
@@ -429,7 +420,6 @@ function recallResult(res: RecallResult): MemoryRecallResult {
       id: res.id,
       text: res.text,
       type: res.type,
-      entities: res.entities,
       context: res.context,
       occurredStart: res.occurred_start,
       occurredEnd: res.occurred_end,
@@ -454,8 +444,8 @@ export function recallResponse(res: RecallResponse): MemoryRecallResponse {
   return out;
 }
 
-/** The memories a reflect answer was written from, in the native shape (no scores, no entity list). */
-function reflectMemory(res: Omit<RecallResult, 'entities' | 'source_fact_ids' | 'scores'>): MemoryReflectMemory {
+/** The memories a reflect answer was written from, in the native shape (no scores). */
+function reflectMemory(res: Omit<RecallResult, 'source_fact_ids' | 'scores'>): MemoryReflectMemory {
   return {
     id: res.id,
     text: res.text,
@@ -493,12 +483,6 @@ export function unitDetail(res: MemoryUnitItem & { type: string }): MemoryUnitDe
     context: res.context === '' ? null : res.context,
     documentId: res.document_id,
     tags: res.tags,
-    entities: res.entities
-      ? res.entities
-          .split(',')
-          .map((name) => name.trim())
-          .filter(Boolean)
-      : [],
     sourceMemoryIds: res.source_memory_ids,
     proofCount: res.proof_count,
     metadata: res.metadata,
@@ -539,11 +523,7 @@ export function triggerToNative(trigger: Required<MentalModelTrigger>): MemoryMe
     excludeMentalModels: trigger.exclude_mental_models === true,
     excludeMentalModelIds: trigger.exclude_mental_model_ids ?? null,
     tagsMatch: trigger.tags_match ?? null,
-    includeChunks: trigger.include_chunks ?? null,
     recallMaxTokens: trigger.recall_max_tokens ?? null,
-    recallChunksMaxTokens: trigger.recall_chunks_max_tokens ?? null,
-    reflectSearchObservationsMaxTokens: trigger.reflect_search_observations_max_tokens ?? null,
-    reflectSearchObservationsIncludeEntities: trigger.reflect_search_observations_include_entities ?? null,
     budget: trigger.budget ?? null,
     responseSchema: trigger.response_schema ?? null,
     keepTrace: trigger.keep_trace === true,
@@ -616,7 +596,7 @@ export function directiveList(res: DirectiveListResponse): MemoryDirectiveListRe
   return { items: res.items.map(directive), total: res.total, limit: res.limit, offset: res.offset };
 }
 
-const OPERATION_STATUSES: MemoryOperationStatus[] = ['pending', 'processing', 'completed', 'failed', 'cancelled', 'not_found'];
+const OPERATION_STATUSES: MemoryOperationStatus[] = ['queued', 'running', 'completed', 'failed', 'cancelled', 'not_found'];
 
 const operationStatus = (status: string): MemoryOperationStatus =>
   OPERATION_STATUSES.includes(status as MemoryOperationStatus) ? (status as MemoryOperationStatus) : 'not_found';

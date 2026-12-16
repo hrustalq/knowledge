@@ -33,8 +33,7 @@ import { vmsg } from '../common/validation.js';
 
 /**
  * Request bodies of the native memory API (#1763), `/v1/memory/banks…`:
- * camelCase and this platform's shapes. The Hindsight wire's snake_case bodies
- * stay in `memory.dto.ts` and never reach the generated client.
+ * camelCase and this platform's shapes.
  */
 
 /** A query parameter sent once arrives as a string, sent twice as a list. */
@@ -242,21 +241,6 @@ export class UpdateMemoryBankSettingsDto {
   disposition?: MemoryDispositionDto;
 }
 
-/** One entity a retain item names, as the client wrote it. */
-export class MemoryRetainEntityDto {
-  @ApiProperty({ description: 'The entity\'s name as written' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(120, { message: vmsg('maxLength') })
-  text!: string;
-
-  @ApiPropertyOptional({ description: 'The entity\'s type, e.g. `person`, `service`' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(40, { message: vmsg('maxLength') })
-  type?: string;
-}
-
 /** One thing to remember. Agent input: masked and stored as written. */
 export class MemoryRetainItemDto {
   @ApiProperty({ description: 'The text to retain' })
@@ -285,14 +269,6 @@ export class MemoryRetainItemDto {
   @IsOptional()
   @IsObject()
   metadata?: Record<string, unknown>;
-
-  @ApiPropertyOptional({ type: [MemoryRetainEntityDto] })
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(20)
-  @ValidateNested({ each: true })
-  @Type(() => MemoryRetainEntityDto)
-  entities?: MemoryRetainEntityDto[];
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
@@ -570,36 +546,12 @@ export class MemoryModelTriggerDto {
   @IsIn(MEMORY_TAGS_MATCH)
   tagsMatch?: MemoryTagsMatch | null;
 
-  @ApiPropertyOptional({ type: Boolean, nullable: true })
-  @IsOptional()
-  @IsBoolean()
-  includeChunks?: boolean | null;
-
   @ApiPropertyOptional({ type: Number, nullable: true })
   @IsOptional()
   @IsInt()
   @Min(1)
   @Max(200_000)
   recallMaxTokens?: number | null;
-
-  @ApiPropertyOptional({ type: Number, nullable: true })
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(200_000)
-  recallChunksMaxTokens?: number | null;
-
-  @ApiPropertyOptional({ type: Number, nullable: true })
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(200_000)
-  reflectSearchObservationsMaxTokens?: number | null;
-
-  @ApiPropertyOptional({ type: Boolean, nullable: true })
-  @IsOptional()
-  @IsBoolean()
-  reflectSearchObservationsIncludeEntities?: boolean | null;
 
   @ApiPropertyOptional({ enum: MEMORY_REFERENCE_BUDGETS, nullable: true })
   @IsOptional()

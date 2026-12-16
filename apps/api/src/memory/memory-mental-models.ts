@@ -12,11 +12,7 @@ export interface MentalModelTrigger {
   exclude_mental_model_ids?: string[] | null;
   tags_match?: TagsMatch | null;
   tag_groups?: unknown[] | null;
-  include_chunks?: boolean | null;
   recall_max_tokens?: number | null;
-  recall_chunks_max_tokens?: number | null;
-  reflect_search_observations_max_tokens?: number | null;
-  reflect_search_observations_include_entities?: boolean | null;
   budget?: 'low' | 'mid' | 'high' | null;
   response_schema?: Record<string, unknown> | null;
   keep_trace?: boolean;
@@ -33,11 +29,7 @@ export const DEFAULT_MENTAL_MODEL_TRIGGER: Required<MentalModelTrigger> = {
   exclude_mental_model_ids: null,
   tags_match: null,
   tag_groups: null,
-  include_chunks: null,
   recall_max_tokens: null,
-  recall_chunks_max_tokens: null,
-  reflect_search_observations_max_tokens: null,
-  reflect_search_observations_include_entities: null,
   budget: null,
   response_schema: null,
   keep_trace: false,

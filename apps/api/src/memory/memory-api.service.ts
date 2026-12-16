@@ -94,7 +94,7 @@ import { MemoryWebService } from './memory-web.service.js';
 
 /**
  * The native memory API (#1763): `/v1/memory/banks/:id/…` in this platform's
- * own shapes, delegating to the services the Hindsight wire also calls —
+ * own shapes, delegating to the services behind it —
  * `MemoryIntakeService`, `MemoryRecallService`, `MemoryReflectService`, the
  * directives, mental-model and operations services, `MemoryUnitsService` and
  * `MemoryBanksService`. It adds no rule of its own: `@Access` already resolved

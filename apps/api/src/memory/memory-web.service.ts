@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, type MemoryBank, type MemoryUnit } from '@prisma/client';
 import {
@@ -21,30 +21,22 @@ import { MemoryAccessService, type MemoryCaller } from './memory-access.service.
 import type { UpdateMemoryBankDto } from './memory-api.dto.js';
 import { MemoryBanksService } from './memory-banks.service.js';
 import { MemoryConsolidationService } from './memory-consolidation.service.js';
-import { FILE_DOCUMENT_PREFIX } from './memory-files.js';
 import { MemoryUnitsService } from './memory-units.service.js';
 
-type Unit = MemoryUnit & { entities: Array<{ name: string; entityKey: string }>; _count: { evidence: number } };
+type Unit = MemoryUnit & { _count: { evidence: number } };
 
-function unitSummary(row: Unit, files: ReadonlyMap<string, string>): MemoryUnitSummary {
-  const path = filePathOf(row.documentId);
-  const fileId = path === null ? undefined : files.get(path);
+function unitSummary(row: Unit): MemoryUnitSummary {
   return {
     id: row.id,
     type: row.factType as MemoryUnitType,
     text: row.text,
     context: row.context,
     tags: row.tags,
-    entities: row.entities.map((e) => e.name),
     proofCount: row.factType === 'observation' ? row._count.evidence : 1,
     occurredAt: (row.occurredStart ?? row.mentionedAt)?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
-    file: fileId && path !== null ? { id: fileId, path } : null,
   };
 }
-
-/** The file path a memory tool chunk's `document_id` names, or null for any other memory. */
-const filePathOf = (documentId: string): string | null => (documentId.startsWith(FILE_DOCUMENT_PREFIX) ? documentId.slice(FILE_DOCUMENT_PREFIX.length) : null);
 
 /**
  * Memory banks on this platform's own web routes (#994): the settings
@@ -96,38 +88,18 @@ export class MemoryWebService {
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip: query.offset ?? 0,
         take: query.limit ?? 50,
-        include: { entities: { select: { name: true, entityKey: true } }, _count: { select: { evidence: true } } },
+        include: { _count: { select: { evidence: true } } },
       }),
       this.prisma.memoryUnit.count({ where }),
       this.summaries([bank]),
     ]);
-    const files = await this.filesByPath(bank, rows.map((r) => r.documentId));
-    return { bank: summary!, items: rows.map((r) => unitSummary(r, files)), total };
+    return { bank: summary!, items: rows.map((r) => unitSummary(r)), total };
   }
 
-  /**
-   * One memory, deleted. A chunk of a memory tool file is refused (#1018): it
-   * is an index of the file, which would stay and stay marked indexed, so the
-   * chunk would be missing from recall until the file's next write. The file
-   * is deleted instead. A chunk whose file is already gone deletes as usual.
-   */
+  /** One memory, deleted: a fact leaves the observations it supported. */
   async deleteUnit(principal: Principal, id: string, unitId: string): Promise<void> {
     const { bank } = await this.bankFor(principal, id);
-    const unit = await this.prisma.memoryUnit.findFirst({ where: { id: unitId, bankId: bank.id }, select: { documentId: true } });
-    const [file] = unit ? (await this.filesByPath(bank, [unit.documentId])).entries() : [];
-    if (file) {
-      const [path, fileId] = file;
-      throw new ConflictException({ statusCode: 409, message: t('error.memory.fileChunk', { path }), fileId, path });
-    }
     if (!(await this.unitStore.deleteOne(bank, unitId))) throw new NotFoundException(t('error.memory.memoryNotFound', { id: unitId }));
-  }
-
-  /** The bank's files these memories are chunks of, path → file id. Only those that still exist. */
-  private async filesByPath(bank: MemoryBank, documentIds: string[]): Promise<Map<string, string>> {
-    const paths = [...new Set(documentIds.map(filePathOf).filter((p): p is string => p !== null))];
-    if (!paths.length) return new Map();
-    const rows = await this.prisma.memoryFile.findMany({ where: { bankId: bank.id, path: { in: paths } }, select: { id: true, path: true } });
-    return new Map(rows.map((f) => [f.path, f.id]));
   }
 
   /** Deleting a bank asks for its name, typed: the server checks what the dialog asked for. */
@@ -173,7 +145,7 @@ export class MemoryWebService {
    */
   async promote(principal: Principal, id: string, unitId: string, input: { projectId: string; title: string; kind: MemoryPromoteKind }): Promise<CaptureResult> {
     const { bank } = await this.bankFor(principal, id);
-    const unit = await this.prisma.memoryUnit.findFirst({ where: { id: unitId, bankId: bank.id }, include: { entities: { select: { entityKey: true } } } });
+    const unit = await this.prisma.memoryUnit.findFirst({ where: { id: unitId, bankId: bank.id } });
     if (!unit) throw new NotFoundException(t('error.memory.memoryNotFound', { id: unitId }));
     return this.captures.capture(
       {
@@ -183,7 +155,6 @@ export class MemoryWebService {
         projectId: input.projectId,
         title: input.title,
         body: unit.text,
-        ...(unit.entities.length ? { appliesTo: unit.entities.slice(0, 20).map((e) => e.entityKey) } : {}),
       },
       principal,
       {
@@ -214,16 +185,12 @@ export class MemoryWebService {
   /** The listed shape of these bank rows: counts, last write and own fields. */
   async summaries(banks: MemoryBank[]): Promise<MemoryBankSummary[]> {
     const ids = banks.map((b) => b.id);
-    const [byType, last, entities, files] = ids.length
+    const [byType, last] = ids.length
       ? await Promise.all([
           this.prisma.memoryUnit.groupBy({ by: ['bankId', 'factType'], where: { bankId: { in: ids } }, _count: { _all: true } }),
           this.prisma.memoryUnit.groupBy({ by: ['bankId'], where: { bankId: { in: ids } }, _max: { updatedAt: true } }),
-          this.prisma.memoryEntity.groupBy({ by: ['bankId'], where: { bankId: { in: ids } }, _count: { _all: true } }),
-          this.prisma.memoryFile.groupBy({ by: ['bankId'], where: { bankId: { in: ids } }, _count: { _all: true } }),
         ])
-      : [[], [], [], []];
-    const entitiesOf = new Map(entities.map((r) => [r.bankId, r._count._all]));
-    const filesOf = new Map(files.map((r) => [r.bankId, r._count._all]));
+      : [[], []];
     const count = (bankId: string, observation: boolean) =>
       byType.filter((r) => r.bankId === bankId && (r.factType === 'observation') === observation).reduce((n, r) => n + r._count._all, 0);
     const lastOf = new Map(last.map((r) => [r.bankId, r._max.updatedAt]));
@@ -234,8 +201,6 @@ export class MemoryWebService {
       projectId: b.projectId,
       facts: count(b.id, false),
       observations: count(b.id, true),
-      entities: entitiesOf.get(b.id) ?? 0,
-      files: filesOf.get(b.id) ?? 0,
       lastWriteAt: lastOf.get(b.id)?.toISOString() ?? null,
       createdAt: b.createdAt.toISOString(),
     }));

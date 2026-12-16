@@ -4,12 +4,12 @@
 > ([#987](https://github.com/hrustalq/knowledge/issues/987)–[#992](https://github.com/hrustalq/knowledge/issues/992)),
 > observations ([#993](https://github.com/hrustalq/knowledge/issues/993)) and the web section, promote and this
 > page ([#994](https://github.com/hrustalq/knowledge/issues/994)). Milestone
-> [#1006](https://github.com/hrustalq/knowledge/issues/1006) added verbatim retain and profile routing
+> [#1006](https://github.com/hrustalq/knowledge/issues/1006) added profile routing
 > ([#1007](https://github.com/hrustalq/knowledge/issues/1007)). The native memory API
 > ([#1763](https://github.com/hrustalq/knowledge/issues/1763)), the platform MCP server's `memory` toolset
 > ([#1764](https://github.com/hrustalq/knowledge/issues/1764)) and the web pages read from them
 > ([#1765](https://github.com/hrustalq/knowledge/issues/1765)) are the memory this page describes; the earlier
-> wire-shaped routes, and the graph and files stores, are removed in
+> wire-shaped routes, the graph and files stores and their tables were removed in
 > [#1766](https://github.com/hrustalq/knowledge/issues/1766).
 
 ## What
@@ -218,8 +218,8 @@ bank bound to a project the caller cannot see is a 404.
 
 `:id` is the bank's row id, resolved to its workspace in PG first (`@Access` source
 `memory-bank`); `POST /v1/memory/banks` takes the workspace and the free-text bank id. Not in the
-API, by milestone decision (#1762): aliases, bank templates, export/import/transfer/clone,
-`documents`/`chunks`, `tags`, and recall's `include.entities`/`include.chunks`.
+API, by milestone decision (#1762, #1766): aliases, bank templates, export/import/transfer/clone,
+document-level listing, a tags endpoint and recall's `include` map.
 
 **Every write is audited** (#1168). Each successful write records one `audit_logs` row: `target`
 is the bank's own `bank_id`, `actor` the caller, `params` the ids the request named and the
@@ -227,7 +227,7 @@ operation, never memory text, a path, a query or tags. The action is one of the 
 of `AUDIT_ACTIONS`. A REST write records through `@MemoryAudit` on its route
 (`MemoryAuditInterceptor`, after the handler resolved, so a refused or failed write records
 nothing); a write the MCP toolset reaches too records at its shared door: retain in
-`MemoryIntakeService.retain`, the memory-tool file writes in `MemoryFilesService.execute`. **Not
+`MemoryIntakeService.retain`. **Not
 audited:** recall and reflect (reads, and the busiest calls), and the runtime's own per-turn
 retention, which follows every assistant turn and agent run and is visible in the bank instead.
 The rows sit on the workspace's audit trail too, which is admin-only.
@@ -247,17 +247,14 @@ workspace and a bank; every route and every MCP tool asks it, on execution:
 
 ## Storage
 
-Postgres holds the truth: `memory_banks`, `memory_units`, `memory_unit_entities`,
-`memory_operations`, reflect rules in `memory_directives`, and for observations
+Postgres holds the truth: `memory_banks`, `memory_units`, `memory_operations`, reflect rules in
+`memory_directives`, and for observations
 `memory_observation_scopes`, `memory_observation_scope_members`, `memory_observation_evidence`
 and `memory_observation_history` — all cascading from the bank and filed in the workspace teardown
 inventory. ArcadeDB holds only the vector, as a third vector type (`MemoryUnit`) beside `Chunk`
 and `ChatChunk`. A vector is written before its row; recall loads the final rows from Postgres by
 id, workspace and bank, so an orphan vector is never served, and the worker's `MemoryReapSweeper`
 removes it. Deleting a bank or a workspace removes its rows and its vectors.
-
-Entity names a memory carries are pairs in `memory_unit_entities` (canonical key format,
-`normalizeEntityKey`), rows only: no vertex and no edge is written to the workspace relation graph.
 
 ## Retain
 
@@ -271,9 +268,7 @@ an async one.
   unreadable answer stores the masked text verbatim: retain never fails for want of a model.
   A fact keeps the language of the item it comes from (#1022): the call carries no reply-language
   directive (`locale: 'source'` in `AiCallContext`), whatever the caller's locale.
-- **A `documentId` retained before is replaced** (`updateMode: append` keeps it). A client id
-  starting with `graph:` or `file:` is a 400 (`error.memory.documentIdReserved`, #1108): those ids
-  belong to the graph and files stores, and a retain under one would replace their rows.
+- **A `documentId` retained before is replaced** (`updateMode: append` keeps it).
 - **Async**: the items are stored, masked, in a `memory_operations` row whose id is the
   client's `operationId` when it sent one; the job carries only the id. An API-side sweeper
   re-enqueues a job the queue lost, re-queues or fails a row a dead worker left claimed, and
@@ -281,19 +276,11 @@ an async one.
   every third of `MEMORY_OPERATION_TIMEOUT_MS` (#1165), so only a row that went quiet — its worker
   gone — is re-queued; an import that outlasts the timeout runs once.
 
-**Verbatim retain** (#1007): a caller that stores exactly what it was given sets
-`RetainInput.verbatim`, which skips the `memorist` and stores one unit per item, still masked and
-embedded; `consolidated` writes the units with `consolidated_at` already set, so consolidation never
-claims them. The memory tool's write commands take the same door (`MemoryIntakeService`), so the
-retain rate, the ceilings and the bank's creation are the same as a retain's. The files store's
-chunks are the one exception: they are an index of text already admitted, written by
-`MemoryFilesService.reindex` straight through `MemoryRetainService` with a `guard` (see below).
-
 ## Recall and reflect
 
-Recall fuses four legs with `fuseHits` (`search/ranking.ts`): nearest vectors, `tsvector`
-rank over any of the query's words, memories sharing an entity with the best hits, and the
-occurred span when the request gives a `temporal_window`. A tag or type filter is decided in
+Recall fuses three legs with `fuseHits` (`search/ranking.ts`): nearest vectors, `tsvector`
+rank over any of the query's words, and the occurred span when the request gives a
+`temporal_window`. A tag or type filter is decided in
 Postgres first and handed to every leg. With `MEMORY_RERANKER_PROVIDER=openai-compatible`, the
 fused rows (after the same workspace, bank, type and tag checks) are scored against the original
 query through the operator's `/rerank` endpoint. Raw logits are sigmoid-normalized to `0`–`1`;
@@ -464,7 +451,7 @@ answer plain ids and status. The services behind them live in `MemoryCoreModule`
 | `GET /v1/memory/banks/:id/memories` | viewer | a bank's memories, newest first; `type`, `q`, `limit` (≤ 200), `offset` |
 | `PATCH /v1/memory/banks/:id` | editor | bind to a project or the whole workspace; needs `requireProjectManage` on the project it leaves and the one it joins — and its name, mission and disposition |
 | `DELETE /v1/memory/banks/:id?confirm=<bank id>` | editor | the bank and everything in it; the typed id is checked again here |
-| `DELETE /v1/memory/banks/:id/memories/:memoryId` | editor | one memory, and any observation it leaves bare. A chunk of a memory-tool file is refused, 409 with `fileId` and `path` (#1018): the file deletes instead. A chunk whose file is gone deletes |
+| `DELETE /v1/memory/banks/:id/memories/:memoryId` | editor | one memory, and any observation it leaves bare |
 | `POST /v1/memory/banks/:id/memories/:memoryId/promote` | editor | see below |
 
 All of them carry `@Feature('memory')`, so they 404 with the section off or `MEMORY_ENABLED` off,
@@ -480,7 +467,6 @@ the banks, with delete (the bank id typed). A bank's page has four tabs (`?tab=d
 opens one; an opening instruction, not two-way state):
 
 - **Memories** — facts and observations, with delete, promote and the project binding for editors.
-  A chunk of a memory-tool file names its file (`file` on each item) and offers no delete of its own.
 - **Directives** — name, priority, whether it is active, its tags and its rule text; delete
   (confirmed) for editors.
 - **Mental models** — name, source query, content, staleness, last refresh and a failed refresh;
@@ -495,8 +481,8 @@ directive or a model in the UI is not built; the API and the MCP toolset are the
 ## Promote to a page
 
 `POST …/memories/:memoryId/promote` (`{ projectId, title, kind }`, kind `gotcha` | `convention` |
-`howto`) hands the memory to `CaptureService.capture` as a note whose body is the memory's text and
-whose `appliesTo` is its entity keys. It is an ordinary capture from there: the capture switch, the
+`howto`) hands the memory to `CaptureService.capture` as a note whose body is the memory's text. It
+is an ordinary capture from there: the capture switch, the
 project and secret checks, the rate limits and the dedupe all apply, and it arrives as a merge request
 with `provenance: 'captured'`. The origin is server-set, never a request field:
 `{ platform: 'memory', chatTitle: <bank>, from, to }` (`MEMORY_ORIGIN_PLATFORM`), so the merge
@@ -555,8 +541,7 @@ never meet by side effect.
 
 Bank-local generated knowledge-base pages (#1162), webhooks, raw LLM-request logs,
 `tag_groups`, memory text curation and the other non-goals named in the route table;
-consolidating across banks; editing a bank, a directive or a model in the UI; a graph view of
-memory entities; usage charts per bank. For the toolset: a stdio entrypoint of its own or a
+consolidating across banks; editing a bank, a directive or a model in the UI; usage charts per bank. For the toolset: a stdio entrypoint of its own or a
 published package; importing an existing `memory.jsonl` or a local `/memories` folder; Managed
 Agents memory stores, mem0, Zep, Letta; file conventions such as Cline's `memory-bank/` or
 `CLAUDE.md`.

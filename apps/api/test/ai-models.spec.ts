@@ -258,7 +258,10 @@ describe('AiModelsService', () => {
     await svc.add(
       WS,
       'p1',
-      [{ code: 'priced', pricePromptPerMTok: 0.15, priceCompletionPerMTok: 0.6, priceCachedPerMTok: 0.003 }, { code: 'typed' }],
+      [
+        { code: 'priced', pricePromptPerMTok: 0.15, priceCompletionPerMTok: 0.6, priceCachedPerMTok: 0.003, contextLimit: 1_000_000 },
+        { code: 'typed' },
+      ],
       'fetched',
       'u1',
     );
@@ -273,6 +276,7 @@ describe('AiModelsService', () => {
         priceCompletionPerMTok: 0.6,
         priceCachedPerMTok: 0.003,
         priceCurrency: 'USD',
+        contextLimit: 1_000_000,
       },
       { workspaceId: WS, providerId: 'p1', code: 'typed', source: 'fetched', createdBy: 'u1' },
     ]);

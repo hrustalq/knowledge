@@ -15,6 +15,14 @@ function record(value: unknown): Record<string, unknown> | undefined {
  * limits and a price per 1M tokens under `cost.text`. Everything else is ignored
  * rather than guessed at, so a server that sends no price leaves the fields empty
  * and the admin types them.
+ *
+ * The context window is read wherever a provider actually reports one (#1790):
+ * opencode / models.dev put it at `limit.context`, gen-api sends
+ * `max_input_tokens` on the few models it lists it for, OpenRouter-shaped lists
+ * use `context_length` (and `top_provider.context_length`), vLLM sends
+ * `max_model_len`. First present wins; a list that carries none (DeepSeek's own
+ * `/models` is id/object/owned_by only, as is OpenAI's) leaves the window null
+ * and the contracts code table answers for known codes.
  */
 export function parseModelList(data: unknown): AiDiscoveredModel[] {
   if (!Array.isArray(data)) return [];
@@ -30,9 +38,14 @@ export function parseModelList(data: unknown): AiDiscoveredModel[] {
     if (typeof row?.name === 'string' && row.name && row.name !== code) model.name = row.name.slice(0, 200);
 
     const limit = record(row?.limit);
-    const context = num(limit?.context);
+    const context =
+      num(limit?.context) ??
+      num(row?.max_input_tokens) ??
+      num(row?.context_length) ??
+      num(record(row?.top_provider)?.context_length) ??
+      num(row?.max_model_len);
     if (context !== undefined) model.contextLimit = context;
-    const output = num(limit?.output);
+    const output = num(limit?.output) ?? num(row?.max_output_tokens);
     if (output !== undefined) model.outputLimit = output;
 
     const cost = record(record(row?.cost)?.text);

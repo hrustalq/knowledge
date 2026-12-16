@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -783,6 +784,7 @@ export class AssistantClient {
     toolCalls: Array<{ id: string; name: string; arguments: string }>;
     cancelled: boolean;
   }> {
+    this.assertFitsContext(ctx.config, params.messages);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
     let content = '';
@@ -875,6 +877,7 @@ export class AssistantClient {
       'model' | 'temperature'
     >,
   ) {
+    this.assertFitsContext(ctx.config, params.messages);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
     try {
@@ -928,6 +931,40 @@ export class AssistantClient {
       error: outcome.error,
       toolCallCount: outcome.toolCallCount ?? 0,
     });
+  }
+
+  /**
+   * Refuse a prompt larger than the model's context window (#1790) before
+   * spending an upstream call that could only come back as the provider's own
+   * "maximum context length" error. Unknown window (null) → no check.
+   *
+   * The estimate is the same chars/4 estimate usage falls back to, so the
+   * number the donut shows and the number this check refuses on are one rule.
+   */
+  private assertFitsContext(
+    config: ResolvedAiConfig,
+    messages: ChatCompletionMessageParam[],
+  ): void {
+    const limit = config.contextLimit;
+    if (!limit) return;
+    const estimate = messages.reduce(
+      (n, m) =>
+        n +
+        estimateTokens(
+          typeof m.content === 'string'
+            ? m.content
+            : JSON.stringify(m.content ?? ''),
+        ),
+      0,
+    );
+    if (estimate <= limit) return;
+    throw new BadRequestException(
+      t('error.assistant.contextWindowExceeded', {
+        used: estimate,
+        limit,
+        model: config.model,
+      }),
+    );
   }
 
   /** Billable calls only — asking the user something is free, see FREE_TOOLS. */

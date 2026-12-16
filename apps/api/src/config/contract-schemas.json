@@ -3271,12 +3271,17 @@
           }
         ],
         "nullable": true
+      },
+      "contextLimit": {
+        "type": "number",
+        "nullable": true
       }
     },
     "required": [
       "available",
       "capabilities",
       "code",
+      "contextLimit",
       "id",
       "inChat",
       "kind",
@@ -7331,6 +7336,30 @@
     "required": [
       "enabled",
       "suggestion"
+    ]
+  },
+  "AssistantThreadContext": {
+    "type": "object",
+    "properties": {
+      "usedTokens": {
+        "type": "number"
+      },
+      "limitTokens": {
+        "type": "number",
+        "nullable": true
+      },
+      "model": {
+        "type": "string"
+      },
+      "estimated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "usedTokens",
+      "limitTokens",
+      "model",
+      "estimated"
     ]
   },
   "AssistantThreadSummary": {
@@ -16010,11 +16039,20 @@
         "items": {
           "$ref": "#/components/schemas/AssistantMessageInfo"
         }
+      },
+      "context": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AssistantThreadContext"
+          }
+        ],
+        "nullable": true
       }
     },
     "required": [
       "thread",
-      "messages"
+      "messages",
+      "context"
     ]
   },
   "GetStyleguideResponse": {
@@ -31816,12 +31854,21 @@
         "items": {
           "$ref": "#/components/schemas/AssistantMessageInfo"
         }
+      },
+      "context": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/AssistantThreadContext"
+          }
+        ],
+        "nullable": true
       }
     },
     "required": [
       "removed",
       "thread",
-      "messages"
+      "messages",
+      "context"
     ]
   },
   "TrustWeights": {

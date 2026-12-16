@@ -25,12 +25,13 @@ export function discoveredPrice(row: AiDiscoveredModel): Required<ConfiguredPric
   }
 }
 
-/** One model of an add request (#1789): its code and the price discovery listed for it. */
+/** One model of an add request (#1789): its code, the price discovery listed for it, and its window (#1790). */
 export interface AddAiModelRow {
   code: string
   pricePromptPerMTok?: number
   priceCompletionPerMTok?: number
   priceCachedPerMTok?: number
+  contextLimit?: number
 }
 
 /**
@@ -47,6 +48,7 @@ export function addRows(models: AiDiscoveredModel[], ticked: Iterable<string>): 
       if (model.pricePromptPerMTok != null) row.pricePromptPerMTok = model.pricePromptPerMTok
       if (model.priceCompletionPerMTok != null) row.priceCompletionPerMTok = model.priceCompletionPerMTok
       if (model.priceCachedPerMTok != null) row.priceCachedPerMTok = model.priceCachedPerMTok
+      if (model.contextLimit != null) row.contextLimit = model.contextLimit
       return row
     })
 }

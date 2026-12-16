@@ -127,6 +127,27 @@ The chat pane (not `/ask`) adds two tools that ask before they write,
 server-built question in front of the person per turn instead of running. That
 is [61 — question flows](61-question-flows.md), shared with MCP.
 
+## Context window use and the over-limit refusal (#1790)
+
+A thread's use of the model's context window is shown as a small ring beside the
+model picker in the composer (`ContextDonut.vue`), filled by used / window; the
+popup on hover or focus gives the numbers (used, window, remaining, the model)
+and the ring turns amber from 80% and destructive at 100%. The numbers come from
+the thread's latest `ai_usage` row — its prompt is the whole conversation the
+model saw and its completion is the tail of the next prompt — against the window
+of the model the thread would run on now: the row's `context_limit` (stored from
+discovery or typed by an admin, [12](12-ai-settings.md)), else the contracts
+code table. A model with no known window shows no ring.
+
+`AssistantClient.create` / `createStream` estimate the prompt (chars/4, the same
+estimate usage falls back to) and refuse a prompt past the window with a 400
+naming the numbers — `error.assistant.contextWindowExceeded` — before an upstream
+call that could only answer with the provider's own "maximum context length"
+error. Unknown window skips the check. `GetAssistantThreadResponse` (and the
+stream `done` frame, and the rewind response) carry `context:
+AssistantThreadContext | null`; a rewound thread counts only usage rows at or
+before its last surviving message.
+
 ## Future work
 
 - ~~Autogeneration of documents from templates + graph context.~~ Shipped as

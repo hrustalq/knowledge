@@ -649,6 +649,12 @@ export class AddAiModelItemDto {
   @IsNumber()
   @Min(0, { message: vmsg('min') })
   priceCachedPerMTok?: number;
+
+  @ApiPropertyOptional({ type: Number, description: 'The context window discovery read (`limit.context`), in tokens (#1790).' })
+  @IsOptional()
+  @IsInt()
+  @Min(1, { message: vmsg('min') })
+  contextLimit?: number;
 }
 
 export class AddAiModelsDto {
@@ -734,6 +740,17 @@ export class UpdateAiModelDto {
   @NULLABLE<UpdateAiModelDto>('tier')
   @IsIn(MODEL_TIERS)
   tier?: ModelTier | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'The context window a call to this model may carry, in tokens (#1790); null falls back to the code table, and unknown means no donut and no check.',
+  })
+  @IsOptional()
+  @NULLABLE<UpdateAiModelDto>('contextLimit')
+  @IsInt()
+  @Min(1, { message: vmsg('min') })
+  contextLimit?: number | null;
 }
 
 // ---- Skills ----------------------------------------------------------------

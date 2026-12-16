@@ -34,6 +34,34 @@ describe('parseModelList', () => {
     ]);
   });
 
+  it('reads the context window from every shape providers publish it in (#1790)', () => {
+    expect(
+      parseModelList([
+        // gen-api: max_input_tokens / max_output_tokens on the few models it lists them for.
+        { id: 'gpt-6-2-sol', max_input_tokens: 1_050_000, max_output_tokens: 128_000 },
+        // OpenRouter-style: context_length on the model, or on top_provider.
+        { id: 'openrouter-model', context_length: 200_000 },
+        { id: 'openrouter-top', top_provider: { context_length: 128_000 } },
+        // vLLM: max_model_len.
+        { id: 'local-llama', max_model_len: 32_768 },
+        // Nothing published: left out, never guessed.
+        { id: 'plain', object: 'model', owned_by: 'deepseek' },
+      ]),
+    ).toEqual([
+      { code: 'gpt-6-2-sol', contextLimit: 1_050_000, outputLimit: 128_000 },
+      { code: 'local-llama', contextLimit: 32_768 },
+      { code: 'openrouter-model', contextLimit: 200_000 },
+      { code: 'openrouter-top', contextLimit: 128_000 },
+      { code: 'plain' },
+    ]);
+  });
+
+  it('prefers the opencode limit.context over another shape on the same entry', () => {
+    expect(parseModelList([{ id: 'both', limit: { context: 1_000_000, output: 384_000 }, context_length: 8_000 }])).toEqual([
+      { code: 'both', contextLimit: 1_000_000, outputLimit: 384_000 },
+    ]);
+  });
+
   it('drops duplicates and entries with no usable id, and sorts by code', () => {
     expect(
       parseModelList([

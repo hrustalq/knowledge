@@ -11088,6 +11088,8 @@ export interface components {
             priceCompletionPerMTok?: number;
             /** @description Per 1M cached prompt tokens, USD. */
             priceCachedPerMTok?: number;
+            /** @description The context window discovery read (`limit.context`), in tokens (#1790). */
+            contextLimit?: number;
         };
         AddAiModelsDto: {
             /** Format: uuid */
@@ -11123,6 +11125,8 @@ export interface components {
              * @enum {string|null}
              */
             tier?: "small" | "medium" | "large" | null;
+            /** @description The context window a call to this model may carry, in tokens (#1790); null falls back to the code table, and unknown means no donut and no check. */
+            contextLimit?: number | null;
         };
         CreateAiSkillDto: {
             /** Format: uuid */
@@ -14359,6 +14363,7 @@ export interface components {
             kind: components["schemas"]["AiProvider"];
             capabilities: components["schemas"]["AgentCapability"][] | null;
             tier: components["schemas"]["ModelTier"] | null;
+            contextLimit: number | null;
         };
         AiMyUsageResponse: {
             budget: components["schemas"]["AiBudgetInfo"];
@@ -15277,6 +15282,12 @@ export interface components {
         AssistantSuggestResponse: {
             enabled: boolean;
             suggestion: string;
+        };
+        AssistantThreadContext: {
+            usedTokens: number;
+            limitTokens: number | null;
+            model: string;
+            estimated: boolean;
         };
         AssistantThreadSummary: {
             id: string;
@@ -17270,6 +17281,7 @@ export interface components {
         GetAssistantThreadResponse: {
             thread: components["schemas"]["AssistantThreadSummary"];
             messages: components["schemas"]["AssistantMessageInfo"][];
+            context: components["schemas"]["AssistantThreadContext"] | null;
         };
         GetStyleguideResponse: {
             styleguide: components["schemas"]["StyleguideSummary"] | null;
@@ -20910,6 +20922,7 @@ export interface components {
             removed: number;
             thread: components["schemas"]["AssistantThreadSummary"];
             messages: components["schemas"]["AssistantMessageInfo"][];
+            context: components["schemas"]["AssistantThreadContext"] | null;
         };
         TrustWeights: {
             verified: number;

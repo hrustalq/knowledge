@@ -94,6 +94,10 @@ added here is added once, here, and summarised there only if it must hold in eve
 - A declaration is not a fact: if a guard, a sweeper and the UI disagree about what is runnable, they must all read the same predicate.
 - Longest pattern / longest term wins, wherever precedence is needed.
 
+### Lint & typing
+
+- Every workspace with source carries a real linter. Plain TypeScript packages (`packages/*`) run `oxlint -c ../../oxlint.json src/` (plus `test/` where a test directory exists) against the shared root config; web, admin and ui run ESLint and api runs its own `oxlint.json`. `@typescript-eslint/no-explicit-any` is an error in the shared config — type the response from `@knowledge/contracts` or a local interface instead of casting to `any`.
+
 ### Web
 
 - Add custom ESLint rules in `packages/eslint-plugin/rules/` and register each rule in `packages/eslint-plugin/index.mjs`. Enable it as `knowledge/<rule-name>` in the ESLint config for the workspace that needs it.

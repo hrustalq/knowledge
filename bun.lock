@@ -273,6 +273,7 @@
         "axios": "^1.21.1",
         "openapi-typescript": "^7.13.0",
         "openapi-typescript-helpers": "^0.1.0",
+        "oxlint": "^1.96.0",
         "typescript": "npm:@typescript/typescript6@~6.0.2",
         "typescript7": "npm:typescript@^7.0.2",
         "vue": "^3.5.46",
@@ -298,6 +299,7 @@
         "@knowledge/setup": "workspace:*",
         "@knowledge/tsconfig": "workspace:*",
         "@types/node": "^24.0.0",
+        "oxlint": "^1.96.0",
         "tsup": "^9.0.0",
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "typescript7": "npm:typescript@^7.0.2",
@@ -310,6 +312,7 @@
       "devDependencies": {
         "@knowledge/a2ui": "workspace:*",
         "@knowledge/tsconfig": "workspace:*",
+        "oxlint": "^1.96.0",
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "typescript7": "npm:typescript@^7.0.2",
       },
@@ -336,6 +339,7 @@
       "devDependencies": {
         "@knowledge/tsconfig": "workspace:*",
         "@types/turndown": "^5.0.6",
+        "oxlint": "^1.96.0",
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "typescript7": "npm:typescript@^7.0.2",
       },
@@ -350,6 +354,7 @@
       },
       "devDependencies": {
         "@knowledge/tsconfig": "workspace:*",
+        "oxlint": "^1.96.0",
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "typescript7": "npm:typescript@^7.0.2",
       },
@@ -363,6 +368,7 @@
       "devDependencies": {
         "@knowledge/tsconfig": "workspace:*",
         "@types/node": "^24.0.0",
+        "oxlint": "^1.96.0",
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "typescript7": "npm:typescript@^7.0.2",
         "vitest": "^4.1.11",
@@ -433,6 +439,7 @@
       },
       "devDependencies": {
         "@knowledge/tsconfig": "workspace:*",
+        "oxlint": "^1.96.0",
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "typescript7": "npm:typescript@^7.0.2",
       },

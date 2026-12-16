@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { HARNESS_IDS } from '@knowledge/setup/harness';
 import { main } from '../src/commands.js';
+import { runHook } from '../src/hooks.js';
 import { configPath } from '../src/paths.js';
 import { Reporter } from '../src/report.js';
 import { KEY, startFixture, type Fixture } from './fixture.js';
@@ -181,6 +182,81 @@ describe('cli install, doctor, uninstall', () => {
     expect(fs.statSync(path.join(repo, '.claude/hooks/knowledge-capture.sh')).mode & 0o111).toBeGreaterThan(0);
     const settings = readJson(path.join(repo, '.claude/settings.json')) as { hooks: { PostToolUse: { hooks: { command: string }[] }[] } };
     expect(JSON.stringify(settings)).toContain('knowledge-capture.sh');
+    expect(home).toBeTruthy();
+  });
+
+  it('installs memory hooks, doctor passes, session-start injects and stop retains against the server', async () => {
+    const { home, repo, env } = throwaway();
+    fixture.state.memories.length = 0;
+    fixture.state.recalls.length = 0;
+    const init = await run(
+      [
+        'init',
+        '--url',
+        fixture.url,
+        '--harness',
+        'claude-code',
+        '--knowledge',
+        'workspace',
+        '--workspace',
+        fixture.state.workspaceId,
+        '--mcp',
+        'global',
+        '--skills',
+        'global',
+        '--hooks',
+        'project',
+        '--kit',
+        'no',
+        '--memory',
+        'auto',
+        '--api-key',
+        KEY,
+        '--yes',
+        '--json',
+      ],
+      { env, cwd: repo },
+    );
+    expect(init.code, init.err).toBe(0);
+    // Both script forms are written; the settings file is merged and committable; the scripts are per-user.
+    expect(fs.existsSync(path.join(repo, '.claude/hooks/knowledge-memory.sh'))).toBe(true);
+    expect(fs.existsSync(path.join(repo, '.claude/hooks/knowledge-memory.ps1'))).toBe(true);
+    const settings = readJson(path.join(repo, '.claude/settings.json')) as { hooks: Record<string, unknown> };
+    expect(Object.keys(settings.hooks).sort()).toEqual(['PreCompact', 'SessionEnd', 'SessionStart', 'Stop']);
+    expect(JSON.stringify(settings)).toContain('knowledge-memory.sh');
+    const exclude = fs.readFileSync(path.join(repo, '.git/info/exclude'), 'utf8');
+    expect(exclude).toContain('.claude/hooks/knowledge-memory.sh');
+    expect(exclude).not.toContain('.claude/settings.json');
+
+    const doctor = await run(['doctor', '--json'], { env, cwd: repo });
+    expect(doctor.code, doctor.out).toBe(0);
+    expect(doctor.json!.ok).toBe(true);
+    const checks = doctor.json!.checks as { id: string; status: string }[];
+    expect(checks.find((c) => c.id === 'memory-hooks:claude-code:project')?.status).toBe('ok');
+    expect(checks.find((c) => c.id === 'memory')?.status).toBe('ok');
+
+    fixture.state.memories.push({ bankId: 'default', content: 'Alice works at Google' });
+    const started = await runHook('session-start', JSON.stringify({ session_id: 's-it', cwd: repo }), {
+      env,
+      harness: 'claude-code',
+    });
+    expect(started.stdout).toContain('Alice works at Google');
+    expect(fixture.state.recalls).toEqual([{ bankId: 'default', query: `Recent context and decisions for ${repo}` }]);
+
+    const transcript = path.join(repo, 'transcript.jsonl');
+    fs.writeFileSync(
+      transcript,
+      `${JSON.stringify({ type: 'user', message: { content: 'remember the release date' } })}\n`,
+    );
+    const stopped = await runHook(
+      'stop',
+      JSON.stringify({ session_id: 's-it', cwd: repo, transcript_path: transcript }),
+      { env, harness: 'claude-code' },
+    );
+    expect(stopped).toEqual({ stdout: '', exitCode: 0 });
+    const retained = fixture.state.memories.find((m) => m.documentId === 'session:claude-code:s-it');
+    expect(retained?.content).toContain('remember the release date');
+    expect(retained?.updateMode).toBe('replace');
     expect(home).toBeTruthy();
   });
 

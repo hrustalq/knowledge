@@ -2,10 +2,10 @@ import * as fs from 'node:fs';
 import { parse as parseToml } from 'smol-toml';
 import type { McpConnectionInfo, McpSkillStamp } from '@knowledge/contracts';
 import { ApiClient, ApiError } from './api.js';
-import type { ConfigFile, LedgerEntry, Profile } from './config.js';
+import type { ConfigFile, LedgerEntry, MemoryHookMode, Profile } from './config.js';
 import { configMode } from './config.js';
+import { MEMORY_HOOK_MARKER, memoryHookEventNames } from './hook-install.js';
 import { configPath } from './paths.js';
-import { headerPath } from './fileops.js';
 import { absolutePlannedPath } from './paths.js';
 
 export type CheckStatus = 'ok' | 'warn' | 'fail' | 'skip';
@@ -210,12 +210,18 @@ function checkHarnesses(opts: DoctorOptions, state: LiveState): Check[] {
       checks.push({ id: `harness:${harness}`, status: 'warn', message: 'not installed (run knowledge install --harness ' + harness + ')' });
       continue;
     }
-    checks.push(...checkHarness(harness, mine, state, opts.env));
+    checks.push(...checkHarness(harness, mine, state, opts.env, opts.profile));
   }
   return checks;
 }
 
-function checkHarness(harness: string, entries: LedgerEntry[], state: LiveState, env: NodeJS.ProcessEnv): Check[] {
+function checkHarness(
+  harness: string,
+  entries: LedgerEntry[],
+  state: LiveState,
+  env: NodeJS.ProcessEnv,
+  profile: Profile,
+): Check[] {
   const out: Check[] = [];
   const connection = state.connection;
   for (const entry of entries.filter((e) => e.part === 'mcp')) {
@@ -225,7 +231,60 @@ function checkHarness(harness: string, entries: LedgerEntry[], state: LiveState,
   if (skills.length > 0) out.push(checkSkillsCheck(harness, skills, connection, env));
   const kit = entries.filter((e) => e.part === 'kit');
   if (kit.length > 0) out.push(checkKit(harness, kit, connection, env));
+  const memoryHooks = entries.filter((e) => e.part === 'memory-hooks');
+  if (memoryHooks.length > 0) out.push(checkMemoryHooks(harness, memoryHooks, profile.defaults?.memory ?? 'nudge', env));
   return out;
+}
+
+/** Whether the installed memory hooks are there and match the profile's memory mode (#1783). */
+function checkMemoryHooks(harness: string, entries: LedgerEntry[], mode: MemoryHookMode, env: NodeJS.ProcessEnv): Check {
+  const id = `memory-hooks:${harness}:${entries[0]!.scope}`;
+  for (const entry of entries) {
+    if (readText(absOf(entry, env)) === null) {
+      return { id, status: 'fail', message: `${entry.path} is missing (run knowledge install)` };
+    }
+  }
+  if (mode === 'off') {
+    return {
+      id,
+      status: 'warn',
+      message: `memory hooks are installed but memory mode is off (run knowledge uninstall --harness ${harness})`,
+      details: { mode },
+    };
+  }
+  const merge = entries.find((e) => e.action === 'merge-json');
+  if (!merge) {
+    return { id, status: 'fail', message: `the ledger holds no memory hooks file for ${harness} (run knowledge install)` };
+  }
+  const text = readText(absOf(merge, env));
+  const hooks = hooksObject(text);
+  if (hooks === null) {
+    return { id, status: 'fail', message: `${merge.path} is not valid JSON (run knowledge install)` };
+  }
+  const expected = memoryHookEventNames(harness);
+  const missing = expected.filter((event) => !JSON.stringify(hooks[event] ?? []).includes(MEMORY_HOOK_MARKER));
+  if (missing.length > 0) {
+    return {
+      id,
+      status: 'fail',
+      message: `memory hooks missing ${missing.join(', ')} in ${merge.path} (run knowledge install)`,
+      details: { missing, mode },
+    };
+  }
+  return { id, status: 'ok', message: `memory hooks (${mode}) in ${merge.path}`, details: { mode, events: expected } };
+}
+
+/** The `hooks` object of a harness settings file, or null when the text is not a JSON object. */
+function hooksObject(text: string | null): Record<string, unknown> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text ?? '');
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  const hooks = (parsed as Record<string, unknown>).hooks;
+  return typeof hooks === 'object' && hooks !== null && !Array.isArray(hooks) ? (hooks as Record<string, unknown>) : {};
 }
 
 function absOf(entry: LedgerEntry, env: NodeJS.ProcessEnv): string | null {

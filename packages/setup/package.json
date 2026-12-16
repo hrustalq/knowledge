@@ -16,7 +16,7 @@
     "./emit": "./src/emit/index.ts"
   },
   "scripts": {
-    "lint": "echo setup: no lint",
+    "lint": "oxlint -c ../../oxlint.json src/",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run"
   },
@@ -26,6 +26,7 @@
   "devDependencies": {
     "@knowledge/tsconfig": "workspace:*",
     "@types/node": "^24.0.0",
+    "oxlint": "^1.96.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript7": "npm:typescript@^7.0.2",
     "vitest": "^4.1.11"

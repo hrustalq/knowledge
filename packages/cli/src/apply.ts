@@ -67,7 +67,12 @@ export function applyChange(result: ChangeResult, opts: ApplyOptions): void {
   if (result.kind === 'add' || result.kind === 'replace') writeFile(result, result.desired ?? result.content);
   if (!result.repoRoot) return;
   // Per-user generated files inside a repository stay out of `git status` and out of `.gitignore`.
-  if (result.scope === 'project' && (result.part === 'skills' || result.part === 'hooks')) {
+  // A merged settings file is shared and committable; only a file we wrote whole is per-user.
+  if (
+    result.action === 'write' &&
+    result.scope === 'project' &&
+    (result.part === 'skills' || result.part === 'hooks' || result.part === 'memory-hooks')
+  ) {
     addGitExclude(result.repoRoot, excludePath(result.part, result.path));
   }
 }

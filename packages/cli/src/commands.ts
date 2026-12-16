@@ -1,5 +1,5 @@
 import type { McpConnectionInfo, MeResponse } from '@knowledge/contracts';
-import { HARNESSES, harnessOf, HARNESS_IDS, type HarnessScope } from '@knowledge/setup/harness';
+import { HARNESSES, HARNESS_IDS, type HarnessScope } from '@knowledge/setup/harness';
 import { ApiClient, ApiError, normalizeUrl } from './api.js';
 import { oneOf, parseArgs, parseBoolFlag, type Flags, type Parsed } from './args.js';
 import { AUTH_MODES, openBrowser, resolveAuth, type AuthSource } from './auth.js';
@@ -7,13 +7,13 @@ import { detectOs, parseOs, configPath } from './paths.js';
 import {
   configMode,
   DEFAULT_PROFILE,
+  MEMORY_HOOK_MODES,
   getProfileValue,
   putProfile,
   readConfig,
   resolveProfile,
   setProfileValue,
   writeConfig,
-  type ConfigFile,
   type InstallDefaults,
   type KnowledgeScope,
   type Profile,
@@ -23,9 +23,11 @@ import { runDoctor } from './doctor.js';
 import { findRepoRoot } from './git.js';
 import { runHook } from './hooks.js';
 import { runInstall, type InstallReport } from './install.js';
+import { memoryCommand } from './memory-commands.js';
 import { detectedHarnesses, isKitClient } from './plan.js';
 import * as prompts from './prompts.js';
 import { Reporter } from './report.js';
+import { readStdin } from './stdin.js';
 import { describeChange, summarizeInstall } from './summary.js';
 import { uninstall } from './uninstall.js';
 import { CLI_VERSION } from './version.js';
@@ -44,7 +46,6 @@ export interface CommandContext {
 }
 
 export async function main(argv: readonly string[], ctx: CommandContext = {}): Promise<number> {
-  const env = ctx.env ?? process.env;
   const reporter = ctx.reporter ?? new Reporter(Boolean(argv.includes('--json')), ctx.stdout, ctx.stderr);
   let parsed: Parsed;
   try {
@@ -76,6 +77,8 @@ export async function main(argv: readonly string[], ctx: CommandContext = {}): P
         return configCommand(parsed, reporter, ctx);
       case 'hook':
         return await hookCommand(parsed, ctx);
+      case 'memory':
+        return await memoryCommand(parsed, reporter, ctx);
       default:
         reporter.error(`unknown command: ${parsed.command}\n\n${HELP}`);
         return 2;
@@ -99,6 +102,7 @@ Commands
   doctor       check the config, server, auth, connection, and what is installed (--json for CI)
   uninstall    remove what the CLI installed (--harness <id>, --keep-config)
   config       profiles: list | use <name> | get <key> | set <key> <value> | path   (alias: profile)
+  memory       memory banks over the REST API: retain, recall, reflect, import, revoke, … (memory help)
   hook <event> runtime a harness hook entry calls; reads the hook JSON on stdin
   version      CLI and server product version
 
@@ -115,6 +119,7 @@ Flags
   --hooks <global|project>   where the harness hooks (capture kit) go
   --skill <stack|single>   skill stack (default) or one SKILL.md
   --kit <yes|no>           install the capture kit (Claude Code, Cursor, Codex) in the repository
+  --memory <auto|nudge|off>  memory hooks: act, nudge the agent (default), or none
   --auth <env|flag|prompt|browser>  how the API key is obtained
   --api-key <key>          the API key (or use $KNOWLEDGE_API_KEY)
   --yes                    never prompt; take the defaults
@@ -140,25 +145,6 @@ function apiOf(ctx: CommandContext, url: string, apiKey: string | null): ApiClie
 
 /* ------------------------------------------------------------------ install */
 
-interface Draft {
-  cfg: ConfigFile;
-  profileName: string;
-  stored: Profile;
-  effective: Profile;
-  url: string;
-  knowledge: KnowledgeScope;
-  workspaceId: string | null;
-  projectId: string | null;
-  harnesses: string[];
-  os: ReturnType<typeof detectOs>;
-  mcpScope: HarnessScope;
-  skillsScope: HarnessScope;
-  hooksScope: HarnessScope;
-  skillForm: 'stack' | 'single';
-  kit: boolean;
-  repoRoot: string | null;
-}
-
 async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandContext, mode: 'init' | 'install'): Promise<number> {
   const flags = parsed.flags;
   const env = ctx.env ?? process.env;
@@ -167,7 +153,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const configFile = configPath(env);
   const cfg = readConfig(configFile);
   const profileName = flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile || DEFAULT_PROFILE;
-  const stored: Profile = { ...(cfg.profiles[profileName] ?? {}) };
+  const stored: Profile = cfg.profiles[profileName] ?? {};
   if (interactive) prompts.intro(`Knowledge CLI ${CLI_VERSION}`);
 
   const url = await resolveUrl(flags, env, stored, interactive);
@@ -210,7 +196,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
 
   const harnesses = await resolveHarnesses(flags, stored, interactive, env);
   const os = await resolveOs(flags, stored, interactive);
-  const defaults = { ...(stored.defaults ?? {}) };
+  const defaults: InstallDefaults = stored.defaults ?? {};
   const mcpScope = await resolveScope(
     oneOf(flags.mcp, 'mcp', SCOPES) ?? defaults.mcp ?? 'global',
     'Where should the MCP config go?',
@@ -246,6 +232,21 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
       ? await prompts.askConfirm('Install the capture kit in this repository (or globally for Claude Code)?', Boolean(repoRoot))
       : true);
 
+  const memoryFlag = oneOf(flags.memory, 'memory', MEMORY_HOOK_MODES);
+  const memoryMode =
+    memoryFlag ??
+    (interactive
+      ? await prompts.askSelect(
+          'Memory hooks?',
+          [
+            { value: 'nudge' as const, label: 'Nudge — session start reminds the agent to recall and retain (recommended)' },
+            { value: 'auto' as const, label: 'Auto — session start injects recalled memories and session end retains a digest' },
+            { value: 'off' as const, label: 'Off — install no memory hooks' },
+          ],
+          defaults.memory ?? 'nudge',
+        )
+      : (defaults.memory ?? 'nudge'));
+
   const nextDefaults: InstallDefaults = {
     ...defaults,
     os,
@@ -255,6 +256,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     hooks: hooksScope,
     skill: skillForm,
     kit,
+    memory: memoryMode,
   };
   const nextStored: Profile = {
     ...stored,
@@ -290,6 +292,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     hooksScope,
     skillForm,
     kit,
+    memory: memoryMode,
     repoRoot,
     force: Boolean(flags.force),
     dryRun: Boolean(flags.dryRun),
@@ -585,7 +588,7 @@ function configCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext):
   const cfg = readConfig(file);
   const action = parsed.positionals[0] ?? 'list';
   const profileName = parsed.flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile;
-  const stored: Profile = { ...(cfg.profiles[profileName] ?? {}) };
+  const stored: Profile = cfg.profiles[profileName] ?? {};
   if (action === 'path') {
     if (parsed.flags.json) reporter.document({ path: file, exists: configMode(file) !== null });
     else reporter.line(file);
@@ -667,26 +670,12 @@ async function hookCommand(parsed: Parsed, ctx: CommandContext): Promise<number>
   const outcome = await runHook(event, input, {
     env: ctx.env ?? process.env,
     ...(ctx.env?.KNOWLEDGE_PROFILE ? { profileName: ctx.env.KNOWLEDGE_PROFILE } : {}),
+    ...(parsed.flags.profile ? { profileName: parsed.flags.profile } : {}),
+    ...(parsed.flags.harness?.[0] ? { harness: parsed.flags.harness[0] } : {}),
+    ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
   });
   if (outcome.stdout) process.stdout.write(outcome.stdout);
   return outcome.exitCode;
-}
-
-function readStdin(): Promise<string> {
-  if (process.stdin.isTTY) return Promise.resolve('');
-  return new Promise((resolve) => {
-    let data = '';
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', (chunk: string) => {
-      data += chunk;
-      if (data.length > 1_000_000) {
-        process.stdin.destroy();
-        resolve(data);
-      }
-    });
-    process.stdin.on('end', () => resolve(data));
-    process.stdin.on('error', () => resolve(data));
-  });
 }
 
 /* ------------------------------------------------------------------ version */

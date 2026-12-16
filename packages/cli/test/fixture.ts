@@ -16,7 +16,10 @@ export interface Fixture {
     workspaceId: string;
     projectId: string;
     createdKeys: { name: string; workspaceId?: string; apiKey: string }[];
-    keys: { apiKey: string; prefix: string; scope: string; workspaceId: string | null }[];
+    keys: { apiKey: string; prefix: string; scope: string; workspaceId: string | null; toolsets?: string[] | null }[];
+    /** What memory `retain` stored, and the queries `recall` was asked (#1783). */
+    memories: { bankId: string; content: string; documentId?: string; updateMode?: string; tags?: string[]; context?: string }[];
+    recalls: { bankId: string; query: string }[];
     requests: string[];
   };
   close(): Promise<void>;
@@ -32,7 +35,9 @@ export async function startFixture(): Promise<Fixture> {
     workspaceId: '11111111-1111-4111-8111-111111111111',
     projectId: '22222222-2222-4222-8222-222222222222',
     createdKeys: [],
-    keys: [{ apiKey: KEY, prefix: KEY.slice(0, 11), scope: 'write', workspaceId: null }],
+    keys: [{ apiKey: KEY, prefix: KEY.slice(0, 11), scope: 'write', workspaceId: null, toolsets: null }],
+    memories: [],
+    recalls: [],
     requests: [],
   };
 
@@ -82,7 +87,7 @@ export async function startFixture(): Promise<Fixture> {
           scope: k.scope,
           workspaceId: k.workspaceId,
           projectIds: null,
-          toolsets: null,
+          toolsets: k.toolsets ?? null,
           oauth: false,
           install: false,
           expiresAt: null,
@@ -172,6 +177,51 @@ export async function startFixture(): Promise<Fixture> {
     if (path === '/v1/mcp/capture-kit') {
       const client = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams.get('client');
       return json(200, { ...kitOf(client ?? '', state.kitVersion), version: state.kitVersion });
+    }
+    const memoryRoute = /^\/v1\/memory\/banks\/([^/]+)\/(retain|recall)$/.exec(path);
+    if (memoryRoute && req.method === 'POST') {
+      const bankId = decodeURIComponent(memoryRoute[1]!);
+      const action = memoryRoute[2]!;
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', (c: string) => (body += c));
+      req.on('end', () => {
+        const input = body ? (JSON.parse(body) as Record<string, unknown>) : {};
+        if (action === 'retain') {
+          const items = (input.items as Record<string, unknown>[]) ?? [];
+          for (const item of items) {
+            state.memories.push({
+              bankId,
+              content: String(item.content ?? ''),
+              ...(typeof item.documentId === 'string' ? { documentId: item.documentId } : {}),
+              ...(typeof item.updateMode === 'string' ? { updateMode: item.updateMode } : {}),
+              ...(Array.isArray(item.tags) ? { tags: item.tags as string[] } : {}),
+              ...(typeof item.context === 'string' ? { context: item.context } : {}),
+            });
+          }
+          json(200, { bankId, itemsCount: items.length, async: Boolean(input.async), operationId: null });
+          return;
+        }
+        state.recalls.push({ bankId, query: String(input.query ?? '') });
+        json(200, {
+          results: state.memories
+            .filter((m) => m.bankId === bankId)
+            .map((m, i) => ({
+              id: `mem-${i}`,
+              text: m.content,
+              type: 'world',
+              context: m.context ?? null,
+              occurredStart: null,
+              occurredEnd: null,
+              mentionedAt: null,
+              documentId: m.documentId ?? `mem-${i}`,
+              metadata: {},
+              tags: m.tags ?? [],
+              sourceFactIds: [],
+            })),
+        });
+      });
+      return;
     }
     return json(404, { message: `no route ${path}` });
   });

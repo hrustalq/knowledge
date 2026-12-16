@@ -88,7 +88,12 @@ function removeEntry(entry: LedgerEntry, env: NodeJS.ProcessEnv): { removed: boo
 /** Clean up a repository's local exclude after an uninstall removed project-scope entries. */
 export function cleanExcludes(entries: readonly LedgerEntry[]): void {
   for (const entry of entries) {
-    if (entry.repoRoot && entry.scope === 'project' && (entry.part === 'skills' || entry.part === 'hooks')) {
+    if (
+      entry.repoRoot &&
+      entry.scope === 'project' &&
+      entry.action === 'write' &&
+      (entry.part === 'skills' || entry.part === 'hooks' || entry.part === 'memory-hooks')
+    ) {
       removeGitExclude(entry.repoRoot, excludePath(entry.part, entry.path));
     }
   }

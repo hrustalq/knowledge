@@ -153,6 +153,20 @@ jobs:
           echo "SETTINGS_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> apps/api/.env
           echo "CONNECTOR_ALLOW_PRIVATE_URLS=true" >> apps/api/.env
 
+      - name: Docker Hub login (if configured)
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          # Shared GitHub-hosted runner IPs hit Docker Hub's anonymous pull quota (401/429).
+          # Authenticate when the repository secrets are present; forks fall back to anonymous.
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin >/dev/null
+            echo "Logged in to Docker Hub as $DOCKERHUB_USERNAME."
+          else
+            echo "DOCKERHUB_USERNAME/DOCKERHUB_TOKEN not set; pulling images anonymously."
+          fi
+
       - name: Infra
         run: docker compose up -d postgres minio minio-init redis arcadedb
 

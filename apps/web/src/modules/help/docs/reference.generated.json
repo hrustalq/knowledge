@@ -4411,6 +4411,16 @@
       "platformAdmin": false
     },
     {
+      "method": "POST",
+      "path": "/v1/memory/banks",
+      "tag": "memory",
+      "summary": "Create a memory bank; an id the workspace already holds is a 409",
+      "role": "editor",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "DELETE",
       "path": "/v1/memory/banks/{id}",
       "tag": "memory",
@@ -4421,10 +4431,100 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}",
+      "tag": "memory",
+      "summary": "One memory bank: its size, project binding and last write",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "PATCH",
       "path": "/v1/memory/banks/{id}",
       "tag": "memory",
-      "summary": "Bind a memory bank to a project (it then follows that project's restriction), or to the whole workspace. Needs manage on both projects",
+      "summary": "Update a memory bank: bind it to a project (it then follows that project's restriction) or the whole workspace — needing manage on both projects — and its name, mission and disposition",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/banks/{id}/consolidate",
+      "tag": "memory",
+      "summary": "Run one consolidation pass: facts folded into observations with verbatim evidence",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/directives",
+      "tag": "memory",
+      "summary": "A bank's directives, highest priority first",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/banks/{id}/directives",
+      "tag": "memory",
+      "summary": "Add a standing rule a reflect applies — always when untagged, by tag scope otherwise",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/memory/banks/{id}/directives/{directiveId}",
+      "tag": "memory",
+      "summary": "Delete a directive",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/directives/{directiveId}",
+      "tag": "memory",
+      "summary": "One directive",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/memory/banks/{id}/directives/{directiveId}",
+      "tag": "memory",
+      "summary": "Change a directive's name, text, priority, tags or whether it applies",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/banks/{id}/directives/{directiveId}/activate",
+      "tag": "memory",
+      "summary": "Let a reflect apply this directive again",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/banks/{id}/directives/{directiveId}/deactivate",
+      "tag": "memory",
+      "summary": "Keep a directive stored but stop reflect from applying it",
       "role": "editor",
       "source": "memory-bank",
       "public": false,
@@ -4501,6 +4601,36 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/memories/{memoryId}",
+      "tag": "memory",
+      "summary": "One memory of a bank in full",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/memories/{memoryId}/history",
+      "tag": "memory",
+      "summary": "The wordings an observation has had, the current one first, with the facts it stood on",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/memory/banks/{id}/memories/{memoryId}/observations",
+      "tag": "memory",
+      "summary": "Drop the observations one fact supports; the fact stays",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/memory/banks/{id}/memories/{memoryId}/promote",
       "tag": "memory",
@@ -4511,11 +4641,241 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/mental-models",
+      "tag": "memory",
+      "summary": "A bank's mental models, oldest first",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/banks/{id}/mental-models",
+      "tag": "memory",
+      "summary": "Create a named, bank-local saved reflect answer; the worker builds it under the returned operation id",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/memory/banks/{id}/mental-models/{mentalModelId}",
+      "tag": "memory",
+      "summary": "Delete a mental model and cancels its queued refresh",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/mental-models/{mentalModelId}",
+      "tag": "memory",
+      "summary": "One mental model: metadata, its content, or both with the reflect answer it came from",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/memory/banks/{id}/mental-models/{mentalModelId}",
+      "tag": "memory",
+      "summary": "Change a mental model's name, query, tags, budget or refresh trigger",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/banks/{id}/mental-models/{mentalModelId}/clear",
+      "tag": "memory",
+      "summary": "Clear a mental model's content, keeping its definition; the old content stays in its history",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/mental-models/{mentalModelId}/history",
+      "tag": "memory",
+      "summary": "What a mental model held before each refresh, newest first",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/banks/{id}/mental-models/{mentalModelId}/refresh",
+      "tag": "memory",
+      "summary": "Queue a refresh of a mental model: delta by default, or `mode: full` to rebuild it",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/memory/banks/{id}/observations",
+      "tag": "memory",
+      "summary": "Drop every observation of a bank; the facts stay and can be consolidated again",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/observations",
+      "tag": "memory",
+      "summary": "A bank's observations, newest first",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/observations/scopes",
+      "tag": "memory",
+      "summary": "The tag scopes a bank's observations stand on, biggest first",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/operations",
+      "tag": "memory",
+      "summary": "A bank's queued and finished operations, newest first",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/memory/banks/{id}/operations/{operationId}",
+      "tag": "memory",
+      "summary": "Cancel an operation no worker has claimed",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/operations/{operationId}",
+      "tag": "memory",
+      "summary": "One operation's state; an id the bank does not hold reads `not_found`",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/profile",
+      "tag": "memory",
+      "summary": "A bank's name, mission and disposition",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/memory/banks/{id}/profile",
+      "tag": "memory",
+      "summary": "Set a bank's mission and disposition (how its memory model reads what it is told)",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/banks/{id}/recall",
+      "tag": "memory",
+      "summary": "Recall the memories of a bank that answer a query, fused and ranked",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/banks/{id}/reflect",
+      "tag": "memory",
+      "summary": "Answer a question from a bank: recall, then a bounded recall-and-answer loop over its directives",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "DELETE",
       "path": "/v1/memory/banks/{id}/relations/{relationId}",
       "tag": "memory",
       "summary": "Delete one graph relation; both entities stay",
       "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/banks/{id}/retain",
+      "tag": "memory",
+      "summary": "Retain items into a bank: masked and stored as written, or queued as an operation with `async`",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/memory/banks/{id}/settings",
+      "tag": "memory",
+      "summary": "Reset a bank's settings to the platform defaults",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/settings",
+      "tag": "memory",
+      "summary": "A bank's settings, resolved: observations on/off, missions, caps, strategies and disposition",
+      "role": "viewer",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/memory/banks/{id}/settings",
+      "tag": "memory",
+      "summary": "Update a bank's settings; a field left out is left as it is, null resets it",
+      "role": "editor",
+      "source": "memory-bank",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/memory/banks/{id}/stats",
+      "tag": "memory",
+      "summary": "A bank's size: nodes by fact type, observations, documents, pending operations and consolidation",
+      "role": "viewer",
       "source": "memory-bank",
       "public": false,
       "platformAdmin": false

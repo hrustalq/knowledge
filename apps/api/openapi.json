@@ -49888,6 +49888,70 @@
         "tags": [
           "memory"
         ]
+      },
+      "post": {
+        "operationId": "MemoryApiController_createBank",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMemoryBankDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryBankSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create a memory bank; an id the workspace already holds is a 409",
+        "tags": [
+          "memory"
+        ]
       }
     },
     "/v1/memory/banks/{id}/memories": {
@@ -50440,7 +50504,7 @@
     },
     "/v1/memory/banks/{id}": {
       "patch": {
-        "operationId": "MemoryWebController_bind",
+        "operationId": "MemoryWebController_update",
         "parameters": [
           {
             "name": "id",
@@ -50469,7 +50533,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BindMemoryBankDto"
+                "$ref": "#/components/schemas/UpdateMemoryBankDto"
               }
             }
           }
@@ -50506,7 +50570,7 @@
             }
           }
         },
-        "summary": "Bind a memory bank to a project (it then follows that project's restriction), or to the whole workspace. Needs manage on both projects",
+        "summary": "Update a memory bank: bind it to a project (it then follows that project's restriction) or the whole workspace — needing manage on both projects — and its name, mission and disposition",
         "tags": [
           "memory"
         ]
@@ -50574,6 +50638,68 @@
         "tags": [
           "memory"
         ]
+      },
+      "get": {
+        "operationId": "MemoryApiController_bank",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryBankSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One memory bank: its size, project binding and last write",
+        "tags": [
+          "memory"
+        ]
       }
     },
     "/v1/memory/banks/{id}/memories/{memoryId}": {
@@ -50636,6 +50762,76 @@
           }
         },
         "summary": "Delete one memory. A fact leaves the observations it supported; one left with no evidence goes too",
+        "tags": [
+          "memory"
+        ]
+      },
+      "get": {
+        "operationId": "MemoryApiController_memory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "memoryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryUnitDetail"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One memory of a bank in full",
         "tags": [
           "memory"
         ]
@@ -50722,12 +50918,2510 @@
           "memory"
         ]
       }
+    },
+    "/v1/memory/banks/{id}/profile": {
+      "put": {
+        "operationId": "MemoryApiController_setProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryBankProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryBankProfile"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set a bank's mission and disposition (how its memory model reads what it is told)",
+        "tags": [
+          "memory"
+        ]
+      },
+      "get": {
+        "operationId": "MemoryApiController_profile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryBankProfile"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A bank's name, mission and disposition",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/settings": {
+      "get": {
+        "operationId": "MemoryApiController_settings",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryBankSettings"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A bank's settings, resolved: observations on/off, missions, caps, strategies and disposition",
+        "tags": [
+          "memory"
+        ]
+      },
+      "patch": {
+        "operationId": "MemoryApiController_updateSettings",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemoryBankSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryBankSettings"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Update a bank's settings; a field left out is left as it is, null resets it",
+        "tags": [
+          "memory"
+        ]
+      },
+      "delete": {
+        "operationId": "MemoryApiController_resetSettings",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryBankSettings"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reset a bank's settings to the platform defaults",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/retain": {
+      "post": {
+        "operationId": "MemoryApiController_retain",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryRetainDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRetainResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retain items into a bank: masked and stored as written, or queued as an operation with `async`",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/recall": {
+      "post": {
+        "operationId": "MemoryApiController_recall",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryRecallDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRecallResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Recall the memories of a bank that answer a query, fused and ranked",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/reflect": {
+      "post": {
+        "operationId": "MemoryApiController_reflect",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryReflectDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryReflectResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Answer a question from a bank: recall, then a bounded recall-and-answer loop over its directives",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/consolidate": {
+      "post": {
+        "operationId": "MemoryApiController_consolidate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryConsolidateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryConsolidationResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Run one consolidation pass: facts folded into observations with verbatim evidence",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/memories/{memoryId}/history": {
+      "get": {
+        "operationId": "MemoryApiController_observationHistory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "memoryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryObservationHistoryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The wordings an observation has had, the current one first, with the facts it stood on",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/memories/{memoryId}/observations": {
+      "delete": {
+        "operationId": "MemoryApiController_clearMemoryObservations",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "memoryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryClearedResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Drop the observations one fact supports; the fact stays",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/observations": {
+      "get": {
+        "operationId": "MemoryApiController_observations",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Words the text contains",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryUnitListResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A bank's observations, newest first",
+        "tags": [
+          "memory"
+        ]
+      },
+      "delete": {
+        "operationId": "MemoryApiController_clearObservations",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryClearedResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Drop every observation of a bank; the facts stay and can be consolidated again",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/observations/scopes": {
+      "get": {
+        "operationId": "MemoryApiController_observationScopes",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryObservationScopeListResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "The tag scopes a bank's observations stand on, biggest first",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/mental-models": {
+      "get": {
+        "operationId": "MemoryApiController_listModels",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tags",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "tagsMatch",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "all",
+                "exact"
+              ]
+            }
+          },
+          {
+            "name": "detail",
+            "required": false,
+            "in": "query",
+            "description": "`metadata` (the default), `content` or `full`",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "metadata",
+                "content",
+                "full"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryMentalModelListResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A bank's mental models, oldest first",
+        "tags": [
+          "memory"
+        ]
+      },
+      "post": {
+        "operationId": "MemoryApiController_createModel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMemoryModelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryMentalModelCreatedResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Create a named, bank-local saved reflect answer; the worker builds it under the returned operation id",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/mental-models/{mentalModelId}": {
+      "get": {
+        "operationId": "MemoryApiController_model",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mentalModelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "detail",
+            "required": false,
+            "in": "query",
+            "description": "`full` when left out",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "metadata",
+                "content",
+                "full"
+              ]
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryMentalModel"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One mental model: metadata, its content, or both with the reflect answer it came from",
+        "tags": [
+          "memory"
+        ]
+      },
+      "patch": {
+        "operationId": "MemoryApiController_updateModel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mentalModelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemoryModelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryMentalModel"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Change a mental model's name, query, tags, budget or refresh trigger",
+        "tags": [
+          "memory"
+        ]
+      },
+      "delete": {
+        "operationId": "MemoryApiController_deleteModel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mentalModelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a mental model and cancels its queued refresh",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/mental-models/{mentalModelId}/refresh": {
+      "post": {
+        "operationId": "MemoryApiController_refreshModel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mentalModelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshMemoryModelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryMentalModelRefreshResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Queue a refresh of a mental model: delta by default, or `mode: full` to rebuild it",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/mental-models/{mentalModelId}/clear": {
+      "post": {
+        "operationId": "MemoryApiController_clearModel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mentalModelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryMentalModel"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Clear a mental model's content, keeping its definition; the old content stays in its history",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/mental-models/{mentalModelId}/history": {
+      "get": {
+        "operationId": "MemoryApiController_modelHistory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mentalModelId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryMentalModelHistoryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "What a mental model held before each refresh, newest first",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/directives": {
+      "get": {
+        "operationId": "MemoryApiController_listDirectives",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tags",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "tagsMatch",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "all",
+                "exact"
+              ]
+            }
+          },
+          {
+            "name": "activeOnly",
+            "required": false,
+            "in": "query",
+            "description": "Only the directives a reflect would apply",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryDirectiveListResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A bank's directives, highest priority first",
+        "tags": [
+          "memory"
+        ]
+      },
+      "post": {
+        "operationId": "MemoryApiController_createDirective",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMemoryDirectiveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryDirective"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Add a standing rule a reflect applies — always when untagged, by tag scope otherwise",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/directives/{directiveId}": {
+      "get": {
+        "operationId": "MemoryApiController_directive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "directiveId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryDirective"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One directive",
+        "tags": [
+          "memory"
+        ]
+      },
+      "patch": {
+        "operationId": "MemoryApiController_updateDirective",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "directiveId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMemoryDirectiveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryDirective"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Change a directive's name, text, priority, tags or whether it applies",
+        "tags": [
+          "memory"
+        ]
+      },
+      "delete": {
+        "operationId": "MemoryApiController_deleteDirective",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "directiveId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Delete a directive",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/directives/{directiveId}/activate": {
+      "post": {
+        "operationId": "MemoryApiController_activateDirective",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "directiveId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryDirective"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Let a reflect apply this directive again",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/directives/{directiveId}/deactivate": {
+      "post": {
+        "operationId": "MemoryApiController_deactivateDirective",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "directiveId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryDirective"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Keep a directive stored but stop reflect from applying it",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/operations": {
+      "get": {
+        "operationId": "MemoryApiController_listOperations",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "Only operations in this state",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "Only operations of this type, e.g. `retain`",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryOperationListResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A bank's queued and finished operations, newest first",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/operations/{operationId}": {
+      "get": {
+        "operationId": "MemoryApiController_operation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryOperationStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One operation's state; an id the bank does not hold reads `not_found`",
+        "tags": [
+          "memory"
+        ]
+      },
+      "delete": {
+        "operationId": "MemoryApiController_cancelOperation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryOperationStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cancel an operation no worker has claimed",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/banks/{id}/stats": {
+      "get": {
+        "operationId": "MemoryApiController_stats",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryBankStats"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A bank's size: nodes by fact type, observations, documents, pending operations and consolidation",
+        "tags": [
+          "memory"
+        ]
+      }
     }
   },
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.67.0",
+    "version": "0.68.2",
     "contact": {}
   },
   "tags": [],
@@ -59983,7 +62677,33 @@
           "activeMs"
         ]
       },
-      "BindMemoryBankDto": {
+      "MemoryDispositionDto": {
+        "type": "object",
+        "properties": {
+          "skepticism": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5,
+            "description": "Treat memories as claims, not facts"
+          },
+          "literalism": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "empathy": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5
+          }
+        },
+        "required": [
+          "skepticism",
+          "literalism",
+          "empathy"
+        ]
+      },
+      "UpdateMemoryBankDto": {
         "type": "object",
         "properties": {
           "projectId": {
@@ -59991,11 +62711,20 @@
             "format": "uuid",
             "nullable": true,
             "description": "The project whose restriction the bank follows, or null for the whole workspace"
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "mission": {
+            "type": "string",
+            "nullable": true,
+            "description": "What this bank is for"
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/MemoryDispositionDto"
           }
-        },
-        "required": [
-          "projectId"
-        ]
+        }
       },
       "PromoteMemoryDto": {
         "type": "object",
@@ -60024,6 +62753,736 @@
           "title",
           "kind"
         ]
+      },
+      "CreateMemoryBankDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The workspace the bank belongs to"
+          },
+          "bankId": {
+            "type": "string",
+            "description": "The client's name for the bank, as it appears in paths and the MCP URL"
+          },
+          "name": {
+            "type": "string",
+            "description": "A display name; the bank id when left out"
+          },
+          "mission": {
+            "type": "string",
+            "description": "What this bank is for; consolidation and reflect read it"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The project whose restriction the bank follows, or null for the whole workspace"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "bankId"
+        ]
+      },
+      "MemoryBankProfileDto": {
+        "type": "object",
+        "properties": {
+          "mission": {
+            "type": "string",
+            "nullable": true,
+            "description": "What this bank is for"
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/MemoryDispositionDto"
+          }
+        }
+      },
+      "MemoryConsolidationScopeRuleDto": {
+        "type": "object",
+        "properties": {
+          "tags": {
+            "description": "Tag patterns; `*` matches any run of characters",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tagsMatch": {
+            "type": "string",
+            "enum": [
+              "all",
+              "exact"
+            ],
+            "description": "`all` (the default) wants every pattern matched, `exact` a one-to-one pairing"
+          }
+        }
+      },
+      "MemoryConsolidationStrategyDto": {
+        "type": "object",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryConsolidationScopeRuleDto"
+            }
+          },
+          "observationsMission": {
+            "type": "string",
+            "nullable": true
+          },
+          "maxObservationsPerScope": {
+            "type": "number",
+            "nullable": true,
+            "description": "-1 = no cap"
+          },
+          "consolidationSourceFactsMaxTokens": {
+            "type": "number",
+            "nullable": true,
+            "description": "-1 = no cap"
+          },
+          "consolidationSourceFactsMaxTokensPerObservation": {
+            "type": "number",
+            "nullable": true,
+            "description": "-1 = no cap"
+          }
+        }
+      },
+      "UpdateMemoryBankSettingsDto": {
+        "type": "object",
+        "properties": {
+          "enableObservations": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Whether consolidation builds observations at all; null = the platform default"
+          },
+          "reflectMission": {
+            "type": "string",
+            "nullable": true,
+            "description": "The bank's mission as reflect reads it (4000 characters at most)"
+          },
+          "observationsMission": {
+            "type": "string",
+            "nullable": true,
+            "description": "The mission consolidation reads; null = the reflect mission"
+          },
+          "maxObservationsPerScope": {
+            "type": "number",
+            "nullable": true,
+            "description": "-1 = no cap; null = the platform default"
+          },
+          "consolidationSourceFactsMaxTokens": {
+            "type": "number",
+            "nullable": true,
+            "description": "-1 = no cap; null = the platform default"
+          },
+          "consolidationSourceFactsMaxTokensPerObservation": {
+            "type": "number",
+            "nullable": true,
+            "description": "-1 = no cap; null = the platform default"
+          },
+          "consolidationStrategies": {
+            "nullable": true,
+            "description": "At most 20 strategies; null clears them",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryConsolidationStrategyDto"
+            }
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/MemoryDispositionDto"
+          }
+        }
+      },
+      "MemoryRetainEntityDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The entity's name as written"
+          },
+          "type": {
+            "type": "string",
+            "description": "The entity's type, e.g. `person`, `service`"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "MemoryRetainItemDto": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The text to retain"
+          },
+          "context": {
+            "type": "string",
+            "description": "When or where it was said, as context for consolidation"
+          },
+          "documentId": {
+            "type": "string",
+            "description": "Re-retaining the same documentId replaces it, and appends with updateMode `append`"
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "ISO date, or `unset` for a timeless item"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Client metadata, kept as strings"
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryRetainEntityDto"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "observationScopes": {
+            "description": "How this item's observations are scoped: combined | shared | per_tag | all_combinations, or a list of tag lists",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "updateMode": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "append"
+            ],
+            "description": "What a repeated documentId does with what is already stored"
+          }
+        },
+        "required": [
+          "content"
+        ]
+      },
+      "MemoryRetainDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "What to remember",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryRetainItemDto"
+            }
+          },
+          "documentTags": {
+            "description": "Tags given to every item",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "async": {
+            "type": "boolean",
+            "description": "Store an operation for the worker and answer its id at once"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A client-chosen operation id, so sending the same request twice makes one operation"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "MemoryTimeWindowDto": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ]
+      },
+      "MemoryRecallMinScoresDto": {
+        "type": "object",
+        "properties": {
+          "semantic": {
+            "type": "number",
+            "nullable": true,
+            "description": "Floor on the semantic leg's score"
+          },
+          "keyword": {
+            "type": "number",
+            "nullable": true,
+            "description": "Floor on the keyword leg's score"
+          },
+          "reranker": {
+            "type": "number",
+            "nullable": true,
+            "description": "Floor on the reranker's score"
+          },
+          "final": {
+            "type": "number",
+            "nullable": true,
+            "description": "Floor on the fused score"
+          }
+        }
+      },
+      "MemorySourceFactsBudgetDto": {
+        "type": "object",
+        "properties": {
+          "maxTokens": {
+            "type": "number",
+            "description": "Tokens for the whole map; 4096 when left out, -1 for no cap"
+          },
+          "perObservation": {
+            "type": "number",
+            "description": "Tokens per observation; -1 (the default) for no cap"
+          }
+        }
+      },
+      "MemoryRecallDto": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "What to look for",
+            "maxLength": 4000
+          },
+          "types": {
+            "type": "array",
+            "description": "Only these kinds",
+            "items": {
+              "type": "string",
+              "enum": [
+                "world",
+                "experience",
+                "observation"
+              ]
+            }
+          },
+          "tags": {
+            "description": "Only memories carrying these tags",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tagsMatch": {
+            "type": "string",
+            "enum": [
+              "any",
+              "all",
+              "any_strict",
+              "all_strict",
+              "exact"
+            ],
+            "description": "How `tags` must match; `any` when left out"
+          },
+          "budget": {
+            "type": "string",
+            "enum": [
+              "low",
+              "mid",
+              "high"
+            ],
+            "description": "How many candidates each leg fetches"
+          },
+          "maxTokens": {
+            "type": "number",
+            "description": "Token budget for the returned memories; 4096 when left out, -1 for no cap"
+          },
+          "temporalWindow": {
+            "description": "Only memories whose event date falls in this window",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MemoryTimeWindowDto"
+              }
+            ]
+          },
+          "minScores": {
+            "$ref": "#/components/schemas/MemoryRecallMinScoresDto"
+          },
+          "prune": {
+            "type": "boolean",
+            "description": "Let the reranker drop candidates it scores below its floor"
+          },
+          "preferObservations": {
+            "type": "boolean",
+            "description": "Drop a raw fact a returned observation stands on, and backfill"
+          },
+          "sourceFacts": {
+            "description": "Include the facts the returned observations stand on",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MemorySourceFactsBudgetDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "MemoryReflectDto": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The question to answer from memory",
+            "maxLength": 4000
+          },
+          "context": {
+            "type": "string",
+            "description": "Extra context, appended to the query"
+          },
+          "budget": {
+            "type": "string",
+            "enum": [
+              "low",
+              "mid",
+              "high"
+            ]
+          },
+          "maxTokens": {
+            "type": "number",
+            "description": "Token budget for the memories the first recall reads"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tagsMatch": {
+            "type": "string",
+            "enum": [
+              "any",
+              "all",
+              "any_strict",
+              "all_strict",
+              "exact"
+            ]
+          },
+          "factTypes": {
+            "type": "array",
+            "description": "Only these kinds of memory",
+            "items": {
+              "type": "string",
+              "enum": [
+                "world",
+                "experience",
+                "observation"
+              ]
+            }
+          },
+          "applyAllDirectives": {
+            "type": "boolean",
+            "description": "Apply every active directive of the bank, ignoring tag scope"
+          },
+          "excludeMentalModels": {
+            "type": "boolean",
+            "description": "Answer without the bank's mental models"
+          },
+          "excludeMentalModelIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "responseSchema": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "A JSON Schema the answer is also returned as"
+          },
+          "includeFacts": {
+            "type": "boolean",
+            "description": "List the memories, models and directives the answer was written from"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "MemoryConsolidateDto": {
+        "type": "object",
+        "properties": {
+          "observationScopes": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Only consolidate memories matching this tag scope"
+          }
+        }
+      },
+      "MemoryModelTriggerDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "full",
+              "delta"
+            ],
+            "description": "Rebuild from scratch, or edit the stored document"
+          },
+          "refreshAfterConsolidation": {
+            "type": "boolean",
+            "description": "Refresh after a consolidation pass writes observations"
+          },
+          "refreshCron": {
+            "type": "string",
+            "nullable": true,
+            "description": "Five-field UTC cron expression"
+          },
+          "fullRefreshCron": {
+            "type": "string",
+            "nullable": true,
+            "description": "Five-field UTC cron expression for a full rebuild"
+          },
+          "minRefreshIntervalSeconds": {
+            "type": "number",
+            "nullable": true,
+            "description": "Automatic refreshes wait at least this many seconds apart"
+          },
+          "factTypes": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "world",
+                "experience",
+                "observation"
+              ]
+            }
+          },
+          "excludeMentalModels": {
+            "type": "boolean"
+          },
+          "excludeMentalModelIds": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tagsMatch": {
+            "type": "string",
+            "enum": [
+              "any",
+              "all",
+              "any_strict",
+              "all_strict",
+              "exact"
+            ],
+            "nullable": true
+          },
+          "includeChunks": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "recallMaxTokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "recallChunksMaxTokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "reflectSearchObservationsMaxTokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "reflectSearchObservationsIncludeEntities": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "budget": {
+            "type": "string",
+            "enum": [
+              "low",
+              "mid",
+              "high"
+            ],
+            "nullable": true
+          },
+          "responseSchema": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true,
+            "description": "A JSON Schema the model's answer also fills"
+          },
+          "keepTrace": {
+            "type": "boolean",
+            "description": "Keep the reflect trace on the model"
+          }
+        }
+      },
+      "CreateMemoryModelDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The model's id: lowercase letters, digits and hyphens; generated when left out",
+            "maxLength": 192
+          },
+          "name": {
+            "type": "string"
+          },
+          "sourceQuery": {
+            "type": "string",
+            "description": "The question the model answers from this bank"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxTokens": {
+            "type": "number",
+            "description": "Token budget for the answer; 4096 when left out"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/MemoryModelTriggerDto"
+          }
+        },
+        "required": [
+          "name",
+          "sourceQuery"
+        ]
+      },
+      "UpdateMemoryModelDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "sourceQuery": {
+            "type": "string",
+            "nullable": true
+          },
+          "tags": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxTokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "trigger": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MemoryModelTriggerDto"
+              }
+            ]
+          }
+        }
+      },
+      "RefreshMemoryModelDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "full"
+            ],
+            "description": "Rebuild from scratch instead of the delta"
+          }
+        }
+      },
+      "CreateMemoryDirectiveDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string",
+            "description": "The rule itself, at most 100 lines",
+            "maxLength": 20000
+          },
+          "priority": {
+            "type": "number",
+            "description": "Higher priorities are applied first; 0 when left out"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "An inactive directive is stored but never applied; true when left out"
+          },
+          "tags": {
+            "description": "Applies only to reflects matching these tags; empty applies always",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "content"
+        ]
+      },
+      "UpdateMemoryDirectiveDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "content": {
+            "type": "string",
+            "nullable": true
+          },
+          "priority": {
+            "type": "number",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "tags": {
+            "nullable": true,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "ApiErrorResponse": {
         "type": "object",
@@ -81134,6 +84593,126 @@
           "consolidation"
         ]
       },
+      "MemoryBankProfile": {
+        "type": "object",
+        "properties": {
+          "bankId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mission": {
+            "type": "string"
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/MemoryDisposition"
+          }
+        },
+        "required": [
+          "bankId",
+          "name",
+          "mission",
+          "disposition"
+        ]
+      },
+      "MemoryBankSettings": {
+        "type": "object",
+        "properties": {
+          "bankId": {
+            "type": "string"
+          },
+          "enableObservations": {
+            "type": "boolean"
+          },
+          "reflectMission": {
+            "type": "string"
+          },
+          "observationsMission": {
+            "type": "string"
+          },
+          "maxObservationsPerScope": {
+            "type": "number"
+          },
+          "consolidationSourceFactsMaxTokens": {
+            "type": "number"
+          },
+          "consolidationSourceFactsMaxTokensPerObservation": {
+            "type": "number"
+          },
+          "consolidationStrategies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryConsolidationStrategy"
+            }
+          },
+          "disposition": {
+            "$ref": "#/components/schemas/MemoryDisposition"
+          }
+        },
+        "required": [
+          "bankId",
+          "enableObservations",
+          "reflectMission",
+          "observationsMission",
+          "maxObservationsPerScope",
+          "consolidationSourceFactsMaxTokens",
+          "consolidationSourceFactsMaxTokensPerObservation",
+          "consolidationStrategies",
+          "disposition"
+        ]
+      },
+      "MemoryBankStats": {
+        "type": "object",
+        "properties": {
+          "bankId": {
+            "type": "string"
+          },
+          "totalNodes": {
+            "type": "number"
+          },
+          "totalDocuments": {
+            "type": "number"
+          },
+          "nodesByFactType": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "pendingOperations": {
+            "type": "number"
+          },
+          "failedOperations": {
+            "type": "number"
+          },
+          "lastMemoryWriteAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "pendingConsolidation": {
+            "type": "number"
+          },
+          "totalObservations": {
+            "type": "number"
+          },
+          "pausedMentalModels": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "bankId",
+          "totalNodes",
+          "totalDocuments",
+          "nodesByFactType",
+          "pendingOperations",
+          "failedOperations",
+          "lastMemoryWriteAt",
+          "pendingConsolidation",
+          "totalObservations",
+          "pausedMentalModels"
+        ]
+      },
       "MemoryBankSummary": {
         "type": "object",
         "properties": {
@@ -81181,6 +84760,161 @@
           "files",
           "lastWriteAt",
           "createdAt"
+        ]
+      },
+      "MemoryClearedResponse": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      },
+      "MemoryConsolidationResponse": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "deduplicated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationId",
+          "deduplicated"
+        ]
+      },
+      "MemoryConsolidationStrategy": {
+        "type": "object",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "tagsMatch": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "exact"
+                  ]
+                }
+              }
+            }
+          },
+          "observationsMission": {
+            "type": "string"
+          },
+          "maxObservationsPerScope": {
+            "type": "number"
+          },
+          "consolidationSourceFactsMaxTokens": {
+            "type": "number"
+          },
+          "consolidationSourceFactsMaxTokensPerObservation": {
+            "type": "number"
+          }
+        }
+      },
+      "MemoryDirective": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bankId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "number"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "bankId",
+          "name",
+          "content",
+          "priority",
+          "isActive",
+          "tags",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "MemoryDirectiveListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryDirective"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ]
+      },
+      "MemoryDisposition": {
+        "type": "object",
+        "properties": {
+          "skepticism": {
+            "type": "number"
+          },
+          "literalism": {
+            "type": "number"
+          },
+          "empathy": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "skepticism",
+          "literalism",
+          "empathy"
         ]
       },
       "MemoryEntityListResponse": {
@@ -81329,6 +85063,808 @@
           "text"
         ]
       },
+      "MemoryMentalModel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "bankId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sourceQuery": {
+            "type": "string",
+            "nullable": true
+          },
+          "content": {
+            "type": "string",
+            "nullable": true
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "maxTokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "trigger": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryMentalModelTrigger"
+              }
+            ],
+            "nullable": true
+          },
+          "lastRefreshedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastMemorySeenAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastRefreshFailedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "lastFullRefreshedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "isStale": {
+            "type": "boolean"
+          },
+          "reflectResponse": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "bankId",
+          "name",
+          "sourceQuery",
+          "content",
+          "tags",
+          "maxTokens",
+          "trigger",
+          "lastRefreshedAt",
+          "lastMemorySeenAt",
+          "lastRefreshFailedAt",
+          "lastFullRefreshedAt",
+          "createdAt",
+          "isStale",
+          "reflectResponse"
+        ]
+      },
+      "MemoryMentalModelCreatedResponse": {
+        "type": "object",
+        "properties": {
+          "mentalModelId": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mentalModelId",
+          "operationId"
+        ]
+      },
+      "MemoryMentalModelHistoryEntry": {
+        "type": "object",
+        "properties": {
+          "previousContent": {
+            "type": "string",
+            "nullable": true
+          },
+          "changedAt": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "failureReason": {
+            "type": "string"
+          },
+          "errorMessage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "previousContent",
+          "changedAt"
+        ]
+      },
+      "MemoryMentalModelHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryMentalModelHistoryEntry"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "MemoryMentalModelListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryMentalModel"
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ]
+      },
+      "MemoryMentalModelRefreshResponse": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "operationId",
+          "status"
+        ]
+      },
+      "MemoryMentalModelTrigger": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/MemoryModelTriggerMode"
+          },
+          "refreshAfterConsolidation": {
+            "type": "boolean"
+          },
+          "refreshCron": {
+            "type": "string",
+            "nullable": true
+          },
+          "fullRefreshCron": {
+            "type": "string",
+            "nullable": true
+          },
+          "minRefreshIntervalSeconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "factTypes": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MemoryUnitKind"
+                }
+              }
+            ],
+            "nullable": true
+          },
+          "excludeMentalModels": {
+            "type": "boolean"
+          },
+          "excludeMentalModelIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "nullable": true
+          },
+          "tagsMatch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryTagsMatch"
+              }
+            ],
+            "nullable": true
+          },
+          "includeChunks": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "recallMaxTokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "recallChunksMaxTokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "reflectSearchObservationsMaxTokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "reflectSearchObservationsIncludeEntities": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryReferenceBudget"
+              }
+            ],
+            "nullable": true
+          },
+          "responseSchema": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            ],
+            "nullable": true
+          },
+          "keepTrace": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mode",
+          "refreshAfterConsolidation",
+          "refreshCron",
+          "fullRefreshCron",
+          "minRefreshIntervalSeconds",
+          "factTypes",
+          "excludeMentalModels",
+          "excludeMentalModelIds",
+          "tagsMatch",
+          "includeChunks",
+          "recallMaxTokens",
+          "recallChunksMaxTokens",
+          "reflectSearchObservationsMaxTokens",
+          "reflectSearchObservationsIncludeEntities",
+          "budget",
+          "responseSchema",
+          "keepTrace"
+        ]
+      },
+      "MemoryModelTriggerMode": {
+        "type": "string",
+        "enum": [
+          "full",
+          "delta"
+        ]
+      },
+      "MemoryObservationHistoryEntry": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "sourceFacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryObservationSourceFact"
+            }
+          }
+        },
+        "required": [
+          "text",
+          "createdAt",
+          "sourceFacts"
+        ]
+      },
+      "MemoryObservationHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryObservationHistoryEntry"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "MemoryObservationScopeListResponse": {
+        "type": "object",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "count": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "tags",
+                "count"
+              ]
+            }
+          },
+          "total": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "scopes",
+          "total",
+          "limit",
+          "offset"
+        ]
+      },
+      "MemoryObservationSourceFact": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "quote"
+        ]
+      },
+      "MemoryOperation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string"
+          },
+          "operationType": {
+            "type": "string"
+          },
+          "itemsCount": {
+            "type": "number"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryOperationStatus"
+          },
+          "errorMessage": {
+            "type": "string",
+            "nullable": true
+          },
+          "retryCount": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "operationId",
+          "operationType",
+          "itemsCount",
+          "status",
+          "errorMessage",
+          "retryCount",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "MemoryOperationListResponse": {
+        "type": "object",
+        "properties": {
+          "bankId": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryOperation"
+            }
+          }
+        },
+        "required": [
+          "bankId",
+          "total",
+          "limit",
+          "offset",
+          "operations"
+        ]
+      },
+      "MemoryOperationStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "processing",
+          "completed",
+          "failed",
+          "cancelled",
+          "not_found"
+        ]
+      },
+      "MemoryOperationStatusResponse": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemoryOperationStatus"
+          },
+          "operationType": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "completedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "errorMessage": {
+            "type": "string",
+            "nullable": true
+          },
+          "retryCount": {
+            "type": "number"
+          },
+          "resultMetadata": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "operationId",
+          "status"
+        ]
+      },
+      "MemoryRecallResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryRecallResult"
+            }
+          },
+          "sourceFacts": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MemoryRecallResult"
+            }
+          },
+          "sourceFactsTruncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "results"
+        ]
+      },
+      "MemoryRecallResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "context": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredStart": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredEnd": {
+            "type": "string",
+            "nullable": true
+          },
+          "mentionedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sourceFactIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scores": {
+            "$ref": "#/components/schemas/MemoryRecallScores"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "type",
+          "entities",
+          "context",
+          "occurredStart",
+          "occurredEnd",
+          "mentionedAt",
+          "documentId",
+          "metadata",
+          "tags",
+          "sourceFactIds"
+        ]
+      },
+      "MemoryRecallScores": {
+        "type": "object",
+        "properties": {
+          "final": {
+            "type": "number"
+          },
+          "reranker": {
+            "type": "number"
+          },
+          "semantic": {
+            "type": "number"
+          },
+          "keyword": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "final"
+        ]
+      },
+      "MemoryReferenceBudget": {
+        "type": "string",
+        "enum": [
+          "low",
+          "mid",
+          "high"
+        ]
+      },
+      "MemoryReflectMemory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "context": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredStart": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredEnd": {
+            "type": "string",
+            "nullable": true
+          },
+          "mentionedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "type",
+          "context",
+          "occurredStart",
+          "occurredEnd",
+          "mentionedAt",
+          "documentId",
+          "metadata",
+          "tags"
+        ]
+      },
+      "MemoryReflectResponse": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "basedOn": {
+            "type": "object",
+            "properties": {
+              "memories": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MemoryReflectMemory"
+                }
+              },
+              "mentalModels": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "context": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "text"
+                  ]
+                }
+              },
+              "directives": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "content"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "memories",
+              "mentalModels",
+              "directives"
+            ]
+          },
+          "structuredOutput": {
+            "anyOf": [
+              {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            ],
+            "nullable": true
+          },
+          "structuredOutputError": {
+            "type": "string",
+            "nullable": true
+          },
+          "usage": {
+            "$ref": "#/components/schemas/MemoryTokenUsage"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
       "MemoryRelationSummary": {
         "type": "object",
         "properties": {
@@ -81358,6 +85894,144 @@
           "toId",
           "to",
           "relationType"
+        ]
+      },
+      "MemoryRetainResponse": {
+        "type": "object",
+        "properties": {
+          "bankId": {
+            "type": "string"
+          },
+          "itemsCount": {
+            "type": "number"
+          },
+          "async": {
+            "type": "boolean"
+          },
+          "operationId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "bankId",
+          "itemsCount",
+          "async",
+          "operationId"
+        ]
+      },
+      "MemoryTagsMatch": {
+        "type": "string",
+        "enum": [
+          "any",
+          "all",
+          "any_strict",
+          "all_strict",
+          "exact"
+        ]
+      },
+      "MemoryTokenUsage": {
+        "type": "object",
+        "properties": {
+          "inputTokens": {
+            "type": "number"
+          },
+          "outputTokens": {
+            "type": "number"
+          },
+          "totalTokens": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "inputTokens",
+          "outputTokens",
+          "totalTokens"
+        ]
+      },
+      "MemoryUnitDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "context": {
+            "type": "string",
+            "nullable": true
+          },
+          "documentId": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sourceMemoryIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "proofCount": {
+            "type": "number"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "occurredStart": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredEnd": {
+            "type": "string",
+            "nullable": true
+          },
+          "mentionedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "text",
+          "context",
+          "documentId",
+          "tags",
+          "entities",
+          "sourceMemoryIds",
+          "proofCount",
+          "metadata",
+          "occurredStart",
+          "occurredEnd",
+          "mentionedAt",
+          "updatedAt"
+        ]
+      },
+      "MemoryUnitKind": {
+        "type": "string",
+        "enum": [
+          "world",
+          "experience",
+          "observation"
         ]
       },
       "MemoryUnitListResponse": {

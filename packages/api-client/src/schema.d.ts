@@ -9261,7 +9261,8 @@ export interface paths {
         /** The memory banks of a workspace the caller may read, with their size and how to connect a client */
         get: operations["MemoryWebController_list"];
         put?: never;
-        post?: never;
+        /** Create a memory bank; an id the workspace already holds is a 409 */
+        post: operations["MemoryApiController_createBank"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9378,15 +9379,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** One memory bank: its size, project binding and last write */
+        get: operations["MemoryApiController_bank"];
         put?: never;
         post?: never;
         /** Delete a memory bank and everything it holds; `confirm` must be its bank id */
         delete: operations["MemoryWebController_deleteBank"];
         options?: never;
         head?: never;
-        /** Bind a memory bank to a project (it then follows that project's restriction), or to the whole workspace. Needs manage on both projects */
-        patch: operations["MemoryWebController_bind"];
+        /** Update a memory bank: bind it to a project (it then follows that project's restriction) or the whole workspace — needing manage on both projects — and its name, mission and disposition */
+        patch: operations["MemoryWebController_update"];
         trace?: never;
     };
     "/v1/memory/banks/{id}/memories/{memoryId}": {
@@ -9396,7 +9398,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** One memory of a bank in full */
+        get: operations["MemoryApiController_memory"];
         put?: never;
         post?: never;
         /** Delete one memory. A fact leaves the observations it supported; one left with no evidence goes too */
@@ -9417,6 +9420,391 @@ export interface paths {
         put?: never;
         /** Propose a memory as a page: a capture, and so a merge request someone reviews. The memory stays in the bank */
         post: operations["MemoryWebController_promote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A bank's name, mission and disposition */
+        get: operations["MemoryApiController_profile"];
+        /** Set a bank's mission and disposition (how its memory model reads what it is told) */
+        put: operations["MemoryApiController_setProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A bank's settings, resolved: observations on/off, missions, caps, strategies and disposition */
+        get: operations["MemoryApiController_settings"];
+        put?: never;
+        post?: never;
+        /** Reset a bank's settings to the platform defaults */
+        delete: operations["MemoryApiController_resetSettings"];
+        options?: never;
+        head?: never;
+        /** Update a bank's settings; a field left out is left as it is, null resets it */
+        patch: operations["MemoryApiController_updateSettings"];
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/retain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retain items into a bank: masked and stored as written, or queued as an operation with `async` */
+        post: operations["MemoryApiController_retain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recall the memories of a bank that answer a query, fused and ranked */
+        post: operations["MemoryApiController_recall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/reflect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer a question from a bank: recall, then a bounded recall-and-answer loop over its directives */
+        post: operations["MemoryApiController_reflect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/consolidate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run one consolidation pass: facts folded into observations with verbatim evidence */
+        post: operations["MemoryApiController_consolidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/memories/{memoryId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The wordings an observation has had, the current one first, with the facts it stood on */
+        get: operations["MemoryApiController_observationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/memories/{memoryId}/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Drop the observations one fact supports; the fact stays */
+        delete: operations["MemoryApiController_clearMemoryObservations"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/observations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A bank's observations, newest first */
+        get: operations["MemoryApiController_observations"];
+        put?: never;
+        post?: never;
+        /** Drop every observation of a bank; the facts stay and can be consolidated again */
+        delete: operations["MemoryApiController_clearObservations"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/observations/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tag scopes a bank's observations stand on, biggest first */
+        get: operations["MemoryApiController_observationScopes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/mental-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A bank's mental models, oldest first */
+        get: operations["MemoryApiController_listModels"];
+        put?: never;
+        /** Create a named, bank-local saved reflect answer; the worker builds it under the returned operation id */
+        post: operations["MemoryApiController_createModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/mental-models/{mentalModelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One mental model: metadata, its content, or both with the reflect answer it came from */
+        get: operations["MemoryApiController_model"];
+        put?: never;
+        post?: never;
+        /** Delete a mental model and cancels its queued refresh */
+        delete: operations["MemoryApiController_deleteModel"];
+        options?: never;
+        head?: never;
+        /** Change a mental model's name, query, tags, budget or refresh trigger */
+        patch: operations["MemoryApiController_updateModel"];
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/mental-models/{mentalModelId}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a refresh of a mental model: delta by default, or `mode: full` to rebuild it */
+        post: operations["MemoryApiController_refreshModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/mental-models/{mentalModelId}/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear a mental model's content, keeping its definition; the old content stays in its history */
+        post: operations["MemoryApiController_clearModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/mental-models/{mentalModelId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a mental model held before each refresh, newest first */
+        get: operations["MemoryApiController_modelHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/directives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A bank's directives, highest priority first */
+        get: operations["MemoryApiController_listDirectives"];
+        put?: never;
+        /** Add a standing rule a reflect applies — always when untagged, by tag scope otherwise */
+        post: operations["MemoryApiController_createDirective"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/directives/{directiveId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One directive */
+        get: operations["MemoryApiController_directive"];
+        put?: never;
+        post?: never;
+        /** Delete a directive */
+        delete: operations["MemoryApiController_deleteDirective"];
+        options?: never;
+        head?: never;
+        /** Change a directive's name, text, priority, tags or whether it applies */
+        patch: operations["MemoryApiController_updateDirective"];
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/directives/{directiveId}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let a reflect apply this directive again */
+        post: operations["MemoryApiController_activateDirective"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/directives/{directiveId}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep a directive stored but stop reflect from applying it */
+        post: operations["MemoryApiController_deactivateDirective"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A bank's queued and finished operations, newest first */
+        get: operations["MemoryApiController_listOperations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/operations/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One operation's state; an id the bank does not hold reads `not_found` */
+        get: operations["MemoryApiController_operation"];
+        put?: never;
+        post?: never;
+        /** Cancel an operation no worker has claimed */
+        delete: operations["MemoryApiController_cancelOperation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/banks/{id}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A bank's size: nodes by fact type, observations, documents, pending operations and consolidation */
+        get: operations["MemoryApiController_stats"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -12959,12 +13347,22 @@ export interface components {
             /** @description As on the view: must match it, or the heartbeat changes nothing */
             noTrack?: boolean;
         };
-        BindMemoryBankDto: {
+        MemoryDispositionDto: {
+            /** @description Treat memories as claims, not facts */
+            skepticism: number;
+            literalism: number;
+            empathy: number;
+        };
+        UpdateMemoryBankDto: {
             /**
              * Format: uuid
              * @description The project whose restriction the bank follows, or null for the whole workspace
              */
-            projectId: string | null;
+            projectId?: string | null;
+            name?: string | null;
+            /** @description What this bank is for */
+            mission?: string | null;
+            disposition?: components["schemas"]["MemoryDispositionDto"];
         };
         PromoteMemoryDto: {
             /**
@@ -12979,6 +13377,264 @@ export interface components {
              * @enum {string}
              */
             kind: "gotcha" | "convention" | "howto";
+        };
+        CreateMemoryBankDto: {
+            /**
+             * Format: uuid
+             * @description The workspace the bank belongs to
+             */
+            workspaceId: string;
+            /** @description The client's name for the bank, as it appears in paths and the MCP URL */
+            bankId: string;
+            /** @description A display name; the bank id when left out */
+            name?: string;
+            /** @description What this bank is for; consolidation and reflect read it */
+            mission?: string;
+            /**
+             * Format: uuid
+             * @description The project whose restriction the bank follows, or null for the whole workspace
+             */
+            projectId?: string | null;
+        };
+        MemoryBankProfileDto: {
+            /** @description What this bank is for */
+            mission?: string | null;
+            disposition?: components["schemas"]["MemoryDispositionDto"];
+        };
+        MemoryConsolidationScopeRuleDto: {
+            /** @description Tag patterns; `*` matches any run of characters */
+            tags?: string[];
+            /**
+             * @description `all` (the default) wants every pattern matched, `exact` a one-to-one pairing
+             * @enum {string}
+             */
+            tagsMatch?: "all" | "exact";
+        };
+        MemoryConsolidationStrategyDto: {
+            scopes?: components["schemas"]["MemoryConsolidationScopeRuleDto"][];
+            observationsMission?: string | null;
+            /** @description -1 = no cap */
+            maxObservationsPerScope?: number | null;
+            /** @description -1 = no cap */
+            consolidationSourceFactsMaxTokens?: number | null;
+            /** @description -1 = no cap */
+            consolidationSourceFactsMaxTokensPerObservation?: number | null;
+        };
+        UpdateMemoryBankSettingsDto: {
+            /** @description Whether consolidation builds observations at all; null = the platform default */
+            enableObservations?: boolean | null;
+            /** @description The bank's mission as reflect reads it (4000 characters at most) */
+            reflectMission?: string | null;
+            /** @description The mission consolidation reads; null = the reflect mission */
+            observationsMission?: string | null;
+            /** @description -1 = no cap; null = the platform default */
+            maxObservationsPerScope?: number | null;
+            /** @description -1 = no cap; null = the platform default */
+            consolidationSourceFactsMaxTokens?: number | null;
+            /** @description -1 = no cap; null = the platform default */
+            consolidationSourceFactsMaxTokensPerObservation?: number | null;
+            /** @description At most 20 strategies; null clears them */
+            consolidationStrategies?: components["schemas"]["MemoryConsolidationStrategyDto"][] | null;
+            disposition?: components["schemas"]["MemoryDispositionDto"];
+        };
+        MemoryRetainEntityDto: {
+            /** @description The entity's name as written */
+            text: string;
+            /** @description The entity's type, e.g. `person`, `service` */
+            type?: string;
+        };
+        MemoryRetainItemDto: {
+            /** @description The text to retain */
+            content: string;
+            /** @description When or where it was said, as context for consolidation */
+            context?: string;
+            /** @description Re-retaining the same documentId replaces it, and appends with updateMode `append` */
+            documentId?: string;
+            /** @description ISO date, or `unset` for a timeless item */
+            timestamp?: string;
+            /** @description Client metadata, kept as strings */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            entities?: components["schemas"]["MemoryRetainEntityDto"][];
+            tags?: string[];
+            /** @description How this item's observations are scoped: combined | shared | per_tag | all_combinations, or a list of tag lists */
+            observationScopes?: string | string[][];
+            /**
+             * @description What a repeated documentId does with what is already stored
+             * @enum {string}
+             */
+            updateMode?: "replace" | "append";
+        };
+        MemoryRetainDto: {
+            /** @description What to remember */
+            items: components["schemas"]["MemoryRetainItemDto"][];
+            /** @description Tags given to every item */
+            documentTags?: string[];
+            /** @description Store an operation for the worker and answer its id at once */
+            async?: boolean;
+            /**
+             * Format: uuid
+             * @description A client-chosen operation id, so sending the same request twice makes one operation
+             */
+            operationId?: string;
+        };
+        MemoryTimeWindowDto: {
+            /** Format: date-time */
+            start: string;
+            /** Format: date-time */
+            end: string;
+        };
+        MemoryRecallMinScoresDto: {
+            /** @description Floor on the semantic leg's score */
+            semantic?: number | null;
+            /** @description Floor on the keyword leg's score */
+            keyword?: number | null;
+            /** @description Floor on the reranker's score */
+            reranker?: number | null;
+            /** @description Floor on the fused score */
+            final?: number | null;
+        };
+        MemorySourceFactsBudgetDto: {
+            /** @description Tokens for the whole map; 4096 when left out, -1 for no cap */
+            maxTokens?: number;
+            /** @description Tokens per observation; -1 (the default) for no cap */
+            perObservation?: number;
+        };
+        MemoryRecallDto: {
+            /** @description What to look for */
+            query: string;
+            /** @description Only these kinds */
+            types?: ("world" | "experience" | "observation")[];
+            /** @description Only memories carrying these tags */
+            tags?: string[];
+            /**
+             * @description How `tags` must match; `any` when left out
+             * @enum {string}
+             */
+            tagsMatch?: "any" | "all" | "any_strict" | "all_strict" | "exact";
+            /**
+             * @description How many candidates each leg fetches
+             * @enum {string}
+             */
+            budget?: "low" | "mid" | "high";
+            /** @description Token budget for the returned memories; 4096 when left out, -1 for no cap */
+            maxTokens?: number;
+            /** @description Only memories whose event date falls in this window */
+            temporalWindow?: components["schemas"]["MemoryTimeWindowDto"];
+            minScores?: components["schemas"]["MemoryRecallMinScoresDto"];
+            /** @description Let the reranker drop candidates it scores below its floor */
+            prune?: boolean;
+            /** @description Drop a raw fact a returned observation stands on, and backfill */
+            preferObservations?: boolean;
+            /** @description Include the facts the returned observations stand on */
+            sourceFacts?: components["schemas"]["MemorySourceFactsBudgetDto"];
+        };
+        MemoryReflectDto: {
+            /** @description The question to answer from memory */
+            query: string;
+            /** @description Extra context, appended to the query */
+            context?: string;
+            /** @enum {string} */
+            budget?: "low" | "mid" | "high";
+            /** @description Token budget for the memories the first recall reads */
+            maxTokens?: number;
+            tags?: string[];
+            /** @enum {string} */
+            tagsMatch?: "any" | "all" | "any_strict" | "all_strict" | "exact";
+            /** @description Only these kinds of memory */
+            factTypes?: ("world" | "experience" | "observation")[];
+            /** @description Apply every active directive of the bank, ignoring tag scope */
+            applyAllDirectives?: boolean;
+            /** @description Answer without the bank's mental models */
+            excludeMentalModels?: boolean;
+            excludeMentalModelIds?: string[];
+            /** @description A JSON Schema the answer is also returned as */
+            responseSchema?: {
+                [key: string]: unknown;
+            };
+            /** @description List the memories, models and directives the answer was written from */
+            includeFacts?: boolean;
+        };
+        MemoryConsolidateDto: {
+            /** @description Only consolidate memories matching this tag scope */
+            observationScopes?: string[][];
+        };
+        MemoryModelTriggerDto: {
+            /**
+             * @description Rebuild from scratch, or edit the stored document
+             * @enum {string}
+             */
+            mode?: "full" | "delta";
+            /** @description Refresh after a consolidation pass writes observations */
+            refreshAfterConsolidation?: boolean;
+            /** @description Five-field UTC cron expression */
+            refreshCron?: string | null;
+            /** @description Five-field UTC cron expression for a full rebuild */
+            fullRefreshCron?: string | null;
+            /** @description Automatic refreshes wait at least this many seconds apart */
+            minRefreshIntervalSeconds?: number | null;
+            factTypes?: ("world" | "experience" | "observation")[] | null;
+            excludeMentalModels?: boolean;
+            excludeMentalModelIds?: string[] | null;
+            /** @enum {string|null} */
+            tagsMatch?: "any" | "all" | "any_strict" | "all_strict" | "exact" | null;
+            includeChunks?: boolean | null;
+            recallMaxTokens?: number | null;
+            recallChunksMaxTokens?: number | null;
+            reflectSearchObservationsMaxTokens?: number | null;
+            reflectSearchObservationsIncludeEntities?: boolean | null;
+            /** @enum {string|null} */
+            budget?: "low" | "mid" | "high" | null;
+            /** @description A JSON Schema the model's answer also fills */
+            responseSchema?: {
+                [key: string]: unknown;
+            } | null;
+            /** @description Keep the reflect trace on the model */
+            keepTrace?: boolean;
+        };
+        CreateMemoryModelDto: {
+            /** @description The model's id: lowercase letters, digits and hyphens; generated when left out */
+            id?: string;
+            name: string;
+            /** @description The question the model answers from this bank */
+            sourceQuery: string;
+            tags?: string[];
+            /** @description Token budget for the answer; 4096 when left out */
+            maxTokens?: number;
+            trigger?: components["schemas"]["MemoryModelTriggerDto"];
+        };
+        UpdateMemoryModelDto: {
+            name?: string | null;
+            sourceQuery?: string | null;
+            tags?: string[] | null;
+            maxTokens?: number | null;
+            trigger?: components["schemas"]["MemoryModelTriggerDto"] | null;
+        };
+        RefreshMemoryModelDto: {
+            /**
+             * @description Rebuild from scratch instead of the delta
+             * @enum {string}
+             */
+            mode?: "full";
+        };
+        CreateMemoryDirectiveDto: {
+            name: string;
+            /** @description The rule itself, at most 100 lines */
+            content: string;
+            /** @description Higher priorities are applied first; 0 when left out */
+            priority?: number;
+            /** @description An inactive directive is stored but never applied; true when left out */
+            isActive?: boolean;
+            /** @description Applies only to reflects matching these tags; empty applies always */
+            tags?: string[];
+        };
+        UpdateMemoryDirectiveDto: {
+            name?: string | null;
+            content?: string | null;
+            priority?: number | null;
+            isActive?: boolean | null;
+            tags?: string[] | null;
         };
         ApiErrorResponse: {
             /**
@@ -17816,6 +18472,37 @@ export interface components {
             apiUrl: string;
             consolidation: boolean;
         };
+        MemoryBankProfile: {
+            bankId: string;
+            name: string;
+            mission: string;
+            disposition: components["schemas"]["MemoryDisposition"];
+        };
+        MemoryBankSettings: {
+            bankId: string;
+            enableObservations: boolean;
+            reflectMission: string;
+            observationsMission: string;
+            maxObservationsPerScope: number;
+            consolidationSourceFactsMaxTokens: number;
+            consolidationSourceFactsMaxTokensPerObservation: number;
+            consolidationStrategies: components["schemas"]["MemoryConsolidationStrategy"][];
+            disposition: components["schemas"]["MemoryDisposition"];
+        };
+        MemoryBankStats: {
+            bankId: string;
+            totalNodes: number;
+            totalDocuments: number;
+            nodesByFactType: {
+                [key: string]: number;
+            };
+            pendingOperations: number;
+            failedOperations: number;
+            lastMemoryWriteAt: string | null;
+            pendingConsolidation: number;
+            totalObservations: number;
+            pausedMentalModels: number;
+        };
         MemoryBankSummary: {
             id: string;
             bankId: string;
@@ -17827,6 +18514,46 @@ export interface components {
             files: number;
             lastWriteAt: string | null;
             createdAt: string;
+        };
+        MemoryClearedResponse: {
+            deleted: number;
+        };
+        MemoryConsolidationResponse: {
+            operationId: string;
+            deduplicated: boolean;
+        };
+        MemoryConsolidationStrategy: {
+            scopes?: {
+                tags?: string[];
+                /** @enum {string} */
+                tagsMatch?: "all" | "exact";
+            }[];
+            observationsMission?: string;
+            maxObservationsPerScope?: number;
+            consolidationSourceFactsMaxTokens?: number;
+            consolidationSourceFactsMaxTokensPerObservation?: number;
+        };
+        MemoryDirective: {
+            id: string;
+            bankId: string;
+            name: string;
+            content: string;
+            priority: number;
+            isActive: boolean;
+            tags: string[];
+            createdAt: string;
+            updatedAt: string;
+        };
+        MemoryDirectiveListResponse: {
+            items: components["schemas"]["MemoryDirective"][];
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        MemoryDisposition: {
+            skepticism: number;
+            literalism: number;
+            empathy: number;
         };
         MemoryEntityListResponse: {
             bank: components["schemas"]["MemoryBankSummary"];
@@ -17863,6 +18590,195 @@ export interface components {
             id: string;
             text: string;
         };
+        MemoryMentalModel: {
+            id: string;
+            bankId: string;
+            name: string;
+            sourceQuery: string | null;
+            content: string | null;
+            tags: string[];
+            maxTokens: number | null;
+            trigger: components["schemas"]["MemoryMentalModelTrigger"] | null;
+            lastRefreshedAt: string | null;
+            lastMemorySeenAt: string | null;
+            lastRefreshFailedAt: string | null;
+            lastFullRefreshedAt: string | null;
+            createdAt: string;
+            isStale: boolean;
+            reflectResponse: {
+                [key: string]: unknown;
+            } | null;
+        };
+        MemoryMentalModelCreatedResponse: {
+            mentalModelId: string;
+            operationId: string;
+        };
+        MemoryMentalModelHistoryEntry: {
+            previousContent: string | null;
+            changedAt: string;
+            kind?: string;
+            outcome?: string;
+            failureReason?: string;
+            errorMessage?: string;
+        };
+        MemoryMentalModelHistoryResponse: {
+            items: components["schemas"]["MemoryMentalModelHistoryEntry"][];
+        };
+        MemoryMentalModelListResponse: {
+            items: components["schemas"]["MemoryMentalModel"][];
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        MemoryMentalModelRefreshResponse: {
+            operationId: string;
+            status: string;
+        };
+        MemoryMentalModelTrigger: {
+            mode: components["schemas"]["MemoryModelTriggerMode"];
+            refreshAfterConsolidation: boolean;
+            refreshCron: string | null;
+            fullRefreshCron: string | null;
+            minRefreshIntervalSeconds: number | null;
+            factTypes: components["schemas"]["MemoryUnitKind"][] | null;
+            excludeMentalModels: boolean;
+            excludeMentalModelIds: string[] | null;
+            tagsMatch: components["schemas"]["MemoryTagsMatch"] | null;
+            includeChunks: boolean | null;
+            recallMaxTokens: number | null;
+            recallChunksMaxTokens: number | null;
+            reflectSearchObservationsMaxTokens: number | null;
+            reflectSearchObservationsIncludeEntities: boolean | null;
+            budget: components["schemas"]["MemoryReferenceBudget"] | null;
+            responseSchema: {
+                [key: string]: unknown;
+            } | null;
+            keepTrace: boolean;
+        };
+        /** @enum {string} */
+        MemoryModelTriggerMode: "full" | "delta";
+        MemoryObservationHistoryEntry: {
+            text: string;
+            createdAt: string;
+            sourceFacts: components["schemas"]["MemoryObservationSourceFact"][];
+        };
+        MemoryObservationHistoryResponse: {
+            items: components["schemas"]["MemoryObservationHistoryEntry"][];
+        };
+        MemoryObservationScopeListResponse: {
+            scopes: {
+                tags: string[];
+                count: number;
+            }[];
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        MemoryObservationSourceFact: {
+            id: string;
+            text: string;
+            quote: string;
+        };
+        MemoryOperation: {
+            id: string;
+            operationId: string;
+            operationType: string;
+            itemsCount: number;
+            status: components["schemas"]["MemoryOperationStatus"];
+            errorMessage: string | null;
+            retryCount: number;
+            createdAt: string;
+            updatedAt: string;
+        };
+        MemoryOperationListResponse: {
+            bankId: string;
+            total: number;
+            limit: number;
+            offset: number;
+            operations: components["schemas"]["MemoryOperation"][];
+        };
+        /** @enum {string} */
+        MemoryOperationStatus: "pending" | "processing" | "completed" | "failed" | "cancelled" | "not_found";
+        MemoryOperationStatusResponse: {
+            operationId: string;
+            status: components["schemas"]["MemoryOperationStatus"];
+            operationType?: string;
+            createdAt?: string;
+            updatedAt?: string;
+            completedAt?: string | null;
+            errorMessage?: string | null;
+            retryCount?: number;
+            resultMetadata?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        MemoryRecallResponse: {
+            results: components["schemas"]["MemoryRecallResult"][];
+            sourceFacts?: {
+                [key: string]: components["schemas"]["MemoryRecallResult"];
+            };
+            sourceFactsTruncated?: boolean;
+        };
+        MemoryRecallResult: {
+            id: string;
+            text: string;
+            type: string;
+            entities: string[];
+            context: string | null;
+            occurredStart: string | null;
+            occurredEnd: string | null;
+            mentionedAt: string | null;
+            documentId: string;
+            metadata: {
+                [key: string]: string;
+            };
+            tags: string[];
+            sourceFactIds: string[];
+            scores?: components["schemas"]["MemoryRecallScores"];
+        };
+        MemoryRecallScores: {
+            final: number;
+            reranker?: number;
+            semantic?: number;
+            keyword?: number;
+        };
+        /** @enum {string} */
+        MemoryReferenceBudget: "low" | "mid" | "high";
+        MemoryReflectMemory: {
+            id: string;
+            text: string;
+            type: string;
+            context: string | null;
+            occurredStart: string | null;
+            occurredEnd: string | null;
+            mentionedAt: string | null;
+            documentId: string;
+            metadata: {
+                [key: string]: string;
+            };
+            tags: string[];
+        };
+        MemoryReflectResponse: {
+            text: string;
+            basedOn?: {
+                memories: components["schemas"]["MemoryReflectMemory"][];
+                mentalModels: {
+                    id: string;
+                    text: string;
+                    context?: string | null;
+                }[];
+                directives: {
+                    id: string;
+                    name: string;
+                    content: string;
+                }[];
+            };
+            structuredOutput?: {
+                [key: string]: unknown;
+            } | null;
+            structuredOutputError?: string | null;
+            usage?: components["schemas"]["MemoryTokenUsage"];
+        };
         MemoryRelationSummary: {
             id: string;
             fromId: string;
@@ -17871,6 +18787,39 @@ export interface components {
             to: string;
             relationType: string;
         };
+        MemoryRetainResponse: {
+            bankId: string;
+            itemsCount: number;
+            async: boolean;
+            operationId: string | null;
+        };
+        /** @enum {string} */
+        MemoryTagsMatch: "any" | "all" | "any_strict" | "all_strict" | "exact";
+        MemoryTokenUsage: {
+            inputTokens: number;
+            outputTokens: number;
+            totalTokens: number;
+        };
+        MemoryUnitDetail: {
+            id: string;
+            type: string;
+            text: string;
+            context: string | null;
+            documentId: string;
+            tags: string[];
+            entities: string[];
+            sourceMemoryIds: string[];
+            proofCount: number;
+            metadata: {
+                [key: string]: unknown;
+            };
+            occurredStart: string | null;
+            occurredEnd: string | null;
+            mentionedAt: string | null;
+            updatedAt: string;
+        };
+        /** @enum {string} */
+        MemoryUnitKind: "world" | "experience" | "observation";
         MemoryUnitListResponse: {
             bank: components["schemas"]["MemoryBankSummary"];
             items: components["schemas"]["MemoryUnitSummary"][];
@@ -51361,6 +52310,50 @@ export interface operations {
             };
         };
     };
+    MemoryApiController_createBank: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMemoryBankDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryBankSummary"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     MemoryWebController_units: {
         parameters: {
             query?: {
@@ -51672,6 +52665,48 @@ export interface operations {
             };
         };
     };
+    MemoryApiController_bank: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryBankSummary"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     MemoryWebController_deleteBank: {
         parameters: {
             query: {
@@ -51715,7 +52750,7 @@ export interface operations {
             };
         };
     };
-    MemoryWebController_bind: {
+    MemoryWebController_update: {
         parameters: {
             query?: never;
             header?: {
@@ -51729,7 +52764,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["BindMemoryBankDto"];
+                "application/json": components["schemas"]["UpdateMemoryBankDto"];
             };
         };
         responses: {
@@ -51739,6 +52774,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemoryBankSummary"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_memory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                memoryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryUnitDetail"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
@@ -51827,6 +52905,1479 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptureResult"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_profile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryBankProfile"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_setProfile: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryBankProfileDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryBankProfile"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_settings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryBankSettings"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_resetSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryBankSettings"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_updateSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMemoryBankSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryBankSettings"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_retain: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryRetainDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryRetainResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_recall: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryRecallDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryRecallResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_reflect: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryReflectDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryReflectResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_consolidate: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryConsolidateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryConsolidationResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_observationHistory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                memoryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryObservationHistoryResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_clearMemoryObservations: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                memoryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryClearedResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_observations: {
+        parameters: {
+            query?: {
+                /** @description Words the text contains */
+                q?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryUnitListResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_clearObservations: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryClearedResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_observationScopes: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryObservationScopeListResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_listModels: {
+        parameters: {
+            query?: {
+                tags?: string[];
+                tagsMatch?: "any" | "all" | "exact";
+                /** @description `metadata` (the default), `content` or `full` */
+                detail?: "metadata" | "content" | "full";
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryMentalModelListResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_createModel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMemoryModelDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryMentalModelCreatedResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_model: {
+        parameters: {
+            query?: {
+                /** @description `full` when left out */
+                detail?: "metadata" | "content" | "full";
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                mentalModelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryMentalModel"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_deleteModel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                mentalModelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_updateModel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                mentalModelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMemoryModelDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryMentalModel"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_refreshModel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                mentalModelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefreshMemoryModelDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryMentalModelRefreshResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_clearModel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                mentalModelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryMentalModel"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_modelHistory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                mentalModelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryMentalModelHistoryResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_listDirectives: {
+        parameters: {
+            query?: {
+                tags?: string[];
+                tagsMatch?: "any" | "all" | "exact";
+                /** @description Only the directives a reflect would apply */
+                activeOnly?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryDirectiveListResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_createDirective: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMemoryDirectiveDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryDirective"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_directive: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                directiveId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryDirective"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_deleteDirective: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                directiveId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_updateDirective: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                directiveId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMemoryDirectiveDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryDirective"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_activateDirective: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                directiveId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryDirective"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_deactivateDirective: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                directiveId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryDirective"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_listOperations: {
+        parameters: {
+            query?: {
+                /** @description Only operations in this state */
+                status?: string;
+                /** @description Only operations of this type, e.g. `retain` */
+                type?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryOperationListResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_operation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryOperationStatusResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_cancelOperation: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryOperationStatusResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_stats: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryBankStats"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

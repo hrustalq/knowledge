@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import { CAPTURE_TITLE_MAX_CHARS, MEMORY_PROMOTE_KINDS, MEMORY_UNIT_TYPES, type MemoryPromoteKind, type MemoryUnitType } from '@knowledge/contracts';
 import { vmsg } from '../common/validation.js';
 
@@ -47,13 +47,6 @@ export class DeleteMemoryBankQueryDto {
   @ApiProperty({ description: 'The bank id, typed: a delete without it is refused' })
   @IsString()
   confirm!: string;
-}
-
-export class BindMemoryBankDto {
-  @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'The project whose restriction the bank follows, or null for the whole workspace' })
-  @ValidateIf((_, value) => value !== null)
-  @IsUUID()
-  projectId!: string | null;
 }
 
 export class PromoteMemoryDto {

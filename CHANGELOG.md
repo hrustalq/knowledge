@@ -13,6 +13,22 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Added
+
+- **Everything a memory bank keeps is reachable over this platform's own API.**
+  `/v1/memory/banks/:id/…` now covers retain (sync, or queued as an operation with
+  `async`), recall, reflect, consolidation, observations (list, scopes, clear),
+  mental models (create, read, refresh, clear, history, delete), directives (create,
+  read, update, activate/deactivate, delete), memories (read, delete, observation
+  history), operations (list, status, cancel), bank stats, bank profile and settings
+  (mission, disposition, observation caps and tag-scoped strategies), and creating a
+  bank. Each route is in the OpenAPI document and the generated typed client, answers
+  in camelCase with the platform error shape, checks access with `@Access` and
+  `@Feature('memory')`, and audits every write. The Hindsight-shaped routes are
+  unchanged while they still exist. (#1763)
+
 ## [0.68.2] — 2026-12-15
 
 ### Fixed

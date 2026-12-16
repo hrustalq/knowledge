@@ -16,7 +16,8 @@ import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
 import { MemoryAudit, MemoryAuditInterceptor } from './memory-audit.js';
 import { MemoryWebService } from './memory-web.service.js';
-import { BindMemoryBankDto, DeleteMemoryBankQueryDto, MemoryBanksQueryDto, MemoryPageQueryDto, MemoryUnitsQueryDto, PromoteMemoryDto } from './memory-web.dto.js';
+import { UpdateMemoryBankDto } from './memory-api.dto.js';
+import { DeleteMemoryBankQueryDto, MemoryBanksQueryDto, MemoryPageQueryDto, MemoryUnitsQueryDto, PromoteMemoryDto } from './memory-web.dto.js';
 
 /**
  * Memory banks for this platform's web app (#994, docs/features/80): the
@@ -102,13 +103,13 @@ export class MemoryWebController {
     await this.web.deleteFile(principal, id, fileId);
   }
 
-  @MemoryAudit({ action: 'memory.bank_updated', op: 'bind' })
+  @MemoryAudit({ action: 'memory.bank_updated', op: 'update' })
   @Patch('banks/:id')
   @Returns('MemoryBankSummary')
   @Access('editor', 'memory-bank')
-  @ApiOperation({ summary: 'Bind a memory bank to a project (it then follows that project\'s restriction), or to the whole workspace. Needs manage on both projects' })
-  bind(@Param('id', ParseUUIDPipe) id: string, @Body() dto: BindMemoryBankDto, @CurrentPrincipal() principal: Principal): Promise<MemoryBankSummary> {
-    return this.web.bind(principal, id, dto.projectId);
+  @ApiOperation({ summary: 'Update a memory bank: bind it to a project (it then follows that project\'s restriction) or the whole workspace — needing manage on both projects — and its name, mission and disposition' })
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMemoryBankDto, @CurrentPrincipal() principal: Principal): Promise<MemoryBankSummary> {
+    return this.web.updateBank(principal, id, dto);
   }
 
   @Delete('banks/:id')

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma, type MemoryBank } from '@prisma/client';
 import type { AuditAction } from '@knowledge/contracts';
 import { AuditService } from '../auth/audit.service.js';
@@ -257,6 +257,22 @@ export class MemoryBanksService {
     if (existing) return existing;
     if (isReservedBankId(bankId)) throw new BadRequestException(t('error.memory.bankIdReserved', { bankId }));
     return this.create(caller, bankId, {});
+  }
+
+  /**
+   * `POST /v1/memory/banks` (#1763): a new bank of the caller's workspace,
+   * created with the profile it names. An id the workspace already holds —
+   * reserved or not — is a 409; a reserved id is never created here, only by
+   * `runtimeBank`.
+   */
+  async createBank(
+    caller: MemoryCaller,
+    bankId: string,
+    defaults: Partial<Pick<MemoryBank, 'projectId' | 'name' | 'mission'>>,
+  ): Promise<MemoryBank> {
+    if (isReservedBankId(bankId)) throw new BadRequestException(t('error.memory.bankIdReserved', { bankId }));
+    if (await this.access.find(caller, bankId)) throw new ConflictException(t('error.memory.bankExists', { bankId }));
+    return this.create(caller, bankId, defaults);
   }
 
   /**

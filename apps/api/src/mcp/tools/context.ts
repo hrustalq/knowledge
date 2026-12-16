@@ -69,4 +69,8 @@ const ORIGIN: Record<string, UntrustedOrigin> = {
   knowledge_list_templates: 'template',
   knowledge_get_template: 'template',
   knowledge_get_draft: 'draft',
+  // Memories of a bank (#1764): what an agent or a person wrote, never a reviewed page.
+  knowledge_recall_memory: 'memory',
+  knowledge_reflect_memory: 'memory',
+  knowledge_list_memories: 'memory',
 };

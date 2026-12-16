@@ -29,7 +29,7 @@ import { AiReadableService } from '../src/ai-readable/ai-readable.service.js';
 import { AiReadableController } from '../src/ai-readable/ai-readable.controller.js';
 import { ENFORCING_PROVIDER, enforcingPolicy, noAuthPolicy } from './auth-policy-fakes.js';
 import { ElicitRequestSchema, type ElicitRequest, type ElicitResult } from '@modelcontextprotocol/sdk/types.js';
-import { FLOW_NO_LINK, FLOW_OTHER_KEY, FLOW_SCOPE_SUBTREE, MCP_TOOLSETS, MCP_TOOLSET_KEYS, hasProjectConfig, keyToolsetsOf, mcpClients, toolsetOf, type McpToolset, type MemoDetailResponse } from '@knowledge/contracts';
+import { FLOW_NO_LINK, FLOW_OTHER_KEY, FLOW_SCOPE_SUBTREE, MCP_TOOLSETS, MCP_TOOLSET_KEYS, featureOfToolset, hasProjectConfig, keyToolsetsOf, mcpClients, toolsetOf, type McpToolset, type MemoDetailResponse } from '@knowledge/contracts';
 import { FlowsService } from '../src/flows/flows.service.js';
 import type { MemosService } from '../src/memos/memos.service.js';
 import { FeaturesService } from '../src/auth/features.service.js';
@@ -61,6 +61,8 @@ import { noAccessCache } from './access-cache-fakes.js';
 
 const WS_A = '11111111-1111-4111-8111-111111111111';
 const WS_B = '22222222-2222-4222-8222-222222222222';
+/** The bank row a memory tool's `bankId` resolves to (#1764). */
+const MEMORY_BANK_ROW = '55555555-5555-4555-8555-555555555555';
 const FLOW_PROJECT = '55555555-5555-4555-8555-555555555555';
 const FLOW_PAGE = '66666666-6666-4666-8666-666666666666';
 const FLOW_CHILD_A = '77777777-7777-4777-8777-777777777777';
@@ -454,10 +456,63 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
       hits: [{ noteId: 'n-1', title: 'Runbook', segmentIndex: 0, snippet: query.q, status: 'ready' }],
     })),
   };
+  // Memory (#1764): the resolver and the services the five memory tools delegate
+  // to. `caller` asks the real `AccessService.requireRole`, so the role and the
+  // key's scope (`capture: true` for a retain, not for a forget) refuse here as
+  // the `/v1/memory` routes refuse; `bank` answers the bank row a call names.
+  const memoryAccess = {
+    caller: vi.fn(async (p: Principal, _ws: string | undefined, role: 'viewer' | 'editor', opts: { capture?: boolean } = {}) => {
+      await access.requireRole(p, WS_A, role, false, { capture: opts.capture === true });
+      return { principal: p, workspaceId: WS_A, scope: { workspaceId: WS_A, bypass: true, guest: false, denied: new Set(), granted: new Set() } };
+    }),
+    bank: vi.fn(async (_caller: unknown, bankId: string) => ({ id: MEMORY_BANK_ROW, bankId, workspaceId: WS_A, projectId: null, ownerId: null })),
+  };
+  const memoryIntake = {
+    retain: vi.fn(async (_c: unknown, bankId: string, req: { async?: boolean; items: unknown[] }) => ({
+      success: true,
+      bank_id: bankId,
+      items_count: req.items.length,
+      async: req.async === true,
+      operation_id: req.async === true ? 'op-1' : undefined,
+    })),
+  };
+  const memoryRecall = {
+    recall: vi.fn(async () => ({
+      results: [{ id: 'm-1', text: 'Alice works at Google', type: 'world', entities: [], context: '', occurred_start: null, occurred_end: null, mentioned_at: null, document_id: 'd-1', metadata: {}, tags: ['user:a'], source_fact_ids: [] }],
+    })),
+  };
+  const memoryReflect = {
+    reflect: vi.fn(async () => ({ text: 'She is an engineer.', based_on: { memories: [], mental_models: [], directives: [] } })),
+  };
+  const memoryRate = { check: vi.fn(async () => undefined) };
+  const memoryWeb = {
+    memories: vi.fn(async (_p: Principal, bankId: string, query: { q?: string; limit?: number }) => ({
+      bank: { bankId: 'agent', name: 'agent', projectId: null, memoryCount: 1, lastWriteAt: null },
+      items: [{ id: 'm-1', type: 'world', text: query.q ?? 'Alice works at Google', context: '', tags: [], entities: [], proofCount: 1, occurredAt: null, createdAt: '2026-12-16T00:00:00.000Z', file: null }],
+      total: 1,
+      bankId,
+      limit: query.limit,
+    })),
+    deleteUnit: vi.fn(async () => undefined),
+  };
   const mcp = new McpService(
-    ...([...Object.values(deps), flows, ...Array(4).fill({}), memos, blueprints, scaffolds, notes, noteSettings, noteSearch] as unknown as ConstructorParameters<
-      typeof McpService
-    >),
+    ...([
+      ...Object.values(deps),
+      flows,
+      ...Array(4).fill({}),
+      memos,
+      blueprints,
+      scaffolds,
+      notes,
+      noteSettings,
+      noteSearch,
+      memoryAccess,
+      memoryIntake,
+      memoryRecall,
+      memoryReflect,
+      memoryRate,
+      memoryWeb,
+    ] as unknown as ConstructorParameters<typeof McpService>),
   );
   return {
     mcp,
@@ -467,6 +522,12 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     notes,
     noteSettings,
     noteSearch,
+    memoryAccess,
+    memoryIntake,
+    memoryRecall,
+    memoryReflect,
+    memoryRate,
+    memoryWeb,
     health,
     search,
     documents,
@@ -598,9 +659,23 @@ describe('McpService over a principal', () => {
         'knowledge_qa_overview',
       ],
       analytics: ['knowledge_get_page_insights', 'knowledge_list_search_gaps'],
-      captures: [...CAPTURE_TOOLS, 'knowledge_list_captures'],
+      captures: [
+        'knowledge_capture_decision',
+        'knowledge_capture_note',
+        'knowledge_propose_glossary_term',
+        'knowledge_propose_relation',
+        'knowledge_propose_answer',
+        'knowledge_list_captures',
+      ],
       memos: ['knowledge_list_memos', 'knowledge_get_memo'],
       conflicts: ['knowledge_list_conflicts', 'knowledge_resolve_conflict'],
+      memory: [
+        'knowledge_retain_memory',
+        'knowledge_recall_memory',
+        'knowledge_reflect_memory',
+        'knowledge_list_memories',
+        'knowledge_forget_memory',
+      ],
     });
   });
 
@@ -1795,6 +1870,7 @@ describe('renderSkill', () => {
         'knowledge-review',
         'knowledge-graph',
         'knowledge-captures',
+        'knowledge-memory',
         'knowledge-qa',
         'knowledge-code',
         'knowledge-insights',
@@ -3291,5 +3367,175 @@ describe('the notes toolset (#1410)', () => {
     } finally {
       quiet.mockRestore();
     }
+  });
+});
+
+/**
+ * #1764: the `memory` toolset. Five tools on the platform's one MCP server,
+ * over the services the `/v1/memory` routes call, gated by the same
+ * `MemoryAccessService` resolver (`MEMORY_ENABLED`, the key's pinned workspace,
+ * role, scope and the workspace's `memory` section). The toolset carries the
+ * `memory` section: a read key gets the reads, a `capture` key the retain too,
+ * an editor's key the forget; a key narrowed to other toolsets gets none of it.
+ */
+describe('the memory toolset (#1764)', () => {
+  const MEMORY_ID = '66666666-6666-4666-8666-666666666666';
+  const textOf = (res: unknown) => (res as { content: { text: string }[] }).content[0]!.text;
+  const read = () => keyPrincipal({ id: 'k', scope: 'read', workspaceId: WS_A });
+  const write = () => keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A });
+  const capture = () => keyPrincipal({ id: 'k', scope: 'capture', workspaceId: WS_A });
+  const READ_TOOLS = ['knowledge_recall_memory', 'knowledge_reflect_memory', 'knowledge_list_memories'];
+  const ALL_TOOLS = ['knowledge_retain_memory', ...READ_TOOLS, 'knowledge_forget_memory'];
+
+  it('offers the reads to a read key, the retain to a capture key, and the forget only to an editor’s key', async () => {
+    const asRead = (await (await connect(service(accessWith('editor')).mcp, read())).listTools()).tools;
+    for (const name of READ_TOOLS) expect(asRead.map((t) => t.name), name).toContain(name);
+    for (const name of ['knowledge_retain_memory', 'knowledge_forget_memory']) expect(asRead.map((t) => t.name), name).not.toContain(name);
+    for (const name of READ_TOOLS) expect(asRead.find((t) => t.name === name)?.annotations?.readOnlyHint, name).toBe(true);
+
+    const asCapture = (await (await connect(service(accessWith('editor')).mcp, capture())).listTools()).tools;
+    expect(asCapture.map((t) => t.name)).toContain('knowledge_retain_memory');
+    expect(asCapture.map((t) => t.name)).not.toContain('knowledge_forget_memory');
+    expect(asCapture.find((t) => t.name === 'knowledge_retain_memory')?.annotations?.readOnlyHint).toBe(false);
+
+    const asWrite = (await (await connect(service(accessWith('editor')).mcp, write())).listTools()).tools;
+    for (const name of ALL_TOOLS) expect(asWrite.map((t) => t.name), name).toContain(name);
+    expect(asWrite.find((t) => t.name === 'knowledge_forget_memory')?.annotations?.readOnlyHint).toBe(false);
+  });
+
+  it('names the memory it offers in the instructions, and never a call the key cannot make', async () => {
+    const asRead = await connect(service(accessWith('editor')).mcp, read());
+    expect(asRead.getInstructions() ?? '').toMatch(/knowledge_recall_memory/);
+    expect(asRead.getInstructions() ?? '').not.toMatch(/knowledge_forget_memory/);
+    const asWrite = await connect(service(accessWith('editor')).mcp, write());
+    expect(asWrite.getInstructions() ?? '').toMatch(/knowledge_retain_memory/);
+    expect(asWrite.getInstructions() ?? '').toMatch(/knowledge_forget_memory/);
+  });
+
+  it('names the toolset in knowledge_whoami while the section is on, and withholds it with the section off', async () => {
+    const s = service(accessWith('editor'));
+    const principal = write();
+    vi.spyOn(s.mcp, 'whoami').mockResolvedValue({ userId: principal.userId, email: principal.email, displayName: principal.displayName, mode: 'api-key', apiKey: { scope: 'write', workspaceId: WS_A, projectIds: null }, workspaces: [] });
+    const on = await (await connect(s.mcp, principal)).callTool({ name: 'knowledge_whoami', arguments: {} });
+    expect(JSON.parse(textOf(on)).toolsets).toContain('memory');
+
+    // `MEMORY_ENABLED` off and a workspace switch both reach `offSections`
+    // (FeaturesService.unavailable / offEverywhere name the toolset's own
+    // section), which drops the whole toolset from the list, the skill and
+    // knowledge_whoami.
+    expect(featureOfToolset('memory')).toBe('memory');
+    const client = await connect(s.mcp, principal, { offSections: ['memory'] });
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    for (const name of ALL_TOOLS) expect(names, name).not.toContain(name);
+    expect(client.getInstructions() ?? '').not.toMatch(/knowledge_(retain|recall|reflect|list_memories|forget_memory)/);
+    const whoami = await client.callTool({ name: 'knowledge_whoami', arguments: {} });
+    expect(JSON.parse(textOf(whoami)).toolsets).not.toContain('memory');
+    expect(await s.mcp.skillFor(principal, undefined, { offSections: ['memory'] })).not.toContain('### Memory banks');
+  });
+
+  it('explains an off toolset on the connection page', () => {
+    expect(toolsetsNotOffered(write(), ['memory'])).toContainEqual({ toolset: 'memory', reason: 'section-off' });
+    const limited = keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A, toolsets: ['core', 'graph'] });
+    expect(toolsetsNotOffered(limited, [])).toContainEqual({ toolset: 'memory', reason: 'key-toolsets' });
+  });
+
+  it('offers a key limited to other toolsets no memory tool, and refuses a call of one', async () => {
+    const s = service(accessWith('editor'));
+    const limited = keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A, toolsets: ['core', 'graph'] });
+    const client = await connect(s.mcp, limited);
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    for (const name of ALL_TOOLS) expect(names, name).not.toContain(name);
+    const refused = (await client.callTool({ name: 'knowledge_recall_memory', arguments: { query: 'q' } })) as { isError?: boolean };
+    expect(refused.isError).toBe(true);
+    expect(s.memoryAccess.caller).not.toHaveBeenCalled();
+    expect(s.memoryRecall.recall).not.toHaveBeenCalled();
+  });
+
+  it('retains through MemoryIntakeService, resolving the caller and the bank first, in the native shape', async () => {
+    const s = service(accessWith('editor'));
+    const principal = write();
+    const client = await connect(s.mcp, principal);
+    const res = await client.callTool({
+      name: 'knowledge_retain_memory',
+      arguments: {
+        bankId: 'agent',
+        items: [{ content: 'Alice works at Google', tags: ['user:a'], context: 'chat', documentId: 'src-1' }],
+        async: true,
+      },
+    });
+    expect(JSON.parse(textOf(res))).toEqual({ bankId: 'agent', itemsCount: 1, async: true, operationId: 'op-1' });
+    expect(s.memoryAccess.caller).toHaveBeenLastCalledWith(principal, undefined, 'editor', { capture: true });
+    expect(s.memoryIntake.retain).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceId: WS_A }),
+      'agent',
+      { items: [{ content: 'Alice works at Google', tags: ['user:a'], context: 'chat', document_id: 'src-1' }], async: true },
+    );
+
+    // No bankId names the default bank; a sync retain answers its status.
+    await client.callTool({ name: 'knowledge_retain_memory', arguments: { items: [{ content: 'x' }] } });
+    expect(s.memoryIntake.retain).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceId: WS_A }), 'default', { items: [{ content: 'x' }] });
+  });
+
+  it('recalls and reflects through their services, wrapped as memory text', async () => {
+    const s = service(accessWith('editor'));
+    const principal = write();
+    const client = await connect(s.mcp, principal);
+
+    const recalled = textOf(await client.callTool({ name: 'knowledge_recall_memory', arguments: { bankId: 'agent', query: 'What does Alice do?', tags: ['user:a'], tagsMatch: 'any_strict', maxTokens: 500 } }));
+    expect(recalled).toContain('<memories tool="knowledge_recall_memory">');
+    expect(recalled).toContain('Alice works at Google');
+    expect(s.memoryRate.check).toHaveBeenLastCalledWith('recall', principal);
+    expect(s.memoryRecall.recall).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: MEMORY_BANK_ROW, bankId: 'agent' }),
+      expect.objectContaining({ query: 'What does Alice do?', tags: ['user:a'], tagsMatch: 'any_strict', maxTokens: 500, userId: principal.userId }),
+    );
+
+    const reflected = textOf(
+      await client.callTool({ name: 'knowledge_reflect_memory', arguments: { bankId: 'agent', query: 'What does Alice do?', applyAllDirectives: true } }),
+    );
+    expect(reflected).toContain('<memories tool="knowledge_reflect_memory">');
+    expect(reflected).toContain('She is an engineer.');
+    expect(s.memoryRate.check).toHaveBeenLastCalledWith('reflect', principal);
+    expect(s.memoryReflect.reflect).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: MEMORY_BANK_ROW, bankId: 'agent' }),
+      expect.objectContaining({ query: 'What does Alice do?', applyAllDirectives: true, userId: principal.userId }),
+    );
+  });
+
+  it('lists and forgets through MemoryWebService, newest first and by the bank row', async () => {
+    const s = service(accessWith('editor'));
+    const principal = write();
+    const client = await connect(s.mcp, principal);
+
+    const listed = textOf(await client.callTool({ name: 'knowledge_list_memories', arguments: { bankId: 'agent', q: 'Alice', limit: 10 } }));
+    expect(listed).toContain('<memories tool="knowledge_list_memories">');
+    expect(s.memoryWeb.memories).toHaveBeenLastCalledWith(principal, MEMORY_BANK_ROW, { q: 'Alice', type: undefined, limit: 10, offset: undefined });
+
+    const forgotten = await client.callTool({ name: 'knowledge_forget_memory', arguments: { bankId: 'agent', memoryId: MEMORY_ID } });
+    expect(JSON.parse(textOf(forgotten))).toEqual({ bankId: 'agent', memoryId: MEMORY_ID, forgotten: true });
+    expect(s.memoryWeb.deleteUnit).toHaveBeenLastCalledWith(principal, MEMORY_BANK_ROW, MEMORY_ID);
+    expect(s.memoryAccess.caller).toHaveBeenLastCalledWith(principal, undefined, 'editor', {});
+  });
+
+  it('asks the resolver before the service: a viewer cannot retain or forget, and a section off is refused on execution', async () => {
+    // A write key for a viewer: offered the calls, refused by the resolver.
+    const asViewer = service(accessWith('viewer'));
+    const viewerClient = await connect(asViewer.mcp, write());
+    const retained = (await viewerClient.callTool({ name: 'knowledge_retain_memory', arguments: { items: [{ content: 'x' }] } })) as { isError?: boolean; content: { text: string }[] };
+    expect(retained.isError).toBe(true);
+    expect(asViewer.memoryIntake.retain).not.toHaveBeenCalled();
+    expect(asViewer.memoryAccess.bank).not.toHaveBeenCalled();
+    const forgotten = (await viewerClient.callTool({ name: 'knowledge_forget_memory', arguments: { memoryId: MEMORY_ID } })) as { isError?: boolean };
+    expect(forgotten.isError).toBe(true);
+    expect(asViewer.memoryWeb.deleteUnit).not.toHaveBeenCalled();
+
+    // The workspace switched `memory` off between the tool list and the call.
+    const off = service(accessWith('editor'));
+    off.memoryAccess.caller.mockRejectedValueOnce(new NotFoundException('The memory feature is switched off in this workspace.'));
+    const offClient = await connect(off.mcp, write());
+    const res = (await offClient.callTool({ name: 'knowledge_recall_memory', arguments: { query: 'q' } })) as { isError?: boolean; content: { text: string }[] };
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/switched off/);
+    expect(off.memoryRecall.recall).not.toHaveBeenCalled();
   });
 });

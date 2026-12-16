@@ -5851,6 +5851,10 @@
         "label": "Agent memory",
         "description": "Propose what a session learned (decisions, notes, terms, relations) for review."
       },
+      "memory": {
+        "label": "Memory banks",
+        "description": "Retain, recall, reflect on, list and forget an agent’s own memories."
+      },
       "qa": {
         "label": "API tests",
         "description": "QA suites, fixtures and runs for API operations."

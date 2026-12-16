@@ -8041,6 +8041,16 @@
       ]
     },
     {
+      "name": "knowledge_forget_memory",
+      "description": "Pass the id `knowledge_list_memories` or `knowledge_recall_memory` returned.",
+      "inputs": [
+        {
+          "name": "memoryId",
+          "optional": false
+        }
+      ]
+    },
+    {
       "name": "knowledge_generate_test_suite",
       "description": "s QA test suite with the tester agent. Answers with the cached suite when the \" + + s AI budget. Needs the api-test-suites.generate capability.",
       "inputs": [
@@ -8673,6 +8683,28 @@
       ]
     },
     {
+      "name": "knowledge_list_memories",
+      "description": "Unlike `knowledge_recall_memory` it ranks nothing: it pages through what a bank holds, optionally filtered by words the text contains.",
+      "inputs": [
+        {
+          "name": "q",
+          "optional": true
+        },
+        {
+          "name": "type",
+          "optional": true
+        },
+        {
+          "name": "limit",
+          "optional": true
+        },
+        {
+          "name": "offset",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "knowledge_list_memos",
       "description": "Your memos — recordings you uploaded — newest first, with status (pending | uploaded | transcribing | transcribed | analysing | done | failed) and length. Only your own; nobody else sees a memo.",
       "inputs": [
@@ -9049,6 +9081,110 @@
       ]
     },
     {
+      "name": "knowledge_recall_memory",
+      "description": "and whenever the question may have been settled before. Results carry ids, text, tags and scores; pass `sourceFacts` to also return the facts an observation stands on.",
+      "inputs": [
+        {
+          "name": "query",
+          "optional": false
+        },
+        {
+          "name": "types",
+          "optional": true
+        },
+        {
+          "name": "tags",
+          "optional": true
+        },
+        {
+          "name": "tagsMatch",
+          "optional": true
+        },
+        {
+          "name": "budget",
+          "optional": true
+        },
+        {
+          "name": "maxTokens",
+          "optional": true
+        },
+        {
+          "name": "temporalWindow",
+          "optional": true
+        },
+        {
+          "name": "minScores",
+          "optional": true
+        },
+        {
+          "name": "prune",
+          "optional": true
+        },
+        {
+          "name": "preferObservations",
+          "optional": true
+        },
+        {
+          "name": "sourceFacts",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "knowledge_reflect_memory",
+      "description": "directives and mental models. Use it for \"what should I do\" or \"what do I prefer\" questions that need several memories read together. Pass `responseSchema` (a JSON Schema) for structured output beside the text.",
+      "inputs": [
+        {
+          "name": "query",
+          "optional": false
+        },
+        {
+          "name": "context",
+          "optional": true
+        },
+        {
+          "name": "budget",
+          "optional": true
+        },
+        {
+          "name": "maxTokens",
+          "optional": true
+        },
+        {
+          "name": "tags",
+          "optional": true
+        },
+        {
+          "name": "tagsMatch",
+          "optional": true
+        },
+        {
+          "name": "factTypes",
+          "optional": true
+        },
+        {
+          "name": "applyAllDirectives",
+          "optional": true
+        },
+        {
+          "name": "excludeMentalModels",
+          "optional": true
+        },
+        {
+          "name": "excludeMentalModelIds",
+          "optional": true
+        },
+        {
+          "name": "responseSchema",
+          "optional": true
+        },
+        {
+          "name": "includeFacts",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "knowledge_regenerate_wiki",
       "description": "",
       "inputs": [
@@ -9146,6 +9282,28 @@
         },
         {
           "name": "note",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "knowledge_retain_memory",
+      "description": "Use it when a decision is made, a preference or a fact about a person or a system comes up, or work context is worth keeping. Retaining the same `documentId` again replaces what it held (or appends, with `updateMode: \"append\"`).",
+      "inputs": [
+        {
+          "name": "items",
+          "optional": true
+        },
+        {
+          "name": "documentTags",
+          "optional": true
+        },
+        {
+          "name": "async",
+          "optional": true
+        },
+        {
+          "name": "operationId",
           "optional": true
         }
       ]

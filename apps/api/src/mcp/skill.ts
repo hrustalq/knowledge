@@ -121,6 +121,11 @@ const toolRef = (name: string) => `\`${name}\``;
 // nothing else cannot run the branch → revision → merge request flow.
 const canWriteWith = (tools: McpToolSummary[]) => tools.some((tool) => !tool.readOnly && !CAPTURE_TOOLS.has(tool.name));
 
+// Offered a write of the `captures` toolset — not merely anything in
+// `CAPTURE_TOOLS`: `knowledge_retain_memory` is one a capture key may call too
+// (#1764) but it stages no capture, so its section must not be described from it.
+const canCaptureWith = (tools: McpToolSummary[]) => tools.some((tool) => tool.toolset === 'captures' && !tool.readOnly);
+
 /** Every section this caller is given: what the one document and the stack are both cut from. */
 function sectionsOf(input: SkillInput, stamp: string, form: 'single' | 'stack'): SkillSection[] {
   const offered = new Set(input.tools.map((tool) => tool.name));
@@ -131,7 +136,7 @@ function sectionsOf(input: SkillInput, stamp: string, form: 'single' | 'stack'):
     webUrl: input.webUrl,
     authMode: input.authMode,
     canWrite: canWriteWith(input.tools),
-    canCapture: input.tools.some((tool) => CAPTURE_TOOLS.has(tool.name)),
+    canCapture: canCaptureWith(input.tools),
     git: input.git === true,
     workspaces: input.whoami.workspaces,
     authoring: authoringOf(input.whoami.workspaces),

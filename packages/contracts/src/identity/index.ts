@@ -2160,6 +2160,18 @@ export const MCP_TOOLSETS = {
       'knowledge_list_captures',
     ],
   },
+  // #1764: the agent's own memory banks, on the platform's single MCP server.
+  // The toolset every workspace may switch off with its `memory` section.
+  memory: {
+    feature: 'memory',
+    tools: [
+      'knowledge_retain_memory',
+      'knowledge_recall_memory',
+      'knowledge_reflect_memory',
+      'knowledge_list_memories',
+      'knowledge_forget_memory',
+    ],
+  },
   qa: {
     feature: 'qa',
     tools: [

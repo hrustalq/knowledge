@@ -28,6 +28,7 @@ import { registerSearchTools } from './tools/search.js';
 import { registerPagesTools } from './tools/pages.js';
 import { registerWorkspaceTools } from './tools/workspace.js';
 import { registerNotesTools } from './tools/notes.js';
+import { registerMemoryTools } from './tools/memory.js';
 import { registerConnectorsTools } from './tools/connectors.js';
 import { registerGraphTools } from './tools/graph.js';
 import { registerAgentsTools } from './tools/agents.js';
@@ -106,6 +107,13 @@ import { PRODUCT_VERSION } from '../config/version.js';
  *   knowledge_propose_answer        → a cited answer → merge request
  *   knowledge_find_similar          → the nearest pages by raw cosine, and what a capture would decide
  *   knowledge_list_captures         → captures and where they went
+ *
+ *   The memory toolset (#1764) — an agent's own memory banks, Hindsight's capabilities in native shapes:
+ *   knowledge_retain_memory     → store items in a bank (sync or async), with tags, documentId and metadata
+ *   knowledge_recall_memory     → the memories of a bank that answer a query, fused and ranked
+ *   knowledge_reflect_memory    → an answer written from a bank's memories, its directives and mental models
+ *   knowledge_list_memories     → a bank's memories, newest first, paged
+ *   knowledge_forget_memory     → delete one memory of a bank
  *
  * Two transports, one tool set (docs/features/33). `buildServer(principal)`
  * binds every tool to a caller: each one runs the same `requireRole` its REST
@@ -243,6 +251,7 @@ export class McpService extends McpServices {
     registerPagesTools(ctx);
     registerWorkspaceTools(ctx);
     registerNotesTools(ctx);
+    registerMemoryTools(ctx);
     registerConnectorsTools(ctx);
     registerGraphTools(ctx);
     registerAgentsTools(ctx);

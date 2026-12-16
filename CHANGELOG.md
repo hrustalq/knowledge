@@ -28,6 +28,18 @@ in the pull request that introduces them — see
   in camelCase with the platform error shape, checks access with `@Access` and
   `@Feature('memory')`, and audits every write. The Hindsight-shaped routes are
   unchanged while they still exist. (#1763)
+- **An MCP agent gets memory from the platform's own MCP server, with no second
+  server.** The `memory` toolset adds `knowledge_retain_memory`,
+  `knowledge_recall_memory`, `knowledge_reflect_memory`, `knowledge_list_memories`
+  and `knowledge_forget_memory` to `POST /v1/mcp` and the stdio server, carrying the
+  memory capabilities — tags, `documentId`, `async` retain, recall budgets and score
+  floors, reflect directives, mental models and structured output — in the native
+  camelCase shapes. Each delegates to the service the `/v1/memory` route calls and
+  runs the same access rules: the `memory` section (and `MEMORY_ENABLED`) switches
+  the toolset off, a key limited to other toolsets is not offered it, a `read` key
+  recalls, reflects and lists, an editor's key (or a `capture` key, for the retain)
+  writes, and only an editor's key forgets. No env var, no migration, no manual step.
+  (#1764)
 
 ## [0.68.2] — 2026-12-15
 

@@ -19,9 +19,11 @@ const FORBIDDEN: Array<[string, RegExp]> = [
   ['the capture door', /from '\.\.\/captures\//],
 ];
 
-/** Promote is the explicit, person-initiated export, API-only: the bank page's service and the module that wires it. */
+/** Promote is the explicit, person-initiated export, API-only: the bank page's service and the modules that wire it. */
 const ALLOWED: Record<string, string[]> = {
-  'the capture door': ['memory-web.service.ts', 'memory.module.ts'],
+  // `memory-web-core.module.ts` wires the same `MemoryWebService` for the MCP
+  // memory toolset (#1764); it imports `CapturesCoreModule`, not a capture call.
+  'the capture door': ['memory-web.service.ts', 'memory.module.ts', 'memory-web-core.module.ts'],
 };
 
 describe('memory never writes authoritative knowledge (#1162)', () => {

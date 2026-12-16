@@ -1,0 +1,371 @@
+import * as fs from 'node:fs';
+import { parse as parseToml } from 'smol-toml';
+import type { McpConnectionInfo, McpSkillStamp } from '@knowledge/contracts';
+import { ApiClient, ApiError } from './api.js';
+import type { ConfigFile, LedgerEntry, Profile } from './config.js';
+import { configMode } from './config.js';
+import { configPath } from './paths.js';
+import { headerPath } from './fileops.js';
+import { absolutePlannedPath } from './paths.js';
+
+export type CheckStatus = 'ok' | 'warn' | 'fail' | 'skip';
+
+export interface Check {
+  id: string;
+  status: CheckStatus;
+  message: string;
+  details?: Record<string, unknown>;
+}
+
+export interface DoctorReport {
+  ok: boolean;
+  configFile: string;
+  profile: string;
+  url: string | null;
+  checks: Check[];
+}
+
+export interface DoctorOptions {
+  cfg: ConfigFile;
+  profileName: string;
+  profile: Profile;
+  env: NodeJS.ProcessEnv;
+  harnessFilter?: string[];
+  api?: ApiClient;
+}
+
+interface LiveState {
+  api: ApiClient;
+  connection?: McpConnectionInfo;
+  skill?: McpSkillStamp;
+  key?: { prefix: string; scope: string; workspaceId: string | null; toolsets: string[] | null } | undefined;
+}
+
+/** Everything `doctor` looks at: the config file, the server, and what the ledger says is installed. */
+export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
+  const configFile = configPath(opts.env);
+  const checks: Check[] = [];
+  const url = opts.profile.url ?? null;
+  const api = opts.api ?? (url ? new ApiClient({ url, apiKey: opts.profile.apiKey ?? null }) : undefined);
+
+  checks.push(...checkConfig(configFile));
+  checks.push(checkProfile(opts.profileName, opts.profile, configFile));
+  if (!url || !api) {
+    checks.push({ id: 'server', status: 'fail', message: 'no server URL: pass --url or set KNOWLEDGE_URL' });
+    return finish(configFile, opts.profileName, url, checks);
+  }
+  const state: LiveState = { api };
+  checks.push(await checkServer(api));
+  checks.push(await checkAuth(api, opts.profile.apiKey ?? null));
+  const connCheck = await checkConnection(state);
+  checks.push(connCheck);
+  checks.push(await checkKey(state, opts.profile.apiKey ?? null));
+  checks.push(checkMemory(state));
+  checks.push(...checkHarnesses(opts, state));
+  return finish(configFile, opts.profileName, url, checks);
+}
+
+function finish(configFile: string, profile: string, url: string | null, checks: Check[]): DoctorReport {
+  return { ok: checks.every((c) => c.status !== 'fail'), configFile, profile, url, checks };
+}
+
+function checkConfig(configFile: string): Check[] {
+  const mode = configMode(configFile);
+  if (mode === null) {
+    return [{ id: 'config', status: 'fail', message: `no config at ${configFile} (run knowledge init)` }];
+  }
+  if (mode & 0o077) {
+    return [
+      {
+        id: 'config',
+        status: 'fail',
+        message: `${configFile} is readable by other users (mode ${mode.toString(8)}); run chmod 600`,
+        details: { mode: `0${mode.toString(8)}` },
+      },
+    ];
+  }
+  return [{ id: 'config', status: 'ok', message: `${configFile} (mode 0${mode.toString(8)})`, details: { mode: `0${mode.toString(8)}` } }];
+}
+
+function checkProfile(name: string, profile: Profile, configFile: string): Check {
+  if (!profile.url) {
+    return { id: 'profile', status: 'fail', message: `profile "${name}" has no url (set it with knowledge config set url <url>)` };
+  }
+  const extra = profile.workspaceId ? ` workspace ${profile.workspaceId}` : ' all workspaces';
+  return { id: 'profile', status: 'ok', message: `profile "${name}" → ${profile.url}${extra}`, details: { profile: name, url: profile.url, configFile } };
+}
+
+async function checkServer(api: ApiClient): Promise<Check> {
+  const ok = await api.health();
+  return ok
+    ? { id: 'server', status: 'ok', message: `${api.base} answers /healthz` }
+    : { id: 'server', status: 'fail', message: `cannot reach ${api.base}` };
+}
+
+async function checkAuth(api: ApiClient, apiKey: string | null): Promise<Check> {
+  try {
+    const me = await api.whoami();
+    return {
+      id: 'auth',
+      status: 'ok',
+      message: `authenticated as ${me.displayName} <${me.email}> (${me.mode})`,
+      details: { mode: me.mode, userId: me.userId, workspaces: me.memberships.length },
+    };
+  } catch (err) {
+    const hint =
+      apiKey === null
+        ? 'no key was used: set KNOWLEDGE_API_KEY or run knowledge init'
+        : err instanceof ApiError && err.status === 401
+          ? 'the key was refused (401); mint a new one or run knowledge init'
+          : err instanceof Error
+            ? err.message
+            : String(err);
+    return { id: 'auth', status: 'fail', message: hint, details: { status: err instanceof ApiError ? err.status : 0 } };
+  }
+}
+
+async function checkConnection(state: LiveState): Promise<Check> {
+  try {
+    const connection = await state.api.connection();
+    state.connection = connection;
+    state.skill = connection.skill;
+    return {
+      id: 'connection',
+      status: 'ok',
+      message: `${connection.serverName} → ${connection.url} (auth ${connection.authMode}, server ${connection.version}, ${connection.tools.length} tools)`,
+      details: {
+        serverName: connection.serverName,
+        url: connection.url,
+        authMode: connection.authMode,
+        oauth: connection.oauth,
+        version: connection.version,
+        skillStamp: connection.skill.stamp,
+        kitVersion: connection.skill.kitVersion,
+        tools: connection.tools.length,
+      },
+    };
+  } catch (err) {
+    return { id: 'connection', status: 'fail', message: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function checkKey(state: LiveState, apiKey: string | null): Promise<Check> {
+  if (!apiKey) {
+    return { id: 'key', status: 'skip', message: 'no key in use (development server?)' };
+  }
+  try {
+    const { keys } = await state.api.apiKeys();
+    const current = keys.find((k) => k.prefix && apiKey.startsWith(k.prefix));
+    if (!current) {
+      return { id: 'key', status: 'warn', message: 'the key in use is not listed among this account’s API keys' };
+    }
+    state.key = { prefix: current.prefix, scope: current.scope, workspaceId: current.workspaceId, toolsets: current.toolsets };
+    const pinned = current.workspaceId ? `pinned to workspace ${current.workspaceId}` : 'not pinned to a workspace';
+    return {
+      id: 'key',
+      status: current.workspaceId ? 'ok' : 'warn',
+      message: `key ${current.prefix}… (${current.scope}, ${pinned})`,
+      details: { prefix: current.prefix, scope: current.scope, workspaceId: current.workspaceId, toolsets: current.toolsets },
+    };
+  } catch (err) {
+    return { id: 'key', status: 'warn', message: `could not list API keys: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
+/** Memory availability (#1783) and whether the key is pinned the way memory hooks need. */
+function checkMemory(state: LiveState): Check {
+  const connection = state.connection;
+  if (!connection) return { id: 'memory', status: 'skip', message: 'connection unknown' };
+  const offered = connection.tools.filter((t) => t.toolset === 'memory').length;
+  const off = connection.notOffered.find((n) => n.toolset === 'memory');
+  const pinned = state.key?.workspaceId ?? null;
+  const details = { offered, notOffered: off?.reason ?? null, workspacePinned: pinned };
+  if (offered === 0) {
+    return {
+      id: 'memory',
+      status: 'warn',
+      message: `memory tools are not offered${off ? ` (${off.reason})` : ''}`,
+      details,
+    };
+  }
+  if (!pinned && state.key) {
+    return {
+      id: 'memory',
+      status: 'warn',
+      message: `memory tools offered (${offered}) but the key is not pinned to a workspace; memory hooks need a workspace-pinned key`,
+      details,
+    };
+  }
+  return { id: 'memory', status: 'ok', message: `memory tools offered (${offered})${pinned ? `, key pinned to ${pinned}` : ''}`, details };
+}
+
+function checkHarnesses(opts: DoctorOptions, state: LiveState): Check[] {
+  const checks: Check[] = [];
+  const entries = opts.cfg.installs.filter((e) => e.profile === opts.profileName);
+  const harnesses = new Set<string>(opts.harnessFilter ?? []);
+  for (const e of entries) harnesses.add(e.harness);
+  for (const harness of harnesses) {
+    const mine = entries.filter((e) => e.harness === harness);
+    if (mine.length === 0) {
+      checks.push({ id: `harness:${harness}`, status: 'warn', message: 'not installed (run knowledge install --harness ' + harness + ')' });
+      continue;
+    }
+    checks.push(...checkHarness(harness, mine, state, opts.env));
+  }
+  return checks;
+}
+
+function checkHarness(harness: string, entries: LedgerEntry[], state: LiveState, env: NodeJS.ProcessEnv): Check[] {
+  const out: Check[] = [];
+  const connection = state.connection;
+  for (const entry of entries.filter((e) => e.part === 'mcp')) {
+    out.push(checkMcpEntry(entry, connection, env));
+  }
+  const skills = entries.filter((e) => e.part === 'skills');
+  if (skills.length > 0) out.push(checkSkillsCheck(harness, skills, connection, env));
+  const kit = entries.filter((e) => e.part === 'kit');
+  if (kit.length > 0) out.push(checkKit(harness, kit, connection, env));
+  return out;
+}
+
+function absOf(entry: LedgerEntry, env: NodeJS.ProcessEnv): string | null {
+  try {
+    return absolutePlannedPath(entry.path, { env, repoRoot: entry.repoRoot });
+  } catch {
+    return null;
+  }
+}
+
+function readText(file: string | null): string | null {
+  if (!file) return null;
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function checkMcpEntry(entry: LedgerEntry, connection: McpConnectionInfo | undefined, env: NodeJS.ProcessEnv): Check {
+  const id = `mcp:${entry.harness}:${entry.scope}`;
+  const file = absOf(entry, env);
+  const text = readText(file);
+  if (text === null) return { id, status: 'fail', message: `${entry.path} is missing` };
+  const found = entry.action === 'upsert-toml' ? tomlEntryUrl(text, entry.marker) : jsonEntryUrl(text, entry.marker);
+  if (!found) return { id, status: 'fail', message: `no ${entry.marker} entry in ${entry.path}` };
+  if (!connection) return { id, status: 'skip', message: `${entry.path} has ${entry.marker} (server unknown)` };
+  if (found !== connection.url) {
+    return {
+      id,
+      status: 'fail',
+      message: `${entry.path} points at ${found}, the server is ${connection.url} (run knowledge install)`,
+      details: { installed: found, server: connection.url, path: entry.path },
+    };
+  }
+  return { id, status: 'ok', message: `${entry.path} → ${found}`, details: { path: entry.path, url: found } };
+}
+
+/** The `url`/`serverUrl` of the entry named `marker`, wherever in the JSON object it sits (max depth 3). */
+export function jsonEntryUrl(text: string, marker: string | null): string | null {
+  if (!marker) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const found = findEntry(parsed, marker, 3);
+  if (found === undefined) return null;
+  for (const key of ['url', 'serverUrl', 'server_url']) {
+    const value = (found as Record<string, unknown>)[key];
+    if (typeof value === 'string') return value;
+  }
+  return '';
+}
+
+function findEntry(value: unknown, marker: string, depth: number): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value) || depth < 0) return undefined;
+  const record = value as Record<string, unknown>;
+  if (marker in record) return record[marker];
+  for (const inner of Object.values(record)) {
+    const found = findEntry(inner, marker, depth - 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function tomlEntryUrl(text: string, marker: string | null): string | null {
+  if (!marker) return null;
+  let parsed: unknown;
+  try {
+    parsed = parseToml(text);
+  } catch {
+    return null;
+  }
+  // The table path ends in the marker: `mcp_servers.knowledge`.
+  const stack: [string, unknown][] = [['', parsed]];
+  while (stack.length) {
+    const [path, node] = stack.pop()!;
+    if (typeof node !== 'object' || node === null || Array.isArray(node)) continue;
+    const record = node as Record<string, unknown>;
+    if (path.split('.').pop() === marker && typeof record.url === 'string') return record.url;
+    for (const [k, v] of Object.entries(record)) stack.push([path ? `${path}.${k}` : k, v]);
+  }
+  return null;
+}
+
+const STACK_STAMP = new RegExp('<\\!--\\s*knowledge-skill-stack v\\d+ stamp ([0-9a-f]+):');
+const SINGLE_STAMP = /generated with stamp `([0-9a-f]+)`/;
+
+/** The stamp an installed skill file carries, whatever form (stack marker comment or single-skill line). */
+export function installedSkillStamp(text: string): string | null {
+  return STACK_STAMP.exec(text)?.[1] ?? SINGLE_STAMP.exec(text)?.[1] ?? null;
+}
+
+function checkSkillsCheck(harness: string, entries: LedgerEntry[], connection: McpConnectionInfo | undefined, env: NodeJS.ProcessEnv): Check {
+  const id = `skills:${harness}:${entries[0]!.scope}`;
+  const stamps = new Set<string>();
+  for (const entry of entries) {
+    const text = readText(absOf(entry, env));
+    if (text === null) return { id, status: 'fail', message: `${entry.path} is missing` };
+    const stamp = installedSkillStamp(text);
+    if (stamp) stamps.add(stamp);
+    else return { id, status: 'fail', message: `${entry.path} carries no skill stamp` };
+  }
+  if (!connection) return { id, status: 'skip', message: 'skill installed (server unknown)' };
+  const want = connection.skill.stamp;
+  const stale = [...stamps].filter((s) => s !== want);
+  if (stale.length > 0) {
+    return {
+      id,
+      status: 'fail',
+      message: `skill stamp ${stale.join(', ')} differs from the server's ${want} (run knowledge install)`,
+      details: { installed: [...stamps], server: want },
+    };
+  }
+  return { id, status: 'ok', message: `skill stamp ${want}`, details: { installed: [...stamps], server: want } };
+}
+
+const KIT_VERSION = /Knowledge capture kit v(\d+)/;
+
+function checkKit(harness: string, entries: LedgerEntry[], connection: McpConnectionInfo | undefined, env: NodeJS.ProcessEnv): Check {
+  const id = `kit:${harness}:${entries[0]!.scope}`;
+  for (const entry of entries) {
+    const text = readText(absOf(entry, env));
+    if (text === null) return { id, status: 'fail', message: `${entry.path} is missing` };
+    if (entry.path.endsWith('.sh')) {
+      const version = Number(KIT_VERSION.exec(text)?.[1] ?? NaN);
+      if (!connection) return { id, status: 'skip', message: `capture kit v${Number.isNaN(version) ? '?' : version} installed (server unknown)` };
+      const want = connection.skill.kitVersion;
+      if (version !== want) {
+        return {
+          id,
+          status: 'fail',
+          message: `capture kit v${Number.isNaN(version) ? '?' : version} installed, the server has v${want} (run knowledge install)`,
+          details: { installed: Number.isNaN(version) ? null : version, server: want },
+        };
+      }
+      return { id, status: 'ok', message: `capture kit v${version}`, details: { installed: version, server: want } };
+    }
+  }
+  return { id, status: 'ok', message: 'capture kit files present' };
+}

@@ -202,6 +202,7 @@ git log --oneline "$(git describe --tags --abbrev=0)..origin/dev"
 # 3. Move [Unreleased] to the new heading, date it, update the compare links,
 #    and bump the version surface listed in docs/versioning.md#known-drift:
 #      apps/api/src/config/version.ts   PRODUCT_VERSION = 'X.Y.Z'
+#      packages/cli/package.json        "version": "X.Y.Z"   (the one published package)
 #
 #    The bump travels by pull request like every other change — `dev` requires
 #    one plus a passing `check`, so pushing it straight to dev is rejected.
@@ -231,7 +232,12 @@ tree on `main`. Do not merge features into `dev` between steps 4 and 5 — the t
 should be the commit the promotion PR was reviewed as.
 
 Then watch the run: it builds both images sequentially, applies migrations, rolls
-out, and gates on loopback health plus the public endpoint.
+out, and gates on loopback health plus the public endpoint. The same tag also
+runs `publish-cli` in `deploy.yml`: it builds `packages/cli` and publishes
+`@knowledge/cli@X.Y.Z` to npm through trusted publishing (OIDC, no stored token)
+with provenance — a tag whose `packages/cli/package.json` is still on the old
+version publishes the old version, which is why step 3 bumps it beside
+`PRODUCT_VERSION`.
 
 ### Rollback
 

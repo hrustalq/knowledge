@@ -1,0 +1,441 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { HARNESS_IDS } from '@knowledge/setup/harness';
+import { main } from '../src/commands.js';
+import { configPath } from '../src/paths.js';
+import { Reporter } from '../src/report.js';
+import { KEY, startFixture, type Fixture } from './fixture.js';
+
+class Capture {
+  text = '';
+  write(chunk: string): boolean {
+    this.text += chunk;
+    return true;
+  }
+}
+
+interface Ran {
+  code: number;
+  out: string;
+  err: string;
+  json: Record<string, unknown> | null;
+}
+
+const dirs: string[] = [];
+
+function tempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  dirs.push(dir);
+  return dir;
+}
+
+/** A throwaway HOME and a git repository inside it (`.git` is all the CLI looks for). */
+function throwaway(): { home: string; repo: string; env: NodeJS.ProcessEnv } {
+  const root = tempDir('knowledge-cli-it-');
+  const home = path.join(root, 'home');
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+  return { home, repo, env: { HOME: home, PATH: process.env.PATH ?? '' } };
+}
+
+async function run(argv: string[], opts: { env: NodeJS.ProcessEnv; cwd: string; stdin?: string }): Promise<Ran> {
+  const out = new Capture();
+  const err = new Capture();
+  const json = argv.includes('--json');
+  const code = await main(argv, {
+    env: opts.env,
+    cwd: opts.cwd,
+    reporter: new Reporter(json, out as unknown as NodeJS.WritableStream, err as unknown as NodeJS.WritableStream),
+    interactive: false,
+    ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
+  });
+  let parsed: Record<string, unknown> | null = null;
+  if (json && out.text.trim()) parsed = JSON.parse(out.text) as Record<string, unknown>;
+  return { code, out: out.text, err: err.text, json: parsed };
+}
+
+function readJson(file: string): Record<string, unknown> {
+  return JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+}
+
+function driftedChecks(json: Record<string, unknown>, status: string): string[] {
+  const checks = json.checks as { id: string; status: string }[];
+  return checks.filter((c) => c.status === status).map((c) => c.id);
+}
+
+let fixture: Fixture;
+beforeAll(async () => {
+  fixture = await startFixture();
+});
+afterAll(async () => {
+  await fixture.close();
+});
+afterEach(() => {
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const ALL_HARNESSES = HARNESS_IDS.join(',');
+
+describe('cli install, doctor, uninstall', () => {
+  it('installs every harness at global scope, is idempotent, and reports skips with reasons', async () => {
+    const { home, repo, env } = throwaway();
+    // A file we did not write and a foreign skill folder: the CLI must not take either over.
+    fs.writeFileSync(
+      path.join(home, '.claude.json'),
+      `${JSON.stringify({ theme: 'dark', mcpServers: { other: { url: 'http://other.test' } } }, null, 2)}\n`,
+    );
+    fs.mkdirSync(path.join(home, '.agents/skills/knowledge-core'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.agents/skills/knowledge-core/SKILL.md'), 'someone else wrote this\n');
+
+    const first = await run(
+      [
+        'init',
+        '--url',
+        fixture.url,
+        '--harness',
+        ALL_HARNESSES,
+        '--mcp',
+        'global',
+        '--skills',
+        'global',
+        '--hooks',
+        'project',
+        '--skill',
+        'stack',
+        '--kit',
+        'yes',
+        '--api-key',
+        KEY,
+        '--yes',
+        '--json',
+      ],
+      { env, cwd: repo },
+    );
+    expect(first.code, first.err).toBe(0);
+    const report = first.json!;
+    expect(Object.keys(report)).toEqual(['profile', 'url', 'os', 'dryRun', 'server', 'harnesses', 'counts']);
+    expect(report.dryRun).toBe(false);
+    expect((report.server as { name: string; version: string }).name).toBe('knowledge');
+    expect((report.server as { version: string }).version).toBe('0.69.0');
+    const harnesses = report.harnesses as { harness: string; changes: { path: string; kind: string; reason?: string }[] }[];
+    expect(harnesses.map((h) => h.harness).sort()).toEqual([...HARNESS_IDS].sort());
+    expect((report.counts as { add: number }).add).toBeGreaterThan(0);
+
+    // The config is 0600 and stores the profile.
+    const file = configPath(env);
+    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    const cfg = readJson(file) as { version: number; profiles: { default: { url: string; harnesses: string[] } } };
+    expect(cfg.version).toBe(1);
+    expect(cfg.profiles.default.url).toBe(fixture.url);
+    expect(cfg.profiles.default.harnesses.length).toBe(HARNESS_IDS.length);
+
+    // Claude Code's MCP entry merged beside the person's own server; key-free env reference.
+    const claude = readJson(path.join(home, '.claude.json')) as {
+      theme: string;
+      mcpServers: Record<string, { url?: string; headers?: Record<string, string> }>;
+    };
+    expect(claude.theme).toBe('dark');
+    expect(claude.mcpServers.other).toEqual({ url: 'http://other.test' });
+    expect(claude.mcpServers.knowledge!.url).toBe(`${fixture.url}/v1/mcp`);
+
+    // The stack went to a skills directory, and the foreign folder was left alone with a reason.
+    expect(fs.existsSync(path.join(home, '.claude/skills/knowledge-core/SKILL.md'))).toBe(true);
+    const codex = harnesses.find((h) => h.harness === 'codex')!;
+    const foreign = codex.changes.find((c) => c.path === '~/.agents/skills/knowledge-core/SKILL.md');
+    expect(foreign).toMatchObject({ kind: 'skipped', reason: 'exists-not-ours' });
+    expect(fs.readFileSync(path.join(home, '.agents/skills/knowledge-core/SKILL.md'), 'utf8')).toBe('someone else wrote this\n');
+
+    // A second run changes nothing.
+    const second = await run(['install', '--json'], { env, cwd: repo });
+    expect(second.code, second.err).toBe(0);
+    expect(second.json!.counts).toMatchObject({ add: 0, replace: 0 });
+  });
+
+  it('installs project scope beside the repo: key-free MCP config committed, per-user skill excluded', async () => {
+    const { home, repo, env } = throwaway();
+    await run(['init', '--url', fixture.url, '--harness', 'claude-code,codex,cursor', '--mcp', 'global', '--skills', 'global', '--kit', 'no', '--api-key', KEY, '--yes'], {
+      env,
+      cwd: repo,
+    });
+    const project = await run(
+      ['install', '--harness', 'claude-code,codex,cursor', '--mcp', 'project', '--skills', 'project', '--hooks', 'project', '--kit', 'yes', '--json'],
+      { env, cwd: repo },
+    );
+    expect(project.code, project.err).toBe(0);
+
+    const mcp = readJson(path.join(repo, '.mcp.json')) as { mcpServers: { knowledge: Record<string, unknown> } };
+    expect(JSON.stringify(mcp)).toContain(fixture.url);
+    expect(fs.readFileSync(path.join(repo, '.mcp.json'), 'utf8')).not.toContain(KEY);
+
+    const skill = path.join(repo, '.claude/skills/knowledge-core/SKILL.md');
+    expect(fs.existsSync(skill)).toBe(true);
+    const exclude = fs.readFileSync(path.join(repo, '.git/info/exclude'), 'utf8');
+    expect(exclude).toContain('# knowledge CLI — per-user generated files (not for commit)');
+    expect(exclude).toContain('.claude/skills/knowledge-core/');
+    // The capture kit belongs to the repository: it is committable, never excluded.
+    expect(exclude).not.toContain('knowledge-capture');
+    expect(fs.existsSync(path.join(repo, '.claude/hooks/knowledge-capture.sh'))).toBe(true);
+    expect(fs.statSync(path.join(repo, '.claude/hooks/knowledge-capture.sh')).mode & 0o111).toBeGreaterThan(0);
+    const settings = readJson(path.join(repo, '.claude/settings.json')) as { hooks: { PostToolUse: { hooks: { command: string }[] }[] } };
+    expect(JSON.stringify(settings)).toContain('knowledge-capture.sh');
+    expect(home).toBeTruthy();
+  });
+
+  it('installs hooks globally for Claude Code only, pointing the hook at ~/.claude', async () => {
+    const { home, repo, env } = throwaway();
+    const notRepo = tempDir('knowledge-cli-norepo-');
+    const result = await run(
+      ['install', '--url', fixture.url, '--harness', 'claude-code,codex', '--mcp', 'global', '--skills', 'global', '--hooks', 'global', '--kit', 'yes', '--api-key', KEY, '--yes', '--json'],
+      { env, cwd: notRepo },
+    );
+    expect(result.code, result.err).toBe(0);
+    const harnesses = result.json!.harnesses as { harness: string; changes: { path: string; kind: string }[]; refused: { part: string; reason: string }[] }[];
+    const claude = harnesses.find((h) => h.harness === 'claude-code')!;
+    expect(claude.changes.some((c) => c.path === '~/.claude/hooks/knowledge-capture.sh' && c.kind === 'add')).toBe(true);
+    const settings = readJson(path.join(home, '.claude/settings.json')) as { hooks: { PostToolUse: { hooks: { command: string }[] }[] } };
+    expect(settings.hooks.PostToolUse[0]!.hooks[0]!.command).toContain('"$HOME"/.claude/hooks/knowledge-capture.sh edited');
+    expect(JSON.stringify(settings)).not.toContain('CLAUDE_PROJECT_DIR');
+    const codex = harnesses.find((h) => h.harness === 'codex')!;
+    expect(codex.refused).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ part: 'hooks', scope: 'global', reason: 'no-global-hooks' }),
+        expect.objectContaining({ part: 'kit', scope: 'global', reason: 'no-global-hooks' }),
+      ]),
+    );
+    expect(repo).toBeTruthy();
+  });
+
+  it('doctor reports drift and a reinstall fixes it; uninstall takes back only what we wrote', async () => {
+    const { home, repo, env } = throwaway();
+    fs.writeFileSync(
+      path.join(home, '.claude.json'),
+      `${JSON.stringify({ theme: 'dark', mcpServers: { other: { url: 'http://other.test' } } }, null, 2)}\n`,
+    );
+    await run(
+      ['init', '--url', fixture.url, '--harness', 'claude-code,cursor', '--mcp', 'global', '--skills', 'global', '--hooks', 'project', '--kit', 'yes', '--api-key', KEY, '--yes'],
+      { env, cwd: repo },
+    );
+
+    const healthy = await run(['doctor', '--json'], { env, cwd: repo });
+    expect(healthy.code, healthy.out).toBe(0);
+    expect(healthy.json!.ok).toBe(true);
+
+    // Drift 1: the installed MCP entry points at another URL.
+    const claudeFile = path.join(home, '.claude.json');
+    const drifted = readJson(claudeFile) as { mcpServers: Record<string, { url?: string }> };
+    drifted.mcpServers.knowledge!.url = 'https://elsewhere.test/v1/mcp';
+    fs.writeFileSync(claudeFile, `${JSON.stringify(drifted, null, 2)}\n`);
+    const afterUrlDrift = await run(['doctor', '--json'], { env, cwd: repo });
+    expect(afterUrlDrift.code).toBe(1);
+    expect(driftedChecks(afterUrlDrift.json!, 'fail')).toContain('mcp:claude-code:global');
+
+    // Drift 2: the installed skill carries an older stamp.
+    const skillFile = path.join(home, '.claude/skills/knowledge-core/SKILL.md');
+    fs.writeFileSync(skillFile, fs.readFileSync(skillFile, 'utf8').replace(fixture.state.stamp, 'deadbeef0000'));
+
+    // Drift 3: the installed capture kit is an older version.
+    const kitFile = path.join(repo, '.claude/hooks/knowledge-capture.sh');
+    fs.writeFileSync(kitFile, fs.readFileSync(kitFile, 'utf8').replace('v5', 'v4'));
+
+    const afterAllDrift = await run(['doctor', '--json'], { env, cwd: repo });
+    expect(afterAllDrift.code).toBe(1);
+    const fails = driftedChecks(afterAllDrift.json!, 'fail');
+    expect(fails).toEqual(expect.arrayContaining(['mcp:claude-code:global', 'skills:claude-code:global', 'kit:claude-code:project']));
+
+    const fix = await run(['install', '--json'], { env, cwd: repo });
+    expect(fix.code, fix.err).toBe(0);
+    expect((fix.json!.counts as { replace: number }).replace).toBeGreaterThanOrEqual(3);
+    const fixed = await run(['doctor', '--json'], { env, cwd: repo });
+    expect(fixed.code, fixed.out).toBe(0);
+
+    // Uninstall: only what we wrote goes; the person's own entries and files stay.
+    const removed = await run(['uninstall', '--json'], { env, cwd: repo });
+    expect(removed.code, removed.err).toBe(0);
+    expect((removed.json!.removed as string[]).length).toBeGreaterThan(0);
+    expect(fs.existsSync(configPath(env))).toBe(false);
+    const claudeAfter = readJson(claudeFile) as { theme: string; mcpServers: Record<string, unknown> };
+    expect(claudeAfter.theme).toBe('dark');
+    expect(claudeAfter.mcpServers.other).toEqual({ url: 'http://other.test' });
+    expect(claudeAfter.mcpServers.knowledge).toBeUndefined();
+    expect(fs.existsSync(path.join(home, '.claude/skills/knowledge-core/SKILL.md'))).toBe(false);
+    expect(fs.existsSync(path.join(repo, '.claude/hooks/knowledge-capture.sh'))).toBe(false);
+    const settings = readJson(path.join(repo, '.claude/settings.json')) as { hooks?: { PostToolUse?: unknown[] } };
+    expect(JSON.stringify(settings)).not.toContain('knowledge-capture.sh');
+    const excludeAfter = path.join(repo, '.git/info/exclude');
+    expect(fs.existsSync(excludeAfter) ? fs.readFileSync(excludeAfter, 'utf8') : '').not.toContain('.claude/skills/knowledge-core/');
+    expect(fs.existsSync(path.join(repo, '.mcp.json'))).toBe(false);
+  });
+
+  it('--keep-config leaves the profile behind after uninstall', async () => {
+    const { repo, env } = throwaway();
+    await run(['init', '--url', fixture.url, '--harness', 'claude-code', '--mcp', 'global', '--skills', 'global', '--kit', 'no', '--api-key', KEY, '--yes'], {
+      env,
+      cwd: repo,
+    });
+    const out = await run(['uninstall', '--keep-config', '--json'], { env, cwd: repo });
+    expect(out.code, out.err).toBe(0);
+    expect(out.json!.config).toBe('kept');
+    expect(fs.existsSync(configPath(env))).toBe(true);
+  });
+
+  it('--dry-run resolves everything and writes nothing, not even the config', async () => {
+    const { home, repo, env } = throwaway();
+    const out = await run(
+      ['init', '--url', fixture.url, '--harness', 'claude-code', '--mcp', 'global', '--skills', 'global', '--kit', 'no', '--api-key', KEY, '--yes', '--dry-run', '--json'],
+      { env, cwd: repo },
+    );
+    expect(out.code, out.err).toBe(0);
+    expect(out.json!.dryRun).toBe(true);
+    expect((out.json!.counts as { add: number }).add).toBeGreaterThan(0);
+    expect(fs.existsSync(path.join(home, '.config'))).toBe(false);
+    expect(fs.existsSync(path.join(home, '.claude.json'))).toBe(false);
+  });
+});
+
+describe('cli knowledge scope and auth', () => {
+  it('pins the key when a workspace is chosen, and stores the pinned key', async () => {
+    const { repo, env } = throwaway();
+    const before = fixture.state.createdKeys.length;
+    const out = await run(
+      [
+        'init',
+        '--url',
+        fixture.url,
+        '--harness',
+        'claude-code',
+        '--mcp',
+        'global',
+        '--skills',
+        'global',
+        '--kit',
+        'no',
+        '--knowledge',
+        'project',
+        '--workspace',
+        fixture.state.workspaceId,
+        '--project',
+        fixture.state.projectId,
+        '--api-key',
+        KEY,
+        '--yes',
+        '--json',
+      ],
+      { env, cwd: repo },
+    );
+    expect(out.code, out.err).toBe(0);
+    expect(fixture.state.createdKeys.length).toBe(before + 1);
+    const created = fixture.state.createdKeys[fixture.state.createdKeys.length - 1]!;
+    expect(created.workspaceId).toBe(fixture.state.workspaceId);
+
+    const cfg = readJson(configPath(env)) as { profiles: { default: { apiKey: string; workspaceId: string; projectId: string } } };
+    expect(cfg.profiles.default.apiKey).toBe(created.apiKey);
+    expect(cfg.profiles.default.workspaceId).toBe(fixture.state.workspaceId);
+    expect(cfg.profiles.default.projectId).toBe(fixture.state.projectId);
+
+    const doctor = await run(['doctor', '--json'], { env, cwd: repo });
+    expect(doctor.code, doctor.out).toBe(0);
+    const key = (doctor.json!.checks as { id: string; status: string }[]).find((c) => c.id === 'key')!;
+    expect(key.status).toBe('ok');
+  });
+
+  it('refuses to pin a key that came from the environment, and never persists it', async () => {
+    const { repo, env } = throwaway();
+    const out = await run(
+      ['init', '--url', fixture.url, '--harness', 'claude-code', '--knowledge', 'workspace', '--workspace', fixture.state.workspaceId, '--yes'],
+      { env: { ...env, KNOWLEDGE_API_KEY: KEY }, cwd: repo },
+    );
+    expect(out.code).toBe(1);
+    expect(out.err).toContain('KNOWLEDGE_API_KEY is not pinned to a workspace');
+    expect(fs.existsSync(configPath(env))).toBe(false);
+  });
+
+  it('uses KNOWLEDGE_URL / KNOWLEDGE_API_KEY without storing them', async () => {
+    const { repo, env } = throwaway();
+    const out = await run(
+      ['init', '--harness', 'claude-code', '--mcp', 'global', '--skills', 'global', '--kit', 'no', '--yes', '--json'],
+      { env: { ...env, KNOWLEDGE_URL: fixture.url, KNOWLEDGE_API_KEY: KEY }, cwd: repo },
+    );
+    expect(out.code, out.err).toBe(0);
+    const cfg = readJson(configPath(env)) as { profiles: { default: { url: string; apiKey?: string } } };
+    expect(cfg.profiles.default.url).toBe(fixture.url);
+    expect(cfg.profiles.default.apiKey).toBeUndefined();
+  });
+
+  it('refuses an unknown harness and an unknown auth mode', async () => {
+    const { repo, env } = throwaway();
+    const unknownHarness = await run(['init', '--url', fixture.url, '--harness', 'not-a-client', '--api-key', KEY, '--yes'], { env, cwd: repo });
+    expect(unknownHarness.code).toBe(2);
+    expect(unknownHarness.err).toContain('unknown harness');
+    const unknownAuth = await run(['init', '--url', fixture.url, '--harness', 'claude-code', '--auth', 'magic', '--yes'], { env, cwd: repo });
+    expect(unknownAuth.code).toBe(2);
+    expect(unknownAuth.err).toContain('--auth must be one of');
+  });
+});
+
+describe('cli config, profile and version', () => {
+  it('manages profiles through config and the profile alias', async () => {
+    const { repo, env } = throwaway();
+    await run(['init', '--url', fixture.url, '--harness', 'claude-code', '--mcp', 'global', '--skills', 'global', '--kit', 'no', '--api-key', KEY, '--yes'], {
+      env,
+      cwd: repo,
+    });
+    const pathOut = await run(['config', 'path'], { env, cwd: repo });
+    expect(pathOut.out.trim()).toBe(configPath(env));
+
+    const set = await run(['profile', 'set', 'workspaceId', fixture.state.workspaceId], { env, cwd: repo });
+    expect(set.code, set.err).toBe(0);
+    const get = await run(['config', 'get', 'workspaceId'], { env, cwd: repo });
+    expect(get.out.trim()).toBe(fixture.state.workspaceId);
+
+    const setKey = await run(['config', 'set', 'apiKey', 'kn_newkey_123456'], { env, cwd: repo });
+    expect(setKey.code, setKey.err).toBe(0);
+    const masked = await run(['config', 'get', 'apiKey', '--json'], { env, cwd: repo });
+    expect((masked.json!.value as string).startsWith('kn_newke')).toBe(true);
+    expect(masked.out).not.toContain('kn_newkey_123456');
+
+    const list = await run(['config', 'list', '--json'], { env, cwd: repo });
+    expect(list.json!.activeProfile).toBe('default');
+    const profiles = list.json!.profiles as { name: string; url: string; apiKeyPrefix: string }[];
+    expect(profiles[0]).toMatchObject({ name: 'default', url: fixture.url });
+    expect(profiles[0]!.apiKeyPrefix).not.toContain('kn_newkey_123456');
+
+    // A second profile for another deployment, then switching back.
+    const cfg = readJson(configPath(env)) as { profiles: Record<string, unknown>; activeProfile: string; installs: unknown[]; version: number };
+    cfg.profiles.work = { url: 'https://work.test' };
+    fs.writeFileSync(configPath(env), `${JSON.stringify(cfg, null, 2)}\n`);
+    const use = await run(['config', 'use', 'work'], { env, cwd: repo });
+    expect(use.code, use.err).toBe(0);
+    expect((readJson(configPath(env)) as { activeProfile: string }).activeProfile).toBe('work');
+    const bad = await run(['config', 'use', 'nope'], { env, cwd: repo });
+    expect(bad.code).toBe(1);
+    const badAction = await run(['config', 'frobnicate'], { env, cwd: repo });
+    expect(badAction.code).toBe(1);
+  });
+
+  it('--version reports the CLI and the server product version', async () => {
+    const { repo, env } = throwaway();
+    const bare = await run(['--version'], { env, cwd: repo });
+    expect(bare.code).toBe(0);
+    expect(bare.out.split('\n')[0]).toMatch(/^knowledge \d+\.\d+\.\d+/);
+    expect(bare.out).toContain('server not configured');
+
+    await run(['init', '--url', fixture.url, '--harness', 'claude-code', '--mcp', 'global', '--skills', 'global', '--kit', 'no', '--api-key', KEY, '--yes'], {
+      env,
+      cwd: repo,
+    });
+    const version = await run(['version', '--json'], { env, cwd: repo });
+    const doc = version.json as { cli: string; server: { url: string; version: string } };
+    expect(doc.server.version).toBe('0.69.0');
+    expect(doc.server.url).toBe(fixture.url);
+  });
+
+  it('hook runs the runtime and exits 0 with empty output for an event with no handler', async () => {
+    const { repo, env } = throwaway();
+    const out = await run(['hook', 'session-start'], { env, cwd: repo, stdin: '{"session_id":"s-1"}' });
+    expect(out.code).toBe(0);
+    expect(out.out).toBe('');
+  });
+});

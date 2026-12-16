@@ -362,7 +362,7 @@ else.
 git switch -c chore/release-vX.Y.Z origin/dev
 ```
 
-Two edits, and only these two:
+Three edits, and only these three:
 
 1. `CHANGELOG.md` — `## [Unreleased]` becomes `## [X.Y.Z] — YYYY-MM-DD`. Do not
    leave an empty `[Unreleased]` heading behind. Update the link block at the
@@ -370,10 +370,13 @@ Two edits, and only these two:
    `[X.Y.Z]: compare/v<prev>...vX.Y.Z`.
 2. `apps/api/src/config/version.ts` — `export const PRODUCT_VERSION = 'X.Y.Z'`
    (Swagger and the MCP server both read it).
+3. `packages/cli/package.json` — `"version": "X.Y.Z"`, the one published package
+   (`@knowledge/cli`, #1781). The tag's `publish-cli` job refuses to publish when
+   it disagrees with the tag.
 
-That source file is the known drift listed in
+Those source files are the known drift listed in
 `docs/versioning.md#known-drift`; every other package stays at `0.0.0` on
-purpose, because nothing here is published and per-package semver would be
+purpose, because nothing else here is published and per-package semver would be
 bookkeeping nobody reads. The authoritative version is the git tag.
 
 Commit as `chore(release): vX.Y.Z`, push, `gh pr create --base dev`, wait for
@@ -444,6 +447,12 @@ image is serving**:
 curl -s https://knowledge.hrustalq.dev/api/docs-json |
   node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{
     const j=JSON.parse(s); console.log('deployed:', j.info?.version)})"
+```
+
+Then the published package, on the same tag (`publish-cli` in `deploy.yml`):
+
+```bash
+npm view @knowledge/cli version   # must be X.Y.Z
 ```
 
 If that does not print the version you just tagged, the deploy did not take

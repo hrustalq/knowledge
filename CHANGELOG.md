@@ -17,6 +17,17 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **`@knowledge/cli` — a re-runnable installer and checker for every AI client.** `npx @knowledge/cli init`
+  (or the interactive wizard) connects a deployment to Claude Code, Codex, Antigravity, Gemini CLI, Qwen Code,
+  Kimi Code, DeepSeek Harness, pi, Oh My Pi, Hermes, Cursor, VS Code, Claude Desktop, Windsurf, opencode and Zed
+  on macOS, Linux and Windows, writing the same files the API's curl installers render — or a key-free project
+  config in the repository. `knowledge install` is idempotent and prints what it added, replaced, left unchanged
+  or skipped (with the harness's reason); `knowledge doctor` checks the config, server, key scope, MCP entry,
+  skill stamp and capture kit version and exits non-zero for CI; `knowledge uninstall` removes only what the CLI
+  wrote; `knowledge config` / `profile` manages named server profiles in `~/.config/knowledge/config.json`
+  (mode 0600); `knowledge hook <event>` is the runtime harness hook entries call; `--dry-run` writes nothing and
+  `--json` is one stable document. Browser sign-in hands the key back through a loopback callback on the
+  deployment's Connect page. (#1781)
 - **Connect AI supports Google Antigravity (2.0).** The wizard and installers know its global
   `~/.gemini/config/mcp_config.json` and project `.agents/mcp_config.json` MCP config, the
   `~/.agents/skills` / `.agents/skills` skill stack, its workspace and global `hooks.json`, and its `/mcp`
@@ -24,6 +35,14 @@ in the pull request that introduces them — see
   holds a key inline (or signs in) and a project config is refused with that reason; Codex hooks are
   offered only at project scope. The connect/install logic moves into the shared `@knowledge/setup`
   package with OS-aware plans and POSIX/PowerShell emitters. (#1780)
+
+### Operations
+
+- **`@knowledge/cli` is published to public npm on every `v*` tag** by the new `publish-cli` job in
+  `deploy.yml` (npm trusted publishing via OIDC, `--provenance`, no stored token). Before the first release
+  that carries it, the package's trusted publisher must be configured on npmjs.com for
+  `hrustalq/knowledge` + workflow `deploy.yml`. The release PR now also bumps `packages/cli/package.json`
+  beside `PRODUCT_VERSION`. (#1781)
 
 ## [0.69.0] — 2026-12-16
 

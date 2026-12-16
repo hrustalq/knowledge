@@ -71,6 +71,18 @@ make dev     # infra + api :3000 + web :5173 + admin :5174 (open :5173/admin) + 
 - Admin: <http://localhost:5173/admin> (the web app proxies `/admin` to the admin app on `:5174`)
 - Full setup guide: [configuration.md](configuration.md)
 
+## Connecting an AI client
+
+```bash
+npx @knowledge/cli init     # wizard: server, key, knowledge scope, clients and scopes, then install
+npx @knowledge/cli doctor   # is the connection still right? (--json for CI)
+```
+
+The CLI (`@knowledge/cli`, binary `knowledge`) writes the same files the Connect AI page's curl
+installers render — natively on macOS, Linux and Windows — keeps a profile and an install ledger in
+`~/.config/knowledge/config.json` (0600), and can take back exactly what it wrote. Record:
+[docs/features/93-cli.md](docs/features/93-cli.md).
+
 ## Documentation
 
 | Document | Answers |

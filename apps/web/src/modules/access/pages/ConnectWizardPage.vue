@@ -31,6 +31,7 @@ import { Skeleton } from '@knowledge/ui/skeleton'
 import { api, fetchApi } from '@/shared/api/queries'
 import { ownPath } from '@/shared/utils/own-path'
 import {
+  cliCallbackOf,
   CONNECT_ROLES,
   CONNECT_WORKFLOWS,
   hasPreferences,
@@ -38,6 +39,7 @@ import {
   KEY_ENV,
   mcpClients,
   scopeFor,
+  sendKeyToCli,
   skillStackInstallCommand,
   stepsFor,
   toolsetsFor,
@@ -110,8 +112,19 @@ const workflows = computed<ConnectWorkflow[]>({
 })
 const keyMode = ref<'new' | 'existing'>('new')
 /** How a client that can sign in will (#1371): the browser unless the person picks a key. */
-const signIn = ref<'oauth' | 'key'>('oauth')
+const signIn = ref<'oauth' | 'key'>(cliCallbackOf(route.query) ? 'key' : 'oauth')
 const fresh = ref<{ key: ApiKeyInfo; apiKey: string } | null>(null)
+/**
+ * `knowledge init --auth browser` (#1781): the CLI waits on a loopback callback
+ * for the key this page mints. It is posted the moment a key exists; if the
+ * callback is unreachable the key stays on screen for the paste fallback.
+ */
+const cliCallback = computed(() => cliCallbackOf(route.query))
+const cliHandoff = ref<'idle' | 'sent' | 'failed'>('idle')
+watch(fresh, async (value) => {
+  if (!value || !cliCallback.value) return
+  cliHandoff.value = (await sendKeyToCli(cliCallback.value, value.apiKey)) ? 'sent' : 'failed'
+})
 const skillFormat = ref<'single' | 'stack'>('single')
 const kit = ref<'yes' | 'no'>('yes')
 /** Where the server is registered: per user, or in the repository's committable config (#1348). */
@@ -412,6 +425,15 @@ const help = computed(() => [
           </p>
           <p v-else-if="step === 'configure'" class="kn-measure text-sm text-muted-foreground">
             {{ t('connect.wizard.configure.hint', { client: client?.name ?? '' }) }}
+          </p>
+          <p v-if="cliCallback" role="status" class="kn-measure text-xs text-muted-foreground">
+            {{
+              cliHandoff === 'sent'
+                ? t('connect.wizard.cli.sent')
+                : cliHandoff === 'failed'
+                  ? t('connect.wizard.cli.failed')
+                  : t('connect.wizard.cli.waiting')
+            }}
           </p>
         </header>
 

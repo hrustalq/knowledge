@@ -15,6 +15,30 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Breaking
+
+- **A memory bank's graph entities and memory-tool files are no longer served by the
+  web routes.** `GET /v1/memory/banks/:id/entities`,
+  `DELETE …/entities/:entityId`, `DELETE …/relations/:relationId`,
+  `GET /v1/memory/banks/:id/files`, `GET …/files/:fileId` and
+  `DELETE …/files/:fileId` are gone, with their response types. `HTTP`
+  **Migration:** read a bank through `GET /v1/memory/banks/:id/memories` — an item
+  that is a chunk of a memory-tool file still names its file — and create, delete
+  or reflect through the rest of `/v1/memory/banks/:id/…` or the MCP `memory`
+  toolset. (#1765)
+
+### Changed
+
+- **The memory pages read only the native API, and doc 80 describes the native
+  memory.** Settings → Memory banks no longer mentions a compatible client or a
+  memory-tool handler: it shows the memory API base URL, the platform MCP server
+  (`POST /v1/mcp`, the `memory` toolset) and the `mcp-remote` config for
+  stdio-only clients. A bank's page has four tabs over `/v1/memory` — memories,
+  directives, mental models and settings (profile, resolved settings, recent
+  operations) — and no entities or files tab; a chunk of a memory-tool file shows
+  its file and is deleted with it. No env var, no migration, no manual step.
+  (#1765)
+
 ### Added
 
 - **Everything a memory bank keeps is reachable over this platform's own API.**

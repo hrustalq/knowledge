@@ -58,11 +58,11 @@ import { MemoryApiService } from './memory-api.service.js';
  * on the bank routes, the body's `workspaceId` on create); a bank bound to a
  * project the caller cannot see is a 404 from `MemoryWebService.bankFor`.
  * Every write is audited (`@MemoryAudit`), and every route is in the OpenAPI
- * document and the generated client — unlike the Hindsight-shaped routes,
- * which are excluded until #1766 deletes them.
+ * document and the generated client — unlike the legacy wire routes, which are
+ * excluded until #1766 deletes them.
  *
- * The bank list, a bank's memories/entities/files, bind, delete and promote
- * stay on `MemoryWebController`: same prefix, same rules.
+ * The bank list, a bank's memories, bind, delete and promote stay on
+ * `MemoryWebController`: same prefix, same rules.
  */
 @ApiTags('memory')
 @Feature('memory')

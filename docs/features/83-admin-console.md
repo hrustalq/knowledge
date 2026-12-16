@@ -99,8 +99,8 @@ on its own, so a down Redis still shows the stores.
 
 `GET /healthz` (`AppController`, `@Public()`, excluded from the OpenAPI document) answers `{ "status": "ok" }`
 and touches no store: it is liveness, so a down dependency never restarts the pod, and it tells a stranger
-nothing. Not `/health`: that path is the Hindsight memory wire's ([80](80-memory-banks.md)), which also pins
-`/health/live` and `/health/ready` as 404s. Pointing the k3s probes at it is a homelab change ([#1274](https://github.com/hrustalq/knowledge/issues/1274)).
+nothing. Not `/health`: that path belongs to the memory wire ([80](80-memory-banks.md)), which also pins
+`/health/live` and `/health/ready` as 404s. Pointing the k3s probes at `/healthz` is a homelab change ([#1274](https://github.com/hrustalq/knowledge/issues/1274)).
 
 The page polls every 10 s while the tab is visible. Status is a 6px dot plus a word in the panel ramp (tip up,
 caution down or failed, warning late), never emerald/amber/red, which the indexing dot owns. The ramp moved

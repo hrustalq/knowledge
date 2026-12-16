@@ -34,7 +34,7 @@ const NAV_LABEL: Record<WorkspaceFeature, string> = {
   git: 'features.names.git',
   // Reached from "Add page", not the nav.
   sources: 'features.names.sources',
-  // No page: agents reach it over the Hindsight API.
+  // No nav row: Settings → Memory banks and the memory API, not a feature page.
   memory: 'features.names.memory',
 }
 

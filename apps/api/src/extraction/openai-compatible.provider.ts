@@ -11,6 +11,7 @@ import type {
 } from './relation-extractor.provider.js';
 import { AiUsageService, estimateTokens, type AiUsageTokens } from '../ai/ai-usage.service.js';
 import { providerFetch } from '../ai/provider-endpoint.js';
+import { providerHeaders } from '../ai/provider-headers.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 
 /**
@@ -71,7 +72,18 @@ export class OpenAICompatibleExtractor implements RelationExtractor {
      * (GHSA-7hf4-5chc-29gr).
      */
     private readonly privateOk = true,
-  ) {}
+    /**
+     * The provider kind this endpoint came from, which decides the headers an
+     * inference call needs besides the key (OpenCode Go's session id, #1788).
+     * Null for the operator's env-configured extractor.
+     */
+    provider: string | null = null,
+  ) {
+    this.headers = providerHeaders(provider);
+  }
+
+  /** Built once with the instance, so the session id is stable across its calls. */
+  private readonly headers: Record<string, string>;
 
   async extract(
     input: { documentTitle: string; chunks: ExtractionChunk[] } & ExtractionTuning & ExtractionBilling,
@@ -132,6 +144,7 @@ export class OpenAICompatibleExtractor implements RelationExtractor {
         headers: {
           'Content-Type': 'application/json',
           ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),
+          ...this.headers,
         },
         body: JSON.stringify({
           model: this.model,

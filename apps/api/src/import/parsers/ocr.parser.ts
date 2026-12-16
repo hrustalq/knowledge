@@ -13,6 +13,7 @@ import {
 } from './parser.types.js';
 import { t } from '../../i18n/t.js';
 import { providerFetch } from '../../ai/provider-endpoint.js';
+import { providerHeaders } from '../../ai/provider-headers.js';
 
 // The prompt now lives on the `transcriber` agent (docs/features/20), so an
 // admin can adapt it to their documents. It is still deliberately NOT localized
@@ -69,6 +70,8 @@ export class OcrParser implements DocumentParser {
       apiKey: resolved.apiKey || 'unset',
       baseURL: resolved.baseUrl || undefined,
       timeout: Math.max(resolved.timeoutMs, 60_000),
+      // The provider kind's own headers (OpenCode Go's session id, #1788).
+      defaultHeaders: providerHeaders(resolved.provider),
       fetch: providerFetch(resolved.privateOk),
     });
 

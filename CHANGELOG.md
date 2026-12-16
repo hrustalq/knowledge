@@ -36,6 +36,13 @@ in the pull request that introduces them — see
   offered only at project scope. The connect/install logic moves into the shared `@knowledge/setup`
   package with OS-aware plans and POSIX/PowerShell emitters. (#1780)
 
+### Fixed
+
+- **Relation extraction and image import no longer fail on an OpenCode Go workspace.** Every model
+  call they make now carries the provider's session header, so indexing a document extracts its
+  relations and importing an image transcribes it instead of the endpoint refusing the request as
+  unroutable; OpenCode also receives a client User-Agent instead of the SDK's. (#1788)
+
 ### Operations
 
 - **`@knowledge/cli` is published to public npm on every `v*` tag** by the new `publish-cli` job in

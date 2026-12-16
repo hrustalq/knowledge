@@ -68,6 +68,12 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **AI provider settings support OpenCode API and OpenCode Go as provider kinds.**
+  Both are OpenAI-compatible chat endpoints in `PROVIDER_DEFAULTS` (base URL and a
+  default model), selectable in the add-provider dialog with the base URL and model
+  prefilled, and listed by model discovery with prices where they are sent. Choosing
+  OpenCode Go sends the `x-opencode-session` header its inference calls require.
+  (#1761)
 - **Fetch a provider's models and prices before saving the provider.** The add-provider
   dialog's **Fetch models** asks the connection as typed — kind, base URL and API key —
   and lists what it serves; picking a model from the searchable list fills the code.

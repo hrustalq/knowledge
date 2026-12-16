@@ -428,13 +428,13 @@ export const envSchema = z.object({
 
   /**
    * Feature 09 AI assistant (docs/features/09) — 'none' disables the LLM endpoints.
-   * All non-none providers use the official `openai` SDK. `deepseek` and
-   * `gen-api` are named shorthands that only pre-fill BASE_URL/MODEL from
-   * PROVIDER_DEFAULTS — https://api.deepseek.com and
-   * https://proxy.gen-api.ru/v1 respectively. gen-api.ru is an aggregator, so
-   * one credential reaches GPT, Claude and Gemini models by id.
+   * All non-none providers use the official `openai` SDK. `deepseek`,
+   * `gen-api`, `opencode` and `opencode-go` are named shorthands that only
+   * pre-fill BASE_URL/MODEL from PROVIDER_DEFAULTS. gen-api.ru is an
+   * aggregator, so one credential reaches GPT, Claude and Gemini models by id;
+   * the opencode kinds dial OpenCode's OpenAI-compatible inference endpoints.
    */
-  ASSISTANT_PROVIDER: z.enum(['none', 'openai-compatible', 'deepseek', 'gen-api']).default('none'),
+  ASSISTANT_PROVIDER: z.enum(['none', 'openai-compatible', 'deepseek', 'gen-api', 'opencode', 'opencode-go']).default('none'),
   ASSISTANT_BASE_URL: z.string().optional().default(''),
   ASSISTANT_MODEL: z.string().optional().default(''),
   ASSISTANT_API_KEY: z.string().optional().default(''),

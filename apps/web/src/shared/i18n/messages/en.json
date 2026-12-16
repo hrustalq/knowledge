@@ -3242,6 +3242,8 @@
       "addLabel": "Add a domain"
     },
     "openaiCompatible": "OpenAI-compatible",
+    "opencode": "OpenCode API",
+    "opencodeGo": "OpenCode Go",
     "noActivityDays": "No assistant activity in the last {n} day. | No assistant activity in the last {n} days.",
     "peak": "peak {value}",
     "tokensChartLabel": "Tokens per day over the last {n} days, peak {peak}",

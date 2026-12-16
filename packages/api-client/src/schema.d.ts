@@ -10914,7 +10914,7 @@ export interface components {
             /** Format: uuid */
             workspaceId: string;
             /** @enum {string|null} */
-            provider?: "none" | "openai-compatible" | "deepseek" | "gen-api" | null;
+            provider?: "none" | "openai-compatible" | "deepseek" | "gen-api" | "opencode" | "opencode-go" | null;
             /** @example https://api.deepseek.com */
             baseUrl?: string | null;
             /** @example deepseek-chat */
@@ -11017,7 +11017,7 @@ export interface components {
             /** @example DeepSeek prod */
             name: string;
             /** @enum {string} */
-            provider: "openai-compatible" | "deepseek" | "gen-api";
+            provider: "openai-compatible" | "deepseek" | "gen-api" | "opencode" | "opencode-go";
             /** @example https://api.deepseek.com */
             baseUrl?: string | null;
             /** @description Write-only credential; null clears it */
@@ -11049,7 +11049,7 @@ export interface components {
         UpdateAiProviderDto: {
             name?: string;
             /** @enum {string} */
-            provider?: "openai-compatible" | "deepseek" | "gen-api";
+            provider?: "openai-compatible" | "deepseek" | "gen-api" | "opencode" | "opencode-go";
             baseUrl?: string | null;
             /** @description Write-only; omit to keep, null to clear */
             apiKey?: string | null;
@@ -11070,7 +11070,7 @@ export interface components {
              * @description Ask the connection the admin is typing, before it is saved (#1760). Ignored when providerId is given.
              * @enum {string}
              */
-            provider?: "openai-compatible" | "deepseek" | "gen-api";
+            provider?: "openai-compatible" | "deepseek" | "gen-api" | "opencode" | "opencode-go";
             /** @description With provider: the base URL typed. Empty means the provider default. */
             baseUrl?: string | null;
             /** @description With provider: a key for this one call only — never stored, returned or logged. */
@@ -14397,9 +14397,9 @@ export interface components {
         /** @enum {string} */
         AiPluginTransport: "streamable-http" | "sse";
         /** @enum {string} */
-        AiProvider: "none" | "openai-compatible" | "deepseek" | "gen-api";
+        AiProvider: "none" | "openai-compatible" | "deepseek" | "gen-api" | "opencode" | "opencode-go";
         /** @enum {string} */
-        AiProviderKind: "openai-compatible" | "deepseek" | "gen-api";
+        AiProviderKind: "openai-compatible" | "deepseek" | "gen-api" | "opencode" | "opencode-go";
         /** @enum {string} */
         AiProviderStatus: "unknown" | "ok" | "error";
         AiProviderSummary: {

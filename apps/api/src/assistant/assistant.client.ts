@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   Injectable,
   Logger,
@@ -73,6 +74,12 @@ export function withLocaleDirective(
 
 /** How many distinct provider configurations keep a live SDK instance. */
 const CLIENT_CACHE_MAX = 32;
+
+/**
+ * OpenCode Go routes an inference call and keys its prompt cache by this
+ * header; without it the endpoint answers 400 MissingSessionID (#1761).
+ */
+const OPENCODE_GO_SESSION_HEADER = 'x-opencode-session';
 
 /** More than any admin will read: a limit on what one upstream answer can put in a response. */
 const MODEL_LIST_MAX = 2_000;
@@ -300,10 +307,14 @@ export class AssistantClient {
   constructor(private readonly usage: AiUsageService) {}
 
   /**
-   * One SDK instance per distinct (endpoint, credential, timeout). Bounded so
-   * a workspace churning its settings cannot grow the map without limit; the
-   * eviction is plain insertion-order (oldest first), which is enough for
-   * something this small.
+   * One SDK instance per distinct (provider kind, endpoint, credential, timeout).
+   * Bounded so a workspace churning its settings cannot grow the map without
+   * limit; the eviction is plain insertion-order (oldest first), which is
+   * enough for something this small.
+   *
+   * The kind is part of the key because it decides the headers: an OpenCode Go
+   * client carries a session id that another kind's client must not send, and
+   * shares its `ses_…` across every call that reuses the instance (#1761).
    */
   private clientFor(config: ResolvedAiConfig): OpenAI {
     if (!config.enabled) {
@@ -311,15 +322,20 @@ export class AssistantClient {
         t('error.assistant.providerDisabled'),
       );
     }
-    const key = `${config.baseUrl}|${config.apiKey}|${config.timeoutMs}|${config.privateOk}`;
+    const key = `${config.provider}|${config.baseUrl}|${config.apiKey}|${config.timeoutMs}|${config.privateOk}`;
     const hit = this.clients.get(key);
     if (hit) return hit;
+    const defaultHeaders: Record<string, string> = {};
+    if (config.provider === 'opencode-go') {
+      defaultHeaders[OPENCODE_GO_SESSION_HEADER] = `ses_${randomUUID()}`;
+    }
     const client = new OpenAI({
       baseURL: config.baseUrl || undefined,
       // Local OpenAI-compatible servers (Ollama, LM Studio) need no key.
       apiKey: config.apiKey || 'unused',
       timeout: config.timeoutMs,
       maxRetries: 1,
+      defaultHeaders,
       // A workspace base URL is dialled through the SSRF filter (GHSA-7hf4-5chc-29gr).
       fetch: providerFetch(config.privateOk),
     });

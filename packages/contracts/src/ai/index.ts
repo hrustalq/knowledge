@@ -817,7 +817,8 @@ export interface CheckSourcePolicyResponse {
   effective: WebAccessMode;
 }
 
-export type AiProvider = 'none' | 'openai-compatible' | 'deepseek' | 'gen-api';
+export const AI_PROVIDERS = ['none', 'openai-compatible', 'deepseek', 'gen-api', 'opencode', 'opencode-go'] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
 
 export interface QualityAuditSettings {
   days: number;
@@ -892,7 +893,8 @@ export interface AiPageActionsResponse {
 
 // ---- Provider profiles & routing -------------------------------------------
 
-export type AiProviderKind = 'openai-compatible' | 'deepseek' | 'gen-api';
+export const AI_PROVIDER_KINDS = ['openai-compatible', 'deepseek', 'gen-api', 'opencode', 'opencode-go'] as const;
+export type AiProviderKind = (typeof AI_PROVIDER_KINDS)[number];
 export type AiProviderStatus = 'unknown' | 'ok' | 'error';
 
 /**
@@ -910,6 +912,13 @@ export const PROVIDER_DEFAULTS: Readonly<Record<string, { baseUrl: string; model
    * and the rest are all valid values for it.
    */
   'gen-api': { baseUrl: 'https://proxy.gen-api.ru/v1', model: 'gpt-6-2-sol' },
+  /**
+   * OpenCode's OpenAI-compatible inference endpoint. `opencode` is the
+   * pay-as-you-go Console API; `opencode-go` is the Go subscription, whose
+   * inference calls additionally require `x-opencode-session` (#1761).
+   */
+  opencode: { baseUrl: 'https://opencode.ai/inference/openai/v1', model: 'deepseek-v4.1-flash' },
+  'opencode-go': { baseUrl: 'https://opencode.ai/inference/go/openai/v1', model: 'deepseek-v4.1-flash' },
 };
 
 /** The currencies a price or a cost is held in. No rate between them is kept, so they are never added together. */

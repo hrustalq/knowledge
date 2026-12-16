@@ -79,7 +79,13 @@ function reset() {
     }
     price.load(s)
   } else {
-    form.value = { ...EMPTY_FORM, makeDefault: noDefaultYet(s) }
+    const kind = EMPTY_FORM.provider
+    form.value = {
+      ...EMPTY_FORM,
+      makeDefault: noDefaultYet(s),
+      baseUrl: PROVIDER_DEFAULTS[kind]?.baseUrl ?? '',
+      model: PROVIDER_DEFAULTS[kind]?.model ?? '',
+    }
     price.load()
   }
 }
@@ -90,6 +96,23 @@ watch(open, (isOpen) => {
 
 const off = computed(() => form.value.provider === 'none')
 const kindDefaults = computed(() => PROVIDER_DEFAULTS[form.value.provider])
+
+/**
+ * A new provider needs only its key: choosing a kind fills the base URL and a
+ * sensible default model, and switching kind swaps only what the previous fill
+ * wrote (a hand-typed value stays).
+ */
+watch(
+  () => form.value.provider,
+  (kind, previous) => {
+    if (props.target.kind !== 'new') return
+    const next = PROVIDER_DEFAULTS[kind]
+    const prev = previous ? PROVIDER_DEFAULTS[previous] : undefined
+    const f = form.value
+    if (!f.baseUrl || (prev && f.baseUrl === prev.baseUrl)) f.baseUrl = next?.baseUrl ?? ''
+    if (!f.model || (prev && f.model === prev.model)) f.model = next?.model ?? ''
+  },
+)
 
 /**
  * What an empty field resolves to. Only the default inherits the environment,
@@ -294,6 +317,8 @@ async function useEnvironment() {
                 <SelectItem v-if="isDefault" value="none">{{ t('ai.providerNone') }}</SelectItem>
                 <SelectItem value="deepseek">DeepSeek</SelectItem>
                 <SelectItem value="gen-api">GenAPI (gen-api.ru)</SelectItem>
+                <SelectItem value="opencode">{{ t('ai.opencode') }}</SelectItem>
+                <SelectItem value="opencode-go">{{ t('ai.opencodeGo') }}</SelectItem>
                 <SelectItem value="openai-compatible">{{ t('ai.openaiCompatible') }}</SelectItem>
               </SelectContent>
             </Select>

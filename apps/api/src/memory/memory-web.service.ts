@@ -6,16 +6,11 @@ import {
   type CaptureResult,
   type MemoryBankListResponse,
   type MemoryBankSummary,
-  type MemoryEntityListResponse,
-  type MemoryFileContent,
-  type MemoryFileListResponse,
-  type MemoryFileSummary,
   type MemoryPromoteKind,
   type MemoryUnitListResponse,
   type MemoryUnitSummary,
   type MemoryUnitType,
 } from '@knowledge/contracts';
-import { blankToNull } from '@knowledge/utils/blank-to-null';
 import type { Principal } from '../auth/principal.js';
 import { CaptureService } from '../captures/capture.service.js';
 import type { Env } from '../config/env.js';
@@ -27,8 +22,6 @@ import type { UpdateMemoryBankDto } from './memory-api.dto.js';
 import { MemoryBanksService } from './memory-banks.service.js';
 import { MemoryConsolidationService } from './memory-consolidation.service.js';
 import { FILE_DOCUMENT_PREFIX } from './memory-files.js';
-import { MemoryFilesService } from './memory-files.service.js';
-import { MemoryGraphService } from './memory-graph.service.js';
 import { MemoryUnitsService } from './memory-units.service.js';
 
 type Unit = MemoryUnit & { entities: Array<{ name: string; entityKey: string }>; _count: { evidence: number } };
@@ -53,20 +46,16 @@ function unitSummary(row: Unit, files: ReadonlyMap<string, string>): MemoryUnitS
 /** The file path a memory tool chunk's `document_id` names, or null for any other memory. */
 const filePathOf = (documentId: string): string | null => (documentId.startsWith(FILE_DOCUMENT_PREFIX) ? documentId.slice(FILE_DOCUMENT_PREFIX.length) : null);
 
-function fileSummary(row: { id: string; path: string; size: number; updatedAt: Date }): MemoryFileSummary {
-  return { id: row.id, path: row.path, size: row.size, updatedAt: row.updatedAt.toISOString() };
-}
-
 /**
  * Memory banks on this platform's own web routes (#994): the settings
- * section's list, a bank's memories, delete, project binding and promote;
- * and (#1010) the entities and files the two other wires wrote, read-only
- * but for delete. API-only — promote reaches `CaptureService`, and the
- * graph and file deletes their API-only services.
+ * section's list, a bank's memories, delete, project binding and promote.
+ * API-only — promote reaches `CaptureService`. The rest of a bank's surface
+ * (profile, settings, directives, mental models, operations, stats) is
+ * `MemoryApiController`'s, same prefix and same rules.
  *
  * The route's `@Access` already resolved the bank row's workspace in PG; what
  * this adds is the bank's own rule (`MemoryAccessService.visible`): a bank
- * bound to a project the caller cannot see is a 404, as on the wire.
+ * bound to a project the caller cannot see is a 404.
  */
 @Injectable()
 export class MemoryWebService {
@@ -80,8 +69,6 @@ export class MemoryWebService {
     private readonly consolidation: MemoryConsolidationService,
     private readonly permissions: PermissionService,
     private readonly captures: CaptureService,
-    private readonly graph: MemoryGraphService,
-    private readonly files: MemoryFilesService,
     config: ConfigService<Env, true>,
   ) {
     this.apiUrl = config.get('API_PUBLIC_URL', { infer: true }).replace(/\/+$/, '');
@@ -208,102 +195,6 @@ export class MemoryWebService {
         },
       },
     );
-  }
-
-  /**
-   * The graph wire's entities (#1008), in creation order, each with its
-   * observations, and every relation touching one of them. `q` matches a
-   * name, a type or an observation's text, as the wire's `search_nodes` does.
-   */
-  async entities(principal: Principal, id: string, query: { q?: string; limit?: number; offset?: number }): Promise<MemoryEntityListResponse> {
-    const { bank } = await this.bankFor(principal, id);
-    const q = blankToNull(query.q);
-    const match = Prisma.sql`e.bank_id = ${bank.id}::uuid AND (${q}::text IS NULL
-      OR strpos(lower(e.name), lower(${q})) > 0
-      OR strpos(lower(e.entity_type), lower(${q})) > 0
-      OR EXISTS (SELECT 1 FROM memory_units u
-                  WHERE u.bank_id = e.bank_id AND u.fact_type <> 'observation'
-                    AND u.document_id LIKE 'graph:' || e.id::text || ':%'
-                    AND strpos(lower(u.text), lower(${q})) > 0))`;
-    const [rows, [count], [summary]] = await Promise.all([
-      this.prisma.$queryRaw<Array<{ id: string; name: string; entityType: string; createdAt: Date }>>`
-        SELECT e.id, e.name, e.entity_type AS "entityType", e.created_at AS "createdAt"
-          FROM memory_entities e WHERE ${match}
-         ORDER BY e.position LIMIT ${query.limit ?? 50} OFFSET ${query.offset ?? 0}`,
-      this.prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM memory_entities e WHERE ${match}`,
-      this.summaries([bank]),
-    ]);
-    const ids = rows.map((r) => r.id);
-    const [observed, relations] = ids.length
-      ? await Promise.all([
-          this.prisma.$queryRaw<Array<{ id: string; entityId: string; text: string }>>`
-            SELECT id, split_part(document_id, ':', 2) AS "entityId", text FROM memory_units
-             WHERE bank_id = ${bank.id}::uuid AND fact_type <> 'observation' AND document_id LIKE 'graph:%'
-               AND split_part(document_id, ':', 2) = ANY(${ids}::text[])
-             ORDER BY document_id, id`,
-          this.prisma.$queryRaw<MemoryEntityListResponse['relations']>`
-            SELECT r.id, r.from_id AS "fromId", f.name AS "from", r.to_id AS "toId", t.name AS "to", r.relation_type AS "relationType"
-              FROM memory_relations r
-              JOIN memory_entities f ON f.id = r.from_id
-              JOIN memory_entities t ON t.id = r.to_id
-             WHERE r.bank_id = ${bank.id}::uuid AND (r.from_id = ANY(${ids}::uuid[]) OR r.to_id = ANY(${ids}::uuid[]))
-             ORDER BY r.position`,
-        ])
-      : [[], []];
-    return {
-      bank: summary!,
-      entities: rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        entityType: r.entityType,
-        observations: observed.filter((o) => o.entityId === r.id).map((o) => ({ id: o.id, text: o.text })),
-        createdAt: r.createdAt.toISOString(),
-      })),
-      relations,
-      total: count?.n ?? 0,
-    };
-  }
-
-  /** One entity, with its observations and every relation touching it. */
-  async deleteEntity(principal: Principal, id: string, entityId: string): Promise<void> {
-    const { bank } = await this.bankFor(principal, id);
-    if (!(await this.graph.removeEntities(bank, [entityId]))) throw new NotFoundException(t('error.memory.entityNotFound', { id: entityId }));
-  }
-
-  /** One relation; both entities stay. */
-  async deleteRelation(principal: Principal, id: string, relationId: string): Promise<void> {
-    const { bank } = await this.bankFor(principal, id);
-    const { count } = await this.prisma.memoryRelation.deleteMany({ where: { id: relationId, bankId: bank.id } });
-    if (!count) throw new NotFoundException(t('error.memory.relationNotFound', { id: relationId }));
-  }
-
-  /** The memory tool's files (#1009), by path, without their text; `q` matches a path. */
-  async fileList(principal: Principal, id: string, query: { q?: string; limit?: number; offset?: number }): Promise<MemoryFileListResponse> {
-    const { bank } = await this.bankFor(principal, id);
-    const q = blankToNull(query.q);
-    const match = Prisma.sql`bank_id = ${bank.id}::uuid AND (${q}::text IS NULL OR strpos(lower(path), lower(${q})) > 0)`;
-    const [rows, [count], [summary]] = await Promise.all([
-      this.prisma.$queryRaw<Array<{ id: string; path: string; size: number; updatedAt: Date }>>`
-        SELECT id, path, octet_length(content)::int AS size, updated_at AS "updatedAt" FROM memory_files
-         WHERE ${match} ORDER BY path LIMIT ${query.limit ?? 50} OFFSET ${query.offset ?? 0}`,
-      this.prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM memory_files WHERE ${match}`,
-      this.summaries([bank]),
-    ]);
-    return { bank: summary!, files: rows.map(fileSummary), total: count?.n ?? 0 };
-  }
-
-  /** One file's text, as stored. */
-  async file(principal: Principal, id: string, fileId: string): Promise<MemoryFileContent> {
-    const { bank } = await this.bankFor(principal, id);
-    const row = await this.prisma.memoryFile.findFirst({ where: { id: fileId, bankId: bank.id }, select: { id: true, path: true, content: true, updatedAt: true } });
-    if (!row) throw new NotFoundException(t('error.memory.fileNotFound', { id: fileId }));
-    return { ...fileSummary({ ...row, size: Buffer.byteLength(row.content) }), content: row.content };
-  }
-
-  /** One file, with its recall chunks, through the memory tool's own delete. */
-  async deleteFile(principal: Principal, id: string, fileId: string): Promise<void> {
-    const { bank } = await this.bankFor(principal, id);
-    if (!(await this.files.removeFile(bank, fileId))) throw new NotFoundException(t('error.memory.fileNotFound', { id: fileId }));
   }
 
   /** The bank row `@Access` resolved, held to the bank's own visibility rule. */

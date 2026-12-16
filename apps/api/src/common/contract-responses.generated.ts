@@ -288,9 +288,6 @@ import type {
   MemoryConsolidationResponse,
   MemoryDirective,
   MemoryDirectiveListResponse,
-  MemoryEntityListResponse,
-  MemoryFileContent,
-  MemoryFileListResponse,
   MemoryMentalModel,
   MemoryMentalModelCreatedResponse,
   MemoryMentalModelHistoryResponse,
@@ -738,9 +735,6 @@ export interface ContractResponses {
   MemoryConsolidationResponse: MemoryConsolidationResponse;
   MemoryDirective: MemoryDirective;
   MemoryDirectiveListResponse: MemoryDirectiveListResponse;
-  MemoryEntityListResponse: MemoryEntityListResponse;
-  MemoryFileContent: MemoryFileContent;
-  MemoryFileListResponse: MemoryFileListResponse;
   MemoryMentalModel: MemoryMentalModel;
   MemoryMentalModelCreatedResponse: MemoryMentalModelCreatedResponse;
   MemoryMentalModelHistoryResponse: MemoryMentalModelHistoryResponse;

@@ -88,7 +88,7 @@ never inferred. `—` means that table records no status for the feature.
 | 67 | [Decision model](docs/features/67-decision-model-evaluation.md) | A GenAPI model pre-filters the arbiter and checks citations. | ✅ #477, #530 |
 | 68 | [Memos](docs/features/68-memos.md) | Recordings transcribed, masked and proposed as cited merge requests. | ✅ #551 |
 | 75 | [Memo sorting](docs/features/75-memo-sorting.md) | Types, projects and tags suggested before a memo is analysed. | ✅ #879 #880 #878 |
-| 80 | [Memory banks](docs/features/80-memory-banks.md) | A Hindsight-compatible memory store for agents, per bank. | ✅ #986, #1006 |
+| 80 | [Memory banks](docs/features/80-memory-banks.md) | A memory store agents keep for themselves, per bank, over the memory API and the MCP memory toolset. | ✅ #986, #1763 |
 | 81 | [Ticket context](docs/features/81-ticket-context.md) | What the workspace knows about a ticket, as pointers in a budget. | ✅ #1193 |
 | 82 | [Methodologies](docs/features/82-methodologies.md) | Blueprints that declare levels, workflows and agents. | ✅ #1121 |
 | 86 | [Configurator](docs/features/86-configurator.md) | A goal becomes a reviewable proposal of automation changes. | — |

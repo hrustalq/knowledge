@@ -1853,7 +1853,7 @@ export const WORKSPACE_FEATURES = [
   'git',
   // Source-backed pages (#674); also under the WEB_SOURCES_ENABLED ceiling.
   'sources',
-  // Memory banks (#986): the Hindsight-compatible routes; also under the MEMORY_ENABLED ceiling.
+  // Memory banks (#986): the memory API, the MCP memory toolset and the web section; also under the MEMORY_ENABLED ceiling.
   'memory',
 ] as const;
 export type WorkspaceFeature = (typeof WORKSPACE_FEATURES)[number];

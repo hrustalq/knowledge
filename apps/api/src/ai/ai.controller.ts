@@ -299,16 +299,16 @@ export class AiController {
   @Post('models')
   @Returns('ListAiModelsResponse')
   @Access('admin', 'body')
-  @ApiOperation({ summary: 'Add models to a provider by code name. One it already has is skipped.' })
+  @ApiOperation({ summary: 'Add models to a provider by code name, with the price discovery reported. One it already has is skipped.' })
   async addModels(@Body() dto: AddAiModelsDto, @CurrentPrincipal() principal: Principal): Promise<ListAiModelsResponse> {
     const providerId = dto.providerId ?? null;
-    await this.models.add(dto.workspaceId, providerId, dto.codes, dto.source, principal?.userId);
+    await this.models.add(dto.workspaceId, providerId, dto.models, dto.source, principal?.userId);
     await this.activity.record({
       workspaceId: dto.workspaceId,
       actor: principal?.userId,
       action: 'ai.provider.updated',
       subjectId: providerId ?? undefined,
-      metadata: { modelsAdded: dto.codes.length },
+      metadata: { modelsAdded: dto.models.length },
     });
     return this.listModels(dto.workspaceId);
   }

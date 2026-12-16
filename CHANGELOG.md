@@ -15,6 +15,12 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Breaking
+
+- **`POST /v1/ai/models` takes `models` instead of `codes`.** Each item is `{ code, pricePromptPerMTok?, priceCompletionPerMTok?, priceCachedPerMTok? }`, so
+  the price discovery reported is stored on the row it creates. `HTTP` **Migration:** send
+  `models: [{ code: '…' }]` where you sent `codes: ['…']` (#1789).
+
 ### Added
 
 - **`@knowledge/cli` — a re-runnable installer and checker for every AI client.** `npx @knowledge/cli init`
@@ -35,6 +41,12 @@ in the pull request that introduces them — see
   holds a key inline (or signs in) and a project config is refused with that reason; Codex hooks are
   offered only at project scope. The connect/install logic moves into the shared `@knowledge/setup`
   package with OS-aware plans and POSIX/PowerShell emitters. (#1780)
+
+### Fixed
+
+- **Models added from a provider's fetched list keep the price it published.** Ticking a priced model
+  in **Fetch models** now stores its prompt, completion and cached price (USD) on the model row, so
+  the list shows the price and turns are costed without editing each model by hand. (#1789)
 
 ### Operations
 

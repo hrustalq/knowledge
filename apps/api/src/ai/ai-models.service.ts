@@ -13,6 +13,14 @@ const WITH_PROVIDER = { provider: { select: { name: true, provider: true, enable
 
 export type AiModelRow = AiModel & { provider: { name: string; provider: string; enabled: boolean } | null };
 
+/** One model to add: its code and, from discovery, the list price it published (#1789). */
+export interface AddModelItem {
+  code: string;
+  pricePromptPerMTok?: number;
+  priceCompletionPerMTok?: number;
+  priceCachedPerMTok?: number;
+}
+
 export interface UpdateModelInput {
   inChat?: boolean;
   pricePromptPerMTok?: number | null;
@@ -58,13 +66,15 @@ export class AiModelsService {
   }
 
   /**
-   * Adds code names to a provider and skips the ones it already has, so a repeat
-   * fetch cannot duplicate a row or reset one an admin has priced.
+   * Adds models to a provider and skips the ones it already has, so a repeat
+   * fetch cannot duplicate a row or reset one an admin has priced. The price
+   * the provider published rides along from discovery (#1789) — all three sides
+   * are per 1M tokens in USD, the only currency a list prices in.
    */
   async add(
     workspaceId: string,
     providerId: string | null,
-    codes: string[],
+    items: AddModelItem[],
     source: AiModelSource,
     actorId?: string,
   ): Promise<void> {
@@ -72,9 +82,21 @@ export class AiModelsService {
       const provider = await this.prisma.aiProvider.findFirst({ where: { id: providerId, workspaceId }, select: { id: true } });
       if (!provider) throw new BadRequestException(t('error.ai.providerNotFound', { id: providerId }));
     }
-    const unique = [...new Set(codes.map((code) => code.trim()).filter(Boolean))];
+    // Trim and dedupe on the code; the first row wins, prices included.
+    const unique = new Map<string, AddModelItem>();
+    for (const item of items) {
+      const code = item.code.trim();
+      if (code && !unique.has(code)) unique.set(code, item);
+    }
     await this.prisma.aiModel.createMany({
-      data: unique.map((code) => ({ workspaceId, providerId, code, source, createdBy: actorId ?? null })),
+      data: [...unique.values()].map((item) => ({
+        workspaceId,
+        providerId,
+        code: item.code.trim(),
+        source,
+        createdBy: actorId ?? null,
+        ...listedPrice(item),
+      })),
       skipDuplicates: true,
     });
     this.invalidate(workspaceId);
@@ -128,6 +150,23 @@ export class AiModelsService {
 }
 
 const decimal = (value: Prisma.Decimal | null): number | null => (value === null ? null : Number(value));
+
+/** The price columns a discovery row arrives with; nothing when it listed no price. */
+function listedPrice(item: AddModelItem): {
+  pricePromptPerMTok?: number | null;
+  priceCompletionPerMTok?: number | null;
+  priceCachedPerMTok?: number | null;
+  priceCurrency?: string;
+} {
+  const priced = item.pricePromptPerMTok !== undefined || item.priceCompletionPerMTok !== undefined || item.priceCachedPerMTok !== undefined;
+  if (!priced) return {};
+  return {
+    pricePromptPerMTok: item.pricePromptPerMTok ?? null,
+    priceCompletionPerMTok: item.priceCompletionPerMTok ?? null,
+    priceCachedPerMTok: item.priceCachedPerMTok ?? null,
+    priceCurrency: 'USD',
+  };
+}
 
 /** The prices of a model row, as the numbers `effectiveModelPrice` and the wire both take. */
 export function modelPrices(row: AiModel) {

@@ -19,6 +19,7 @@ import type {
   AssistantMessageInfo,
   AssistantPrompt,
   AssistantSource,
+  AssistantThreadContext,
   AssistantThreadSummary,
   AssistantToolCall,
   AssistantUiBlock,
@@ -164,6 +165,8 @@ export const useAssistantStore = defineStore('assistant', {
     search: '',
     activeThread: null as AssistantThreadSummary | null,
     messages: [] as AssistantMessageInfo[],
+    /** How full the model's context window is for this thread (#1790); null before the first call. */
+    context: null as AssistantThreadContext | null,
     messagesLoading: false,
     /**
      * An opening move (`openLatest`, `openForDocument`) is waiting for the
@@ -280,6 +283,7 @@ export const useAssistantStore = defineStore('assistant', {
       if (this.sending) return
       this.activeThread = null
       this.messages = []
+      this.context = null
       this.live = null
       this.error = null
     },
@@ -318,6 +322,7 @@ export const useAssistantStore = defineStore('assistant', {
       this.threads.unshift(res.thread)
       this.activeThread = res.thread
       this.messages = []
+      this.context = null
       this.live = null
       this.error = null
       return res.thread
@@ -332,6 +337,7 @@ export const useAssistantStore = defineStore('assistant', {
         const res = await fetchApi(this.queryClient, '/v1/assistant/threads/{id}', { path: { id: threadId } }, { fresh: true })
         this.activeThread = res.thread
         this.messages = res.messages
+        this.context = res.context
         useFeedbackStore().hydrate(res.messages)
         this.live = null
         this.syncSummary(res.thread)
@@ -360,6 +366,8 @@ export const useAssistantStore = defineStore('assistant', {
       const res = await api.patch('/v1/assistant/threads/{id}', { path: { id: threadId }, body: { modelId } })
       this.syncSummary(res.thread)
       if (this.activeThread?.id === threadId) this.activeThread = res.thread
+      // The window is the model's, so switching models re-sizes the context use (#1790).
+      if (this.activeThread?.id === threadId) await this.reloadActive()
     },
 
     /** "Save to knowledge base" (issue #73): the reply goes back as an answer capture. */
@@ -377,6 +385,7 @@ export const useAssistantStore = defineStore('assistant', {
       if (this.activeThread?.id !== threadId) return
       this.activeThread = null
       this.messages = []
+      this.context = null
       this.live = null
       const fallback = this.threads[Math.min(index, this.threads.length - 1)]
       if (fallback) await this.openThread(fallback.id)
@@ -400,6 +409,7 @@ export const useAssistantStore = defineStore('assistant', {
       })
       this.messages = res.messages
         useFeedbackStore().hydrate(res.messages)
+      this.context = res.context
       this.live = null
       this.syncSummary(res.thread)
     },
@@ -551,6 +561,7 @@ export const useAssistantStore = defineStore('assistant', {
               case 'done':
                 settled = true
                 this.messages.push(frame.message)
+                if (frame.context !== undefined) this.context = frame.context
                 this.live = null
                 this.touchThread(thread.id, frame.message.createdAt)
                 break
@@ -612,6 +623,7 @@ export const useAssistantStore = defineStore('assistant', {
       try {
         const res = await fetchApi(this.queryClient, '/v1/assistant/threads/{id}', { path: { id } }, { fresh: true })
         this.messages = res.messages
+        this.context = res.context
         useFeedbackStore().hydrate(res.messages)
         this.live = null
         this.syncSummary(res.thread)

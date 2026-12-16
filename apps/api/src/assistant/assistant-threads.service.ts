@@ -7,6 +7,7 @@ import type {
   AssistantMessageInfo,
   AssistantMessageRole,
   AssistantPrompt,
+  AssistantThreadContext,
   AssistantThreadSummary,
   AssistantToolCall,
   AssistantUiBlock,
@@ -23,6 +24,7 @@ import { Prisma } from '@prisma/client';
 import type { AssistantMessage, AssistantThread } from '@prisma/client';
 import { t } from '../i18n/t.js';
 import { AnswerFeedbackService } from '../feedback/answer-feedback.service.js';
+import { AiConfigService } from '../ai/ai-config.service.js';
 
 const DEFAULT_THREAD_PAGE = 50;
 const MAX_THREAD_PAGE = 100;
@@ -40,6 +42,7 @@ export class AssistantThreadsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly feedback: AnswerFeedbackService,
+    private readonly aiConfig: AiConfigService,
   ) {}
 
   async createThread(
@@ -185,6 +188,7 @@ export class AssistantThreadsService {
       removed: doomed.length,
       thread: this.toSummary(thread, survivors.at(-1)?.content),
       messages: survivors.map((m) => this.toMessageInfo(m)),
+      context: survivors.length ? await this.threadContext(thread, survivors.at(-1)!.createdAt) : null,
     };
   }
 
@@ -229,6 +233,38 @@ export class AssistantThreadsService {
       messages: messages.map((m) =>
         m.role === 'assistant' ? { ...this.toMessageInfo(m), feedback: votes.get(m.id) ?? null } : this.toMessageInfo(m),
       ),
+      context: await this.threadContext(thread),
+    };
+  }
+
+  /**
+   * How full the thread's context window is (#1790). The thread's latest usage
+   * row is the call whose prompt was the whole conversation it had seen; its
+   * completion becomes the tail of the next prompt. The window is the one the
+   * thread would run on now — its pin, else the workspace's chat route. Null
+   * before the first call: there is nothing to size yet.
+   *
+   * `until` bounds the usage read for a rewound thread: rows of the deleted
+   * turns are still in `ai_usage` (spend outlives the message), so only rows at
+   * or before the last surviving message count.
+   */
+  async threadContext(thread: AssistantThread, until?: Date): Promise<AssistantThreadContext | null> {
+    const where: Prisma.AiUsageWhereInput = { threadId: thread.id };
+    if (until) where.createdAt = { lte: until };
+    const [last, config] = await Promise.all([
+      this.prisma.aiUsage.findFirst({
+        where,
+        orderBy: { createdAt: 'desc' },
+        select: { promptTokens: true, completionTokens: true, estimated: true },
+      }),
+      this.aiConfig.resolveFor(thread.workspaceId, 'chat', thread.modelId),
+    ]);
+    if (!last) return null;
+    return {
+      usedTokens: last.promptTokens + last.completionTokens,
+      limitTokens: config.contextLimit,
+      model: config.model,
+      estimated: last.estimated,
     };
   }
 

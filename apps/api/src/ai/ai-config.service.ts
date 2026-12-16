@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { effectiveModelPrice, meetsTier, PROVIDER_DEFAULTS, type CostAmount, type CostCurrency, type ModelTier } from '@knowledge/contracts';
+import { contextWindowOf, effectiveModelPrice, meetsTier, PROVIDER_DEFAULTS, type CostAmount, type CostCurrency, type ModelTier } from '@knowledge/contracts';
 import type {
   AiPurpose,
   AiSettingsSourceMap,
@@ -60,6 +60,12 @@ export interface ResolvedAiConfig {
   priceCompletionPerMTok: number | null;
   priceCachedPerMTok: number | null;
   priceCurrency: CostCurrency | null;
+  /**
+   * The context window of `model`, in tokens (#1790): the model row's own number,
+   * else the contracts code table; null = unknown, and then no context use is
+   * shown and no window check runs.
+   */
+  contextLimit: number | null;
   /**
    * How much of the open web this workspace may reach (docs/features/25).
    * Clamped by the env ceiling, never inherited from it.
@@ -188,6 +194,7 @@ export class AiConfigService {
       priceCompletionPerMTok: row?.priceCompletionPerMTok ? Number(row.priceCompletionPerMTok) : null,
       priceCachedPerMTok: row?.priceCachedPerMTok ? Number(row.priceCachedPerMTok) : null,
       priceCurrency: (row?.priceCurrency as CostCurrency | null | undefined) ?? null,
+      contextLimit: contextWindowOf(model),
       providerId: null,
       providerName: null,
       modelId: null,
@@ -300,7 +307,14 @@ export class AiConfigService {
     if (!row) return null;
     const connection = row.providerId ? await this.forProvider(base, row.providerId) : base;
     if (!connection?.enabled) return null;
-    return { ...connection, model: row.code, modelId: row.id, capabilities: row.capabilities, ...modelPrices(row) };
+    return {
+      ...connection,
+      model: row.code,
+      modelId: row.id,
+      capabilities: row.capabilities,
+      contextLimit: contextWindowOf(row.code, row.contextLimit),
+      ...modelPrices(row),
+    };
   }
 
   /** A named provider's connection and budget. It names no model: the caller's model does. */
@@ -320,6 +334,7 @@ export class AiConfigService {
       provider: row.provider,
       baseUrl,
       model: defaults?.model || '',
+      contextLimit: contextWindowOf(defaults?.model || ''),
       apiKey: apiKey ?? (sameEndpoint && !apiKeyUnreadable ? base.apiKey : ''),
       apiKeyUnreadable,
       privateOk: sameEndpoint ? base.privateOk : this.allowPrivate,
@@ -344,7 +359,9 @@ export class AiConfigService {
     if (!connection) return null;
     const own = (await this.models.roster(workspaceId)).filter((m) => m.providerId === providerId);
     const model = own.find((m) => m.inChat) ?? own[0];
-    return model ? { ...connection, model: model.code, modelId: model.id, ...modelPrices(model) } : connection;
+    return model
+      ? { ...connection, model: model.code, modelId: model.id, contextLimit: contextWindowOf(model.code, model.contextLimit), ...modelPrices(model) }
+      : connection;
   }
 
   /**
@@ -366,6 +383,7 @@ export class AiConfigService {
       provider: input.provider,
       baseUrl,
       model: PROVIDER_DEFAULTS[input.provider]?.model || '',
+      contextLimit: contextWindowOf(PROVIDER_DEFAULTS[input.provider]?.model || ''),
       apiKey: input.apiKey ?? '',
       apiKeyUnreadable: false,
       privateOk: baseUrl === base.baseUrl ? base.privateOk : this.allowPrivate,

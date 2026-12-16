@@ -1015,7 +1015,7 @@ export class AssistantService {
     const opened = await this.openTurn(threadId, dto, principal);
     emit({ type: 'user-message', message: opened.userMessage });
     if (!opened.enabled) {
-      emit({ type: 'done', message: opened.response.assistantMessage });
+      emit({ type: 'done', message: opened.response.assistantMessage, context: await this.threads.threadContext(opened.thread) });
       return;
     }
     const { thread, turn, call } = opened;
@@ -1108,7 +1108,7 @@ export class AssistantService {
       trace,
       principal,
     );
-    emit({ type: 'done', message: assistantMessage });
+    emit({ type: 'done', message: assistantMessage, context: await this.threads.threadContext(thread) });
   }
 
   /**
@@ -1129,6 +1129,7 @@ export class AssistantService {
     | {
         enabled: false;
         userMessage: AssistantMessageInfo;
+        thread: AssistantThread;
         response: PostAssistantMessageResponse;
       }
     | {
@@ -1212,6 +1213,7 @@ export class AssistantService {
       return {
         enabled: false,
         userMessage,
+        thread,
         response: { enabled: false, userMessage, assistantMessage },
       };
     }

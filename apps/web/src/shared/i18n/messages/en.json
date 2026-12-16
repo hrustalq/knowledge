@@ -2587,6 +2587,15 @@
     "dictateMessage": "Dictate a message",
     "modelDefault": "Default",
     "fromChat": "From chat",
+    "context": {
+      "label": "Context window: {percent}% used, {used} of {limit} tokens",
+      "used": "Used",
+      "window": "Window",
+      "remaining": "Remaining",
+      "estimated": "estimated",
+      "nearHint": "Getting close to this model's context window.",
+      "fullHint": "The next message will be refused — start a new chat or rewind to an earlier message."
+    },
     "slash": {
       "label": "Commands",
       "noMatch": "Nothing matches",
@@ -3562,6 +3571,10 @@
       "codePlaceholder": "Model code name",
       "codeOff": "{code} (provider off)",
       "editDesc": "What it costs. Empty uses the list price where there is one.",
+    "contextLimit": {
+      "label": "Context window (tokens)",
+      "hint": "How many tokens a call to this model may carry. Empty falls back to the known window for its code, and an unknown window hides the context ring and skips the check."
+    },
       "tier": {
         "label": "Tier",
         "hint": "An agent that asks for a minimum tier runs only on a model at or above it. Unset: the model is never picked for one.",

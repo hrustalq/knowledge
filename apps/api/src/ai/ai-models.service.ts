@@ -13,12 +13,14 @@ const WITH_PROVIDER = { provider: { select: { name: true, provider: true, enable
 
 export type AiModelRow = AiModel & { provider: { name: string; provider: string; enabled: boolean } | null };
 
-/** One model to add: its code and, from discovery, the list price it published (#1789). */
+/** One model to add: its code and, from discovery, the list price and window it published (#1789, #1790). */
 export interface AddModelItem {
   code: string;
   pricePromptPerMTok?: number;
   priceCompletionPerMTok?: number;
   priceCachedPerMTok?: number;
+  /** Discovery's `limit.context`, in tokens (#1790). */
+  contextLimit?: number;
 }
 
 export interface UpdateModelInput {
@@ -29,6 +31,7 @@ export interface UpdateModelInput {
   priceCurrency?: CostCurrency | null;
   capabilities?: string[] | null;
   tier?: string | null;
+  contextLimit?: number | null;
 }
 
 /**
@@ -103,17 +106,19 @@ export class AiModelsService {
   }
 
   async update(id: string, input: UpdateModelInput): Promise<AiModelRow> {
+    const data: Prisma.AiModelUpdateInput = {
+      ...(input.inChat === undefined ? {} : { inChat: input.inChat }),
+      ...(input.pricePromptPerMTok === undefined ? {} : { pricePromptPerMTok: input.pricePromptPerMTok }),
+      ...(input.priceCompletionPerMTok === undefined ? {} : { priceCompletionPerMTok: input.priceCompletionPerMTok }),
+      ...(input.priceCachedPerMTok === undefined ? {} : { priceCachedPerMTok: input.priceCachedPerMTok }),
+      ...(input.priceCurrency === undefined ? {} : { priceCurrency: input.priceCurrency }),
+      ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities ?? Prisma.DbNull }),
+      ...(input.tier === undefined ? {} : { tier: input.tier }),
+    };
+    if (input.contextLimit !== undefined) data.contextLimit = input.contextLimit;
     const row = await this.prisma.aiModel.update({
       where: { id },
-      data: {
-        ...(input.inChat === undefined ? {} : { inChat: input.inChat }),
-        ...(input.pricePromptPerMTok === undefined ? {} : { pricePromptPerMTok: input.pricePromptPerMTok }),
-        ...(input.priceCompletionPerMTok === undefined ? {} : { priceCompletionPerMTok: input.priceCompletionPerMTok }),
-        ...(input.priceCachedPerMTok === undefined ? {} : { priceCachedPerMTok: input.priceCachedPerMTok }),
-        ...(input.priceCurrency === undefined ? {} : { priceCurrency: input.priceCurrency }),
-        ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities ?? Prisma.DbNull }),
-        ...(input.tier === undefined ? {} : { tier: input.tier }),
-      },
+      data,
       include: WITH_PROVIDER,
     });
     this.invalidate(row.workspaceId);
@@ -151,21 +156,24 @@ export class AiModelsService {
 
 const decimal = (value: Prisma.Decimal | null): number | null => (value === null ? null : Number(value));
 
-/** The price columns a discovery row arrives with; nothing when it listed no price. */
+/** The price and window columns a discovery row arrives with; nothing when it listed neither. */
 function listedPrice(item: AddModelItem): {
   pricePromptPerMTok?: number | null;
   priceCompletionPerMTok?: number | null;
   priceCachedPerMTok?: number | null;
   priceCurrency?: string;
+  contextLimit?: number;
 } {
+  const columns: ReturnType<typeof listedPrice> = {};
   const priced = item.pricePromptPerMTok !== undefined || item.priceCompletionPerMTok !== undefined || item.priceCachedPerMTok !== undefined;
-  if (!priced) return {};
-  return {
-    pricePromptPerMTok: item.pricePromptPerMTok ?? null,
-    priceCompletionPerMTok: item.priceCompletionPerMTok ?? null,
-    priceCachedPerMTok: item.priceCachedPerMTok ?? null,
-    priceCurrency: 'USD',
-  };
+  if (priced) {
+    columns.pricePromptPerMTok = item.pricePromptPerMTok ?? null;
+    columns.priceCompletionPerMTok = item.priceCompletionPerMTok ?? null;
+    columns.priceCachedPerMTok = item.priceCachedPerMTok ?? null;
+    columns.priceCurrency = 'USD';
+  }
+  if (item.contextLimit !== undefined) columns.contextLimit = item.contextLimit;
+  return columns;
 }
 
 /** The prices of a model row, as the numbers `effectiveModelPrice` and the wire both take. */
@@ -197,6 +205,7 @@ export function toModelSummary(row: AiModelRow, defaultKind: string): AiModelSum
     kind: (row.provider?.provider ?? defaultKind) as AiProvider,
     capabilities: readCapabilityOverride(row.capabilities),
     tier: isModelTier(row.tier) ? row.tier : null,
+    contextLimit: row.contextLimit ?? null,
     ...modelPrices(row),
   };
 }

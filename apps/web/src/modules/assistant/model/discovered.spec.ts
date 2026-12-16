@@ -10,14 +10,14 @@ describe('addRows', () => {
     expect(
       addRows(
         [
-          { code: 'priced', pricePromptPerMTok: 0.15, priceCompletionPerMTok: 0.6, priceCachedPerMTok: 0.003 },
+          { code: 'priced', pricePromptPerMTok: 0.15, priceCompletionPerMTok: 0.6, priceCachedPerMTok: 0.003, contextLimit: 1_000_000 },
           { code: 'unticked', pricePromptPerMTok: 1, priceCompletionPerMTok: 2 },
           { code: 'unpriced' },
         ],
         new Set(['priced', 'unpriced']),
       ),
     ).toEqual([
-      { code: 'priced', pricePromptPerMTok: 0.15, priceCompletionPerMTok: 0.6, priceCachedPerMTok: 0.003 },
+      { code: 'priced', pricePromptPerMTok: 0.15, priceCompletionPerMTok: 0.6, priceCachedPerMTok: 0.003, contextLimit: 1_000_000 },
       { code: 'unpriced' },
     ])
   })

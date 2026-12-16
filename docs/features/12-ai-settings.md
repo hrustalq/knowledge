@@ -67,6 +67,21 @@ USD when at least one side is present. A model the provider already has is skipp
 by the unique index, so a repeat fetch never resets a price an admin edited, and a
 code typed by hand has no price.
 
+**A model's context window (#1790).** `ai_models.context_limit` holds the window in
+tokens: discovery stores whatever the provider's `GET {baseUrl}/models` reports —
+opencode / models.dev `limit.context`, gen-api's `max_input_tokens` (it publishes
+it for only a few of its models), OpenRouter's `context_length` (or
+`top_provider.context_length`) and vLLM's `max_model_len` — and an admin can type
+or clear it in the model dialog (`PATCH /v1/ai/models/:id`). DeepSeek's own
+`/models` (like OpenAI's) carries only `id`/`object`/`owned_by`, so there the
+code table answers. `contextWindowOf` in `packages/contracts/src/ai/index.ts`
+resolves it — the row's number first, then the code table (`deepseek-v4.1-flash`,
+`deepseek-flash` and `deepseek-v4-pro` 1M, `gpt-4o` 128k, `gpt-4.1` ~1.05M,
+`claude-sonnet-4-5` 200k) so the inline default config, which has no row, still
+knows its window; an unknown model stays null and nothing is shown or checked.
+`ResolvedAiConfig.contextLimit` carries the resolved number to the chat donut and
+the pre-call check ([09](09-ai-assistant.md)).
+
 **OpenCode has two provider kinds (#1761).** `opencode` dials the pay-as-you-go
 Console API at `https://opencode.ai/inference/openai/v1`; `opencode-go` dials the
 Go subscription at `https://opencode.ai/inference/go/openai/v1`. Both are

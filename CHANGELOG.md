@@ -23,6 +23,15 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The chat shows how full the model's context window is, and refuses a turn that would not fit.** A
+  small ring beside the model picker rises with the thread's use of the window, and its hover/focus popup
+  gives used, window, remaining tokens and the model; it turns amber from 80% and red at 100%. The window
+  comes from the provider's model list (stored on the model), an admin's number, or a fallback table for
+  well-known codes, and a model with no known window shows no ring. A message whose prompt would overflow
+  the window is refused before the call with the numbers in the message instead of the provider's raw
+  error. `GET /v1/assistant/threads/:id` (and the stream's `done` frame) carry the thread's context use;
+  `ai_models` gains a nullable `context_limit` (`PATCH /v1/ai/models/:id` accepts it, and
+  `POST /v1/ai/models` items may carry it from discovery). (#1790)
 - **`@knowledge/cli` — a re-runnable installer and checker for every AI client.** `npx @knowledge/cli init`
   (or the interactive wizard) connects a deployment to Claude Code, Codex, Antigravity, Gemini CLI, Qwen Code,
   Kimi Code, DeepSeek Harness, pi, Oh My Pi, Hermes, Cursor, VS Code, Claude Desktop, Windsurf, opencode and Zed
@@ -54,6 +63,8 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- **One additive migration: `ai_models.context_limit` (nullable).** The previous image ignores the
+  column and the code table fills the window when it is null, so a rollback needs no database step. (#1790)
 - **`@knowledge/cli` is published to public npm on every `v*` tag** by the new `publish-cli` job in
   `deploy.yml` (npm trusted publishing via OIDC, `--provenance`, no stored token). Before the first release
   that carries it, the package's trusted publisher must be configured on npmjs.com for

@@ -22,13 +22,24 @@ and work in its knowledge base **as the person who connected it**:
   **capture** ("Read & propose"), reads like a read-only key and may only
   propose agent-session captures, optionally pinned to projects
   ([50](50-agent-memory.md)).
-- **Connect a client** (`/setup/connect`, #1225): a full-screen question-and-answer
-  wizard. It asks who you are, which tool connects and what the agent will do, then
-  derives the key (scope, suggested toolsets), shows that client's command and config
-  file live beside the questions with the fresh key in them, installs the skill (and,
-  for Claude Code, Cursor and Codex, the capture kit, below), and ends by **waiting for the
-  key's first call**. Every step carries a "Something not working?" panel: symptom →
-  fix, for the step and for the chosen client.
+- **Connect a client** (`/setup/connect`, #1225, #1782): a full-screen question-and-answer
+  wizard. It asks who you are, which tools connect (multi-select; Claude Code, Codex
+  and Antigravity first) and on which OS, what the agent will do, how far the
+  connection reaches (all workspaces, one workspace, or workspace + default project),
+  the key or browser sign-in, where each component goes (MCP, hooks, skills — global
+  or project), and how to install (skill format, capture kit, memory hooks `nudge` /
+  `auto` / `off` and the memory bank). A click on a scope the chosen tools refuse is
+  disabled with the descriptor's reason; memory hooks say why they are off until a
+  workspace-pinned full key is there. The output is the **`knowledge init` command**
+  with package-manager tabs (`npx`, `pnpm dlx`, `yarn dlx`, `bunx`) and the OS's own
+  environment line — the API key is never an argument — with the existing curl script
+  as the no-Node fallback and each tool's config shown below it. It ends by **waiting
+  for the key's first call**. Every step carries a "Something not working?" panel:
+  symptom → fix, for the step and for the chosen tools.
+  The OS is detected client-side (or from `sec-ch-ua-platform` / `User-Agent` during
+  SSR) and stays editable. `memory hooks` are the CLI's own (`docs/features/80`):
+  choosing them passes `--memory` and `--bank` to `init`, which stores the bank in the
+  profile.
 - **Settings → AI → Connect AI** (`/settings/ai/connect`; it was its own settings row
   at `/settings/connect` until issue #182, and that URL — printed in every SKILL.md
   already handed out — redirects) is the manage side: the endpoint, your keys (revoke,
@@ -290,7 +301,10 @@ skill directory or a capture kit was wanted) are pure functions in
 `apps/web/src/entities/access/model/connect-plan.ts`, pinned by its spec. A derived
 value is a default; a pick on a later step is an override that an earlier answer never
 undoes. Limiting the key to the suggested toolsets stays opt-in, because a limited key
-is MCP-only.
+is MCP-only. Since #1782 the same module holds the OS detection, the harness capability
+notes, the scope availability check (`scopeCheck` / `resolveComponentScope` against the
+`@knowledge/setup` descriptors), the memory-hook refusal and the `knowledge init`
+command builder (`cliInitCommand` / `cliEnvLine`).
 
 **Verify reads what the server already writes.** A key's `last_used_at` is set on its
 first call (only later calls are throttled), so the last step polls the caller's own
@@ -467,6 +481,38 @@ stay in the client table; the engine adds what a plan needs.
   are delegators to the package; the existing API installer output is unchanged.
   Antigravity's descriptor comes from the vendor docs and has not been through
   the headless client-check table yet.
+
+## The wizard's output is the CLI command (#1782)
+
+- **One command first.** `knowledge init --url … --harness … --os … --knowledge …
+  --workspace … --project … --mcp … --hooks … --skills … --skill … --kit … --memory …
+  --bank … --yes` does everything the wizard used to hand out as a curl: the URL is the
+  deployment root (`deploymentUrlOf` strips `/v1/mcp` off the connection URL). Tabs
+  switch the runner between `npx`, `pnpm dlx`, `yarn dlx` and `bunx`; the key sits in
+  the OS-correct environment line (`export …` on sh, `$env:… = "…"` on PowerShell) and
+  never in the arguments. When no tool needs a key (browser sign-in), the command asks
+  the CLI to sign in through the browser (`--auth browser`, #1781) and carries no
+  environment line. `--yes` keeps the run non-interactive; `--bank` is new on `init`
+  and stores the profile's `bankId` for memory hooks and memory commands.
+- **The curl script stays as the fallback.** Under "No Node? Use the curl script" each
+  chosen tool gets its existing `/v1/mcp/setup/install?client=…` command (rendered from
+  `@knowledge/setup`), with `skill=single`, `kit=no`, `scope=project` and
+  `signIn=oauth` where the answers ask for them. Per-component scopes beyond the MCP
+  config and memory hooks need the CLI, and the copy says so.
+- **Unsupported scopes are disabled with the reason.** `scopeCheck` runs every chosen
+  harness's descriptor for that component and scope on the chosen OS; a combination
+  any of them refuses is disabled and shows the reason (`no-global-hooks` for Codex,
+  `no-project-config`, `no-skills`, `os-unsupported`, …). A pick that a later harness
+  change invalidates falls back to the other scope, or is skipped when neither works.
+- **Memory hooks require a workspace-pinned full key.** `memoryRefusal` returns
+  `no-harness` (not Claude Code, Antigravity or Codex), `unpinned` (all workspaces),
+  `not-offered` (the memory toolset is off), `key-scope` (not read & write) or
+  `key-limited` (limited to MCP toolsets); `nudge` and `auto` are disabled with that
+  reason and the emitted mode is `off`. The knowledge step drives the key's workspace
+  pin and the CLI's `--workspace` / `--project`, and the key step reads the pin from it.
+- **Tests.** `connect-plan.spec.ts` pins the pure logic; `apps/web/e2e/connect-wizard.spec.ts`
+  walks the flow against the dev stack (multi-select, OS edit, disabled scopes with
+  reasons, memory refusal, package-manager tabs, curl fallback).
 
 ## Configuration
 

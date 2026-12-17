@@ -8,6 +8,8 @@ export interface Choice<V extends string> {
   value: V
   label: string
   hint?: string
+  /** Shown greyed and unselectable, with `hint` saying why. */
+  disabled?: boolean
 }
 
 const props = defineProps<{
@@ -29,6 +31,7 @@ function checked(value: T): boolean {
 }
 
 function pick(value: T, on: boolean) {
+  if (props.options.find((o) => o.value === value)?.disabled) return
   if (!props.multiple) {
     model.value = value
     return
@@ -50,15 +53,19 @@ function pick(value: T, on: boolean) {
       <label
         v-for="o in options"
         :key="o.value"
-        class="kn-choice group flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border bg-card px-3.5 py-3 transition-colors hover:bg-accent/40"
-        :class="checked(o.value) ? 'border-primary/50 bg-primary/5' : ''"
+        class="kn-choice group flex min-w-0 items-start gap-3 rounded-lg border bg-card px-3.5 py-3 transition-colors"
+        :class="[
+          checked(o.value) ? 'border-primary/50 bg-primary/5' : '',
+          o.disabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer hover:bg-accent/40',
+        ]"
       >
         <input
           :type="multiple ? 'checkbox' : 'radio'"
           :name="name"
           :value="o.value"
           :checked="checked(o.value)"
-          class="mt-0.5 size-4 shrink-0 accent-primary"
+          :disabled="o.disabled"
+          class="mt-0.5 size-4 shrink-0 accent-primary disabled:cursor-not-allowed"
           @change="pick(o.value, ($event.target as HTMLInputElement).checked)"
         />
         <span class="min-w-0">

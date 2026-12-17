@@ -376,6 +376,9 @@ app.use('*all', async (req, res) => {
       treeOpen: readCookie(req.headers.cookie, 'kn_tree'),
       workspaceId: readCookie(req.headers.cookie, 'kn_ws'),
       locale,
+      // The Connect wizard's OS default before hydration (#1782).
+      platform: typeof req.headers['sec-ch-ua-platform'] === 'string' ? req.headers['sec-ch-ua-platform'] : null,
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
       traceId: typeof headerTraceId === 'string' ? headerTraceId : null,
     })
 

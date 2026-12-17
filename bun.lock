@@ -287,7 +287,7 @@
     },
     "packages/cli": {
       "name": "@hrustalq/knowledge-cli",
-      "version": "0.69.0",
+      "version": "0.70.0",
       "bin": {
         "knowledge": "dist/index.js",
       },

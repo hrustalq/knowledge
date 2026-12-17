@@ -52,6 +52,8 @@ const conflictsKey = () => ['/v1/merge-requests/{id}/conflicts', { id: props.mer
 const update = useApiMutation('post', '/v1/merge-requests/{id}/update-branch', {
   invalidates: () => [
     conflictsKey(),
+    ['/v1/merge-requests'],
+    ['/v1/documents/{id}/merge-requests'],
     ['/v1/merge-requests/{id}', { id: props.mergeRequestId }],
     ['/v1/merge-requests/{id}/diff'],
     ['/v1/merge-requests/{id}/checks'],
@@ -66,6 +68,7 @@ function submit() {
         resolutions: props.pages.map((p) => ({
           documentId: p.documentId,
           targetHeadRevisionId: p.targetHeadRevisionId,
+          sourceHeadRevisionId: p.sourceHeadRevisionId,
           content: texts.value[p.documentId] ?? '',
         })),
       },

@@ -12,7 +12,7 @@ import { formatDateTime, formatRelative } from '@/shared/utils/format'
 export function mrIcon(mr: Pick<MergeRequestInfo, 'status' | 'isDraft'>): { icon: Component; class: string; label: string } {
   if (mr.status === 'merged') return { icon: GitMerge, class: 'text-violet-500', label: 'mr.state.merged' }
   if (mr.status === 'closed') return { icon: GitPullRequestClosed, class: 'text-panel-caution', label: 'mr.state.closed' }
-  if (mr.isDraft) return { icon: GitPullRequestDraft, class: 'text-muted-foreground', label: 'mr.state.draft' }
+  if (mr.isDraft) return { icon: GitPullRequestDraft, class: 'text-panel-warning-ink', label: 'mr.state.draft' }
   return { icon: GitPullRequestArrow, class: 'text-panel-tip', label: 'mr.state.open' }
 }
 

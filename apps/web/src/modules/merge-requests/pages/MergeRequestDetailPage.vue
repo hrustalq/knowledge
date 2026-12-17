@@ -398,7 +398,9 @@ function refresh() {
     <header class="space-y-2">
       <div v-if="!editing" class="flex flex-wrap items-center gap-3">
         <component :is="mrIcon(mr).icon" class="size-5 shrink-0" :class="mrIcon(mr).class" />
-        <h1 class="font-display text-2xl font-bold tracking-tight">{{ mr.title }}</h1>
+        <h1 class="font-display text-2xl font-bold tracking-tight">
+          <span class="text-muted-foreground">!{{ mr.number }}</span> {{ mr.title }}
+        </h1>
         <Badge :variant="mr.status === 'open' ? 'default' : mr.status === 'merged' ? 'secondary' : 'outline'">
           {{ labelFor(t, 'mr.state', mr.status) }}
         </Badge>

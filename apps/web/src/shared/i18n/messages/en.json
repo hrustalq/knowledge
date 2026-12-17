@@ -1905,7 +1905,11 @@
     "reindexingDependent": "Re-indexing dependent: {name}"
   },
   "mr": {
+    "reviewUnavailable": "This merge request is unavailable in this workspace.",
+    "reviewChanged": "The changes have moved on. Review the latest diff before continuing.",
     "state": {
+      "mergeable": "Mergeable",
+      "conflicts": "Conflicts",
       "merged": "Merged",
       "closed": "Closed",
       "draft": "Draft",
@@ -4666,6 +4670,14 @@
     "create_document": {
       "running": "Creating a page",
       "done": "Created a page"
+    },
+    "read_merge_request": {
+      "running": "Reading a merge request",
+      "done": "Read a merge request"
+    },
+    "resolve_merge_conflicts": {
+      "running": "Resolving merge conflicts",
+      "done": "Resolved merge conflicts"
     },
     "propose_update": {
       "running": "Drafting a merge request",

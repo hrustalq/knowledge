@@ -7,6 +7,16 @@ route: /merge-requests
 
 ## The list
 
+Search for `!42` to locate a request by number. Its link is
+`/merge-requests/42`. Existing UUID links still work. **Mergeable** means
+the branches combine without conflicts. Required approvals and checks may
+still hold the merge.
+
+In Assistant Chat, type “Review !42” to inspect the proposed changes, or
+ask Agent mode to resolve conflicts on the source branch. Expand each page
+in the review card to see the diff. Approval covers all commits in the
+request. Only the separate **Merge** action updates the target.
+
 Every MR in the workspace, filterable by status, author, reviewer and title text. The
 status tabs carry counts computed under the *same* filter scope, so "Open 3" means three
 open ones matching what you are looking at, not three overall.

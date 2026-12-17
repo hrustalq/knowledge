@@ -12615,7 +12615,7 @@
             "name": "search",
             "required": false,
             "in": "query",
-            "description": "Case-insensitive title substring match",
+            "description": "Case-insensitive title substring or exact !number",
             "schema": {
               "type": "string"
             }
@@ -52936,7 +52936,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.69.0",
+    "version": "0.70.1",
     "contact": {}
   },
   "tags": [],
@@ -55056,6 +55056,10 @@
             "type": "string",
             "description": "The target head the conflict view showed; a newer one refuses as `diverged`."
           },
+          "sourceHeadRevisionId": {
+            "type": "string",
+            "description": "Refuse a resolution if the source changed since inspection."
+          },
           "content": {
             "type": "string",
             "maxLength": 500000,
@@ -56212,6 +56216,11 @@
               "format": "uuid"
             }
           },
+          "skillProjectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Active project for skills when no page grounds this turn"
+          },
           "draft": {
             "description": "The author's working copy, sent from the editor. Grounds the turn in it instead of the published page and offers edit_draft, whose edits stream back as draft-edit frames and are never saved server-side.",
             "allOf": [
@@ -56780,6 +56789,11 @@
       "CreateAiSkillDto": {
         "type": "object",
         "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Limit this skill to one project in the workspace"
+          },
           "workspaceId": {
             "type": "string",
             "format": "uuid"
@@ -66940,6 +66954,10 @@
       "AiSkillSummary": {
         "type": "object",
         "properties": {
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
           "id": {
             "type": "string"
           },
@@ -67003,6 +67021,7 @@
           }
         },
         "required": [
+          "projectId",
           "id",
           "workspaceId",
           "name",
@@ -69993,6 +70012,49 @@
           "lastAt"
         ]
       },
+      "AssistantContextBreakdown": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "number"
+          },
+          "documents": {
+            "type": "number"
+          },
+          "attachments": {
+            "type": "number"
+          },
+          "web": {
+            "type": "number"
+          },
+          "tools": {
+            "type": "number"
+          },
+          "skills": {
+            "type": "number"
+          },
+          "memory": {
+            "type": "number"
+          },
+          "system": {
+            "type": "number"
+          },
+          "output": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "chat",
+          "documents",
+          "attachments",
+          "web",
+          "tools",
+          "skills",
+          "memory",
+          "system",
+          "output"
+        ]
+      },
       "AssistantFlowAnswer": {
         "type": "object",
         "properties": {
@@ -70462,6 +70524,12 @@
           },
           "estimated": {
             "type": "boolean"
+          },
+          "breakdown": {
+            "$ref": "#/components/schemas/AssistantContextBreakdown"
+          },
+          "measuredModel": {
+            "type": "string"
           }
         },
         "required": [
@@ -85988,6 +86056,9 @@
       "MergeRequestInfo": {
         "type": "object",
         "properties": {
+          "number": {
+            "type": "number"
+          },
           "mergeRequestId": {
             "type": "string"
           },
@@ -86094,6 +86165,7 @@
           }
         },
         "required": [
+          "number",
           "mergeRequestId",
           "documentId",
           "title",

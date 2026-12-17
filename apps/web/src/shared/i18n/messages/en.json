@@ -1905,7 +1905,11 @@
     "reindexingDependent": "Re-indexing dependent: {name}"
   },
   "mr": {
+    "reviewUnavailable": "This merge request is unavailable in this workspace.",
+    "reviewChanged": "The changes have moved on. Review the latest diff before continuing.",
     "state": {
+      "mergeable": "Mergeable",
+      "conflicts": "Conflicts",
       "merged": "Merged",
       "closed": "Closed",
       "draft": "Draft",
@@ -2489,6 +2493,8 @@
     "clearSearch": "Clear search",
     "askKnowledgeBase": "Ask the knowledge base",
     "modelForConversation": "Model for this conversation",
+    "searchModels": "Search models or providers",
+    "noMatchingModels": "No matching models",
     "applySkills": "Apply skills",
     "applySkillsToMessage": "Apply skills to this message",
     "stopped": "Stopped",
@@ -2588,19 +2594,55 @@
     "modelDefault": "Default",
     "fromChat": "From chat",
     "context": {
-      "label": "Context window: {percent}% used, {used} of {limit} tokens",
-      "used": "Used",
-      "window": "Window",
-      "remaining": "Remaining",
-      "estimated": "estimated",
-      "nearHint": "Getting close to this model's context window.",
-      "fullHint": "The next message will be refused — start a new chat or rewind to an earlier message."
+      "approximate": "≈{value}",
+      "short": "Context",
+      "title": "Context window",
+      "usage": "{used} of {limit} tokens",
+      "count": "{used} tokens used",
+      "left": "{n} tokens left",
+      "unknown": "Window size unknown",
+      "estimated": "Estimated",
+      "live": "Live estimate",
+      "measured": "Last call used {model}.",
+      "latest": "Tokens by source · Last call",
+      "current": "Tokens by source · Current call",
+      "explanation": "Input counts are estimated from the size of each source. Tools include definitions, calls and other results.",
+      "legacy": "This reply has no breakdown. Send a message to see counts by source.",
+      "nearHint": "This call is close to the context limit.",
+      "fullHint": "The context window is full. Try a new chat or fewer attachments.",
+      "resources": {
+        "chat": "Chat",
+        "documents": "Documents",
+        "attachments": "Attachments",
+        "web": "Web search",
+        "tools": "Tools",
+        "skills": "Skills",
+        "memory": "Memory",
+        "system": "Instructions",
+        "output": "Model output"
+      }
     },
     "slash": {
       "label": "Commands",
       "noMatch": "Nothing matches",
       "loading": "Loading…",
-      "keys": "↑↓ choose · Enter or Tab apply · Esc close"
+      "keys": "← → tabs · ↑ ↓ select · Enter or Tab apply · Esc close",
+      "all": "All",
+      "skills": "Skills",
+      "pages": "Pages",
+      "agents": "Agents",
+      "models": "Models",
+      "project": "Project",
+      "workspace": "Workspace",
+      "help": "Composer shortcuts",
+      "intro": "Start a message with one of these symbols. Recently used items appear first.",
+      "mergeRequest": "Reference a merge request anywhere in your message",
+      "browse": "Find skills and commands",
+      "navigation": "Use ← and → to switch tabs before typing, or Shift+Tab to focus the tabs. Use ↑ and ↓ to select, Home and End to jump, and Page Up and Page Down to scroll. Enter or Tab applies the selection. Esc closes the menu and keeps your text.",
+      "noAgents": "No custom agents in this workspace.",
+      "agentsFailed": "Couldn’t load agents. Reload to try again.",
+      "failed": "Couldn’t load pages. Reopen the menu to try again.",
+      "skillsFailed": "Couldn’t load skills. Reload to try again."
     }
   },
   "ai": {
@@ -3111,6 +3153,7 @@
       "reviewUpstreamDesc": "{path} changed in the repository. The skill keeps its current instructions until you accept — a commit never changes what an enabled skill says.",
       "acceptUpstream": "Accept upstream",
       "acceptedUpstream": "Upstream text accepted",
+      "projectOnly": "Only use this skill in {name}",
       "repoEditNote": "Imported from {path}. While the skill is disabled it follows the repository; once enabled, upstream changes wait for your review.",
       "deleteTitle": "Delete {name}?",
       "deleteBody": "The skill and its instructions are deleted. This cannot be undone.",
@@ -4666,6 +4709,14 @@
     "create_document": {
       "running": "Creating a page",
       "done": "Created a page"
+    },
+    "read_merge_request": {
+      "running": "Reading a merge request",
+      "done": "Read a merge request"
+    },
+    "resolve_merge_conflicts": {
+      "running": "Resolving merge conflicts",
+      "done": "Resolved merge conflicts"
     },
     "propose_update": {
       "running": "Drafting a merge request",

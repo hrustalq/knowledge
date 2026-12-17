@@ -27,11 +27,11 @@ import type {
   ListAssistantThreadsResponse,
   PostAssistantMessageRequest,
 } from '@knowledge/contracts'
-import type { A2uiActionMessage } from '@knowledge/a2ui'
+import { stripA2uiBlocks, type A2uiActionMessage } from '@knowledge/a2ui'
 import { assistantSourceKey } from '@knowledge/contracts'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api, fetchApi } from '@/shared/api/queries'
-import { getWorkspaceId } from '@/shared/api/api'
+import { getProjectId, getWorkspaceId } from '@/shared/api/api'
 import { streamAssistantTurn } from '@/entities/assistant/model/assistant-stream'
 import { useFeedbackStore } from '@/entities/assistant/model/feedback.store'
 import { onKnowledgeEvent } from '@/stores/events'
@@ -80,9 +80,11 @@ export interface LiveStep {
 
 /** Everything that exists only while a turn is in flight. */
 export interface LiveTurn {
+  /** Current round only. A failed stream leaves the saved reply's numbers intact. */
+  context?: AssistantThreadContext
   /** 'thinking' before the first token of the final answer, 'responding' after. */
   phase: 'thinking' | 'responding'
-  /** The answer so far — replaced wholesale by the persisted message when the turn lands. */
+  /** Visible prose only. The persisted message supplies the validated surfaces. */
   text: string
   /** Closed reasoning legs, oldest first. */
   steps: LiveStep[]
@@ -139,6 +141,14 @@ function turnBody(content: string, documentId: string | undefined, opts: SendOpt
   // no action has the key undefined, which JSON.stringify drops.
   body.a2uiAction = opts.a2uiAction
   return body
+}
+
+/** A tool call closes the current leg. Keep only its prose in the trail. */
+function closeThinkingStep(live: LiveTurn, rawText: string) {
+  const text = stripA2uiBlocks(rawText)
+  if (text || live.finished.length) live.steps.push({ text, toolCalls: live.finished })
+  live.text = ''
+  live.finished = []
 }
 
 function emptyTurn(): LiveTurn {
@@ -500,20 +510,28 @@ export const useAssistantStore = defineStore('assistant', {
 
       const bridge = draftBridge
       const body = turnBody(content, documentId, opts, bridge)
+      if (!documentId && !thread.documentId) body.skillProjectId = getProjectId() ?? undefined
       // The server keeps it on the thread; mirror that so a thread switch reopens on it.
       if (opts.level !== undefined) thread.level = opts.level
 
       const abort = markRaw(new AbortController())
       this.abort = abort
       let settled = false
+      // Keep markup local to this leg. Neither the live Markdown nor the
+      // thinking trail should ever see a partially streamed surface.
+      let rawText = ''
       try {
         await streamAssistantTurn({
           threadId: thread.id,
           body,
           signal: abort.signal,
           onFrame: (frame) => {
+            if (this.activeThread?.id !== thread.id || this.abort !== abort) return
             const live = this.live
             switch (frame.type) {
+              case 'context':
+                if (live) live.context = frame.context
+                break
               case 'user-message': {
                 const i = this.messages.findIndex((m) => m.id === placeholder.id)
                 if (i >= 0) this.messages.splice(i, 1, frame.message)
@@ -524,20 +542,16 @@ export const useAssistantStore = defineStore('assistant', {
                 break
               case 'delta':
                 if (live) {
-                  live.text += frame.text
+                  rawText += frame.text
+                  live.text = stripA2uiBlocks(rawText, { streaming: true })
                   live.phase = 'responding'
                 }
                 break
               case 'tool-call':
                 if (!live) break
                 if (frame.phase === 'started') {
-                  // A tool call closes the current leg: whatever the model
-                  // said up to here was thinking out loud, not the answer.
-                  if (live.text.trim() || live.finished.length > 0) {
-                    live.steps.push({ text: live.text.trim(), toolCalls: live.finished })
-                    live.text = ''
-                    live.finished = []
-                  }
+                  closeThinkingStep(live, rawText)
+                  rawText = ''
                   live.running.push(frame.tool)
                   live.phase = 'thinking'
                 } else {
@@ -620,8 +634,10 @@ export const useAssistantStore = defineStore('assistant', {
       }
       const id = this.activeThread?.id
       if (!id) return
+      const lastMessage = this.messages.at(-1)?.id
       try {
         const res = await fetchApi(this.queryClient, '/v1/assistant/threads/{id}', { path: { id } }, { fresh: true })
+        if (this.activeThread?.id !== id || this.messages.at(-1)?.id !== lastMessage) return
         this.messages = res.messages
         this.context = res.context
         useFeedbackStore().hydrate(res.messages)

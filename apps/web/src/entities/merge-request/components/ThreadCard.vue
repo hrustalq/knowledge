@@ -58,7 +58,7 @@ import { useAgentNames } from '@/entities/person'
 import { fullTime, timelineTime } from '../model/mr-ui'
 import { useAuthStore } from '@/stores/auth'
 import { usePermission } from '@/stores/permissions'
-import { TeachAgentDialog } from '@/entities/assistant'
+import { TeachAgentDialog } from '@/entities/agent-learning'
 
 // A full editor: loaded once a reply or an edit is shown, never for reading the thread (#1280).
 const CommentComposer = defineAsyncComponent(() => import('./CommentComposer.vue'))

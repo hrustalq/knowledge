@@ -8,7 +8,7 @@
 //
 // The second kind of block is an A2UI surface (docs/features/92): the model's
 // own declarative components, drawn by @knowledge/a2ui with the catalog's
-// primitives and the same three domain components registered on top.
+// primitives and the same domain components registered on top.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { AssistantUiBlock, AssistantViewBlock } from '@knowledge/contracts'
@@ -17,6 +17,7 @@ import { A2uiSurface, type A2uiComponentRegistry } from '@knowledge/a2ui/compone
 import { Card, CardContent, CardHeader, CardTitle } from '@knowledge/ui/card'
 import { GraphView } from '@/entities/graph'
 import { ActivityFeed } from '@/entities/document'
+import { MergeRequestReview } from '@/entities/merge-request'
 import { SearchWidget } from '@/entities/search'
 
 const props = defineProps<{ block: AssistantUiBlock }>()
@@ -24,7 +25,7 @@ const emit = defineEmits<{ action: [message: A2uiActionMessage] }>()
 const { t, locale } = useI18n()
 
 /** The catalog's domain components — the package declares them, the app draws them. */
-const domain: A2uiComponentRegistry = { Graph: GraphView, Activity: ActivityFeed, Search: SearchWidget }
+const domain: A2uiComponentRegistry = { Graph: GraphView, Activity: ActivityFeed, Search: SearchWidget, MergeRequest: MergeRequestReview }
 
 const view = computed<AssistantViewBlock | null>(() =>
   props.block.component === 'a2ui' ? null : props.block,

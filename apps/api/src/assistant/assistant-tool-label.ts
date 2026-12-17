@@ -62,6 +62,9 @@ export function toolCallLabel(
   }
   const parsed = parseArgs(args);
   if (!parsed) return undefined;
+  if ((tool === 'read_merge_request' || tool === 'resolve_merge_conflicts') && Number.isInteger(parsed.number)) {
+    return `!${parsed.number}`;
+  }
   if (QUERY_TOOLS.has(tool)) return clip(text(parsed.query));
   if (tool === 'web_fetch') return clip(hostAndPath(text(parsed.url)));
   // No fallback between a tool's own arguments: a target the call did not name

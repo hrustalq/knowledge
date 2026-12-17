@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions';
 import {
@@ -43,13 +44,16 @@ import {
   TASK_TOOLS,
   FREE_TOOLS,
   PARALLEL_SAFE_TOOLS,
+  MAX_TOOL_RESULT_CHARS,
   READ_TOOL_NAMES,
   WEB_TOOLS,
 } from './assistant-tool-types.js';
 import type { AssistantToolContext, AssistantToolResult } from './assistant-tool-types.js';
 import { readPromptFields } from './prompt-fields.js';
 import { HANDOFF_TARGETS } from '../agents/agent-capabilities.js';
-import { UUID_RE } from '@knowledge/contracts';
+import { UUID_RE, mergeRequestNumber } from '@knowledge/contracts';
+import { wrapUntrusted } from '../common/untrusted.js';
+import { REVIEW_TOOLS, reviewBlock, validResolutions } from './merge-request-review.js';
 
 /** Tools that mutate the workspace — require 'editor', not just 'viewer'. Exported so
  * AssistantService can also filter them out of the tool list when mode = 'ask'.
@@ -76,6 +80,13 @@ const UI_COMPONENTS = new Set(['graph', 'activity', 'search']);
 const MAX_PROMPT_FIELDS = 4;
 const MAX_PROMPT_OPTIONS = 8;
 
+// Bound the number of revision writes in one draft transaction.
+const MAX_PROPOSAL_PAGES = 20;
+const PROPOSAL_PAGE_FIELDS = {
+  documentId: { type: 'string', description: 'UUID of the existing document' },
+  markdown: { type: 'string', description: 'Full replacement markdown body for this page' },
+};
+
 /**
  * Tasks behind a question flow (#425): with an argument missing they end the
  * turn on the flow's next question, so they share ask_user's one-question-per-
@@ -84,11 +95,11 @@ const MAX_PROMPT_OPTIONS = 8;
 export const FLOW_TOOLS = new Set(['capture_decision', 'mark_outdated']);
 
 /**
- * Tools whose only effect is something the chat pane draws. A caller that
+ * Tools that depend on the review or interaction UI. A caller that
  * renders plain text — the one-shot /assistant/ask endpoint — must never be
  * offered them, or the model spends a turn producing a form nobody will see.
  */
-const PANE_ONLY_TOOLS = new Set(['render_component', 'ask_user', 'request_agent_mode', ...FLOW_TOOLS]);
+const PANE_ONLY_TOOLS = new Set(['render_component', 'ask_user', 'request_agent_mode', ...FLOW_TOOLS, ...REVIEW_TOOLS.map((t) => t.function.name)]);
 
 /**
  * Tools that act on the draft open in the author's editor (docs/features/34).
@@ -170,6 +181,7 @@ export class AssistantToolsService {
       ...this.readTools.definitions({ chat: opts.chat }),
       // Same rule for the repository tools.
       ...this.code.definitions(),
+      ...REVIEW_TOOLS,
       {
         type: 'function',
         function: {
@@ -391,19 +403,25 @@ export class AssistantToolsService {
         function: {
           name: 'propose_update',
           description:
-            'Propose a change to an EXISTING document: drafts the new markdown on a fresh branch and opens a merge ' +
-            'request against its default branch for a human to review and merge — this NEVER edits the live page ' +
-            'directly. Use read_document first so the new markdown is a complete replacement, not a partial diff. ' +
-            'The page keeps its frontmatter (tags, relations); change those with edit_relations instead.',
+            'Open ONE merge request for human review without changing live pages. For related changes to several ' +
+            'existing pages in the same project with the same default branch, send them together in pages. ' +
+            'For one page you can instead pass documentId and markdown at the top level. Read each page with ' +
+            'read_document first and supply its complete replacement body. Each page keeps its frontmatter ' +
+            '(tags, relations). Use edit_relations to change those.',
           parameters: {
             type: 'object',
             properties: {
-              documentId: { type: 'string', description: 'UUID of the existing document to propose a change to' },
-              markdown: { type: 'string', description: 'Full replacement markdown content for the page' },
+              ...PROPOSAL_PAGE_FIELDS,
+              pages: {
+                type: 'array',
+                minItems: 1,
+                maxItems: MAX_PROPOSAL_PAGES,
+                items: { type: 'object', properties: PROPOSAL_PAGE_FIELDS, required: ['documentId', 'markdown'] },
+              },
               title: { type: 'string', description: 'Merge request title, e.g. summarizing the change' },
               description: { type: 'string', description: 'Optional merge request description explaining why' },
             },
-            required: ['documentId', 'markdown', 'title'],
+            required: ['title'],
           },
         },
       },
@@ -579,6 +597,9 @@ export class AssistantToolsService {
       if (READ_TOOL_NAMES.has(name)) return await this.readTools.execute(name, args, ctx);
 
       switch (name) {
+        case 'read_merge_request':
+        case 'resolve_merge_conflicts':
+          return await this.reviewMergeRequest(args, ctx, name === 'resolve_merge_conflicts');
         case 'edit_relations':
           return await this.editRelations(args, ctx);
         case 'ask_user':
@@ -782,48 +803,125 @@ export class AssistantToolsService {
     return project?.id ?? null;
   }
 
+  private async reviewMergeRequest(args: Record<string, unknown>, ctx: AssistantToolContext, resolve: boolean): Promise<AssistantToolResult> {
+    const number = typeof args.number === 'number' ? mergeRequestNumber(String(args.number)) : null;
+    if (!number || ctx.audience || ctx.channel) return this.fail('Use a positive merge request number in Assistant Chat.');
+    const mr = await this.prisma.mergeRequest.findFirst({
+      where: { number, document: { workspaceId: ctx.workspaceId } },
+      select: { id: true, documentId: true, title: true, description: true, status: true, isDraft: true },
+    });
+    const unavailable = 'Merge request unavailable or insufficient page access.';
+    if (!mr) return this.fail(unavailable);
+    const doc = await this.requireWorkspaceDocument(mr.documentId, ctx, resolve ? 'edit' : 'view');
+    if (typeof doc === 'string') return this.fail(unavailable);
+    if (resolve) {
+      const heads = ctx.inspectedConflicts?.get(number);
+      const rows = args.resolutions;
+      if (!heads || !validResolutions(rows) || rows.length !== heads.length) {
+        return this.fail('Read the request first and resolve every visible conflict. Hidden or oversized conflicts require manual review.');
+      }
+      const resolutions = [];
+      for (const row of rows) {
+        const head = heads.find((page) => page.documentId === row.documentId);
+        if (!head) return this.fail('Resolve only the pages returned by read_merge_request.');
+        resolutions.push({ ...head, content: row.content });
+      }
+      const { updated } = await this.mergeRequests.updateBranch(mr.id, { resolutions }, ctx.principal);
+      ctx.inspectedConflicts?.delete(number);
+      return {
+        ok: true, sources: [], uiBlock: reviewBlock(number),
+        content: JSON.stringify({ number, updated, note: 'Source branch updated. The review card is shown. A person must approve or merge.' }),
+      };
+    }
+
+    ctx.inspectedConflicts?.delete(number);
+    const scope = await this.permissions.scopeFor(ctx.principal, ctx.workspaceId);
+    const conflicts = await this.mergeRequests.mergeConflicts(mr.id, scope);
+    const diff = await this.mergeRequests.diff(mr.id, scope);
+    const changes = diff.pages.map(({ documentId, title, compare }) => ({ documentId, title, ...compare.summary, hunks: compare.hunks }));
+    const wrap = (data: object) => wrapUntrusted(JSON.stringify(data), 'read_merge_request', 'document');
+    const summary = { number, ...mr, hiddenPages: diff.hiddenPages };
+    let content = wrap({ ...summary, conflicts, changes });
+    if (content.length > MAX_TOOL_RESULT_CHARS) {
+      content = wrap({ ...summary, conflicts, note: 'Diff omitted for size. Review changes in the card.' });
+    }
+    if (content.length > MAX_TOOL_RESULT_CHARS) {
+      content = wrap({ number, status: mr.status, note: 'Too large for chat. Open the full review to resolve conflicts.' });
+    } else if (conflicts.pages.length && !conflicts.hiddenPages) {
+      ctx.inspectedConflicts?.set(number, conflicts.pages.map(({ documentId, sourceHeadRevisionId, targetHeadRevisionId }) =>
+        ({ documentId, sourceHeadRevisionId, targetHeadRevisionId })));
+    }
+    return { ok: true, sources: [], uiBlock: reviewBlock(number), content };
+  }
+
   private async proposeUpdate(args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult> {
-    const documentId = String(args.documentId ?? '');
-    const markdown = String(args.markdown ?? '');
-    const title = String(args.title ?? '').trim().slice(0, 300);
-    const doc = await this.requireWorkspaceDocument(documentId, ctx, 'edit');
-    if (typeof doc === 'string') return this.fail(doc);
-    if (!markdown.trim()) return this.fail('markdown is required');
+    const title = clip(args.title, 300);
     if (!title) return this.fail('title is required');
-    const authorId = ctx.principal.userId; // matches DEV_PRINCIPAL's stub id in AUTH_MODE=none
+    if (args.pages !== undefined && (args.documentId !== undefined || args.markdown !== undefined)) {
+      return this.fail('Use either pages or a single documentId and markdown.');
+    }
+    const pages = args.pages === undefined ? [args] : args.pages;
+    if (!Array.isArray(pages) || !pages.length || pages.length > MAX_PROPOSAL_PAGES) {
+      return this.fail(`Provide between 1 and ${MAX_PROPOSAL_PAGES} pages per merge request.`);
+    }
 
-    const branchName = `assistant/${Date.now()}`;
+    // Authorize every page before fetching any bodies or starting the transaction.
+    const updates: { documentId: string; title: string; markdown: string }[] = [];
+    let target: { projectId: string; defaultBranch: string } | undefined;
+    for (const page of pages) {
+      if (typeof page?.documentId !== 'string' || typeof page.markdown !== 'string' || !page.markdown.trim()) {
+        return this.fail('Each page requires a documentId and non-empty markdown.');
+      }
+      const doc = await this.requireWorkspaceDocument(page.documentId, ctx, 'edit');
+      if (typeof doc === 'string') return this.fail(doc);
+      if (updates.some((update) => update.documentId === doc.id)) return this.fail('Include each document only once.');
+      target ??= doc;
+      if (doc.projectId !== target.projectId || doc.defaultBranch !== target.defaultBranch) {
+        return this.fail('All pages in one merge request must share a project and default branch.');
+      }
+      updates.push({ documentId: doc.id, title: doc.title, markdown: page.markdown });
+    }
 
-    try {
-      // read_document hands the model the body alone, so a bare body keeps the
-      // live page's frontmatter — otherwise every edit drops its relations.
-      const base = await this.documents.getContent(documentId).catch(() => null);
-      // Branch, revision and merge request commit together (#811): a refused
-      // merge request leaves no branch or revision behind.
-      const mergeRequestId = await openDraftMergeRequest({ prisma: this.prisma, documents: this.documents, mergeRequests: this.mergeRequests }, {
-        documentId,
-        branch: branchName,
+    // read_document returns the body alone. A failed base read must not silently
+    // strip that page's frontmatter from the proposal.
+    const drafts = [];
+    for (const { documentId, markdown } of updates) {
+      const base = await this.documents.getContent(documentId);
+      drafts.push({ documentId, markdown: keepFrontmatter(markdown, base.frontmatter), expectedHeadRevisionId: base.revisionId });
+    }
+
+    const branch = `assistant/${randomUUID()}`;
+    let number: number | undefined;
+    const mergeRequestId = await openDraftMergeRequest(
+      { prisma: this.prisma, documents: this.documents, mergeRequests: this.mergeRequests },
+      {
+        ...drafts[0],
+        onCreated: async (_id, assigned) => { number = assigned; },
+        additionalPages: drafts.slice(1),
+        branch,
         title,
         description: typeof args.description === 'string' ? args.description : '',
-        markdown: keepFrontmatter(markdown, base?.frontmatter),
-        userId: authorId,
+        userId: ctx.principal.userId,
         provenance: 'agent',
-      });
-      return {
-        content: JSON.stringify({
-          documentId,
-          documentTitle: doc.title,
-          mergeRequestId,
-          branch: branchName,
-          title,
-          note: 'Opened as a merge request — a human must review and merge it before the change goes live.',
-        }),
-        ok: true,
-        sources: [{ documentId, title: doc.title }],
-      };
-    } catch (err) {
-      return this.fail(err instanceof Error ? err.message : 'Failed to propose the update');
-    }
+      },
+    );
+    const sources = updates.map(({ documentId, title }) => ({ documentId, title }));
+    const proposed = args.pages === undefined
+      ? { documentId: sources[0].documentId, documentTitle: sources[0].title }
+      : { pages: sources };
+    return {
+      uiBlock: number ? reviewBlock(number) : undefined,
+      content: JSON.stringify({
+        ...proposed,
+        number,
+        mergeRequestId,
+        branch,
+        title,
+        note: 'Opened as a merge request — a human must review and merge it before the change goes live.',
+      }),
+      ok: true,
+      sources,
+    };
   }
 
   /**
@@ -1036,19 +1134,19 @@ export class AssistantToolsService {
     documentId: string,
     ctx: AssistantToolContext,
     needed: AccessLevel,
-  ): Promise<{ id: string; title: string } | string> {
+  ): Promise<{ id: string; title: string; projectId: string; defaultBranch: string } | string> {
     const notFound = `Document ${documentId} not found in this workspace`;
     if (!UUID_RE.test(documentId)) return notFound;
     const doc = await this.prisma.document.findUnique({
       where: { id: documentId },
-      select: { id: true, workspaceId: true, title: true },
+      select: { id: true, workspaceId: true, title: true, projectId: true, defaultBranch: true },
     });
     if (!doc || doc.workspaceId !== ctx.workspaceId) return notFound;
     const scope = await this.permissions.scopeFor(ctx.principal, ctx.workspaceId);
     const level = await this.permissions.levelFor(scope, { type: 'document', id: documentId });
     if (level === 'none') return notFound;
     if (accessRank(level) < accessRank(needed)) return `You can read "${doc.title}" but not edit it`;
-    return { id: doc.id, title: doc.title };
+    return doc;
   }
 
   // ---- Web research (docs/features/25) --------------------------------------

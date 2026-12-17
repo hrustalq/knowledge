@@ -132,9 +132,11 @@ describe('multi-page merge requests', () => {
 
   it('updates the branch only with a current, marker-free resolution of each conflict', async () => {
     const f = fixture({ mergeBaseOfB: 'b-old', bSource: P('Two') });
-    const refusal = (resolutions?: { documentId: string; targetHeadRevisionId: string; content: string }[]) =>
+    const refusal = (resolutions?: { documentId: string; sourceHeadRevisionId?: string; targetHeadRevisionId: string; content: string }[]) =>
       f.service.updateBranch(MR, { resolutions }, USER).catch((e: { getResponse?: () => unknown; message: string }) => e.getResponse?.() ?? e.message);
     expect(await refusal()).toMatchObject({ reason: 'conflict', documentId: B });
+    expect(await refusal([{ documentId: B, sourceHeadRevisionId: 'stale', targetHeadRevisionId: 'b-main', content: P('Two') }]))
+      .toMatchObject({ reason: 'diverged' });
     expect(await refusal([{ documentId: B, targetHeadRevisionId: 'b-old', content: P('Two') }])).toMatchObject({
       reason: 'diverged',
       currentHeadRevisionId: 'b-main',

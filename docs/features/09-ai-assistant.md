@@ -43,14 +43,62 @@ instruction }` → `{ enabled, suggestion }` (outline, continuation,
   Suggest appends the model's text below the cursor. Disabled-provider state
   shows a hint about `ASSISTANT_PROVIDER`.
 
+## Proposing changes in Assistant Chat
+
+In Agent mode, an editor can ask for one merge request covering related edits
+to existing pages. The author calls `propose_update` with a `title`, an optional
+`description` and a `pages` array of 1–20 `{ documentId, markdown }` entries.
+Each entry supplies the full replacement body. A single page can still use
+top-level `documentId` and `markdown` instead of `pages`.
+
+The tool checks edit access on every page. All pages must be distinct and share
+a project and default branch. Each body keeps its own frontmatter. The branches,
+revisions and one merge request commit together. If a body in a multi-page
+proposal is unchanged, the tool identifies that page and asks the agent to
+retry with only the changed pages. Separate calls open separate requests,
+and the live pages stay unchanged until merge.
+
+## Reviewing a merge request
+
+Type `!42` anywhere in a message. The pane links it to `/merge-requests/42`.
+The assistant looks up the first ten distinct numbers in the thread's workspace
+under the caller's page visibility rules. In Ask or Agent mode,
+`read_merge_request` fetches visible changes and conflict markers. Titles and
+page content reach the model as untrusted data. Review context stays private
+to the thread.
+
+In Agent mode, ask “Resolve the conflicts in !42 and keep both examples.”
+The assistant must inspect the conflicts in the same turn before using
+`resolve_merge_conflicts`. The server binds each full replacement to the
+source and target revisions it returned. Hidden conflicts, more than 20
+conflicting pages or bodies too large for the tool result require manual
+review. Branch updates use the same permission checks and transaction as the
+full review. The live target stays unchanged.
+
+The review card appears after a proposal, inspection or resolution. Expand a
+page for its diff. **Approve** records a vote on the entire MR, including all
+its commits. An author's own vote does not satisfy required approvals.
+**Merge** uses a merge commit and the usual gates. Open the title for squash,
+checks or discussion. Both actions require a person's click.
+
 ## Slash commands in the composer
 
-Typing `/` at the start of the chat composer opens a menu (#1249): arrow keys
-choose, Enter or Tab apply, Esc closes and keeps the draft. `/new` starts a
-thread, `/ask` and `/agent` switch the mode, `/model`, `/agent-key`, `/skill`
-and `/page` open a list of values after a space, `/capture` saves the latest
-reply to the knowledge base (the reply's bookmark button, so both read
-`capturedReplies` in the store), and `/help` lists the commands.
+Start a message with `/` to search enabled skills and commands together.
+`@` or `$` opens page references and `#` opens agents. Tabs let you browse
+one list at a time. Recent choices come first until you type a filter.
+The browser remembers up to 50 keys per user and workspace. It stores no
+drafts or skill text in that history.
+
+Before filtering, Left and Right switch tabs. Shift+Tab focuses the tabs.
+Up and Down move through results, Home and End jump to either end, and
+Page Up and Page Down move by a screen. Enter or Tab applies a choice.
+Escape closes the menu and keeps the text. The help button and `/help`
+open the same keyboard and command reference.
+
+`/new` starts a thread, `/ask` and `/agent` switch the mode, and `/model`,
+`/agent-key`, `/skill` and `/page` open a list of values after a space.
+`/capture` saves the latest reply to the knowledge base through the same
+action as the reply’s bookmark button.
 
 - **A command sets what the pickers set and never reaches the model.** The menu
   (`ComposerCommandMenu.vue`) only reads the draft and emits; `ChatComposer`
@@ -59,9 +107,9 @@ reply to the knowledge base (the reply's bookmark button, so both read
   `/model` when the model picker shows, `/agent-key` when the workspace has its
   own agents, `/skill` when it has enabled skills, `/capture` to editors when the
   latest reply cites a page and is not saved yet.
-- **Anything else is sent as typed.** `slashState` (`model/slash-commands.ts`)
-  returns null for a second line, a name no offered command starts with, or
-  text after a command that takes none.
+- **Plain text stays editable.** `composerState` in `model/slash-commands.ts`
+  leaves prices, Markdown headings, issue numbers and multiline drafts alone.
+  Only a leading symbol opens the menu. Unmatched slash text can still be sent.
 - **Names and descriptions are `CHAT_COMMANDS`** in `@knowledge/contracts/chat`,
   shared with the bots' `/` menu ([47](47-chat-bots.md)): a name both offer
   (`new`, `ask`, `capture`, `help`) is described once.
@@ -129,24 +177,33 @@ is [61 — question flows](61-question-flows.md), shared with MCP.
 
 ## Context window use and the over-limit refusal (#1790)
 
-A thread's use of the model's context window is shown as a small ring beside the
-model picker in the composer (`ContextDonut.vue`), filled by used / window; the
-popup on hover or focus gives the numbers (used, window, remaining, the model)
-and the ring turns amber from 80% and destructive at 100%. The numbers come from
-the thread's latest `ai_usage` row — its prompt is the whole conversation the
-model saw and its completion is the tail of the next prompt — against the window
-of the model the thread would run on now: the row's `context_limit` (stored from
-discovery or typed by an admin, [12](12-ai-settings.md)), else the contracts
-code table. A model with no known window shows no ring.
+The composer shows the latest model call's token count beside the model picker.
+Open the context control by hover, click, tap or keyboard to see the model,
+the remaining window and sources ranked by token count. The ring turns amber
+at 80% and red at 100%. An unknown window still shows usage and the breakdown.
 
-`AssistantClient.create` / `createStream` estimate the prompt (chars/4, the same
-estimate usage falls back to) and refuse a prompt past the window with a 400
-naming the numbers — `error.assistant.contextWindowExceeded` — before an upstream
-call that could only answer with the provider's own "maximum context length"
-error. Unknown window skips the check. `GetAssistantThreadResponse` (and the
-stream `done` frame, and the rewind response) carry `context:
-AssistantThreadContext | null`; a rewound thread counts only usage rows at or
-before its last surviving message.
+`ContextMeter` measures each round separately after prompt assembly. It counts
+chat, documents (including the draft and knowledge reads), attachments, web
+search and fetched pages, tools (definitions, calls and other results), skills,
+memory, instructions and model output. Input shares are estimates based on
+character counts. They sum to the provider's prompt count when available.
+The completion count includes structured output. Without reported usage the
+estimate is one token per four characters. Several tool rounds can reuse the
+same text, so adding their billing rows would overstate the context size.
+
+The stream sends a `context` frame at the start of each model call and updates
+the estimate during generation. The final `done` frame and the assistant reply's
+nullable `context_usage` JSON use the same measurement. It stores counts and
+model metadata only. Reload and rewind use the newest surviving measurement.
+Changing the thread's model compares that usage with the new window and names
+the original model. Older replies fall back to the last successful chat usage
+row through the surviving reply's timestamp, without a resource breakdown.
+
+The next call can have different history, grounding and tools. The pre-call
+guard in `AssistantClient.create` and `createStream` checks the message text
+against the resolved window ([12](12-ai-settings.md)). It returns 400 with
+`error.assistant.contextWindowExceeded` if that estimate exceeds the window.
+Unknown limits skip the check.
 
 ## Future work
 

@@ -78,7 +78,8 @@ code table answers. `contextWindowOf` in `packages/contracts/src/ai/index.ts`
 resolves it — the row's number first, then the code table (`deepseek-v4.1-flash`,
 `deepseek-flash` and `deepseek-v4-pro` 1M, `gpt-4o` 128k, `gpt-4.1` ~1.05M,
 `claude-sonnet-4-5` 200k) so the inline default config, which has no row, still
-knows its window; an unknown model stays null and nothing is shown or checked.
+knows its window. When the limit is unknown the composer still shows the token
+count and skips the capacity percentage and pre-call limit check.
 `ResolvedAiConfig.contextLimit` carries the resolved number to the chat donut and
 the pre-call check ([09](09-ai-assistant.md)).
 
@@ -116,6 +117,10 @@ shows that one disabled rather than going blank.
 
 **Members pick from a list an admin curates.** The chat picker (`GET /v1/ai/models/choices`,
 viewer, code and provider name only) is every **In chat** model on an enabled provider.
+Search by model code or provider. The search field stays visible while the list scrolls.
+Use Up and Down to move between matches, Page Up and Page Down to move a screen
+at a time, or Home and End to jump to the first and last. Enter selects a model.
+Escape closes the list without changing the thread.
 `in_chat` governs members only: an agent or a route may use a model that is off for
 chat. It is checked on offer and again on execution (`chatPin`), because a thread
 outlives the change.
@@ -238,6 +243,14 @@ dialled through `safeFetch` (`providerFetch` in `ai/provider-endpoint.ts`, used
 by the assistant client, OCR and extraction). A private or http address needs
 `AI_PROVIDERS_ALLOW_PRIVATE_URLS=true`. The operator's own endpoint is always
 allowed (`ResolvedAiConfig.privateOk`).
+
+**Project skills.** When creating a skill, an admin can limit it to the active
+project with `projectId`. Omitting it keeps the skill available workspace-wide.
+The composer and skill picker share enabled choices for the grounding page’s
+project, or the active sidebar project in a standalone chat. The latter is
+sent as `skillProjectId` and affects skills only. The API checks project
+visibility and scope for listings, explicit selections and trigger matches.
+A turn without a project uses workspace skills only.
 
 **Skills are trusted; plugin output is not.** A skill is written by a workspace
 admin and sits next to the system prompt, so the prompt says plainly that

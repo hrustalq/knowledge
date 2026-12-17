@@ -10532,6 +10532,8 @@ export interface components {
             documentId: string;
             /** @description The target head the conflict view showed; a newer one refuses as `diverged`. */
             targetHeadRevisionId: string;
+            /** @description Refuse a resolution if the source changed since inspection. */
+            sourceHeadRevisionId?: string;
             /** @description The resolved body. One still holding conflict markers is refused. */
             content: string;
         };
@@ -10903,6 +10905,11 @@ export interface components {
             documentRefs?: string[];
             /** @description Skills (docs/features/12) explicitly applied to this turn; enabled skills also join on trigger match */
             skillIds?: string[];
+            /**
+             * Format: uuid
+             * @description Active project for skills when no page grounds this turn
+             */
+            skillProjectId?: string;
             /** @description The author's working copy, sent from the editor. Grounds the turn in it instead of the published page and offers edit_draft, whose edits stream back as draft-edit frames and are never saved server-side. */
             draft?: components["schemas"]["AssistantDraftDto"];
             /** @description Set when this message answers the open step of a question flow (#425); `content` is the readable form the transcript shows. An answer to anything but the open question (or the one answered last) is a 409. */
@@ -11129,6 +11136,11 @@ export interface components {
             contextLimit?: number | null;
         };
         CreateAiSkillDto: {
+            /**
+             * Format: uuid
+             * @description Limit this skill to one project in the workspace
+             */
+            projectId?: string;
             /** Format: uuid */
             workspaceId: string;
             /** @example Release notes writer */
@@ -14492,6 +14504,7 @@ export interface components {
         /** @enum {string} */
         AiSkillSource: "manual" | "repo";
         AiSkillSummary: {
+            projectId: string | null;
             id: string;
             workspaceId: string;
             name: string;
@@ -15182,6 +15195,17 @@ export interface components {
             snippet?: string;
             cite?: string;
         };
+        AssistantContextBreakdown: {
+            chat: number;
+            documents: number;
+            attachments: number;
+            web: number;
+            tools: number;
+            skills: number;
+            memory: number;
+            system: number;
+            output: number;
+        };
         AssistantFlowAnswer: {
             flow: components["schemas"]["FlowKey"];
             questionId: string;
@@ -15288,6 +15312,8 @@ export interface components {
             limitTokens: number | null;
             model: string;
             estimated: boolean;
+            breakdown?: components["schemas"]["AssistantContextBreakdown"];
+            measuredModel?: string;
         };
         AssistantThreadSummary: {
             id: string;
@@ -18840,6 +18866,7 @@ export interface components {
             hiddenPages: number;
         };
         MergeRequestInfo: {
+            number: number;
             mergeRequestId: string;
             documentId: string;
             title: string;
@@ -28757,7 +28784,7 @@ export interface operations {
                 sourceBranch?: string;
                 /** @description Case-insensitive substring match on the target branch name */
                 targetBranch?: string;
-                /** @description Case-insensitive title substring match */
+                /** @description Case-insensitive title substring or exact !number */
                 search?: string;
                 /** @description Only merge requests opened this way, e.g. captured (issue #73). `not-manual` is every one a person did not open: the Proposals page of a direct workspace (#958) */
                 provenance?: "manual" | "agent" | "captured" | "not-manual";

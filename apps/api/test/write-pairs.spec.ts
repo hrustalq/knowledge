@@ -741,24 +741,39 @@ describe('#811 one revision writer', () => {
     );
   });
 
-  it('assistant propose_update: a refused merge request leaves no branch and no revision', async () => {
+  it.each(['single', 'second revision', 'batch MR', 'missing page'])('assistant propose_update: rollback on failure (%s)', async (failure) => {
     const { prisma, committed } = fakePrisma({});
     const write = (model: string) => (prisma as Record<string, { create: (a: unknown) => Promise<unknown> }>)[model]!.create({});
     const documents = {
       getContent: vi.fn(async () => ({ frontmatter: {} })),
       createBranch: vi.fn(async () => write('documentBranch')),
-      writeRevision: vi.fn(async () => (await write('documentRevision'), { revisionId: 'r2' })),
+      writeRevision: vi.fn(async (id: string) => {
+        if (failure === 'second revision' && id === 'd2') throw new Error('revision failed');
+        await write('documentRevision');
+        return { revisionId: 'r2' };
+      }),
     };
+    const create = vi.fn(async () => {
+      if (failure !== 'missing page') return boom();
+      await write('mergeRequest');
+      return { mergeRequest: { mergeRequestId: 'mr', pageCount: 1 } };
+    });
     const svc = stub(Object.create(AssistantToolsService.prototype) as AssistantToolsService, {
       prisma,
       documents,
-      mergeRequests: { create: boom },
-      requireWorkspaceDocument: async () => ({ id: 'd1', title: 'Page' }),
+      access: { requireRole: vi.fn() },
+      logger: { warn: vi.fn() },
+      mergeRequests: { create },
+      requireWorkspaceDocument: async (id: string) => ({ id, title: 'Page', projectId: 'p', defaultBranch: 'main' }),
     });
-    const propose = (svc as unknown as { proposeUpdate: (...a: unknown[]) => Promise<{ ok: boolean }> }).proposeUpdate.bind(svc);
-    const result = await propose({ documentId: 'd1', markdown: '# New', title: 'Fix' }, { principal: { userId: 'u1' } });
+    const first = { documentId: 'd1', markdown: '# New' };
+    const args = failure === 'single' ? first : { pages: [first, { documentId: 'd2', markdown: '# Two' }] };
+    const result = await svc.execute('propose_update', { ...args, title: 'Fix' }, {
+      principal: { userId: 'u1' } as never, workspaceId: WS, mode: 'agent',
+    });
     expect(result.ok).toBe(false);
-    expect(documents.writeRevision).toHaveBeenCalled();
+    expect(documents.writeRevision).toHaveBeenCalledTimes(failure === 'single' ? 1 : 2);
+    expect(create).toHaveBeenCalledTimes(failure === 'second revision' ? 0 : 1);
     expect(committed).toEqual([]);
   });
 

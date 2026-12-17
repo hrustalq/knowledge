@@ -18,7 +18,12 @@ import {
   useTextareaAutosize,
 } from '@vueuse/core'
 import { toast } from 'vue-sonner'
-import { CornerDownLeft, FileText, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, X } from 'lucide-vue-next'
+import { useQuery } from '@tanstack/vue-query'
+import { documentDetailQuery } from '@/entities/document'
+import { useProjectsStore } from '@/stores/projects'
+import { apiQueryOptions } from '@/shared/api/queries'
+import { getWorkspaceId } from '@/shared/api/api'
+import { CircleHelp, CornerDownLeft, FileText, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, X } from 'lucide-vue-next'
 import type { AssistantChatAttachment, AssistantChatMode } from '@knowledge/contracts'
 import { ASSISTANT_MESSAGE_MAX_CHARS } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
@@ -82,10 +87,24 @@ const attachments = ref<AssistantChatAttachment[]>([])
 const appliedDocs = ref<AppliedDocRef[]>([])
 // Skills explicitly applied to the next turn; trigger matches apply on their own.
 const skillIds = ref<string[]>([])
+// Both skills and levels follow the grounding page. In a standalone chat only
+// skills can use the project selected in the sidebar.
+const projects = useProjectsStore()
+const page = useQuery(computed(() => ({ ...documentDetailQuery(props.documentId ?? ''), enabled: !!props.documentId })))
+const pageProject = computed(() => props.documentId ? page.data.value?.document.projectId : undefined)
+const skillProject = computed(() => props.documentId ? pageProject.value : projects.activeId)
+const skillQuery = useQuery(apiQueryOptions('/v1/ai/skills', { query: { workspaceId: getWorkspaceId() } }))
+const skills = computed(() =>
+  (skillQuery.data.value?.skills ?? []).filter((s) => s.enabled && (!s.projectId || s.projectId === skillProject.value)),
+)
+watch(skills, (available) => {
+  skillIds.value = skillIds.value.filter((id) => available.some((s) => s.id === id))
+})
 // '' = follow the mode; 'auto' = ask the router (docs/features/20).
 const agentKey = ref('')
 // The methodology level (#1128): remembered by the thread, so it opens on the thread's.
 const assistant = useAssistantStore()
+const contextUsage = computed(() => assistant.live?.context ?? assistant.context)
 const level = ref<string | null>(null)
 const levelPicker = ref<InstanceType<typeof LevelPicker> | null>(null)
 watch(
@@ -239,10 +258,6 @@ onKeyStroke(
   },
   { target: inputEl },
 )
-onKeyStroke('Escape', () => {
-  recallIndex.value = null
-  draft.value = ''
-})
 
 // --- `/` commands (#1249): the menu reads the draft and takes the keys while
 // it is open; what it emits is applied here, through the same refs and store
@@ -262,6 +277,10 @@ function completeCommand(text: string) {
 
 async function runCommand({ command, value, label }: CommandRun) {
   draft.value = ''
+  if (command === 'help') {
+    menuEl.value?.toggleHelp()
+    return
+  }
   void nextTick(() => inputEl.value?.focus())
   switch (command) {
     case 'new':
@@ -299,7 +318,12 @@ async function runCommand({ command, value, label }: CommandRun) {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (menuEl.value?.handleKey(e)) return
+  if (e.isComposing || menuEl.value?.handleKey(e)) return
+  if (e.key === 'Escape') {
+    recallIndex.value = null
+    draft.value = ''
+    return
+  }
   // Enter sends; Shift+Enter and the platform modifier both open a new line,
   // because muscle memory for "submit this box" differs between the two and
   // losing a half-written question to the wrong one is unforgivable.
@@ -404,6 +428,10 @@ function send() {
           <ComposerCommandMenu
             ref="menuEl"
             :draft="draft"
+            :skills="skills"
+            :skills-loading="skillQuery.isPending.value || (!!documentId && page.isPending.value)"
+            :skills-error="skillQuery.isError.value || (!!documentId && page.isError.value)"
+            @focus="inputEl?.focus()"
             :can-edit="canEdit"
             :sending="sending"
             @run="runCommand"
@@ -448,16 +476,33 @@ function send() {
                 </TooltipContent>
               </Tooltip>
 
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-haspopup="dialog"
+                    :aria-label="t('chat.slash.help')"
+                    @click="menuEl?.toggleHelp()"
+                  >
+                    <CircleHelp class="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{{ t('chat.slash.help') }}</TooltipContent>
+              </Tooltip>
               <DocumentPickerWidget v-model="appliedDocs" />
 
-              <SkillPicker v-model="skillIds" />
-              <LevelPicker ref="levelPicker" v-model="level" :document-id="documentId" />
+              <SkillPicker v-model="skillIds" :skills="skills" />
+              <LevelPicker ref="levelPicker" v-model="level" :project-id="pageProject" />
               <AgentPicker v-model="agentKey" :level-agent="levelPicker?.levelAgent ?? null" />
 
               <ModelPicker />
-              <!-- How full the model's context window is (#1790): only once the
-                   window is known and the thread has had a call. -->
-              <ContextDonut v-if="assistant.context" :context="assistant.context" />
+              <ContextDonut
+                v-if="contextUsage"
+                :context="contextUsage"
+                :live="!!assistant.live?.context && !assistant.live.stopped"
+              />
 
               <Tooltip v-if="voiceSupported">
                 <TooltipTrigger as-child>

@@ -1,52 +1,87 @@
 <script setup lang="ts">
-// Which model runs this thread (docs/features/12): the "In chat" models of every
-// enabled provider, under who serves them.
-//
-// Hidden entirely when the workspace offers none: a picker with one option is
-// noise, and most workspaces never leave the default.
+// Which model runs this thread (docs/features/12). Only the "In chat" models
+// of enabled providers are offered. An empty roster hides the picker.
+import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
-import { Check, ChevronDown } from 'lucide-vue-next'
+import { Check, ChevronDown, Search } from 'lucide-vue-next'
+import {
+  ComboboxAnchor,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxItemIndicator,
+  ComboboxLabel,
+  ComboboxRoot,
+  ComboboxTrigger,
+  ComboboxViewport,
+} from 'reka-ui'
 import type { AiModelChoice, ListAiModelChoicesResponse } from '@knowledge/contracts'
+import { Button } from '@knowledge/ui/button'
+import { nativeEl } from '@knowledge/ui/cn'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
-import { Button } from '@knowledge/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from '@knowledge/ui/dropdown-menu'
 import { useAssistantStore } from '@/entities/assistant/model/assistant.store'
 
 const { t } = useI18n()
-
 const assistant = useAssistantStore()
 
 const query = useQuery(apiQueryOptions('/v1/ai/models/choices', { query: { workspaceId: getWorkspaceId() } }))
-const choices = computed(() => (query.data.value as ListAiModelChoicesResponse | undefined)?.models ?? [])
-const defaultModel = computed(() => (query.data.value as ListAiModelChoicesResponse | undefined)?.defaultModel ?? null)
+const data = computed(() => query.data.value as ListAiModelChoicesResponse | undefined)
+const choices = computed(() => data.value?.models ?? [])
+const defaultHint = computed(() => data.value?.defaultModel ?? t('ai.configuredInSettings'))
 
 const groups = computed(() => {
   const byProvider = new Map<string | null, AiModelChoice[]>()
-  for (const choice of choices.value) byProvider.set(choice.providerName, [...(byProvider.get(choice.providerName) ?? []), choice])
+  for (const choice of choices.value) {
+    const models = byProvider.get(choice.providerName)
+    if (models) models.push(choice)
+    else byProvider.set(choice.providerName, [choice])
+  }
   return [...byProvider.entries()]
-    .map(([providerName, models]) => ({ providerName, models }))
-    .sort((a, b) => (a.providerName ?? '').localeCompare(b.providerName ?? ''))
+    .sort(([a], [b]) => (a ?? '').localeCompare(b ?? ''))
+    .map(([provider, models]) => ({ provider, label: provider ?? t('ai.default'), models }))
 })
 
-const pinned = computed(() => assistant.activeThread?.modelId ?? null)
-// A pin the workspace no longer offers runs on the default, so that is what it says.
-const label = computed(() => choices.value.find((c) => c.id === pinned.value)?.code ?? defaultModel.value ?? t('chat.modelDefault'))
+// An unavailable pin runs on the workspace default. Show that in both the
+// trigger and the list, but still let the user explicitly clear the old pin.
+const pinned = computed(() => choices.value.find((c) => c.id === assistant.activeThread?.modelId))
+const label = computed(() => pinned.value?.code ?? data.value?.defaultModel ?? t('chat.modelDefault'))
+const DEFAULT = 'default'
 
-async function pick(modelId: string | null) {
-  const threadId = assistant.activeThread?.id
-  if (!threadId) return
+// Route keyboard opens and reverse tabbing through the trigger so Reka resets
+// the filter and restores focus just as it does on pointer selection.
+const trigger = useTemplateRef('trigger')
+function toggle() {
+  nativeEl(trigger.value)?.click()
+}
+
+// Reka handles arrows and Home/End. Page by the rendered rows so provider
+// headings, wrapped codes and filtered-out models all count correctly.
+const combobox = useTemplateRef('combobox')
+const viewport = useTemplateRef('viewport')
+function movePage(direction: 1 | -1) {
+  const active = combobox.value?.highlightedElement
+  const list = nativeEl(viewport.value)
+  if (!active || !list) return
+  const rows = [...list.querySelectorAll<HTMLElement>('[data-model-id]')]
+  const target = active.offsetTop + direction * list.clientHeight
+  const next = direction === 1
+    ? rows.reverse().find((row) => row.offsetTop <= target)
+    : rows.find((row) => row.offsetTop >= target)
+  const id = next?.dataset.modelId
+  if (id) combobox.value?.highlightItem?.(id)
+}
+
+async function pick(value: string) {
+  const thread = assistant.activeThread
+  const modelId = value === DEFAULT ? null : value
+  if (!thread || assistant.sending || thread.modelId === modelId) return
   try {
-    await assistant.setThreadModel(threadId, modelId)
+    await assistant.setThreadModel(thread.id, modelId)
   } catch (e) {
     toast.error((e as Error).message)
   }
@@ -54,28 +89,88 @@ async function pick(modelId: string | null) {
 </script>
 
 <template>
-  <DropdownMenu v-if="choices.length > 0 && assistant.activeThread">
-    <DropdownMenuTrigger as-child>
-      <Button variant="ghost" size="sm" type="button" class="max-w-48 gap-1 text-xs" :aria-label="t('chat.modelForConversation')">
-        <span class="truncate">{{ label }}</span>
-        <ChevronDown class="size-3 shrink-0" />
-      </Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" class="max-h-80 w-64 overflow-y-auto">
-      <DropdownMenuItem class="gap-2" @select="pick(null)">
-        <Check v-show="!pinned" class="size-3.5 shrink-0" />
-        <span :class="pinned && 'ml-[1.375rem]'">
-          {{ t('chat.workspaceDefault') }}
-          <span class="text-muted-foreground block break-all font-mono text-xs">{{ defaultModel ?? t('ai.configuredInSettings') }}</span>
-        </span>
-      </DropdownMenuItem>
-      <template v-for="group in groups" :key="group.providerName ?? ''">
-        <DropdownMenuLabel class="text-muted-foreground text-xs font-medium">{{ group.providerName ?? t('ai.default') }}</DropdownMenuLabel>
-        <DropdownMenuItem v-for="c in group.models" :key="c.id" class="gap-2" @select="pick(c.id)">
-          <Check v-show="pinned === c.id" class="size-3.5 shrink-0" />
-          <span class="break-all font-mono text-xs" :class="pinned !== c.id && 'ml-[1.375rem]'">{{ c.code }}</span>
-        </DropdownMenuItem>
-      </template>
-    </DropdownMenuContent>
-  </DropdownMenu>
+  <ComboboxRoot
+    v-if="choices.length && assistant.activeThread"
+    ref="combobox"
+    :key="assistant.activeThread.id"
+    :model-value="pinned?.id ?? DEFAULT"
+    :disabled="assistant.sending"
+    :reset-search-term-on-select="false"
+    :reset-search-term-on-blur="false"
+    loop
+    @update:model-value="pick"
+  >
+    <ComboboxAnchor as-child>
+      <ComboboxTrigger as-child tabindex="0" :aria-label="t('chat.modelForConversation')" :aria-description="label">
+        <Button
+          ref="trigger"
+          variant="ghost"
+          size="sm"
+          type="button"
+          class="max-w-48 gap-1 text-xs"
+          :disabled="assistant.sending"
+          @keydown.down.up.prevent="toggle"
+        >
+          <span class="truncate">{{ label }}</span>
+          <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
+        </Button>
+      </ComboboxTrigger>
+    </ComboboxAnchor>
+
+    <ComboboxContent
+      position="popper"
+      align="start"
+      :side-offset="6"
+      :collision-padding="8"
+      :aria-label="t('chat.modelForConversation')"
+      class="bg-popover text-popover-foreground z-50 max-h-[min(20rem,var(--reka-popper-available-height))] w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border shadow-md"
+    >
+      <div class="flex shrink-0 items-center gap-2 border-b px-3">
+        <Search class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+        <!-- Enter with no match must never submit the surrounding chat form. -->
+        <ComboboxInput
+          :aria-label="t('chat.searchModels')"
+          :placeholder="t('chat.searchModels')"
+          class="placeholder:text-muted-foreground h-10 min-w-0 flex-1 bg-transparent text-sm outline-none"
+          @keydown.enter.prevent
+          @keydown.shift.tab.prevent="toggle"
+          @keydown.page-down.prevent="movePage(1)"
+          @keydown.page-up.prevent="movePage(-1)"
+        />
+      </div>
+      <ComboboxViewport ref="viewport" class="min-h-0 overscroll-contain p-1">
+        <ComboboxEmpty class="text-muted-foreground px-3 py-5 text-center text-sm">
+          {{ t('chat.noMatchingModels') }}
+        </ComboboxEmpty>
+        <ComboboxItem
+          :value="DEFAULT"
+          :data-model-id="DEFAULT"
+          :text-value="`${t('chat.workspaceDefault')} ${defaultHint}`"
+          class="data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm"
+        >
+          <span class="min-w-0 flex-1">
+            {{ t('chat.workspaceDefault') }}
+            <span class="text-muted-foreground block break-all font-mono text-xs">{{ defaultHint }}</span>
+          </span>
+          <ComboboxItemIndicator><Check class="size-3.5" aria-hidden="true" /></ComboboxItemIndicator>
+        </ComboboxItem>
+        <ComboboxGroup v-for="group in groups" :key="group.provider ?? ''">
+          <ComboboxLabel class="text-muted-foreground wrap-anywhere px-2 pt-2 pb-1 text-xs font-medium">
+            {{ group.label }}
+          </ComboboxLabel>
+          <ComboboxItem
+            v-for="model in group.models"
+            :key="model.id"
+            :value="model.id"
+            :data-model-id="model.id"
+            :text-value="`${group.label} ${model.code}`"
+            class="data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground flex cursor-pointer items-center gap-2 rounded-md px-2 py-2"
+          >
+            <span class="min-w-0 flex-1 break-all font-mono text-xs">{{ model.code }}</span>
+            <ComboboxItemIndicator><Check class="size-3.5" aria-hidden="true" /></ComboboxItemIndicator>
+          </ComboboxItem>
+        </ComboboxGroup>
+      </ComboboxViewport>
+    </ComboboxContent>
+  </ComboboxRoot>
 </template>

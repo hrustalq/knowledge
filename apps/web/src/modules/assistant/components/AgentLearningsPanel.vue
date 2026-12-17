@@ -38,7 +38,7 @@ import { Button } from '@knowledge/ui/button'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { PageTabs, panelId, tabId, type PageTab } from '@knowledge/ui/layout'
 import { AiEmptyState } from '@knowledge/ui/empty-state'
-import { TeachAgentDialog } from '@/entities/assistant'
+import { TeachAgentDialog } from '@/entities/agent-learning'
 
 defineProps<{ canManage: boolean }>()
 const { t } = useI18n()

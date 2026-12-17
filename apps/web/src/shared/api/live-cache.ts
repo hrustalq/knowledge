@@ -122,6 +122,13 @@ export const defaultLiveCacheRules: LiveCacheRule[] = [
   {
     // subjectId carries the merge-request id on every merge-request.* event.
     on: 'merge-request.*',
+    // The full page may be addressed by number while events carry the UUID.
+    patch: (_, client) => {
+      void client.invalidateQueries({
+        predicate: ({ queryKey: [path, params] }) => typeof path === 'string' &&
+          path.startsWith('/v1/merge-requests/{id}') && /^\d+$/.test((params as { id?: string })?.id ?? ''),
+      })
+    },
     invalidate: (e) => [
       ['/v1/merge-requests'],
       ...(e.subjectId

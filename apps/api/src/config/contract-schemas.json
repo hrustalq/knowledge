@@ -3831,6 +3831,10 @@
   "AiSkillSummary": {
     "type": "object",
     "properties": {
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
       "id": {
         "type": "string"
       },
@@ -3894,6 +3898,7 @@
       }
     },
     "required": [
+      "projectId",
       "id",
       "workspaceId",
       "name",
@@ -6884,6 +6889,49 @@
       "lastAt"
     ]
   },
+  "AssistantContextBreakdown": {
+    "type": "object",
+    "properties": {
+      "chat": {
+        "type": "number"
+      },
+      "documents": {
+        "type": "number"
+      },
+      "attachments": {
+        "type": "number"
+      },
+      "web": {
+        "type": "number"
+      },
+      "tools": {
+        "type": "number"
+      },
+      "skills": {
+        "type": "number"
+      },
+      "memory": {
+        "type": "number"
+      },
+      "system": {
+        "type": "number"
+      },
+      "output": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "chat",
+      "documents",
+      "attachments",
+      "web",
+      "tools",
+      "skills",
+      "memory",
+      "system",
+      "output"
+    ]
+  },
   "AssistantFlowAnswer": {
     "type": "object",
     "properties": {
@@ -7353,6 +7401,12 @@
       },
       "estimated": {
         "type": "boolean"
+      },
+      "breakdown": {
+        "$ref": "#/components/schemas/AssistantContextBreakdown"
+      },
+      "measuredModel": {
+        "type": "string"
       }
     },
     "required": [
@@ -22879,6 +22933,9 @@
   "MergeRequestInfo": {
     "type": "object",
     "properties": {
+      "number": {
+        "type": "number"
+      },
       "mergeRequestId": {
         "type": "string"
       },
@@ -22985,6 +23042,7 @@
       }
     },
     "required": [
+      "number",
       "mergeRequestId",
       "documentId",
       "title",

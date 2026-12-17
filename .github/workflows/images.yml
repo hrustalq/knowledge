@@ -6,7 +6,8 @@ name: images
 #   ghcr.io/hrustalq/knowledge-api-git   (Dockerfile.api, target git-runtime)
 #   ghcr.io/hrustalq/knowledge-web       (Dockerfile.web)
 #   ghcr.io/hrustalq/knowledge-admin     (Dockerfile.admin, #1236)
-# The homelab k3s cluster runs these (hrustalq/homelab, k8s/apps/knowledge).
+# deploy.yml pulls these on the Mac mini and tags them for the production Compose
+# stack (~/Homelab/infra/knowledge/docker-compose.prod.yml).
 #
 # GitHub-hosted, so no self-hosted runner is exposed by this public repository.
 # Nothing here is triggered by a pull request.

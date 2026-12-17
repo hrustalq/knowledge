@@ -23,6 +23,8 @@ import type { Audience } from '../permissions/access-scope.js';
  * that imports nothing but contracts cannot be part of one.
  */
 
+export type InspectedConflicts = Map<number, Array<{ documentId: string; sourceHeadRevisionId: string; targetHeadRevisionId: string }>>;
+
 /**
  * Everything a tool run is allowed to see. `workspaceId` is pinned from the
  * request AFTER AclGuard verified the caller's membership — the model's tool
@@ -30,6 +32,8 @@ import type { Audience } from '../permissions/access-scope.js';
  * instruction dead-ends here (context-engineering containment).
  */
 export interface AssistantToolContext {
+  /** Only heads whose complete conflict text was returned during this chat turn. */
+  inspectedConflicts?: InspectedConflicts;
   principal: Principal;
   workspaceId: string;
   /**
@@ -107,8 +111,7 @@ export interface AssistantToolResult {
    * citation support check (#530), never persisted.
    */
   passages?: Map<string, string>;
-  /** Set only by render_component — an existing product component (GraphView/ActivityFeed/
-   * SearchWidget) the assistant wants the chat pane to render inline for this turn. */
+  /** A product component or an API-created A2UI review surface. */
   uiBlock?: AssistantUiBlock;
   /** Set by ask_user / request_agent_mode — a question for the user that ends the turn. */
   prompt?: AssistantPrompt;
@@ -150,6 +153,9 @@ export const SEARCH_QUERY_RULE =
   'keywords, and do not add synonyms or English terms: pages match on the words they are written in, so a ' +
   'reworded query finds pages that share a stray word instead of the answer. Reword only to replace a ' +
   'reference to earlier in the conversation ("it", "that page") with what it names.';
+
+/** Hard ceiling for a single tool result injected back into the conversation. */
+export const MAX_TOOL_RESULT_CHARS = 28_000;
 
 /**
  * Tools that do not count against the turn's tool budget.

@@ -4,13 +4,12 @@
 # into containers. deploy.yml renders that .env from the GitHub `production`
 # environment on every deploy (#134) — edit the environment, not the file.
 #
-# Images are built and tagged by .github/workflows/deploy.yml, NOT here — there
-# is deliberately no `build:` section, because the deploy dir holds no source
-# tree and a stray `compose up` must never try to build one.
-#   DOCKER_HOST=unix:///Users/hrustalq/.colima/default/docker.sock \
-#     TAG=<sha> docker compose -f docker-compose.prod.yml up -d
-# Always name the Colima socket by hand, as deploy.yml does: the box's default
-# docker context can be Docker Desktop, which holds none of these images.
+# Images are built and pushed by .github/workflows/images.yml, then pulled and
+# tagged locally by .github/workflows/deploy.yml — NOT here. There is
+# deliberately no `build:` section, because the deploy dir holds no source tree
+# and a stray `compose up` must never try to build one.
+#   TAG=v0.70.1 docker compose -f docker-compose.prod.yml up -d
+# Use the box's active Docker context; deploy.yml does too.
 #
 # EXPOSURE: nothing publishes publicly. The public path is a Cloudflare Worker
 # on knowledge.hrustalq.dev -> Tailscale Funnel on the Mac mini -> caddy on
@@ -114,8 +113,12 @@ services:
     image: arcadedata/arcadedb:26.11.1@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
     restart: unless-stopped
     environment:
-      # Heap is capped on purpose: the Colima VM (10 GB) also builds images.
-      # Unbounded, the JVM sizes itself against total RAM and starves everything else.
+      # Heap is capped on purpose: the Docker VM (8 GB total) runs the rest of
+      # the stack. Unbounded, the JVM sizes itself against total RAM and starves
+      # everything else.
+      # 2g was not enough once the Chunk vector graph grew to ~33k vectors: the
+      # async LSM graph rebuild needs ~550 MB on top of a heap that had crept to
+      # ~1.65 GB, and the OOM killed the XNIO accept thread (2026-12-17).
       # defaultDatabases grammar is <db>[(<user>:<password>[:<group>])*] — the
       # THIRD element is the group, and omitting it is NOT harmless. `[root:<pw>]`
       # registers root against this database with a null group, which shadows
@@ -127,7 +130,8 @@ services:
       # These comments MUST stay outside the `>-` block below: inside a folded
       # scalar a `#` is literal text, not a comment, and would be handed to the JVM.
       JAVA_OPTS: >-
-        -Xms256m -Xmx1g
+        -Xms512m -Xmx3g
+        -Darcadedb.server.httpBodyContentMaxSize=268435456
         -Darcadedb.server.rootPassword=${ARCADE_PASSWORD:?set ARCADE_PASSWORD in .env}
         -Darcadedb.server.defaultDatabases=${ARCADE_DB:-knowledge}[${ARCADE_USER:-root}:${ARCADE_PASSWORD}:admin]
     volumes:
@@ -265,8 +269,8 @@ services:
   # is off. That is safe only because nothing publishes a port: the only
   # callers are api and worker on the compose network. Single node, and
   # discovery.type=single-node skips the bootstrap checks that would otherwise
-  # demand vm.max_map_count from the Colima VM. The heap is pinned and the
-  # container capped, because it shares a 10 GB VM with ArcadeDB's JVM. Once
+  # demand vm.max_map_count from the Docker VM. The heap is pinned and the
+  # container capped, because it shares the VM with ArcadeDB's JVM. Once
   # it is on, a search fails if it is down (the BM25 leg is awaited), so it
   # restarts like a datastore. Turning it on later needs a reindex
   # (POST /v1/ingestion/reindex) to mirror pages indexed before it.

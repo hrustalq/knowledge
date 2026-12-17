@@ -105,3 +105,29 @@ export function createArgRanking<T extends ArgCandidate>(rows: readonly T[]): (q
   })
   return (query) => (query.trim() ? search(query).map((hit) => hit.item) : [...rows])
 }
+
+/** Symbols are only special at the start of a single-line draft. Leave
+ * prices, headings, issue numbers and paths alone. Skills can have localized
+ * names, spaces and digits outside the command grammar. */
+export function composerState(draft: string, offered: readonly ChatCommandName[]): SlashState {
+  const symbol = /^([@$#])([^\s].*)?$/.exec(draft)
+  if (symbol) {
+    const query = symbol[2] ?? ''
+    if (symbol[1] !== '@' && /^\d/.test(query)) return null
+    const command = symbol[1] === '#' ? 'agent-key' : 'page'
+    if (offered.includes(command) || draft === '#') return { step: 'arg', command, query }
+    return null
+  }
+  const state = slashState(draft, offered)
+  if (state || !/^\/[\p{L}\p{N}_.-][\p{L}\p{N}_. -]*$/u.test(draft)) return state
+  const query = draft.slice(1)
+  if (offered.some((name) => query.startsWith(name + ' '))) return null
+  return { step: 'command', query }
+}
+
+/** Recency changes the default order only. A typed query keeps search relevance. */
+export function recentFirst<T extends { key: string }>(rows: T[], recent: string[]): T[] {
+  if (!recent.length) return rows
+  const order = new Map(recent.map((key, index) => [key, index]))
+  return rows.sort((a, b) => (order.get(a.key) ?? recent.length) - (order.get(b.key) ?? recent.length))
+}

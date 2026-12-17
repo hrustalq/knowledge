@@ -73,13 +73,12 @@ watch(open, (now) => {
   }
 })
 
-const agentLabel = computed(() =>
-  form.value.agentKey === ALL
-    ? t('ai.learnings.everyAgent')
-    : form.value.agentKey === MCP_LEARNING_TARGET
-      ? t('ai.learnings.mcpTarget')
-      : (agentNames.value.get(form.value.agentKey) ?? form.value.agentKey),
-)
+const agentLabel = computed(() => {
+  const key = form.value.agentKey
+  if (key === ALL) return t('ai.learnings.everyAgent')
+  if (key === MCP_LEARNING_TARGET) return t('ai.learnings.mcpTarget')
+  return agentNames.value.get(key) ?? key
+})
 const agents = computed(() => [...agentNames.value.entries()].map(([key, name]) => ({ key, name })))
 const tooLong = computed(() => form.value.text.length > AGENT_LEARNING_MAX_CHARS)
 const pending = computed(() => create.isPending.value || update.isPending.value)
@@ -105,8 +104,8 @@ async function submit() {
           text: f.text.trim(),
           ...scope,
           sourceKind: props.sourceKind,
-          ...(props.sourceId ? { sourceId: props.sourceId } : {}),
-          ...(f.active ? { status: 'active' as const } : {}),
+          sourceId: props.sourceId || undefined,
+          status: f.active ? 'active' : undefined,
         },
       })) as AgentLearningSummary
       toast.success(saved.status === 'active' ? t('ai.learnings.savedActive') : t('ai.learnings.savedProposed'))

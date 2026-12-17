@@ -119,9 +119,10 @@ the MCP tool surface has outside consumers you are unwilling to page.
 This is the rule that matters most, and it is a consequence of how deploys work
 rather than of semver.
 
-Images are tagged with both the version and the commit SHA, so **rolling back code
-is a retag**, not a rebuild. But `prisma migrate deploy` is forward-only: the
-database does not roll back with it. Therefore:
+Images are tagged with both the version and the commit SHA in GHCR, and
+`deploy.yml` tags each release locally on the Mac mini by version, so **rolling
+back code is putting the previous tag back**, not a rebuild. But `prisma migrate
+deploy` is forward-only: the database does not roll back with it. Therefore:
 
 > **Every migration must be runnable by the previous release's image.**
 

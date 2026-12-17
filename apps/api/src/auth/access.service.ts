@@ -164,6 +164,12 @@ export class AccessService {
     return this.workspaceOf('project', projectId);
   }
 
+  async mergeRequestId(number: number): Promise<string> {
+    const mr = await this.prisma.mergeRequest.findUnique({ where: { number }, select: { id: true } });
+    if (!mr) throw new NotFoundException(t('error.mergeRequest.notFound', { id: number }));
+    return mr.id;
+  }
+
   /** The page a merge request changes — what page permissions are checked against (#76). */
   async documentOfMergeRequest(mergeRequestId: string): Promise<{ workspaceId: string; documentId: string }> {
     const mr = await this.prisma.mergeRequest.findUnique({

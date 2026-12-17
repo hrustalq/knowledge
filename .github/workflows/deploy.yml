@@ -1,17 +1,16 @@
 name: deploy
 
-# Production runs on the homelab k3s cluster (hrustalq/homelab, k8s/apps/knowledge),
-# synced by Argo CD. A release here does four things, all on GitHub-hosted
+# Production runs the Docker Compose stack on the Mac mini
+# (~/Homelab/infra/knowledge/docker-compose.prod.yml), behind Tailscale Funnel
+# -> Caddy 127.0.0.1:8088. A release here does four things, all on GitHub-hosted
 # runners — no self-hosted runner is exposed by this public repository:
-#   1. builds the images for the tag (images.yml → ghcr.io/hrustalq/knowledge-*);
-#   2. renders the `production` environment, as the old .env was, and seals it
-#      offline with the cluster's public sealed-secrets cert (only the cluster
-#      can decrypt it) into two secrets: `knowledge-db-admin` (the Postgres
-#      superuser and migration owner) and `knowledge-env` (everything else);
-#   3. commits image tag + sealed config + Caddyfile + searxng settings +
-#      deploy/postgres-roles.sh to the homelab repo. Argo CD then runs the role
-#      script and `prisma migrate deploy` as the owner (a Sync hook, after the
-#      datastores and before the app) and rolls the app out;
+#   1. builds the images for the tag (images.yml -> ghcr.io/hrustalq/knowledge-*);
+#   2. renders the `production` environment, as the old .env was, into
+#      ~/Homelab/infra/knowledge/.env on the box;
+#   3. joins the tailnet, SSHes to the box, syncs docker-compose.prod.yml,
+#      Caddyfile, searxng/settings.yml and deploy/postgres-roles.sh, pulls/tags
+#      the release images, runs the roles script and `prisma migrate deploy` as
+#      the owner, then `TAG=vX.Y.Z docker compose -f docker-compose.prod.yml up -d`;
 #   4. publishes the one public package, `@hrustalq/knowledge-cli`, to npm (publish-cli,
 #      trusted publishing with provenance — docs/versioning.md).
 #
@@ -23,7 +22,8 @@ name: deploy
 # `v*` — a policy listing only `main` will not match refs/tags/v….
 #
 # Pipeline credentials are named DEPLOY_* and are never rendered into the app's
-# config: DEPLOY_HOMELAB_SSH_KEY is a write deploy key on hrustalq/homelab.
+# config: DEPLOY_MACMINI_SSH_KEY authenticates the box, and
+# DEPLOY_TAILSCALE_OAUTH_CLIENT_ID/SECRET join the tailnet for access to it.
 on:
   push:
     tags: ["v*.*.*"]
@@ -166,108 +166,146 @@ jobs:
     timeout-minutes: 30
     env:
       TAG: ${{ needs.verify.outputs.tag }}
-      KUBESEAL_VERSION: 0.41.2
-      # sha256 of kubeseal-<version>-linux-amd64.tar.gz, from the release's
-      # sealed-secrets_<version>_checksums.txt. Change both together (#1113).
-      KUBESEAL_SHA256: 666b5db6788ad1dedb56e2d97064e1cc3779aa77bbd6f4b56b62beeb1941ed79
-      APP_DIR: homelab/k8s/apps/knowledge
+      DEPLOY_HOST: 100.118.181.42
+      DEPLOY_USER: hrustalq
+      DEPLOY_DIR: /Users/hrustalq/Homelab/infra/knowledge
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
-          path: knowledge
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Join the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
-          repository: hrustalq/homelab
-          ssh-key: ${{ secrets.DEPLOY_HOMELAB_SSH_KEY }}
-          path: homelab
+          oauth-client-id: ${{ secrets.DEPLOY_TAILSCALE_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.DEPLOY_TAILSCALE_OAUTH_SECRET }}
+          tags: tag:k8s-operator
+          ping: ${{ env.DEPLOY_HOST }}
+
+      - name: Install the deployment SSH key
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_MACMINI_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/macmini
+          chmod 600 ~/.ssh/macmini
+          ssh-keyscan -H "$DEPLOY_HOST" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          test -s ~/.ssh/known_hosts
 
       # The `production` environment is the source of truth for configuration
-      # (#134), exactly as before: its variables and secrets become the app's
+      # (#134), exactly as before: its variables and secrets become the box's
       # environment. GitHub refuses names starting GITHUB_, so the API's GITHUB_*
       # keys are stored as GH_* and renamed back here (#138). DEPLOY_* names are
-      # pipeline credentials and are dropped. Fails before anything is committed:
+      # pipeline credentials and are dropped. Fails before anything is uploaded:
       # a key .env.production.example gives a value to must be present, and no
       # value may still be CHANGE_ME.
-      - name: Render and seal the production environment
+      - name: Render the production environment
         env:
           ENV_VARS: ${{ toJSON(vars) }}
           ENV_SECRETS: ${{ toJSON(secrets) }}
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/kubeseal.tar.gz" \
-            "https://github.com/bitnami-labs/sealed-secrets/releases/download/v${KUBESEAL_VERSION}/kubeseal-${KUBESEAL_VERSION}-linux-amd64.tar.gz"
-          echo "${KUBESEAL_SHA256}  $RUNNER_TEMP/kubeseal.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/kubeseal.tar.gz" -C /usr/local/bin kubeseal
           umask 077
-          env_json=$(jq -n '
-            def named: with_entries(select(.key | test("^[A-Z][A-Z0-9_]*$")) | select(.key | startswith("DEPLOY_") | not)
+          jq -rn '
+            def named: with_entries(select(.key | test("^[A-Z][A-Z0-9_]*$"))
+              | select(.key | startswith("DEPLOY_") | not)
+              | select(.key != "TAG")
               | .key |= (if startswith("GH_") then "GITHUB_" + .[3:] else . end));
             ($ENV.ENV_VARS | fromjson | named) as $v
             | ($ENV.ENV_SECRETS | fromjson | named) as $s
             | ([$v | keys[] | select(. as $k | $s | has($k))]) as $both
             | if ($both | length) > 0 then error("set as both a variable and a secret: \($both | join(", "))") else . end
-            | ($v + $s) as $all
-            | ([$all | to_entries[] | select(.value | contains("CHANGE_ME")) | .key]) as $todo
-            | if ($todo | length) > 0 then error("still the CHANGE_ME placeholder: \($todo | join(", "))") else $all end')
+            | ($v + $s) | to_entries | sort_by(.key)[]
+            | if (.value | test("[\n\r\u0027]")) then error("\(.key): a newline or single quote cannot be written to .env")
+              elif (.value | contains("CHANGE_ME")) then error("\(.key) is still the CHANGE_ME placeholder")
+              else "\(.key)=\u0027\(.value)\u0027" end
+          ' > "$RUNNER_TEMP/deploy.env"
           missing=""
-          for key in $(grep -E '^[A-Z][A-Z0-9_]*=.' knowledge/.env.production.example | cut -d= -f1); do
-            echo "$env_json" | jq -e --arg k "$key" 'has($k)' >/dev/null || missing="$missing $key"
-          done
+          while IFS= read -r key; do
+            grep -q "^$key=" "$RUNNER_TEMP/deploy.env" || missing="$missing $key"
+          done < <(grep -E '^[A-Z][A-Z0-9_]*=.' .env.production.example | cut -d= -f1)
           if [ -n "$missing" ]; then echo "::error::missing from the production environment:$missing"; exit 1; fi
-          seal() { # secret name, file, jq filter over the environment
-            echo "$env_json" | jq "$3" \
-              | jq --arg n "$1" '{apiVersion: "v1", kind: "Secret", type: "Opaque",
-                     metadata: {name: $n, namespace: "knowledge"}, stringData: .}' \
-              | kubeseal --cert homelab/k8s/platform/sealed-secrets/pub-cert.pem --format yaml \
-              > "$APP_DIR/$2"
-            # datastores (sync-wave -1) read these secrets, so they must exist first
-            yq -i '.metadata.annotations["argocd.argoproj.io/sync-wave"] = "-2"' "$APP_DIR/$2"
-            echo "sealed $1: $(echo "$env_json" | jq "$3 | length") keys"
-          }
-          # Every app pod loads knowledge-env whole, so the superuser's password
-          # and the migration owner's login go to a secret only postgres and the
-          # migrate Job read (#790).
-          admin='["POSTGRES_PASSWORD", "DATABASE_OWNER_URL"]'
-          seal knowledge-env      sealedsecret-env.yaml      "with_entries(select(.key as \$k | $admin | index(\$k) | not))"
-          seal knowledge-db-admin sealedsecret-db-admin.yaml "with_entries(select(.key as \$k | $admin | index(\$k)))"
+          printf "TAG='%s'\n" "$TAG" >> "$RUNNER_TEMP/deploy.env"
+          echo "rendered $(wc -l < "$RUNNER_TEMP/deploy.env" | tr -d ' ') keys"
 
-      - name: Sync deployment files and image tag
+      - name: Sync deployment config to the Mac mini
         run: |
           set -euo pipefail
-          install -m 644 knowledge/Caddyfile            "$APP_DIR/files/Caddyfile"
-          install -m 644 knowledge/searxng/settings.yml "$APP_DIR/files/searxng-settings.yml"
-          install -m 644 knowledge/deploy/postgres-roles.sh "$APP_DIR/files/postgres-roles.sh"
-          # knowledge-admin (#1236) takes effect once the homelab kustomization
-          # lists it; until then yq selects nothing and the tag is not written.
-          for img in knowledge-api knowledge-api-git knowledge-web knowledge-admin; do
-            yq -i "(.images[] | select(.name == \"$img\") | .newTag) = \"$TAG\"" "$APP_DIR/kustomization.yaml"
+          SSH_OPTS=(-i "$HOME/.ssh/macmini" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
+          tar -cf - docker-compose.prod.yml Caddyfile deploy/postgres-roles.sh searxng/settings.yml \
+            | ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+                'mkdir -p "$HOME/Homelab/infra/knowledge/deploy" "$HOME/Homelab/infra/knowledge/searxng" && tar -xf - -C "$HOME/Homelab/infra/knowledge"'
+          scp "${SSH_OPTS[@]}" "$RUNNER_TEMP/deploy.env" "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_DIR/.env.next"
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            'chmod 600 "$HOME/Homelab/infra/knowledge/.env.next" && if [ -f "$HOME/Homelab/infra/knowledge/.env" ]; then cp -p "$HOME/Homelab/infra/knowledge/.env" "$HOME/Homelab/infra/knowledge/.env.bak"; fi && mv "$HOME/Homelab/infra/knowledge/.env.next" "$HOME/Homelab/infra/knowledge/.env"'
+
+      - name: Pull, migrate and roll out on the Mac mini
+        run: |
+          set -euo pipefail
+          SSH_OPTS=(-i "$HOME/.ssh/macmini" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
+          {
+            printf "TAG='%s'\nDEPLOY_DIR='%s'\n" "$TAG" "$DEPLOY_DIR"
+            cat <<'REMOTE'
+          set -eu
+          export PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
+          cd "$DEPLOY_DIR"
+          for img in knowledge-api knowledge-api-git knowledge-web; do
+            docker pull --platform linux/amd64 "ghcr.io/hrustalq/$img:$TAG"
+            docker tag "ghcr.io/hrustalq/$img:$TAG" "$img:$TAG"
           done
-          git -C homelab diff --stat
+          set -a
+          . ./.env
+          set +a
+          compose="docker compose -f docker-compose.prod.yml"
+          $compose up -d --wait postgres redis minio arcadedb
+          $compose exec -T \
+            -e PGHOST=127.0.0.1 \
+            -e PGUSER="$POSTGRES_USER" \
+            -e PGPASSWORD="$POSTGRES_PASSWORD" \
+            -e PGDATABASE="$POSTGRES_DB" \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e DATABASE_OWNER_URL="$DATABASE_OWNER_URL" \
+            postgres sh -s < deploy/postgres-roles.sh
+          $compose run --rm --no-deps \
+            -e DATABASE_URL="$DATABASE_OWNER_URL" \
+            api npx prisma migrate deploy
+          $compose up -d --remove-orphans
+          i=0
+          while [ "$i" -lt 30 ]; do
+            if curl -fsS -o /dev/null http://127.0.0.1:3000/healthz \
+              && curl -fsS -o /dev/null http://127.0.0.1:5173/; then
+              echo "api and web answer on loopback"
+              docker image prune -f >/dev/null
+              exit 0
+            fi
+            i=$((i + 1))
+            sleep 5
+          done
+          echo "::error::api and web did not become healthy in 150s"
+          $compose ps
+          $compose logs --tail=80 api web
+          exit 1
+          REMOTE
+          } | ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" sh -s
 
-      - name: Commit to the homelab repo (Argo CD deploys it)
-        env:
-          SOURCE_SHA: ${{ github.sha }}
-          RUN_ID: ${{ github.run_id }}
+      # The public endpoint answering is necessary but not proof of the version;
+      # require Swagger to report the tag that was just deployed.
+      - name: Verify public endpoint reports the tag
         run: |
           set -euo pipefail
-          cd homelab
-          git config user.name  "knowledge deploy"
-          git config user.email "deploy@knowledge.hrustalq.dev"
-          git add k8s/apps/knowledge
-          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
-          git commit -m "knowledge: deploy $TAG" -m "From hrustalq/knowledge@$SOURCE_SHA (run $RUN_ID)."
-          git push origin HEAD:main
-
-      # Argo CD polls every 2 minutes; migrations and the rollout follow. The
-      # public endpoint answering is a smoke check, not proof of the new version.
-      - name: Verify public endpoint
-        run: |
-          for i in $(seq 1 40); do
-            if curl -fsS -o /dev/null https://knowledge.hrustalq.dev; then
-              echo "https://knowledge.hrustalq.dev answers"; exit 0
+          want="${TAG#v}"
+          for _ in $(seq 1 40); do
+            got=$(curl -fsS --max-time 15 https://knowledge.hrustalq.dev/api/docs-json \
+              | jq -r '.info.version // empty' 2>/dev/null || true)
+            if [ "$got" = "$want" ]; then
+              echo "https://knowledge.hrustalq.dev reports $got"
+              exit 0
             fi
+            echo "waiting for production (reports ${got:-no version})"
             sleep 15
           done
-          echo "::error::public endpoint did not answer within 10 minutes"; exit 1
+          echo "::error::production did not report $want within 10 minutes"
+          exit 1

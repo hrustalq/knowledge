@@ -231,8 +231,10 @@ Nothing is merged back afterwards: step 4's merge commit already put `dev`'s exa
 tree on `main`. Do not merge features into `dev` between steps 4 and 5 — the tag
 should be the commit the promotion PR was reviewed as.
 
-Then watch the run: it builds both images sequentially, applies migrations, rolls
-out, and gates on loopback health plus the public endpoint. The same tag also
+Then watch the run: it builds the images in `images.yml`, syncs the Mac mini's
+`.env` and Compose config, pulls/tags the images, runs the roles script and
+`prisma migrate deploy`, rolls the Compose stack out, and checks loopback health
+plus that `/api/docs-json` reports the tag. The same tag also
 runs `publish-cli` in `deploy.yml`: it builds `packages/cli` and publishes
 `@hrustalq/knowledge-cli@X.Y.Z` to npm through trusted publishing (OIDC, no stored token)
 with provenance — a tag whose `packages/cli/package.json` is still on the old
@@ -280,14 +282,13 @@ Code rolls back by retag; **the database does not roll back at all**.
 
 ```bash
 ssh macmini
-# Production runs on Colima. Name its socket, as deploy.yml does: the box's
-# default docker context can be Docker Desktop, where these images do not exist.
-export DOCKER_HOST=unix:///Users/hrustalq/.colima/default/docker.sock
-docker info --format '{{.Name}}'   # must print: colima
-docker tag knowledge-api:vX.Y.Z knowledge-api:latest
-docker tag knowledge-web:vX.Y.Z knowledge-web:latest
-docker compose -f ~/Homelab/infra/knowledge/docker-compose.prod.yml up -d
+cd ~/Homelab/infra/knowledge
+# Use the box's active Docker context; deploy.yml does too.
+TAG=vX.Y.Z docker compose -f docker-compose.prod.yml up -d
 ```
+
+The previously deployed release images remain tagged on the box
+(`knowledge-api:vX.Y.Z`, `knowledge-api-git:vX.Y.Z`, `knowledge-web:vX.Y.Z`).
 
 This only works because every migration is required to run against the previous
 release's image — the expand/contract rule in
@@ -340,8 +341,9 @@ Skipping the backport means the next release silently reverts the hotfix.
    `.env.production.example` gives a value to is required: add it to the
    environment before the release that introduces it, or the deploy refuses to
    start (`scripts/env-to-github.mjs` fills it from a file).
-6. **`deploy.yml` never runs on `pull_request`** — it is self-hosted and this repo
-   is public. Do not add a trigger a fork can cause.
+6. **`deploy.yml` never runs on `pull_request`** — it deploys production from
+   GitHub-hosted runners (Tailscale + SSH to the Mac mini) and this repo is public.
+   Do not add a trigger a fork can cause.
 7. **New routes need `@Access(role, source)`**, or they are authenticated-only with
    no workspace check. Test ACLs with a bootstrapped key, not in `AUTH_MODE=none`.
 8. Code-level conventions — ESM `.js` suffixes, buildless package constraints, the

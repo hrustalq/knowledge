@@ -225,6 +225,27 @@ describe('compiling a model answer', () => {
     const answer = 'Here you go.\n\n<a2ui>{"components":[{"id":"root","component":"Nope"}]}</a2ui>\n\nAnything else.'
     expect(stripA2uiBlocks(answer)).toBe('Here you go.\n\nAnything else.')
   })
+
+  it('hides every prefix of a streamed block and resumes the prose after it', () => {
+    const first = 'Before <a2ui>{}</a2ui>after.'
+    const block = '<a2ui id="form">\n{"components":[{"id":"root"}]}\n</a2ui>'
+    for (let end = 0; end <= block.length; end++) {
+      expect(stripA2uiBlocks(first + block.slice(0, end), { streaming: true })).toBe('Before after.')
+    }
+    expect(stripA2uiBlocks(first + block + ' Next.', { streaming: true })).toBe('Before after. Next.')
+    expect(stripA2uiBlocks('a < b and <a2ui-example>', { streaming: true })).toBe('a < b and <a2ui-example>')
+    expect(stripA2uiBlocks('a <')).toBe('a <')
+  })
+
+  it('keeps only completed surfaces and prose if stopped inside the next block', () => {
+    const first = '<a2ui>{"deleteSurface":{}}</a2ui>'
+    const answer = first + 'Still here. <a2ui>{"components":[]} </a2'
+    expect(stripA2uiBlocks(answer)).toBe('Still here.')
+    expect(compileAgentTurn(answer, { surfaceId: 't' })).toEqual({
+      prose: 'Still here.',
+      messages: [{ version: '1.0', deleteSurface: { surfaceId: 't' } }],
+    })
+  })
 })
 
 describe('catalog', () => {

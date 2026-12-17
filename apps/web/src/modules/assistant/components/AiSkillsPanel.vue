@@ -10,6 +10,7 @@ import { toast } from 'vue-sonner'
 import { GitBranch, GitCompareArrows, Plus, Sparkles, Trash2 } from 'lucide-vue-next'
 import type { AiSkillSummary, CompareResponse, ListAiSkillsResponse } from '@knowledge/contracts'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
+import { useProjectsStore } from '@/stores/projects'
 import { getWorkspaceId } from '@/shared/api/api'
 import { lineDiff } from '@/core/line-diff'
 import { DiffView } from '@/entities/document'
@@ -44,6 +45,8 @@ const { t } = useI18n()
 
 const props = defineProps<{ canManage: boolean }>()
 
+const projects = useProjectsStore()
+const projectOnly = ref(false)
 const workspaceId = getWorkspaceId()
 const query = useQuery(apiQueryOptions('/v1/ai/skills', { query: { workspaceId } }))
 const skills = computed(() => (query.data.value as ListAiSkillsResponse | undefined)?.skills ?? [])
@@ -96,6 +99,7 @@ const editing = ref<AiSkillSummary | null>(null)
 const form = ref({ name: '', description: '', instructions: '', triggers: '', enabled: true })
 
 function openNew() {
+  projectOnly.value = false
   editing.value = null
   form.value = { name: '', description: '', instructions: '', triggers: '', enabled: true }
   open.value = true
@@ -131,7 +135,8 @@ async function submit() {
       await updateSkill.mutateAsync({ path: { id: editing.value.id }, body })
       toast.success(t('ai.skillUpdated'))
     } else {
-      await createSkill.mutateAsync({ body: { workspaceId, ...body } })
+      const projectId = projectOnly.value ? projects.active?.projectId : undefined
+      await createSkill.mutateAsync({ body: { workspaceId, projectId, ...body } })
       toast.success(t('ai.skillCreated'))
     }
     open.value = false
@@ -217,6 +222,9 @@ async function remove(skill: AiSkillSummary) {
           <TableCell class="whitespace-normal">
             <button class="text-left" :disabled="!canManage" @click="openEdit(skill)">
               <span class="font-medium" :class="canManage && 'hover:text-primary'">{{ skill.name }}</span>
+              <Badge v-if="skill.projectId" variant="outline" class="ml-2">
+                {{ projects.items.find((p) => p.projectId === skill.projectId)?.name ?? t('chat.slash.project') }}
+              </Badge>
               <span class="text-muted-foreground block text-xs">{{ skill.description }}</span>
             </button>
             <div v-if="skill.source === 'repo'" class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
@@ -290,6 +298,10 @@ async function remove(skill: AiSkillSummary) {
         </p>
 
         <form id="skill-form" class="space-y-4" @submit.prevent="submit">
+          <label v-if="!editing && projects.active" class="flex items-center gap-2 text-sm">
+            <Checkbox v-model="projectOnly" />
+            {{ t('ai.skills.projectOnly', { name: projects.active.name }) }}
+          </label>
           <label class="block space-y-1">
             <span class="text-muted-foreground text-xs font-medium">{{ t('ai.name') }}</span>
             <Input v-model="form.name" required :placeholder="t('ai.skills.namePlaceholder')" />

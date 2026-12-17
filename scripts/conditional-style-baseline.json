@@ -1191,14 +1191,6 @@
     "src/entities/assistant/components/ChatTranscript.vue": {
       "knowledge/no-complex-conditional": 1
     },
-    "src/entities/assistant/components/ComposerCommandMenu.vue": {
-      "knowledge/no-complex-conditional": 2,
-      "no-nested-ternary": 1
-    },
-    "src/entities/assistant/components/TeachAgentDialog.vue": {
-      "knowledge/no-complex-conditional": 2,
-      "no-nested-ternary": 1
-    },
     "src/entities/assistant/components/ThinkingTrail.vue": {
       "knowledge/no-complex-conditional": 1
     },

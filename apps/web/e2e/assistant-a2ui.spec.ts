@@ -97,32 +97,25 @@ const actionUserMessage = message({
  * the view survives because the pane folds every turn's messages for the
  * surface together rather than drawing the newest block alone.
  */
+const update = {
+  version: '1.0',
+  updateComponents: {
+    surfaceId: THREAD_ID,
+    components: [{ id: 'goLabel', component: 'Text', text: 'Sent' }],
+  },
+}
 const reply = message({
   id: '3d3d3d3d-3333-4333-8333-333333333333',
   role: 'assistant',
   content: 'Thanks — noted.',
-  uiBlocks: [
-    {
-      component: 'a2ui',
-      surfaceId: THREAD_ID,
-      messages: [
-        {
-          version: '1.0',
-          updateComponents: {
-            surfaceId: THREAD_ID,
-            components: [{ id: 'goLabel', component: 'Text', text: 'Sent' }],
-          },
-        },
-      ],
-    },
-  ],
+  uiBlocks: [{ component: 'a2ui', surfaceId: THREAD_ID, messages: [update] }],
   createdAt: '2026-11-28T10:06:05.000Z',
 })
 
 /** What the pane posted, so the action body can be asserted. */
 let posted: Record<string, unknown>[] = []
 
-async function openThread(page: Page): Promise<void> {
+async function openThread(page: Page, turns: Record<string, unknown>[] = messages): Promise<void> {
   posted = []
   await page.route('**/v1/assistant/threads**', (route) => {
     const request = route.request()
@@ -138,7 +131,7 @@ async function openThread(page: Page): Promise<void> {
       })
     }
     if (request.method() !== 'GET') return route.continue()
-    if (/\/threads\/[^/]+$/.test(url.pathname)) return route.fulfill({ json: { thread, messages } })
+    if (/\/threads\/[^/]+$/.test(url.pathname)) return route.fulfill({ json: { thread, messages: turns } })
     return route.fulfill({ json: { threads: [thread], nextCursor: null } })
   })
   // `?thread=` is how a chat opens by id; the server render cannot see the mock,
@@ -194,3 +187,123 @@ test('only the newest turn renders the surface — one live copy, not a second o
   // One input, one surface — the earlier turn keeps its prose and drops the view.
   await expect(page.getByLabel('Your name')).toHaveCount(1)
 })
+
+test('a streamed form stays out of Markdown until the validated update lands', async ({ page }) => {
+  await openThread(page)
+  await page.getByLabel('Your name').fill('Ada')
+  // route.fulfill delivers a whole body at once. Hold the stream open between
+  // deltas so the browser actually paints the incomplete block.
+  await page.evaluate(() => {
+    const fetch = window.fetch
+    window.fetch = (input, init) => {
+      if (!String(input).endsWith('/messages/stream')) return fetch(input, init)
+      const body = new ReadableStream({
+        start(controller) {
+          window.addEventListener('assistant-frame', (event) => {
+            const frame = (event as CustomEvent).detail
+            controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`))
+            if (frame.type === 'done') controller.close()
+          })
+        },
+      })
+      return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+    }
+  })
+  const send = (detail: unknown) => page.evaluate((detail) => {
+    window.dispatchEvent(new CustomEvent('assistant-frame', { detail }))
+  }, detail)
+  await surfaceButton(page, 'Send').click()
+  await send({ type: 'user-message', message: actionUserMessage })
+  await send({ type: 'delta', text: 'Thanks <a2' })
+  const prose = page.locator('.markdown-body.is-streaming')
+  await expect(prose).toHaveText('Thanks')
+  const height = await prose.evaluate((el) => el.clientHeight)
+  await send({ type: 'delta', text: 'ui>' + JSON.stringify(update, null, 2) + '</a2' })
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+  })
+  await expect(prose).toHaveText('Thanks')
+  expect(await prose.evaluate((el) => el.clientHeight)).toBe(height)
+  await expect(page.getByLabel('Your name')).toHaveValue('Ada')
+  await send({ type: 'delta', text: 'ui>— noted.' })
+  await expect(prose).toHaveText('Thanks — noted.')
+  await send({ type: 'done', message: reply })
+  await expect(surfaceButton(page, 'Sent')).toBeVisible()
+  await expect(page.getByLabel('Your name')).toHaveCount(1)
+  await expect(prose).toHaveCount(0)
+})
+
+const mr = {
+  number: 42, mergeRequestId: '44f14687-31d5-4927-b379-23a869c2ed40', title: 'Update the review process',
+  status: 'open', isDraft: false, pageCount: 2, provenance: 'agent', authorId: thread.createdBy,
+  sourceBranch: 'assistant/clearer-review', targetBranch: 'main', createdAt: thread.createdAt,
+  approvedBy: [] as string[], reviewers: [], threadStats: { total: 3, unresolved: 1 },
+}
+const review = {
+  component: 'a2ui', surfaceId: 'mr-42',
+  messages: [{ version: '1.0', createSurface: { catalogId: CATALOG, surfaceId: 'mr-42', components: [
+    { id: 'root', component: 'MergeRequest', number: 42 },
+  ] } }],
+}
+
+for (const width of [1280, 390]) {
+  test(`review !42 and approve a multi-page change in chat at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    const { userId: reviewerId } = await (await page.request.get('/api/v1/me', { failOnStatusCode: true })).json()
+    const request = { ...mr }
+    const writes: string[] = []
+    let revisionId = 'head-1'
+    await page.route('**/v1/workspaces/*/members**', route => route.fulfill({ json: { members: [
+      { userId: mr.authorId, displayName: 'Maya Chen' },
+    ] } }))
+    await page.route('**/v1/merge-requests**', route => {
+      const url = new URL(route.request().url())
+      const op = url.pathname.split('/').pop()
+      const respond = (json: unknown) => route.fulfill({ json })
+      if (op === 'merge-requests') {
+        const rows = url.searchParams.has('search') ? [request] : [
+          request, { ...mr, number: 43, mergeRequestId: 'conflict' }, { ...mr, number: 44, isDraft: true, mergeRequestId: 'draft' },
+        ]
+        return respond({ mergeRequests: rows, counts: { open: rows.length, merged: 0, closed: 0 }, nextCursor: null })
+      }
+      if (op === 'conflicts') return respond({ pages: [], hiddenPages: Number(url.pathname.includes('/conflict/')) })
+      if (op === 'diff') return respond({ mergeRequest: request, hiddenPages: 0, pages: ['Guide', 'Policy'].map(title => ({
+        documentId: title, title, compare: { from: null, to: { revisionId }, summary: { additions: 1, deletions: 0 },
+          hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 1, lines: [{ kind: 'added', text: 'New ' + title }] }] },
+      })) })
+      if (route.request().method() === 'POST') {
+        writes.push(op!)
+        if (op === 'approve') request.approvedBy = [reviewerId]
+        if (op === 'merge') request.status = 'merged'
+      }
+      return respond({ mergeRequest: request, permissions: { 'merge-request:contribute': true } })
+    })
+    await openThread(page, [
+      { ...messages[0], content: 'Review !42' },
+      { ...messages[1], uiBlocks: [review] },
+    ])
+    await expect(page.getByRole('link', { name: '!42', exact: true })).toHaveAttribute('href', '/merge-requests/42')
+    await expect(page.getByText('Mergeable', { exact: true })).toBeVisible()
+    await page.locator('summary').filter({ hasText: 'Policy' }).click()
+    await expect(page.getByText('New Policy', { exact: false })).toBeVisible()
+    const card = page.locator('article').filter({ hasText: mr.title }).last()
+    expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+    revisionId = 'head-2'
+    await surfaceButton(page, 'Approve').click()
+    await expect(page.getByRole('alert').filter({ hasText: 'latest diff' })).toBeVisible()
+    expect(writes).toEqual([])
+    await surfaceButton(page, 'Approve').click()
+    await expect(surfaceButton(page, 'Approved ✓')).toBeDisabled()
+    await surfaceButton(page, 'Merge').click()
+    await expect(page.getByText('Merged', { exact: true })).toBeVisible()
+    expect(writes).toEqual(['approve', 'merge'])
+    request.status = 'open'
+    await page.goto('/merge-requests')
+    await expect(page.getByText('Conflicts', { exact: true })).toBeVisible()
+    await expect(page.getByText('Draft', { exact: true })).toBeVisible()
+    await expect(page.getByText('Maya Chen').first()).toBeVisible()
+    await expect(page.getByRole('link', { name: /!43 Update/ })).toHaveAttribute('href', '/merge-requests/43')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}

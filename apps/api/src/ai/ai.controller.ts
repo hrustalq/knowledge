@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  NotFoundException,
   Param,
   ParseIntPipe,
   Patch,
@@ -356,8 +357,11 @@ export class AiController {
   @Access('viewer', 'query')
   @ApiQuery({ name: 'workspaceId', required: true })
   @ApiOperation({ summary: 'Skills in the workspace (viewer — the chat composer offers them)' })
-  async listSkills(@Query('workspaceId', ParseUUIDPipe) workspaceId: string): Promise<ListAiSkillsResponse> {
-    return { skills: await this.skills.list(workspaceId) };
+  async listSkills(
+    @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<ListAiSkillsResponse> {
+    return { skills: await this.skills.list(await this.permissions.scopeFor(principal, workspaceId)) };
   }
 
   @Post('skills')
@@ -384,8 +388,14 @@ export class AiController {
   @Returns('AiSkillSummary')
   @Access('viewer', 'ai-skill')
   @ApiOperation({ summary: 'One skill' })
-  getSkill(@Param('id', ParseUUIDPipe) id: string): Promise<AiSkillSummary> {
-    return this.skills.get(id);
+  async getSkill(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<AiSkillSummary> {
+    const skill = await this.skills.get(id);
+    if (skill.projectId) {
+      const scope = await this.permissions.scopeFor(principal, skill.workspaceId);
+      const visible = await this.skills.visibleProjects(scope, [skill.projectId]);
+      if (!visible.size) throw new NotFoundException(t('error.ai.skillNotFound', { id }));
+    }
+    return skill;
   }
 
   @Patch('skills/:id')

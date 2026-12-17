@@ -358,6 +358,11 @@ export class PostAssistantMessageDto {
   @IsUUID(undefined, { each: true })
   skillIds?: string[];
 
+  @ApiPropertyOptional({ format: 'uuid', description: 'Active project for skills when no page grounds this turn' })
+  @IsOptional()
+  @IsUUID()
+  skillProjectId?: string;
+
   @ApiPropertyOptional({
     type: AssistantDraftDto,
     description:

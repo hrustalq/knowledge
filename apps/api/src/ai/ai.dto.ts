@@ -756,6 +756,11 @@ export class UpdateAiModelDto {
 // ---- Skills ----------------------------------------------------------------
 
 export class CreateAiSkillDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Limit this skill to one project in the workspace' })
+  @IsOptional()
+  @IsUUID()
+  projectId?: string;
+
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   workspaceId!: string;

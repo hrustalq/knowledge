@@ -24,8 +24,8 @@ import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui';
 // sidebar materializes from each assistant message's toolCalls trace rather
 // than parsed chat text. AI-authored writes never touch a document directly:
 // create_document makes a brand-new page (nothing existing to protect,
-// mirrors the plain POST /v1/documents flow); propose_update always drafts a
-// revision on a fresh branch and opens a merge request for a human to merge.
+// mirrors the plain POST /v1/documents flow). propose_update drafts one revision
+// per page on a fresh project branch and opens one merge request for review.
 // ---------------------------------------------------------------------------
 
 export type AssistantMessageRole = 'user' | 'assistant';
@@ -492,6 +492,24 @@ export interface AssistantThreadContext {
   model: string;
   /** True when the usage row was a local estimate, not the provider's own count. */
   estimated: boolean;
+  /** Latest call only. Older replies have a total but no resource measurements. */
+  breakdown?: AssistantContextBreakdown;
+  /** Original model when comparing the last call with a different model's window. */
+  measuredModel?: string;
+}
+
+/** Prompt shares are estimated from the actual input sizes and reconciled to the prompt total. */
+export interface AssistantContextBreakdown {
+  chat: number;
+  documents: number;
+  attachments: number;
+  web: number;
+  tools: number;
+  skills: number;
+  memory: number;
+  system: number;
+  /** The latest completion, including any structured output. */
+  output: number;
 }
 
 export interface UpdateAssistantThreadResponse {
@@ -519,6 +537,9 @@ export interface TruncateAssistantThreadResponse {
 
 // POST /v1/assistant/threads/:id/messages
 export interface PostAssistantMessageRequest {
+  /** Active project for skills when no page grounds the turn. */
+  skillProjectId?: string;
+  skillIds?: string[];
   content: string;
   /** Overrides the thread's default grounding document for this turn. */
   documentId?: string;
@@ -630,6 +651,8 @@ export interface PostAssistantMessageResponse {
 
 
 export type AssistantStreamFrame =
+  /** Current round's estimate, superseded by the saved reply on completion. */
+  | { type: 'context'; context: AssistantThreadContext }
   /** The user's turn, persisted, with its real id — replaces the client's optimistic copy. */
   | { type: 'user-message'; message: AssistantMessageInfo }
   /** Coarse phase for the status line, ahead of any token. */
@@ -1242,6 +1265,8 @@ export type AiSkillSource = (typeof AI_SKILL_SOURCES)[number];
 export const AI_SKILL_INSTRUCTIONS_MAX = 8_000;
 
 export interface AiSkillSummary {
+  /** Null for a workspace skill. A project skill applies only in its project. */
+  projectId: string | null;
   id: string;
   workspaceId: string;
   name: string;
@@ -2113,8 +2138,10 @@ export const ASSISTANT_TOOL_NAMES = [
   'ask_user',
   'request_agent_mode',
   'render_component',
+  'read_merge_request',
   'create_document',
   'propose_update',
+  'resolve_merge_conflicts',
   /** Edits the page's frontmatter relations, as a merge request (docs/features/28). */
   'edit_relations',
   /**
@@ -2189,6 +2216,7 @@ export const ASSISTANT_TASK_READ_TOOL_NAMES = ['task_list', 'task_read'] as cons
 export const ASSISTANT_WRITE_TOOL_NAMES = [
   'create_document',
   'propose_update',
+  'resolve_merge_conflicts',
   'edit_relations',
   /** A decision proposed as a captured page (#73), and the outdated flag on a page or subtree (#425). */
   'capture_decision',

@@ -10,6 +10,7 @@ import {
   type StyleRule,
   type StyleguideSummary,
 } from '@knowledge/contracts';
+import { canSeeProject, type AccessScope } from '../permissions/access-scope.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { readStyleRules } from '../agents/lint.js';
 import type { Env } from '../config/env.js';
@@ -68,11 +69,24 @@ export class AiSkillsService {
     private readonly env: ConfigService<Env, true>,
   ) {}
 
-  async list(workspaceId: string): Promise<AiSkillSummary[]> {
-    const skills = await this.prisma.aiSkill.findMany({
+  /** Project skills have the same audience as the project, even on a direct id lookup. */
+  async visibleProjects(scope: AccessScope, ids: string[]): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    const projects = await this.prisma.project.findMany({
+      where: { workspaceId: scope.workspaceId, id: { in: ids } },
+      select: { id: true, restricted: true },
+    });
+    return new Set(projects.filter((p) => canSeeProject(scope, p)).map((p) => p.id));
+  }
+
+  async list(scope: AccessScope): Promise<AiSkillSummary[]> {
+    const workspaceId = scope.workspaceId;
+    const rows = await this.prisma.aiSkill.findMany({
       where: { workspaceId, kind: 'skill' },
       orderBy: [{ enabled: 'desc' }, { name: 'asc' }],
     });
+    const projects = await this.visibleProjects(scope, rows.flatMap((s) => s.projectId ? [s.projectId] : []));
+    const skills = rows.filter((s) => !s.projectId || projects.has(s.projectId));
     const names = await this.connectorNames(skills);
     return skills.map((s) => toSummary(s, names));
   }
@@ -118,7 +132,11 @@ export class AiSkillsService {
     this.cache.delete(workspaceId);
   }
 
-  async create(workspaceId: string, input: UpsertSkillInput, actorId?: string): Promise<AiSkillSummary> {
+  async create(workspaceId: string, input: UpsertSkillInput & { projectId?: string }, actorId?: string): Promise<AiSkillSummary> {
+    if (input.projectId) {
+      const project = await this.prisma.project.findFirst({ where: { id: input.projectId, workspaceId }, select: { id: true } });
+      if (!project) throw new NotFoundException(t('error.project.notInWorkspace', { id: input.projectId }));
+    }
     const existing = await this.prisma.aiSkill.findUnique({
       where: { workspaceId_name: { workspaceId, name: input.name } },
     });
@@ -127,6 +145,7 @@ export class AiSkillsService {
     const skill = await this.prisma.aiSkill.create({
       data: {
         workspaceId,
+        projectId: input.projectId,
         name: input.name,
         description: input.description,
         instructions: input.instructions,
@@ -268,8 +287,20 @@ export class AiSkillsService {
    * message. Capped by both count and characters — an unbounded set of skills
    * would quietly eat the context window that documents need.
    */
-  async forTurn(workspaceId: string, message: string, skillIds?: string[]): Promise<AiSkill[]> {
-    const enabled = await this.enabledSkills(workspaceId);
+  async forTurn(
+    workspaceId: string,
+    message: string,
+    skillIds?: string[],
+    context?: { scope: AccessScope; projectId?: string | null },
+  ): Promise<AiSkill[]> {
+    // Scope after the workspace cache, before either explicit ids or trigger words.
+    const roster = await this.enabledSkills(workspaceId);
+    const projectId = context?.projectId;
+    let includeProject = false;
+    if (context && projectId && roster.some((s) => s.projectId === projectId)) {
+      includeProject = (await this.visibleProjects(context.scope, [projectId])).has(projectId);
+    }
+    const enabled = roster.filter((s) => !s.projectId || (includeProject && s.projectId === projectId));
     if (enabled.length === 0) return [];
 
     const picked = new Set(skillIds ?? []);
@@ -355,6 +386,7 @@ function toSummary(skill: AiSkill, connectorNames: ReadonlyMap<string, string>):
   return {
     id: skill.id,
     workspaceId: skill.workspaceId,
+    projectId: skill.projectId,
     name: skill.name,
     description: skill.description,
     instructions: skill.instructions,

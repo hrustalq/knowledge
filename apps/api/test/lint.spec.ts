@@ -6,6 +6,7 @@ import { lintMessages, readLintViolations, readStyleRules, renderStyleguide } fr
 import { AiSkillsService } from '../src/ai/ai-skills.service.js';
 import { AssistantService } from '../src/assistant/assistant.service.js';
 import { StyleLintService } from '../src/assistant/style-lint.service.js';
+import { systemScope } from '../src/permissions/access-scope.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 
 /**
@@ -184,6 +185,7 @@ function harness() {
       delete: vi.fn(async ({ where }: { where: { id: string } }) => rows.splice(rows.findIndex((r) => r.id === where.id), 1)[0]),
     },
     project: {
+      findMany: vi.fn(async () => [{ id: PROJECT, restricted: true }]),
       findFirst: vi.fn(async ({ where }: { where: { id: string; workspaceId: string } }) =>
         [PROJECT, OTHER_PROJECT].includes(where.id) && where.workspaceId === WS ? { id: where.id } : null,
       ),
@@ -196,6 +198,26 @@ function harness() {
 }
 
 const guide = (projectId: string | null, name: string, rules: StyleRule[] = RULES) => ({ projectId, name, description: '', rules });
+
+describe('project skills', () => {
+  it('scopes listings, explicit ids and triggers after reading the shared workspace cache', async () => {
+    const { skills } = harness();
+    const input = { name: 'Local', description: '', instructions: 'Project rules', triggers: ['review'], projectId: PROJECT };
+    await expect(skills.create(OTHER_WS, input)).rejects.toBeInstanceOf(NotFoundException);
+    const local = await skills.create(WS, input);
+    const common = await skills.create(WS, { name: 'Shared', description: '', instructions: 'House rules', triggers: ['review'] });
+    const scope = systemScope(WS);
+    const denied = { ...scope, bypass: false, denied: new Set([PROJECT]) };
+    expect((await skills.list(scope)).map((s) => s.projectId)).toContain(PROJECT);
+    expect((await skills.list(denied)).map((s) => s.id)).toEqual([common.id]);
+    const picked = await skills.forTurn(WS, 'review', [local.id], { scope, projectId: PROJECT });
+    expect(picked.map((s) => s.id)).toEqual([local.id, common.id]);
+    for (const context of [undefined, { scope, projectId: OTHER_PROJECT }, { scope: denied, projectId: PROJECT }]) {
+      const turn = await skills.forTurn(WS, 'review', [local.id], context);
+      expect(turn.map((s) => s.id)).toEqual([common.id]);
+    }
+  });
+});
 
 describe('AiSkillsService styleguides', () => {
   it('applies the project styleguide to its project and the workspace one everywhere else', async () => {
@@ -237,7 +259,7 @@ describe('AiSkillsService styleguides', () => {
     const skill = await skills.create(WS, { name: 'Release notes', description: '', instructions: 'Group by Added/Fixed.', triggers: ['release'] });
     const sg = await skills.upsertStyleguide(WS, guide(null, 'House style'));
 
-    expect((await skills.list(WS)).map((s) => s.id)).toEqual([skill.id]);
+    expect((await skills.list(systemScope(WS))).map((s) => s.id)).toEqual([skill.id]);
     const turn = await skills.forTurn(WS, 'release House style', [sg.id, skill.id]);
     expect(turn.map((s) => s.id)).toEqual([skill.id]);
     await expect(skills.get(sg.id)).rejects.toBeInstanceOf(NotFoundException);

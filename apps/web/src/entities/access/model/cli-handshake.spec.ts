@@ -28,7 +28,7 @@ describe('cli handshake', () => {
     expect(ok).toBe(true)
     expect(seen[0]!.url).toBe('http://127.0.0.1:1/callback')
     expect(JSON.parse(String(seen[0]!.init.body))).toEqual({ apiKey: 'kn_abc' })
-    expect(seen[0]!.init.method).toBe('POST')
+    expect(seen[0]!.init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error' })
 
     const failed = await sendKeyToCli('http://127.0.0.1:1/callback', 'kn_abc', (async () => {
       throw new Error('refused')

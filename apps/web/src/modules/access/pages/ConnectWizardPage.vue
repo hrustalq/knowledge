@@ -8,7 +8,7 @@
  * answer. Below lg the rail becomes "Step n of m" and the command folds under
  * the question.
  *
- * Every step stays mounted (`v-show`), so going back keeps what was typed and
+ * The questions stay mounted (`v-show`), so going back keeps what was typed and
  * the key minted here stays in memory until the page goes; on reload it is
  * gone, by design. What the answers mean (scope, toolsets, which steps apply,
  * which scopes a harness supports, the CLI command) is `connect-plan.ts`, pure
@@ -115,19 +115,19 @@ const workflows = computed<ConnectWorkflow[]>({
 })
 const keyMode = ref<'new' | 'existing'>('new')
 /** How a client that can sign in will (#1371): the browser unless the person picks a key. */
-const signIn = ref<'oauth' | 'key'>(cliCallbackOf(route.query) ? 'key' : 'oauth')
-const fresh = ref<{ key: ApiKeyInfo; apiKey: string } | null>(null)
-/**
- * `knowledge init --auth browser` (#1781): the CLI waits on a loopback callback
- * for the key this page mints. It is posted the moment a key exists; if the
- * callback is unreachable the key stays on screen for the paste fallback.
- */
-const cliCallback = computed(() => cliCallbackOf(route.query))
-const cliHandoff = ref<'idle' | 'sent' | 'failed'>('idle')
-watch(fresh, async (value) => {
-  if (!value || !cliCallback.value) return
-  cliHandoff.value = (await sendKeyToCli(cliCallback.value, value.apiKey)) ? 'sent' : 'failed'
-})
+const signIn = ref<'oauth' | 'key'>('oauth')
+// A CLI callback is an opening instruction. Never retarget a key after the page opens.
+const cliCallback = cliCallbackOf(route.query)
+const cliWorkspace = cliCallback && typeof route.query.workspace === 'string' ? route.query.workspace : null
+const invalidWorkspace = cliCallback && 'workspace' in route.query && !cliWorkspace
+const cliHandoff = ref<'waiting' | 'sent' | 'failed'>('waiting')
+const created = ref<{ key: ApiKeyInfo; apiKey: string } | null>(null)
+async function onCreated(value: { key: ApiKeyInfo; apiKey: string }) {
+  created.value = value
+  if (!cliCallback) return
+  const sent = value.key.workspaceId === cliWorkspace && (await sendKeyToCli(cliCallback, value.apiKey))
+  cliHandoff.value = sent ? 'sent' : 'failed'
+}
 const skillFormat = ref<'single' | 'stack'>('single')
 const kit = ref<'yes' | 'no'>('yes')
 
@@ -176,7 +176,7 @@ const stepLabel = (s: ConnectStep) => (s === 'key' && canSignIn.value ? t('conne
 /* --------------------------------------------------------------- the reach */
 
 const knowledge = ref<KnowledgeScope>('all')
-const workspaceId = ref<string | null>(null)
+const workspaceId = ref<string | null>(cliWorkspace)
 const projectId = ref<string | null>(null)
 const pinnedWorkspaceId = computed(() => (knowledge.value === 'all' ? null : workspaceId.value))
 const workspaceName = computed(() => workspaces.items.find((w) => w.workspaceId === workspaceId.value)?.name ?? null)
@@ -196,12 +196,20 @@ function pickScope(part: ComponentPart, scope: HarnessScope) {
 
 /* ----------------------------------------------------------------- the key */
 
-const keyScopePick = ref<ApiKeyScope | null>(null)
+// The CLI can suggest the scope required by its hooks. The user reviews it before minting.
+const cliScope = cliCallback ? route.query.scope : null
+const keyScopePick = ref<ApiKeyScope | null>(cliScope === 'capture' || cliScope === 'write' ? cliScope : null)
 const keyScope = computed<ApiKeyScope>({
   get: () => keyScopePick.value ?? scopeFor(workflows.value),
   set: (v) => (keyScopePick.value = v),
 })
 const keyLimited = ref(false)
+// Going back must never substitute a key with a different pin or scope.
+const fresh = computed(() => {
+  const value = created.value
+  if (!value || keyMode.value !== 'new') return null
+  return value.key.workspaceId === pinnedWorkspaceId.value && value.key.scope === keyScope.value ? value : null
+})
 
 /* -------------------------------------------------------------- the memory */
 
@@ -234,15 +242,14 @@ const memoryOptions = computed(() =>
 const bankId = ref('default')
 const banks = ref<MemoryBankSummary[]>([])
 watch(
-  [memoryMode, () => workspaceId.value],
-  async ([mode, ws]) => {
+  [memoryMode, pinnedWorkspaceId],
+  async ([mode, ws], _, onCleanup) => {
+    let stale = false
+    onCleanup(() => { stale = true })
     banks.value = []
     if (mode === 'off' || !ws) return
-    try {
-      banks.value = (await fetchApi(queryClient, '/v1/memory/banks', { query: { workspaceId: ws } })).banks
-    } catch {
-      banks.value = []
-    }
+    const result = await fetchApi(queryClient, '/v1/memory/banks', { query: { workspaceId: ws } }).catch(() => null)
+    if (!stale) banks.value = result?.banks ?? []
   },
   { immediate: true },
 )
@@ -266,8 +273,14 @@ const stackable = computed(
     !!connection.value &&
     selectedClients.value.some((c) => !!c.skillDir && !!skillStackInstallCommand(connection.value!.url, c.skillDir, false)),
 )
-const kitClients = computed(() => selectedClients.value.filter((c) => !!c.captureKit))
-const wantsKit = computed(() => kitClients.value.length > 0 && workflows.value.includes('capture') && kit.value === 'yes')
+const hasKit = computed(() => selectedClients.value.some((c) => !!c.captureKit))
+const offerKit = computed(() =>
+  hasKit.value &&
+  !!scopes.value.hooks &&
+  workflows.value.includes('capture') &&
+  !(needsKey.value && keyMode.value === 'new' && keyScope.value === 'read'),
+)
+const wantsKit = computed(() => offerKit.value && kit.value === 'yes')
 
 /* ------------------------------------------------------------- the command */
 
@@ -282,10 +295,11 @@ const commandBase = computed<Omit<CliCommandInput, 'packageManager'>>(() => ({
   hooks: scopes.value.hooks,
   skills: scopes.value.skills,
   skill: stackable.value ? skillFormat.value : null,
-  kit: kitClients.value.length ? kit.value === 'yes' : null,
+  kit: hasKit.value ? wantsKit.value : null,
   memory: memoryMode.value,
   bank: memoryMode.value === 'off' ? null : bankId.value,
   browserAuth: browserAuth.value,
+  signIn: auth.value ? (canSignIn.value ? signIn.value : 'key') : null,
 }))
 const previewCommand = computed(() =>
   connection.value && selectedIds.value.length ? cliInitCommand({ ...commandBase.value, packageManager: 'npx' }) : null,
@@ -296,23 +310,25 @@ const envLine = computed(() => (auth.value && !browserAuth.value ? cliEnvLine(os
 
 /**
  * With no key in the shell, the curl fallback still needs a credential, so
- * the command step mints a setup key (#1371): an hour, the installer routes
- * only, the scope the workflows suggest. Minted once per scope; one left
- * behind simply expires.
+ * opening the fallback mints an hour-long installer key (#1371).
  */
 const setupKey = ref<{ key: ApiKeyInfo; apiKey: string; for: string } | null>(null)
-async function mintSetupKey(forWhat: string) {
-  try {
-    const res = await api.post('/v1/me/api-keys', {
-      body: { name: t('connect.wizard.signIn.installName', { client: names.value || 'AI' }), scope: scopeFor(workflows.value), install: true },
-    })
-    setupKey.value = { key: res.key, apiKey: res.apiKey, for: forWhat }
-  } catch {
-    toast.error(t('connect.wizard.signIn.installFailed'))
-  }
+const setupFor = computed(() => browserAuth.value ? `${selectedIds.value.join(',')}:${scopeFor(workflows.value)}` : null)
+const mintingFor = ref<string | null>(null)
+async function mintSetupKey() {
+  const forWhat = setupFor.value
+  if (!forWhat || setupKey.value?.for === forWhat || mintingFor.value === forWhat) return
+  mintingFor.value = forWhat
+  const res = await api.post('/v1/me/api-keys', {
+    body: { name: t('connect.wizard.signIn.installName', { client: names.value || 'AI' }), scope: scopeFor(workflows.value), install: true },
+  }).catch(() => null)
+  if (mintingFor.value === forWhat) mintingFor.value = null
+  if (res && setupFor.value === forWhat) setupKey.value = { key: res.key, apiKey: res.apiKey, for: forWhat }
 }
-/** The credential the curl fallback carries: the key made here, else the setup key. */
-const installKey = computed(() => fresh.value ?? (needsKey.value ? null : setupKey.value))
+const installKey = computed(() => {
+  if (needsKey.value) return fresh.value
+  return setupKey.value?.for === setupFor.value ? setupKey.value : null
+})
 
 /* -------------------------------------------------------------------- steps */
 
@@ -320,15 +336,6 @@ const installKey = computed(() => fresh.value ?? (needsKey.value ? null : setupK
 const steps = computed(() => stepsFor({ needsKey: auth.value }))
 const index = ref(0)
 const step = computed<ConnectStep>(() => steps.value[Math.min(index.value, steps.value.length - 1)]!)
-watch(
-  () =>
-    step.value === 'configure' && auth.value && !needsKey.value && selectedIds.value.length
-      ? `${selectedIds.value.join(',')}:${scopeFor(workflows.value)}`
-      : null,
-  (forWhat) => {
-    if (forWhat && setupKey.value?.for !== forWhat) void mintSetupKey(forWhat)
-  },
-)
 
 function ok(s: ConnectStep): boolean {
   if (s === 'role') return !!role.value
@@ -338,8 +345,9 @@ function ok(s: ConnectStep): boolean {
   if (s === 'key') return !needsKey.value || !!fresh.value || keyMode.value === 'existing'
   return true
 }
-/** A step is open once every step before it is answered. */
-const reachable = (i: number) => steps.value.slice(0, i).every(ok)
+// Defaults make a step valid before it has been seen. Only revisit steps already reached.
+const furthest = ref(0)
+const reachable = (i: number) => i <= furthest.value && steps.value.slice(0, i).every(ok)
 const blocked = computed(() => {
   if (ok(step.value)) return null
   if (step.value === 'harness') return t('connect.wizard.harness.blocked')
@@ -354,8 +362,10 @@ function go(i: number) {
   if (i >= 0 && i < steps.value.length && reachable(i)) index.value = i
 }
 function next() {
+  if (!ok(step.value)) return
   if (last.value) return close()
-  if (ok(step.value)) go(index.value + 1)
+  furthest.value = Math.max(furthest.value, index.value + 1)
+  go(index.value + 1)
 }
 /** Enter on a choice moves on, as it would submit a one-question form — except inside the key form, which submits itself. */
 function onEnter(e: KeyboardEvent) {
@@ -386,7 +396,7 @@ const showPane = computed(() => steps.value.indexOf(step.value) < steps.value.in
 watch(
   [step, () => t('connect.wizard.title')],
   ([now, title]) => {
-    if (typeof document !== 'undefined') document.title = `${stepLabel(now)} · ${title} · Knowledge`
+    if (typeof document !== 'undefined') document.title = `${cliCallback ? t('connect.wizard.cli.title') : stepLabel(now)} · ${title} · Knowledge`
   },
   { immediate: true },
 )
@@ -396,7 +406,7 @@ watch(
  * unless the person already reached the end. Esc takes the same way out.
  */
 async function close() {
-  const ask = fresh.value && step.value !== 'verify'
+  const ask = created.value && step.value !== 'verify' && cliHandoff.value !== 'sent'
   if (ask && !(await confirm({ title: t('connect.wizard.leave.title'), description: t('connect.wizard.leave.body'), action: t('connect.wizard.leave.action') })))
     return
   void router.push(ownPath(route.query.next, '/settings/ai/connect'))
@@ -512,7 +522,7 @@ const verifySignIn = computed(() => {
   <header class="flex h-14 shrink-0 items-center gap-3 border-b px-4 lg:px-6">
     <h1 class="sr-only min-w-0 truncate font-display text-base font-semibold tracking-tight lg:not-sr-only">{{ t('connect.wizard.title') }}</h1>
     <!-- The rail's job below lg: where you are, and a way back to an answered step. -->
-    <label v-if="!loading && connection" class="relative ml-auto flex min-w-0 items-center lg:hidden">
+    <label v-if="!loading && connection && !cliCallback" class="relative ml-auto flex min-w-0 items-center lg:hidden">
       <span class="sr-only">{{ t('connect.wizard.stepsLabel') }}</span>
       <select
         class="h-9 max-w-[12rem] appearance-none rounded-md border bg-transparent pr-7 pl-2.5 text-base outline-none focus-visible:ring-3 focus-visible:ring-ring"
@@ -525,7 +535,7 @@ const verifySignIn = computed(() => {
       </select>
       <ChevronDown class="pointer-events-none absolute right-2 size-3.5 text-muted-foreground" aria-hidden="true" />
     </label>
-    <Button variant="ghost" size="icon" class="shrink-0 lg:ml-auto" :aria-label="t('connect.wizard.close')" @click="close">
+    <Button variant="ghost" size="icon" class="shrink-0 lg:ml-auto" :class="{ 'ml-auto': cliCallback }" :aria-label="t('connect.wizard.close')" @click="close">
       <X class="size-4" />
     </Button>
   </header>
@@ -537,6 +547,33 @@ const verifySignIn = computed(() => {
   </div>
 
   <p v-else-if="!connection" class="m-auto px-4 text-sm text-muted-foreground">{{ t('connect.loadFailed') }}</p>
+
+  <!-- The terminal already has the install answers. Only authorize the CLI here. -->
+  <main v-else-if="cliCallback" class="min-h-0 flex-1 overflow-y-auto">
+    <div class="mx-auto grid max-w-2xl gap-5 px-4 py-6 lg:py-10">
+      <h2 class="font-display text-xl font-semibold">{{ t('connect.wizard.cli.title') }}</h2>
+      <p v-if="!auth" class="text-sm" role="status">{{ t('connect.wizard.cli.noAuth') }}</p>
+      <Skeleton v-else-if="cliWorkspace && !workspaces.loaded" class="h-48" />
+      <p v-else-if="invalidWorkspace || (cliWorkspace && !workspaceName)" class="text-sm text-destructive" role="alert">{{ t('connect.wizard.cli.noWorkspace') }}</p>
+      <template v-else>
+        <p role="status" class="kn-measure text-sm text-muted-foreground">{{ t(`connect.wizard.cli.${cliHandoff}`) }}</p>
+        <KeyStep
+          v-if="cliHandoff !== 'sent'"
+          v-model:mode="keyMode"
+          v-model:scope="keyScope"
+          v-model:limit="keyLimited"
+          cli
+          :scope-suggested="false"
+          :default-name="t('connect.wizard.key.defaultName', { client: 'Knowledge CLI' })"
+          :suggested-toolsets="[]"
+          :fresh="created"
+          :workspace-id="cliWorkspace"
+          :workspace-name="workspaceName"
+          @created="onCreated"
+        />
+      </template>
+    </div>
+  </main>
 
   <div
     v-else
@@ -583,15 +620,6 @@ const verifySignIn = computed(() => {
           </p>
           <p v-else-if="step === 'scopes'" class="kn-measure text-sm text-muted-foreground">{{ t('connect.wizard.scopes.hint') }}</p>
           <p v-else-if="step === 'configure'" class="kn-measure text-sm text-muted-foreground">{{ t('connect.wizard.configure.hint') }}</p>
-          <p v-if="cliCallback" role="status" class="kn-measure text-xs text-muted-foreground">
-            {{
-              cliHandoff === 'sent'
-                ? t('connect.wizard.cli.sent')
-                : cliHandoff === 'failed'
-                  ? t('connect.wizard.cli.failed')
-                  : t('connect.wizard.cli.waiting')
-            }}
-          </p>
         </header>
 
         <div v-show="step === 'role'">
@@ -642,7 +670,7 @@ const verifySignIn = computed(() => {
             :fresh="fresh"
             :workspace-id="pinnedWorkspaceId"
             :workspace-name="pinnedWorkspaceId ? workspaceName : null"
-            @created="fresh = $event"
+            @created="onCreated"
           />
         </div>
         <div v-show="step === 'scopes'">
@@ -650,7 +678,7 @@ const verifySignIn = computed(() => {
         </div>
         <div v-show="step === 'preferences'" class="grid gap-6">
           <ChoiceCards v-if="stackable" v-model="skillFormat" name="kn-wiz-skill" :legend="t('connect.wizard.preferences.skill.legend')" :options="skillOptions" />
-          <ChoiceCards v-if="wantsKit" v-model="kit" name="kn-wiz-kit" :legend="t('connect.wizard.preferences.kit.legend')" :options="kitOptions" />
+          <ChoiceCards v-if="offerKit" v-model="kit" name="kn-wiz-kit" :legend="t('connect.wizard.preferences.kit.legend')" :options="kitOptions" />
           <div class="grid gap-2">
             <ChoiceCards
               v-model="memoryMode"
@@ -674,11 +702,12 @@ const verifySignIn = computed(() => {
             :input="commandBase"
             :url="connection.url"
             :clients="selectedClients"
-            :api-key="fresh?.apiKey ?? null"
+            :api-key="needsKey ? fresh?.apiKey ?? null : null"
             :auth="auth"
             :install-key="installKey?.apiKey ?? null"
-            :oauth="offersSignIn && signIn === 'oauth'"
+            :minting="!!mintingFor"
             :needs-key="needsKey"
+            @fallback="mintSetupKey"
           />
         </div>
         <div v-if="selectedClients.length && step === 'skill'">
@@ -693,14 +722,13 @@ const verifySignIn = computed(() => {
             :ticket="workflows.includes('code')"
           />
         </div>
-        <div v-show="step === 'verify'">
+        <div v-if="step === 'verify'">
           <VerifyPanel
-            :active="step === 'verify'"
             :needs-key="needsKey"
             :sign-in="verifySignIn"
             :client-name="names"
-            :key-id="fresh?.key.id ?? null"
-            :api-key="fresh?.apiKey ?? null"
+            :key-id="needsKey ? fresh?.key.id ?? null : null"
+            :api-key="needsKey ? fresh?.apiKey ?? null : null"
             :since="since"
             :check="check"
             :session-tools="connection.tools.length"

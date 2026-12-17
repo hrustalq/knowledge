@@ -34,6 +34,10 @@ in the pull request that introduces them — see
   you already answered with flags and passes the workspace to browser sign-in.
   Invalid flags fail before setup contacts the server. A dry run no longer
   creates a workspace key. (#1814)
+- **Connect AI keeps your setup choices.** You can change your mind about
+  capture hooks and switch sign-in methods without copying a stale key.
+  Browser sign-in opens the CLI key form directly. The installed clients
+  use the sign-in method shown in the wizard. (#1815)
 
 ## [0.71.0] — 2026-12-17
 

@@ -401,6 +401,21 @@ describe('cli knowledge scope and auth', () => {
     }
   });
 
+  it('keeps the wizard’s OAuth choice on reinstall, separately from CLI credentials', async () => {
+    const { home, repo, env } = throwaway();
+    const opts = { env: { ...env, KNOWLEDGE_API_KEY: KEY }, cwd: repo };
+    const args = ['init', '--url', fixture.url, '--harness', 'codex,antigravity', '--sign-in', 'oauth', '--kit', 'no', '--memory', 'off', '--yes'];
+    const codex = () => fs.readFileSync(path.join(home, '.codex/config.toml'), 'utf8');
+    for (const argv of [args, ['install']]) {
+      const result = await run(argv, opts);
+      expect(result.code, result.err).toBe(0);
+      expect(codex()).not.toContain('bearer_token_env_var');
+      expect(fs.readFileSync(path.join(home, '.gemini/config/mcp_config.json'), 'utf8')).not.toContain(KEY);
+    }
+    expect((await run(['install', '--sign-in', 'key'], opts)).code).toBe(0);
+    expect(codex()).toContain('bearer_token_env_var');
+  });
+
   it('pins the key when a workspace is chosen, and stores the pinned key', async () => {
     const { repo, env } = throwaway();
     const before = fixture.state.createdKeys.length;

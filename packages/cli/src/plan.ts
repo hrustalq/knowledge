@@ -39,6 +39,7 @@ export interface HarnessPlanOptions {
   harness: string;
   os: Os;
   connection: McpConnectionInfo;
+  signIn: 'key' | 'oauth';
   apiKey: string | null;
   provider: ContentProvider;
   mcp?: HarnessScope | null;
@@ -135,6 +136,7 @@ export async function planHarness(opts: HarnessPlanOptions): Promise<HarnessPlan
     url: opts.connection.url,
     serverName: opts.connection.serverName,
     auth: opts.connection.authMode === 'api-key',
+    signIn: opts.connection.oauth ? opts.signIn : 'key',
     key: opts.apiKey,
     mcp: opts.mcp ? { scope: opts.mcp } : null,
     skills: opts.skills && skillFiles ? { scope: opts.skills, files: skillFiles } : null,

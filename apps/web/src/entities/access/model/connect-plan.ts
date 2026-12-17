@@ -274,6 +274,8 @@ export interface CliCommandInput {
   bank?: string | null
   /** Get the key through the browser handshake instead of `KNOWLEDGE_API_KEY` (#1781). */
   browserAuth?: boolean
+  /** How the installed clients authenticate, independently of the CLI. */
+  signIn?: 'oauth' | 'key' | null
   packageManager?: PackageManager
 }
 
@@ -301,6 +303,7 @@ export function cliInitCommand(input: CliCommandInput): string {
   if (input.kit === true || input.kit === false) args.push(flag('kit', input.kit ? 'yes' : 'no'))
   args.push(flag('memory', input.memory))
   if (input.memory !== 'off' && input.bank && input.bank !== 'default') args.push(flag('bank', input.bank))
+  if (input.signIn) args.push(flag('sign-in', input.signIn))
   if (input.browserAuth) args.push(flag('auth', 'browser'))
   else args.push('--yes')
   return `${PACKAGE_RUNNER[input.packageManager ?? 'npx']} ${args.join(' ')}`

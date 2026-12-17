@@ -116,6 +116,7 @@ Flags
   --kit <yes|no>           install the capture kit (Claude Code, Cursor, Codex) in the repository
   --memory <auto|nudge|off>  memory hooks: act, nudge the agent (default), or none
   --bank <id>              memory bank for memory hooks and memory commands
+  --sign-in <key|oauth>    how installed MCP clients sign in (OAuth where supported)
   --auth <env|flag|prompt|browser>  how the API key is obtained
   --api-key <key>          the API key (or use $KNOWLEDGE_API_KEY)
   --yes                    never prompt; take the defaults
@@ -149,6 +150,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const profileName = flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile || DEFAULT_PROFILE;
   const stored = { ...cfg.profiles[profileName] };
   const defaults = stored.defaults ?? {};
+  const signIn = oneOf(flags.signIn, 'sign-in', ['key', 'oauth'] as const) ?? defaults.signIn ?? 'key';
   const authMode = oneOf(flags.auth, 'auth', AUTH_MODES);
   const reach = oneOf(flags.knowledge, 'knowledge', KNOWLEDGE_SCOPES) ??
     (flags.project ? 'project' : flags.workspace ? 'workspace' : defaults.knowledge);
@@ -173,6 +175,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const auth = await resolveAuth({
     ...(authMode ? { auth: authMode } : {}),
     ...(workspace ? { workspaceId: workspace } : {}),
+    keyScope: memoryFlag && memoryFlag !== 'off' ? 'write' : kitFlag ? 'capture' : 'read',
     ...(flags.apiKey ? { apiKeyFlag: flags.apiKey } : {}),
     profile: stored,
     env,
@@ -243,6 +246,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
 
   const nextDefaults: InstallDefaults = {
     ...defaults,
+    signIn,
     os,
     knowledge,
     mcp: mcpScope,

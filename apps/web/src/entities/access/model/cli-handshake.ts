@@ -34,6 +34,7 @@ export async function sendKeyToCli(callback: string, apiKey: string, fetchImpl: 
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ apiKey }),
       credentials: 'omit',
+      redirect: 'error',
       mode: 'cors',
     })
     return res.ok

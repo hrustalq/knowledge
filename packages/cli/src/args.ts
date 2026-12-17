@@ -17,6 +17,7 @@ const FLAGS: Record<string, FlagKind> = {
   skill: 'string',
   kit: 'string',
   auth: 'string',
+  'sign-in': 'string',
   'api-key': 'string',
   yes: 'boolean',
   'dry-run': 'boolean',
@@ -85,6 +86,7 @@ export interface Flags {
   skill?: string;
   kit?: string;
   auth?: string;
+  signIn?: string;
   apiKey?: string;
   yes?: boolean;
   dryRun?: boolean;

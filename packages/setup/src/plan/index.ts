@@ -56,6 +56,7 @@ export interface PlanRequest {
   url: string;
   serverName: string;
   auth: boolean;
+  signIn?: 'key' | 'oauth';
   key?: string | null;
   mcp?: { scope: HarnessScope } | null;
   skills?: { scope: HarnessScope; files: readonly SkillFile[] } | null;
@@ -133,6 +134,7 @@ export function planFiles(request: PlanRequest): PlanResult {
         url: request.url,
         serverName: request.serverName,
         auth: request.auth,
+        signIn: request.signIn ?? 'key',
         key: request.key ?? null,
       }).find((c) => c.id === harness.id);
       if (!client) throw new Error(`harness ${harness.id} has no client snippet in @knowledge/contracts`);
@@ -176,7 +178,7 @@ export function planFiles(request: PlanRequest): PlanResult {
             marker: request.serverName,
           });
         }
-        planMcpNote(harness, request, result);
+        if (!client.oauth) planMcpNote(harness, request, result);
       }
     }
   }

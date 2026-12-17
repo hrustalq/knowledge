@@ -5788,15 +5788,19 @@
           "label": "With an API key",
           "hint": "For a machine with no browser, a script, or a client run headless."
         },
-        "browserNote": "No key to create. The next steps give you a config with no credential, and a setup key that lasts an hour for the skill installer.",
+        "browserNote": "Your tools sign in separately. The CLI will open a browser tab for its own API key.",
         "installName": "{client} setup",
         "installHint": "The key above is a setup key: it only fetches the installers and stops working in an hour. {client} itself signs in through the browser.",
-        "installFailed": "Could not create the setup key. Go back a step and forward again to retry.",
+        "installFailed": "Could not create a setup key. Close and reopen the curl instructions to retry.",
         "command": "Then sign in: run this in {client}",
         "auto": "{client} opens your browser to sign you in the first time it connects."
       },
       "cli": {
-        "waiting": "The Knowledge CLI is waiting for a key from this page: create one below and it is sent automatically.",
+        "title": "Sign in to the Knowledge CLI",
+        "create": "Create and send key",
+        "noAuth": "This server does not require a key. Run the command again without --auth browser.",
+        "noWorkspace": "The requested workspace is unavailable. Check your account and the workspace ID in the terminal.",
+        "waiting": "Continue only if you started this command. Choose what the CLI can do, then send the key to the terminal on this device.",
         "sent": "Key sent to the Knowledge CLI. You can close this tab.",
         "failed": "Could not reach the Knowledge CLI. Copy the key below and paste it into the terminal."
       },

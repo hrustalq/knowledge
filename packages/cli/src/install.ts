@@ -96,6 +96,7 @@ export async function runInstall(input: InstallInput): Promise<InstallReport> {
       harness,
       os: input.os,
       connection,
+      signIn: input.profile.defaults?.signIn ?? 'key',
       apiKey: input.profile.apiKey ?? null,
       provider,
       mcp: input.mcpScope,

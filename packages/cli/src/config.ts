@@ -31,6 +31,7 @@ export interface InstallDefaults {
   hooks?: HarnessScope;
   skills?: HarnessScope;
   skill?: 'stack' | 'single';
+  signIn?: 'key' | 'oauth';
   kit?: boolean;
   memory?: MemoryHookMode;
 }

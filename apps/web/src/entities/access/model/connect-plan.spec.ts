@@ -128,7 +128,7 @@ describe('connect plan', () => {
       bank: 'team',
     })
     expect(command).toBe(
-      'npx @knowledge/cli@latest init --url https://kb.test/api --harness claude-code,codex --os macos --knowledge project ' +
+      'npx @hrustalq/knowledge-cli@latest init --url https://kb.test/api --harness claude-code,codex --os macos --knowledge project ' +
         '--workspace w1 --project p1 --mcp project --hooks project --skills global --skill stack --kit yes ' +
         '--memory nudge --bank team --yes',
     )
@@ -139,10 +139,10 @@ describe('connect plan', () => {
   it('switches the package runner, drops the workspace pair for "all" and the bank when memory is off', () => {
     const base = { url: 'https://kb.test', harnesses: ['claude-code'], os: 'windows' as const, knowledge: 'all' as const, memory: 'off' as const }
     expect(cliInitCommand({ ...base, packageManager: 'pnpm', bank: 'team' })).toBe(
-      'pnpm dlx @knowledge/cli@latest init --url https://kb.test --harness claude-code --os windows --knowledge all --memory off --yes',
+      'pnpm dlx @hrustalq/knowledge-cli@latest init --url https://kb.test --harness claude-code --os windows --knowledge all --memory off --yes',
     )
-    expect(cliInitCommand({ ...base, packageManager: 'yarn' })).toMatch(/^yarn dlx @knowledge\/cli@latest init /)
-    expect(cliInitCommand({ ...base, packageManager: 'bun' })).toMatch(/^bunx @knowledge\/cli@latest init /)
+    expect(cliInitCommand({ ...base, packageManager: 'yarn' })).toMatch(/^yarn dlx @hrustalq\/knowledge-cli@latest init /)
+    expect(cliInitCommand({ ...base, packageManager: 'bun' })).toMatch(/^bunx @hrustalq\/knowledge-cli@latest init /)
     expect(cliInitCommand({ ...base, knowledge: 'workspace', workspaceId: 'w1', browserAuth: true })).toContain('--auth browser')
   })
 

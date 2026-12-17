@@ -234,12 +234,12 @@ should be the commit the promotion PR was reviewed as.
 Then watch the run: it builds both images sequentially, applies migrations, rolls
 out, and gates on loopback health plus the public endpoint. The same tag also
 runs `publish-cli` in `deploy.yml`: it builds `packages/cli` and publishes
-`@knowledge/cli@X.Y.Z` to npm through trusted publishing (OIDC, no stored token)
+`@hrustalq/knowledge-cli@X.Y.Z` to npm through trusted publishing (OIDC, no stored token)
 with provenance — a tag whose `packages/cli/package.json` is still on the old
 version publishes the old version, which is why step 3 bumps it beside
 `PRODUCT_VERSION`.
 
-### Publishing `@knowledge/cli` to npm
+### Publishing `@hrustalq/knowledge-cli` to npm
 
 Trusted publishing cannot create a package: npm keeps the publisher's settings on
 the package page, so the package must exist on npm before the trust relationship
@@ -253,7 +253,13 @@ done once, before the first tag that should ship a CLI:
 cd packages/cli && npm publish --access public --provenance=false   # npm login + 2FA
 ```
 
-Then, on npmjs.com → `@knowledge/cli` → Settings → Trusted publishing, add one
+The scope has to be one your npm account can publish into. A scope you do not
+belong to answers `404 Not Found` on the `PUT` (not 403), which reads like a
+missing package — check with `npm org ls <scope> --json` first. `@hrustalq` is the
+owner's own user scope; an npm org called `knowledge` exists and belongs to
+another account, which is why the package is not `@knowledge/cli` (#1796).
+
+Then, on npmjs.com → `@hrustalq/knowledge-cli` → Settings → Trusted publishing, add one
 GitHub Actions publisher:
 
 | Field | Value |
@@ -265,7 +271,7 @@ GitHub Actions publisher:
 
 Do not configure it long before a tag: a newly added trusted publisher expires
 unless it completes a successful publish **within 2 days**. After the first
-OIDC publish, verify the result — `npm view @knowledge/cli version` and the
+OIDC publish, verify the result — `npm view @hrustalq/knowledge-cli version` and the
 provenance attestation on the package page.
 
 ### Rollback

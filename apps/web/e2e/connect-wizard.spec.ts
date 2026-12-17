@@ -68,7 +68,7 @@ test('derives the CLI command from tools, OS, scopes and memory', async ({ page,
   // Command: the CLI command leads, package-manager tabs switch it, and the curl script stays as fallback.
   await expect(page.getByRole('heading', { name: 'Run this command' })).toBeVisible()
   const snippet = page.locator('pre[role="group"][aria-label="Terminal — paste and run"]')
-  await expect(snippet).toContainText('npx @knowledge/cli@latest init --url')
+  await expect(snippet).toContainText('npx @hrustalq/knowledge-cli@latest init --url')
   await expect(snippet).toContainText('--harness claude-code,codex')
   await expect(snippet).toContainText('--os macos')
   await expect(snippet).toContainText('--knowledge all')
@@ -76,7 +76,7 @@ test('derives the CLI command from tools, OS, scopes and memory', async ({ page,
   await expect(snippet).toContainText('--yes')
   await expect(snippet).not.toContainText('--api-key')
   await page.getByRole('tab', { name: 'pnpm dlx' }).click()
-  await expect(snippet).toContainText('pnpm dlx @knowledge/cli@latest init')
+  await expect(snippet).toContainText('pnpm dlx @hrustalq/knowledge-cli@latest init')
   await page.getByRole('button', { name: 'No Node? Use the curl script' }).click()
   await expect(page.getByRole('group', { name: 'Claude Code — curl script' })).toContainText('/setup/install?client=claude-code')
   await expect(page.getByRole('group', { name: 'Codex — curl script' })).toContainText('/setup/install?client=codex')

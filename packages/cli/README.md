@@ -1,10 +1,10 @@
-# @knowledge/cli
+# @hrustalq/knowledge-cli
 
 Connect AI clients to a Knowledge platform deployment — and keep them connected.
 
 ```bash
-npx @knowledge/cli init          # interactive wizard
-npx @knowledge/cli doctor        # is everything still right?
+npx @hrustalq/knowledge-cli init          # interactive wizard
+npx @hrustalq/knowledge-cli doctor        # is everything still right?
 ```
 
 Works on macOS, Linux and Windows, and knows every client in the Connect AI

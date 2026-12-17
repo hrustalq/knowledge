@@ -12,7 +12,7 @@ name: deploy
 #      deploy/postgres-roles.sh to the homelab repo. Argo CD then runs the role
 #      script and `prisma migrate deploy` as the owner (a Sync hook, after the
 #      datastores and before the app) and rolls the app out;
-#   4. publishes the one public package, `@knowledge/cli`, to npm (publish-cli,
+#   4. publishes the one public package, `@hrustalq/knowledge-cli`, to npm (publish-cli,
 #      trusted publishing with provenance — docs/versioning.md).
 #
 # TAGS DEPLOY, MERGES DO NOT. `dev` is integration; `main` is the released state
@@ -94,7 +94,7 @@ jobs:
     with:
       ref: ${{ needs.verify.outputs.tag }}
 
-  # The one published package (#1781): @knowledge/cli goes to npm on the same
+  # The one published package (#1781): @hrustalq/knowledge-cli goes to npm on the same
   # tag, through trusted publishing (GitHub OIDC — no token secret) with
   # provenance. Its version IS the tag's: packages/cli/package.json is bumped by
   # the release PR, and a mismatch fails here instead of publishing a number
@@ -139,9 +139,9 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - name: Build the CLI
-        run: bun run build --filter=@knowledge/cli
+        run: bun run build --filter=@hrustalq/knowledge-cli
 
-      - name: Publish @knowledge/cli
+      - name: Publish @hrustalq/knowledge-cli
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
@@ -152,8 +152,8 @@ jobs:
             echo "::error::packages/cli/package.json is $got but the tag is $TAG — bump it in the release PR"
             exit 1
           fi
-          if npm view "@knowledge/cli@$want" version >/dev/null 2>&1; then
-            echo "@knowledge/cli@$want is already on npm; nothing to publish"
+          if npm view "@hrustalq/knowledge-cli@$want" version >/dev/null 2>&1; then
+            echo "@hrustalq/knowledge-cli@$want is already on npm; nothing to publish"
             exit 0
           fi
           cd packages/cli

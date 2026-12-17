@@ -30,7 +30,7 @@ in the pull request that introduces them — see
   (global or project), and how to install: skill format, capture kit and memory hooks (`nudge` default, `auto` or
   `off`) with the memory bank. A scope the chosen tools refuse is disabled and names the reason; memory hooks stay off
   and say why until a workspace-pinned read & write key is there. The output leads with
-  `npx`/`pnpm dlx`/`yarn dlx`/`bunx` `@knowledge/cli init …` and the OS's own environment line, so the API key is
+  `npx`/`pnpm dlx`/`yarn dlx`/`bunx` `@hrustalq/knowledge-cli init …` and the OS's own environment line, so the API key is
   never in the arguments; the existing curl script stays as the no-Node fallback and each tool's config is shown
   below it. `knowledge init` also accepts `--bank <id>` and stores it in the profile for memory hooks and memory
   commands. Both English and Russian copy, and a browser e2e for the new answers. (#1782)
@@ -58,7 +58,7 @@ in the pull request that introduces them — see
   error. `GET /v1/assistant/threads/:id` (and the stream's `done` frame) carry the thread's context use;
   `ai_models` gains a nullable `context_limit` (`PATCH /v1/ai/models/:id` accepts it, and
   `POST /v1/ai/models` items may carry it from discovery). (#1790)
-- **`@knowledge/cli` — a re-runnable installer and checker for every AI client.** `npx @knowledge/cli init`
+- **`@hrustalq/knowledge-cli` — a re-runnable installer and checker for every AI client.** `npx @hrustalq/knowledge-cli init`
   (or the interactive wizard) connects a deployment to Claude Code, Codex, Antigravity, Gemini CLI, Qwen Code,
   Kimi Code, DeepSeek Harness, pi, Oh My Pi, Hermes, Cursor, VS Code, Claude Desktop, Windsurf, opencode and Zed
   on macOS, Linux and Windows, writing the same files the API's curl installers render — or a key-free project
@@ -91,7 +91,7 @@ in the pull request that introduces them — see
 
 - **One additive migration: `ai_models.context_limit` (nullable).** The previous image ignores the
   column and the code table fills the window when it is null, so a rollback needs no database step. (#1790)
-- **`@knowledge/cli` is published to public npm on every `v*` tag** by the new `publish-cli` job in
+- **`@hrustalq/knowledge-cli` is published to public npm on every `v*` tag** by the new `publish-cli` job in
   `deploy.yml` (npm trusted publishing via OIDC, `--provenance`, no stored token). Before the first release
   that carries it, the package must be published once by hand and its trusted publisher configured on
   npmjs.com for `hrustalq/knowledge` + workflow `deploy.yml` — the one-time bootstrap, and the 2-day expiry

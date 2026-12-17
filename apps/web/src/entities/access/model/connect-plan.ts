@@ -245,10 +245,10 @@ export const PACKAGE_MANAGERS = ['npx', 'pnpm', 'yarn', 'bun'] as const
 export type PackageManager = (typeof PACKAGE_MANAGERS)[number]
 
 const PACKAGE_RUNNER: Record<PackageManager, string> = {
-  npx: 'npx @knowledge/cli@latest',
-  pnpm: 'pnpm dlx @knowledge/cli@latest',
-  yarn: 'yarn dlx @knowledge/cli@latest',
-  bun: 'bunx @knowledge/cli@latest',
+  npx: 'npx @hrustalq/knowledge-cli@latest',
+  pnpm: 'pnpm dlx @hrustalq/knowledge-cli@latest',
+  yarn: 'yarn dlx @hrustalq/knowledge-cli@latest',
+  bun: 'bunx @hrustalq/knowledge-cli@latest',
 }
 
 /** The CLI's `--url` is the deployment root; the wizard knows the MCP endpoint (`…/v1/mcp`). */

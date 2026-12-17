@@ -4,7 +4,7 @@ import { defineConfig } from 'tsup';
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
 /**
- * The published `@knowledge/cli` is one bundled file (`dist/index.js`, run by
+ * The published `@hrustalq/knowledge-cli` is one bundled file (`dist/index.js`, run by
  * `bin.knowledge`): the buildless workspace packages (`@knowledge/setup`,
  * `@knowledge/contracts`) are inlined from source, and the two runtime
  * dependencies (`smol-toml`, `@clack/prompts`) stay external so npm installs

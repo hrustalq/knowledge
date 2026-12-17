@@ -371,7 +371,7 @@ Three edits, and only these three:
 2. `apps/api/src/config/version.ts` — `export const PRODUCT_VERSION = 'X.Y.Z'`
    (Swagger and the MCP server both read it).
 3. `packages/cli/package.json` — `"version": "X.Y.Z"`, the one published package
-   (`@knowledge/cli`, #1781). The tag's `publish-cli` job refuses to publish when
+   (`@hrustalq/knowledge-cli`, #1781). The tag's `publish-cli` job refuses to publish when
    it disagrees with the tag.
 
 Those source files are the known drift listed in
@@ -452,7 +452,7 @@ curl -s https://knowledge.hrustalq.dev/api/docs-json |
 Then the published package, on the same tag (`publish-cli` in `deploy.yml`):
 
 ```bash
-npm view @knowledge/cli version   # must be X.Y.Z
+npm view @hrustalq/knowledge-cli version   # must be X.Y.Z
 ```
 
 If that does not print the version you just tagged, the deploy did not take

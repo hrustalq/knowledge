@@ -12,14 +12,17 @@ registry, so per-package semver would be bookkeeping nobody reads. `@knowledge/a
 `@knowledge/observability` and `@knowledge/tsconfig` stay at `0.0.0` **on purpose**
 — they are internal modules of one deployable, not distributable libraries.
 
-The one exception is **`@knowledge/cli`** (`packages/cli`), the published
+The one exception is **`@hrustalq/knowledge-cli`** (`packages/cli`), the published
 `knowledge` binary ([features/93-cli.md](features/93-cli.md)): it is on public npm,
 so it carries a real version — **the product version**, bumped by the same release
 PR that bumps `PRODUCT_VERSION`. It is not released ahead of or behind the tag:
-`vX.Y.Z` is the server, the images and `@knowledge/cli@X.Y.Z` in one step, and the
+`vX.Y.Z` is the server, the images and `@hrustalq/knowledge-cli@X.Y.Z` in one step, and the
 `publish-cli` job in `deploy.yml` publishes it on that tag through npm trusted
 publishing with provenance. `CLI_VERSION` is stamped from `packages/cli/package.json`
-at build, so `--version` reports the number the tag promised.
+at build, so `--version` reports the number the tag promised. The one-time
+bootstrap — npm needs the package to exist before a trusted publisher can be
+configured for it — is in
+[CONTRIBUTING.md](../CONTRIBUTING.md#publishing-knowledgecli-to-npm).
 
 The version that means something is the **product version**, and it lives in the
 git tag `vX.Y.Z`. Nothing else is authoritative.

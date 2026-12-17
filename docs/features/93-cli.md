@@ -1,4 +1,4 @@
-# 93 — `@knowledge/cli`: init, install, doctor, config
+# 93 — `@hrustalq/knowledge-cli`: init, install, doctor, config
 
 Issue [#1781](https://github.com/hrustalq/knowledge/issues/1781) — issue 2 of the
 Connect AI milestone ([#1784](https://github.com/hrustalq/knowledge/issues/1784)
@@ -6,7 +6,7 @@ shipped the shared engine; [#1782](https://github.com/hrustalq/knowledge/issues/
 is the web wizard and [#1783](https://github.com/hrustalq/knowledge/issues/1783)
 ships the memory subcommands and hooks — see below).
 
-**Status: shipped.** One published package, `@knowledge/cli`, binary `knowledge`:
+**Status: shipped.** One published package, `@hrustalq/knowledge-cli`, binary `knowledge`:
 a cross-harness, cross-OS, re-runnable way to connect an AI client to a
 deployment — detect what is already there, install or update it, check it, and
 take it back out again.
@@ -25,7 +25,7 @@ all beyond hand-editing configs.
 run by `bin.knowledge`). Runtime deps: `smol-toml` (reading a TOML config back
 for detection and drift) and `@clack/prompts` (the interactive wizard);
 `@knowledge/setup` and `@knowledge/contracts` are bundled from source. Installable
-with `npx @knowledge/cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
+with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 
 ### Commands
 

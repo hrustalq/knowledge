@@ -88,6 +88,15 @@ jobs:
       - name: Build
         run: bun run build
 
+      # What npm would get: one bundled dist/index.js. A file left out of `files`
+      # or a broken shebang fails here, not on the tag that publishes it.
+      - name: CLI package
+        run: |
+          set -euo pipefail
+          cd packages/cli
+          npm pack --dry-run
+          node dist/index.js version
+
   # Browser end-to-end (#80): two Chrome contexts co-edit one page through the
   # real stack. Its own job because `check` runs no services: each shard starts
   # an isolated compose stack, the worker, the API and the production web build.

@@ -443,7 +443,7 @@ answer plain ids and status. The services behind them live in `MemoryCoreModule`
 
 ## CLI and memory hooks (#1783)
 
-`@knowledge/cli` reaches the whole REST surface without server changes
+`@hrustalq/knowledge-cli` reaches the whole REST surface without server changes
 (`packages/cli/src/memory.ts`, one method per route; `memory-commands.ts`):
 `knowledge memory banks list|create|get|bind|delete`, `profile`, `settings`,
 `retain` (text, `--file`, `--stdin`, `--document-id`, `--tag`, `--update-mode`,

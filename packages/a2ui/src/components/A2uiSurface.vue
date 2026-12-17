@@ -5,7 +5,7 @@
 // the rest of the product uses.
 //
 // It holds no domain knowledge — the app registers whatever the catalog
-// declares and the package cannot draw (Graph, Activity, Search).
+// declares and the package cannot draw (Graph, Activity, Search, MergeRequest).
 import { computed, h, provide, ref, watch } from 'vue'
 import {
   applyMessage,
@@ -32,7 +32,7 @@ const props = withDefaults(
     surfaceId?: string
     /** BCP 47 tag the catalog's formatting functions use. */
     locale?: string
-    /** The app's own components (Graph, Activity, Search) — merged over the built-in catalog. */
+    /** The app's own components (Graph, Activity, Search, MergeRequest) — merged over the built-in catalog. */
     components?: A2uiComponentRegistry
   }>(),
   { locale: 'en' },

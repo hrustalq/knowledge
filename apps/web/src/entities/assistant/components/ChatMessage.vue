@@ -448,7 +448,8 @@ const surfaces = computed(() => {
   const owner = new Map<string, string>()
   for (const turn of assistant.messages) {
     for (const block of turn.uiBlocks) {
-      if (block.component !== 'a2ui') continue
+      // Older review tools attached mr-<number> automatically. Explicit A2UI uses the thread id.
+      if (block.component !== 'a2ui' || /^mr-\d+$/.test(block.surfaceId)) continue
       logs.set(block.surfaceId, [...(logs.get(block.surfaceId) ?? []), ...block.messages])
       owner.set(block.surfaceId, turn.id)
     }

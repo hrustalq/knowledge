@@ -13,8 +13,10 @@ the branches combine without conflicts. Required approvals and checks may
 still hold the merge.
 
 In Assistant Chat, type “Review !42” to inspect the proposed changes, or
-ask Agent mode to resolve conflicts on the source branch. Expand each page
-in the review card to see the diff. Approval covers all commits in the
+ask Agent mode to resolve conflicts on the source branch. Lookups appear
+in the tool log. When the assistant offers a review, hover over the request
+row, tap it or press Enter to open it. Expand a page to see the diff.
+Approval covers all commits in the
 request. Only the separate **Merge** action updates the target.
 
 Every MR in the workspace, filterable by status, author, reviewer and title text. The

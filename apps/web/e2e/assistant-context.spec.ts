@@ -25,17 +25,18 @@ async function open(page: Page, context: AssistantThreadContext, language = 'en'
 
 test('the context control reveals ranked sources and exact counts by keyboard and hover', async ({ page }) => {
   await open(page, measured)
-  const trigger = page.getByRole('button', { name: /Context window, 50,000 of 100,000 tokens, 50%/ })
-  await expect(trigger).toContainText('50k')
+  const trigger = page.getByRole('button', { name: /Context window, 50k of 100k tokens, 50%/ })
+  await expect(trigger).toHaveText('50k', { useInnerText: true })
   await trigger.focus()
   await page.keyboard.press('Enter')
   const panel = page.getByRole('dialog', { name: 'Context window' })
-  await expect(panel.getByText('50,000 tokens left')).toBeVisible()
+  await expect(panel.getByText('50k tokens left')).toBeVisible()
   await expect(panel.locator('dt')).toHaveText([
     'Documents', 'Tools', 'Web search', 'Chat', 'Instructions', 'Model output', 'Attachments', 'Skills', 'Memory',
   ])
-  await expect(panel.locator('dd').first()).toContainText('20,000')
+  await expect(panel.locator('dd').first()).toContainText('20k')
   await expect(panel.locator('dd').first()).toContainText('40%')
+  await expect(panel.locator('dd').last()).toContainText('0.2k')
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await expect(trigger).toBeFocused()
@@ -45,7 +46,7 @@ test('the context control reveals ranked sources and exact counts by keyboard an
 
 test('an older reply with an unknown window still has a useful total', async ({ page }) => {
   await open(page, { model: 'local', usedTokens: 839, limitTokens: null, estimated: true })
-  await page.getByRole('button', { name: /839 tokens used/ }).click()
+  await page.getByRole('button', { name: /0.839k tokens used/ }).click()
   const panel = page.getByRole('dialog', { name: 'Context window' })
   await expect(panel).toContainText('Window size unknown')
   await expect(panel).toContainText('no breakdown')
@@ -56,9 +57,19 @@ test.describe('narrow touch screen', () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 640 } })
   test('the Russian panel fits and scrolls to the warning', async ({ page }) => {
     await open(page, { ...measured, limitTokens: 50_000 }, 'ru')
-    await page.getByRole('button', { name: /Окно контекста/ }).tap()
+    const trigger = page.getByRole('button', { name: /Окно контекста/ })
+    await expect(trigger).toHaveText('', { useInnerText: true })
+    const send = page.locator('form:has(#chat-input) button[type=submit]')
+    const button = (await trigger.boundingBox())!
+    const ring = (await trigger.locator('svg').boundingBox())!
+    const sendIcon = (await send.locator('svg').boundingBox())!
+    expect(button).toMatchObject({ width: 32, height: 32 })
+    expect(ring).toMatchObject({ width: sendIcon.width, height: sendIcon.height, y: sendIcon.y })
+    expect(ring.x + ring.width / 2).toBeCloseTo(button.x + button.width / 2)
+    await trigger.tap()
     const panel = page.getByRole('dialog', { name: 'Окно контекста' })
     await expect(panel).toBeVisible()
+    await expect(panel.locator('dd').last()).toContainText('0,2k')
     const hint = panel.getByText(/Окно контекста заполнено/)
     await hint.scrollIntoViewIfNeeded()
     await expect(hint).toBeInViewport()

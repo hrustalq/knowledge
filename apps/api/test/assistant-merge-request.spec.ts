@@ -66,8 +66,10 @@ describe('numbered review in Assistant Chat', () => {
     expect(f.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { number: 42, document: { workspaceId: 'ws' } } }));
     expect(result.content).toContain('One');
     expect(result.content.match(/<\/documents>/g)).toHaveLength(1);
-    expect(result.uiBlock).toMatchObject({ component: 'a2ui', surfaceId: 'mr-42' });
-    expect((await f.write()).ok).toBe(true);
+    expect(result.uiBlock).toBeUndefined();
+    const updated = await f.write();
+    expect(updated.ok).toBe(true);
+    expect(updated.uiBlock).toBeUndefined();
     expect(f.updateBranch).toHaveBeenCalledExactlyOnceWith(id, { resolutions: [{ ...heads, content: 'Both edits' }] }, DEV_PRINCIPAL);
     expect((await f.write()).ok).toBe(false);
   });

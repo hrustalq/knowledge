@@ -176,7 +176,7 @@ const COMPONENTS: Record<string, A2uiComponentSpec> = {
   },
   MergeRequest: {
     name: 'MergeRequest',
-    description: 'Live changes and human approval controls for one merge request, including all commits. Review tools show it automatically.',
+    description: 'Interactive review of one merge request. Include only when asking the user to review or act on it, never for a lookup.',
     props: {
       number: { type: 'number', description: 'Merge request number without the ! prefix.', required: true },
     },

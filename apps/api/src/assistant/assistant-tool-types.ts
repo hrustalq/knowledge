@@ -1,5 +1,5 @@
 import { ASSISTANT_CODE_TOOL_NAMES, ASSISTANT_TASK_READ_TOOL_NAMES, ASSISTANT_TASK_TOOL_NAMES } from '@knowledge/contracts';
-import type { AnalyticsChannel, AssistantChatMode, AssistantPrompt, AssistantSource, AssistantUiBlock, FlowAnswers, FlowKey } from '@knowledge/contracts';
+import type { AnalyticsChannel, AssistantChatMode, AssistantPrompt, AssistantSource, AssistantViewBlock, FlowAnswers, FlowKey } from '@knowledge/contracts';
 import type { Principal } from '../auth/principal.js';
 import type { Audience } from '../permissions/access-scope.js';
 
@@ -111,8 +111,8 @@ export interface AssistantToolResult {
    * citation support check (#530), never persisted.
    */
   passages?: Map<string, string>;
-  /** A product component or an API-created A2UI review surface. */
-  uiBlock?: AssistantUiBlock;
+  /** Only render_component returns a view. A2UI comes from the assistant reply. */
+  uiBlock?: AssistantViewBlock;
   /** Set by ask_user / request_agent_mode — a question for the user that ends the turn. */
   prompt?: AssistantPrompt;
 }

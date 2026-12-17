@@ -1585,10 +1585,7 @@ export class AssistantService {
         data: { privateContextAt: new Date() },
       });
     }
-    const block = result.uiBlock;
-    if (block && (block.component !== 'a2ui' || !turn.uiBlocks.some((b) => b.component === 'a2ui' && b.surfaceId === block.surfaceId))) {
-      turn.uiBlocks.push(block);
-    }
+    if (result.uiBlock) turn.uiBlocks.push(result.uiBlock);
     if (result.prompt && !turn.prompt) turn.prompt = result.prompt;
     await this.events.publish({
       type: 'assistant.tool-call.finished',
@@ -2078,7 +2075,9 @@ export class AssistantService {
       // Without a level the prompt is byte-identical to before.
       (level ? levelClause(level.level, principal.locale) : '') +
       (paneUi ? '\n\n!123 refers to merge request number 123 in this workspace. Use read_merge_request for its current changes and conflicts when available. ' +
-        'Do not guess inaccessible requests. Cite requests as !number. propose_update and review tools display a card automatically. ' +
+        'Do not guess inaccessible requests. Cite requests as !number. Merge request tools do not display review controls. ' +
+        'For a summary or lookup, answer in prose. Only when inviting the user to inspect, approve or merge a specific request, ' +
+        'include an A2UI MergeRequest component with its returned number. ' +
         'Approval and merge are human actions.' : '') +
       // The matrix's handoff (#1478): an agent whose allowlist reaches no page
       // write names the agent that takes the request. Code-written — the

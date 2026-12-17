@@ -2518,7 +2518,8 @@
     "sourcesHint": "Read, created, or drafted an update for.",
     "noSourcesYet": "Nothing yet. Sources appear here as soon as the assistant reaches for a page.",
     "agent": {
-      "title": "Agent",
+      "search": "Search agents",
+      "empty": "No matching agents",
       "hint": "Which agent answers. The Ask/Agent toggle still decides what it may do.",
       "default": "Default",
       "defaultHint": "Follow the Ask/Agent toggle.",
@@ -2595,7 +2596,6 @@
     "fromChat": "From chat",
     "context": {
       "approximate": "≈{value}",
-      "short": "Context",
       "title": "Context window",
       "usage": "{used} of {limit} tokens",
       "count": "{used} tokens used",

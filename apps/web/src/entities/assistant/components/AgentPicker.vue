@@ -10,8 +10,8 @@ import { Bot, Check } from 'lucide-vue-next'
 import type { ListAiAgentChoicesResponse } from '@knowledge/contracts'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
-import { Button } from '@knowledge/ui/button'
-import { ResponsivePopover } from '@knowledge/ui/popover'
+import { ComboboxItem, ComboboxItemIndicator } from 'reka-ui'
+import ChatChoicePicker from './ChatChoicePicker.vue'
 import { MODE_AGENT_KEYS } from '../model/use-mode'
 
 const { t } = useI18n()
@@ -41,43 +41,50 @@ const ariaName = computed(() =>
   !selected.value && levelAgentName.value ? t('chat.agent.fromLevel', { name: levelAgentName.value }) : label.value,
 )
 
+// Reka reserves the empty string for clearing the input. Agent keys cannot contain @.
+const DEFAULT = '@default'
+const options = computed(() => [
+  {
+    key: DEFAULT,
+    name: t('chat.agent.default'),
+    description: levelAgentName.value ? t('chat.agent.levelHint', { name: levelAgentName.value }) : t('chat.agent.defaultHint'),
+  },
+  { key: 'auto', name: t('chat.agent.auto'), description: t('chat.agent.autoHint') },
+  ...custom.value,
+])
+
 function pick(key: string) {
-  selected.value = selected.value === key ? '' : key
+  selected.value = key === DEFAULT || selected.value === key ? '' : key
 }
 </script>
 
 <template>
-  <ResponsivePopover
-    v-if="custom.length > 0"
-    :title="t('chat.agent.title')"
+  <ChatChoicePicker
+    v-if="custom.length"
+    :model-value="selected || DEFAULT"
+    :label="t('chat.agent.label', { name: ariaName })"
     :description="t('chat.agent.hint')"
-    panel-class="w-72 p-2"
+    :search-label="t('chat.agent.search')"
+    :empty="t('chat.agent.empty')"
+    @update:model-value="pick"
   >
     <template #trigger>
-      <Button variant="ghost" size="sm" type="button" class="gap-1.5 text-xs" :aria-label="t('chat.agent.label', { name: ariaName })">
-        <Bot class="size-3.5" aria-hidden="true" />
-        <span class="max-w-28 truncate">{{ label }}</span>
-      </Button>
+      <Bot class="size-4" :class="{ 'text-primary': selected }" aria-hidden="true" />
+      <span class="hidden max-w-28 truncate @xl:block">{{ label }}</span>
     </template>
-
-    <ul class="space-y-0.5">
-      <li v-for="option in [{ key: '', name: t('chat.agent.default'), description: levelAgentName ? t('chat.agent.levelHint', { name: levelAgentName }) : t('chat.agent.defaultHint') },
-                            { key: 'auto', name: t('chat.agent.auto'), description: t('chat.agent.autoHint') },
-                            ...custom]"
-          :key="option.key">
-        <button
-          type="button"
-          class="hover:bg-accent flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left"
-          :aria-pressed="selected === option.key"
-          @click="pick(option.key)"
-        >
-          <Check class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" :class="selected === option.key ? 'opacity-100' : 'opacity-0'" />
-          <span class="min-w-0">
-            <span class="block text-sm">{{ option.name }}</span>
-            <span class="text-muted-foreground block text-xs">{{ option.description }}</span>
-          </span>
-        </button>
-      </li>
-    </ul>
-  </ResponsivePopover>
+    <ComboboxItem
+      v-for="option in options"
+      :key="option.key"
+      :value="option.key"
+      :data-choice="option.key"
+      :text-value="`${option.name} ${option.key} ${option.description ?? ''}`"
+      class="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
+    >
+      <span class="min-w-0 flex-1">
+        <span class="block truncate font-medium">{{ option.name }}</span>
+        <span v-if="option.description" class="line-clamp-2 text-xs wrap-anywhere text-muted-foreground">{{ option.description }}</span>
+      </span>
+      <ComboboxItemIndicator><Check class="size-4 text-primary" aria-hidden="true" /></ComboboxItemIndicator>
+    </ComboboxItem>
+  </ChatChoicePicker>
 </template>

@@ -1,5 +1,4 @@
-import { A2UI_VERSION, KNOWLEDGE_A2UI_CATALOG_ID } from '@knowledge/a2ui';
-import { UUID_RE, type AssistantUiBlock } from '@knowledge/contracts';
+import { UUID_RE } from '@knowledge/contracts';
 import type { ChatCompletionFunctionTool } from 'openai/resources/chat/completions';
 import { MAX_INLINE_TEXT_CHARS } from '../documents/dto/documents.dto.js';
 
@@ -9,7 +8,7 @@ export const REVIEW_TOOLS: ChatCompletionFunctionTool[] = [
     type: 'function',
     function: {
       name: 'read_merge_request',
-      description: 'Inspect !number, its changes and any conflicting pages with Git markers and both revision IDs. Shows a live review card in chat.',
+      description: 'Inspect !number, its changes and any conflicting pages with Git markers and both revision IDs. Returns data for analysis only.',
       parameters: { type: 'object', properties: { number }, required: ['number'] },
     },
   },
@@ -49,21 +48,4 @@ export function validResolutions(rows: unknown): rows is { documentId: string; c
     seen.add(row.documentId);
   }
   return true;
-}
-
-/** One live surface per MR in the thread. A later inspection moves the same review to the latest reply. */
-export function reviewBlock(number: number): AssistantUiBlock {
-  const surfaceId = `mr-${number}`;
-  return {
-    component: 'a2ui',
-    surfaceId,
-    messages: [{
-      version: A2UI_VERSION,
-      createSurface: {
-        surfaceId,
-        catalogId: KNOWLEDGE_A2UI_CATALOG_ID,
-        components: [{ id: 'root', component: 'MergeRequest', number }],
-      },
-    }],
-  };
 }

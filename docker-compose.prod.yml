@@ -48,7 +48,7 @@ services:
       - minio
 
   postgres:
-    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    image: postgres:17-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-knowledge}
@@ -63,7 +63,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: unless-stopped
     volumes:
       - redisdata:/data
@@ -110,7 +110,7 @@ services:
   arcadedb:
     # Pinned by tag and digest: the chunk vector index needs 26.10.2's
     # filtered vector.neighbors. Full reasoning in docker-compose.yml (#304).
-    image: arcadedata/arcadedb:26.11.1@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+    image: arcadedata/arcadedb:26.12.1@sha256:6d1f66511614d59c8d696963eefb6be176bc65d23986df2c66d99871c02f4892
     restart: unless-stopped
     environment:
       # Heap is capped on purpose: the Docker VM (8 GB total) runs the rest of

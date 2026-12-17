@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { BUILT_IN_AGENT_DEFAULTS } from '../src/agents/built-in-agents.js';
 
 /**
  * API message catalogues (docs/features/18). What is pinned:
@@ -41,6 +42,16 @@ function read(lang: string, file: string): Catalogue {
 const files = readdirSync(join(I18N, 'en')).filter((f) => f.endsWith('.json'));
 
 describe('i18n catalogues — en/ru parity', () => {
+  // The registry resolves these keys dynamically, outside the static t() scan.
+  it.each(['en', 'ru'])('%s has every built-in agent name and description', (lang) => {
+    const messages = JSON.parse(readFileSync(join(I18N, lang, 'agent.json'), 'utf8'));
+    for (const { name, description } of Object.values(BUILT_IN_AGENT_DEFAULTS)) {
+      for (const key of [name, description]) {
+        expect({ agent: messages }).toHaveProperty(key, expect.stringMatching(/\S/));
+      }
+    }
+  });
+
   it('ru has exactly the en files', () => {
     expect(readdirSync(join(I18N, 'ru')).filter((f) => f.endsWith('.json')).sort()).toEqual([...files].sort());
   });

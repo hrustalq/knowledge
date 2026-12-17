@@ -83,6 +83,7 @@ const alreadyApproved = computed(() => !!auth.me && mr.value.approvedBy.includes
 
 const invalidates = () => [
   ['/v1/merge-requests/{id}', { id: mr.value.mergeRequestId }, null],
+  ['/v1/merge-requests/{id}', { id: String(mr.value.number) }, null],
   ['/v1/merge-requests'],
   ['/v1/documents/{id}/merge-requests'],
 ]

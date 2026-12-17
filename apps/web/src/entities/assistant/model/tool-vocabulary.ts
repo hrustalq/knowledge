@@ -35,6 +35,8 @@ const TOOLS: Record<string, ToolVocabulary> = {
   search_chat: { icon: MessagesSquare, running: 'tool.search_chat.running', done: 'tool.search_chat.done' },
   render_component: { icon: LayoutTemplate, running: 'tool.render_component.running', done: 'tool.render_component.done' },
   create_document: { icon: FilePlus2, running: 'tool.create_document.running', done: 'tool.create_document.done' },
+  read_merge_request: { icon: FileText, running: 'tool.read_merge_request.running', done: 'tool.read_merge_request.done' },
+  resolve_merge_conflicts: { icon: SquarePen, running: 'tool.resolve_merge_conflicts.running', done: 'tool.resolve_merge_conflicts.done' },
   propose_update: { icon: SquarePen, running: 'tool.propose_update.running', done: 'tool.propose_update.done' },
   // docs/features/34. Not SquarePen: that one opens a merge request, this one
   // only writes a suggestion into the open editor — the reader should not

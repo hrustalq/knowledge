@@ -1,6 +1,6 @@
 import { internalWrite } from './write-authority.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Logger } from '@nestjs/common';
-import { DEFAULT_API_BREAKING_CHANGE_POLICY, isApiSpecKind } from '@knowledge/contracts';
+import { DEFAULT_API_BREAKING_CHANGE_POLICY, isApiSpecKind, mergeRequestNumber } from '@knowledge/contracts';
 import type {
   ApiBreakingAck,
   ApiBreakingChangePolicy,
@@ -289,6 +289,8 @@ export class MergeRequestsService {
     //
     // A merge request is its page: one on a page the caller may not open is
     // not in the list, nor in the tab counts (#76).
+    const number = query.search?.startsWith('!') ? mergeRequestNumber(query.search.slice(1)) : null;
+    const search = query.search ? { title: { contains: query.search, mode: 'insensitive' as const } } : {};
     const baseWhere = {
       // A branch is one project's (#636), so the page it was opened from names it.
       document: { workspaceId: query.workspaceId, ...(query.projectId ? { projectId: query.projectId } : {}), AND: [visibilityWhere(scope)] },
@@ -302,7 +304,7 @@ export class MergeRequestsService {
       ...(query.targetBranch
         ? { targetBranch: { name: { contains: query.targetBranch, mode: 'insensitive' as const } } }
         : {}),
-      ...(query.search ? { title: { contains: query.search, mode: 'insensitive' as const } } : {}),
+      ...(number ? { number } : search),
       ...(query.provenance ? { provenance: query.provenance === NOT_MANUAL ? { not: 'manual' } : query.provenance } : {}),
     };
     const [rows, statusCounts] = await Promise.all([
@@ -1393,6 +1395,13 @@ export class MergeRequestsService {
 
     const labels = { target: mr.targetBranch.name, source: mr.sourceBranch.name };
     const resolutions = new Map((dto.resolutions ?? []).map((r) => [r.documentId, r]));
+    for (const r of resolutions.values()) {
+      if (!r.sourceHeadRevisionId) continue;
+      const page = pages.find((p) => p.documentId === r.documentId);
+      if (page?.source.headRevisionId !== r.sourceHeadRevisionId || page.target.headRevisionId !== r.targetHeadRevisionId) {
+        throw new ConflictException({ reason: 'diverged', message: t('error.mergeRequest.concurrentChange', { id: mr.id }) });
+      }
+    }
     const bodies = new Map<string, Body>();
     const conflicts: { page: MrPage; hunks: MergeConflictHunk[] }[] = [];
     for (const p of pages) {
@@ -1435,8 +1444,8 @@ export class MergeRequestsService {
           // branch rows in id order. A write to the source since the merge was
           // computed would be overwritten, so it refuses instead.
           await this.commits.lock(projectId);
-          const headNow = await this.lockHeads(pages.map((p) => p.source.id));
-          if (pages.some((p) => headNow.get(p.source.id) !== p.source.headRevisionId)) {
+          const headNow = await this.lockHeads(pages.flatMap((p) => [p.source.id, p.target.id]));
+          if (pages.some((p) => headNow.get(p.source.id) !== p.source.headRevisionId || headNow.get(p.target.id) !== p.target.headRevisionId)) {
             throw new ConflictException(t('error.mergeRequest.concurrentChange', { id: mr.id }));
           }
           // `dedupe: false`: a resolution that keeps the source's body is still
@@ -1738,6 +1747,7 @@ export class MergeRequestsService {
   ): MergeRequestInfo {
     return {
       mergeRequestId: mr.id,
+      number: mr.number,
       documentId: mr.documentId,
       title: mr.title,
       description: mr.description,

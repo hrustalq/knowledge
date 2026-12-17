@@ -17,8 +17,11 @@ import {
 import { knowledgeCatalog, type A2uiCatalog } from '@knowledge/a2ui/catalog'
 import { validateComponents } from '@knowledge/a2ui/validate'
 
-/** The sentinel the model wraps a surface in. */
-const BLOCK = /<a2ui(?:\s[^>]*)?>([\s\S]*?)<\/a2ui>/g
+// The end of a delta (or a stopped answer) hides the rest of an open block.
+// Only an actual closing tag in group 2 makes the body eligible to compile.
+const BLOCK = /<a2ui(?:\s[^>]*)?>([\s\S]*?)(<\/a2ui>|$)/g
+/** Hold a possible opener until the next delta disambiguates it from ordinary prose. */
+const PARTIAL_OPEN = /(?:<|<a|<a2|<a2u|<a2ui(?:\s[^>]*)?)$/
 
 export interface A2uiCompileOptions {
   /** The surface id this turn owns — the thread's, so a follow-up turn updates the same surface. */
@@ -55,7 +58,7 @@ export function compileAgentTurn(output: string, options: A2uiCompileOptions): C
   for (const match of output.matchAll(BLOCK)) {
     const start = match.index ?? 0
     prose += output.slice(cursor, start)
-    blocks.push(match[1])
+    if (match[2]) blocks.push(match[1])
     cursor = start + match[0].length
   }
   prose += output.slice(cursor)
@@ -92,8 +95,9 @@ export function compileAgentTurn(output: string, options: A2uiCompileOptions): C
  * shows only what the model said in words. The live pane uses the same rule on
  * the streamed text, where a block has not finished arriving yet.
  */
-export function stripA2uiBlocks(output: string): string {
-  return normalizeProse(output.replace(BLOCK, ''))
+export function stripA2uiBlocks(output: string, options: { streaming?: boolean } = {}): string {
+  const prose = output.replace(BLOCK, '')
+  return normalizeProse(options.streaming ? prose.replace(PARTIAL_OPEN, '') : prose)
 }
 
 function normalizeProse(prose: string): string {

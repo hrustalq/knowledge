@@ -7,8 +7,8 @@
  * (so the model is told exactly what the renderer can draw).
  *
  * `components` describes what the renderer draws. Every component except the
- * three Knowledge-domain ones — `Graph`, `Activity`, `Search` — is implemented
- * in this package (`src/components`); those three are supplied by the app
+ * four Knowledge-domain ones — `Graph`, `Activity`, `Search`, `MergeRequest` — is implemented
+ * in this package (`src/components`); those four are supplied by the app
  * through the renderer's registry, because they are the app's own components
  * and a package may not import an app.
  */
@@ -172,6 +172,13 @@ const COMPONENTS: Record<string, A2uiComponentSpec> = {
       url: { type: 'string', description: 'Image URL.', required: true },
       description: { type: 'string', description: 'Alt text.' },
       fit: { type: 'string', description: 'How the image fills its box.', values: ['contain', 'cover', 'fill'] },
+    },
+  },
+  MergeRequest: {
+    name: 'MergeRequest',
+    description: 'Live changes and human approval controls for one merge request, including all commits. Review tools show it automatically.',
+    props: {
+      number: { type: 'number', description: 'Merge request number without the ! prefix.', required: true },
     },
   },
   Graph: {

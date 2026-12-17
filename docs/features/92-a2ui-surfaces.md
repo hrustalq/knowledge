@@ -42,8 +42,8 @@ against a closed catalog before a client sees it.
 
 The catalog is the basic subset — `Text`, `Column`, `Row`, `List`, `Card`,
 `Divider`, `Button`, `TextField`, `CheckBox`, `ChoicePicker`, `Tabs`, `Icon`,
-`Image` — plus the three Knowledge views the assistant could already render:
-`Graph`, `Activity`, `Search`. Those three are the app's own entities, and a
+`Image` — plus four Knowledge views,
+`Graph`, `Activity`, `Search` and `MergeRequest`. These are the app's own entities, and a
 package may not import an app, so the catalog declares them and the **web
 registers their Vue components** through `A2uiSurface`'s `components` prop.
 
@@ -79,12 +79,15 @@ registers their Vue components** through `A2uiSurface`'s `components` prop.
    that writes to an existing surface sends only its delta.
 5. **Stream.** No new frame type: the block rides the existing
    `{ type: 'ui-block', block }` frame's shape and lands with the `done` frame's
-   persisted message, which the client treats as authoritative. While the answer
-   streams, the pane strips any `<a2ui>` block from the live text, so raw JSON is
-   never shown mid-turn.
+   persisted message, which the client treats as authoritative. The store holds
+   possible opening tags across deltas and hides unfinished blocks from both the
+   answer and the thinking trail. If the turn stops inside a block, the compiler
+   keeps the preceding prose and completed blocks. The pane eases bursts of
+   visible prose over up to 180 ms. Reduced motion, Stop and the final message
+   bypass that delay.
 6. **Draw.** `GenerativeUiBlock.vue` (already lazy, via `lazy.ts`) dispatches a
    `component: 'a2ui'` block to `A2uiSurface`, passing `:locale` from vue-i18n
-   and the app's `{ Graph, Activity, Search }` registry.
+   and the app's `{ Graph, Activity, Search, MergeRequest }` registry.
 7. **Fold.** A surface is the messages of every turn that wrote to it, in order
    — `ChatMessage.vue` concatenates them per `surfaceId` across the thread's
    messages. Only the **newest** turn carrying a surface renders it; earlier
@@ -112,6 +115,15 @@ by `A2uiActionDto` (`apps/api/src/assistant/assistant.dto.ts`) on the existing
 - `@Access('viewer', 'assistant-thread')` and the thread ownership checks are the
   existing ones — no new route.
 
+### Merge request review
+
+`{"id":"root","component":"MergeRequest","number":42}` displays the live
+review for `!42`. The proposal and review tools create a separate `mr-42`
+surface so several requests can coexist alongside a form. The web app
+resolves the number in the active workspace and loads the diff and
+permissions. The card sends human clicks directly to the existing approval
+and merge endpoints. Model-supplied actions cannot cast a vote.
+
 ## Limits and deliberate choices
 
 - **Deltas, not snapshots.** Each turn stores only the messages it produced. A
@@ -125,9 +137,8 @@ by `A2uiActionDto` (`apps/api/src/assistant/assistant.dto.ts`) on the existing
   read by the compiler and the prompt generator. `packages/contracts` imports the
   A2UI types **type-only** (`devDependencies`), which is why the wire types a
   message carries are the package's own.
-- **No i18n catalogue in the package.** Everything a surface shows comes from
-  the agent's data model; the only string the app adds is the fallback action
-  label above.
+- **No i18n catalogue in the package.** The host translates product controls
+  and fallback action labels. Model-authored text comes from the surface.
 - **Not `Modal`.** Not implemented, so not in the catalog.
 
 ## Out of scope
@@ -165,4 +176,5 @@ by `A2uiActionDto` (`apps/api/src/assistant/assistant.dto.ts`) on the existing
 - `apps/web/e2e/assistant-a2ui.spec.ts` — a route-mocked thread: the surface
   renders its bound input and button; typing and clicking posts a turn carrying
   `a2uiAction` with the resolved value; the reply's `updateComponents` updates
-  the same surface; only the newest turn renders it.
+  the same surface; only the newest turn renders it. A paused stream checks
+  that a split tag and partial JSON leave the rendered prose and height intact.

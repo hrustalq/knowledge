@@ -188,7 +188,7 @@ export class AssistantThreadsService {
       removed: doomed.length,
       thread: this.toSummary(thread, survivors.at(-1)?.content),
       messages: survivors.map((m) => this.toMessageInfo(m)),
-      context: survivors.length ? await this.threadContext(thread, survivors.at(-1)!.createdAt) : null,
+      context: await this.contextForMessages(thread, survivors),
     };
   }
 
@@ -233,29 +233,44 @@ export class AssistantThreadsService {
       messages: messages.map((m) =>
         m.role === 'assistant' ? { ...this.toMessageInfo(m), feedback: votes.get(m.id) ?? null } : this.toMessageInfo(m),
       ),
-      context: await this.threadContext(thread),
+      context: await this.contextForMessages(thread, messages),
     };
   }
 
-  /**
-   * How full the thread's context window is (#1790). The thread's latest usage
-   * row is the call whose prompt was the whole conversation it had seen; its
-   * completion becomes the tail of the next prompt. The window is the one the
-   * thread would run on now — its pin, else the workspace's chat route. Null
-   * before the first call: there is nothing to size yet.
-   *
-   * `until` bounds the usage read for a rewound thread: rows of the deleted
-   * turns are still in `ai_usage` (spend outlives the message), so only rows at
-   * or before the last surviving message count.
-   */
+  /** The newest surviving reply owns its context, even after a rewind and reload. */
+  private async contextForMessages(thread: AssistantThread, messages: AssistantMessage[]): Promise<AssistantThreadContext | null> {
+    const reply = messages.findLast((message) => message.role === 'assistant' && message.contextUsage);
+    if (!reply) {
+      const legacy = messages.findLast((message) => message.role === 'assistant');
+      if (!legacy) return null;
+      return this.threadContext(thread, legacy.createdAt);
+    }
+    const { pin, ...saved } = reply.contextUsage as unknown as AssistantThreadContext & { pin: string | null };
+    // A selected agent may run on its own model. Keep that actual window
+    // unless the reader has since switched the thread's model.
+    if (pin === thread.modelId) return saved;
+    const config = await this.aiConfig.resolveFor(thread.workspaceId, 'chat', thread.modelId);
+    return {
+      ...saved,
+      model: config.model,
+      limitTokens: config.contextLimit,
+      measuredModel: saved.model === config.model ? undefined : saved.model,
+    };
+  }
+
+  /** Legacy replies have totals only. Skip support checks, failed calls and rewound turns. */
   async threadContext(thread: AssistantThread, until?: Date): Promise<AssistantThreadContext | null> {
-    const where: Prisma.AiUsageWhereInput = { threadId: thread.id };
+    const where: Prisma.AiUsageWhereInput = {
+      threadId: thread.id,
+      operation: { in: ['chat', 'chat-stream'] },
+      ok: true,
+    };
     if (until) where.createdAt = { lte: until };
     const [last, config] = await Promise.all([
       this.prisma.aiUsage.findFirst({
         where,
         orderBy: { createdAt: 'desc' },
-        select: { promptTokens: true, completionTokens: true, estimated: true },
+        select: { promptTokens: true, completionTokens: true, estimated: true, model: true },
       }),
       this.aiConfig.resolveFor(thread.workspaceId, 'chat', thread.modelId),
     ]);
@@ -265,6 +280,7 @@ export class AssistantThreadsService {
       limitTokens: config.contextLimit,
       model: config.model,
       estimated: last.estimated,
+      measuredModel: last.model === config.model ? undefined : last.model,
     };
   }
 
@@ -307,6 +323,7 @@ export class AssistantThreadsService {
       citations?: AnswerCitation[];
       confidence?: AnswerConfidence | null;
       answer?: AssistantFlowAnswer | null;
+      contextUsage?: AssistantThreadContext & { pin: string | null };
     } = {},
   ): Promise<AssistantMessageInfo> {
     const [message] = await this.prisma.$transaction([
@@ -325,6 +342,7 @@ export class AssistantThreadsService {
           // Same NULL-vs-null rule as `prompt`: a turn that was not assessed
           // (a user turn, a disabled provider) leaves the column empty.
           confidence: opts.confidence ? (opts.confidence as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+          contextUsage: opts.contextUsage as unknown as Prisma.InputJsonValue | undefined,
           answer: opts.answer ? (opts.answer as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
         },
       }),

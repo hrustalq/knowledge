@@ -1,7 +1,7 @@
 /**
  * Which Vue component draws which catalog component.
  *
- * The package ships the domain-free half of the catalog. `Graph`, `Activity`
+ * The package ships the domain-free half of the catalog. `Graph`, `Activity`, `MergeRequest`
  * and `Search` are the app's own entities (a package may not import an app),
  * so the app passes them in `components` and they win over anything here.
  */

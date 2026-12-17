@@ -14,7 +14,7 @@ import { useRouter } from 'vue-router'
 import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, Pencil, RotateCcw, Sparkles, X } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantMessageInfo, AssistantToolCall, AssistantUiBlock } from '@knowledge/contracts'
 import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui'
-import { assistantSourceHref, assistantSourceKey, isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
+import { mergeRequestReferences, assistantSourceHref, assistantSourceKey, isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { useHydratedMediaQuery } from '@knowledge/ui/use-hydrated'
 import { Popover, PopoverContent, PopoverTrigger } from '@knowledge/ui/popover'
@@ -78,6 +78,15 @@ const emit = defineEmits<{
 }>()
 
 const body = computed(() => props.streamingText ?? props.message.content)
+const userText = computed(() => {
+  const parts: { text: string; to?: string }[] = []
+  let start = 0
+  for (const match of mergeRequestReferences(body.value)) {
+    parts.push({ text: body.value.slice(start, match.index) }, { text: match[0], to: `/merge-requests/${match[1]}` })
+    start = match.index! + match[0].length
+  }
+  return [...parts, { text: body.value.slice(start) }]
+})
 const isUser = computed(() => props.message.role === 'user')
 
 // Sentence-level citations (docs/features/38). The rendered answer carries
@@ -541,7 +550,10 @@ function saveEdit() {
       <div
         class="max-w-[42rem] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-sm whitespace-pre-wrap text-primary-foreground shadow-sm shadow-primary/20"
       >
-        {{ message.content }}
+        <template v-for="(part, index) in userText" :key="index">
+          <RouterLink v-if="part.to" :to="part.to" class="font-medium underline underline-offset-2">{{ part.text }}</RouterLink>
+          <template v-else>{{ part.text }}</template>
+        </template>
       </div>
 
       <div v-if="canAct" class="kn-msg-actions mt-1 flex items-center gap-0.5">
@@ -584,7 +596,7 @@ function saveEdit() {
         @rendered="onRendered"
       />
 
-      <GenerativeUiBlock v-for="(block, i) in blocks" :key="i" :block="block" @action="onSurfaceAction" />
+      <GenerativeUiBlock v-for="(block, i) in blocks" :key="block.component === 'a2ui' ? block.surfaceId : i" :block="block" @action="onSurfaceAction" />
 
       <AssistantPrompt
         v-if="message.prompt"

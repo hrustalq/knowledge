@@ -43,7 +43,7 @@ const isLoading = computed(() => props.loading ?? (!!props.documentId && documen
 
 <template>
   <div v-if="isLoading" class="space-y-2">
-    <Skeleton v-for="i in 3" :key="i" class="h-16 w-full" />
+    <Skeleton v-for="i in 3" :key="i" class="h-32 w-full" />
   </div>
 
   <PageState

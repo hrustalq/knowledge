@@ -37,7 +37,19 @@ export interface SemanticDiff {
 export type MergeRequestStatus = 'open' | 'merged' | 'closed';
 export type MergeStrategy = 'merge-commit' | 'squash';
 
+/** A public !number is a positive PostgreSQL integer. */
+export function mergeRequestNumber(value: string): number | null {
+  return /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647 ? Number(value) : null;
+}
+
+/** Standalone !42, including in prose such as "review (!42)". */
+export function mergeRequestReferences(text: string): RegExpMatchArray[] {
+  return [...text.matchAll(/(?<![\p{L}\p{N}_!])!([1-9]\d{0,9})(?![\p{L}\p{N}_])/gu)]
+    .filter((match) => mergeRequestNumber(match[1]) !== null);
+}
+
 export interface MergeRequestInfo {
+  number: number;
   mergeRequestId: string;
   documentId: string;
   title: string;

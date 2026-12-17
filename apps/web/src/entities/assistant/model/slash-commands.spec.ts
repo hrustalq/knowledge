@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   commandCandidates,
+  composerState,
+  recentFirst,
   COMPOSER_COMMANDS,
   createArgRanking,
   createCommandRanking,
@@ -19,6 +21,24 @@ import {
 const all = COMPOSER_COMMANDS
 const viewer = all.filter((c) => c !== 'agent')
 const rank = createCommandRanking(commandCandidates(all, 'en'))
+
+describe('composer shortcuts', () => {
+  it('recognizes page and agent prefixes and localized skill names', () => {
+    for (const prefix of ['@', '$']) {
+      expect(composerState(prefix + 'Run book', all)).toEqual({ step: 'arg', command: 'page', query: 'Run book' })
+    }
+    expect(composerState('#editor', all)).toEqual({ step: 'arg', command: 'agent-key', query: 'editor' })
+    expect(composerState('/Проверка 2', all)).toEqual({ step: 'command', query: 'Проверка 2' })
+    for (const text of ['# Heading', '#123', '$42', 'mail@example.com', '/etc/hosts', '/ask why', '@hello\nthere']) {
+      expect(composerState(text, all), text).toBeNull()
+    }
+  })
+
+  it('promotes only available recent choices and preserves the other rows in order', () => {
+    const rows = ['a', 'b', 'c', 'd'].map((key) => ({ key }))
+    expect(recentFirst(rows, ['d', 'removed', 'b']).map((row) => row.key)).toEqual(['d', 'b', 'a', 'c'])
+  })
+})
 
 describe('slashState', () => {
   it('reports the typed term for a command step, exact or misspelt', () => {

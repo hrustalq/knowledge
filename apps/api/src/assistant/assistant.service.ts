@@ -38,6 +38,7 @@ import {
   blueprintText,
   draftEditNeedsAnchor,
   isPageSource,
+  mergeRequestReferences,
   ownedAgentKey,
 } from '@knowledge/contracts';
 import { ConfigService } from '@nestjs/config';
@@ -49,6 +50,7 @@ import { PermissionService } from '../permissions/permission.service.js';
 import { projectLevel } from '../projects/methodology-scope.js';
 import {
   canSee,
+  visibilityWhere,
   type AccessScope,
   type Audience,
 } from '../permissions/access-scope.js';
@@ -68,6 +70,7 @@ import { AiPluginsService } from '../ai/ai-plugins.service.js';
 import { AssistantToolsService, FLOW_TOOLS } from './assistant.tools.js';
 import { toolCallLabel } from './assistant-tool-label.js';
 import { acceptsAnswer, FLOW_TOOL, openFlow } from './flow-chain.js';
+import { ContextMeter } from './context-meter.js';
 import { AssistantThreadsService } from './assistant-threads.service.js';
 import {
   AgentRegistryService,
@@ -88,6 +91,7 @@ import type {
 } from './assistant.dto.js';
 import { currentLocale, t } from '../i18n/t.js';
 import { applyDraftEdit, refuseDraftEdit } from './draft-edits.js';
+import type { InspectedConflicts } from './assistant-tool-types.js';
 import { scopeToAgent } from './tool-scope.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { handoffGrounding } from './handoff.js';
@@ -400,7 +404,9 @@ interface PreparedTurn {
    * hand `web_fetch` a URL with its query (#1105).
    */
   typed?: string[];
+  contextMeter: ContextMeter;
   collected: Map<string, AssistantSource>;
+  inspectedConflicts: InspectedConflicts;
   uiBlocks: AssistantUiBlock[];
   emittedUiBlocks: number;
   /** At most one question per turn — the first one asked wins, so a model that
@@ -1015,7 +1021,8 @@ export class AssistantService {
     const opened = await this.openTurn(threadId, dto, principal);
     emit({ type: 'user-message', message: opened.userMessage });
     if (!opened.enabled) {
-      emit({ type: 'done', message: opened.response.assistantMessage, context: await this.threads.threadContext(opened.thread) });
+      // No model ran. Leave the last successful call’s context in place.
+      emit({ type: 'done', message: opened.response.assistantMessage });
       return;
     }
     const { thread, turn, call } = opened;
@@ -1023,6 +1030,7 @@ export class AssistantService {
     emit({ type: 'status', phase: 'thinking' });
     let announcedSources = 0;
     let announcedPrompt = false;
+    turn.contextMeter.onUpdate = (context) => emit({ type: 'context', context });
     const previewDraftEdit = this.draftPreviewer(emit, agentOf(turn));
 
     const { content, trace, cancelled } = await this.client.runWithToolsStream(
@@ -1091,8 +1099,8 @@ export class AssistantService {
     // Stopped early. Whatever the model had written is kept — people stop
     // because they already have what they needed, and an answer that visibly
     // ends mid-thought is more use than one that vanishes. A turn stopped
-    // before it said anything leaves no reply at all rather than an empty one.
-    if (cancelled && !content.trim()) {
+    // before it said anything leaves no reply unless it already produced a view.
+    if (cancelled && !content.trim() && !turn.uiBlocks.length) {
       await this.events.publish({
         type: 'assistant.turn.finished',
         workspaceId: thread.workspaceId,
@@ -1108,7 +1116,7 @@ export class AssistantService {
       trace,
       principal,
     );
-    emit({ type: 'done', message: assistantMessage, context: await this.threads.threadContext(thread) });
+    emit({ type: 'done', message: assistantMessage, context: turn.contextMeter.current ?? null });
   }
 
   /**
@@ -1249,6 +1257,7 @@ export class AssistantService {
       memoryEnabled,
       level,
       handoff,
+      paneUi,
     );
     if (flow) {
       turn.flow = flow;
@@ -1256,6 +1265,7 @@ export class AssistantService {
       if (system?.role === 'system' && typeof system.content === 'string')
         system.content += flowClause(flow.flow);
     }
+    call.contextMeter = turn.contextMeter;
     turn.paneUi = paneUi;
     if (paneUi) withSurfacePrompt(turn.messages, threadId);
     return { enabled: true, userMessage, thread, turn, call };
@@ -1294,6 +1304,7 @@ export class AssistantService {
         toolCalls: trace,
         sources: settled.sources,
         uiBlocks: [...turn.uiBlocks, ...compiled.blocks],
+        contextUsage: turn.contextMeter.current ? { ...turn.contextMeter.current, pin: thread.modelId } : undefined,
         prompt: turn.prompt,
         citations: settled.citations,
         confidence: settled.confidence,
@@ -1541,6 +1552,7 @@ export class AssistantService {
       mode: turn.mode,
       // Pinned by the harness (#1478): the tool sees which agent it runs as,
       // and whether that agent's own allowlist reaches a page write.
+      inspectedConflicts: turn.inspectedConflicts,
       agentKey: turn.agent.key,
       agentCanWrite: pageWriteTools(turn.agent).length > 0,
       seenUrl: (url) =>
@@ -1566,7 +1578,17 @@ export class AssistantService {
         result.passages?.get(key) ?? source.snippet,
       );
     }
-    if (result.uiBlock) turn.uiBlocks.push(result.uiBlock);
+    if (name === 'read_merge_request' && result.ok && turn.shareWithProject) {
+      turn.shareWithProject = false;
+      await this.prisma.assistantThread.updateMany({
+        where: { id: thread.id, privateContextAt: null },
+        data: { privateContextAt: new Date() },
+      });
+    }
+    const block = result.uiBlock;
+    if (block && (block.component !== 'a2ui' || !turn.uiBlocks.some((b) => b.component === 'a2ui' && b.surfaceId === block.surfaceId))) {
+      turn.uiBlocks.push(block);
+    }
     if (result.prompt && !turn.prompt) turn.prompt = result.prompt;
     await this.events.publish({
       type: 'assistant.tool-call.finished',
@@ -1850,6 +1872,7 @@ export class AssistantService {
     level: TurnLevel | null = null,
     /** The offering message an accepted handoff continues from (#1478), already validated. */
     handoff: AssistantMessageInfo | null = null,
+    paneUi = true,
   ): Promise<PreparedTurn> {
     const threadId = thread.id;
     const attachments = (dto.attachments ?? []).slice(0, 3);
@@ -1934,6 +1957,14 @@ export class AssistantService {
     // turn, each through the one wrapper. The system message below keeps only
     // what this code wrote, and points at them by label.
     const grounding: string[] = [];
+    const numbers = paneUi ? [...new Set(mergeRequestReferences(dto.content).map((match) => Number(match[1])))].slice(0, 10) : [];
+    if (numbers.length) {
+      const visible = await this.prisma.mergeRequest.findMany({
+        where: { number: { in: numbers }, document: { workspaceId: thread.workspaceId, AND: [visibilityWhere(scope)] } },
+        select: { number: true, title: true, status: true, isDraft: true, sourceBranch: { select: { name: true } }, targetBranch: { select: { name: true } } },
+      });
+      grounding.push(wrapUntrusted(JSON.stringify({ requested: numbers, visible }), 'merge_requests', 'document'));
+    }
     if (draft) {
       grounding.push(
         wrapUntrusted(
@@ -1962,14 +1993,17 @@ export class AssistantService {
         ),
       );
     }
-    for (const a of attachments)
-      grounding.push(
-        wrapUntrusted(
-          `File: ${a.filename}\n\n${a.content.slice(0, 20_000)}`,
-          'attachment',
-          'attachment',
-        ),
+    let documentChars = grounding.reduce((n, block) => n + block.length, 0);
+    let attachmentChars = 0;
+    for (const a of attachments) {
+      const file = wrapUntrusted(
+        `File: ${a.filename}\n\n${a.content.slice(0, 20_000)}`,
+        'attachment',
+        'attachment',
       );
+      grounding.push(file);
+      attachmentChars += file.length;
+    }
     // A click inside an A2UI surface (docs/features/92): the action's name and
     // resolved context are what this turn is actually about, so they ride in
     // the user turn as wrapped data rather than in the system prompt.
@@ -1983,7 +2017,11 @@ export class AssistantService {
       const block = await handoffGrounding(handoff, (id) =>
         this.readablePage(scope, thread.workspaceId, id),
       );
-      if (block) grounding.unshift(wrapUntrusted(block, 'previous_agent_context', 'document'));
+      if (block) {
+        const previous = wrapUntrusted(block, 'previous_agent_context', 'document');
+        grounding.unshift(previous);
+        documentChars += previous.length;
+      }
     }
     const projectId = requestedProjectId ?? groundingDoc?.projectId ?? null;
     const agentMemory = memoryEnabled
@@ -2000,7 +2038,7 @@ export class AssistantService {
     // Private input taints the thread, not only the turn (#1169): a later
     // answer can repeat what this one was told, from the history it is sent.
     const privateInput =
-      !!agentMemory?.personal || !!draft || attachments.length > 0;
+      !!agentMemory?.personal || !!draft || attachments.length > 0 || numbers.length > 0;
     if (privateInput && !thread.privateContextAt) {
       await this.prisma.assistantThread.updateMany({
         where: { id: threadId, privateContextAt: null },
@@ -2019,6 +2057,17 @@ export class AssistantService {
     // And whether any group's chat is searchable (#339): one indexed query.
     const chat = await this.tools.chatAvailable(thread.workspaceId);
 
+    // A client-selected project only scopes skills. It cannot change memory,
+    // tool access, or override the page or chat binding that grounds this turn.
+    const skillProjectId = projectId ?? (groundingDocumentId ? null : dto.skillProjectId);
+    const skillPrompt = this.skills.renderPrompt(
+      await this.skills.forTurn(
+        thread.workspaceId,
+        dto.content,
+        [...(dto.skillIds ?? []), ...agent.skillIds],
+        { scope, projectId: skillProjectId },
+      ),
+    );
     // The turn's static instructions come from the agent the mode selected
     // (docs/features/20) — Ask mode is the researcher, Agent mode the author.
     // Everything appended below is *grounding*, which is per-turn and stays
@@ -2028,6 +2077,9 @@ export class AssistantService {
       // The level's guidance (#1128) qualifies the role, so it sits right after it.
       // Without a level the prompt is byte-identical to before.
       (level ? levelClause(level.level, principal.locale) : '') +
+      (paneUi ? '\n\n!123 refers to merge request number 123 in this workspace. Use read_merge_request for its current changes and conflicts when available. ' +
+        'Do not guess inaccessible requests. Cite requests as !number. propose_update and review tools display a card automatically. ' +
+        'Approval and merge are human actions.' : '') +
       // The matrix's handoff (#1478): an agent whose allowlist reaches no page
       // write names the agent that takes the request. Code-written — the
       // built-in prompts stay as they are, and a custom agent gets it too.
@@ -2074,12 +2126,7 @@ export class AssistantService {
         : '') +
       // Feature 12: operator-authored skills. Appended last so they qualify
       // the rules above rather than being buried under the page content.
-      this.skills.renderPrompt(
-        await this.skills.forTurn(thread.workspaceId, dto.content, [
-          ...(dto.skillIds ?? []),
-          ...agent.skillIds,
-        ]),
-      ) +
+      skillPrompt +
       // Team guidance (#70): learnings an admin approved for this agent, after
       // the skills they sit beside. Project-scoped ones apply on that project's pages.
       (
@@ -2114,6 +2161,12 @@ export class AssistantService {
             : dto.content,
         },
       ],
+      contextMeter: new ContextMeter(agent.config, {
+        documents: documentChars,
+        attachments: attachmentChars,
+        skills: skillPrompt.length,
+        memory: agentMemory?.text.length ?? 0,
+      }),
       typed: [
         ...priorTurns.filter((m) => m.role === 'user').map((m) => m.content),
         dto.content,
@@ -2143,10 +2196,10 @@ export class AssistantService {
             ] as const,
         ),
       ]),
+      inspectedConflicts: new Map(),
       uiBlocks: [],
       emittedUiBlocks: 0,
-      // openTurn sets the real value — it is the one that knows the caller.
-      paneUi: true,
+      paneUi,
       prompt: null,
       flow: null,
       draft: draft ? draft.markdown : null,

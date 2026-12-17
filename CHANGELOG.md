@@ -93,9 +93,11 @@ in the pull request that introduces them — see
   column and the code table fills the window when it is null, so a rollback needs no database step. (#1790)
 - **`@knowledge/cli` is published to public npm on every `v*` tag** by the new `publish-cli` job in
   `deploy.yml` (npm trusted publishing via OIDC, `--provenance`, no stored token). Before the first release
-  that carries it, the package's trusted publisher must be configured on npmjs.com for
-  `hrustalq/knowledge` + workflow `deploy.yml`. The release PR now also bumps `packages/cli/package.json`
-  beside `PRODUCT_VERSION`. (#1781)
+  that carries it, the package must be published once by hand and its trusted publisher configured on
+  npmjs.com for `hrustalq/knowledge` + workflow `deploy.yml` — the one-time bootstrap, and the 2-day expiry
+  of a freshly added publisher, are in
+  [CONTRIBUTING.md](CONTRIBUTING.md#publishing-knowledgecli-to-npm). The release PR also bumps
+  `packages/cli/package.json` beside `PRODUCT_VERSION`. (#1781)
 
 ## [0.69.0] — 2026-12-16
 

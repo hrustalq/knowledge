@@ -239,6 +239,32 @@ with provenance — a tag whose `packages/cli/package.json` is still on the old
 version publishes the old version, which is why step 3 bumps it beside
 `PRODUCT_VERSION`.
 
+### Publishing `@knowledge/cli` to npm
+
+Trusted publishing cannot create a package: npm keeps the publisher's settings on
+the package page, so the package must exist on npm before the trust relationship
+can be configured (`npm/cli#8544`). That makes the **first** publish a human step,
+done once, before the first tag that should ship a CLI:
+
+```bash
+cd packages/cli && npm publish --access public   # npm login + 2FA; this one version has no provenance
+```
+
+Then, on npmjs.com → `@knowledge/cli` → Settings → Trusted publishing, add one
+GitHub Actions publisher:
+
+| Field | Value |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| Owner / repository | `hrustalq` / `knowledge` |
+| Workflow filename | `deploy.yml` (exact, case-sensitive, with the extension) |
+| Environment | **blank** — `publish-cli` declares no `environment:`, so a name here refuses the OIDC token |
+| Allowed actions | `npm publish` |
+
+Do not configure it long before a tag: a newly added trusted publisher expires
+unless it completes a successful publish **within 2 days**. After the first
+OIDC publish, verify the result — `npm view @knowledge/cli version` and the
+provenance attestation on the package page.
+
 ### Rollback
 
 Code rolls back by retag; **the database does not roll back at all**.

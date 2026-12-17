@@ -99,6 +99,10 @@ jobs:
   # provenance. Its version IS the tag's: packages/cli/package.json is bumped by
   # the release PR, and a mismatch fails here instead of publishing a number
   # that disagrees with the server's --version.
+  #
+  # Deliberately NOT in `release`'s needs: an npm outage or a version slip fails
+  # this job (the run goes red) but still lets the server that the tag names
+  # roll out — the tag is the deploy, npm is a side door onto it (#1796).
   publish-cli:
     needs: verify
     runs-on: ubuntu-latest
@@ -120,6 +124,17 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+
+      # The pin above is a major line, not a patch: npm 11.5.1 is the first with
+      # trusted publishing, so say so before the publish fails cryptically.
+      - name: Assert npm supports trusted publishing
+        run: |
+          set -euo pipefail
+          npm_version=$(npm --version)
+          if [ "$(printf '%s\n' "11.5.1" "$npm_version" | sort -V | head -1)" != "11.5.1" ]; then
+            echo "::error::npm $npm_version is too old for trusted publishing (needs >= 11.5.1)"
+            exit 1
+          fi
 
       - run: bun install --frozen-lockfile
 

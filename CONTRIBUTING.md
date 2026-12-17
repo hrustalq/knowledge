@@ -247,7 +247,10 @@ can be configured (`npm/cli#8544`). That makes the **first** publish a human ste
 done once, before the first tag that should ship a CLI:
 
 ```bash
-cd packages/cli && npm publish --access public   # npm login + 2FA; this one version has no provenance
+# --provenance=false: publishConfig.provenance is true for the CI path, and npm
+# refuses automatic provenance outside a supported CI provider ("not supported
+# for provider: null"), so the one local publish has to switch it off.
+cd packages/cli && npm publish --access public --provenance=false   # npm login + 2FA
 ```
 
 Then, on npmjs.com → `@knowledge/cli` → Settings → Trusted publishing, add one

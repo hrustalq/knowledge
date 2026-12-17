@@ -17,11 +17,28 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **Releases now reach production.** A `vX.Y.Z` tag used to update the retained homelab k3s manifests and
+  verify only that the public host answered 200, while live traffic was served by the Mac mini Compose
+  stack; production stayed on the previous version. `deploy.yml` now renders the production environment
+  to the Mac mini, syncs the Compose config, pulls/tags the release images, runs the roles script and
+  `prisma migrate deploy` as the owner, rolls out `TAG=vX.Y.Z`, and fails unless `/api/docs-json`
+  reports that version. (#1806)
 - **Cyclic parent links no longer wedge the published-site reader.** A `parentId` cycle or a self-parent
   row made the reader's ancestor walk spin without yielding, hanging every page and the health check on
   the web tier until the container was restarted. The walk now stops at a repeated id and the API's
   reading order terminates on cyclic snapshot rows instead of overflowing the stack. No env var, no
   migration, no manual step. (#1807)
+
+### Operations
+
+- **Production deploy joins the tailnet and SSHes to the Mac mini.** The GitHub `production` environment
+  needs `DEPLOY_TAILSCALE_OAUTH_CLIENT_ID`, `DEPLOY_TAILSCALE_OAUTH_SECRET` and `DEPLOY_MACMINI_SSH_KEY`
+  (the matching public key in the box's `~/.ssh/authorized_keys`). The box's `.env` now carries the
+  release's `TAG`, so a bare `docker compose up -d` no longer resolves to `:latest`; that `.env` and
+  `docker-compose.prod.yml` are rewritten from the repo on every release. Remove any stale
+  `~/Projects/knowledge` checkout from the production host — it joins the `knowledge` Compose project
+  and merges the dev overlay. ArcadeDB's committed heap is now 3 GiB with a 256 MB HTTP body cap after
+  the 2 GiB heap OOM. (#1806)
 
 ## [0.70.1] — 2026-12-17
 

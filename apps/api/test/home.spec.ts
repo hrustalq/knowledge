@@ -51,8 +51,21 @@ describe('HomeService', () => {
     const { service } = build(null);
     const home = await service.get(scope({}), principal);
     expect(home.custom).toBe(false);
-    expect(home.widgets).toEqual(['metrics', 'actions', 'needs-you', 'recent', 'activity', 'agents']);
+    expect(home.widgets).toEqual(['needs-you', 'recent', 'starred', 'actions', 'metrics', 'activity']);
     expect(home.metrics).toMatchObject({ pages: 10, verified: 4, stale: 3, openMergeRequests: 2, unansweredSearches: null });
+  });
+
+  it('reads additional personal widgets without changing the workspace default or bypassing guest gates', async () => {
+    const { service, calls } = build(['recent']);
+    const requested = ['agents', 'unknown', 'agents', 'needs-you'];
+    const guest = await service.get(scope({ role: 'guest', guest: true }), principal, requested);
+    expect(guest.layout).toEqual(['recent']);
+    expect(guest.widgets).toEqual(['needs-you']);
+    expect(calls).toEqual(['inbox']);
+    const member = await service.get(scope({}), principal, requested);
+    expect(member.agents?.queued).toBe(1);
+    expect(member.widgets).toEqual(['agents', 'needs-you']);
+    expect(member.recent).toBeUndefined();
   });
 
   it('leaves out what an admin hid, and never reads it', async () => {

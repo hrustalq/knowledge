@@ -17121,10 +17121,11 @@
   "HomeWidget": {
     "type": "string",
     "enum": [
-      "metrics",
-      "actions",
       "needs-you",
       "recent",
+      "starred",
+      "actions",
+      "metrics",
       "activity",
       "agents"
     ]

@@ -1,20 +1,12 @@
 <script setup lang="ts">
-// The workspace home (#1243). One read (`GET /v1/workspaces/:id/home`, prefetched
-// by entry-server so it renders with JS off) carries the layout and the data of
-// every widget this caller may read. A workspace admin edits the layout in
-// place: Customize turns each widget into a slot with show/hide and move
-// controls, and Save writes the whole list.
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useQuery } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
-import { Settings2 } from 'lucide-vue-next'
-import { HOME_WIDGETS, HOME_WIDGET_ZONE, type HomeWidget as Widget, type HomeZone } from '@knowledge/contracts'
+import { GripVertical, Plus, Settings2 } from 'lucide-vue-next'
+import { HOME_WIDGETS, type HomeWidget as Widget, type HomeSize } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { PageLayout, PageState } from '@knowledge/ui/layout'
-import { getWorkspaceId } from '@/shared/api/api'
-import { api } from '@/shared/api/client'
-import { errorMessage } from '@/shared/api/errors'
 import { usePermission } from '@/stores/permissions'
 import { ActivityFeed } from '@/entities/document'
 import HomeWidget from '../components/HomeWidget.vue'
@@ -22,163 +14,258 @@ import HomeMetrics from '../components/HomeMetrics.vue'
 import HomeActions from '../components/HomeActions.vue'
 import HomeNeedsYou from '../components/HomeNeedsYou.vue'
 import HomeRecent from '../components/HomeRecent.vue'
+import HomeStarred from '../components/HomeStarred.vue'
 import HomeAgents from '../components/HomeAgents.vue'
 import { homeQuery } from '../model/home-query'
-import { inZone, moveWidget, slotsFor, toggleWidget } from '../model/layout-draft'
+import { layoutDraft, swapWidgets, toggleWidget, type LayoutDraft } from '../model/layout-draft'
+import { useHomePreferences } from '../model/preferences'
+import { useHomeActions } from '../model/actions'
+import { useWidgetSwap } from '../model/use-widget-swap'
 
 const { t } = useI18n()
-const isWorkspaceAdmin = usePermission('workspace:admin')
-const queryClient = useQueryClient()
+const { ready, layout, stars, save, toggleStar } = useHomePreferences()
+const actions = useHomeActions()
+const member = usePermission('workspace:view')
 const query = useQuery(homeQuery())
-const data = computed(() => query.data.value)
-
-// Customize needs JS, so it appears only once the page is live.
-const mounted = ref(false)
-onMounted(() => (mounted.value = true))
-
-/** The layout being edited, or null outside customize mode. */
-const draft = ref<Widget[] | null>(null)
-/** Reset asks for the built-in layout (null), not a copy of it that would stop following new widgets. */
+const data = query.data
+const draft = ref<LayoutDraft | null>(null)
 const resetting = ref(false)
-const saving = ref(false)
-const customizing = computed(() => draft.value !== null)
-
-function startCustomize() {
-  draft.value = [...(data.value?.layout ?? HOME_WIDGETS)]
-  resetting.value = false
-}
-function cancel() {
-  draft.value = null
-}
-function reset() {
-  draft.value = [...HOME_WIDGETS]
-  resetting.value = true
-}
-function edit(next: Widget[]) {
-  draft.value = next
-  resetting.value = false
-}
-/** Read out by the polite live region below: a move or a hide is otherwise silent to a screen reader. */
 const announcement = ref('')
-function onMove(w: Widget, step: -1 | 1) {
-  edit(moveWidget(draft.value!, w, step))
-  const zone = inZone(draft.value!, HOME_WIDGET_ZONE[w])
-  announcement.value = t('home.customize.moved', { name: t(TITLES[w]), n: zone.indexOf(w) + 1, total: zone.length })
-}
-function onToggle(w: Widget) {
-  edit(toggleWidget(draft.value!, w))
-  announcement.value = t(draft.value!.includes(w) ? 'home.customize.nowShown' : 'home.customize.nowHidden', { name: t(TITLES[w]) })
-}
-async function save() {
-  if (!draft.value) return
-  saving.value = true
-  try {
-    await api.put('/v1/workspaces/{id}/home/layout', {
-      path: { id: getWorkspaceId() },
-      body: { widgets: resetting.value ? null : draft.value },
-    })
-    await queryClient.invalidateQueries({ queryKey: homeQuery().queryKey })
-    draft.value = null
-    toast.success(t('home.customize.saved'))
-  } catch (e) {
-    toast.error(errorMessage(e, t))
-  } finally {
-    saving.value = false
-  }
-}
+const grid = ref<HTMLElement>()
+const customize = ref<InstanceType<typeof Button>>()
+const resetButton = ref<InstanceType<typeof Button>>()
+const swap = useWidgetSwap(exchange)
+const { selected, target, dragging, position } = swap
 
-const TITLES: Record<Widget, string> = {
+const titles: Record<Widget, string> = {
   metrics: 'home.widget.metrics',
   actions: 'home.widget.actions',
   'needs-you': 'home.widget.needsYou',
   recent: 'home.widget.recent',
+  starred: 'home.widget.starred',
   activity: 'home.widget.activity',
   agents: 'home.widget.agents',
 }
-const LINKS: Partial<Record<Widget, { to: string; label: string }>> = {
+const links: Partial<Record<Widget, { to: string; label: string }>> = {
   recent: { to: '/documents', label: 'home.recent.all' },
   activity: { to: '/settings/activity', label: 'home.activity.all' },
   agents: { to: '/settings/ai/runs', label: 'home.agents.all' },
 }
 
-/** What each zone draws: in customize mode every widget, otherwise what the caller may read. */
-function slots(zone: HomeZone): Widget[] {
-  if (draft.value) return slotsFor(draft.value, zone)
-  return inZone(data.value?.widgets ?? [], zone)
+function available(widget: Widget) {
+  if (widget === 'agents') return member.value
+  if (widget === 'actions') return actions.value.length > 0
+  return true
 }
-function frame(w: Widget) {
-  const shown = draft.value?.includes(w) ?? true
-  const zone = draft.value ? inZone(draft.value, HOME_WIDGET_ZONE[w]) : []
-  return { shown, first: zone[0] === w, last: zone.at(-1) === w }
+const defaults = computed(() => layoutDraft(data.value?.widgets ?? []))
+const current = computed(() => draft.value ?? layout.value ?? defaults.value)
+const visible = computed(() => current.value.order.filter(available))
+const hidden = computed(() => HOME_WIDGETS.filter((w) => available(w) && !visible.value.includes(w)))
+
+// Keep SSR's read for the default. Only ask for data outside it, never for local stars or links.
+const missing = computed(() => {
+  const base = data.value
+  if (!base) return []
+  return visible.value.filter((w) => w !== 'starred' && w !== 'actions' && !base.widgets.includes(w)).sort()
+})
+const extra = useQuery(computed(() => ({ ...homeQuery(missing.value), enabled: missing.value.length > 0 })))
+const content = computed(() => {
+  const base = data.value
+  const more = extra.data.value
+  return {
+    metrics: base?.metrics ?? more?.metrics,
+    needsYou: base?.needsYou ?? more?.needsYou,
+    recent: base?.recent ?? more?.recent,
+    activity: base?.activity ?? more?.activity,
+    agents: base?.agents ?? more?.agents,
+  }
+})
+
+async function begin() {
+  draft.value = layoutDraft(current.value.order, current.value.sizes)
+  resetting.value = false
+  await nextTick()
+  resetButton.value?.$el.focus()
 }
-/** A widget re-shown in customize mode has no data until the layout is saved. */
-function hasData(w: Widget): boolean {
-  const d = data.value
-  if (!d) return false
-  if (w === 'actions') return true
-  if (w === 'needs-you') return !!d.needsYou
-  return !!d[w]
+
+function reset() {
+  swap.cancel()
+  draft.value = layoutDraft(defaults.value.order)
+  resetting.value = true
+  announcement.value = t('home.customize.resetDone')
+}
+
+async function close() {
+  swap.cancel()
+  draft.value = null
+  announcement.value = ''
+  await nextTick()
+  customize.value?.$el.focus()
+}
+
+function commit() {
+  try {
+    save(resetting.value ? null : draft.value)
+    void close()
+    toast.success(t('home.customize.saved'))
+  } catch {
+    toast.error(t('home.customize.failed'))
+  }
+}
+
+function star(id: string) {
+  try {
+    toggleStar(id)
+    announcement.value = t(stars.value.includes(id) ? 'home.starred.added' : 'home.starred.removed')
+  } catch {
+    toast.error(t('home.customize.failed'))
+  }
+}
+
+function focusGrip(w?: Widget) {
+  const grip = grid.value?.querySelector<HTMLButtonElement>(`[data-home-widget="${w}"] [data-grip]`)
+  if (grip) grip.focus()
+  else resetButton.value?.$el.focus()
+}
+
+async function exchange(source: Widget, destination: Widget) {
+  if (!draft.value) return
+  swapWidgets(draft.value.order, source, destination)
+  resetting.value = false
+  announcement.value = t('home.customize.swapped', { first: t(titles[source]), second: t(titles[destination]) })
+  await nextTick()
+  focusGrip(source)
+}
+
+function resize(widget: Widget, size: HomeSize) {
+  if (!draft.value) return
+  swap.cancel()
+  draft.value.sizes[widget] = size
+  resetting.value = false
+}
+
+async function toggle(w: Widget) {
+  if (!draft.value) return
+  swap.cancel()
+  const index = visible.value.indexOf(w)
+  toggleWidget(draft.value.order, w)
+  resetting.value = false
+  announcement.value = t(index < 0 ? 'home.customize.nowShown' : 'home.customize.nowHidden', { name: t(titles[w]) })
+  await nextTick()
+  focusGrip(visible.value[index] ?? visible.value.at(-1))
 }
 </script>
 
 <template>
-  <PageLayout variant="list" :title="t('home.title')">
-    <template v-if="mounted && isWorkspaceAdmin && data" #actions>
-      <template v-if="customizing">
-        <Button variant="ghost" size="sm" :disabled="saving" @click="reset">{{ t('home.customize.reset') }}</Button>
-        <Button variant="outline" size="sm" :disabled="saving" @click="cancel">{{ t('common.cancel') }}</Button>
-        <Button size="sm" :disabled="saving" @click="save">{{ saving ? t('common.saving') : t('common.save') }}</Button>
+  <PageLayout variant="list" :title="t('home.title')" @keydown.esc="swap.cancel">
+    <template v-if="ready && data" #actions>
+      <template v-if="draft">
+        <Button ref="resetButton" variant="ghost" size="sm" @click="reset">{{ t('home.customize.reset') }}</Button>
+        <Button variant="outline" size="sm" @click="close">{{ t('common.cancel') }}</Button>
+        <Button size="sm" @click="commit">{{ t('common.save') }}</Button>
       </template>
-      <Button v-else variant="outline" size="sm" @click="startCustomize">
+      <Button v-else ref="customize" variant="outline" size="sm" @click="begin">
         <Settings2 aria-hidden="true" /> {{ t('home.customize.start') }}
       </Button>
     </template>
-
     <PageState v-if="query.isError.value && !data" state="error" :error="query.error.value" />
     <PageState v-else-if="!data" state="loading" :rows="3" row-class="h-24" />
-
     <template v-else>
-      <p v-if="customizing" class="kn-measure text-sm text-muted-foreground">{{ t('home.customize.hint') }}</p>
-      <p class="sr-only" role="status" aria-live="polite">{{ announcement }}</p>
-
-      <template v-for="w in slots('top')" :key="w">
-        <HomeWidget
-          :title="t(TITLES[w])"
-          quiet
-          :customizing="customizing"
-          v-bind="frame(w)"
-          @move="(step) => onMove(w, step)"
-          @toggle="onToggle(w)"
-        >
-          <HomeMetrics v-if="w === 'metrics' && data.metrics" :metrics="data.metrics" />
-          <HomeActions v-else-if="w === 'actions'" />
-          <p v-else class="text-sm text-muted-foreground">{{ t('home.customize.afterSave') }}</p>
-        </HomeWidget>
-      </template>
-
-      <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div v-for="zone in (['main', 'side'] as const)" :key="zone" class="min-w-0 space-y-6">
-          <HomeWidget
-            v-for="w in slots(zone)"
-            :key="w"
-            :title="t(TITLES[w])"
-            :to="LINKS[w]?.to"
-            :to-label="LINKS[w] ? t(LINKS[w]!.label) : undefined"
-            :customizing="customizing"
-            v-bind="frame(w)"
-            @move="(step) => onMove(w, step)"
-            @toggle="onToggle(w)"
-          >
-            <p v-if="!hasData(w)" class="text-sm text-muted-foreground">{{ t('home.customize.afterSave') }}</p>
-            <HomeNeedsYou v-else-if="w === 'needs-you'" :data="data.needsYou!" />
-            <HomeRecent v-else-if="w === 'recent'" :pages="data.recent!" />
-            <div v-else-if="w === 'activity'" class="rounded-xl border bg-card p-2">
-              <ActivityFeed :limit="8" :initial="data.activity!" stacked />
-            </div>
-            <HomeAgents v-else-if="w === 'agents'" :data="data.agents!" />
-          </HomeWidget>
+      <p class="sr-only" role="status">{{ announcement }}</p>
+      <div v-if="draft" class="space-y-2">
+        <p class="text-sm text-muted-foreground" role="status">
+          {{ selected ? t('home.customize.picked', { name: t(titles[selected]) }) : t('home.customize.hint') }}
+        </p>
+        <div v-if="hidden.length" class="flex flex-wrap gap-2">
+          <Button v-for="w in hidden" :key="w" variant="outline" size="sm" :aria-label="t('home.customize.showNamed', { name: t(titles[w]) })" @click="toggle(w)">
+            <Plus aria-hidden="true" />{{ t(titles[w]) }}
+          </Button>
         </div>
+      </div>
+      <p v-if="!visible.length" class="text-sm text-muted-foreground">{{ t('home.customize.empty') }}</p>
+      <div
+        v-if="dragging && selected"
+        class="pointer-events-none fixed top-0 left-0 z-50 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground"
+        :style="{ transform: `translate(${position.x + 14}px, ${position.y + 12}px)` }"
+        aria-hidden="true"
+      >
+        {{ t(titles[selected]) }}
+      </div>
+      <div ref="grid" class="@container" :class="dragging ? 'cursor-grabbing select-none' : ''">
+        <TransitionGroup tag="div" name="arrange" class="home-grid grid gap-4" :class="{ editing: draft }">
+          <HomeWidget
+            v-for="w in visible"
+            :key="w"
+            :widget="w"
+            :title="t(titles[w])"
+            :link="links[w]"
+            :size="current.sizes[w]"
+            :editing="!!draft"
+            :selected="selected === w"
+            :target="target === w"
+            @resize="resize(w, $event)"
+            @hide="toggle(w)"
+          >
+            <template #grip>
+              <button
+                type="button"
+                data-grip
+                class="-ml-2 grid size-8 shrink-0 touch-none cursor-grab place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-primary focus-visible:ring-3 focus-visible:ring-ring active:cursor-grabbing"
+                :aria-label="t('home.customize.swap', { name: t(titles[w]) })"
+                :aria-pressed="selected === w"
+                @pointerdown="swap.start($event, w)"
+                @pointermove="swap.move"
+                @pointerup="swap.end"
+                @pointercancel="swap.cancel"
+                @lostpointercapture="swap.lost"
+                @click="swap.click($event, w)"
+              >
+                <GripVertical class="size-5" aria-hidden="true" />
+              </button>
+            </template>
+            <HomeActions v-if="w === 'actions'" :actions="actions" />
+            <HomeStarred v-else-if="w === 'starred'" :ready="ready" :stars="stars" @star="star" />
+            <HomeMetrics v-else-if="w === 'metrics' && content.metrics" :metrics="content.metrics" />
+            <HomeNeedsYou v-else-if="w === 'needs-you' && content.needsYou" :data="content.needsYou" />
+            <HomeRecent v-else-if="w === 'recent' && content.recent" :pages="content.recent" :ready="ready" :stars="stars" @star="star" />
+            <ActivityFeed v-else-if="w === 'activity' && content.activity" class="px-2 py-0.5" :class="{ 'p-4': !content.activity.length }" :limit="8" :initial="content.activity" hide-footer />
+            <HomeAgents v-else-if="w === 'agents' && content.agents" :data="content.agents" />
+            <PageState v-else-if="extra.isError.value" state="error" :error="extra.error.value" />
+            <PageState v-else state="loading" :rows="2" />
+          </HomeWidget>
+        </TransitionGroup>
       </div>
     </template>
   </PageLayout>
 </template>
+
+<style scoped>
+.home-grid {
+  --track: 15.5rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.home-widget { max-height: var(--track); }
+.home-widget[data-size="tall"] { max-height: calc(2 * var(--track) + 1rem); }
+.home-widget[data-size="wide"] { max-height: 26rem; }
+/* Reserve the size toolbar above the preview. Narrow wide widgets still stack their lists. */
+.home-grid.editing { --track: 18rem; }
+.home-grid.editing .home-widget { min-height: var(--track); }
+.home-grid.editing [data-size="wide"] { max-height: 28.5rem; }
+.home-grid.editing [data-size="tall"] { height: calc(2 * var(--track) + 1rem); }
+
+/* Measure the work area: resizing the navigation rail can change the grid without a window resize. */
+@container (min-width: 40rem) {
+  .home-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: var(--track);
+  }
+  .home-widget[data-size="wide"] { grid-column: span 2; max-height: var(--track); }
+  .home-widget[data-size="tall"] { grid-row: span 2; }
+}
+@container (min-width: 61rem) {
+  .home-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arrange-move { transition: transform 200ms ease-out; }
+}
+</style>

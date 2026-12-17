@@ -26,14 +26,12 @@ import { ChevronRight, History } from 'lucide-vue-next'
 import type { ActivityEntry, ListActivityResponse } from '@knowledge/contracts'
 import { fetchApi } from '@/shared/api/queries'
 import { getWorkspaceId, relativeTime } from '@/shared/api/api'
-import { useHydratedMediaQuery } from '@knowledge/ui/use-hydrated'
 import { useEventsStore } from '@/stores/events'
 import { Button } from '@knowledge/ui/button'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { PageState } from '@knowledge/ui/layout'
-import { UserChip } from '@/entities/person'
+import ActivityRow from './ActivityRow.vue'
 import { useMembers } from '@/entities/person'
-import { isRealAccount } from '@/entities/person'
 
 const { t } = useI18n()
 const { nameOf } = useMembers()
@@ -52,25 +50,14 @@ const props = withDefaults(
     collapsible?: boolean
     /** Entries the caller already read (the home's, #1243): drawn on the server, no first fetch. */
     initial?: ActivityEntry[]
-    /**
-     * Two lines at any width, for a column too narrow for one (the home's side
-     * column, #1243). Capped feeds only: rows grow to fit a long verb, and the
-     * way on to the full feed is left to the frame around it.
-     */
-    stacked?: boolean
+    /** The surrounding widget already links to the full feed. */
+    hideFooter?: boolean
   }>(),
   { pageSize: 50, height: '60vh' },
 )
 
 /** Row height must match the markup below — the virtualizer positions by it. */
-const ROW_HEIGHT = 34
-/**
- * Below `sm` a row takes two lines: who and what on the first, the page on the
- * second. On one line the verb kept its width and the page — the object of
- * the sentence — was cut to a few letters.
- */
-const compact = useHydratedMediaQuery('(max-width: 639.98px)')
-const rowHeight = computed(() => (props.stacked || compact.value ? 54 : ROW_HEIGHT))
+const ROW_HEIGHT = 64
 
 const entries = ref<ActivityEntry[]>(props.initial ?? [])
 const loaded = ref(props.initial !== undefined)
@@ -82,7 +69,7 @@ const capped = computed(() => props.limit !== undefined)
 const open = ref(!props.collapsible)
 
 const { list, containerProps, wrapperProps } = useVirtualList(entries, {
-  itemHeight: () => rowHeight.value,
+  itemHeight: ROW_HEIGHT,
   overscan: 10,
 })
 
@@ -121,14 +108,6 @@ function actor(e: ActivityEntry): string {
   if (e.actor.startsWith('tracker:')) return t('workItems.actor.tracker')
   if (e.actor.startsWith('rule:')) return t('workItems.actor.rule')
   return nameOf(e.actor)
-}
-
-/**
- * Only a real account gets a chip. The dev principal has no `users` row and an
- * agent writes under a slug key — neither has a profile to open.
- */
-function isPerson(e: ActivityEntry): boolean {
-  return isRealAccount(e.actor)
 }
 
 function title(e: ActivityEntry): string {
@@ -254,7 +233,7 @@ watch(() => events.revision, () => void refreshHead())
 
     <template v-if="open">
       <div v-if="!loaded" class="space-y-2">
-        <Skeleton v-for="i in 3" :key="i" class="h-8 w-full" />
+        <Skeleton v-for="i in 3" :key="i" class="h-14 w-full" />
       </div>
       <!-- The uncapped workspace feed is the whole of /activity, so its
            emptiness is the page's; scoped to a page or project, or capped in a
@@ -267,50 +246,25 @@ watch(() => events.revision, () => void refreshHead())
         <div
           v-bind="capped ? {} : containerProps"
           :style="capped ? undefined : { height: props.height }"
-          class="rounded-md"
+          class="@container rounded-md"
         >
-          <div v-bind="capped ? {} : wrapperProps">
-            <div
+          <div v-bind="capped ? {} : wrapperProps" role="list">
+            <ActivityRow
               v-for="{ data: e, index } in visible"
               :key="e.id ?? index"
-              class="flex flex-wrap content-center items-baseline gap-x-2 gap-y-0.5 rounded-md px-2 text-sm hover:bg-muted/50"
-              :class="stacked ? 'py-1' : 'sm:flex-nowrap'"
-              :style="stacked ? { minHeight: `${rowHeight}px` } : { height: `${rowHeight}px` }"
-            >
-              <UserChip
-                v-if="isPerson(e)"
-                :user-id="e.actor"
-                size="sm"
-                class="max-w-[9rem] shrink-0 font-medium"
-              />
-              <span v-else class="shrink-0 font-medium">{{ actor(e) }}</span>
-              <!-- Basis 0 below `sm`: a wrapping flex row wraps an item before it
-                   shrinks it, so a long verb (ru) took a line of its own and the
-                   row grew past its fixed height (#1033). From zero it always
-                   fits beside the actor and the time, and truncates there. -->
-              <span class="min-w-0 flex-1 text-muted-foreground" :class="stacked ? '' : 'truncate sm:flex-none sm:overflow-visible'">{{ label(e) }}</span>
-              <RouterLink
-                v-if="e.documentId"
-                :to="`/documents/${e.documentId}`"
-                class="order-last basis-full truncate font-medium hover:underline"
-                :class="stacked ? '' : 'sm:order-none sm:basis-auto'"
-              >
-                {{ title(e) }}
-              </RouterLink>
-              <!-- A push (#636) names a branch, not a page. -->
-              <span
-                v-else-if="e.metadata.branch"
-                class="order-last basis-full truncate font-mono text-xs"
-                :class="stacked ? '' : 'sm:order-none sm:basis-auto'"
-              >{{ e.metadata.branch }}</span>
-              <span class="ml-auto shrink-0 text-xs text-muted-foreground">{{ relativeTime(e.createdAt) }}</span>
-            </div>
+              :entry="e"
+              :actor="actor(e)"
+              :action="label(e)"
+              :subject="title(e)"
+              :fixed="!capped"
+              :style="capped ? { minHeight: ROW_HEIGHT + 'px' } : { height: ROW_HEIGHT + 'px' }"
+            />
           </div>
         </div>
 
         <!-- Capped: the feed ends here, so the way on is the full page. Otherwise
              scrolling pages in automatically and the button is the keyboard path. -->
-        <div v-if="!stacked" class="flex items-center gap-3 px-2 text-xs text-muted-foreground">
+        <div v-if="!hideFooter" class="flex items-center gap-3 px-2 text-xs text-muted-foreground">
           <template v-if="capped">
             <span>{{ t('activity.mostRecent', { n: entries.length }) }}</span>
             <RouterLink to="/activity" class="underline underline-offset-2 hover:text-foreground">

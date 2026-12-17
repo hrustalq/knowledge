@@ -1,25 +1,28 @@
 import { describe, expect, it } from 'vitest'
-import { HOME_WIDGETS, homeLayoutOf } from '@knowledge/contracts'
-import { moveWidget, slotsFor, toggleWidget } from './layout-draft'
+import { DEFAULT_HOME_WIDGETS, homeLayoutOf, type HomeWidget } from '@knowledge/contracts'
+import { layoutDraft, swapWidgets, toggleWidget } from './layout-draft'
 
-describe('home layout draft (#1243)', () => {
-  it('moves within a zone and stops at its ends', () => {
-    const all = [...HOME_WIDGETS]
-    expect(moveWidget(all, 'recent', -1)).toEqual(['metrics', 'actions', 'recent', 'needs-you', 'activity', 'agents'])
-    // `needs-you` leads the main zone: the side zone's widgets are not its neighbours.
-    expect(moveWidget(all, 'needs-you', -1)).toEqual(all)
-    expect(moveWidget(all, 'recent', 1)).toEqual(all)
+describe('personal home grid', () => {
+  it('swaps nonadjacent widgets across the former zones without moving their sizes', () => {
+    const source: HomeWidget[] = ['recent', 'metrics', 'activity']
+    const draft = layoutDraft(source, { recent: 'wide', metrics: 'unknown', activity: 'tall' })
+    swapWidgets(draft.order, 'recent', 'activity')
+    expect(draft.order).toEqual(['activity', 'metrics', 'recent'])
+    expect(draft.sizes).toMatchObject({ recent: 'wide', metrics: 'wide', activity: 'tall' })
+    expect(source).toEqual(['recent', 'metrics', 'activity'])
   })
 
-  it('hides, then shows a widget last in its zone', () => {
-    const hidden = toggleWidget([...HOME_WIDGETS], 'needs-you')
-    expect(hidden).not.toContain('needs-you')
-    expect(slotsFor(hidden, 'main')).toEqual(['recent', 'needs-you'])
-    expect(toggleWidget(hidden, 'needs-you').filter((w) => w === 'recent' || w === 'needs-you')).toEqual(['recent', 'needs-you'])
+  it('ignores a stale target and restores a hidden widget last', () => {
+    const draft = layoutDraft(['starred', 'needs-you'])
+    toggleWidget(draft.order, 'starred')
+    swapWidgets(draft.order, 'needs-you', 'starred')
+    expect(draft.order).toEqual(['needs-you'])
+    toggleWidget(draft.order, 'starred')
+    expect(draft.order).toEqual(['needs-you', 'starred'])
   })
 
-  it('reads anything but a list as the default, and drops unknown keys', () => {
-    expect(homeLayoutOf(null)).toEqual([...HOME_WIDGETS])
+  it('reads legacy lists and preserves intentionally empty layouts', () => {
+    expect(homeLayoutOf(null)).toEqual(DEFAULT_HOME_WIDGETS)
     expect(homeLayoutOf(['agents', 'nope', 'agents', 'metrics'])).toEqual(['agents', 'metrics'])
     expect(homeLayoutOf([])).toEqual([])
   })

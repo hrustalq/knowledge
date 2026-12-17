@@ -1,29 +1,32 @@
-import { HOME_WIDGETS, HOME_WIDGET_ZONE, type HomeWidget, type HomeZone } from '@knowledge/contracts'
+import { DEFAULT_HOME_SIZES, HOME_SIZES, HOME_WIDGETS, type HomeSize, type HomeWidget } from '@knowledge/contracts'
 
-/** The shown widgets of one zone, in layout order. */
-export function inZone(layout: readonly HomeWidget[], zone: HomeZone): HomeWidget[] {
-  return layout.filter((w) => HOME_WIDGET_ZONE[w] === zone)
+export interface LayoutDraft {
+  order: HomeWidget[]
+  sizes: Record<HomeWidget, HomeSize>
 }
 
-/** Customize draws every widget: the shown ones in order, then the hidden ones in catalogue order. */
-export function slotsFor(layout: readonly HomeWidget[], zone: HomeZone): HomeWidget[] {
-  return [...inZone(layout, zone), ...inZone(HOME_WIDGETS, zone).filter((w) => !layout.includes(w))]
+export function layoutDraft(order: HomeWidget[], sizes: unknown = {}): LayoutDraft {
+  const valid = { ...DEFAULT_HOME_SIZES }
+  for (const widget of HOME_WIDGETS) {
+    if (!sizes || typeof sizes !== 'object' || !(widget in sizes)) continue
+    const size = (sizes as Record<string, unknown>)[widget]
+    const known = HOME_SIZES.find((value) => value === size)
+    if (known) valid[widget] = known
+  }
+  return { order: [...order], sizes: valid }
 }
 
-/** Swap with the neighbour in the same zone; at an end, unchanged. */
-export function moveWidget(layout: readonly HomeWidget[], widget: HomeWidget, step: -1 | 1): HomeWidget[] {
-  const zone = inZone(layout, HOME_WIDGET_ZONE[widget])
-  const i = zone.indexOf(widget)
-  const neighbour = zone[i + step]
-  if (i < 0 || !neighbour) return [...layout]
-  const out = [...layout]
-  const a = out.indexOf(widget)
-  const b = out.indexOf(neighbour)
-  ;[out[a], out[b]] = [out[b], out[a]]
-  return out
+/** Source and destination exchange places, carrying their own dimensions with them. */
+export function swapWidgets(order: HomeWidget[], source: HomeWidget, target: HomeWidget) {
+  const a = order.indexOf(source)
+  const b = order.indexOf(target)
+  if (a < 0 || b < 0 || a === b) return
+  order[a] = target
+  order[b] = source
 }
 
-/** Hide a shown widget; show a hidden one last in its zone. */
-export function toggleWidget(layout: readonly HomeWidget[], widget: HomeWidget): HomeWidget[] {
-  return layout.includes(widget) ? layout.filter((w) => w !== widget) : [...layout, widget]
+export function toggleWidget(order: HomeWidget[], widget: HomeWidget) {
+  const i = order.indexOf(widget)
+  if (i === -1) order.push(widget)
+  else order.splice(i, 1)
 }

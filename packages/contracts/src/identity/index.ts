@@ -1923,23 +1923,21 @@ export interface WorkspaceFeaturesResponse {
   purposeAsked: boolean;
 }
 
-/**
- * The workspace home's widgets (#1243), in the built-in order. Each sits in a
- * fixed zone: `top` spans the page, `main` is the wide column and `side` the
- * narrow one. A workspace's layout is one ordered list of the widgets it shows
- * (`workspace_settings.home_widgets`): a widget left out is hidden, the order
- * applies within a zone, and null means every widget in this order.
- */
-export const HOME_WIDGETS = ['metrics', 'actions', 'needs-you', 'recent', 'activity', 'agents'] as const;
+/** The home catalogue. A saved layout orders the visible subset across the entire grid. */
+export const HOME_WIDGETS = ['needs-you', 'recent', 'starred', 'actions', 'metrics', 'activity', 'agents'] as const;
 export type HomeWidget = (typeof HOME_WIDGETS)[number];
-export type HomeZone = 'top' | 'main' | 'side';
-export const HOME_WIDGET_ZONE: Record<HomeWidget, HomeZone> = {
-  metrics: 'top',
-  actions: 'top',
-  'needs-you': 'main',
-  recent: 'main',
-  activity: 'side',
-  agents: 'side',
+export const DEFAULT_HOME_WIDGETS: readonly HomeWidget[] = HOME_WIDGETS.filter((w) => w !== 'agents');
+
+export const HOME_SIZES = ['compact', 'wide', 'tall'] as const;
+export type HomeSize = (typeof HOME_SIZES)[number];
+export const DEFAULT_HOME_SIZES: Record<HomeWidget, HomeSize> = {
+  'needs-you': 'wide',
+  recent: 'tall',
+  starred: 'compact',
+  actions: 'compact',
+  metrics: 'wide',
+  activity: 'compact',
+  agents: 'compact',
 };
 
 export function isHomeWidget(value: unknown): value is HomeWidget {
@@ -1948,7 +1946,7 @@ export function isHomeWidget(value: unknown): value is HomeWidget {
 
 /** The stored column read back: anything but a list is the default; unknown keys and repeats drop. */
 export function homeLayoutOf(stored: unknown): HomeWidget[] {
-  if (!Array.isArray(stored)) return [...HOME_WIDGETS];
+  if (!Array.isArray(stored)) return [...DEFAULT_HOME_WIDGETS];
   return [...new Set(stored.filter(isHomeWidget))];
 }
 
@@ -2011,11 +2009,11 @@ export interface HomeAgentRun {
 // GET /v1/workspaces/:id/home
 export interface HomeResponse {
   workspaceId: string;
-  /** The workspace's layout, the shown widgets in order: what Customize edits. */
+  /** The workspace default, in display order. */
   layout: HomeWidget[];
   /** False while the workspace uses the built-in layout. */
   custom: boolean;
-  /** What this caller sees, in order: the layout minus widgets they may not read. */
+  /** Requested widgets (defaulting to the workspace layout) the caller may read. */
   widgets: HomeWidget[];
   metrics?: HomeMetrics;
   needsYou?: HomeNeedsYou;

@@ -27,10 +27,10 @@ const LIST_LIMIT = 5;
 const ACTIVITY_LIMIT = 8;
 
 /**
- * The workspace home (#1243): one read for the widgets the workspace shows.
+ * The workspace home (#1243): one scoped read for a default or requested set.
  *
  * Every widget is an existing read under the caller's scope, asked only when
- * the widget is in the layout; nothing is stored but the layout. A guest gets
+ * selected. Personal layout overrides stay in the browser. A guest gets
  * what their routes would give them (pages, activity, their inbox) and none of
  * what refuses guests (merge requests, agent runs, health, analytics).
  */
@@ -66,12 +66,13 @@ export class HomeService {
     return this.layout(workspaceId);
   }
 
-  async get(scope: AccessScope, principal: Principal): Promise<HomeResponse> {
+  async get(scope: AccessScope, principal: Principal, requested?: string[]): Promise<HomeResponse> {
     const { workspaceId } = scope;
     const [{ layout, custom }, disabled] = await Promise.all([this.layout(workspaceId), this.features.disabled(workspaceId)]);
     const on = (f: WorkspaceFeature) => !disabled.includes(f) && !this.features.unavailable().includes(f);
     const member = !scope.guest;
-    const widgets = layout.filter((w) => member || w !== 'agents');
+    const selected = requested === undefined ? layout : homeLayoutOf(requested);
+    const widgets = selected.filter((w) => member || w !== 'agents');
     const has = (w: HomeWidget) => widgets.includes(w);
     const listed: Prisma.DocumentWhereInput = { workspaceId, ...LISTED_PAGE, AND: [visibilityWhere(scope)] };
 

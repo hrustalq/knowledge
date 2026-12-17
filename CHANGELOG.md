@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- **Arrange Home for yourself.** Resize, swap or hide widgets and star pages
+  for quick access. Preferences stay in this browser for each workspace.
+  Home now opens with reviews, unread notifications and recent pages.
+  Activity rows adapt to the width of the feed.
 - **Resolve merge conflicts one at a time.** Compare highlighted changes,
   keep either version or both, and edit the result in context. Jump to the
   next unresolved conflict or open the full Markdown page before updating

@@ -74,12 +74,13 @@
   "home": {
     "title": "Home",
     "widget": {
-      "metrics": "Key numbers",
+      "metrics": "Workspace overview",
       "actions": "Quick actions",
       "needsYou": "Needs you",
       "recent": "Recent pages",
       "activity": "Activity",
-      "agents": "Running agents"
+      "agents": "Running agents",
+      "starred": "Starred pages"
     },
     "metrics": {
       "pages": "Pages",
@@ -100,11 +101,10 @@
       "workflow": "Start a workflow"
     },
     "needsYou": {
-      "empty": "Nothing waits on you: no reviews, no unread notifications.",
       "reviews": "Your reviews",
-      "allReviews": "All {n}",
-      "unread": "Unread",
-      "inbox": "Inbox | Inbox ({n}) | Inbox ({n})",
+      "unread": "Unread notifications",
+      "noReviews": "No reviews waiting.",
+      "noUnread": "You’re up to date.",
       "untitled": "Notification"
     },
     "activity": {
@@ -124,19 +124,33 @@
     "customize": {
       "start": "Customize",
       "reset": "Reset to default",
-      "saved": "Home layout saved for everyone in this workspace",
-      "hint": "Choose which widgets everyone in this workspace sees, and their order. Members only see the widgets they have access to.",
-      "hidden": "(hidden)",
-      "show": "Show",
-      "hide": "Hide",
-      "moveUp": "Move {name} up",
-      "moveDown": "Move {name} down",
-      "afterSave": "Appears once you save.",
+      "saved": "Home layout saved in this browser",
+      "hint": "Drag a grip onto another widget, or select two grips to swap. Changes apply only to you in this browser.",
       "hideNamed": "Hide {name}",
       "showNamed": "Show {name}",
-      "moved": "{name} moved to {n} of {total}",
       "nowShown": "{name} shown",
-      "nowHidden": "{name} hidden"
+      "nowHidden": "{name} hidden",
+      "resetDone": "Default layout restored. Save to keep it.",
+      "failed": "Couldn’t save. Allow site storage and try again.",
+      "size": "Size of {name}",
+      "compact": "Compact",
+      "wide": "Wide",
+      "tall": "Tall",
+      "swap": "Swap {name}",
+      "picked": "Select another grip to swap with {name}. Press Escape to cancel.",
+      "swapped": "{first} and {second} swapped",
+      "empty": "No widgets visible. Use Customize to add widgets."
+    },
+    "starred": {
+      "local": "Starred pages are saved in this browser.",
+      "add": "Star {name}",
+      "remove": "Unstar {name}",
+      "added": "Page starred",
+      "removed": "Star removed",
+      "search": "Find a page to star",
+      "empty": "Select the star beside a page to keep it here.",
+      "none": "No matching pages.",
+      "failed": "Couldn’t load pages."
     }
   },
   "nav": {

@@ -13,18 +13,18 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <p v-if="data.runs.length === 0" class="rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground">
+  <p v-if="data.runs.length === 0" class="px-4 py-4 text-sm text-muted-foreground">
     {{ data.queued ? t('home.agents.onlyQueued', { n: data.queued }, data.queued) : t('home.agents.empty') }}
   </p>
-  <div v-else class="rounded-xl border bg-card">
-    <ul class="divide-y">
+  <div v-else>
+    <ul class="grid divide-y @lg:grid-cols-2">
       <li v-for="run in data.runs" :key="run.id" class="flex items-center gap-2 px-4 py-2.5 text-sm">
         <Bot class="size-3.5 shrink-0 text-panel-important-ink" aria-hidden="true" />
         <RouterLink :to="`/agents/runs/${run.id}`" class="min-w-0 flex-1 hover:underline outline-none focus-visible:ring-3 focus-visible:ring-ring rounded-sm">
           <span class="block truncate font-medium">{{ run.agentName }}</span>
           <span v-if="run.stage" class="block truncate text-xs text-muted-foreground">{{ labelFor(t, 'ai.runs.stage', run.stage) }}</span>
         </RouterLink>
-        <span class="shrink-0 text-xs text-muted-foreground">{{ relativeTime(run.startedAt) }}</span>
+        <time :datetime="run.startedAt" data-allow-mismatch="text" class="shrink-0 text-xs text-muted-foreground">{{ relativeTime(run.startedAt) }}</time>
       </li>
     </ul>
     <p v-if="data.queued" class="border-t px-4 py-2 text-xs text-muted-foreground">

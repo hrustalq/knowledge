@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The home's numbers (#1243): one hairline strip, each cell a link to the list
+// The home's numbers (#1243): one list, each cell a link to the list
 // that number counts. A metric the caller may not see is absent, not a zero.
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -72,28 +72,21 @@ const cells = computed<Cell[]>(() => {
 </script>
 
 <template>
-  <!-- Hairlines are the 1px gaps over the border colour (the Hairline Rule): no
-       card per number. Below `lg` two up, and an odd last cell takes the row. -->
-  <ul
-    class="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border lg:grid-cols-[repeat(var(--cells),minmax(0,1fr))]"
-    :style="{ '--cells': cells.length }"
-  >
-    <li
-      v-for="(cell, i) in cells"
-      :key="cell.key"
-      :class="cells.length % 2 === 1 && i === cells.length - 1 ? 'col-span-2 lg:col-span-1' : ''"
-    >
+  <ul class="grid min-h-full auto-rows-fr @lg:grid-cols-2">
+    <li v-for="cell in cells" :key="cell.key">
       <RouterLink
         :to="cell.to"
-        class="group flex h-full flex-col gap-0.5 bg-card px-4 py-2.5 sm:gap-1 sm:py-3 transition-colors outline-none hover:bg-accent/40 focus-visible:relative focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset"
+        :title="cell.hint"
+        class="flex h-full min-h-9 items-center gap-2 px-4 text-sm outline-none hover:bg-accent/50 focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <span v-if="cell.mark" :class="[VERIFICATION_MARK_CLASS, cell.mark]" aria-hidden="true" />
-          {{ cell.label }}
+        <span class="flex min-w-0 flex-col">
+          <span class="flex items-center gap-2">
+            <span v-if="cell.mark" :class="[VERIFICATION_MARK_CLASS, cell.mark]" aria-hidden="true" />
+            {{ cell.label }}
+          </span>
+          <span class="sr-only text-xs text-muted-foreground @lg:not-sr-only in-[[data-size=tall]]:not-sr-only">{{ cell.hint }}</span>
         </span>
-        <!-- A deliberate step past the UI ramp: the value is the cell's whole point. Smaller on a phone, so the strip leaves room above the fold. -->
-        <span class="text-xl font-semibold tracking-tight tabular-nums sm:text-2xl" :class="cell.warn ? 'text-panel-warning-ink' : ''">{{ cell.value }}</span>
-        <span class="hidden text-caption text-muted-foreground group-hover:text-foreground sm:block">{{ cell.hint }}</span>
+        <span class="ml-auto font-semibold tabular-nums @lg:text-lg" :class="cell.warn ? 'text-panel-warning-ink' : ''">{{ cell.value }}</span>
       </RouterLink>
     </li>
   </ul>

@@ -23,7 +23,7 @@ import { documentDetailQuery } from '@/entities/document'
 import { useProjectsStore } from '@/stores/projects'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
-import { CircleHelp, CornerDownLeft, FileText, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, X } from 'lucide-vue-next'
+import { CircleHelp, CornerDownLeft, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
 import type { AssistantChatAttachment, AssistantChatMode } from '@knowledge/contracts'
 import { ASSISTANT_MESSAGE_MAX_CHARS } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
@@ -450,52 +450,53 @@ function send() {
             @keydown="onKeydown"
           />
 
-          <!-- Wraps rather than overflows: in the editor's 24rem panel the mode
-               switch and send drop to a second line instead of off the edge. -->
+          <!-- In a narrow pane, keep attachments together above the model and send controls. -->
           <div class="flex flex-wrap items-center gap-1 px-2 pb-2">
             <TooltipProvider :delay-duration="400">
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    type="button"
-                    :disabled="attachments.length >= MAX_ATTACHMENTS"
-                    :aria-label="t('chat.attachTextFile')"
-                    @click="openFileDialog()"
-                  >
-                    <Paperclip class="size-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {{
-                    attachments.length >= MAX_ATTACHMENTS
-                      ? t('chat.attachLimit', { n: MAX_ATTACHMENTS })
-                      : t('chat.attachTextFileToMessage')
-                  }}
-                </TooltipContent>
-              </Tooltip>
+              <div class="flex flex-wrap items-center gap-1 @max-xl:basis-full">
+                <Tooltip>
+                  <TooltipTrigger as-child>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      type="button"
+                      :disabled="attachments.length >= MAX_ATTACHMENTS"
+                      :aria-label="t('chat.attachTextFile')"
+                      @click="openFileDialog()"
+                    >
+                      <Paperclip class="size-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {{
+                      attachments.length >= MAX_ATTACHMENTS
+                        ? t('chat.attachLimit', { n: MAX_ATTACHMENTS })
+                        : t('chat.attachTextFileToMessage')
+                    }}
+                  </TooltipContent>
+                </Tooltip>
 
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-haspopup="dialog"
-                    :aria-label="t('chat.slash.help')"
-                    @click="menuEl?.toggleHelp()"
-                  >
-                    <CircleHelp class="size-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{{ t('chat.slash.help') }}</TooltipContent>
-              </Tooltip>
-              <DocumentPickerWidget v-model="appliedDocs" />
+                <Tooltip>
+                  <TooltipTrigger as-child>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-haspopup="dialog"
+                      :aria-label="t('chat.slash.help')"
+                      @click="menuEl?.toggleHelp()"
+                    >
+                      <CircleHelp class="size-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{{ t('chat.slash.help') }}</TooltipContent>
+                </Tooltip>
+                <DocumentPickerWidget v-model="appliedDocs" />
 
-              <SkillPicker v-model="skillIds" :skills="skills" />
-              <LevelPicker ref="levelPicker" v-model="level" :project-id="pageProject" />
-              <AgentPicker v-model="agentKey" :level-agent="levelPicker?.levelAgent ?? null" />
+                <SkillPicker v-model="skillIds" :skills="skills" />
+                <LevelPicker ref="levelPicker" v-model="level" :project-id="pageProject" />
+                <AgentPicker v-model="agentKey" :level-agent="levelPicker?.levelAgent ?? null" />
+              </div>
 
               <ModelPicker />
               <ContextDonut
@@ -504,27 +505,10 @@ function send() {
                 :live="!!assistant.live?.context && !assistant.live.stopped"
               />
 
-              <Tooltip v-if="voiceSupported">
-                <TooltipTrigger as-child>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    type="button"
-                    :class="isListening ? 'text-primary' : ''"
-                    :aria-label="isListening ? t('chat.stopDictation') : t('chat.dictateMessage')"
-                    @click="toggleVoice()"
-                  >
-                    <Mic v-if="!isListening" class="size-4" />
-                    <MicOff v-else class="size-4 animate-pulse" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{{ isListening ? t('chat.stopDictation') : t('chat.dictate') }}</TooltipContent>
-              </Tooltip>
-
               <!-- Ask / Agent: the one control that changes what the assistant
                    is allowed to do, so it names the consequence, not itself. -->
               <div
-                class="ml-1 inline-flex rounded-md border bg-muted/60 p-0.5 text-caption"
+                class="inline-flex shrink-0 rounded-md border bg-muted/60 p-0.5 text-caption"
                 role="radiogroup"
                 :aria-label="t('chat.assistantMode')"
               >
@@ -534,11 +518,13 @@ function send() {
                       type="button"
                       role="radio"
                       :aria-checked="mode === 'ask'"
-                      class="rounded-sm px-2.5 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                      :aria-label="t('chat.modeAsk')"
+                      class="grid h-7 min-w-8 place-items-center rounded-sm px-2 @xl:px-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
                       :class="mode === 'ask' ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
                       @click="mode = 'ask'"
                     >
-                      {{ t('chat.modeAsk') }}
+                      <MessageCircleQuestion class="size-4 @xl:hidden" aria-hidden="true" />
+                      <span class="hidden @xl:inline">{{ t('chat.modeAsk') }}</span>
                     </button>
                   </TooltipTrigger>
                   <TooltipContent>{{ t('chat.askModeHint') }}</TooltipContent>
@@ -550,11 +536,13 @@ function send() {
                       role="radio"
                       :aria-checked="mode === 'agent'"
                       :disabled="!canEdit"
-                      class="rounded-sm px-2.5 py-1 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-50"
+                      :aria-label="t('chat.modeAgent')"
+                      class="grid h-7 min-w-8 place-items-center rounded-sm px-2 @xl:px-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-50"
                       :class="mode === 'agent' ? 'bg-primary font-medium text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
                       @click="mode = 'agent'"
                     >
-                      {{ t('chat.modeAgent') }}
+                      <WandSparkles class="size-4 @xl:hidden" aria-hidden="true" />
+                      <span class="hidden @xl:inline">{{ t('chat.modeAgent') }}</span>
                     </button>
                   </TooltipTrigger>
                   <TooltipContent>
@@ -572,43 +560,61 @@ function send() {
                  limit is visible while there is still time to act on it. -->
             <span
               v-if="showCount"
-              class="ml-auto pr-1 text-caption tabular-nums"
+              class="pr-1 text-caption tabular-nums"
               :class="tooLong ? 'text-destructive' : 'text-muted-foreground'"
             >
               {{ formatNumber(draft.length) }} / {{ formatNumber(ASSISTANT_MESSAGE_MAX_CHARS) }}
             </span>
 
             <span
-              class="hidden items-center gap-1 pr-1 text-caption text-muted-foreground @lg:inline-flex"
-              :class="showCount ? '' : 'ml-auto'"
+              class="hidden items-center gap-1 pr-1 text-caption text-muted-foreground @3xl:inline-flex"
             >
               <CornerDownLeft class="size-3" />
               {{ t('chat.toSend') }}
             </span>
 
-            <!-- Send becomes Stop mid-turn: same position, so interrupting is
-                 where your hand already is instead of a second control. -->
-            <Button
-              v-if="sending"
-              type="button"
-              size="icon-sm"
-              class="ml-auto @lg:ml-0"
-              variant="outline"
-              :aria-label="t('chat.stopGenerating')"
-              @click="emit('stop')"
-            >
-              <Square class="size-3 fill-current" />
-            </Button>
-            <Button
-              v-else
-              type="submit"
-              size="icon-sm"
-              class="ml-auto @lg:ml-0"
-              :disabled="!canSend"
-              :aria-label="t('chat.sendMessage')"
-            >
-              <SendHorizontal class="size-4" />
-            </Button>
+            <div class="ml-auto inline-flex shrink-0 items-center gap-1">
+              <TooltipProvider :delay-duration="400">
+                <Tooltip v-if="voiceSupported">
+                  <TooltipTrigger as-child>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      type="button"
+                      :class="{ 'bg-primary/10 text-primary': isListening }"
+                      :aria-pressed="isListening"
+                      :aria-label="isListening ? t('chat.stopDictation') : t('chat.dictateMessage')"
+                      @click="toggleVoice()"
+                    >
+                      <Mic v-if="!isListening" class="size-4" />
+                      <MicOff v-else class="size-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>{{ isListening ? t('chat.stopDictation') : t('chat.dictate') }}</TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+              <!-- Send becomes Stop mid-turn: same position, so interrupting is
+                   where your hand already is instead of a second control. -->
+              <Button
+                v-if="sending"
+                type="button"
+                size="icon-sm"
+                variant="outline"
+                :aria-label="t('chat.stopGenerating')"
+                @click="emit('stop')"
+              >
+                <Square class="size-3 fill-current" />
+              </Button>
+              <Button
+                v-else
+                type="submit"
+                size="icon-sm"
+                :disabled="!canSend"
+                :aria-label="t('chat.sendMessage')"
+              >
+                <SendHorizontal class="size-4" />
+              </Button>
+            </div>
           </div>
         </form>
       </div>

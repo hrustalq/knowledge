@@ -117,11 +117,13 @@ by `A2uiActionDto` (`apps/api/src/assistant/assistant.dto.ts`) on the existing
 
 ### Merge request review
 
-`{"id":"root","component":"MergeRequest","number":42}` displays the live
-review for `!42`. The proposal and review tools create a separate `mr-42`
-surface so several requests can coexist alongside a form. The web app
-resolves the number in the active workspace and loads the diff and
-permissions. The card sends human clicks directly to the existing approval
+Proposal, lookup and conflict resolution tools appear in the tool log.
+When inviting someone to inspect, approve or merge a request, the assistant
+can send `{"id":"root","component":"MergeRequest","number":42}` on the
+thread's A2UI surface. The web app skips legacy tool-generated surfaces
+such as `mr-42`. It resolves the number in the active workspace and shows
+a single review row. Opening the popover loads the diff and permissions.
+The card sends human clicks directly to the existing approval
 and merge endpoints. Model-supplied actions cannot cast a vote.
 
 ## Limits and deliberate choices

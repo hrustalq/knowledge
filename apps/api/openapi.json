@@ -23822,6 +23822,15 @@
             }
           },
           {
+            "name": "widgets",
+            "required": false,
+            "in": "query",
+            "description": "Comma-separated widget keys for a personal grid. Does not change the workspace layout.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "Accept-Language",
             "in": "header",
             "required": false,
@@ -52936,7 +52945,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.70.1",
+    "version": "0.71.0",
     "contact": {}
   },
   "tags": [],
@@ -57716,10 +57725,11 @@
             "items": {
               "type": "string",
               "enum": [
-                "metrics",
-                "actions",
                 "needs-you",
                 "recent",
+                "starred",
+                "actions",
+                "metrics",
                 "activity",
                 "agents"
               ]
@@ -80244,10 +80254,11 @@
       "HomeWidget": {
         "type": "string",
         "enum": [
-          "metrics",
-          "actions",
           "needs-you",
           "recent",
+          "starred",
+          "actions",
+          "metrics",
           "activity",
           "agents"
         ]

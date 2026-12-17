@@ -17,6 +17,7 @@ const FLAGS: Record<string, FlagKind> = {
   skill: 'string',
   kit: 'string',
   auth: 'string',
+  'sign-in': 'string',
   'api-key': 'string',
   yes: 'boolean',
   'dry-run': 'boolean',
@@ -85,6 +86,7 @@ export interface Flags {
   skill?: string;
   kit?: string;
   auth?: string;
+  signIn?: string;
   apiKey?: string;
   yes?: boolean;
   dryRun?: boolean;
@@ -149,54 +151,44 @@ const SHORT: Record<string, string> = { h: 'help', v: 'version', y: 'yes' };
 export function parseArgs(argv: readonly string[]): Parsed {
   const flags: Flags = {};
   const positionals: string[] = [];
-  let command: string | null = null;
+  const values = flags as Record<string, unknown>;
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]!;
+    if (token === '--') {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
     if (!token.startsWith('-') || token === '-') {
-      if (command === null) command = token;
-      else positionals.push(token);
+      positionals.push(token);
       continue;
     }
     if (!token.startsWith('--')) {
-      const name = SHORT[token.slice(1)];
-      if (!name) throw new CliError(`unknown flag: ${token}`, 2);
-      setFlag(flags, name, 'boolean', true);
+      const short = token.slice(1);
+      if (!Object.hasOwn(SHORT, short)) throw new CliError(`unknown flag: ${token}`, 2);
+      values[SHORT[short]!] = true;
       continue;
     }
     const eq = token.indexOf('=');
-    const name = (eq === -1 ? token.slice(2) : token.slice(2, eq)).replace(/\./g, '-');
+    const name = token.slice(2, eq === -1 ? undefined : eq).replace(/\./g, '-');
+    if (!Object.hasOwn(FLAGS, name)) throw new CliError(`unknown flag: --${name}`, 2);
     const kind = FLAGS[name];
-    if (!kind) throw new CliError(`unknown flag: --${name}`, 2);
+    const key = camel(name);
     if (kind === 'boolean') {
-      setFlag(flags, name, kind, eq === -1 ? true : token.slice(eq + 1) !== 'false');
+      values[key] = eq === -1 ? true : parseBoolFlag(token.slice(eq + 1), name);
       continue;
     }
-    let value: string;
-    if (eq !== -1) value = token.slice(eq + 1);
-    else {
-      const next = argv[i + 1];
-      if (next === undefined || next.startsWith('--')) throw new CliError(`--${name} needs a value`, 2);
-      value = next;
-      i++;
+    const value = eq === -1 ? argv[++i] : token.slice(eq + 1);
+    if (!value?.trim() || (eq === -1 && /^-(?:-|[a-z])/i.test(value))) {
+      throw new CliError(`--${name} needs a value`, 2);
     }
     if (kind === 'multi') {
-      for (const part of value.split(',')) {
-        if (part.trim()) pushMulti(flags, name, part.trim());
-      }
-    } else setFlag(flags, name, kind, value);
+      const parts = value.split(',').map((part) => part.trim());
+      if (parts.includes('')) throw new CliError(`--${name} needs a value`, 2);
+      const list = (values[key] ??= []) as string[];
+      list.push(...parts);
+    } else values[key] = value;
   }
-  return { command, positionals, flags };
-}
-
-function setFlag(flags: Flags, name: string, _kind: FlagKind, value: unknown): void {
-  (flags as Record<string, unknown>)[camel(name)] = value;
-}
-
-function pushMulti(flags: Flags, name: string, value: string): void {
-  const key = camel(name);
-  const list = ((flags as Record<string, unknown>)[key] as string[] | undefined) ?? [];
-  list.push(value);
-  (flags as Record<string, unknown>)[key] = list;
+  return { command: positionals.shift() ?? null, positionals, flags };
 }
 
 function camel(name: string): string {

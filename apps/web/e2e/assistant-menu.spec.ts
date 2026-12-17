@@ -10,7 +10,7 @@ const skills = [
   { id: 'other', name: 'Foreign skill', enabled: true, projectId: id },
 ]
 
-async function open(page: Page, language = 'en') {
+async function open(page: Page, language = 'en', agents = [{ key: 'auditor', name: 'Auditor' }]) {
   await page.context().addCookies([{ name: 'kn_lang', value: language, url: test.info().project.use.baseURL! }])
   const thread = { id, title: 'Commands', modelId: null, documentId: doc, level: null, updatedAt: new Date().toISOString() }
   await page.route('**/v1/assistant/threads**', (route) => {
@@ -19,7 +19,7 @@ async function open(page: Page, language = 'en') {
     return route.fulfill({ json: detail ? { thread, messages: [] } : { threads: [thread], nextCursor: null } })
   })
   await page.route('**/v1/ai/skills?*', (route) => route.fulfill({ json: { skills } }))
-  await page.route('**/v1/ai/agents/choices?*', (route) => route.fulfill({ json: { agents: [{ key: 'auditor', name: 'Auditor' }] } }))
+  await page.route('**/v1/ai/agents/choices?*', (route) => route.fulfill({ json: { agents } }))
   await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }] } }))
   await page.route('**/v1/documents/' + doc + '*', (route) => route.fulfill({ json: { document: { documentId: doc, projectId } } }))
   await page.route('**/v1/documents?*', (route) => route.fulfill({ json: { items: [{ documentId: doc, title: 'Run book' }], nextCursor: null } }))
@@ -120,4 +120,40 @@ test('Russian menu and help fit a narrow pane', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Команды и сочетания клавиш' })
   await expect(dialog).toBeInViewport()
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
+test('compact agent search keeps the draft, scrolls the roster and sends the selected key', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  const agents = Array.from({ length: 40 }, (_, i) => ({ key: 'editor-' + i, name: 'Editor ' + i }))
+  const input = await open(page, 'en', agents)
+  await input.fill('Keep this draft')
+  const trigger = page.getByRole('button', { name: 'Agent: Default' })
+  await expect(trigger).toHaveText('', { useInnerText: true })
+  await expect(page.getByRole('radio', { name: 'Ask' })).toHaveText('', { useInnerText: true })
+  await trigger.press('ArrowDown')
+  const search = page.getByRole('combobox', { name: 'Search agents' })
+  await expect(search).toBeFocused()
+  const list = page.getByRole('listbox', { name: 'Agent: Default' })
+  await expect(list.getByRole('option')).toHaveCount(42)
+  expect((await list.boundingBox())!.height).toBeLessThanOrEqual(288)
+  await search.press('End')
+  await expect(list.getByRole('option', { name: 'Editor 39' })).toBeInViewport()
+  await expect(search).toBeInViewport()
+  await search.fill('missing agent')
+  await expect(list).toContainText('No matching agents')
+  await search.press('Enter')
+  await expect(input).toHaveValue('Keep this draft')
+  await search.fill('EDITOR 39')
+  await expect(list.getByRole('option')).toHaveCount(1)
+  await search.press('Enter')
+  await expect(page.getByRole('button', { name: 'Agent: Editor 39' })).toBeFocused()
+  const mic = page.getByRole('button', { name: 'Dictate a message' })
+  const send = page.getByRole('button', { name: 'Send message' })
+  const micBox = (await mic.boundingBox())!
+  const sendBox = (await send.boundingBox())!
+  expect(micBox.y).toBe(sendBox.y)
+  expect(sendBox.x - micBox.x - micBox.width).toBeCloseTo(4)
+  const request = page.waitForRequest('**/messages/stream')
+  await send.click()
+  expect((await request).postDataJSON()).toMatchObject({ content: 'Keep this draft', agentKey: 'editor-39' })
 })

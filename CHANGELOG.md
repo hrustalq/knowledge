@@ -13,6 +13,36 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.72.0] — 2026-12-18
+
+### Changed
+
+- **Arrange Home for yourself.** Resize, swap or hide widgets and star pages
+  for quick access. Preferences stay in this browser for each workspace.
+  Home now opens with reviews, unread notifications and recent pages.
+  Activity rows adapt to the width of the feed.
+- **Resolve merge conflicts one at a time.** Compare highlighted changes,
+  keep either version or both, and edit the result in context. Jump to the
+  next unresolved conflict or open the full Markdown page before updating
+  the branch.
+- **Review merge requests in a compact chat row.** Lookups stay in the tool
+  log. When the assistant offers a review, hover over the row or open it to
+  see changes, approve or merge.
+- **Search agents in a scrollable picker.** Narrow chat panes show icons for
+  agent selection, mode and context usage. Token counts use `k` throughout
+  the context display. The microphone sits beside Send.
+
+### Fixed
+
+- **CLI setup respects explicit answers.** `knowledge init` skips questions
+  you already answered with flags and passes the workspace to browser sign-in.
+  Invalid flags fail before setup contacts the server. A dry run no longer
+  creates a workspace key. (#1814)
+- **Connect AI keeps your setup choices.** You can change your mind about
+  capture hooks and switch sign-in methods without copying a stale key.
+  Browser sign-in opens the CLI key form directly. The installed clients
+  use the sign-in method shown in the wizard. (#1815)
+
 ## [0.71.0] — 2026-12-17
 
 ### Added
@@ -169,7 +199,7 @@ in the pull request that introduces them — see
   that carries it, the package must be published once by hand and its trusted publisher configured on
   npmjs.com for `hrustalq/knowledge` + workflow `deploy.yml` — the one-time bootstrap, and the 2-day expiry
   of a freshly added publisher, are in
-  [CONTRIBUTING.md](CONTRIBUTING.md#publishing-knowledgecli-to-npm). The release PR also bumps
+  [CONTRIBUTING.md](CONTRIBUTING.md#publishing-hrustalqknowledge-cli-to-npm). The release PR also bumps
   `packages/cli/package.json` beside `PRODUCT_VERSION`. (#1781)
 
 ## [0.69.0] — 2026-12-16
@@ -9506,7 +9536,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.71.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.72.0...HEAD
+[0.72.0]: https://github.com/hrustalq/knowledge/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/hrustalq/knowledge/compare/v0.70.1...v0.71.0
 [0.70.1]: https://github.com/hrustalq/knowledge/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/hrustalq/knowledge/compare/v0.69.0...v0.70.0

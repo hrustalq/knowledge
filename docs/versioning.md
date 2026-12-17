@@ -6,8 +6,7 @@ what it does _not_.
 
 ## One version, not seven
 
-Every package in this repo is `private: true` and nothing is published to a
-registry, so per-package semver would be bookkeeping nobody reads. `@knowledge/api`,
+Internal packages are private and share the platform release cycle. `@knowledge/api`,
 `@knowledge/web`, `@knowledge/contracts`, `@knowledge/workflow`,
 `@knowledge/observability` and `@knowledge/tsconfig` stay at `0.0.0` **on purpose**
 — they are internal modules of one deployable, not distributable libraries.
@@ -22,7 +21,7 @@ publishing with provenance. `CLI_VERSION` is stamped from `packages/cli/package.
 at build, so `--version` reports the number the tag promised. The one-time
 bootstrap — npm needs the package to exist before a trusted publisher can be
 configured for it — is in
-[CONTRIBUTING.md](../CONTRIBUTING.md#publishing-knowledgecli-to-npm).
+[CONTRIBUTING.md](../CONTRIBUTING.md#publishing-hrustalqknowledge-cli-to-npm).
 
 The version that means something is the **product version**, and it lives in the
 git tag `vX.Y.Z`. Nothing else is authoritative.

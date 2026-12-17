@@ -2,6 +2,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { spawn } from 'node:child_process';
 import * as readline from 'node:readline';
+import type { ApiKeyScope } from '@knowledge/contracts';
 import type { Profile } from './config.js';
 import { CliError } from './errors.js';
 
@@ -23,6 +24,7 @@ export interface AuthOptions {
   env: NodeJS.ProcessEnv;
   url: string;
   workspaceId?: string | null;
+  keyScope?: ApiKeyScope;
   /** A terminal that can answer a prompt; false under `--yes`, `--json` or a pipe. */
   interactive: boolean;
   promptKey?: (hint: string) => Promise<string>;
@@ -52,6 +54,7 @@ export async function resolveAuth(opts: AuthOptions): Promise<AuthResult> {
       if (!opts.interactive) throw new CliError('--auth browser needs an interactive terminal (or use --auth env / --api-key)');
       const key = await browserHandshake({
         url: opts.url,
+        ...(opts.keyScope ? { keyScope: opts.keyScope } : {}),
         ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}),
         ...(opts.log ? { log: opts.log } : {}),
         ...(opts.open ? { open: opts.open } : {}),
@@ -89,6 +92,7 @@ export interface BrowserAuthOptions {
   /** The deployment root, e.g. `https://knowledge.hrustalq.dev`. */
   url: string;
   workspaceId?: string;
+  keyScope?: ApiKeyScope;
   timeoutMs?: number;
   log?: (line: string) => void;
   open?: (url: string) => void;
@@ -163,6 +167,7 @@ export async function browserHandshake(opts: BrowserAuthOptions): Promise<string
   const { port } = server.address() as AddressInfo;
   target.searchParams.set('cli_callback', `http://127.0.0.1:${port}/callback`);
   if (opts.workspaceId) target.searchParams.set('workspace', opts.workspaceId);
+  if (opts.keyScope) target.searchParams.set('scope', opts.keyScope);
   const signInUrl = target.toString();
   log(`Open this page to sign in: ${signInUrl}`);
   open(signInUrl);

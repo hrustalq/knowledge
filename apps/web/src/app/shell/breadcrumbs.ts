@@ -47,6 +47,7 @@ export interface Crumb {
  * not a reason to have no crumb; it is the reason the crumb is one item.
  */
 const STATIC: Record<string, string> = {
+  '/': 'nav.home',
   '/search': 'nav.search',
   '/merge-requests': 'nav.mergeRequests',
   '/workflows': 'nav.workflows',

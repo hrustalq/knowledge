@@ -59,11 +59,9 @@ describe('Assistant Chat propose_update', () => {
     const pages = [{ documentId: first.documentId, title: 'One' }, { documentId: second.documentId, title: 'Two' }];
     expect(result.ok).toBe(true);
     expect(result.sources).toEqual(pages);
-    expect(result.uiBlock).toMatchObject({
-      component: 'a2ui', messages: [{ createSurface: { components: [{ component: 'MergeRequest', number: 42 }] } }],
-    });
+    expect(result.uiBlock).toBeUndefined();
     const reply = JSON.parse(result.content);
-    expect(reply).toMatchObject({ mergeRequestId: 'mr', pages, branch: expect.stringMatching(/^assistant\//) });
+    expect(reply).toMatchObject({ mergeRequestId: 'mr', number: 42, pages, branch: expect.stringMatching(/^assistant\//) });
     expect(withTransaction).toHaveBeenCalledTimes(1);
     expect(documents.createBranch).toHaveBeenCalledTimes(2);
     expect(documents.writeRevision).toHaveBeenCalledTimes(2);

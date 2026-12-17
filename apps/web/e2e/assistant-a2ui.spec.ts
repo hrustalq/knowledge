@@ -241,11 +241,23 @@ const mr = {
   approvedBy: [] as string[], reviewers: [], threadStats: { total: 3, unresolved: 1 },
 }
 const review = {
-  component: 'a2ui', surfaceId: 'mr-42',
-  messages: [{ version: '1.0', createSurface: { catalogId: CATALOG, surfaceId: 'mr-42', components: [
+  component: 'a2ui', surfaceId: THREAD_ID,
+  messages: [{ version: '1.0', createSurface: { catalogId: CATALOG, surfaceId: THREAD_ID, components: [
     { id: 'root', component: 'MergeRequest', number: 42 },
   ] } }],
 }
+
+test('a saved automatic MR lookup leaves only its normal tool receipt', async ({ page }) => {
+  const turn = {
+    ...messages[1],
+    toolCalls: [{ tool: 'read_merge_request', label: '!42', ok: true }],
+    uiBlocks: [{ ...review, surfaceId: 'mr-42' }],
+  }
+  await openThread(page, [messages[0], turn])
+  await expect(page.getByText('Read a merge request', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /!42/ })).toHaveCount(0)
+  await expect(page.getByText('This merge request is unavailable in this workspace.')).toHaveCount(0)
+})
 
 for (const width of [1280, 390]) {
   test(`review !42 and approve a multi-page change in chat at ${width}px`, async ({ page }) => {
@@ -284,7 +296,21 @@ for (const width of [1280, 390]) {
       { ...messages[1], uiBlocks: [review] },
     ])
     await expect(page.getByRole('link', { name: '!42', exact: true })).toHaveAttribute('href', '/merge-requests/42')
-    await expect(page.getByText('Mergeable', { exact: true })).toBeVisible()
+    const row = page.getByRole('button', { name: /!42 Update/ })
+    await expect(row).toBeVisible()
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(48)
+    await expect(surfaceButton(page, 'Approve')).toHaveCount(0)
+    const panel = page.getByRole('dialog', { name: /!42 Update/ })
+    if (width === 1280) {
+      await row.hover()
+      await expect(panel).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(panel).toBeHidden()
+      await row.press('Enter')
+    } else {
+      await row.click()
+    }
+    await expect(panel.getByText('Mergeable', { exact: true })).toBeVisible()
     await page.locator('summary').filter({ hasText: 'Policy' }).click()
     await expect(page.getByText('New Policy', { exact: false })).toBeVisible()
     const card = page.locator('article').filter({ hasText: mr.title }).last()
@@ -296,7 +322,10 @@ for (const width of [1280, 390]) {
     await surfaceButton(page, 'Approve').click()
     await expect(surfaceButton(page, 'Approved ✓')).toBeDisabled()
     await surfaceButton(page, 'Merge').click()
-    await expect(page.getByText('Merged', { exact: true })).toBeVisible()
+    await expect(panel.getByText('Merged', { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(row).toBeFocused()
+    await expect(row).toContainText('Merged')
     expect(writes).toEqual(['approve', 'merge'])
     request.status = 'open'
     await page.goto('/merge-requests')

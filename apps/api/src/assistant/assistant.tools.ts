@@ -53,7 +53,7 @@ import { readPromptFields } from './prompt-fields.js';
 import { HANDOFF_TARGETS } from '../agents/agent-capabilities.js';
 import { UUID_RE, mergeRequestNumber } from '@knowledge/contracts';
 import { wrapUntrusted } from '../common/untrusted.js';
-import { REVIEW_TOOLS, reviewBlock, validResolutions } from './merge-request-review.js';
+import { REVIEW_TOOLS, validResolutions } from './merge-request-review.js';
 
 /** Tools that mutate the workspace — require 'editor', not just 'viewer'. Exported so
  * AssistantService can also filter them out of the tool list when mode = 'ask'.
@@ -829,8 +829,8 @@ export class AssistantToolsService {
       const { updated } = await this.mergeRequests.updateBranch(mr.id, { resolutions }, ctx.principal);
       ctx.inspectedConflicts?.delete(number);
       return {
-        ok: true, sources: [], uiBlock: reviewBlock(number),
-        content: JSON.stringify({ number, updated, note: 'Source branch updated. The review card is shown. A person must approve or merge.' }),
+        ok: true, sources: [],
+        content: JSON.stringify({ number, updated, note: 'Source branch updated. A person must approve or merge.' }),
       };
     }
 
@@ -843,7 +843,7 @@ export class AssistantToolsService {
     const summary = { number, ...mr, hiddenPages: diff.hiddenPages };
     let content = wrap({ ...summary, conflicts, changes });
     if (content.length > MAX_TOOL_RESULT_CHARS) {
-      content = wrap({ ...summary, conflicts, note: 'Diff omitted for size. Review changes in the card.' });
+      content = wrap({ ...summary, conflicts, note: 'Diff omitted for size. Open the full review for details.' });
     }
     if (content.length > MAX_TOOL_RESULT_CHARS) {
       content = wrap({ number, status: mr.status, note: 'Too large for chat. Open the full review to resolve conflicts.' });
@@ -851,7 +851,7 @@ export class AssistantToolsService {
       ctx.inspectedConflicts?.set(number, conflicts.pages.map(({ documentId, sourceHeadRevisionId, targetHeadRevisionId }) =>
         ({ documentId, sourceHeadRevisionId, targetHeadRevisionId })));
     }
-    return { ok: true, sources: [], uiBlock: reviewBlock(number), content };
+    return { ok: true, sources: [], content };
   }
 
   private async proposeUpdate(args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult> {
@@ -910,7 +910,6 @@ export class AssistantToolsService {
       ? { documentId: sources[0].documentId, documentTitle: sources[0].title }
       : { pages: sources };
     return {
-      uiBlock: number ? reviewBlock(number) : undefined,
       content: JSON.stringify({
         ...proposed,
         number,

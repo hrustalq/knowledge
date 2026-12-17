@@ -492,7 +492,11 @@ stay in the client table; the engine adds what a plan needs.
   the OS-correct environment line (`export …` on sh, `$env:… = "…"` on PowerShell) and
   never in the arguments. When no tool needs a key (browser sign-in), the command asks
   the CLI to sign in through the browser (`--auth browser`, #1781) and carries no
-  environment line. `--yes` keeps the run non-interactive; `--bank` is new on `init`
+  environment line. The CLI opens just the key form, including the requested
+  workspace pin. The user confirms the handoff or copies the key if delivery
+  fails. The client choice travels separately as `--sign-in oauth|key`. The
+  wizard requests a temporary installer key only when the curl fallback opens.
+  `--yes` keeps the run non-interactive; `--bank` is new on `init`
   and stores the profile's `bankId` for memory hooks and memory commands.
 - **The curl script stays as the fallback.** Under "No Node? Use the curl script" each
   chosen tool gets its existing `/v1/mcp/setup/install?client=…` command (rendered from

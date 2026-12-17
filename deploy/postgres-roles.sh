@@ -5,9 +5,9 @@
 # the container through COPY … FROM PROGRAM.
 #
 # Runs as the image's superuser (PGHOST/PGUSER/PGPASSWORD/PGDATABASE) before
-# every `prisma migrate deploy`: the init container of the homelab `migrate`
-# Job, where deploy.yml syncs this file. Idempotent. An init script would
-# not do: Postgres runs those only on an empty volume.
+# every `prisma migrate deploy`: deploy.yml runs this over `docker compose exec`
+# against the running postgres service. Idempotent. An init script would not
+# do: Postgres runs those only on an empty volume.
 #
 #   DATABASE_OWNER_URL  the owner's login, which migrations use
 #   DATABASE_URL        the app's login

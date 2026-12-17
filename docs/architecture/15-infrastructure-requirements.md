@@ -30,8 +30,9 @@ thumb.
 - **Scaffold** — a developer runs `make setup` once and `make dev` afterwards on
   their own machine, with no external accounts.
 - **Serve** — the platform answers requests for real users. The current target is
-  a homelab k3s cluster; [§4](#4-serve-requirements-production) separates that
-  from what any comparable deployment would need.
+  the Mac mini Compose stack; [§4](#4-serve-requirements-production) separates
+  that from the retained k3s design and from what any comparable deployment
+  would need.
 
 ## 2. Workload inventory
 
@@ -110,7 +111,7 @@ The MCP server is not a process: `POST /v1/mcp` is served by `api`, and
 | OS | macOS (Apple Silicon, reference: 15.3.1) or Linux x86_64/arm64 | The repo is developed on macOS; the Dockerfiles build Linux images and nothing in the toolchain is platform-specific. Windows is untested (WSL2 should work). |
 | Node.js | **>= 22** (`package.json` `engines`); 22.15+ recommended | `make dev` probes for `--use-system-ca` and adds it only when Node supports the flag (22.15+). Without it, a connector pointed at a TLS endpoint signed by a corporate CA fails with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. |
 | Bun | **1.4.5**, exactly | The package manager, pinned by `packageManager` and by `oven-sh/setup-bun` in CI. A different Bun resolves a different lockfile layout. Node stays the runtime — `bun test`/`bun build` are never used. |
-| Docker | Docker Desktop or Colima, with Docker Compose v2 | Four datastores plus optional nodes. Colima is what production used on the Mac mini; either is fine locally. |
+| Docker | Docker Desktop or Colima, with Docker Compose v2 | Four datastores plus optional nodes; either works locally. Production uses the active Docker context on the Mac mini. |
 | make | GNU Make 3.x | The root `Makefile` is the entry point, and `SHELL := /bin/bash` — bash is required (macOS `/bin/sh` is not enough). |
 | git | 2.x | `make setup` runs `husky`; the git remote feature shells out to `git` at runtime in dev. |
 | Free disk | see 3.2 | |
@@ -144,13 +145,14 @@ this document, and none of the compose files declares a memory limit in dev.
 | Stack | Docker memory to give it | Why |
 | --- | --- | --- |
 | Default (`make infra-up`: postgres, minio, redis, arcadedb) | **6 GiB** (estimate) | Postgres idles at ~50–100 MB, Redis and MinIO at tens of MB each. ArcadeDB is the consumer: `docker-compose.yml` sets **no** `-Xmx`, so the JVM sizes its heap from the VM's total RAM (default max heap ≈ 25%), and ingestion plus the LSM vector index add off-heap. |
-| Default + `opensearch` | 10–12 GiB (estimate) | OpenSearch is capped in the compose file at a 512 MB heap in a 1.5 GB container; the rest is for ArcadeDB's uncapped JVM and the page cache. The production compose file's own comments assume a **10 GB Colima VM** shared with image builds — that is the design point. |
+| Default + `opensearch` | 10–12 GiB (estimate) | OpenSearch is capped in the compose file at a 512 MB heap in a 1.5 GB container; the rest is for ArcadeDB's uncapped JVM and the page cache. The production host's Docker VM has 8 GB and does not build images; that is the design point. |
 | Default + `gotenberg` | +1–2 GiB (estimate) | Chromium peaks per conversion; `EXPORT_CONCURRENCY` defaults to 2. |
 | `mailpit`, `keycloak`, `searxng` | +0.5–1 GiB (estimate) | Mailpit is tiny; Keycloak's JVM is the largest of the three. |
 
-Production caps ArcadeDB's heap at 1 GiB (`JAVA_OPTS -Xms256m -Xmx1g` in
-`docker-compose.prod.yml`); **dev does not**, which is the single most likely
-cause of a laptop feeling short of memory under `make dev`.
+Production caps ArcadeDB's heap at 3 GiB (`JAVA_OPTS -Xms512m -Xmx3g` in
+`docker-compose.prod.yml`, after a 2 GiB heap OOM-killed the process when the
+Chunk graph grew); **dev does not**, which is the single most likely cause of a
+laptop feeling short of memory under `make dev`.
 
 ### 3.4 Ports
 
@@ -475,37 +477,34 @@ The 66 GiB is a request, not a forecast. What actually grows:
 | **OpenSearch** | BM25 leg | no | `FULLTEXT_PROVIDER=opensearch`, `OPENSEARCH_URL`; plain HTTP with the security plugin off, safe only because only api/worker/git can reach it. Turning it on later needs `POST /v1/ingestion/reindex` for pages indexed before it. |
 | **Postgres, Redis, MinIO, ArcadeDB** | see §2 | **yes** | `DATABASE_URL` (app role, no DDL), `DATABASE_OWNER_URL` (migrations only), `REDIS_URL`, `S3_*` (including `S3_PUBLIC_ENDPOINT` for presigned URLs), `ARCADE_*`. |
 | **Cloudflare Worker + Tailscale Funnel** | the public edge | current target only | `deploy/edge/worker.js` forwards to the Funnel URL and adds `X-Knowledge-*` headers; `EDGE_SECRET` must match the Worker binding, or Caddy ignores those headers. |
-| **GitHub Container Registry** | images | **yes** | `ghcr.io/hrustalq/knowledge-*`; the cluster pulls with a read-only PAT configured cluster-wide. |
-| **sealed-secrets key** | decrypting the committed secrets | **yes** | See below. |
+| **GitHub Container Registry** | images | **yes** | `ghcr.io/hrustalq/knowledge-*`; `deploy.yml` pulls them on the Mac mini. |
+| **sealed-secrets key** | decrypting the committed secrets | **no** | Retained k3s design only; see below. |
 
 ### 6.1 Secrets
 
 Configuration has **one source of truth: the GitHub `production` environment.**
 `deploy.yml` renders its variables and secrets on every release and checks them
 against `.env.production.example` *before* building: a key the template gives a
-value to must be present, and no value may still say `CHANGE_ME`. It then seals
-them offline with the cluster's public cert into two Secrets:
+value to must be present, and no value may still say `CHANGE_ME`. It then writes
+them to `~/Homelab/infra/knowledge/.env` on the Mac mini (chmod 600), where
+Compose interpolates them and injects them into the app containers. The retained
+k3s manifests in `hrustalq/homelab` are not deployed by this pipeline.
 
-| Secret | Keys | Read by |
-| --- | --- | --- |
-| `knowledge-env` | everything else, including `DATABASE_URL`, `REDIS_URL`, `S3_*`, `ARCADE_*`, `EDGE_SECRET`, `SEARXNG_SECRET`, `SETTINGS_ENCRYPTION_KEY`, embedding and provider keys | every app pod (`envFrom`) |
-| `knowledge-db-admin` | `POSTGRES_PASSWORD`, `DATABASE_OWNER_URL` | only `postgres` and the `migrate` Job |
-
-A hand edit on the box or in the cluster survives exactly one release — the next
-deploy re-renders and re-seals over it. Rotating a secret means changing it in
-the environment and deploying.
+A hand edit on the box survives exactly one release — the next deploy re-renders
+over it. Rotating a secret means changing it in the environment and deploying.
 
 Three things are not recoverable and need an explicit backup:
 
 1. **The sealed-secrets private key** (`k8s/platform/sealed-secrets/` in the
    homelab repo, backed up in `.secrets/sealed-secrets-key.yaml`, to be kept
-   *off* the Mac). Without it a rebuilt cluster cannot decrypt any SealedSecret
-   committed there.
+   *off* the Mac). Needed only if the retained k3s path is revived; without it a
+   rebuilt cluster cannot decrypt any SealedSecret committed there.
 2. **`SETTINGS_ENCRYPTION_KEY`** — AES-256-GCM over stored AI-provider and
    connector credentials. Losing or changing it makes those rows permanently
    undecryptable.
-3. **The Postgres superuser password / owner URL** — only in
-   `knowledge-db-admin`, and only in the GitHub environment.
+3. **The Postgres superuser password / owner URL** — in the GitHub production
+   environment and the box's `.env`; losing them can make the database
+   inaccessible.
 
 No secret is in this repository, and none should be added to it.
 
@@ -519,29 +518,30 @@ ancestor of `origin/main` — is the deploy, in this order:
 1. `deploy.yml` refuses anything that is not `vX.Y.Z` and not on `main`.
 2. `images.yml` builds four `linux/amd64` images (api, api-git, web, admin),
    tagged with the ref and the commit SHA, pushed to GHCR.
-3. The `production` environment is rendered, validated and sealed into
-   `sealedsecret-env.yaml` / `sealedsecret-db-admin.yaml` at sync-wave `-2`.
-4. `Caddyfile`, `searxng/settings.yml` and `deploy/postgres-roles.sh` are copied
-   into `k8s/apps/knowledge/files/`, and every image the kustomization lists gets
-   its `newTag` bumped.
-5. The change is committed to `hrustalq/homelab` `main`; Argo CD notices within
-   ~2 minutes, runs the `migrate` hook (roles initContainer, then
-   `prisma migrate deploy`) and `minio-init` at wave 0, then rolls the app at
-   wave 1.
-6. The workflow polls `https://knowledge.hrustalq.dev` for up to 10 minutes —
-   a smoke check, not proof that the new version is serving.
+3. The `production` environment is rendered and validated into
+   `~/Homelab/infra/knowledge/.env` on the Mac mini.
+4. The release job joins the tailnet, SSHes to the Mac mini, syncs
+   `docker-compose.prod.yml`, `Caddyfile`, `searxng/settings.yml` and
+   `deploy/postgres-roles.sh`, then pulls each
+   `ghcr.io/hrustalq/knowledge-*:vX.Y.Z` image and tags it locally by version.
+5. On the box it starts the datastores, runs `deploy/postgres-roles.sh` as the
+   superuser, runs `prisma migrate deploy` as the owner (`DATABASE_OWNER_URL`),
+   brings up the Compose stack (`TAG=vX.Y.Z`) and waits for the api and web
+   loopback health checks.
+6. The workflow polls `https://knowledge.hrustalq.dev/api/docs-json` for up to
+   10 minutes and fails unless `info.version` is the tag's `X.Y.Z`.
 
-Rollback is a **retag**, not a rebuild: bump the versions back in the homelab
-kustomization (or re-run the workflow for the old tag) and let Argo sync. The
-database does not roll back; see 7.2.
+Rollback is setting `TAG` to the previous release and running
+`docker compose -f docker-compose.prod.yml up -d`; the previous release's images
+remain tagged locally. The database does not roll back; see 7.2.
 
 ### 7.2 Migrations and the expand/contract rule
 
 `prisma migrate deploy` runs as the **schema owner** (`DATABASE_OWNER_URL`) in
-the `migrate` Job, before the app rolls. The `roles` initContainer creates the
-owner and app roles on every sync (idempotent, because Postgres only runs
-`initdb` scripts on an empty volume), and the app connects as a non-superuser
-that can read and write rows but not run DDL.
+the deploy step, before the app rolls. The roles script runs as the superuser on
+every deploy (idempotent, because Postgres only runs `initdb` scripts on an
+empty volume) and creates the owner and app roles; the app connects as a
+non-superuser that can read and write rows but not run DDL.
 
 Migrations are forward-only, so **every migration must be runnable by the
 previous release's image** ([versioning.md §Rollback](../versioning.md#rollback-and-the-expandcontract-rule)).
@@ -610,10 +610,10 @@ not a description.
 
 **Restore order** — metadata names the objects, derived stores are rebuilt last:
 
-1. **Postgres** — `pg_dump -Fc` as the owner (`DATABASE_OWNER_URL` from
-   `knowledge-db-admin`). Restore in this order: create the roles
-   (`deploy/postgres-roles.sh`, the `migrate` hook's initContainer does it), load
-   the dump, then let `prisma migrate deploy` confirm the schema is at head.
+1. **Postgres** — `pg_dump -Fc` as the owner (`DATABASE_OWNER_URL` from the
+   production environment). Restore in this order: create the roles
+   (`deploy/postgres-roles.sh`), load the dump, then let `prisma migrate deploy`
+   confirm the schema is at head.
    Nothing else can be interpreted without these rows.
 2. **MinIO** — the versioned `knowledge` bucket. Mirror it, keeping versions, to
    a second store; a file copy of the live volume is not a consistent backup of a
@@ -647,7 +647,7 @@ those are the five things to put in a backup today.
 
 | File | Facts taken from it |
 | --- | --- |
-| [`docker-compose.prod.yml`](../../docker-compose.prod.yml) | The production service list, image pins and digests, `COMPOSE_PROFILES` behaviour, JVM flags (`-Xmx1g` ArcadeDB, `-Xms512m -Xmx512m` OpenSearch, 1,536m container cap), Gotenberg's ~2.5 GB image and Chromium allow-list, the worker's BullMQ healthcheck, `init: true`, no host bindings for datastores, the Worker → Funnel → Caddy `127.0.0.1:8088` edge, and the nine named volumes. |
+| [`docker-compose.prod.yml`](../../docker-compose.prod.yml) | The production service list, image pins and digests, `COMPOSE_PROFILES` behaviour, JVM flags (`-Xmx3g` ArcadeDB with the 256 MB HTTP body cap, `-Xms512m -Xmx512m` OpenSearch, 1,536m container cap), Gotenberg's ~2.5 GB image and Chromium allow-list, the worker's BullMQ healthcheck, `init: true`, no host bindings for datastores, the Worker → Funnel → Caddy `127.0.0.1:8088` edge, and the nine named volumes. |
 | [`docker-compose.yml`](../../docker-compose.yml) | The shared service definitions: images, volumes, healthchecks, the optional profiles (opensearch, searxng, mailpit, keycloak, gotenberg, learner); no datastore host bindings since #1705 (mailpit, keycloak and gotenberg still publish their own). |
 | [`docker-compose.dev.yml`](../../docker-compose.dev.yml) | The dev-only overlay: the host bindings it adds, on loopback (postgres 5432, redis 6379, minio 9000/9001, arcadedb 2480/2424, opensearch 9200, searxng 8888→8080). |
 | [`Caddyfile`](../../Caddyfile) | Routes (`/api/*` strip, `/.well-known/oauth-*`, `/<bucket>/*` → MinIO with the signed Host, `/git/*`, `/admin/*`, SSR fallback), `auto_https off`, plain HTTP `:80`, and the `EDGE_SECRET` header-trust block. |
@@ -661,7 +661,7 @@ those are the five things to put in a backup today.
 | [`deploy/postgres-roles.sh`](../../deploy/postgres-roles.sh) | The owner/app/superuser split, idempotency, and why an `initdb` script would not do. |
 | [`deploy/edge/worker.js`](../../deploy/edge/worker.js) | The public edge: the Mac mini Funnel origin (`eldars-mac-mini.tail92dbf3.ts.net`), the three `X-Knowledge-*` headers, `X-Edge-Host` as retained-k3s routing, WebSocket pass-through, `redirect: 'manual'`. |
 | [`.github/workflows/images.yml`](../../.github/workflows/images.yml) | Four `linux/amd64` images, GHCR tags by ref and SHA, the api-git build sharing the api's layers, registry-based build cache. |
-| [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml) | Tag shape and `main` ancestry checks, environment rendering, the `CHANGE_ME`/missing-key gate, sealing into two Secrets at wave `-2`, files synced to `k8s/apps/knowledge/files/`, the homelab commit, the 10-minute public-endpoint check, `concurrency: deploy-production`. |
+| [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml) | Tag shape and `main` ancestry checks, environment rendering and the `CHANGE_ME`/missing-key gate into `~/Homelab/infra/knowledge/.env`, Tailscale + SSH to the Mac mini, config sync, image pull/tag, roles and `prisma migrate deploy` as owner, Compose roll-out, the 10-minute `/api/docs-json` version check, `concurrency: deploy-production`. |
 | [`docs/versioning.md`](../versioning.md) | Rollback is a retag; migrations are forward-only; the expand/contract rule and Prisma's extra release for a column drop. |
 | [`CONTRIBUTING.md`](../../CONTRIBUTING.md) | Release flow: bump on `dev`, promote to `main`, tag the commit that landed on `main`. |
 | [`docs/architecture/03-ingestion.md`](03-ingestion.md), [`04-search-graph.md`](04-search-graph.md) | Why embeddings are on the write path, and how the BM25 leg fuses with the vector leg. |

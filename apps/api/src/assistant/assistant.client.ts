@@ -11,6 +11,7 @@ import type {
   ChatCompletionMessageParam,
 } from 'openai/resources/chat/completions';
 import type { AssistantToolCall, AiDiscoveredModel, AiUsageOperation } from '@knowledge/contracts';
+import type { ContextMeter } from './context-meter.js';
 import { parseModelList } from './model-list.js';
 import { errorText } from '@knowledge/utils/error-text';
 import type { ResolvedAiConfig } from '../ai/ai-config.service.js';
@@ -20,7 +21,7 @@ import {
   type AiUsageRecordInput,
   type AiUsageTokens,
 } from '../ai/ai-usage.service.js';
-import { FREE_TOOLS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS } from './assistant-tool-types.js';
+import { FREE_TOOLS, MAX_TOOL_RESULT_CHARS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS } from './assistant-tool-types.js';
 import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { currentTrace, emitBacktest } from '@knowledge/observability';
@@ -36,6 +37,7 @@ export interface AiCallContext {
   config: ResolvedAiConfig;
   userId: string;
   operation: AiUsageOperation;
+  contextMeter?: ContextMeter;
   threadId?: string;
   /** The project the call is for, when the caller knows it (#927); a run or a thread's page is found without it. */
   projectId?: string | null;
@@ -78,9 +80,6 @@ const CLIENT_CACHE_MAX = 32;
 
 /** More than any admin will read: a limit on what one upstream answer can put in a response. */
 const MODEL_LIST_MAX = 2_000;
-
-/** Hard ceiling for a single tool result injected back into the conversation. */
-const MAX_TOOL_RESULT_CHARS = 28_000;
 
 /**
  * Harness rounds, derived from the tool budget rather than fixed.
@@ -785,6 +784,8 @@ export class AssistantClient {
     cancelled: boolean;
   }> {
     this.assertFitsContext(ctx.config, params.messages);
+    const messages = withLocaleDirective(params.messages, ctx.locale);
+    ctx.contextMeter?.begin(messages, params.tools);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
     let content = '';
@@ -803,7 +804,7 @@ export class AssistantClient {
           // and every streamed turn would be invisible to token accounting.
           stream_options: { include_usage: true },
           ...params,
-          messages: withLocaleDirective(params.messages, ctx.locale),
+          messages,
         },
         signal ? { signal } : undefined,
       );
@@ -814,6 +815,7 @@ export class AssistantClient {
         if (!delta) continue;
         if (delta.content) {
           content += delta.content;
+          ctx.contextMeter?.append(delta.content.length);
           onDelta(delta.content);
         }
         for (const call of delta.tool_calls ?? []) {
@@ -824,8 +826,10 @@ export class AssistantClient {
           };
           if (call.id) slot.id = call.id;
           if (call.function?.name) slot.name = call.function.name;
-          if (call.function?.arguments)
+          if (call.function?.arguments) {
             slot.arguments += call.function.arguments;
+            ctx.contextMeter?.append(call.function.arguments.length);
+          }
           partial.set(call.index, slot);
           // Some providers send the id only on the first fragment and some not
           // at all; the index is stable within a round either way.
@@ -878,6 +882,8 @@ export class AssistantClient {
     >,
   ) {
     this.assertFitsContext(ctx.config, params.messages);
+    const messages = withLocaleDirective(params.messages, ctx.locale);
+    ctx.contextMeter?.begin(messages, params.tools);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
     try {
@@ -885,7 +891,7 @@ export class AssistantClient {
         model: ctx.config.model,
         temperature: ctx.config.temperature,
         ...params,
-        messages: withLocaleDirective(params.messages, ctx.locale),
+        messages,
       });
       this.bill(
         ctx,
@@ -919,6 +925,7 @@ export class AssistantClient {
     startedAt: number,
     outcome: { ok: boolean; error?: string; toolCallCount?: number },
   ): void {
+    if (outcome.ok) ctx.contextMeter?.finish(tokens);
     recordAiCall(this.usage, {
       config: ctx.config,
       userId: ctx.userId,
@@ -938,8 +945,8 @@ export class AssistantClient {
    * spending an upstream call that could only come back as the provider's own
    * "maximum context length" error. Unknown window (null) → no check.
    *
-   * The estimate is the same chars/4 estimate usage falls back to, so the
-   * number the donut shows and the number this check refuses on are one rule.
+   * This checks the next prompt’s message text. The composer measures the
+   * latest model call including tools and generated output.
    */
   private assertFitsContext(
     config: ResolvedAiConfig,

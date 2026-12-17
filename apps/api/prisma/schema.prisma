@@ -1235,6 +1235,8 @@ model AssistantMessage {
   // question flow (#425): { flow, questionId, value }. The open flow is
   // rebuilt from these, so there is no flow state table. Nullable, no backfill.
   answer     Json?
+  /// Context of the final model call, including resource counts. No prompt text.
+  contextUsage Json? @map("context_usage")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   thread AssistantThread @relation(fields: [threadId], references: [id])

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import { contextWindowOf } from '@knowledge/contracts';
+import { ContextMeter } from '../src/assistant/context-meter.js';
 import { AssistantClient } from '../src/assistant/assistant.client.js';
 import { AssistantThreadsService } from '../src/assistant/assistant-threads.service.js';
 import type { ResolvedAiConfig } from '../src/ai/ai-config.service.js';
@@ -59,8 +60,9 @@ describe('AssistantThreadsService.threadContext', () => {
     const findFirst = vi.fn(async () => usage);
     const resolveFor = vi.fn(async () => ({ ...({ model: 'deepseek-v4.1-flash', contextLimit: 1_000_000 } as ResolvedAiConfig), ...config }));
     const svc = Object.create(AssistantThreadsService.prototype) as AssistantThreadsService;
-    Object.assign(svc, { prisma: { aiUsage: { findFirst } }, aiConfig: { resolveFor } });
-    return { svc, findFirst, resolveFor };
+    const prisma = { aiUsage: { findFirst } };
+    Object.assign(svc, { prisma, aiConfig: { resolveFor } });
+    return { svc, prisma, findFirst, resolveFor };
   }
 
   it('sizes from the latest call of the thread against the resolved model window', async () => {
@@ -74,7 +76,7 @@ describe('AssistantThreadsService.threadContext', () => {
       model: 'deepseek-v4.1-flash',
       estimated: false,
     });
-    expect(findFirst.mock.calls[0]![0]).toMatchObject({ where: { threadId: 't1' }, orderBy: { createdAt: 'desc' } });
+    expect(findFirst.mock.calls[0]![0]).toMatchObject({ where: { threadId: 't1', ok: true, operation: { in: ['chat', 'chat-stream'] } }, orderBy: { createdAt: 'desc' } });
     expect(resolveFor).toHaveBeenCalledWith('w1', 'chat', null);
   });
 
@@ -85,8 +87,87 @@ describe('AssistantThreadsService.threadContext', () => {
     expect(findFirst.mock.calls[0]![0].where).toMatchObject({ threadId: 't1', createdAt: { lte: until } });
   });
 
+  it('restores the last surviving snapshot without waiting for billing, and compares a new pin', async () => {
+    const { svc, prisma, findFirst } = service(null, { model: 'new', contextLimit: 80 });
+    const snapshot = { model: 'agent', limitTokens: 200, usedTokens: 100, estimated: false };
+    const active = { id: 't1', workspaceId: 'w1', modelId: null as string | null, createdAt: new Date(), updatedAt: new Date() };
+    const messages = [
+      { id: 'reply', role: 'assistant', contextUsage: { ...snapshot, pin: null }, createdAt: new Date() },
+      { id: 'user', role: 'user', createdAt: new Date() },
+    ];
+    Object.assign(svc, { getThreadOrThrow: async () => active });
+    Object.assign(prisma, { assistantMessage: { findMany: async () => messages } });
+    expect((await svc.getThread('t1')).context).toEqual(snapshot);
+    active.modelId = 'new-id';
+    expect((await svc.getThread('t1')).context).toEqual({
+      ...snapshot, model: 'new', measuredModel: 'agent', limitTokens: 80,
+    });
+    expect(findFirst).not.toHaveBeenCalled();
+  });
+
   it('answers null before the first call', async () => {
     const { svc } = service(null, {});
     expect(await svc.threadContext(thread)).toBeNull();
+  });
+});
+
+describe('context measurements', () => {
+  const meter = () => new ContextMeter(config(1_000), { documents: 200, attachments: 100, memory: 80, skills: 40 });
+  const messages = [
+    { role: 'system' as const, content: 's'.repeat(240) },
+    { role: 'user' as const, content: 'q'.repeat(460) },
+  ];
+
+  it('counts each resource once, keeps the output separate and reconciles to provider usage', () => {
+    const context = meter();
+    context.begin(messages, undefined);
+    expect(context.current).toMatchObject({
+      usedTokens: 175,
+      estimated: true,
+      breakdown: { system: 50, skills: 10, chat: 20, documents: 50, attachments: 25, memory: 20, output: 0 },
+    });
+    context.finish({ promptTokens: 331, completionTokens: 27, totalTokens: 358, estimated: false });
+    expect(context.current).toMatchObject({ usedTokens: 358, estimated: false, breakdown: { output: 27 } });
+    expect(Object.values(context.current!.breakdown!).reduce((a, b) => a + b)).toBe(358);
+  });
+
+  it('replaces the preceding round and attributes results to their own calls, even in reverse order', () => {
+    const context = meter();
+    context.begin(messages, undefined);
+    context.finish({ promptTokens: 500, completionTokens: 100, totalTokens: 600, estimated: false });
+    const calls = ['web_fetch', 'read_document', 'custom_tool'].map((name) => ({
+      type: 'function' as const, id: name + '-id', function: { name, arguments: '{}' },
+    }));
+    const tools = [{ type: 'function', function: { name: 'custom_tool' } }];
+    context.begin([
+      ...messages,
+      { role: 'assistant', tool_calls: calls },
+      { role: 'tool', tool_call_id: 'custom_tool-id', content: 'x'.repeat(400) },
+      { role: 'tool', tool_call_id: 'read_document-id', content: 'x'.repeat(120) },
+      { role: 'tool', tool_call_id: 'web_fetch-id', content: 'x'.repeat(800) },
+    ], tools);
+    const breakdown = context.current!.breakdown!;
+    expect(breakdown).toMatchObject({ web: 200, documents: 80, chat: 20, output: 0 });
+    expect(breakdown.tools).toBeCloseTo((400 + JSON.stringify(tools).length + JSON.stringify(calls).length) / 4, 0);
+    expect(context.current!.usedTokens).toBe(Math.ceil((2020 + JSON.stringify(tools).length + JSON.stringify(calls).length) / 4));
+  });
+
+  it('streams bounded estimates and includes the last fragment when the provider omits usage', () => {
+    const context = meter();
+    context.onUpdate = vi.fn();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      context.begin(messages, undefined);
+      context.append(40);
+      expect(context.onUpdate).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(200);
+      context.append(40);
+      expect(context.onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ usedTokens: 195 }));
+      context.append(4);
+      context.finish({ promptTokens: 175, completionTokens: 0, totalTokens: 175, estimated: true });
+      expect(context.current).toMatchObject({ usedTokens: 196, estimated: true, breakdown: { output: 21 } });
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

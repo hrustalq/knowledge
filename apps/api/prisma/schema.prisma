@@ -445,6 +445,7 @@ model IngestionJob {
 
 // Phase 3 (plan.md §8): GitLab-style merge requests over the revision DAG.
 model MergeRequest {
+  number         Int    @unique @default(autoincrement())
   id             String @id @default(uuid()) @db.Uuid
   documentId     String @map("document_id") @db.Uuid
   sourceBranchId String @map("source_branch_id") @db.Uuid

@@ -21,7 +21,7 @@ import {
 import { WORKSPACE_SOURCES } from './workspace-sources.js';
 import { AccessService } from './access.service.js';
 import { FeaturesService } from './features.service.js';
-import { type WorkspaceFeature, UUID_RE } from '@knowledge/contracts';
+import { type WorkspaceFeature, UUID_RE, mergeRequestNumber } from '@knowledge/contracts';
 import { PermissionService, type AccessResource, type BranchRefs } from '../permissions/permission.service.js';
 import { AccessPolicyRegistry, type PolicyName } from '../permissions/access-policy.js';
 import { isPlatformAdmin, type Principal } from './principal.js';
@@ -113,6 +113,12 @@ export class AclGuard implements CanActivate {
         );
       }
       return true;
+    }
+    // Resolve short links before the dev shortcut, ACL checks and UUID pipes.
+    // Every handler still receives the same canonical id it authorized.
+    if (spec.source === 'merge-request') {
+      const number = mergeRequestNumber(req.params?.id ?? '');
+      if (number) req.params.id = await this.access.mergeRequestId(number);
     }
     // A switched-off section (#604) is absent for everyone, the dev principal
     // included — so the dev shortcut resolves the workspace when a route has one.

@@ -100,6 +100,11 @@ export class BranchResolutionDto {
   @Matches(UUID_RE)
   targetHeadRevisionId!: string;
 
+  @ApiPropertyOptional({ description: 'Refuse a resolution if the source changed since inspection.' })
+  @IsOptional()
+  @Matches(UUID_RE)
+  sourceHeadRevisionId?: string;
+
   @ApiProperty({ maxLength: MAX_INLINE_TEXT_CHARS, description: 'The resolved body. One still holding conflict markers is refused.' })
   @IsString()
   @MaxLength(MAX_INLINE_TEXT_CHARS, { message: vmsg('maxLength') })
@@ -197,7 +202,7 @@ export class ListMergeRequestsQueryDto {
   @IsString()
   targetBranch?: string;
 
-  @ApiPropertyOptional({ description: 'Case-insensitive title substring match' })
+  @ApiPropertyOptional({ description: 'Case-insensitive title substring or exact !number' })
   @IsOptional()
   @IsString()
   search?: string;

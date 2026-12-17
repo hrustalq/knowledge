@@ -11518,7 +11518,7 @@ export interface components {
         };
         UpdateHomeLayoutDto: {
             /** @description The widgets to show, in order; one left out is hidden. Null (or omitted) goes back to the built-in layout. */
-            widgets?: ("metrics" | "actions" | "needs-you" | "recent" | "activity" | "agents")[] | null;
+            widgets?: ("needs-you" | "recent" | "starred" | "actions" | "metrics" | "activity" | "agents")[] | null;
         };
         CreateConnectorDto: {
             /** Format: uuid */
@@ -17540,7 +17540,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        HomeWidget: "metrics" | "actions" | "needs-you" | "recent" | "activity" | "agents";
+        HomeWidget: "needs-you" | "recent" | "starred" | "actions" | "metrics" | "activity" | "agents";
         IdentityProviderView: {
             id: string;
             workspaceId: string;
@@ -35766,7 +35766,10 @@ export interface operations {
     };
     HomeController_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated widget keys for a personal grid. Does not change the workspace layout. */
+                widgets?: string;
+            };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
                 "Accept-Language"?: "en" | "ru";

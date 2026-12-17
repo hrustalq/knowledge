@@ -26,7 +26,7 @@ const verificationLabel = computed(() => t(`verification.state.${props.page.veri
       :aria-label="statusLabel"
       :title="statusLabel"
     />
-    <RouterLink :to="`/documents/${page.documentId}`" class="-my-1 min-w-0 flex-1 truncate rounded-sm py-1 font-medium outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring">
+    <RouterLink :to="`/documents/${page.documentId}`" :title="page.title" class="-my-1 min-w-0 flex-1 truncate rounded-sm py-1 font-medium outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring">
       {{ page.title }}
     </RouterLink>
     <span
@@ -36,6 +36,7 @@ const verificationLabel = computed(() => t(`verification.state.${props.page.veri
       :aria-label="verificationLabel"
       :title="verificationLabel"
     />
-    <span class="shrink-0 text-xs text-muted-foreground">{{ relativeTime(page.updatedAt) }}</span>
+    <time :datetime="page.updatedAt" data-allow-mismatch="text" class="shrink-0 text-xs text-muted-foreground">{{ relativeTime(page.updatedAt) }}</time>
+    <slot />
   </li>
 </template>

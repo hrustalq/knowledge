@@ -1,105 +1,75 @@
 <script setup lang="ts">
-// One home widget's frame (#1243): a heading, an optional way on, and in
-// customize mode the three controls that edit the layout. The body is the
-// widget's own; hidden in customize mode it collapses to the heading.
-import { nextTick, ref, useId } from 'vue'
+import { useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
-import { ArrowDown, ArrowUp, Eye, EyeOff } from 'lucide-vue-next'
+import { ArrowUpRight, EyeOff, RectangleHorizontal, RectangleVertical, Square } from 'lucide-vue-next'
+import { HOME_SIZES, type HomeSize, type HomeWidget } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 
-const props = defineProps<{
+defineProps<{
+  widget: HomeWidget
   title: string
-  /** Where the full list lives. */
-  to?: string
-  toLabel?: string
-  /** Visually hidden heading: the strip and the actions speak for themselves. */
-  quiet?: boolean
-  customizing?: boolean
-  shown?: boolean
-  first?: boolean
-  last?: boolean
+  size: HomeSize
+  editing: boolean
+  selected: boolean
+  target: boolean
+  link?: { to: string; label: string }
 }>()
-const emit = defineEmits<{ move: [step: -1 | 1]; toggle: [] }>()
-
+defineEmits<{ resize: [size: HomeSize]; hide: [] }>()
 const { t } = useI18n()
-const headingId = useId()
-const up = ref<InstanceType<typeof Button> | null>(null)
-const down = ref<InstanceType<typeof Button> | null>(null)
-const toggler = ref<InstanceType<typeof Button> | null>(null)
-
-/**
- * Moving re-inserts this section, which blurs the pressed button. So the
- * arrows stay focusable at an end (`aria-disabled`, a no-op) and focus goes
- * back to the one pressed once the zone has re-rendered.
- */
-async function move(step: -1 | 1) {
-  if (step === -1 ? props.first : props.last) return
-  emit('move', step)
-  await nextTick()
-  ;((step === -1 ? up : down).value?.$el as HTMLElement | undefined)?.focus()
-}
-async function toggle() {
-  emit('toggle')
-  await nextTick()
-  ;(toggler.value?.$el as HTMLElement | undefined)?.focus()
-}
+const heading = useId()
+const shapes = { compact: Square, wide: RectangleHorizontal, tall: RectangleVertical }
 </script>
 
 <template>
-  <section :aria-labelledby="headingId" class="min-w-0" :class="customizing ? 'rounded-xl border border-dashed p-3' : ''">
-    <div
-      class="flex min-h-8 items-center gap-2"
-      :class="[quiet && !customizing ? 'sr-only' : 'mb-2', customizing && !shown ? 'text-muted-foreground' : '']"
-    >
-      <h2 :id="headingId" class="font-display min-w-0 flex-1 truncate text-base font-semibold tracking-tight">
-        {{ props.title }}
-        <span v-if="customizing && !shown" class="ml-1 text-xs font-normal">{{ t('home.customize.hidden') }}</span>
+  <section
+    :aria-labelledby="heading"
+    :data-home-widget="widget"
+    :data-size="size"
+    class="home-widget @container flex min-h-0 min-w-0 flex-col rounded-xl border bg-card text-card-foreground"
+    :class="{
+      'border-primary ring-2 ring-primary': selected || target,
+      'opacity-65': selected,
+      'bg-accent': target,
+    }"
+  >
+    <header class="flex min-h-12 shrink-0 items-center gap-2 px-4 py-2">
+      <slot v-if="editing" name="grip" />
+      <h2 :id="heading" class="min-w-0 flex-1 font-display text-base font-semibold leading-snug tracking-tight">
+        {{ title }}
       </h2>
-      <RouterLink
-        v-if="to && !customizing"
-        :to="to"
-        class="-my-1 shrink-0 rounded-sm px-1 py-1 text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring"
-      >
-        {{ toLabel }}
-      </RouterLink>
-      <div v-if="customizing" class="flex shrink-0 items-center gap-1">
-        <template v-if="shown">
-          <Button
-            ref="up"
-            variant="ghost"
-            size="icon-sm"
-            :aria-disabled="first || undefined"
-            :class="first ? 'opacity-50' : ''"
-            :aria-label="t('home.customize.moveUp', { name: title })"
-            @click="move(-1)"
-          >
-            <ArrowUp aria-hidden="true" />
-          </Button>
-          <Button
-            ref="down"
-            variant="ghost"
-            size="icon-sm"
-            :aria-disabled="last || undefined"
-            :class="last ? 'opacity-50' : ''"
-            :aria-label="t('home.customize.moveDown', { name: title })"
-            @click="move(1)"
-          >
-            <ArrowDown aria-hidden="true" />
-          </Button>
-        </template>
-        <Button
-          ref="toggler"
-          variant="outline"
-          size="sm"
-          :aria-label="t(shown ? 'home.customize.hideNamed' : 'home.customize.showNamed', { name: title })"
-          @click="toggle"
+      <Button v-if="editing" variant="ghost" size="icon-sm" :aria-label="t('home.customize.hideNamed', { name: title })" @click="$emit('hide')">
+        <EyeOff aria-hidden="true" />
+      </Button>
+      <template v-else>
+        <RouterLink
+          v-if="link"
+          :to="link.to"
+          class="flex shrink-0 items-center gap-1 rounded-sm py-1 text-xs text-muted-foreground outline-none hover:text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring"
         >
-          <component :is="shown ? EyeOff : Eye" aria-hidden="true" />
-          {{ shown ? t('home.customize.hide') : t('home.customize.show') }}
-        </Button>
+          {{ t(link.label) }} <ArrowUpRight class="size-3.5" aria-hidden="true" />
+        </RouterLink>
+      </template>
+    </header>
+    <div v-if="editing" role="group" :aria-label="t('home.customize.size', { name: title })" class="flex flex-wrap gap-1 px-3 pb-2">
+      <Button
+        v-for="mode in HOME_SIZES"
+        :key="mode"
+        size="sm"
+        variant="ghost"
+        class="gap-1 px-2 text-xs has-[>svg]:px-2"
+        :class="size === mode ? 'bg-accent text-accent-foreground' : 'text-muted-foreground'"
+        :aria-pressed="size === mode"
+        @click="$emit('resize', mode)"
+      >
+        <component :is="shapes[mode]" class="size-3.5" aria-hidden="true" />
+        {{ t(`home.customize.${mode}`) }}
+      </Button>
+    </div>
+    <div class="quiet-scroll min-h-0 flex-1 overflow-auto rounded-b-xl border-t">
+      <div class="h-full" :inert="editing" :class="editing ? 'opacity-80' : ''">
+        <slot />
       </div>
     </div>
-    <slot v-if="!customizing || shown" />
   </section>
 </template>

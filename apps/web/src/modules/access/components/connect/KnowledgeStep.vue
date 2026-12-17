@@ -48,20 +48,18 @@ watch(
   { immediate: true },
 )
 
-watch(workspace, async (id) => {
+watch(workspace, async (id, _, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  project.value = null
   projects.value = []
   projectsLoaded.value = false
   if (!id) return
-  try {
-    projects.value = (await fetchApi(queryClient, '/v1/projects', { query: { workspaceId: id } })).projects
-  } catch {
-    projects.value = []
-  } finally {
-    projectsLoaded.value = true
-  }
-  if (knowledge.value === 'project' && !projects.value.some((p) => p.projectId === project.value)) {
-    project.value = projects.value[0]?.projectId ?? null
-  }
+  const result = await fetchApi(queryClient, '/v1/projects', { query: { workspaceId: id } }).catch(() => null)
+  if (stale) return
+  projects.value = result?.projects ?? []
+  projectsLoaded.value = true
+  if (knowledge.value === 'project') project.value = projects.value[0]?.projectId ?? null
 })
 
 watch(knowledge, (scope) => {

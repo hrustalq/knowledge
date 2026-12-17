@@ -36,10 +36,10 @@ const props = defineProps<{
   auth: boolean
   /** The credential the curl fallback carries: the fresh key, else the setup key. */
   installKey: string | null
-  /** Browser sign-in was chosen for the tools that support it. */
-  oauth: boolean
+  minting: boolean
   needsKey: boolean
 }>()
+const emit = defineEmits<{ fallback: [] }>()
 const { t, te } = useI18n()
 
 const PM_LABEL: Record<PackageManager, string> = { npx: 'npx', pnpm: 'pnpm dlx', yarn: 'yarn dlx', bun: 'bunx' }
@@ -55,12 +55,16 @@ const snippet = computed(() => {
 /* ---------------------------------------------------------------- fallback */
 
 const fallbackOpen = ref(false)
+function toggleFallback() {
+  fallbackOpen.value = !fallbackOpen.value
+  if (fallbackOpen.value) emit('fallback')
+}
 const fallbackEnv = computed(() => `export ${KEY_ENV}=${props.installKey ?? '<your-api-key>'}`)
 function fallbackFor(client: McpClientGuide): string {
   const opts: { single?: boolean; kit?: boolean; project?: boolean; oauth?: boolean } = {
     single: props.input.skill === 'single',
     project: props.input.mcp === 'project' && hasProjectConfig(client),
-    oauth: props.oauth && !!client.oauth,
+    oauth: !!client.oauth,
   }
   if (props.input.kit === false && client.captureKit) opts.kit = false
   const command = setupInstallCommand(props.url, client.id, props.auth, opts)
@@ -121,7 +125,7 @@ function placeholder(client: McpClientGuide): boolean {
         type="button"
         class="-mx-1 inline-flex min-h-6 items-center gap-1 rounded-md px-1 py-1 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring"
         :aria-expanded="fallbackOpen"
-        @click="fallbackOpen = !fallbackOpen"
+        @click="toggleFallback"
       >
         <ChevronRight class="size-3.5 transition-transform motion-reduce:transition-none" :class="fallbackOpen ? 'rotate-90' : ''" aria-hidden="true" />
         {{ t('connect.wizard.command.fallback.toggle') }}
@@ -129,14 +133,19 @@ function placeholder(client: McpClientGuide): boolean {
       <Collapse :open="fallbackOpen">
         <div class="grid min-w-0 gap-2 pt-2">
           <p class="kn-measure text-xs leading-relaxed text-muted-foreground">{{ t('connect.wizard.command.fallback.hint') }}</p>
-          <CopyBlock
-            v-for="c in clients"
-            :key="c.id"
-            :code="fallbackFor(c)"
-            :label="t('connect.wizard.command.fallback.label', { client: c.name })"
-            :secret="!input.browserAuth && !!installKey"
-            wrap
-          />
+          <p v-if="input.browserAuth && !installKey" role="status" class="text-xs text-muted-foreground">
+            {{ t(minting ? 'connect.keys.creating' : 'connect.wizard.signIn.installFailed') }}
+          </p>
+          <template v-else>
+            <CopyBlock
+              v-for="c in clients"
+              :key="c.id"
+              :code="fallbackFor(c)"
+              :label="t('connect.wizard.command.fallback.label', { client: c.name })"
+              :secret="!!installKey"
+              wrap
+            />
+          </template>
         </div>
       </Collapse>
     </div>

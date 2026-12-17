@@ -101,9 +101,15 @@ then `KNOWLEDGE_API_KEY`, then the stored profile key (and a keyless run for an
 `AUTH_MODE=none` deployment). `env` refuses an unset variable rather than
 falling back. `prompt` is a hidden terminal prompt.
 
+The separate `--sign-in oauth|key` option controls the MCP configuration
+written for clients. OAuth-capable tools use their own sign-in when the server
+offers it and the user selects OAuth. Other tools keep their key configuration.
+The profile remembers this choice for `install`.
+
 **`browser`** binds a loopback listener on `127.0.0.1:<port>`, opens
 `<url>/setup/connect?cli_callback=http://127.0.0.1:<port>/callback`, and waits:
-the Connect wizard mints the key and POSTs `{ apiKey }` back to that loopback
+the Connect wizard opens the key form with the requested workspace and
+suggests the access needed by the selected hooks. After confirmation it POSTs `{ apiKey }` back to that loopback
 URL (`apps/web/src/entities/access/model/cli-handshake.ts`; only a loopback
 `http://…/callback` is ever accepted, so a query string cannot point a key at
 another host). Pasting the key into the terminal does the same thing when the

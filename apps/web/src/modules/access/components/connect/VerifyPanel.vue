@@ -12,7 +12,7 @@
  * connection is a grant (`oauth`) made after the wizard opened, once used.
  * The wizard's setup key is never it — its use is the installer curl.
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { CircleCheck } from 'lucide-vue-next'
 import { useQueryClient } from '@tanstack/vue-query'
@@ -23,8 +23,6 @@ import { formatRelative } from '@/shared/utils/format'
 import { CopyBlock } from '@/entities/access'
 
 const props = defineProps<{
-  /** Polls only while the step is on screen. */
-  active: boolean
   needsKey: boolean
   /** Signing in through the browser: the client's sign-in command, '' when it asks by itself; null for a key. */
   signIn: string | null
@@ -86,18 +84,13 @@ async function poll() {
   }
 }
 
-watch(
-  () => [props.active, watching.value, hit.value] as const,
-  ([active, watch, done]) => {
-    if (!active || !watch || done) return stop()
-    started.value ??= Date.now()
-    if (!timer) {
-      void poll()
-      timer = setInterval(poll, POLL_MS)
-    }
-  },
-  { immediate: true },
-)
+// The wizard mounts this panel only for the current verification attempt.
+onMounted(() => {
+  if (!watching.value) return
+  started.value = Date.now()
+  void poll()
+  timer = setInterval(poll, POLL_MS)
+})
 onBeforeUnmount(stop)
 
 const STATUSES = ['refused', 's401', 's403', 's404', 's405', 'ok'] as const

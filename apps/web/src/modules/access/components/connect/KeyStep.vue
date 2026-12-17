@@ -22,6 +22,7 @@ import { CopyBlock } from '@/entities/access'
 import ChoiceCards from './ChoiceCards.vue'
 
 const props = defineProps<{
+  cli?: boolean
   defaultName: string
   /** True while the scope still follows the workflows; a pick here is the person's own. */
   scopeSuggested: boolean
@@ -60,14 +61,14 @@ const pinProjects = ref<ProjectSummary[]>([])
 const pinWorkspace = computed(() => props.workspaceId ?? getWorkspaceId())
 watch(
   [scope, pinWorkspace],
-  async ([s, ws]) => {
+  async ([s, ws], _, onCleanup) => {
     form.projectIds = []
+    pinProjects.value = []
     if (s !== 'capture') return
-    try {
-      pinProjects.value = (await fetchApi(queryClient, '/v1/projects', { query: { workspaceId: ws } })).projects
-    } catch {
-      pinProjects.value = []
-    }
+    let stale = false
+    onCleanup(() => { stale = true })
+    const result = await fetchApi(queryClient, '/v1/projects', { query: { workspaceId: ws } }).catch(() => null)
+    if (!stale) pinProjects.value = result?.projects ?? []
   },
   { immediate: true },
 )
@@ -111,13 +112,15 @@ async function create() {
     <div v-if="fresh" class="grid gap-2 rounded-lg border border-dashed kn-callout-warning p-3.5" role="status">
       <p class="flex items-start gap-2 text-xs text-panel-warning-ink">
         <TriangleAlert class="size-3.5 shrink-0 translate-y-0.5" aria-hidden="true" />
-        <span>{{ t('connect.wizard.key.created', { name: fresh.key.name }) }} {{ t('connect.wizard.key.reload') }}</span>
+        <span v-if="cli">{{ t('connect.wizard.key.reload') }}</span>
+        <span v-else>{{ t('connect.wizard.key.created', { name: fresh.key.name }) }} {{ t('connect.wizard.key.reload') }}</span>
       </p>
       <CopyBlock :code="fresh.apiKey" :label="t('connect.wizard.key.label')" secret />
     </div>
 
     <template v-else>
       <ChoiceCards
+        v-if="!cli"
         v-model="mode"
         name="kn-wiz-key-mode"
         compact
@@ -150,12 +153,12 @@ async function create() {
 
         <fieldset v-if="scope === 'capture' && pinProjects.length" class="grid gap-1.5">
           <legend class="mb-1 text-xs font-medium text-muted-foreground">{{ t('connect.keys.projects') }}</legend>
-          <div class="flex flex-wrap gap-1.5">
+          <div class="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto p-0.5">
             <button
               v-for="p in pinProjects"
               :key="p.projectId"
               type="button"
-              class="rounded-md border px-2.5 py-1 text-xs transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring"
+              class="min-h-8 max-w-full rounded-md border px-2.5 py-1 text-xs wrap-anywhere transition-colors focus-visible:ring-2 focus-visible:ring-ring outline-none focus-visible:ring-3 focus-visible:ring-ring"
               :class="form.projectIds.includes(p.projectId) ? 'border-primary/40 bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-accent hover:text-foreground'"
               :aria-pressed="form.projectIds.includes(p.projectId)"
               @click="togglePin(p.projectId)"
@@ -182,7 +185,7 @@ async function create() {
           </div>
         </div>
 
-        <fieldset class="grid gap-2">
+        <fieldset v-if="!cli" class="grid gap-2">
           <legend class="sr-only">{{ t('connect.keys.toolsetPicker.legend') }}</legend>
           <label class="flex cursor-pointer items-start gap-2.5 text-sm">
             <input v-model="limit" type="checkbox" class="mt-0.5 size-4 shrink-0 accent-primary" />
@@ -209,7 +212,7 @@ async function create() {
 
         <div class="flex flex-wrap items-center gap-3">
           <Button type="submit" :disabled="creating">
-            {{ creating ? t('connect.keys.creating') : t('connect.keys.create') }}
+            {{ creating ? t('connect.keys.creating') : t(cli ? 'connect.wizard.cli.create' : 'connect.keys.create') }}
           </Button>
           <p class="text-caption text-muted-foreground">{{ t('connect.wizard.key.reload') }}</p>
         </div>

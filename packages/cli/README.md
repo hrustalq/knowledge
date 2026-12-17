@@ -29,13 +29,16 @@ opencode, Zed).
 `--url`, `--profile`, `--harness` (repeatable / comma-separated), `--os`,
 `--knowledge all|workspace|project`, `--workspace`, `--project`,
 `--mcp global|project`, `--skills global|project`, `--hooks global|project`,
-`--skill stack|single`, `--kit yes|no`, `--auth env|flag|prompt|browser`,
+`--skill stack|single`, `--kit yes|no`, `--sign-in key|oauth`, `--auth env|flag|prompt|browser`,
 `--api-key`, `--yes`, `--dry-run`, `--force`, `--json`, `--keep-config`.
 
 Use `--name value` or `--name=value`. For switches, use `--json` or an explicit
 value such as `--json=false`. Use `--` before literal text starting with a dash,
 as in `knowledge memory retain -- "--force is optional"`. Supplying `--workspace`
 or `--project` implies the corresponding knowledge scope.
+
+Use `--sign-in oauth` to let supported MCP clients sign in through the browser.
+The CLI still needs its own credential for setup.
 
 The key comes from `--api-key`, `$KNOWLEDGE_API_KEY`, the saved profile, a hidden
 prompt, or the browser: `--auth browser` opens the deployment's Connect page and

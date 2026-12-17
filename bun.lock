@@ -153,6 +153,7 @@
         "@knowledge/contracts": "workspace:*",
         "@knowledge/editor-schema": "workspace:*",
         "@knowledge/observability": "workspace:*",
+        "@knowledge/setup": "workspace:*",
         "@knowledge/ui": "workspace:*",
         "@knowledge/utils": "workspace:*",
         "@knowledge/workflow": "workspace:*",

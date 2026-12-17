@@ -23,6 +23,17 @@ in the pull request that introduces them — see
 
 ### Added
 
+- **The Connect AI wizard builds one `knowledge init` command for several tools, your OS and each component's scope.**
+  It detects your OS (editable) and lets you pick several tools at once — Claude Code, Codex and Antigravity first,
+  the rest of the table under "More clients" — each with its capability notes. It asks how far the key reaches (all
+  workspaces, one workspace, or a workspace plus a default project), where each of MCP config, hooks and skills goes
+  (global or project), and how to install: skill format, capture kit and memory hooks (`nudge` default, `auto` or
+  `off`) with the memory bank. A scope the chosen tools refuse is disabled and names the reason; memory hooks stay off
+  and say why until a workspace-pinned read & write key is there. The output leads with
+  `npx`/`pnpm dlx`/`yarn dlx`/`bunx` `@knowledge/cli init …` and the OS's own environment line, so the API key is
+  never in the arguments; the existing curl script stays as the no-Node fallback and each tool's config is shown
+  below it. `knowledge init` also accepts `--bank <id>` and stores it in the profile for memory hooks and memory
+  commands. Both English and Russian copy, and a browser e2e for the new answers. (#1782)
 - **Memory banks are now reachable from the CLI, with harness hooks that recall and retain for you.**
   `knowledge memory …` covers the whole `/v1/memory` API (banks, profile, settings, retain, recall, reflect,
   consolidate, memories, observations, mental models, directives, operations, stats) and adds two local

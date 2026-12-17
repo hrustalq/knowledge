@@ -394,6 +394,8 @@ describe('cli knowledge scope and auth', () => {
         fixture.state.workspaceId,
         '--project',
         fixture.state.projectId,
+        '--bank',
+        'team',
         '--api-key',
         KEY,
         '--yes',
@@ -406,10 +408,13 @@ describe('cli knowledge scope and auth', () => {
     const created = fixture.state.createdKeys[fixture.state.createdKeys.length - 1]!;
     expect(created.workspaceId).toBe(fixture.state.workspaceId);
 
-    const cfg = readJson(configPath(env)) as { profiles: { default: { apiKey: string; workspaceId: string; projectId: string } } };
+    const cfg = readJson(configPath(env)) as {
+      profiles: { default: { apiKey: string; workspaceId: string; projectId: string; bankId: string } };
+    };
     expect(cfg.profiles.default.apiKey).toBe(created.apiKey);
     expect(cfg.profiles.default.workspaceId).toBe(fixture.state.workspaceId);
     expect(cfg.profiles.default.projectId).toBe(fixture.state.projectId);
+    expect(cfg.profiles.default.bankId).toBe('team');
 
     const doctor = await run(['doctor', '--json'], { env, cwd: repo });
     expect(doctor.code, doctor.out).toBe(0);

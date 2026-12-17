@@ -120,6 +120,7 @@ Flags
   --skill <stack|single>   skill stack (default) or one SKILL.md
   --kit <yes|no>           install the capture kit (Claude Code, Cursor, Codex) in the repository
   --memory <auto|nudge|off>  memory hooks: act, nudge the agent (default), or none
+  --bank <id>              memory bank for memory hooks and memory commands
   --auth <env|flag|prompt|browser>  how the API key is obtained
   --api-key <key>          the API key (or use $KNOWLEDGE_API_KEY)
   --yes                    never prompt; take the defaults
@@ -268,6 +269,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   delete nextStored.projectId;
   if (workspaceId) nextStored.workspaceId = workspaceId;
   if (projectId) nextStored.projectId = projectId;
+  if (flags.bank) nextStored.bankId = flags.bank;
   if (apiKey && source !== 'env' && source !== 'stored' && source !== 'none') nextStored.apiKey = apiKey;
   if (apiKey && source === 'stored' && !nextStored.apiKey) nextStored.apiKey = apiKey;
 

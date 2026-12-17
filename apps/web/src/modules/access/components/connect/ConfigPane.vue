@@ -1,99 +1,47 @@
 <script setup lang="ts">
 /**
- * The wizard's live config (#1225): the real text for the chosen client —
- * the variable, the one-liner, the file — re-rendered on every answer. A block
- * an answer just changed is tinted for a moment, so "what did that do?" is
- * answered where the person is already looking.
+ * The wizard's live preview (#1225, #1782): the endpoint and the command the
+ * answers build, re-rendered on every answer. The command is the output now —
+ * the CLI writes each chosen harness's files — so the pane shows exactly what
+ * will be pasted, with the key in the environment line and never in the
+ * arguments.
  */
 import { computed, onBeforeUnmount, reactive, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ExternalLink } from 'lucide-vue-next'
-import { CopyBlock, KEY_ENV, type McpClientGuide } from '@/entities/access'
-import { codeSpans } from '../../model/code-spans'
+import { CopyBlock } from '@/entities/access'
 
 const props = defineProps<{
   url: string
-  client: McpClientGuide | null
-  needsKey: boolean
-  /** The key minted in this wizard, while it is on screen. */
-  apiKey: string | null
+  /** The `knowledge init` command, null until a harness is picked. */
+  command: string | null
+  /** The `export …` / `$env:…` line, or null when the CLI signs in through the browser. */
+  env: string | null
+  secret: boolean
 }>()
-const { t, te } = useI18n()
+const { t } = useI18n()
 
-interface Block {
-  id: string
-  label: string
-  code: string
-  secret?: boolean
-}
-
-const blocks = computed<Block[]>(() => {
-  const c = props.client
-  if (!c) return []
-  return [
-    ...(c.usesEnv
-      ? [{ id: 'env', label: t('connect.clients.step.env'), code: `export ${KEY_ENV}=${props.apiKey ?? '<your-api-key>'}`, secret: !!props.apiKey }]
-      : []),
-    ...(c.command ? [{ id: 'command', label: t('connect.clients.step.command'), code: c.command }] : []),
-    { id: 'file', label: c.config.path, code: c.config.code, secret: !c.usesEnv && !!props.apiKey },
-    // Browser sign-in (#1371): the client's own step, after the config it reads.
-    ...(c.oauth && c.signIn?.command ? [{ id: 'sign-in', label: t('connect.wizard.signIn.command', { client: c.name }), code: c.signIn.command }] : []),
-  ]
-})
-
-/** Under browser sign-in the key notes would mislead: each client has its own (#1371). */
-const note = computed(() => {
-  const c = props.client
-  if (!c) return ''
-  return c.oauth && te(`connect.clients.oauthNotes.${c.note}`) ? t(`connect.clients.oauthNotes.${c.note}`) : t(`connect.clients.notes.${c.note}`)
-})
-
-/** Placeholder still in a file the client cannot point at a variable. */
-const placeholder = computed(
-  () => props.needsKey && !!props.client && !props.client.usesEnv && props.client.id !== 'vscode' && !props.apiKey,
-)
-
+const snippet = computed(() => (props.command ? [props.env, props.command].filter(Boolean).join('\n') : ''))
 const flashing = reactive(new Set<string>())
-const timers = new Map<string, ReturnType<typeof setTimeout>>()
-watch(
-  () => blocks.value.map((b) => [b.id, b.code] as const),
-  (now, before) => {
-    const old = new Map(before)
-    for (const [id, code] of now) {
-      if (!old.has(id) || old.get(id) === code) continue
-      clearTimeout(timers.get(id))
-      flashing.add(id)
-      timers.set(id, setTimeout(() => flashing.delete(id), 1200))
-    }
-  },
-)
-onBeforeUnmount(() => timers.forEach(clearTimeout))
+let timer: ReturnType<typeof setTimeout> | undefined
+watch(snippet, (now, before) => {
+  if (!now || now === before) return
+  clearTimeout(timer)
+  flashing.add('command')
+  timer = setTimeout(() => flashing.delete('command'), 1200)
+})
+onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
   <div class="grid min-w-0 gap-3">
     <CopyBlock :code="url" :label="t('connect.wizard.pane.endpoint')" />
 
-    <p v-if="!client" class="rounded-lg border border-dashed px-4 py-8 text-center text-xs text-muted-foreground">
+    <p v-if="!command" class="rounded-lg border border-dashed px-4 py-8 text-center text-xs text-muted-foreground">
       {{ t('connect.wizard.pane.empty') }}
     </p>
-
-    <template v-else>
-      <div v-for="b in blocks" :key="b.id" class="min-w-0 rounded-lg" :class="{ 'kn-flash': flashing.has(b.id) }">
-        <CopyBlock :code="b.code" :label="b.label" :secret="b.secret" />
-      </div>
-      <p v-if="placeholder" class="text-caption text-panel-warning-ink">{{ t('connect.clients.placeholder') }}</p>
-      <p v-if="client.oauth && !client.signIn?.command" class="text-caption text-muted-foreground">{{ t('connect.wizard.signIn.auto', { client: client.name }) }}</p>
-      <p class="text-caption text-muted-foreground">
-        <template v-for="(span, i) in codeSpans(note)" :key="i">
-          <code v-if="span.code" class="font-mono">{{ span.text }}</code>
-          <template v-else>{{ span.text }}</template>
-        </template>
-        <a :href="client.docs" target="_blank" rel="noopener noreferrer" class="ml-1 inline-flex items-center gap-0.5 text-primary underline underline-offset-2">
-          {{ t('connect.clients.docs') }}<ExternalLink class="size-3" aria-hidden="true" />
-        </a>
-      </p>
-    </template>
+    <div v-else class="min-w-0 rounded-lg" :class="{ 'kn-flash': flashing.has('command') }">
+      <CopyBlock :code="snippet" :label="t('connect.wizard.pane.command')" :secret="secret" wrap />
+    </div>
   </div>
 </template>
 

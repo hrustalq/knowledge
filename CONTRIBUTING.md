@@ -237,9 +237,9 @@ Then watch the run: it builds the images in `images.yml`, syncs the Mac mini's
 plus that `/api/docs-json` reports the tag. The same tag also
 runs `publish-cli` in `deploy.yml`: it builds `packages/cli` and publishes
 `@hrustalq/knowledge-cli@X.Y.Z` to npm through trusted publishing (OIDC, no stored token)
-with provenance — a tag whose `packages/cli/package.json` is still on the old
-version publishes the old version, which is why step 3 bumps it beside
-`PRODUCT_VERSION`.
+with provenance. A version mismatch stops publication. A failed publish turns
+the workflow red but leaves the server rollout independent. After resolving
+an npm outage, rerun the failed job and verify the version on npm.
 
 ### Publishing `@hrustalq/knowledge-cli` to npm
 
@@ -249,6 +249,7 @@ can be configured (`npm/cli#8544`). That makes the **first** publish a human ste
 done once, before the first tag that should ship a CLI:
 
 ```bash
+bun run build --filter=@hrustalq/knowledge-cli
 # --provenance=false: publishConfig.provenance is true for the CI path, and npm
 # refuses automatic provenance outside a supported CI provider ("not supported
 # for provider: null"), so the one local publish has to switch it off.

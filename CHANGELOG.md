@@ -169,7 +169,7 @@ in the pull request that introduces them — see
   that carries it, the package must be published once by hand and its trusted publisher configured on
   npmjs.com for `hrustalq/knowledge` + workflow `deploy.yml` — the one-time bootstrap, and the 2-day expiry
   of a freshly added publisher, are in
-  [CONTRIBUTING.md](CONTRIBUTING.md#publishing-knowledgecli-to-npm). The release PR also bumps
+  [CONTRIBUTING.md](CONTRIBUTING.md#publishing-hrustalqknowledge-cli-to-npm). The release PR also bumps
   `packages/cli/package.json` beside `PRODUCT_VERSION`. (#1781)
 
 ## [0.69.0] — 2026-12-16

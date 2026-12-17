@@ -105,9 +105,12 @@ export function readingOrder<T extends Pick<SnapshotRow, 'documentId' | 'parentI
   const children = new Map<string | null, T[]>();
   for (const r of rows) children.set(r.parentId, [...(children.get(r.parentId) ?? []), r]);
   const out: T[] = [];
+  const seen = new Set<string>();
   const walk = (parent: string | null) => {
     const list = (children.get(parent) ?? []).sort((a, b) => a.position - b.position || a.title.localeCompare(b.title));
     for (const r of list) {
+      if (seen.has(r.documentId)) continue;
+      seen.add(r.documentId);
       out.push(r);
       walk(r.documentId);
     }

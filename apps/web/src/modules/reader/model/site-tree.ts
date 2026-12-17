@@ -41,7 +41,11 @@ export function createSiteTree(opts: {
   // The open path: the current page and its ancestors. The server sent the
   // children of each of them, so each opens onto rows that are already here.
   const path: string[] = []
-  for (let id = opts.activeId; id && parentOf.has(id); id = parentOf.get(id) ?? null) path.push(id)
+  const seen = new Set<string>()
+  for (let id = opts.activeId; id && parentOf.has(id) && !seen.has(id); id = parentOf.get(id) ?? null) {
+    seen.add(id)
+    path.push(id)
+  }
   const children = groupByParent(opts.initial)
 
   const tree: SiteTree = reactive({

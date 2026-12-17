@@ -92,6 +92,22 @@ describe('createSiteTree (issue #204)', () => {
     expect(asked).toEqual(['a'])
   })
 
+  it('terminates on a parent cycle and on a self-parent row (#1776)', () => {
+    const cyclic = [node('b', 'b/c', 'c'), node('c', 'c', 'b')]
+    const tree = createSiteTree({ initial: cyclic, activeId: 'c', load: async () => [] })
+    expect(tree.activeDepth).toBe(1)
+    expect([...tree.open].sort()).toEqual(['b', 'c'])
+
+    const selfParent = [node('x', 'x', 'x')]
+    const deep = createSiteTree({ initial: selfParent, activeId: 'x', load: async () => [] })
+    expect(deep.activeDepth).toBe(0)
+
+    const elsewhere = [node('a', 'a'), node('b', 'b/c', 'c'), node('c', 'c', 'b')]
+    const root = createSiteTree({ initial: elsewhere, activeId: 'a', load: async () => [] })
+    expect(root.activeDepth).toBe(0)
+    expect([...root.open]).toEqual([])
+  })
+
   it('a level that fails to load closes its branch again, and the next click retries', async () => {
     let fail = true
     const tree = createSiteTree({

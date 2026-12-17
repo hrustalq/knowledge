@@ -13,6 +13,16 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- **Cyclic parent links no longer wedge the published-site reader.** A `parentId` cycle or a self-parent
+  row made the reader's ancestor walk spin without yielding, hanging every page and the health check on
+  the web tier until the container was restarted. The walk now stops at a repeated id and the API's
+  reading order terminates on cyclic snapshot rows instead of overflowing the stack. No env var, no
+  migration, no manual step. (#1807)
+
 ## [0.70.1] — 2026-12-17
 
 ### Fixed

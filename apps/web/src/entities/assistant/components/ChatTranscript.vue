@@ -29,7 +29,7 @@ import { Button } from '@knowledge/ui/button'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { MarkdownView } from '@/entities/document'
 import { LazyGenerativeUiBlock as GenerativeUiBlock } from './lazy'
-import { stripA2uiBlocks } from '@knowledge/a2ui'
+import { useStreamProse } from '../model/use-stream-prose'
 import type { A2uiActionMessage } from '@knowledge/a2ui'
 import ChatMessage from './ChatMessage.vue'
 import { decorateCitations } from '@/entities/assistant/model/citations'
@@ -130,8 +130,7 @@ const rows = computed<Row[]>(() => [
  */
 let turnSeq = 0
 const liveKey = ref<string | null>(null)
-/** The streamed words minus any A2UI block: the JSON streams in as text and the surface itself lands with the answer. */
-const liveProse = computed(() => stripA2uiBlocks(props.live?.text ?? ''))
+const liveProse = useStreamProse(() => props.live)
 /** The message that inherited the live row's key when its turn landed. */
 const tailOwner = ref<{ id: string; key: string } | null>(null)
 

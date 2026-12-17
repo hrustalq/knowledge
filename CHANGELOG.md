@@ -28,6 +28,13 @@ in the pull request that introduces them — see
   agent selection, mode and context usage. Token counts use `k` throughout
   the context display. The microphone sits beside Send.
 
+### Fixed
+
+- **CLI setup respects explicit answers.** `knowledge init` skips questions
+  you already answered with flags and passes the workspace to browser sign-in.
+  Invalid flags fail before setup contacts the server. A dry run no longer
+  creates a workspace key. (#1814)
+
 ## [0.71.0] — 2026-12-17
 
 ### Added

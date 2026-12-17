@@ -32,6 +32,11 @@ opencode, Zed).
 `--skill stack|single`, `--kit yes|no`, `--auth env|flag|prompt|browser`,
 `--api-key`, `--yes`, `--dry-run`, `--force`, `--json`, `--keep-config`.
 
+Use `--name value` or `--name=value`. For switches, use `--json` or an explicit
+value such as `--json=false`. Use `--` before literal text starting with a dash,
+as in `knowledge memory retain -- "--force is optional"`. Supplying `--workspace`
+or `--project` implies the corresponding knowledge scope.
+
 The key comes from `--api-key`, `$KNOWLEDGE_API_KEY`, the saved profile, a hidden
 prompt, or the browser: `--auth browser` opens the deployment's Connect page and
 the key it mints is handed back through a loopback callback on `127.0.0.1`

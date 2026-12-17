@@ -15,8 +15,33 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- **Review merge requests in Assistant Chat.** Type `!42` to refer to a request.
+  Agent mode can resolve conflicts on its source branch. Inspect changes and
+  approve or merge the full proposal in the chat card. The list shows the
+  author's avatar and name, plus a labelled branch status.
+
+- **Find skills and commands together in Assistant Chat.** Type `/` to browse
+  recent choices, `@` or `$` to attach a page, and `#` to choose an agent.
+  Open `/help` for keyboard shortcuts. Admins can limit a new skill to the
+  active project.
+
+- **Search chat models by code or provider.** The model picker keeps search in
+  view as you scroll and supports keyboard selection across providers.
+
+- **Assistant Chat shows which sources use the most context.** The composer
+  updates while the model responds. Open Context to see the remaining window
+  and a ranked breakdown of tokens and percentages. Input shares are estimates.
+
 ### Fixed
 
+- **Assistant Chat keeps forms out of the text stream.** Partial form markup and
+  JSON no longer flash in the answer and make the conversation jump. Fast bursts
+  of text appear gradually unless reduced motion is enabled.
+- **Assistant Chat can propose related edits in one merge request.** In Agent mode,
+  the author can group up to 20 existing pages from the same project and default
+  branch. If any page fails validation or cannot be edited, the entire proposal fails.
 - **Releases now reach production.** A `vX.Y.Z` tag used to update the retained homelab k3s manifests and
   verify only that the public host answered 200, while live traffic was served by the Mac mini Compose
   stack; production stayed on the previous version. `deploy.yml` now renders the production environment
@@ -30,6 +55,15 @@ in the pull request that introduces them — see
   migration, no manual step. (#1807)
 
 ### Operations
+
+- Apply `20271217140000_merge_request_numbers` before updating the API. It
+  locks the MR table during the backfill and assigns numbers in creation order.
+  UUID links and keys remain valid. The sequence supplies numbers to older
+  API versions after a code rollback.
+
+- Apply the additive migration `20271217130000_assistant_message_context_usage`
+  before starting the updated API. It adds a nullable JSONB column to assistant
+  messages. Previous replies keep their recorded totals without a backfill.
 
 - **Production deploy joins the tailnet and SSHes to the Mac mini.** The GitHub `production` environment
   needs `DEPLOY_TAILSCALE_OAUTH_CLIENT_ID`, `DEPLOY_TAILSCALE_OAUTH_SECRET` and `DEPLOY_MACMINI_SSH_KEY`

@@ -473,6 +473,25 @@ export interface ListAssistantThreadsResponse {
 export interface GetAssistantThreadResponse {
   thread: AssistantThreadSummary;
   messages: AssistantMessageInfo[];
+  /** How full the thread's context window is (#1790); null before the first call. */
+  context: AssistantThreadContext | null;
+}
+
+/**
+ * How much of the model's context window a chat thread occupies (#1790). Sized
+ * from the thread's latest model call — its prompt is the whole conversation
+ * the model saw, and its completion becomes the next prompt's tail — against
+ * the window of the model the thread would run on now.
+ */
+export interface AssistantThreadContext {
+  /** Prompt + completion tokens of the latest call; 0 before any. */
+  usedTokens: number;
+  /** The model's context window; null when neither its row nor the code table knows one. */
+  limitTokens: number | null;
+  /** The model the numbers are for (the resolved chat model, or the thread's pin). */
+  model: string;
+  /** True when the usage row was a local estimate, not the provider's own count. */
+  estimated: boolean;
 }
 
 export interface UpdateAssistantThreadResponse {
@@ -494,6 +513,8 @@ export interface TruncateAssistantThreadResponse {
   thread: AssistantThreadSummary;
   /** The surviving history, oldest first — the client replaces its state with this. */
   messages: AssistantMessageInfo[];
+  /** Recomputed for the surviving history (#1790). */
+  context: AssistantThreadContext | null;
 }
 
 // POST /v1/assistant/threads/:id/messages
@@ -626,8 +647,8 @@ export type AssistantStreamFrame =
   | { type: 'sources'; sources: AssistantSource[] }
   /** A suggested edit to the draft the turn was sent with, streaming into the editor (docs/features/34). */
   | { type: 'draft-edit'; edit: AssistantDraftEdit }
-  /** Terminal success: the persisted assistant message, authoritative over every delta. */
-  | { type: 'done'; message: AssistantMessageInfo }
+  /** Terminal success: the persisted assistant message, authoritative over every delta, and the thread's context use after it. */
+  | { type: 'done'; message: AssistantMessageInfo; context?: AssistantThreadContext | null }
   /** Terminal failure. The user message is already persisted; the turn is not. */
   | { type: 'error'; error: ApiErrorPayload };
 
@@ -983,6 +1004,39 @@ export interface ConfiguredPrice {
 }
 
 /**
+ * Context windows of well-known model codes, in tokens (#1790). Only a fallback
+ * for a model whose row carries no window of its own (the inline default config
+ * has no row at all) or whose provider's `/models` does not report one: discovery
+ * reads `limit.context`, `max_input_tokens`, `context_length` and `max_model_len`
+ * where a provider publishes one, and an admin may set one per model. A code
+ * missing here simply has no window shown or checked — never guessed. Checked
+ * against the vendors' docs, opencode's model list and DeepSeek's pricing page on
+ * 2026-12-17 (DeepSeek's `/models` reports no window at all).
+ */
+const MODEL_CONTEXT_LIMITS: Readonly<Record<string, number>> = {
+  'deepseek-v4.1-flash': 1_000_000,
+  // DeepSeek's current API names (pricing page: context length 1M, output 384K).
+  'deepseek-flash': 1_000_000,
+  'deepseek-v4-pro': 1_000_000,
+  'gpt-4o': 128_000,
+  'gpt-4o-mini': 128_000,
+  'gpt-4.1': 1_047_576,
+  'gpt-4.1-mini': 1_047_576,
+  'claude-sonnet-4-5': 200_000,
+  'claude-opus-4-5': 200_000,
+};
+
+/**
+ * The context window a call to `model` fits in, or null when unknown: the
+ * row's own number wins, else the code table. The one rule behind both the
+ * donut a member sees and the check before a call (#1790).
+ */
+export function contextWindowOf(model: string, configured?: number | null): number | null {
+  if (configured != null) return configured;
+  return MODEL_CONTEXT_LIMITS[model] ?? null;
+}
+
+/**
  * What a call to `model` is priced at, or null when it cannot be priced — the
  * one rule behind both the stored cost estimate and the settings row, so the
  * page cannot promise a number the usage table then leaves empty. Each side
@@ -1111,6 +1165,12 @@ export interface AiModelSummary extends Required<ConfiguredPrice> {
   capabilities: AgentCapability[] | null;
   /** Its class (#1121), set by an admin; null = unknown, never picked for an agent's minimum tier. */
   tier: ModelTier | null;
+  /**
+   * The context window, in tokens (#1790): the provider's discovered number or
+   * an admin's own; null = unknown. The fallback code table is applied when
+   * resolving a call, not stored here.
+   */
+  contextLimit: number | null;
 }
 // GET /v1/ai/models?workspaceId=
 export interface ListAiModelsResponse {

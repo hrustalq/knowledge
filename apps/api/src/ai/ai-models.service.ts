@@ -13,6 +13,16 @@ const WITH_PROVIDER = { provider: { select: { name: true, provider: true, enable
 
 export type AiModelRow = AiModel & { provider: { name: string; provider: string; enabled: boolean } | null };
 
+/** One model to add: its code and, from discovery, the list price and window it published (#1789, #1790). */
+export interface AddModelItem {
+  code: string;
+  pricePromptPerMTok?: number;
+  priceCompletionPerMTok?: number;
+  priceCachedPerMTok?: number;
+  /** Discovery's `limit.context`, in tokens (#1790). */
+  contextLimit?: number;
+}
+
 export interface UpdateModelInput {
   inChat?: boolean;
   pricePromptPerMTok?: number | null;
@@ -21,6 +31,7 @@ export interface UpdateModelInput {
   priceCurrency?: CostCurrency | null;
   capabilities?: string[] | null;
   tier?: string | null;
+  contextLimit?: number | null;
 }
 
 /**
@@ -58,13 +69,15 @@ export class AiModelsService {
   }
 
   /**
-   * Adds code names to a provider and skips the ones it already has, so a repeat
-   * fetch cannot duplicate a row or reset one an admin has priced.
+   * Adds models to a provider and skips the ones it already has, so a repeat
+   * fetch cannot duplicate a row or reset one an admin has priced. The price
+   * the provider published rides along from discovery (#1789) — all three sides
+   * are per 1M tokens in USD, the only currency a list prices in.
    */
   async add(
     workspaceId: string,
     providerId: string | null,
-    codes: string[],
+    items: AddModelItem[],
     source: AiModelSource,
     actorId?: string,
   ): Promise<void> {
@@ -72,26 +85,40 @@ export class AiModelsService {
       const provider = await this.prisma.aiProvider.findFirst({ where: { id: providerId, workspaceId }, select: { id: true } });
       if (!provider) throw new BadRequestException(t('error.ai.providerNotFound', { id: providerId }));
     }
-    const unique = [...new Set(codes.map((code) => code.trim()).filter(Boolean))];
+    // Trim and dedupe on the code; the first row wins, prices included.
+    const unique = new Map<string, AddModelItem>();
+    for (const item of items) {
+      const code = item.code.trim();
+      if (code && !unique.has(code)) unique.set(code, item);
+    }
     await this.prisma.aiModel.createMany({
-      data: unique.map((code) => ({ workspaceId, providerId, code, source, createdBy: actorId ?? null })),
+      data: [...unique.values()].map((item) => ({
+        workspaceId,
+        providerId,
+        code: item.code.trim(),
+        source,
+        createdBy: actorId ?? null,
+        ...listedPrice(item),
+      })),
       skipDuplicates: true,
     });
     this.invalidate(workspaceId);
   }
 
   async update(id: string, input: UpdateModelInput): Promise<AiModelRow> {
+    const data: Prisma.AiModelUpdateInput = {
+      ...(input.inChat === undefined ? {} : { inChat: input.inChat }),
+      ...(input.pricePromptPerMTok === undefined ? {} : { pricePromptPerMTok: input.pricePromptPerMTok }),
+      ...(input.priceCompletionPerMTok === undefined ? {} : { priceCompletionPerMTok: input.priceCompletionPerMTok }),
+      ...(input.priceCachedPerMTok === undefined ? {} : { priceCachedPerMTok: input.priceCachedPerMTok }),
+      ...(input.priceCurrency === undefined ? {} : { priceCurrency: input.priceCurrency }),
+      ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities ?? Prisma.DbNull }),
+      ...(input.tier === undefined ? {} : { tier: input.tier }),
+    };
+    if (input.contextLimit !== undefined) data.contextLimit = input.contextLimit;
     const row = await this.prisma.aiModel.update({
       where: { id },
-      data: {
-        ...(input.inChat === undefined ? {} : { inChat: input.inChat }),
-        ...(input.pricePromptPerMTok === undefined ? {} : { pricePromptPerMTok: input.pricePromptPerMTok }),
-        ...(input.priceCompletionPerMTok === undefined ? {} : { priceCompletionPerMTok: input.priceCompletionPerMTok }),
-        ...(input.priceCachedPerMTok === undefined ? {} : { priceCachedPerMTok: input.priceCachedPerMTok }),
-        ...(input.priceCurrency === undefined ? {} : { priceCurrency: input.priceCurrency }),
-        ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities ?? Prisma.DbNull }),
-        ...(input.tier === undefined ? {} : { tier: input.tier }),
-      },
+      data,
       include: WITH_PROVIDER,
     });
     this.invalidate(row.workspaceId);
@@ -129,6 +156,26 @@ export class AiModelsService {
 
 const decimal = (value: Prisma.Decimal | null): number | null => (value === null ? null : Number(value));
 
+/** The price and window columns a discovery row arrives with; nothing when it listed neither. */
+function listedPrice(item: AddModelItem): {
+  pricePromptPerMTok?: number | null;
+  priceCompletionPerMTok?: number | null;
+  priceCachedPerMTok?: number | null;
+  priceCurrency?: string;
+  contextLimit?: number;
+} {
+  const columns: ReturnType<typeof listedPrice> = {};
+  const priced = item.pricePromptPerMTok !== undefined || item.priceCompletionPerMTok !== undefined || item.priceCachedPerMTok !== undefined;
+  if (priced) {
+    columns.pricePromptPerMTok = item.pricePromptPerMTok ?? null;
+    columns.priceCompletionPerMTok = item.priceCompletionPerMTok ?? null;
+    columns.priceCachedPerMTok = item.priceCachedPerMTok ?? null;
+    columns.priceCurrency = 'USD';
+  }
+  if (item.contextLimit !== undefined) columns.contextLimit = item.contextLimit;
+  return columns;
+}
+
 /** The prices of a model row, as the numbers `effectiveModelPrice` and the wire both take. */
 export function modelPrices(row: AiModel) {
   return {
@@ -158,6 +205,7 @@ export function toModelSummary(row: AiModelRow, defaultKind: string): AiModelSum
     kind: (row.provider?.provider ?? defaultKind) as AiProvider,
     capabilities: readCapabilityOverride(row.capabilities),
     tier: isModelTier(row.tier) ? row.tier : null,
+    contextLimit: row.contextLimit ?? null,
     ...modelPrices(row),
   };
 }

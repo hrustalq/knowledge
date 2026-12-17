@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { CONNECT_ROLES, hasPreferences, scopeFor, stepsFor, toolsetsFor, workflowsFor } from './connect-plan'
+import {
+  cliEnvLine,
+  cliInitCommand,
+  CONNECT_ROLES,
+  CONNECT_STEPS,
+  deploymentUrlOf,
+  detectOs,
+  harnessFacts,
+  memoryRefusal,
+  resolveComponentScope,
+  scopeCheck,
+  scopeFor,
+  splitHarnesses,
+  stepsFor,
+  toolsetsFor,
+  workflowsFor,
+} from './connect-plan'
 
 describe('connect plan', () => {
   it('every role starts from asking, and seeds a copy the caller may change', () => {
@@ -24,18 +40,117 @@ describe('connect plan', () => {
   })
 
   it('keeps the step count fixed; only the key step depends on the server', () => {
-    expect(stepsFor({ needsKey: true })).toEqual(['role', 'client', 'workflow', 'key', 'preferences', 'configure', 'skill', 'verify'])
-    expect(stepsFor({ needsKey: false })).toEqual(['role', 'client', 'workflow', 'preferences', 'configure', 'skill', 'verify'])
+    expect(stepsFor({ needsKey: true })).toEqual([...CONNECT_STEPS])
+    expect(stepsFor({ needsKey: false })).toEqual(CONNECT_STEPS.filter((s) => s !== 'key'))
   })
 
-  it('has preferences only for a stackable skill dir, a project config, or a kit once capturing was chosen', () => {
-    const c = { stackable: false, captureKit: null, project: false }
-    expect(hasPreferences({ client: { ...c, stackable: true }, workflows: ['ask'] })).toBe(true)
-    expect(hasPreferences({ client: c, workflows: ['capture'] })).toBe(false)
-    expect(hasPreferences({ client: { ...c, captureKit: 'cursor' }, workflows: ['capture'] })).toBe(true)
-    expect(hasPreferences({ client: { ...c, captureKit: 'cursor' }, workflows: ['ask'] })).toBe(false)
-    // "For this repository" is a choice even for a client with no skills dir and no kit (#1348).
-    expect(hasPreferences({ client: { ...c, project: true }, workflows: ['ask'] })).toBe(true)
-    expect(hasPreferences({ client: null, workflows: [] })).toBe(false)
+  it('detects the OS from the browser hints, the UA-CH header or the user agent, and defaults to Linux', () => {
+    expect(detectOs({ userAgentDataPlatform: 'macOS', platform: 'Linux x86_64', userAgent: 'Windows' })).toBe('macos')
+    expect(detectOs({ userAgentDataPlatform: '"Windows"', platform: 'MacIntel' })).toBe('windows')
+    expect(detectOs({ platform: 'MacIntel' })).toBe('macos')
+    expect(detectOs({ platform: 'Win32' })).toBe('windows')
+    expect(detectOs({ platform: 'Linux x86_64' })).toBe('linux')
+    expect(detectOs({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' })).toBe('windows')
+    expect(detectOs({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' })).toBe('macos')
+    expect(detectOs({})).toBe('linux')
+  })
+
+  it('puts Claude Code, Codex and Antigravity first and leaves the generic entry out', () => {
+    const ids = ['http', 'cursor', 'codex', 'claude-code', 'antigravity', 'zed']
+    expect(splitHarnesses(ids)).toEqual({
+      primary: ['claude-code', 'codex', 'antigravity'],
+      more: ['cursor', 'zed'],
+    })
+  })
+
+  it('describes what a harness supports on this OS', () => {
+    expect(harnessFacts('codex', 'macos')).toEqual({
+      projectConfig: false,
+      skills: 'both',
+      hooks: 'project',
+      memoryHooks: true,
+    })
+    expect(harnessFacts('gemini', 'macos')).toMatchObject({ skills: 'global', hooks: 'none', memoryHooks: false })
+    // Claude Desktop's config is macOS only.
+    expect(harnessFacts('claude-desktop', 'linux').hooks).toBe('none')
+    expect(scopeCheck('mcp', 'global', ['claude-desktop'], 'linux')).toEqual({
+      supported: false,
+      reason: 'os-unsupported',
+      harness: 'claude-desktop',
+    })
+  })
+
+  it('offers a component scope only when every chosen harness supports it', () => {
+    expect(scopeCheck('hooks', 'global', ['claude-code', 'codex'], 'linux')).toEqual({
+      supported: false,
+      reason: 'no-global-hooks',
+      harness: 'codex',
+    })
+    expect(scopeCheck('hooks', 'project', ['claude-code', 'codex'], 'linux')).toMatchObject({ supported: true })
+    expect(scopeCheck('skills', 'project', ['gemini'], 'linux')).toEqual({
+      supported: false,
+      reason: 'no-project-skills',
+      harness: 'gemini',
+    })
+    expect(scopeCheck('skills', 'global', ['http'], 'linux')).toMatchObject({ supported: false, reason: 'no-skills' })
+    // A pick the harness refuses falls back to the other scope, else null.
+    expect(resolveComponentScope('hooks', 'global', ['codex'], 'linux')).toBe('project')
+    expect(resolveComponentScope('hooks', 'global', ['gemini'], 'linux')).toBeNull()
+    expect(resolveComponentScope('mcp', 'project', ['codex'], 'linux')).toBe('global')
+  })
+
+  it('refuses memory hooks with a named reason until a workspace-pinned full key is there', () => {
+    const base = { harnessIds: ['claude-code'], knowledge: 'workspace' as const, offered: true, key: { scope: 'write' as const, limited: false } }
+    expect(memoryRefusal(base)).toBeNull()
+    expect(memoryRefusal({ ...base, harnessIds: ['cursor'] })).toBe('no-harness')
+    expect(memoryRefusal({ ...base, knowledge: 'all' })).toBe('unpinned')
+    expect(memoryRefusal({ ...base, offered: false })).toBe('not-offered')
+    expect(memoryRefusal({ ...base, key: { scope: 'capture', limited: false } })).toBe('key-scope')
+    expect(memoryRefusal({ ...base, key: { scope: 'write', limited: true } })).toBe('key-limited')
+    // An existing key is not checked here: the CLI refuses it by name.
+    expect(memoryRefusal({ ...base, key: null })).toBeNull()
+  })
+
+  it('builds the init command from the answers with the key kept out of the arguments', () => {
+    const command = cliInitCommand({
+      url: 'https://kb.test/api',
+      harnesses: ['claude-code', 'codex'],
+      os: 'macos',
+      knowledge: 'project',
+      workspaceId: 'w1',
+      projectId: 'p1',
+      mcp: 'project',
+      hooks: 'project',
+      skills: 'global',
+      skill: 'stack',
+      kit: true,
+      memory: 'nudge',
+      bank: 'team',
+    })
+    expect(command).toBe(
+      'npx @hrustalq/knowledge-cli@latest init --url https://kb.test/api --harness claude-code,codex --os macos --knowledge project ' +
+        '--workspace w1 --project p1 --mcp project --hooks project --skills global --skill stack --kit yes ' +
+        '--memory nudge --bank team --yes',
+    )
+    expect(command).not.toContain('api-key')
+    expect(command).not.toContain('KNOWLEDGE_API_KEY')
+  })
+
+  it('switches the package runner, drops the workspace pair for "all" and the bank when memory is off', () => {
+    const base = { url: 'https://kb.test', harnesses: ['claude-code'], os: 'windows' as const, knowledge: 'all' as const, memory: 'off' as const }
+    expect(cliInitCommand({ ...base, packageManager: 'pnpm', bank: 'team' })).toBe(
+      'pnpm dlx @hrustalq/knowledge-cli@latest init --url https://kb.test --harness claude-code --os windows --knowledge all --memory off --yes',
+    )
+    expect(cliInitCommand({ ...base, packageManager: 'yarn' })).toMatch(/^yarn dlx @hrustalq\/knowledge-cli@latest init /)
+    expect(cliInitCommand({ ...base, packageManager: 'bun' })).toMatch(/^bunx @hrustalq\/knowledge-cli@latest init /)
+    expect(cliInitCommand({ ...base, knowledge: 'workspace', workspaceId: 'w1', browserAuth: true })).toContain('--auth browser')
+  })
+
+  it('gives the OS its own environment line and strips the MCP path off the CLI URL', () => {
+    expect(cliEnvLine('macos', 'kn_abc')).toBe('export KNOWLEDGE_API_KEY=kn_abc')
+    expect(cliEnvLine('linux', null)).toBe('export KNOWLEDGE_API_KEY=<your-api-key>')
+    expect(cliEnvLine('windows', 'kn_abc')).toBe('$env:KNOWLEDGE_API_KEY = "kn_abc"')
+    expect(deploymentUrlOf('https://kb.test/api/v1/mcp')).toBe('https://kb.test/api')
+    expect(deploymentUrlOf('https://kb.test/v1/mcp')).toBe('https://kb.test')
   })
 })

@@ -30,6 +30,7 @@ import DocumentPickerWidget, { type AppliedDocRef } from '@/entities/assistant/c
 import SkillPicker from './SkillPicker.vue'
 import AgentPicker from './AgentPicker.vue'
 import ModelPicker from './ModelPicker.vue'
+import ContextDonut from './ContextDonut.vue'
 import LevelPicker from './LevelPicker.vue'
 import ComposerCommandMenu, { type CommandRun } from './ComposerCommandMenu.vue'
 import { assistantMode } from '../model/use-mode'
@@ -454,6 +455,9 @@ function send() {
               <AgentPicker v-model="agentKey" :level-agent="levelPicker?.levelAgent ?? null" />
 
               <ModelPicker />
+              <!-- How full the model's context window is (#1790): only once the
+                   window is known and the thread has had a call. -->
+              <ContextDonut v-if="assistant.context" :context="assistant.context" />
 
               <Tooltip v-if="voiceSupported">
                 <TooltipTrigger as-child>

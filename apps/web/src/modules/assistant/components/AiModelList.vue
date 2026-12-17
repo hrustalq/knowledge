@@ -49,7 +49,7 @@ async function addCode() {
   const codes = code.value.split(/[\s,]+/).filter(Boolean)
   if (!codes.length) return
   try {
-    await add.mutateAsync({ body: { workspaceId, providerId: providerId.value, codes, source: 'manual' } })
+    await add.mutateAsync({ body: { workspaceId, providerId: providerId.value, models: codes.map((c) => ({ code: c })), source: 'manual' } })
     code.value = ''
   } catch (e) {
     toast.error(errorMessage(e, t))

@@ -88,6 +88,15 @@ jobs:
       - name: Build
         run: bun run build
 
+      # What npm would get: one bundled dist/index.js. A file left out of `files`
+      # or a broken shebang fails here, not on the tag that publishes it.
+      - name: CLI package
+        run: |
+          set -euo pipefail
+          cd packages/cli
+          npm pack --dry-run
+          node dist/index.js version
+
   # Browser end-to-end (#80): two Chrome contexts co-edit one page through the
   # real stack. Its own job because `check` runs no services: each shard starts
   # an isolated compose stack, the worker, the API and the production web build.
@@ -152,6 +161,20 @@ jobs:
           # on (a loopback site is refused). Both are fixtures for that spec.
           echo "SETTINGS_ENCRYPTION_KEY=$(openssl rand -base64 32)" >> apps/api/.env
           echo "CONNECTOR_ALLOW_PRIVATE_URLS=true" >> apps/api/.env
+
+      - name: Docker Hub login (if configured)
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          # Shared GitHub-hosted runner IPs hit Docker Hub's anonymous pull quota (401/429).
+          # Authenticate when the repository secrets are present; forks fall back to anonymous.
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin >/dev/null
+            echo "Logged in to Docker Hub as $DOCKERHUB_USERNAME."
+          else
+            echo "DOCKERHUB_USERNAME/DOCKERHUB_TOKEN not set; pulling images anonymously."
+          fi
 
       - name: Infra
         run: docker compose up -d postgres minio minio-init redis arcadedb

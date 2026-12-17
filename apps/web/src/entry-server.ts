@@ -34,6 +34,10 @@ interface SsrRequestContext {
   docsView: string | null
   treeOpen: string | null
   locale: Locale | null
+  /** `sec-ch-ua-platform`, when the browser sent it: the Connect wizard's OS default before hydration (#1782). */
+  platform: string | null
+  /** The request's User-Agent, the OS hint when the browser sent no client hint. */
+  userAgent: string | null
   /** The server's trace id for this page request, so API calls made during the render join it. */
   traceId: string | null
 }
@@ -164,6 +168,8 @@ export async function render(url: string, ctx: Partial<SsrRequestContext> = {}) 
     docsView: ctx.docsView ?? null,
     treeOpen: ctx.treeOpen ?? null,
     locale: ctx.locale ?? null,
+    platform: ctx.platform ?? null,
+    userAgent: ctx.userAgent ?? null,
     traceId: ctx.traceId ?? null,
   }
   return ssrCtx.run(request, async () => {
@@ -176,7 +182,13 @@ export async function render(url: string, ctx: Partial<SsrRequestContext> = {}) 
     await messagesReady
     await prefetchShell(router, pinia, queryClient, request)
 
-    const ssrContext: { teleports?: Record<string, string>; title?: () => string; modules?: Set<string> } = {}
+    const ssrContext: {
+      teleports?: Record<string, string>
+      title?: () => string
+      modules?: Set<string>
+      platform?: string | null
+      userAgent?: string | null
+    } = { platform: request.platform, userAgent: request.userAgent }
     let html = await renderToString(app, ssrContext)
     // The page action bar (#441) is a teleport into the shell's own markup, so
     // its buffer goes back into that element here; the client hydrates it there.

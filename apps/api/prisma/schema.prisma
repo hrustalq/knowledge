@@ -1580,6 +1580,11 @@ model AiModel {
   /// unknown: never picked for an agent that asks for a minimum tier.
   tier         String?
 
+  /// The context window a call to this model may carry (#1790), in tokens: the
+  /// provider's discovered `limit.context` or an admin's own number. Null =
+  /// unknown, and then no context use is shown or checked for it.
+  contextLimit Int? @map("context_limit")
+
   createdBy String?  @map("created_by") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz

@@ -11,7 +11,7 @@
     "./express": "./src/express.ts"
   },
   "scripts": {
-    "lint": "echo observability: no lint",
+    "lint": "oxlint -c ../../oxlint.json src/",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@knowledge/tsconfig": "workspace:*",
+    "oxlint": "^1.96.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript7": "npm:typescript@^7.0.2"
   }

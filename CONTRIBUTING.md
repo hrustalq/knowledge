@@ -202,6 +202,7 @@ git log --oneline "$(git describe --tags --abbrev=0)..origin/dev"
 # 3. Move [Unreleased] to the new heading, date it, update the compare links,
 #    and bump the version surface listed in docs/versioning.md#known-drift:
 #      apps/api/src/config/version.ts   PRODUCT_VERSION = 'X.Y.Z'
+#      packages/cli/package.json        "version": "X.Y.Z"   (the one published package)
 #
 #    The bump travels by pull request like every other change — `dev` requires
 #    one plus a passing `check`, so pushing it straight to dev is rejected.
@@ -231,7 +232,47 @@ tree on `main`. Do not merge features into `dev` between steps 4 and 5 — the t
 should be the commit the promotion PR was reviewed as.
 
 Then watch the run: it builds both images sequentially, applies migrations, rolls
-out, and gates on loopback health plus the public endpoint.
+out, and gates on loopback health plus the public endpoint. The same tag also
+runs `publish-cli` in `deploy.yml`: it builds `packages/cli` and publishes
+`@hrustalq/knowledge-cli@X.Y.Z` to npm through trusted publishing (OIDC, no stored token)
+with provenance — a tag whose `packages/cli/package.json` is still on the old
+version publishes the old version, which is why step 3 bumps it beside
+`PRODUCT_VERSION`.
+
+### Publishing `@hrustalq/knowledge-cli` to npm
+
+Trusted publishing cannot create a package: npm keeps the publisher's settings on
+the package page, so the package must exist on npm before the trust relationship
+can be configured (`npm/cli#8544`). That makes the **first** publish a human step,
+done once, before the first tag that should ship a CLI:
+
+```bash
+# --provenance=false: publishConfig.provenance is true for the CI path, and npm
+# refuses automatic provenance outside a supported CI provider ("not supported
+# for provider: null"), so the one local publish has to switch it off.
+cd packages/cli && npm publish --access public --provenance=false   # npm login + 2FA
+```
+
+The scope has to be one your npm account can publish into. A scope you do not
+belong to answers `404 Not Found` on the `PUT` (not 403), which reads like a
+missing package — check with `npm org ls <scope> --json` first. `@hrustalq` is the
+owner's own user scope; an npm org called `knowledge` exists and belongs to
+another account, which is why the package is not `@knowledge/cli` (#1796).
+
+Then, on npmjs.com → `@hrustalq/knowledge-cli` → Settings → Trusted publishing, add one
+GitHub Actions publisher:
+
+| Field | Value |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| Owner / repository | `hrustalq` / `knowledge` |
+| Workflow filename | `deploy.yml` (exact, case-sensitive, with the extension) |
+| Environment | **blank** — `publish-cli` declares no `environment:`, so a name here refuses the OIDC token |
+| Allowed actions | `npm publish` |
+
+Do not configure it long before a tag: a newly added trusted publisher expires
+unless it completes a successful publish **within 2 days**. After the first
+OIDC publish, verify the result — `npm view @hrustalq/knowledge-cli version` and the
+provenance attestation on the package page.
 
 ### Rollback
 

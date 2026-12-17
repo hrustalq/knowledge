@@ -59,17 +59,43 @@ does, and stores nothing — the typed key is write-only, never returned or logg
 Picking a model from the list fills the code and prefills the three price inputs when
 the provider listed a price; the create-provider request carries that price onto its
 first model, so one Save stores connection, model and price together. The post-save
-fetch dialog shows the same name and price per row.
+fetch dialog shows the same name and price per row, and sends the ticked rows — not
+bare codes — to `POST /v1/ai/models`, so the price discovery reported is stored on
+the new row (#1789): `AddAiModelsDto.models` items carry an optional
+`pricePromptPerMTok` / `priceCompletionPerMTok` / `priceCachedPerMTok`, written in
+USD when at least one side is present. A model the provider already has is skipped
+by the unique index, so a repeat fetch never resets a price an admin edited, and a
+code typed by hand has no price.
+
+**A model's context window (#1790).** `ai_models.context_limit` holds the window in
+tokens: discovery stores whatever the provider's `GET {baseUrl}/models` reports —
+opencode / models.dev `limit.context`, gen-api's `max_input_tokens` (it publishes
+it for only a few of its models), OpenRouter's `context_length` (or
+`top_provider.context_length`) and vLLM's `max_model_len` — and an admin can type
+or clear it in the model dialog (`PATCH /v1/ai/models/:id`). DeepSeek's own
+`/models` (like OpenAI's) carries only `id`/`object`/`owned_by`, so there the
+code table answers. `contextWindowOf` in `packages/contracts/src/ai/index.ts`
+resolves it — the row's number first, then the code table (`deepseek-v4.1-flash`,
+`deepseek-flash` and `deepseek-v4-pro` 1M, `gpt-4o` 128k, `gpt-4.1` ~1.05M,
+`claude-sonnet-4-5` 200k) so the inline default config, which has no row, still
+knows its window; an unknown model stays null and nothing is shown or checked.
+`ResolvedAiConfig.contextLimit` carries the resolved number to the chat donut and
+the pre-call check ([09](09-ai-assistant.md)).
 
 **OpenCode has two provider kinds (#1761).** `opencode` dials the pay-as-you-go
 Console API at `https://opencode.ai/inference/openai/v1`; `opencode-go` dials the
 Go subscription at `https://opencode.ai/inference/go/openai/v1`. Both are
 OpenAI-compatible chat endpoints whose `PROVIDER_DEFAULTS` name the base URL and
 a default model, so adding one asks only for a key. Go refuses inference without
-`x-opencode-session` (400 `MissingSessionID`), so `AssistantClient.clientFor`
-sends a per-client `ses_…` header as `defaultHeaders` when the resolved kind is
-`opencode-go` — the client cache key includes the kind so a client built for
-another kind cannot carry the wrong header or drop it. Model discovery is the
+`x-opencode-session` (400 `MissingSessionID`), and both kinds ask clients to send
+their own User-Agent rather than the SDK's. The headers come from one helper,
+`providerHeaders` in `apps/api/src/ai/provider-headers.ts` (#1788):
+`x-opencode-session: ses_…` for `opencode-go` and
+`User-Agent: knowledge-platform/<version>` for both kinds. Every inference dialer
+asks it — `AssistantClient.clientFor` (whose client cache key includes the kind),
+the relation extractor (`OpenAICompatibleExtractor`, whose cache key includes the
+kind too) and the OCR parser — so one header sent only by the chat path cannot
+leave extraction or image import failing behind it. Model discovery is the
 same `GET {baseUrl}/models`: both lists answer in the opencode/models.dev shape
 (and Go's `go` monthly-limit block is ignored), so picking a model shows its
 list price the same way.

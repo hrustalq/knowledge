@@ -1,7 +1,7 @@
 name: deploy
 
 # Production runs on the homelab k3s cluster (hrustalq/homelab, k8s/apps/knowledge),
-# synced by Argo CD. A release here does three things, all on GitHub-hosted
+# synced by Argo CD. A release here does four things, all on GitHub-hosted
 # runners — no self-hosted runner is exposed by this public repository:
 #   1. builds the images for the tag (images.yml → ghcr.io/hrustalq/knowledge-*);
 #   2. renders the `production` environment, as the old .env was, and seals it
@@ -11,7 +11,9 @@ name: deploy
 #   3. commits image tag + sealed config + Caddyfile + searxng settings +
 #      deploy/postgres-roles.sh to the homelab repo. Argo CD then runs the role
 #      script and `prisma migrate deploy` as the owner (a Sync hook, after the
-#      datastores and before the app) and rolls the app out.
+#      datastores and before the app) and rolls the app out;
+#   4. publishes the one public package, `@hrustalq/knowledge-cli`, to npm (publish-cli,
+#      trusted publishing with provenance — docs/versioning.md).
 #
 # TAGS DEPLOY, MERGES DO NOT. `dev` is integration; `main` is the released state
 # and is still not live until `vX.Y.Z` is pushed. The release runbook is in
@@ -91,6 +93,71 @@ jobs:
     uses: ./.github/workflows/images.yml
     with:
       ref: ${{ needs.verify.outputs.tag }}
+
+  # The one published package (#1781): @hrustalq/knowledge-cli goes to npm on the same
+  # tag, through trusted publishing (GitHub OIDC — no token secret) with
+  # provenance. Its version IS the tag's: packages/cli/package.json is bumped by
+  # the release PR, and a mismatch fails here instead of publishing a number
+  # that disagrees with the server's --version.
+  #
+  # Deliberately NOT in `release`'s needs: an npm outage or a version slip fails
+  # this job (the run goes red) but still lets the server that the tag names
+  # roll out — the tag is the deploy, npm is a side door onto it (#1796).
+  publish-cli:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      # Node 24 ships npm 11, which is what trusted publishing (OIDC) needs; no
+      # registry-url, so no .npmrc with a token placeholder is written.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # The pin above is a major line, not a patch: npm 11.5.1 is the first with
+      # trusted publishing, so say so before the publish fails cryptically.
+      - name: Assert npm supports trusted publishing
+        run: |
+          set -euo pipefail
+          npm_version=$(npm --version)
+          if [ "$(printf '%s\n' "11.5.1" "$npm_version" | sort -V | head -1)" != "11.5.1" ]; then
+            echo "::error::npm $npm_version is too old for trusted publishing (needs >= 11.5.1)"
+            exit 1
+          fi
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build the CLI
+        run: bun run build --filter=@hrustalq/knowledge-cli
+
+      - name: Publish @hrustalq/knowledge-cli
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          want="${TAG#v}"
+          got=$(node -p "require('./packages/cli/package.json').version")
+          if [ "$got" != "$want" ]; then
+            echo "::error::packages/cli/package.json is $got but the tag is $TAG — bump it in the release PR"
+            exit 1
+          fi
+          if npm view "@hrustalq/knowledge-cli@$want" version >/dev/null 2>&1; then
+            echo "@hrustalq/knowledge-cli@$want is already on npm; nothing to publish"
+            exit 0
+          fi
+          cd packages/cli
+          npm publish --provenance --access public
 
   release:
     needs: [verify, images]

@@ -594,7 +594,7 @@
       "method": "POST",
       "path": "/v1/ai/models",
       "tag": "ai",
-      "summary": "Add models to a provider by code name. One it already has is skipped.",
+      "summary": "Add models to a provider by code name, with the price discovery reported. One it already has is skipped.",
       "role": "admin",
       "source": "body",
       "public": false,

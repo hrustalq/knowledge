@@ -243,7 +243,7 @@ describe('AiModelsService', () => {
 
   it('adds trimmed, unique codes, and lets the index skip one the provider already has', async () => {
     const { svc, createMany } = service();
-    await svc.add(WS, 'p1', [' a ', 'a', 'b', ''], 'fetched', 'u1');
+    await svc.add(WS, 'p1', [{ code: ' a ' }, { code: 'a', pricePromptPerMTok: 9 }, { code: 'b' }, { code: '' }], 'fetched', 'u1');
     expect(createMany).toHaveBeenCalledWith({
       data: [
         { workspaceId: WS, providerId: 'p1', code: 'a', source: 'fetched', createdBy: 'u1' },
@@ -253,11 +253,40 @@ describe('AiModelsService', () => {
     });
   });
 
+  it('stores the list price discovery reported, in USD, and leaves an unpriced code without one (#1789)', async () => {
+    const { svc, createMany } = service();
+    await svc.add(
+      WS,
+      'p1',
+      [
+        { code: 'priced', pricePromptPerMTok: 0.15, priceCompletionPerMTok: 0.6, priceCachedPerMTok: 0.003, contextLimit: 1_000_000 },
+        { code: 'typed' },
+      ],
+      'fetched',
+      'u1',
+    );
+    expect(createMany.mock.calls[0]![0].data).toEqual([
+      {
+        workspaceId: WS,
+        providerId: 'p1',
+        code: 'priced',
+        source: 'fetched',
+        createdBy: 'u1',
+        pricePromptPerMTok: 0.15,
+        priceCompletionPerMTok: 0.6,
+        priceCachedPerMTok: 0.003,
+        priceCurrency: 'USD',
+        contextLimit: 1_000_000,
+      },
+      { workspaceId: WS, providerId: 'p1', code: 'typed', source: 'fetched', createdBy: 'u1' },
+    ]);
+  });
+
   it('adds to the default config with no provider row, and refuses another workspace\'s provider', async () => {
     const { svc, createMany } = service();
-    await svc.add(WS, null, ['a'], 'manual');
+    await svc.add(WS, null, [{ code: 'a' }], 'manual');
     expect(createMany.mock.calls[0]![0].data[0]).toMatchObject({ providerId: null, createdBy: null });
-    await expect(svc.add(OTHER, 'p1', ['a'], 'manual')).rejects.toThrow();
+    await expect(svc.add(OTHER, 'p1', [{ code: 'a' }], 'manual')).rejects.toThrow();
   });
 
   it('refuses a write naming a model of another workspace', async () => {

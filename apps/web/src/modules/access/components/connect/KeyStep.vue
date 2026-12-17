@@ -19,35 +19,34 @@ import { api, fetchApi } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { errorMessage } from '@/shared/api/errors'
 import { CopyBlock } from '@/entities/access'
-import { useWorkspacesStore } from '@/stores/workspaces'
 import ChoiceCards from './ChoiceCards.vue'
 
 const props = defineProps<{
   defaultName: string
-  suggestedScope: ApiKeyScope
+  /** True while the scope still follows the workflows; a pick here is the person's own. */
+  scopeSuggested: boolean
   suggestedToolsets: McpToolset[]
   fresh: { key: ApiKeyInfo; apiKey: string } | null
+  /** The workspace the key is pinned to (#1782, from the knowledge scope), null = every workspace. */
+  workspaceId: string | null
+  workspaceName: string | null
 }>()
 const emit = defineEmits<{ created: [value: { key: ApiKeyInfo; apiKey: string }] }>()
 const mode = defineModel<'new' | 'existing'>('mode', { required: true })
+const scope = defineModel<ApiKeyScope>('scope', { required: true })
+const limit = defineModel<boolean>('limit', { required: true })
 
 const { t } = useI18n()
 const queryClient = useQueryClient()
-const workspaces = useWorkspacesStore()
 
 const EXPIRY_CHOICES = ['never', '30', '90', '365'] as const
-const ALL = 'all'
 const PICKABLE = MCP_TOOLSET_KEYS.filter((key) => key !== 'core')
 
 const form = reactive({
   name: '',
-  workspaceId: ALL,
   expiry: 'never' as (typeof EXPIRY_CHOICES)[number],
   projectIds: [] as string[],
 })
-const scopePick = ref<ApiKeyScope | null>(null)
-const scope = computed({ get: () => scopePick.value ?? props.suggestedScope, set: (v) => (scopePick.value = v) })
-const limit = ref(false)
 const toolsetPick = ref<McpToolset[] | null>(null)
 const toolsets = computed(() => toolsetPick.value ?? props.suggestedToolsets)
 
@@ -58,7 +57,7 @@ function toggleToolset(key: McpToolset) {
 
 /* A capture key's project pin — refused by the API on any other scope. */
 const pinProjects = ref<ProjectSummary[]>([])
-const pinWorkspace = computed(() => (form.workspaceId === ALL ? getWorkspaceId() : form.workspaceId))
+const pinWorkspace = computed(() => props.workspaceId ?? getWorkspaceId())
 watch(
   [scope, pinWorkspace],
   async ([s, ws]) => {
@@ -91,7 +90,7 @@ async function create() {
       body: {
         name: form.name.trim() || props.defaultName,
         scope: scope.value,
-        ...(form.workspaceId !== ALL ? { workspaceId: form.workspaceId } : {}),
+        ...(props.workspaceId ? { workspaceId: props.workspaceId } : {}),
         ...(form.expiry !== 'never' ? { expiresInDays: Number(form.expiry) } : {}),
         ...(scope.value === 'capture' && form.projectIds.length ? { projectIds: form.projectIds } : {}),
         ...(limit.value && toolsets.value.length ? { toolsets: toolsets.value } : {}),
@@ -141,9 +140,13 @@ async function create() {
           v-model="scope"
           name="kn-wiz-scope"
           :legend="t('connect.keys.scope')"
-          :note="scopePick === null ? t('connect.wizard.key.suggested') : undefined"
+          :note="props.scopeSuggested ? t('connect.wizard.key.suggested') : undefined"
           :options="scopeOptions"
         />
+
+        <p class="text-caption text-muted-foreground">
+          {{ props.workspaceId ? t('connect.wizard.key.pinned', { workspace: props.workspaceName ?? '' }) : t('connect.wizard.key.unpinned') }}
+        </p>
 
         <fieldset v-if="scope === 'capture' && pinProjects.length" class="grid gap-1.5">
           <legend class="mb-1 text-xs font-medium text-muted-foreground">{{ t('connect.keys.projects') }}</legend>
@@ -166,16 +169,6 @@ async function create() {
         </fieldset>
 
         <div class="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3">
-          <div class="flex min-w-0 flex-col gap-1.5">
-            <Label for="kn-wiz-key-ws" class="text-xs">{{ t('connect.keys.workspace') }}</Label>
-            <Select v-model="form.workspaceId">
-              <SelectTrigger id="kn-wiz-key-ws" class="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem :value="ALL">{{ t('connect.keys.allWorkspaces') }}</SelectItem>
-                <SelectItem v-for="w in workspaces.items" :key="w.workspaceId" :value="w.workspaceId">{{ w.name }}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
           <div class="flex min-w-0 flex-col gap-1.5">
             <Label for="kn-wiz-key-exp" class="text-xs">{{ t('connect.keys.expiry') }}</Label>
             <Select v-model="form.expiry">

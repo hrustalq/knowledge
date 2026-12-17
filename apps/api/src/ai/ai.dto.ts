@@ -624,6 +624,39 @@ export class DiscoverAiModelsDto {
   apiKey?: string | null;
 }
 
+/** One model to add: its code, and the price discovery reported for it (#1789). */
+export class AddAiModelItemDto {
+  @ApiProperty({ example: 'deepseek-chat', description: 'The code name, as the provider\'s API knows it.' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200, { message: vmsg('maxLength') })
+  code!: string;
+
+  @ApiPropertyOptional({ type: Number, description: 'Per 1M prompt tokens, USD — the list price discovery reported. Omitted for a code typed by hand.' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0, { message: vmsg('min') })
+  pricePromptPerMTok?: number;
+
+  @ApiPropertyOptional({ type: Number, description: 'Per 1M completion tokens, USD.' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0, { message: vmsg('min') })
+  priceCompletionPerMTok?: number;
+
+  @ApiPropertyOptional({ type: Number, description: 'Per 1M cached prompt tokens, USD.' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0, { message: vmsg('min') })
+  priceCachedPerMTok?: number;
+
+  @ApiPropertyOptional({ type: Number, description: 'The context window discovery read (`limit.context`), in tokens (#1790).' })
+  @IsOptional()
+  @IsInt()
+  @Min(1, { message: vmsg('min') })
+  contextLimit?: number;
+}
+
 export class AddAiModelsDto {
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
@@ -635,13 +668,16 @@ export class AddAiModelsDto {
   @IsUUID()
   providerId?: string | null;
 
-  @ApiProperty({ type: [String], example: ['deepseek-chat'], description: 'Code names, as the provider\'s API knows them. One it already has is skipped.' })
+  @ApiProperty({
+    type: [AddAiModelItemDto],
+    description:
+      'The models to add. A code the provider already has is skipped, and its price is left alone; the price discovery reported rides on the same request (#1789).',
+  })
   @IsArray()
   @ArrayMaxSize(500, { message: vmsg('arrayMaxSize') })
-  @IsString({ each: true })
-  @IsNotEmpty({ each: true })
-  @MaxLength(200, { each: true, message: vmsg('maxLength') })
-  codes!: string[];
+  @ValidateNested({ each: true })
+  @Type(() => AddAiModelItemDto)
+  models!: AddAiModelItemDto[];
 
   @ApiProperty({ enum: AI_MODEL_SOURCES })
   @IsIn(AI_MODEL_SOURCES)
@@ -704,6 +740,17 @@ export class UpdateAiModelDto {
   @NULLABLE<UpdateAiModelDto>('tier')
   @IsIn(MODEL_TIERS)
   tier?: ModelTier | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'The context window a call to this model may carry, in tokens (#1790); null falls back to the code table, and unknown means no donut and no check.',
+  })
+  @IsOptional()
+  @NULLABLE<UpdateAiModelDto>('contextLimit')
+  @IsInt()
+  @Min(1, { message: vmsg('min') })
+  contextLimit?: number | null;
 }
 
 // ---- Skills ----------------------------------------------------------------

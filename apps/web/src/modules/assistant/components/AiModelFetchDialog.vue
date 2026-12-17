@@ -17,7 +17,7 @@ import { getWorkspaceId } from '@/shared/api/api'
 import { createLocalSearch } from '@/shared/utils/local-search'
 import { formatPrice } from '@/shared/utils/format'
 import type { AiDiscoveredModel } from '@knowledge/contracts'
-import { hasDiscoveredPrice } from '@/modules/assistant/model/discovered'
+import { addRows, hasDiscoveredPrice } from '@/modules/assistant/model/discovered'
 import { Button } from '@knowledge/ui/button'
 import { Checkbox } from '@knowledge/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@knowledge/ui/dialog'
@@ -87,8 +87,11 @@ function toggle(code: string, on: boolean) {
 }
 
 async function submit() {
+  // The price discovery listed rides along with the codes (#1789): the add
+  // endpoint stores it, so a fetched model is priced without a second edit.
+  const rows = addRows(models.value, ticked.value)
   try {
-    await add.mutateAsync({ body: { workspaceId, providerId: props.providerId, codes: [...ticked.value], source: 'fetched' } })
+    await add.mutateAsync({ body: { workspaceId, providerId: props.providerId, models: rows, source: 'fetched' } })
     toast.success(t('count.modelsAdded', { n: ticked.value.size }, ticked.value.size))
     open.value = false
   } catch (e) {

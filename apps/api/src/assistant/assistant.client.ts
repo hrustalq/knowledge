@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import {
+  BadRequestException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -25,6 +25,7 @@ import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { currentTrace, emitBacktest } from '@knowledge/observability';
 import { providerFetch } from '../ai/provider-endpoint.js';
+import { providerHeaders } from '../ai/provider-headers.js';
 
 /**
  * Everything one upstream call needs to know beyond its messages: which
@@ -74,12 +75,6 @@ export function withLocaleDirective(
 
 /** How many distinct provider configurations keep a live SDK instance. */
 const CLIENT_CACHE_MAX = 32;
-
-/**
- * OpenCode Go routes an inference call and keys its prompt cache by this
- * header; without it the endpoint answers 400 MissingSessionID (#1761).
- */
-const OPENCODE_GO_SESSION_HEADER = 'x-opencode-session';
 
 /** More than any admin will read: a limit on what one upstream answer can put in a response. */
 const MODEL_LIST_MAX = 2_000;
@@ -325,10 +320,10 @@ export class AssistantClient {
     const key = `${config.provider}|${config.baseUrl}|${config.apiKey}|${config.timeoutMs}|${config.privateOk}`;
     const hit = this.clients.get(key);
     if (hit) return hit;
-    const defaultHeaders: Record<string, string> = {};
-    if (config.provider === 'opencode-go') {
-      defaultHeaders[OPENCODE_GO_SESSION_HEADER] = `ses_${randomUUID()}`;
-    }
+    // The headers the provider kind needs besides the key (OpenCode Go's
+    // session id, #1761); the cache key above carries the kind so a client
+    // built for another kind cannot carry the wrong ones.
+    const defaultHeaders = providerHeaders(config.provider);
     const client = new OpenAI({
       baseURL: config.baseUrl || undefined,
       // Local OpenAI-compatible servers (Ollama, LM Studio) need no key.
@@ -789,6 +784,7 @@ export class AssistantClient {
     toolCalls: Array<{ id: string; name: string; arguments: string }>;
     cancelled: boolean;
   }> {
+    this.assertFitsContext(ctx.config, params.messages);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
     let content = '';
@@ -881,6 +877,7 @@ export class AssistantClient {
       'model' | 'temperature'
     >,
   ) {
+    this.assertFitsContext(ctx.config, params.messages);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
     try {
@@ -934,6 +931,40 @@ export class AssistantClient {
       error: outcome.error,
       toolCallCount: outcome.toolCallCount ?? 0,
     });
+  }
+
+  /**
+   * Refuse a prompt larger than the model's context window (#1790) before
+   * spending an upstream call that could only come back as the provider's own
+   * "maximum context length" error. Unknown window (null) → no check.
+   *
+   * The estimate is the same chars/4 estimate usage falls back to, so the
+   * number the donut shows and the number this check refuses on are one rule.
+   */
+  private assertFitsContext(
+    config: ResolvedAiConfig,
+    messages: ChatCompletionMessageParam[],
+  ): void {
+    const limit = config.contextLimit;
+    if (!limit) return;
+    const estimate = messages.reduce(
+      (n, m) =>
+        n +
+        estimateTokens(
+          typeof m.content === 'string'
+            ? m.content
+            : JSON.stringify(m.content ?? ''),
+        ),
+      0,
+    );
+    if (estimate <= limit) return;
+    throw new BadRequestException(
+      t('error.assistant.contextWindowExceeded', {
+        used: estimate,
+        limit,
+        model: config.model,
+      }),
+    );
   }
 
   /** Billable calls only — asking the user something is free, see FREE_TOOLS. */

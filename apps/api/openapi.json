@@ -19454,7 +19454,7 @@
             }
           }
         },
-        "summary": "Add models to a provider by code name. One it already has is skipped.",
+        "summary": "Add models to a provider by code name, with the price discovery reported. One it already has is skipped.",
         "tags": [
           "ai"
         ]
@@ -52936,7 +52936,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.68.2",
+    "version": "0.69.0",
     "contact": {}
   },
   "tags": [],
@@ -56653,6 +56653,35 @@
           "workspaceId"
         ]
       },
+      "AddAiModelItemDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "deepseek-chat",
+            "description": "The code name, as the provider's API knows it."
+          },
+          "pricePromptPerMTok": {
+            "type": "number",
+            "description": "Per 1M prompt tokens, USD — the list price discovery reported. Omitted for a code typed by hand."
+          },
+          "priceCompletionPerMTok": {
+            "type": "number",
+            "description": "Per 1M completion tokens, USD."
+          },
+          "priceCachedPerMTok": {
+            "type": "number",
+            "description": "Per 1M cached prompt tokens, USD."
+          },
+          "contextLimit": {
+            "type": "number",
+            "description": "The context window discovery read (`limit.context`), in tokens (#1790)."
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
       "AddAiModelsDto": {
         "type": "object",
         "properties": {
@@ -56666,14 +56695,11 @@
             "nullable": true,
             "description": "The provider serving them. Null is the default config."
           },
-          "codes": {
-            "example": [
-              "deepseek-chat"
-            ],
-            "description": "Code names, as the provider's API knows them. One it already has is skipped.",
+          "models": {
+            "description": "The models to add. A code the provider already has is skipped, and its price is left alone; the price discovery reported rides on the same request (#1789).",
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/AddAiModelItemDto"
             }
           },
           "source": {
@@ -56686,7 +56712,7 @@
         },
         "required": [
           "workspaceId",
-          "codes",
+          "models",
           "source"
         ]
       },
@@ -56743,6 +56769,11 @@
               "large"
             ],
             "description": "The class of model it is (#1121). An agent asking for a minimum tier only runs on a model at or above it; null = unknown."
+          },
+          "contextLimit": {
+            "type": "number",
+            "nullable": true,
+            "description": "The context window a call to this model may carry, in tokens (#1790); null falls back to the code table, and unknown means no donut and no check."
           }
         }
       },
@@ -66349,12 +66380,17 @@
               }
             ],
             "nullable": true
+          },
+          "contextLimit": {
+            "type": "number",
+            "nullable": true
           }
         },
         "required": [
           "available",
           "capabilities",
           "code",
+          "contextLimit",
           "id",
           "inChat",
           "kind",
@@ -70409,6 +70445,30 @@
         "required": [
           "enabled",
           "suggestion"
+        ]
+      },
+      "AssistantThreadContext": {
+        "type": "object",
+        "properties": {
+          "usedTokens": {
+            "type": "number"
+          },
+          "limitTokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "model": {
+            "type": "string"
+          },
+          "estimated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "usedTokens",
+          "limitTokens",
+          "model",
+          "estimated"
         ]
       },
       "AssistantThreadSummary": {
@@ -79088,11 +79148,20 @@
             "items": {
               "$ref": "#/components/schemas/AssistantMessageInfo"
             }
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssistantThreadContext"
+              }
+            ],
+            "nullable": true
           }
         },
         "required": [
           "thread",
-          "messages"
+          "messages",
+          "context"
         ]
       },
       "GetStyleguideResponse": {
@@ -94894,12 +94963,21 @@
             "items": {
               "$ref": "#/components/schemas/AssistantMessageInfo"
             }
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssistantThreadContext"
+              }
+            ],
+            "nullable": true
           }
         },
         "required": [
           "removed",
           "thread",
-          "messages"
+          "messages",
+          "context"
         ]
       },
       "TrustWeights": {

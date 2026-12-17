@@ -36,8 +36,11 @@ module.exports = {
       // draft enumerated `(contracts|workflow)` and `@knowledge/observability`
       // was added the same week — a new buildless package would have silently
       // escaped the one rule that catches a fault nothing else can. `tsconfig`
-      // has no src/ and drops out on its own.
-      from: { path: '^packages/[^/]+/src' },
+      // has no src/ and drops out on its own. `packages/cli` is the one built
+      // package: tsup bundles its `src/` into a single `dist/index.js`, so a
+      // relative import is inlined at build time and nothing resolves it from
+      // source (#1781).
+      from: { path: '^packages/[^/]+/src', pathNot: '^packages/cli/src' },
       to: { dependencyTypes: ['local'] },
     },
     {

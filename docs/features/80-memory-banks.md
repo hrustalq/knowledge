@@ -441,6 +441,55 @@ answer plain ids and status. The services behind them live in `MemoryCoreModule`
 (shared with the worker) and `MemoryWebCoreModule` (API and MCP only, because
 `promote` reaches captures).
 
+## CLI and memory hooks (#1783)
+
+`@hrustalq/knowledge-cli` reaches the whole REST surface without server changes
+(`packages/cli/src/memory.ts`, one method per route; `memory-commands.ts`):
+`knowledge memory banks list|create|get|bind|delete`, `profile`, `settings`,
+`retain` (text, `--file`, `--stdin`, `--document-id`, `--tag`, `--update-mode`,
+`--async`), `recall`, `reflect`, `consolidate`, `memories list|show|forget|promote|history`,
+`forget <id>`, `observations list|scopes|delete`, `mental-models …`, `directives …`,
+`operations list|get|cancel`, `stats`. The bank is `--bank <id>`, else the
+profile's `bankId`, else `default`.
+
+Two local workflows sit on top of retains and deletes:
+
+- **`knowledge memory import <path>`** — a `memory.jsonl` (mem0-style: text from
+  `memory`/`text`/`content`, tags, source id, timestamp), a local `memories/` or
+  `memory-bank/` folder (one item per `.md`/`.txt`, the relative path as
+  `documentId`), or a bounded extract of `CLAUDE.md` / `AGENTS.md` (cut at 20 000
+  characters), sent as a loop of retains of at most 100 items each. `--dry-run`
+  sends nothing.
+- **`knowledge memory revoke --query <q> | --before <date>`** — lists the
+  matching memories, asks for confirmation (`--yes` or a prompt), then deletes
+  them one by one.
+
+**Memory hooks.** `knowledge install --memory auto|nudge|off` (interactive
+`init` always asks; default `nudge`) installs harness hook entries that call
+`knowledge hook <event>` — the hook file holds neither URL nor key, the runtime
+reads the CLI profile. `session-start`, `stop`/`session-end` and `pre-compact`
+behave per the profile's `defaults.memory` mode:
+
+| mode | session-start | stop / session-end / pre-compact |
+| --- | --- | --- |
+| `auto` | recalls from the bank and injects the memories (≤ 2000 chars) | retains a bounded digest (≤ 4000 chars; newest transcript messages) as `session:<harness>:<id>`, replacing on stop and appending on pre-compact |
+| `nudge` (default) | one line reminding the agent to recall and retain | nothing |
+| `off` | nothing | nothing |
+
+Hooks install for Claude Code (global, project: `SessionStart`, `Stop`,
+`SessionEnd`, `PreCompact`), Antigravity (global, project: `SessionStart`,
+`Stop`) and Codex (project only: `Stop`; `no-global-hooks` at global scope), as
+both `knowledge-memory.sh` and `knowledge-memory.ps1`, registering the form for
+the target OS and merging the entries into the harness settings file beside the
+capture kit's. Installation is refused — with the reason printed — when the API
+key is not pinned to a workspace (`memory-key-unpinned`), limited to MCP
+toolsets (`memory-key-toolset-limited`, since memory hooks call the REST API),
+or the server does not offer the memory toolset (`memory-not-offered`), and for
+harnesses outside those three (`memory-hooks-unsupported`). `doctor` reports
+`memory-hooks:<harness>:<scope>` (fail on a missing entry, warn when hooks are
+installed but mode is `off`). The generated skill section covers the hooks, how
+to pick a bank, the forget/revoke rule and promote-to-page.
+
 ## The web section
 
 **Settings → Memory banks** (`apps/web/src/modules/memory/`), over `/v1/memory` only:
@@ -542,6 +591,6 @@ never meet by side effect.
 Bank-local generated knowledge-base pages (#1162), webhooks, raw LLM-request logs,
 `tag_groups`, memory text curation and the other non-goals named in the route table;
 consolidating across banks; editing a bank, a directive or a model in the UI; usage charts per bank. For the toolset: a stdio entrypoint of its own or a
-published package; importing an existing `memory.jsonl` or a local `/memories` folder; Managed
-Agents memory stores, mem0, Zep, Letta; file conventions such as Cline's `memory-bank/` or
-`CLAUDE.md`.
+published package; Managed Agents memory stores, mem0, Zep, Letta. Importing a local `memory.jsonl`,
+a `/memories` or `memory-bank/` folder, or a bounded `CLAUDE.md` / `AGENTS.md` extract is the CLI's
+`knowledge memory import` (#1783).

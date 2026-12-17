@@ -9,7 +9,7 @@ import { useI18n } from 'vue-i18n'
 import { Check, Copy, X } from 'lucide-vue-next'
 import { useCopy } from '@/shared/composables/use-copy'
 
-const props = defineProps<{ code: string; label?: string; secret?: boolean }>()
+const props = defineProps<{ code: string; label?: string; secret?: boolean; wrap?: boolean }>()
 
 const { t } = useI18n()
 const { state, copy } = useCopy()
@@ -37,7 +37,7 @@ const { state, copy } = useCopy()
       role="group"
       :aria-label="props.label"
       class="overflow-x-auto px-3 py-2 font-mono text-xs leading-relaxed outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset"
-      :class="props.secret ? 'select-all' : ''"
+      :class="[props.secret ? 'select-all' : '', props.wrap ? 'whitespace-pre-wrap wrap-anywhere' : '']"
     ><code>{{ props.code }}</code></pre>
   </div>
 </template>

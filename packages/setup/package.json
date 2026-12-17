@@ -1,0 +1,34 @@
+{
+  "name": "@knowledge/setup",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./installer-shell": "./src/installer-shell/index.ts",
+    "./setup": "./src/setup/index.ts",
+    "./capture-kit": "./src/capture-kit/index.ts",
+    "./skill-installer": "./src/skill-installer/index.ts",
+    "./harness": "./src/harness/index.ts",
+    "./plan": "./src/plan/index.ts",
+    "./merge": "./src/merge/index.ts",
+    "./emit": "./src/emit/index.ts"
+  },
+  "scripts": {
+    "lint": "oxlint -c ../../oxlint.json src/",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@knowledge/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@knowledge/tsconfig": "workspace:*",
+    "@types/node": "^24.0.0",
+    "oxlint": "^1.96.0",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript7": "npm:typescript@^7.0.2",
+    "vitest": "^4.1.11"
+  }
+}

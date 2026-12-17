@@ -90,6 +90,16 @@ describe('argument parsing', () => {
     expect(() => parseArgs(['init', '-z'])).toThrow(/unknown flag/);
   });
 
+  it('keeps literal text after -- and validates explicit booleans', () => {
+    expect(parseArgs(['--json=yes', 'memory', 'retain', '--', '--json=false'])).toEqual({
+      command: 'memory', flags: { json: true }, positionals: ['retain', '--json=false'],
+    });
+    expect(parseArgs(['--force=no', '--query=-h', '--limit', '-1']).flags).toEqual({ force: false, query: '-h', limit: '-1' });
+    for (const argv of [['--url', '-y'], ['--api-key='], ['--harness', ','], ['--yes=typo'], ['--constructor=x'], ['-toString']]) {
+      expect(() => parseArgs(argv)).toThrow(CliError);
+    }
+  });
+
   it('validates a closed set and boolean words', () => {
     expect(oneOf('project', 'mcp', ['global', 'project'])).toBe('project');
     expect(oneOf(undefined, 'mcp', ['global', 'project'])).toBeUndefined();

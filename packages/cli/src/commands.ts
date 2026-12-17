@@ -14,6 +14,7 @@ import {
   resolveProfile,
   setProfileValue,
   writeConfig,
+  type ConfigFile,
   type InstallDefaults,
   type KnowledgeScope,
   type Profile,
@@ -46,23 +47,17 @@ export interface CommandContext {
 }
 
 export async function main(argv: readonly string[], ctx: CommandContext = {}): Promise<number> {
-  const reporter = ctx.reporter ?? new Reporter(Boolean(argv.includes('--json')), ctx.stdout, ctx.stderr);
-  let parsed: Parsed;
   try {
-    parsed = parseArgs(argv);
-  } catch (err) {
-    if (err instanceof CliError) {
-      reporter.error(err.message);
-      return err.exitCode;
+    const parsed = parseArgs(argv);
+    const reporter = ctx.reporter ?? new Reporter(Boolean(parsed.flags.json), ctx.stdout, ctx.stderr);
+    if (parsed.flags.version || parsed.command === 'version') return await versionCommand(parsed, reporter, ctx);
+    if (parsed.flags.help || parsed.command === null || parsed.command === 'help') {
+      reporter.info(HELP);
+      return 0;
     }
-    throw err;
-  }
-  if (parsed.flags.version || parsed.command === 'version') return versionCommand(parsed, reporter, ctx);
-  if (parsed.flags.help || parsed.command === null || parsed.command === 'help') {
-    reporter.info(HELP);
-    return 0;
-  }
-  try {
+    if (parsed.positionals.length && ['init', 'install', 'doctor', 'uninstall'].includes(parsed.command)) {
+      throw new CliError(`${parsed.command} takes flags only. See knowledge --help`, 2);
+    }
     switch (parsed.command) {
       case 'init':
         return await installFlow(parsed, reporter, ctx, 'init');
@@ -85,7 +80,7 @@ export async function main(argv: readonly string[], ctx: CommandContext = {}): P
     }
   } catch (err) {
     if (err instanceof CliError) {
-      reporter.error(err.message);
+      (ctx.reporter ?? new Reporter(false, ctx.stdout, ctx.stderr)).error(err.message);
       return err.exitCode;
     }
     throw err;
@@ -135,9 +130,8 @@ const SKILL_FORMS: readonly ('stack' | 'single')[] = ['stack', 'single'];
 
 function isInteractive(ctx: CommandContext, flags: Flags, mode: 'init' | 'install'): boolean {
   if (mode !== 'init') return false;
-  if (ctx.interactive === false) return false;
   if (flags.yes || flags.json) return false;
-  return Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  return ctx.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
 }
 
 function apiOf(ctx: CommandContext, url: string, apiKey: string | null): ApiClient {
@@ -151,15 +145,34 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const env = ctx.env ?? process.env;
   const cwd = ctx.cwd ?? process.cwd();
   const interactive = isInteractive(ctx, flags, mode);
-  const configFile = configPath(env);
-  const cfg = readConfig(configFile);
+  const cfg = readConfig(configPath(env));
   const profileName = flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile || DEFAULT_PROFILE;
-  const stored: Profile = cfg.profiles[profileName] ?? {};
+  const stored = { ...cfg.profiles[profileName] };
+  const defaults = stored.defaults ?? {};
+  const authMode = oneOf(flags.auth, 'auth', AUTH_MODES);
+  const reach = oneOf(flags.knowledge, 'knowledge', KNOWLEDGE_SCOPES) ??
+    (flags.project ? 'project' : flags.workspace ? 'workspace' : defaults.knowledge);
+  if (reach === 'all' && flags.workspace) throw new CliError('--workspace conflicts with --knowledge all', 2);
+  if (reach !== 'project' && flags.project) throw new CliError('--project needs --knowledge project', 2);
+  const workspace = reach && reach !== 'all' ? (flags.workspace ?? stored.workspaceId) : undefined;
+  const project = flags.project ?? (workspace && workspace === stored.workspaceId ? stored.projectId : undefined);
+  if (!interactive && reach && reach !== 'all' && !workspace) throw new CliError(`--knowledge ${reach} needs --workspace <id>`, 2);
+  if (!interactive && reach === 'project' && !project) throw new CliError('--knowledge project needs --project <id>', 2);
+  const mcp = oneOf(flags.mcp, 'mcp', SCOPES);
+  const skills = oneOf(flags.skills, 'skills', SCOPES);
+  const hooks = oneOf(flags.hooks, 'hooks', SCOPES);
+  const skill = oneOf(flags.skill, 'skill', SKILL_FORMS);
+  const kitFlag = parseBoolFlag(flags.kit, 'kit');
+  const memoryFlag = oneOf(flags.memory, 'memory', MEMORY_HOOK_MODES);
+  const osFlag = flags.os ? parseOs(flags.os) : defaults.os;
+  const explicitHarnesses = flags.harness && validateHarnesses(flags.harness);
   if (interactive) prompts.intro(`Knowledge CLI ${CLI_VERSION}`);
 
   const url = await resolveUrl(flags, env, stored, interactive);
+  if (stored.url && normalizeUrl(stored.url) !== url) delete stored.apiKey;
   const auth = await resolveAuth({
-    ...(oneOf(flags.auth, 'auth', AUTH_MODES) ? { auth: oneOf(flags.auth, 'auth', AUTH_MODES)! } : {}),
+    ...(authMode ? { auth: authMode } : {}),
+    ...(workspace ? { workspaceId: workspace } : {}),
     ...(flags.apiKey ? { apiKeyFlag: flags.apiKey } : {}),
     profile: stored,
     env,
@@ -174,20 +187,11 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   let api = apiOf(ctx, url, apiKey);
   const me = await whoamiOf(api, apiKey);
 
-  const knowledge = await resolveKnowledge(flags, stored, interactive, api);
-  let workspaceId = knowledge === 'all' ? null : (flags.workspace ?? stored.workspaceId ?? null);
-  if (knowledge !== 'all' && !workspaceId) {
-    if (!interactive) throw new CliError(`--knowledge ${knowledge} needs --workspace <id>`);
-    workspaceId = await pickWorkspace(api, me);
-  }
-  let projectId = knowledge === 'project' ? (flags.project ?? stored.projectId ?? null) : null;
-  if (knowledge === 'project' && !projectId) {
-    if (!workspaceId) throw new CliError('--knowledge project needs --workspace <id>');
-    if (!interactive) throw new CliError('--knowledge project needs --project <id>');
-    projectId = await pickProject(api, workspaceId);
-  }
-  if (knowledge !== 'all' && workspaceId && apiKey) {
-    const pinned = await ensurePinnedKey({ api, apiKey, source, workspaceId, env });
+  const knowledge = reach ?? (interactive ? await pickKnowledge(api) : 'all');
+  const workspaceId = knowledge === 'all' ? null : (workspace ?? await pickWorkspace(api, me));
+  const projectId = knowledge === 'project' && workspaceId ? (project ?? await pickProject(api, workspaceId)) : null;
+  if (workspaceId && apiKey) {
+    const pinned = await ensurePinnedKey({ api, apiKey, source, workspaceId, dryRun: flags.dryRun ?? false });
     if (pinned.apiKey !== apiKey) {
       apiKey = pinned.apiKey;
       source = pinned.source;
@@ -195,27 +199,18 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     }
   }
 
-  const harnesses = await resolveHarnesses(flags, stored, interactive, env);
-  const os = await resolveOs(flags, stored, interactive);
-  const defaults: InstallDefaults = stored.defaults ?? {};
-  const mcpScope = await resolveScope(
-    oneOf(flags.mcp, 'mcp', SCOPES) ?? defaults.mcp ?? 'global',
-    'Where should the MCP config go?',
-    interactive,
-  );
-  const skillsScope = await resolveScope(
-    oneOf(flags.skills, 'skills', SCOPES) ?? defaults.skills ?? 'global',
-    'Where should the skill go?',
-    interactive,
-  );
-  const hooksScope = await resolveScope(
-    oneOf(flags.hooks, 'hooks', SCOPES) ?? defaults.hooks ?? 'project',
+  const harnesses = explicitHarnesses ?? await resolveHarnesses(stored, interactive, env);
+  const os = osFlag ?? await resolveOs(interactive);
+  const mcpScope = mcp ?? await resolveScope(defaults.mcp ?? 'global', 'Where should the MCP config go?', interactive);
+  const skillsScope = skills ?? await resolveScope(defaults.skills ?? 'global', 'Where should the skill go?', interactive);
+  const hooksScope = hooks ?? await resolveScope(
+    defaults.hooks ?? 'project',
     'Where should the harness hooks go?',
     interactive,
     ['project', 'global'],
   );
   const skillForm =
-    oneOf(flags.skill, 'skill', SKILL_FORMS) ??
+    skill ??
     defaults.skill ??
     (interactive
       ? await prompts.askSelect('Skill format?', [
@@ -225,7 +220,6 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
       : 'stack');
   const harnessHasKit = harnesses.some((id) => isKitClient(id));
   const repoRoot = findRepoRoot(cwd);
-  const kitFlag = parseBoolFlag(flags.kit, 'kit');
   const kit =
     kitFlag ??
     defaults.kit ??
@@ -233,7 +227,6 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
       ? await prompts.askConfirm('Install the capture kit in this repository (or globally for Claude Code)?', Boolean(repoRoot))
       : true);
 
-  const memoryFlag = oneOf(flags.memory, 'memory', MEMORY_HOOK_MODES);
   const memoryMode =
     memoryFlag ??
     (interactive
@@ -269,9 +262,9 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   delete nextStored.projectId;
   if (workspaceId) nextStored.workspaceId = workspaceId;
   if (projectId) nextStored.projectId = projectId;
+  if (workspaceId !== (stored.workspaceId ?? null)) delete nextStored.bankId;
   if (flags.bank) nextStored.bankId = flags.bank;
   if (apiKey && source !== 'env' && source !== 'stored' && source !== 'none') nextStored.apiKey = apiKey;
-  if (apiKey && source === 'stored' && !nextStored.apiKey) nextStored.apiKey = apiKey;
 
   putProfile(cfg, profileName, nextStored);
   cfg.activeProfile = profileName;
@@ -279,12 +272,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const report = await runInstall({
     cfg,
     profileName,
-    profile: {
-      ...nextStored,
-      ...(env.KNOWLEDGE_URL ? { url: env.KNOWLEDGE_URL } : {}),
-      ...(env.KNOWLEDGE_API_KEY ? { apiKey: env.KNOWLEDGE_API_KEY } : {}),
-      url,
-    },
+    profile: { ...nextStored, ...(apiKey ? { apiKey } : {}) },
     env,
     cliVersion: CLI_VERSION,
     os,
@@ -302,7 +290,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   });
   if (flags.json) reporter.document(summarizeInstall(report));
   else printInstallReport(reporter, report);
-  if (interactive) prompts.outro('Done. Start a new session in the harness to load the skill and the MCP server.');
+  if (interactive && !flags.dryRun) prompts.outro('Done. Start a new session in the harness to load the skill and the MCP server.');
   return 0;
 }
 
@@ -334,11 +322,7 @@ async function whoamiOf(api: ApiClient, apiKey: string | null): Promise<MeRespon
   }
 }
 
-async function resolveKnowledge(flags: Flags, stored: Profile, interactive: boolean, api: ApiClient): Promise<KnowledgeScope> {
-  const flag = oneOf(flags.knowledge, 'knowledge', KNOWLEDGE_SCOPES);
-  if (flag) return flag;
-  if (stored.defaults?.knowledge) return stored.defaults.knowledge;
-  if (!interactive) return 'all';
+async function pickKnowledge(api: ApiClient): Promise<KnowledgeScope> {
   const hasMembership = await api
     .workspaces()
     .then((r) => r.workspaces.length > 0)
@@ -393,7 +377,7 @@ async function ensurePinnedKey(input: {
   apiKey: string;
   source: AuthSource;
   workspaceId: string;
-  env: NodeJS.ProcessEnv;
+  dryRun: boolean;
 }): Promise<{ apiKey: string; source: AuthSource }> {
   const { api, apiKey, source, workspaceId } = input;
   let keys: Awaited<ReturnType<ApiClient['apiKeys']>>['keys'];
@@ -421,6 +405,7 @@ async function ensurePinnedKey(input: {
         'Unset it and run `knowledge init --auth browser`, or pass a pinned key with --api-key.',
     );
   }
+  if (input.dryRun) return { apiKey, source };
   try {
     const created = await api.createApiKey({ name: 'Knowledge CLI', workspaceId });
     return { apiKey: created.apiKey, source: 'minted' };
@@ -432,16 +417,14 @@ async function ensurePinnedKey(input: {
   }
 }
 
-async function resolveHarnesses(flags: Flags, stored: Profile, interactive: boolean, env: NodeJS.ProcessEnv): Promise<string[]> {
-  const explicit = flags.harness && flags.harness.length > 0 ? flags.harness : null;
-  const known = new Set(HARNESS_IDS);
-  const validate = (ids: string[]): string[] => {
-    for (const id of ids) {
-      if (!known.has(id as never)) throw new CliError(`unknown harness: ${id} (known: ${HARNESS_IDS.join(', ')})`, 2);
-    }
-    return ids;
-  };
-  if (explicit) return validate(explicit);
+function validateHarnesses(ids: string[]): string[] {
+  for (const id of ids) {
+    if (!HARNESS_IDS.some((known) => known === id)) throw new CliError(`unknown harness: ${id} (known: ${HARNESS_IDS.join(', ')})`, 2);
+  }
+  return [...new Set(ids)];
+}
+
+async function resolveHarnesses(stored: Profile, interactive: boolean, env: NodeJS.ProcessEnv): Promise<string[]> {
   const detected = detectedHarnesses(env);
   if (interactive) {
     const choices = HARNESSES.filter((h) => h.id !== 'http').map((h) => ({
@@ -450,16 +433,14 @@ async function resolveHarnesses(flags: Flags, stored: Profile, interactive: bool
       ...(detected.includes(h.id) ? { hint: 'detected on this machine' } : {}),
     }));
     const initial = stored.harnesses?.length ? stored.harnesses : detected.length ? detected : ['claude-code'];
-    return validate(await prompts.askMulti('Which AI clients should this connection configure?', choices, initial));
+    return validateHarnesses(await prompts.askMulti('Which AI clients should this connection configure?', choices, initial));
   }
-  if (stored.harnesses?.length) return validate(stored.harnesses);
-  if (detected.length > 0) return validate(detected);
+  if (stored.harnesses?.length) return validateHarnesses(stored.harnesses);
+  if (detected.length > 0) return validateHarnesses(detected);
   throw new CliError(`no harness chosen: pass --harness <id> (known: ${HARNESS_IDS.join(', ')})`);
 }
 
-async function resolveOs(flags: Flags, stored: Profile, interactive: boolean): Promise<ReturnType<typeof detectOs>> {
-  if (flags.os) return parseOs(flags.os);
-  if (stored.defaults?.os) return stored.defaults.os;
+async function resolveOs(interactive: boolean): Promise<ReturnType<typeof detectOs>> {
   const detected = detectOs();
   if (!interactive) return detected;
   return prompts.askSelect(
@@ -511,11 +492,22 @@ function printInstallReport(reporter: Reporter, report: InstallReport): void {
 
 /* ------------------------------------------------------------------- doctor */
 
+function commandProfile(cfg: ConfigFile, env: NodeJS.ProcessEnv, flags: Flags): Profile {
+  const { profile } = resolveProfile(cfg, env, flags.profile);
+  if (flags.url) {
+    const url = normalizeUrl(flags.url);
+    if (!env.KNOWLEDGE_API_KEY && (!profile.url || normalizeUrl(profile.url) !== url)) delete profile.apiKey;
+    profile.url = url;
+  }
+  if (flags.apiKey) profile.apiKey = flags.apiKey;
+  return profile;
+}
+
 async function doctorCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
   const env = ctx.env ?? process.env;
   const cfg = readConfig(configPath(env));
   const profileName = parsed.flags.profile || env.KNOWLEDGE_PROFILE || cfg.activeProfile;
-  const { profile } = resolveProfile(cfg, env, parsed.flags.profile);
+  const profile = commandProfile(cfg, env, parsed.flags);
   const api = profile.url ? apiOf(ctx, profile.url, profile.apiKey ?? null) : undefined;
   const report = await runDoctor({
     cfg,
@@ -685,7 +677,7 @@ async function hookCommand(parsed: Parsed, ctx: CommandContext): Promise<number>
 async function versionCommand(parsed: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
   const env = ctx.env ?? process.env;
   const cfg = readConfig(configPath(env));
-  const { profile } = resolveProfile(cfg, env, parsed.flags.profile);
+  const profile = commandProfile(cfg, env, parsed.flags);
   let server: { url: string; version: string; serverName: string } | null = null;
   if (profile.url) {
     const api = apiOf(ctx, profile.url, profile.apiKey ?? null);

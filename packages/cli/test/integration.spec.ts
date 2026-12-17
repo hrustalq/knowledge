@@ -1,12 +1,12 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HARNESS_IDS } from '@knowledge/setup/harness';
+import * as prompts from '../src/prompts.js';
 import { main } from '../src/commands.js';
 import { runHook } from '../src/hooks.js';
 import { configPath } from '../src/paths.js';
-import { Reporter } from '../src/report.js';
 import { KEY, startFixture, type Fixture } from './fixture.js';
 
 class Capture {
@@ -45,16 +45,16 @@ function throwaway(): { home: string; repo: string; env: NodeJS.ProcessEnv } {
 async function run(argv: string[], opts: { env: NodeJS.ProcessEnv; cwd: string; stdin?: string }): Promise<Ran> {
   const out = new Capture();
   const err = new Capture();
-  const json = argv.includes('--json');
   const code = await main(argv, {
     env: opts.env,
     cwd: opts.cwd,
-    reporter: new Reporter(json, out as unknown as NodeJS.WritableStream, err as unknown as NodeJS.WritableStream),
+    stdout: out as unknown as NodeJS.WritableStream,
+    stderr: err as unknown as NodeJS.WritableStream,
     interactive: false,
     ...(opts.stdin === undefined ? {} : { stdin: opts.stdin }),
   });
   let parsed: Record<string, unknown> | null = null;
-  if (json && out.text.trim()) parsed = JSON.parse(out.text) as Record<string, unknown>;
+  if (out.text.startsWith('{')) parsed = JSON.parse(out.text) as Record<string, unknown>;
   return { code, out: out.text, err: err.text, json: parsed };
 }
 
@@ -372,6 +372,35 @@ describe('cli install, doctor, uninstall', () => {
 });
 
 describe('cli knowledge scope and auth', () => {
+  it('validates setup choices before contacting the deployment', async () => {
+    const { repo, env } = throwaway();
+    const before = fixture.state.requests.length;
+    for (const args of [['--mcp', 'local'], ['--kit', 'maybe'], ['--os', 'unknown'], ['--knowledge', 'all', '--workspace', 'w'], ['stray']]) {
+      const result = await run(['init', '--url', fixture.url, '--yes', ...args], { env, cwd: repo });
+      expect(result.code, result.err).toBe(2);
+    }
+    expect(fixture.state.requests).toHaveLength(before);
+  });
+
+  it('honors explicit scopes in a terminal and never mints a key during a dry run', async () => {
+    const { repo, env } = throwaway();
+    const before = fixture.state.createdKeys.length;
+    const ask = vi.spyOn(prompts, 'askSelect').mockRejectedValue(new Error('unexpected prompt'));
+    try {
+      const code = await main([
+        'init', '--url', fixture.url, '--harness', 'claude-code,codex', '--os', 'macos',
+        '--workspace', fixture.state.workspaceId, '--api-key', KEY, '--mcp', 'global', '--skills', 'global',
+        '--hooks', 'project', '--skill', 'single', '--kit', 'no', '--memory', 'off', '--dry-run',
+      ], { env, cwd: repo, interactive: true });
+      expect(code).toBe(0);
+      expect(ask).not.toHaveBeenCalled();
+      expect(fixture.state.createdKeys).toHaveLength(before);
+      expect(fs.existsSync(configPath(env))).toBe(false);
+    } finally {
+      ask.mockRestore();
+    }
+  });
+
   it('pins the key when a workspace is chosen, and stores the pinned key', async () => {
     const { repo, env } = throwaway();
     const before = fixture.state.createdKeys.length;
@@ -494,6 +523,15 @@ describe('cli config, profile and version', () => {
     expect(bad.code).toBe(1);
     const badAction = await run(['config', 'frobnicate'], { env, cwd: repo });
     expect(badAction.code).toBe(1);
+  });
+
+  it('uses the final JSON flag and explicit server for version and doctor', async () => {
+    const { repo, env } = throwaway();
+    const args = ['--url', fixture.url, '--api-key', KEY];
+    const version = await run(['version', ...args, '--json', '--json=false'], { env, cwd: repo });
+    expect(version.out).toContain(`server ${fixture.state.serverVersion} at ${fixture.url}`);
+    const doctor = await run(['doctor', ...args, '--json=true'], { env, cwd: repo });
+    expect(doctor.json?.url).toBe(fixture.url);
   });
 
   it('--version reports the CLI and the server product version', async () => {

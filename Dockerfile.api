@@ -50,7 +50,7 @@ ENV NODE_OPTIONS=--max-old-space-size=2560
 
 # Manifests first so edits under src/ never bust the install layer. Every
 # workspace manifest is copied, not only the ones this image builds: bun.lock
-# lists all ten, and a filtered install refuses a checkout where a workspace on
+# lists every workspace, and a filtered install refuses a checkout where a workspace on
 # disk depends on a workspace that is not (`@knowledge/web` ->
 # `packages/api-client`). The manifests of the apps filtered out are inert.
 COPY package.json bun.lock ./
@@ -66,6 +66,8 @@ COPY packages/editor-schema/package.json packages/editor-schema/
 COPY packages/tsconfig/package.json      packages/tsconfig/
 COPY packages/ui/package.json            packages/ui/
 COPY packages/utils/package.json         packages/utils/
+COPY packages/cli/package.json           packages/cli/
+COPY packages/setup/package.json         packages/setup/
 
 # `--filter @knowledge/api` installs that workspace and its dependency closure
 # (contracts, observability, workflow, editor-schema, tsconfig) — Bun resolves
@@ -82,6 +84,7 @@ COPY packages/a2ui/          packages/a2ui/
 COPY packages/editor-schema/ packages/editor-schema/
 COPY packages/observability/ packages/observability/
 COPY packages/workflow/      packages/workflow/
+COPY packages/setup/         packages/setup/
 COPY packages/utils/          packages/utils/
 COPY apps/api/ apps/api/
 
@@ -108,6 +111,8 @@ COPY packages/editor-schema/package.json packages/editor-schema/
 COPY packages/tsconfig/package.json      packages/tsconfig/
 COPY packages/ui/package.json            packages/ui/
 COPY packages/utils/package.json         packages/utils/
+COPY packages/cli/package.json           packages/cli/
+COPY packages/setup/package.json         packages/setup/
 
 RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \
     bun install --production --frozen-lockfile --filter '@knowledge/api'
@@ -192,6 +197,7 @@ COPY --chown=node:node packages/a2ui/          ./packages/a2ui/
 COPY --chown=node:node packages/editor-schema/ ./packages/editor-schema/
 COPY --chown=node:node packages/observability/ ./packages/observability/
 COPY --chown=node:node packages/workflow/      ./packages/workflow/
+COPY --chown=node:node packages/setup/         ./packages/setup/
 COPY --chown=node:node packages/utils/         ./packages/utils/
 COPY --chown=node:node apps/api/package.json ./apps/api/
 # Migrations must ship: the generated client embeds a schema copy but NOT the
@@ -234,6 +240,10 @@ await import('@knowledge/editor-schema/page-fields'); \
 await import('@knowledge/editor-schema/serialize'); \
 await import('@knowledge/editor-schema/suggestions'); \
 await import('@knowledge/editor-schema/suggestion-entries'); \
+await import('@knowledge/setup/setup'); \
+await import('@knowledge/setup/installer-shell'); \
+await import('@knowledge/setup/capture-kit'); \
+await import('@knowledge/setup/skill-installer'); \
 console.log('type stripping OK');"
 
 # The learner (#305) and the git remote (#636) are the fifth and sixth

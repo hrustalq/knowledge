@@ -88,14 +88,17 @@ jobs:
       - name: Build
         run: bun run build
 
-      # What npm would get: one bundled dist/index.js. A file left out of `files`
-      # or a broken shebang fails here, not on the tag that publishes it.
+      # Install outside the checkout so workspace dependencies cannot mask a broken package.
       - name: CLI package
+        working-directory: packages/cli
         run: |
           set -euo pipefail
-          cd packages/cli
           npm pack --dry-run
-          node dist/index.js version
+          tmp=$(mktemp -d)
+          archive=$(npm pack --silent --pack-destination "$tmp")
+          npm install --prefix "$tmp" --ignore-scripts --no-audit --no-fund "$tmp/$archive"
+          "$tmp/node_modules/.bin/knowledge" version --json |
+            jq -se --slurpfile pkg package.json 'length == 1 and .[0].cli == $pkg[0].version'
 
   # Browser end-to-end (#80): two Chrome contexts co-edit one page through the
   # real stack. Its own job because `check` runs no services: each shard starts

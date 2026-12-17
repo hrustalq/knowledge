@@ -55,7 +55,7 @@
   "devDependencies": {
     "@knowledge/a2ui": "workspace:*",
     "@knowledge/tsconfig": "workspace:*",
-    "oxlint": "^1.96.0",
+    "oxlint": "^1.97.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript7": "npm:typescript@^7.0.2"
   }

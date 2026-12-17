@@ -1,0 +1,123 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const id = 'dc5f79ad-0b41-4b56-a470-48f5743571c9'
+const doc = '8c3c0c85-9e4d-4d1f-8f4b-3e9d4f5a6b7c'
+const projectId = '22222222-2222-4222-8222-222222222222'
+const skills = [
+  { id: 'release', name: 'Release notes', description: 'List changes', enabled: true, projectId: null },
+  { id: 'local', name: 'Style checker', description: 'Check the style guide', enabled: true, projectId },
+  { id: 'disabled', name: 'Disabled skill', enabled: false },
+  { id: 'other', name: 'Foreign skill', enabled: true, projectId: id },
+]
+
+async function open(page: Page, language = 'en') {
+  await page.context().addCookies([{ name: 'kn_lang', value: language, url: test.info().project.use.baseURL! }])
+  const thread = { id, title: 'Commands', modelId: null, documentId: doc, level: null, updatedAt: new Date().toISOString() }
+  await page.route('**/v1/assistant/threads**', (route) => {
+    if (route.request().method() === 'POST') return route.fulfill({ contentType: 'text/event-stream', body: '' })
+    const detail = route.request().url().endsWith('/' + id)
+    return route.fulfill({ json: detail ? { thread, messages: [] } : { threads: [thread], nextCursor: null } })
+  })
+  await page.route('**/v1/ai/skills?*', (route) => route.fulfill({ json: { skills } }))
+  await page.route('**/v1/ai/agents/choices?*', (route) => route.fulfill({ json: { agents: [{ key: 'auditor', name: 'Auditor' }] } }))
+  await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }] } }))
+  await page.route('**/v1/documents/' + doc + '*', (route) => route.fulfill({ json: { document: { documentId: doc, projectId } } }))
+  await page.route('**/v1/documents?*', (route) => route.fulfill({ json: { items: [{ documentId: doc, title: 'Run book' }], nextCursor: null } }))
+  await page.goto('/assistant?thread=' + id)
+  const input = page.locator('#chat-input')
+  await input.fill('/')
+  await expect(page.getByRole('option', { name: /Style checker/ })).toBeVisible()
+  return input
+}
+
+test('combined search, tabs, active row, recency and help keep the draft under keyboard control', async ({ page }) => {
+  const input = await open(page)
+  const list = page.locator('#chat-slash-menu')
+  const active = list.getByRole('option', { selected: true })
+  await expect(list).toContainText('/help')
+  const row = list.getByRole('option', { name: /Release notes/ })
+  const offsets = await row.evaluate((el) => {
+    const center = (node: Element) => {
+      const box = node.getBoundingClientRect()
+      return box.y + box.height / 2
+    }
+    return [...el.children].map((child) => Math.abs(center(child) - center(el)))
+  })
+  expect(Math.max(...offsets)).toBeLessThan(1)
+  await expect(list).not.toContainText('Foreign skill')
+  await expect(list).not.toContainText('Disabled skill')
+  await input.press('PageDown')
+  await expect(active).toBeInViewport()
+  await input.press('PageUp')
+  await input.press('Shift+Tab')
+  await expect(page.getByRole('tab', { name: 'All' })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('tab', { name: 'Skills' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(input).toBeFocused()
+  await expect(page.getByRole('tab', { name: 'Skills', selected: true })).toBeVisible()
+  await expect(list.getByRole('option')).toHaveCount(2)
+  await input.press('ArrowUp')
+  await expect(active).toContainText('Style checker')
+  await expect(input).toHaveAttribute('aria-activedescendant', 'chat-slash-1')
+  await input.press('Home')
+  await expect(active).toContainText('Release notes')
+  await input.press('End')
+  await input.press('Tab')
+  await expect(input).toHaveValue('')
+  await page.reload()
+  await input.fill('/')
+  await expect(active).toContainText('Style checker')
+  await input.press('Escape')
+  await expect(list).toBeHidden()
+  await expect(input).toHaveValue('/')
+  await input.fill('/help')
+  await input.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Composer shortcuts' })
+  await expect(dialog).toContainText('/skill')
+  await page.keyboard.press('Escape')
+  await expect(input).toBeFocused()
+  await input.fill('Keep this question')
+  await page.getByRole('button', { name: 'Composer shortcuts' }).click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue('Keep this question')
+})
+
+test('shortcuts attach deduplicated values to the next turn', async ({ page }) => {
+  const input = await open(page)
+  for (const [prefix, label] of [['/style', 'Style checker'], ['$Run', 'Run book'], ['@Run', 'Run book'], ['#Auditor', 'Auditor']] as const) {
+    await input.fill(prefix)
+    await expect(page.locator('#chat-slash-menu').getByRole('option', { selected: true })).toContainText(label)
+    await input.press('Enter')
+    await expect(input).toHaveValue('')
+  }
+  await input.fill('#')
+  await expect(page.locator('#chat-slash-menu').getByRole('option', { selected: true })).toContainText('Auditor')
+  await input.fill('@unmatched-zzz')
+  await expect(page.getByRole('status').filter({ hasText: 'Nothing matches' })).toBeVisible()
+  await input.press('Enter')
+  await expect(input).toHaveValue('@unmatched-zzz')
+  await input.press('Escape')
+  await input.fill('Review this')
+  const request = page.waitForRequest('**/messages/stream')
+  await input.press('Enter')
+  expect((await request).postDataJSON()).toMatchObject({
+    content: 'Review this', skillIds: ['local'], documentRefs: [doc], agentKey: 'auditor',
+  })
+})
+
+test('Russian menu and help fit a narrow pane', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  const input = await open(page, 'ru')
+  const list = page.locator('#chat-slash-menu')
+  expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await page.getByRole('tab', { name: 'Навыки' }).click()
+  await expect(input).toBeFocused()
+  await expect(list.getByRole('option')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Команды и сочетания клавиш' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Команды и сочетания клавиш' })
+  await expect(dialog).toBeInViewport()
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+})

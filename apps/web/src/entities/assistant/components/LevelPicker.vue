@@ -12,31 +12,26 @@ import { Bot, Check, Layers } from 'lucide-vue-next'
 import type { ListAiAgentChoicesResponse } from '@knowledge/contracts'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
-import { documentDetailQuery } from '@/entities/document'
 import { Button } from '@knowledge/ui/button'
 import { ResponsivePopover } from '@knowledge/ui/popover'
 
 const { t } = useI18n()
 
 const props = defineProps<{
-  /** The page the chat is grounded on; no page, no picker. */
-  documentId?: string
+  /** Only a grounding page can supply a project for levels. */
+  projectId?: string
 }>()
 
 /** A level key, or null for none. */
 const selected = defineModel<string | null>({ default: null })
 
-const page = useQuery(
-  computed(() => ({ ...documentDetailQuery(props.documentId ?? ''), enabled: !!props.documentId })),
-)
-const projectId = computed(() => (props.documentId ? (page.data.value?.document.projectId ?? null) : null))
 const levelsQuery = useQuery(
   computed(() => ({
-    ...apiQueryOptions('/v1/projects/{id}/levels', { path: { id: projectId.value ?? '' } }),
-    enabled: !!projectId.value,
+    ...apiQueryOptions('/v1/projects/{id}/levels', { path: { id: props.projectId ?? '' } }),
+    enabled: !!props.projectId,
   })),
 )
-const levels = computed(() => (projectId.value ? (levelsQuery.data.value?.levels ?? []) : []))
+const levels = computed(() => (props.projectId ? (levelsQuery.data.value?.levels ?? []) : []))
 
 /** A remembered level the methodology no longer declares runs as none, so it reads as none. */
 const current = computed(() => levels.value.find((l) => l.key === selected.value) ?? null)

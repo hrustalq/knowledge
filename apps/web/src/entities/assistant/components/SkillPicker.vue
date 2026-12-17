@@ -1,14 +1,10 @@
 <script setup lang="ts">
-// Applies workspace skills to the next turn. Skills also join a turn on their
+// Applies project and workspace skills to the next turn. Skills also join a turn on their
 // own when a trigger word matches, so this is the override for "use this one
 // even though I did not say the magic word" — hence the hint in the footer.
 import { useI18n } from 'vue-i18n'
-import { computed } from 'vue'
-import { useQuery } from '@tanstack/vue-query'
 import { Sparkles } from 'lucide-vue-next'
-import type { ListAiSkillsResponse } from '@knowledge/contracts'
-import { apiQueryOptions } from '@/shared/api/queries'
-import { getWorkspaceId } from '@/shared/api/api'
+import type { AiSkillSummary } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { Checkbox } from '@knowledge/ui/checkbox'
 import { ResponsivePopover } from '@knowledge/ui/popover'
@@ -17,11 +13,7 @@ const { t } = useI18n()
 
 const selected = defineModel<string[]>({ default: () => [] })
 
-const query = useQuery(apiQueryOptions('/v1/ai/skills', { query: { workspaceId: getWorkspaceId() } }))
-// Disabled skills are configuration, not choices — an admin turned them off.
-const skills = computed(() =>
-  ((query.data.value as ListAiSkillsResponse | undefined)?.skills ?? []).filter((s) => s.enabled),
-)
+defineProps<{ skills: AiSkillSummary[] }>()
 
 function toggle(id: string, on: boolean) {
   selected.value = on ? [...new Set([...selected.value, id])] : selected.value.filter((s) => s !== id)

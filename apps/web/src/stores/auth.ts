@@ -163,6 +163,9 @@ export const useAuthStore = defineStore('auth', {
      */
     async saveLocale(locale: Locale) {
       if (this.me) this.me = { ...this.me, locale }
+      // Built-in agent names and descriptions arrive translated by the API.
+      void this.queryClient.invalidateQueries({ queryKey: ['/v1/ai/agents/choices'] })
+      void this.queryClient.invalidateQueries({ queryKey: ['/v1/ai/agents'] })
       try {
         await api.patch('/v1/me', { body: { locale } })
       } catch {

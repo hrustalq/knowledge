@@ -75,13 +75,20 @@ conflicting pages or bodies too large for the tool result require manual
 review. Branch updates use the same permission checks and transaction as the
 full review. The live target stays unchanged.
 
-The review card appears after a proposal, inspection or resolution. Expand a
-page for its diff. **Approve** records a vote on the entire MR, including all
+Proposals, inspections and conflict resolutions appear in the tool log.
+When the assistant invites you to review a specific request, it can also
+show a single row with the number, title and status. Hover, click, tap or
+press Enter on the row to open the review. Expand a page for its diff.
+**Approve** records a vote on the entire MR, including all
 its commits. An author's own vote does not satisfy required approvals.
 **Merge** uses a merge commit and the usual gates. Open the title for squash,
 checks or discussion. Both actions require a person's click.
 
 ## Slash commands in the composer
+
+The agent picker searches names, keys and descriptions. Results scroll
+below the search field. In a narrow pane the agent picker and Ask/Agent
+switch show icons only. Voice input sits beside Send.
 
 Start a message with `/` to search enabled skills and commands together.
 `@` or `$` opens page references and `#` opens agents. Tabs let you browse
@@ -177,7 +184,9 @@ is [61 — question flows](61-question-flows.md), shared with MCP.
 
 ## Context window use and the over-limit refusal (#1790)
 
-The composer shows the latest model call's token count beside the model picker.
+The composer shows a context ring beside the model picker. Wider panes also
+show the latest model call's token count. Counts use thousands throughout
+the composer and popover, so 800 tokens appear as `0.8k`.
 Open the context control by hover, click, tap or keyboard to see the model,
 the remaining window and sources ranked by token count. The ring turns amber
 at 80% and red at 100%. An unknown window still shows usage and the breakdown.

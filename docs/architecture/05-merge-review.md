@@ -55,6 +55,14 @@ merge carrying git's markers labelled with the branch names. A resolution that
 keeps the source's body unchanged is still finalized (`dedupe: false`): it is
 the merge node that moves the merge base.
 
+The web resolver in `MergeConflictsDialog.vue` uses each hunk's line counts to
+locate the two versions in the marked body. A Markdown heading underline can
+itself be `=======`. `ConflictComparison.vue` edits one conflict at a time,
+and `conflict-resolution.ts` assembles the choices with the unchanged text.
+A full-page edit supersedes those choices for that page. Unrecognised marker
+layouts open in the full-page editor. The dialog submits both head IDs per
+page and retains drafts across refreshes only while both heads match.
+
 `publishBranch`'s `onTopOf` (the default heads the author reviewed) now matters
 only on a conflict: a listed head lets that page land with the author's body.
 A clean page ignores it.

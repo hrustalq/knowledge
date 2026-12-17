@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useTimeoutFn } from '@vueuse/core'
+import { computed } from 'vue'
+import { usePreviewPopover } from '@/shared/composables/use-preview-popover'
 import { useI18n } from 'vue-i18n'
-import { ChartNoAxesColumn } from 'lucide-vue-next'
 import type { AssistantThreadContext } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@knowledge/ui/popover'
-import { formatCompactNumber, formatNumber, formatPercent } from '@/shared/utils/format'
+import { formatTokens, formatPercent } from '@/shared/utils/format'
 import { contextResources, contextView } from '../model/context-view'
 
 const props = defineProps<{ context: AssistantThreadContext; live?: boolean }>()
@@ -22,10 +21,10 @@ const percent = computed(() => view.value ? share(props.context.usedTokens, prop
 function countLabel(value: string) {
   return props.context.estimated ? t('chat.context.approximate', { value }) : value
 }
-const used = computed(() => formatNumber(props.context.usedTokens))
+const used = computed(() => formatTokens(props.context.usedTokens))
 const summary = computed(() => {
   if (!view.value) return t('chat.context.count', { used: used.value })
-  return t('chat.context.usage', { used: used.value, limit: formatNumber(props.context.limitTokens!) })
+  return t('chat.context.usage', { used: used.value, limit: formatTokens(props.context.limitTokens!) })
 })
 const tone = computed(() => {
   if (view.value?.tone === 'full') return 'text-destructive'
@@ -33,46 +32,29 @@ const tone = computed(() => {
   return 'text-primary'
 })
 
-// A hover preview leaves focus in the composer. A press can open
-// the panel so touch and keyboard users can read or scroll it at their pace.
-const open = ref(false)
-const preview = ref(false)
-const show = useTimeoutFn(() => { preview.value = true }, 240, { immediate: false })
-const hide = useTimeoutFn(() => { preview.value = false }, 180, { immediate: false })
-
-function enter(event: PointerEvent) {
-  hide.stop()
-  if (event.pointerType === 'mouse' && !open.value && !preview.value) show.start()
-}
-
-function leave() {
-  show.stop()
-  if (preview.value) hide.start()
-}
-
-function toggle(next: boolean) {
-  show.stop()
-  hide.stop()
-  preview.value = false
-  open.value = next
-}
+const { open, enter, leave, toggle, keepFocus } = usePreviewPopover()
 </script>
 
 <template>
-  <Popover :open="open || preview" @update:open="toggle">
+  <Popover :open="open" @update:open="toggle">
     <PopoverTrigger as-child>
       <Button
         type="button"
         variant="ghost"
         size="sm"
-        class="h-9 shrink-0 gap-1.5 px-2 text-ui tabular-nums data-[state=open]:bg-muted"
+        class="size-8 gap-1 px-0 has-[>svg]:px-0 @md:w-auto @md:has-[>svg]:px-1.5 text-ui tabular-nums data-[state=open]:bg-muted"
         :aria-label="[t('chat.context.title'), summary, percent, context.estimated && t('chat.context.estimated')].filter(Boolean).join(', ')"
         @pointerenter="enter"
         @pointerleave="leave"
       >
-        <svg v-if="view" viewBox="0 0 24 24" class="size-6! -rotate-90" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="3" class="text-foreground/15" />
+        <svg viewBox="0 0 24 24" class="size-4 -rotate-90" aria-hidden="true">
           <circle
+            cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="3"
+            :stroke-dasharray="view ? undefined : '4 3'"
+            :class="view ? 'text-foreground/15' : 'text-muted-foreground'"
+          />
+          <circle
+            v-if="view"
             cx="12" cy="12" r="9" pathLength="100" fill="none" stroke="currentColor" stroke-width="3"
             stroke-dasharray="100"
             :stroke-linecap="view.percent ? 'round' : 'butt'"
@@ -81,9 +63,7 @@ function toggle(next: boolean) {
             :class="tone"
           />
         </svg>
-        <ChartNoAxesColumn v-else class="size-5! text-muted-foreground" aria-hidden="true" />
-        <span class="hidden @md:inline">{{ t('chat.context.short') }}</span>
-        <span :class="tone">{{ countLabel(formatCompactNumber(context.usedTokens)) }}</span>
+        <span class="hidden @md:inline" :class="tone">{{ countLabel(used) }}</span>
       </Button>
     </PopoverTrigger>
     <PopoverContent
@@ -94,7 +74,9 @@ function toggle(next: boolean) {
       class="w-[27rem] space-y-4 rounded-xl p-4 text-ui tabular-nums sm:p-5 sm:text-sm"
       @pointerenter="enter"
       @pointerleave="leave"
-      @open-auto-focus="preview && $event.preventDefault()"
+      @open-auto-focus="keepFocus"
+      @close-auto-focus="keepFocus"
+      @pointerdown="toggle(true)"
     >
       <div>
         <div class="flex items-baseline justify-between gap-2">
@@ -108,7 +90,7 @@ function toggle(next: boolean) {
         <p class="text-muted-foreground">
           <template v-if="live">{{ t('chat.context.live') }} · </template>
           <template v-else-if="context.estimated">{{ t('chat.context.estimated') }} · </template>
-          {{ view ? t('chat.context.left', { n: formatNumber(view.remaining) }) : t('chat.context.unknown') }}
+          {{ view ? t('chat.context.left', { n: formatTokens(view.remaining) }) : t('chat.context.unknown') }}
         </p>
         <p v-if="context.measuredModel" class="mt-1 break-words text-muted-foreground">
           {{ t('chat.context.measured', { model: context.measuredModel }) }}
@@ -124,7 +106,7 @@ function toggle(next: boolean) {
                 <span class="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                   <span class="block h-full min-w-px rounded-full bg-primary/80" :style="{ width: row.width + '%' }" />
                 </span>
-                <span class="min-w-[7ch] text-right">{{ formatNumber(row.tokens) }}</span>
+                <span class="min-w-[7ch] text-right">{{ formatTokens(row.tokens) }}</span>
                 <span class="min-w-[6ch] text-right text-muted-foreground">{{ share(row.tokens, context.usedTokens) }}</span>
               </dd>
             </div>

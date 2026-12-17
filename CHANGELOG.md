@@ -13,6 +13,21 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Changed
+
+- **Resolve merge conflicts one at a time.** Compare highlighted changes,
+  keep either version or both, and edit the result in context. Jump to the
+  next unresolved conflict or open the full Markdown page before updating
+  the branch.
+- **Review merge requests in a compact chat row.** Lookups stay in the tool
+  log. When the assistant offers a review, hover over the row or open it to
+  see changes, approve or merge.
+- **Search agents in a scrollable picker.** Narrow chat panes show icons for
+  agent selection, mode and context usage. Token counts use `k` throughout
+  the context display. The microphone sits beside Send.
+
 ## [0.71.0] — 2026-12-17
 
 ### Added

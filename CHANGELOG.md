@@ -13,6 +13,18 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.70.1] — 2026-12-17
+
+### Fixed
+
+- **The api and web images build with the new `@knowledge/setup` workspace.** `packages/setup` became a
+  dependency of `apps/api` and `apps/web` (#1780) after the last release, and no Dockerfile copied its
+  manifest, so every filtered `bun install` refused the checkout (`listed in bun.lock but not on disk`) and
+  the v0.70.0 deploy failed at the images before reaching production. All three Dockerfiles now copy every
+  workspace manifest in `bun.lock` (including `packages/cli`), and the API image ships the `packages/setup`
+  source its `mcp/*` modules import at runtime, asserted in the type-stripping import check. No env var, no
+  migration, no manual step. (#1802)
+
 ## [0.70.0] — 2026-12-17
 
 ### Breaking
@@ -9433,7 +9445,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.70.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.70.1...HEAD
+[0.70.1]: https://github.com/hrustalq/knowledge/compare/v0.70.0...v0.70.1
 [0.70.0]: https://github.com/hrustalq/knowledge/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/hrustalq/knowledge/compare/v0.68.2...v0.69.0
 [0.68.2]: https://github.com/hrustalq/knowledge/compare/v0.68.1...v0.68.2

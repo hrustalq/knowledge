@@ -33,9 +33,9 @@ Three surfaces declare a version, and none of them derives it from the tag:
 
 | Surface                                                | Declares  | Should be          |
 | ------------------------------------------------------ | --------- | ------------------ |
-| `apps/api/src/config/version.ts` `PRODUCT_VERSION`     | `0.70.0`  | the tag            |
+| `apps/api/src/config/version.ts` `PRODUCT_VERSION`     | `0.70.1`  | the tag            |
 | `apps/api/package.json`                                | `0.0.1`   | `0.0.0` (internal) |
-| `packages/cli/package.json`                            | `0.70.0`  | the tag (the one published package) |
+| `packages/cli/package.json`                            | `0.70.1`  | the tag (the one published package) |
 | root `package.json`                                    | _(unset)_ | the tag, or unset  |
 
 `PRODUCT_VERSION` is what both Swagger (`swagger.ts`) and the MCP server

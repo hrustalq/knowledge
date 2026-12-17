@@ -35,6 +35,8 @@ COPY packages/editor-schema/package.json packages/editor-schema/
 COPY packages/tsconfig/package.json      packages/tsconfig/
 COPY packages/ui/package.json            packages/ui/
 COPY packages/utils/package.json         packages/utils/
+COPY packages/cli/package.json           packages/cli/
+COPY packages/setup/package.json         packages/setup/
 
 # `--filter @knowledge/admin` installs admin and its workspace dependency closure.
 RUN --mount=type=cache,id=bun-install,target=/root/.bun/install/cache \

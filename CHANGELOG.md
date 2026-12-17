@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- **Resolve merge conflicts one at a time.** Compare highlighted changes,
+  keep either version or both, and edit the result in context. Jump to the
+  next unresolved conflict or open the full Markdown page before updating
+  the branch.
 - **Review merge requests in a compact chat row.** Lookups stay in the tool
   log. When the assistant offers a review, hover over the row or open it to
   see changes, approve or merge.

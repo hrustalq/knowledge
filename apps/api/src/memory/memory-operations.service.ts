@@ -154,7 +154,24 @@ export class MemoryOperationsService {
     if (row.type === 'skill_review') {
       try {
         const result = await this.reviews.process(row);
-        await this.settle(row.id, result ? { status: 'completed', result, payload: [] } : { status: 'cancelled', payload: [] });
+        if (!result) return this.settle(row.id, { status: 'cancelled', payload: [] });
+        if (result.decision.action === 'none') return this.settle(row.id, { status: 'completed', result, payload: [] });
+        // Different sessions (even different personal agent banks) can discover the same procedure.
+        // Serialize the lookup and the terminal write, never the upstream call.
+        const { fingerprint } = result.decision;
+        await withSubjectLock(this.prisma, `skill-draft:${row.workspaceId}:${fingerprint}`, async () => {
+          const duplicate = await this.prisma.memoryOperation.findFirst({
+            where: {
+              workspaceId: row.workspaceId, type: 'skill_review', status: 'completed',
+              result: { path: ['decision', 'fingerprint'], equals: fingerprint },
+            },
+            select: { id: true },
+          });
+          await this.settle(row.id, {
+            status: 'completed', payload: [],
+            result: duplicate ? { ...result, decision: { action: 'none', reason: 'duplicate' } } : result,
+          });
+        });
       } catch {
         await this.settle(row.id, { status: 'failed', error: 'Skill review unavailable', payload: [] });
       }

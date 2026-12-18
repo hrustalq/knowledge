@@ -25,6 +25,7 @@ import { MemoryRecallService } from './memory-recall.service.js';
 import { MemoryReflectService } from './memory-reflect.service.js';
 import { MemoryRuntimeService } from './memory-runtime.service.js';
 import { MemoryRetainService } from './memory-retain.service.js';
+import { SkillDraftService } from './skill-draft.service.js';
 import { SkillReviewService } from './skill-review.service.js';
 import { MemoryUnitsService } from './memory-units.service.js';
 
@@ -67,6 +68,7 @@ import { MemoryUnitsService } from './memory-units.service.js';
     MemoryRuntimeService,
     MemoryRetainService,
     MemoryUnitsService,
+    SkillDraftService,
     SkillReviewService,
   ],
   exports: [

@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { MemoryAccessService } from './memory-access.service.js';
 import { personalMemoryBankId, projectMemoryBankId } from './memory-reserved.js';
 import { MemoryProducer } from './memory.producer.js';
+import { SkillDraftService } from './skill-draft.service.js';
 import type { ReviewInput } from './session-evidence.js';
 
 type Review = Omit<ReviewInput, 'principal'> & {
@@ -37,6 +38,7 @@ export class SkillReviewService {
     private readonly permissions: PermissionService,
     private readonly access: MemoryAccessService,
     private readonly producer: MemoryProducer,
+    private readonly drafts: SkillDraftService,
   ) {}
 
   async schedule(input: ReviewInput, bankId: string, workspaceId: string, documentId: string, unitIds: string[]) {
@@ -50,9 +52,9 @@ export class SkillReviewService {
     };
     const bank = await this.prisma.memoryBank.findUnique({ where: { id: bankId } });
     if (!bank || bank.workspaceId !== workspaceId) return;
-    const mode = await this.authorize(bank, createdBy, payload);
-    if (!mode) return;
-    payload.mode = mode;
+    const grant = await this.authorize(bank, createdBy, payload);
+    if (!grant) return;
+    payload.mode = grant.mode;
     const created = await withSubjectLock(this.prisma, `memory-bank:${bankId}`, async () => {
       // Retain replaces a document under this lock. A slower Stop must not restore obsolete ids.
       if (!(await this.live(bank, createdBy, payload))) return false;
@@ -71,19 +73,38 @@ export class SkillReviewService {
     if (created && !external) await this.producer.enqueue(id);
   }
 
-  /** #1832 consumes the checked references here. No model or active skill write in this phase. */
+  /** A slow model call must not outlive the authority to use its evidence. */
   async process(row: MemoryOperation & { bank: MemoryBank }) {
     const review = row.payload as unknown as Review;
-    const { keyId: _key, sessionId: _session, ...evidence } = review;
+    const { workspaceId, bank, createdBy } = row;
+    if (workspaceId !== bank.workspaceId || bank.id !== row.bankId || !review.unitIds.length || review.unitIds.length > 8) return null;
+    const grant = await this.check(row, review);
+    if (!grant) return null;
+    const units = await this.prisma.memoryUnit.findMany({
+      where: { workspaceId, bankId: bank.id, createdBy, id: { in: review.unitIds }, factType: { not: 'observation' } },
+      select: { id: true, documentId: true, text: true, sourceText: true },
+      orderBy: { position: 'asc' },
+    });
+    if (units.length !== review.unitIds.length || units.some(unit => reviewId(bank.id, unit.documentId) !== row.id)) return null;
+    const { keyId: _key, sessionId: _session, ...source } = review;
+    const audience = bank.projectId ? { projectId: bank.projectId } : { ownerId: createdBy };
+    const outcome = review.kind === 'agent-run' ? 'succeeded' : 'unknown';
+    const evidence = { ...source, audience, outcome } as const;
+    // In durable mode only the extracted facts qualified. Otherwise the masked original
+    // retains the procedure even when the memorist split one item into many facts.
+    const material = review.durableOnly
+      ? units.map(unit => ({ id: unit.id, text: unit.text.slice(0, 1000) }))
+      : [{ id: units[0]!.id, text: units[0]!.sourceText.slice(0, 8000) }];
+    const decision = await this.drafts.draft(workspaceId, grant.principal, evidence, material);
+    if (decision.action === 'none') return { ...evidence, mode: grant.mode, decision };
+    const current = await this.check(row, review);
+    if (!current || !(await this.live(bank, createdBy, review))) return null;
+    return { ...evidence, mode: current.mode, decision };
+  }
+
+  private async check(row: MemoryOperation & { bank: MemoryBank }, review: Review) {
     try {
-      if (row.workspaceId !== row.bank.workspaceId) return null;
-      const mode = await this.authorize(row.bank, row.createdBy, review);
-      if (!mode || !(await this.live(row.bank, row.createdBy, review))) return null;
-      const audience = row.bank.projectId ? { projectId: row.bank.projectId } : { ownerId: row.createdBy };
-      // A completed chat is not proof the user's task succeeded. Even a completed
-      // run can include failed attempts, so report those independently.
-      const outcome = review.kind === 'agent-run' ? 'succeeded' : 'unknown';
-      return { ...evidence, mode, audience, outcome };
+      return await this.authorize(row.bank, row.createdBy, review);
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() < 500) return null;
       throw error;
@@ -139,7 +160,7 @@ export class SkillReviewService {
         select: { subjectKey: true },
       });
       if (!run || isPrivateRun(run)) return null;
-      return 'propose' as const;
+      return { principal, mode: 'propose' as const };
     }
     if (bank.bankId !== personalMemoryBankId(agentKey, userId)) return null;
     if (projectId && !(await this.access.sessionProject({ principal, scope, workspaceId }, { projectId }))) return null;
@@ -150,6 +171,7 @@ export class SkillReviewService {
       });
       if (!reply) return null;
     }
-    return review.mode === 'auto' && policy.skillLearning === 'auto' ? 'auto' : 'propose';
+    const mode = review.mode === 'auto' && policy.skillLearning === 'auto' ? 'auto' : 'propose';
+    return { principal, mode } as const;
   }
 }

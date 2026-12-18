@@ -21,7 +21,10 @@ function fixture(kind: 'agent-run' | 'assistant-turn' | 'session' = 'assistant-t
     apiKey: { findFirst: vi.fn(async () => key) },
     assistantMessage: { findFirst: vi.fn(async () => ({ id: 'reply' })) },
     agentRun: { findFirst: vi.fn(async () => ({ subjectKey: 'doc:1' })) },
-    memoryUnit: { count: vi.fn(async () => 1) },
+    memoryUnit: {
+      count: vi.fn(async () => 1),
+      findMany: vi.fn(async () => [{ id: 'unit', documentId: kind + ':source', sourceText: 'masked text' }]),
+    },
     memoryBank: { findUnique: vi.fn(async () => bank) },
     memoryOperation: { createMany: vi.fn(async () => ({ count: 1 })) },
     withTransaction: (fn: () => Promise<unknown>) => fn(),
@@ -33,14 +36,15 @@ function fixture(kind: 'agent-run' | 'assistant-turn' | 'session' = 'assistant-t
     sessionProject: vi.fn(async () => projectId),
   };
   const producer = { enqueue: vi.fn() };
+  const draft = vi.fn(async () => ({ action: 'none' }));
   const reviews = new SkillReviewService(prisma as never, auth as never, { offEverywhere: async () => [] } as never,
-    { toolScope: async () => ({ userId }) } as never, access as never, producer as never);
+    { toolScope: async () => ({ userId }) } as never, access as never, producer as never, { draft } as never);
   const skills = appliedSkills([{ id: 'skill', updatedAt: new Date(0), projectId: null }] as never);
   const signals = turnSignals(skills, [{ tool: 'read', arguments: 'private', ok: false }], 'Correction: run tests first', 'previous');
   const input = { principal: { userId, apiKey: shared ? undefined : key }, kind, agentKey, projectId, mode: 'auto', durableOnly: false, signals };
   const schedule = () => reviews.schedule(input as never, bank.id, workspaceId, kind + ':source', ['unit']);
   const process = () => reviews.process({ ...prisma.memoryOperation.createMany.mock.calls[0]![0].data[0], bank } as never);
-  return { schedule, process, prisma, agent, access, producer, input };
+  return { schedule, process, prisma, agent, access, producer, input, draft };
 }
 
 describe('skill review eligibility', () => {
@@ -108,13 +112,39 @@ describe('skill review eligibility', () => {
     expect(await f.process()).toBeNull();
     f.access.sessionProject.mockResolvedValueOnce(null);
     expect(await f.process()).toBeNull();
-    f.prisma.memoryUnit.count.mockResolvedValueOnce(0);
+    f.prisma.memoryUnit.findMany.mockResolvedValueOnce([]);
     expect(await f.process()).toBeNull();
     const external = fixture('session');
     await external.schedule();
     external.prisma.apiKey.findFirst.mockResolvedValueOnce(null);
     expect(await external.process()).toBeNull();
     expect(external.prisma.apiKey.findFirst.mock.calls.at(-1)![0].where).toMatchObject({ id: 'key', userId, revokedAt: null });
+  });
+
+  it('rejects a substituted document and never sends the original text under durable retention', async () => {
+    const f = fixture();
+    f.input.durableOnly = true;
+    await f.schedule();
+    const unit = { id: 'unit', documentId: 'assistant-turn:source', sourceText: 'private', text: 'durable fact' };
+    f.prisma.memoryUnit.findMany.mockResolvedValueOnce([{ ...unit, documentId: 'assistant-turn:different' }]).mockResolvedValueOnce([unit]);
+    expect(await f.process()).toBeNull();
+    expect(f.draft).not.toHaveBeenCalled();
+    await f.process();
+    expect(f.draft.mock.calls[0]![3]).toEqual([{ id: 'unit', text: 'durable fact' }]);
+    expect(f.prisma.memoryUnit.findMany.mock.calls[0]![0].where).toMatchObject({
+      workspaceId, bankId: 'bank', createdBy: userId, id: { in: ['unit'] },
+    });
+  });
+
+  it('discards the candidate if consent is withdrawn during the call', async () => {
+    const f = fixture();
+    await f.schedule();
+    f.draft.mockImplementationOnce(async () => {
+      f.agent.memoryPolicy.skillLearning = 'off';
+      return { action: 'create' };
+    });
+    expect(await f.process()).toBeNull();
+    expect(f.draft).toHaveBeenCalledOnce();
   });
 
   it('preserves independent retention choices when an admin opts in', async () => {

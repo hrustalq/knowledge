@@ -13526,7 +13526,7 @@ export interface components {
             /** @description Explicitly share one reviewed decision free of personal context, drafts and private attachments with project readers */
             shareWithProject?: boolean;
             /**
-             * @description Opt one private synchronous session digest into review under the agent policy. Defaults to off.
+             * @description Opt one synchronous session digest into private review. With shareWithProject, propose requests admin review of one standalone procedure. Defaults to off.
              * @enum {string}
              */
             skillLearning?: "off" | "propose" | "auto";

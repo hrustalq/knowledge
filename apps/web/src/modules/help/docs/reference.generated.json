@@ -8857,6 +8857,24 @@
       ]
     },
     {
+      "name": "knowledge_list_skills",
+      "description": "Discover active procedures for this task by applicability, audience, ID and version. Load only a match with knowledge_load_skill.",
+      "inputs": [
+        {
+          "name": "workspaceId",
+          "optional": false
+        },
+        {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "includePersonal",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "knowledge_list_templates",
       "description": "List the page templates offered in a workspace (built-ins such as builtin:adr, builtin:runbook, builtin:postmortem, plus the workspace's own). Pass projectId to include that project's templates.",
       "inputs": [
@@ -8917,6 +8935,32 @@
         {
           "name": "projectId",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "knowledge_load_skill",
+      "description": "Load one live procedure immediately before use. Repeat the list scope, ID and version. If unavailable, discard previous instructions and list again.",
+      "inputs": [
+        {
+          "name": "workspaceId",
+          "optional": false
+        },
+        {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "includePersonal",
+          "optional": true
+        },
+        {
+          "name": "id",
+          "optional": false
+        },
+        {
+          "name": "version",
+          "optional": false
         }
       ]
     },

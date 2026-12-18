@@ -10,6 +10,7 @@ import { readRetainItems } from './memory-facts.js';
 import { MemoryOperationsService } from './memory-operations.service.js';
 import { MemoryRateService } from './memory-rate.service.js';
 import { MemoryRetainService } from './memory-retain.service.js';
+import type { ReviewInput } from './session-evidence.js';
 import type { RetainResponse } from './memory-service.types.js';
 
 export interface RetainRequest {
@@ -72,15 +73,19 @@ export class MemoryIntakeService {
     }
     const [item] = items;
     const mode = typeof destination === 'string' ? undefined : destination.skillLearning;
-    const review = typeof destination !== 'string' && !destination.shareWithProject &&
-      (mode === 'propose' || mode === 'auto') && items.length === 1 && item && !item.append &&
-      item.documentId.startsWith('session:') && item.content.length <= SESSION_DIGEST_MAX_CHARS && item.content.split('\n- ').length >= 3
-      ? {
-          kind: 'session' as const, durableOnly: false, principal, agentKey: destination.agentKey ?? 'external',
-          projectId: destination.projectId ?? null, mode,
+    let review: ReviewInput | undefined;
+    if (typeof destination !== 'string' && (mode === 'propose' || mode === 'auto') &&
+        items.length === 1 && item && !item.append && item.content.length <= SESSION_DIGEST_MAX_CHARS) {
+      // Project evidence must pass the standalone decision check above. A hook digest is always private.
+      const shared = destination.shareWithProject;
+      if (shared ? mode === 'propose' : item.documentId.startsWith('session:') && item.content.split('\n- ').length >= 3) {
+        review = {
+          kind: shared ? 'project-session' : 'session', durableOnly: false, principal, agentKey: destination.agentKey ?? 'external',
+          projectId: shared ? bank.projectId : destination.projectId ?? null, mode,
           signals: { skills: [], steps: 0, failures: 0, correctionOf: null },
-        }
-      : undefined;
+        };
+      }
+    }
     const { usage } = await this.retainer.retain({ workspaceId: caller.workspaceId, bank, userId: principal.userId, items, review });
     audit(false);
     return { ...done, async: false, ...(usage ? { usage } : {}) };

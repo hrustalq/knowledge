@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { onTestFinished, afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { HARNESS_IDS } from '@knowledge/setup/harness';
 import * as prompts from '../src/prompts.js';
 import { main } from '../src/commands.js';
@@ -155,6 +155,45 @@ describe('cli install, doctor, uninstall', () => {
     expect(second.json!.counts).toMatchObject({ add: 0, replace: 0 });
   });
 
+  it('keeps edited playbooks and bundled skills through repeated setup and removal in both clients', async () => {
+    const { home, repo, env } = throwaway();
+    const ctx = { cwd: repo, env };
+    const bundled = path.join(home, '.agents/skills/.system/import/SKILL.md');
+    fs.mkdirSync(path.dirname(bundled), { recursive: true });
+    fs.writeFileSync(bundled, 'bundled');
+    const init = await run(['init', '--url', fixture.url, '--harness', 'claude-code,codex', '--api-key', KEY,
+      '--kit', 'no', '--memory', 'off', '--yes', '--json'], ctx);
+    expect(init.json?.server).toMatchObject({ learnedSkills: { status: 'ok' } });
+    const files = ['.claude', '.agents'].map(dir => path.join(home, dir, 'skills/knowledge-core/SKILL.md'));
+    for (const file of files) fs.appendFileSync(file, 'local additions');
+    const again = await run(['install', '--json'], ctx);
+    expect(again.out).toContain('locally-edited');
+    const doctor = await run(['doctor', '--json'], ctx);
+    expect(driftedChecks(doctor.json!, 'fail')).toEqual(expect.arrayContaining(['skills:claude-code:global', 'skills:codex:global']));
+    expect(driftedChecks(doctor.json!, 'ok')).toContain('learned-skills');
+    const removed = await run(['uninstall', '--json'], ctx);
+    expect(removed.out).toContain('locally-edited');
+    for (const file of files) expect(fs.readFileSync(file, 'utf8')).toContain('local additions');
+    expect(fs.readFileSync(bundled, 'utf8')).toBe('bundled');
+  });
+
+  it('requires explicit project sharing and profile consent for a Claude Code procedure', async () => {
+    const { repo, env } = throwaway();
+    const ctx = { cwd: repo, env };
+    await run(['init', '--url', fixture.url, '--harness', 'claude-code', '--api-key', KEY, '--kit', 'no', '--yes'], ctx);
+    const args = ['memory', 'retain', 'Check the schema. Run the import. Row counts match.',
+      '--workspace', fixture.state.workspaceId, '--project', fixture.state.projectId, '--propose-skill'];
+    expect((await run([...args, '--share-with-project'], ctx)).code).toBe(1);
+    expect((await run(['config', 'set', 'defaults.skillLearning', 'auto'], ctx)).code).toBe(0);
+    expect((await run(args, ctx)).code).toBe(1);
+    expect((await run([...args, '--share-with-project', '--async'], ctx)).code).toBe(1);
+    expect((await run([...args, '--share-with-project'], ctx)).code).toBe(0);
+    expect(fixture.state.lastRetain).toMatchObject({
+      shareWithProject: true, skillLearning: 'propose', projectId: fixture.state.projectId, agentKey: 'external',
+      items: [{ content: args[2] }],
+    });
+  });
+
   it('installs project scope beside the repo: key-free MCP config committed, per-user skill excluded', async () => {
     const { home, repo, env } = throwaway();
     await run(['init', '--url', fixture.url, '--harness', 'claude-code,codex,cursor', '--mcp', 'global', '--skills', 'global', '--kit', 'no', '--api-key', KEY, '--yes'], {
@@ -189,7 +228,7 @@ describe('cli install, doctor, uninstall', () => {
     const { repo, env } = throwaway();
     const ctx = { cwd: repo, env };
     const apiKey = KEY + '_same_prefix';
-    const current = { apiKey, prefix: KEY.slice(0, 11), scope: 'read', workspaceId: fixture.state.workspaceId };
+    const current = { apiKey, prefix: KEY.slice(0, 11), scope: 'read', workspaceId: fixture.state.workspaceId, toolsets: null as string[] | null };
     fixture.state.keys.push(current);
     const start = fixture.state.requests.length;
     const args = ['init', '--url', fixture.url, '--harness', 'codex', '--workspace', current.workspaceId,
@@ -210,6 +249,9 @@ describe('cli install, doctor, uninstall', () => {
     expect(doctor.code).toBe(1);
     expect(driftedChecks(doctor.json!, 'fail')).toContain('memory-hooks:codex:project');
     expect(doctor.out).toContain('memory-key-scope');
+    current.toolsets = ['memory'];
+    const restricted = await run(['doctor', '--json'], ctx);
+    expect(driftedChecks(restricted.json!, 'warn')).toContain('learned-skills');
     expect((doctor.out + denied.out + doctor.err + denied.err)).not.toContain(current.prefix);
     const requests = fixture.state.requests.slice(start);
     expect(requests.every((r) => r.startsWith('GET '))).toBe(true);
@@ -411,9 +453,10 @@ describe('cli install, doctor, uninstall', () => {
     expect(afterUrlDrift.code).toBe(1);
     expect(driftedChecks(afterUrlDrift.json!, 'fail')).toContain('mcp:claude-code:global');
 
-    // Drift 2: the installed skill carries an older stamp.
-    const skillFile = path.join(home, '.claude/skills/knowledge-core/SKILL.md');
-    fs.writeFileSync(skillFile, fs.readFileSync(skillFile, 'utf8').replace(fixture.state.stamp, 'deadbeef0000'));
+    // Drift 2: the server published a new stamp since the last install.
+    const originalStamp = fixture.state.stamp;
+    fixture.state.stamp = 'deadbeef0000';
+    onTestFinished(() => { fixture.state.stamp = originalStamp; });
 
     // Drift 3: the installed capture kit is an older version.
     const kitFile = path.join(repo, '.claude/hooks/knowledge-capture.sh');

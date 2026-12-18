@@ -20,7 +20,7 @@ import {
   type Profile,
 } from './config.js';
 import { CliError } from './errors.js';
-import { runDoctor } from './doctor.js';
+import { learnedSkillsCheck, runDoctor } from './doctor.js';
 import { findRepoRoot } from './git.js';
 import { memoryDestination } from './hook-install.js';
 import { runHook } from './hooks.js';
@@ -111,9 +111,9 @@ Flags
   --workspace <id>         workspace to pin the key to and file captures in
   --project <id>           default project for capture/memory filing
   --mcp <global|project>   where the MCP config goes
-  --skills <global|project>  where the skill goes
+  --skills <global|project>  where the generated platform playbook goes
   --hooks <global|project>   where the harness hooks (capture kit) go
-  --skill <stack|single>   skill stack (default) or one SKILL.md
+  --skill <stack|single>   playbook stack (default) or one SKILL.md. Learned skills load live over MCP.
   --kit <yes|no>           install the capture kit (Claude Code, Cursor, Codex) in the repository
   --memory <auto|nudge|off>  memory hooks: act, nudge the agent (default), or none
   --bank <id>              explicit named bank for knowledge memory commands
@@ -470,6 +470,7 @@ function printInstallReport(reporter: Reporter, report: InstallReport): void {
   reporter.line(
     `Installing for profile "${report.profile}" → ${report.url}${server ? ` (server ${server.serverName}, v${server.version})` : ''}`,
   );
+  if (server) reporter.line(learnedSkillsCheck(server).message);
   for (const harness of report.harnesses) {
     reporter.line('');
     reporter.line(harness.harness);

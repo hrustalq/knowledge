@@ -47,7 +47,7 @@ with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 all|workspace|project`, `--workspace <id>`, `--project <id>`, `--mcp global|project`,
 `--hooks global|project`, `--skills global|project`, `--skill stack|single`,
 `--kit yes|no`, `--memory auto|nudge|off`, `--auth env|flag|prompt|browser`, `--api-key`, `--yes`,
-`--dry-run`, `--force`, `--json`, `--keep-config`, `--help`; `memory` adds `--bank`, `--share-with-project`,
+`--dry-run`, `--force`, `--json`, `--keep-config`, `--help`; `memory` adds `--bank`, `--share-with-project`, `--propose-skill`,
 `--query`, `--before`, `--file`, `--stdin`, `--tag`, `--type`, `--limit`/`--offset`,
 `--document-id`, `--context`, `--name`/`--mission`/`--title`/`--kind`/`--content` and the
 resource flags.
@@ -140,7 +140,15 @@ render. The CLI adds the filesystem side:
 - **Skills** — the stack (`knowledge-core` plus one skill per offered toolset)
   or a single `SKILL.md`, into the harness's skills directory. A folder whose
   file does not carry our marker is `skipped (exists-not-ours)` unless
-  `--force`.
+  `--force`. The CLI records a SHA-256 hash of each generated playbook.
+  Normal reinstall and uninstall preserve local changes, including edits that
+  leave the stamp intact. A differing playbook from an older install without
+  a recorded hash is skipped as `unverified-skill`. Back up your changes
+  and move the old file aside before reinstalling. Review `--dry-run`
+  before using `--force`, which can overwrite local files.
+- **Learned skills** load on demand over MCP. Setup checks which tools the
+  connection offers. It never writes learned procedures to the skills
+  directory. See [the Claude Code and Codex walkthrough](80-memory-banks.md#cross-client-skills-1836).
 - **Capture kit** (`--kit yes`, default) — the harness hook set the CLI owns
   today: skill/rule, hook script and the hook entries merged into the client's
   settings, for Claude Code, Cursor and Codex. Project scope (the default) writes
@@ -167,7 +175,7 @@ render. The CLI adds the filesystem side:
 - **Project-scope per-user files** (the skill stack, future hooks) also get a
   line in `.git/info/exclude` under a `# knowledge CLI — per-user generated files
   (not for commit)` header, so they stay out of `git status` without touching
-  `.gitignore`. `uninstall` takes the line back out.
+  `.gitignore`. `uninstall` removes the line when it removes the file.
 - Every refusal the descriptor names (`no-project-config`, `no-global-hooks`,
   `no-skills`, `manual-client`, `no-env-in-headers`, `os-unsupported`,
   `no-repo`, …) is printed as `skipped <part> (<scope>): <reason>` and stored in
@@ -187,7 +195,8 @@ Checks (`--json` carries the same list as `{ id, status, message, details }`):
 | `key` | scope, pin and MCP-only status from the authenticated connection (warn when unpinned or unknown) |
 | `memory` | effective MCP access and eligibility for automatic REST hooks, including selected bank verification for an automatic profile |
 | `mcp:<harness>:<scope>` | the installed config has our entry and it points at the server's MCP URL (fail on missing/other URL) |
-| `skills:<harness>:<scope>` | every installed skill file exists and carries the server's current stamp (fail on drift) |
+| `skills:<harness>:<scope>` | checks platform playbooks against the recorded hash and current server stamp |
+| `learned-skills` | checks for both live MCP tools, warns if unavailable and skips if the connection cannot be verified |
 | `kit:<harness>:<scope>` | the installed hook script's kit version equals `connection.skill.kitVersion` (fail on drift) |
 | `memory-hooks:<harness>:<scope>` | the installed memory hook scripts exist and the harness settings carry our entries for every event the harness supports, matching the profile's memory mode (fail on a missing entry or lost access, warn when mode is `off` and hooks are still installed) |
 

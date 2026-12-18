@@ -35,6 +35,7 @@ export interface RecordedSearch {
 }
 
 export interface RecordedToolCall {
+  skill?: { id: string; version: string };
   tool: string;
   workspaceId: string | null;
   /** Resolves the workspace of a tool that names a page instead. */
@@ -275,6 +276,7 @@ export class AnalyticsRecorder {
       await this.prisma.mcpToolCall.create({
         data: {
           workspaceId,
+          ...(!caller.noTrack && c.skill && { skillId: c.skill.id, skillVersion: c.skill.version }),
           tool: c.tool,
           ok: c.ok,
           errorCode: c.errorCode,

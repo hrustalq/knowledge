@@ -48,7 +48,7 @@ export class SkillReviewService {
     const { principal, ...source } = input;
     const createdBy = principal.userId;
     const id = reviewId(bankId, documentId);
-    const external = input.kind === 'session';
+    const external = input.kind === 'session' || input.kind === 'project-session';
     const payload: Review = {
       ...source, sourceId: external ? id : documentId.slice(input.kind.length + 1), unitIds,
       keyId: principal.apiKey?.id ?? null, sessionId: principal.sessionId ?? null,
@@ -99,6 +99,8 @@ export class SkillReviewService {
       ? units.map(unit => ({ id: unit.id, text: unit.text.slice(0, 1000) }))
       : [{ id: units[0]!.id, text: units[0]!.sourceText.slice(0, 8000) }];
     const decision = await this.drafts.draft(workspaceId, grant.principal, evidence, material);
+    // A project-safe excerpt cannot authorize a workspace-wide correction.
+    if (review.kind === 'project-session' && decision.action === 'patch' && decision.targetProjectId !== review.projectId) return null;
     if (decision.action === 'none') return { ...evidence, mode: grant.mode, decision };
     const current = await this.check(row, review);
     if (!current || !(await this.live(bank, createdBy, review))) return null;
@@ -130,7 +132,7 @@ export class SkillReviewService {
     const { bank, createdBy, workspaceId } = row;
     if (row.id !== proposal.operationId || workspaceId !== proposal.workspaceId || bank.workspaceId !== workspaceId ||
         row.type !== 'skill_review' || row.status !== 'completed' || bank.ownerId !== proposal.ownerId) return null;
-    if (result.kind === 'agent-run') {
+    if (result.kind === 'agent-run' || result.kind === 'project-session') {
       const audience = result.decision.action === 'patch' ? result.decision.targetProjectId : bank.projectId;
       if (proposal.projectId !== audience) return null;
       if (proposal.ownerId || bank.projectId !== result.projectId || !bank.projectId) return null;
@@ -160,7 +162,8 @@ export class SkillReviewService {
   private async authorize(bank: MemoryBank, userId: string, review: Review) {
     const { workspaceId } = bank;
     const { agentKey, kind, projectId, sourceId } = review;
-    const shared = kind === 'agent-run';
+    const shared = kind === 'agent-run' || kind === 'project-session';
+    const external = kind === 'session' || kind === 'project-session';
     const agent = await this.prisma.aiAgent.findUnique({
       where: { workspaceId_key: { workspaceId, key: agentKey } }, select: { enabled: true, memoryPolicy: true },
     });
@@ -177,7 +180,7 @@ export class SkillReviewService {
         where: { id: review.keyId, userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
         select: { id: true, scope: true, workspaceId: true, projectIds: true, toolsets: true, purpose: true, oauthClientId: true },
       });
-      if (!key || key.purpose || key.toolsets || key.oauthClientId || (kind === 'session' && key.workspaceId !== workspaceId)) return null;
+      if (!key || key.purpose || key.toolsets || key.oauthClientId || (external && key.workspaceId !== workspaceId)) return null;
       principal.apiKey = { id: key.id, scope: apiKeyScopeOf(key.scope), workspaceId: key.workspaceId, projectIds: projectPinOf(key.projectIds) };
     } else if (review.sessionId) {
       const session = await this.prisma.session.findFirst({
@@ -187,13 +190,17 @@ export class SkillReviewService {
       if (!session) return null;
       Object.assign(principal, { mode: 'session', sessionId: session.id, authMethod: authMethodOf(session.authMethod),
         providerId: session.providerId ?? undefined, sessionCreatedAt: session.createdAt.toISOString() });
-    } else if (!shared && principal.mode !== 'dev') return null;
-    await this.auth.requireRole(principal, workspaceId, 'editor', false, { capture: kind === 'session' });
-    const scope = await this.permissions.toolScope({ principal, workspaceId, audience: shared ? WORKSPACE_AUDIENCE : undefined });
+    } else if (kind !== 'agent-run' && principal.mode !== 'dev') return null;
+    await this.auth.requireRole(principal, workspaceId, 'editor', false, { capture: external });
+    const scope = await this.permissions.toolScope({ principal, workspaceId, audience: kind === 'agent-run' ? WORKSPACE_AUDIENCE : undefined });
     if (!(await this.access.visible(scope, [bank])).length) return null;
     if (review.signals.skills.some(skill => skill.projectId && skill.projectId !== projectId)) return null;
     if (shared) {
       if (!projectId || bank.bankId !== projectMemoryBankId(projectId) || !(await this.access.withinProjectAudience(scope, projectId))) return null;
+      if (kind === 'project-session') {
+        if (review.mode !== 'propose' || !await this.access.sessionProject({ principal, scope, workspaceId }, { projectId })) return null;
+        return { principal, mode: 'propose' as const };
+      }
       const run = await this.prisma.agentRun.findFirst({
         where: { id: sourceId, workspaceId, projectId, createdBy: userId, agentKey, status: 'succeeded' },
         select: { subjectKey: true },

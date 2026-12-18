@@ -21,6 +21,7 @@ export interface Fixture {
     memories: { bankId: string; content: string; documentId?: string; updateMode?: string; tags?: string[]; context?: string }[];
     recalls: { bankId: string; query: string }[];
     requests: string[];
+    lastRetain?: Record<string, unknown>;
   };
   close(): Promise<void>;
 }
@@ -150,6 +151,8 @@ export async function startFixture(): Promise<Fixture> {
         tools: [
           { name: 'knowledge_whoami', description: 'Who am I', toolset: 'core', readOnly: true },
           { name: 'knowledge_search', description: 'Search', toolset: 'core', readOnly: true },
+          ...(!current?.toolsets || current.toolsets.includes('agents')
+            ? ['knowledge_list_skills', 'knowledge_load_skill'].map(name => ({ name, toolset: 'agents', readOnly: true })) : []),
           ...(access && access !== 'read' ? [{ name: 'knowledge_retain_memory', description: 'Retain', toolset: 'memory', readOnly: false }] : []),
           ...(access ? [{ name: 'knowledge_recall_memory', description: 'Recall', toolset: 'memory', readOnly: true }] : []),
         ],
@@ -203,6 +206,7 @@ export async function startFixture(): Promise<Fixture> {
       req.on('end', () => {
         const input = body ? (JSON.parse(body) as Record<string, unknown>) : {};
         if (action === 'retain') {
+          state.lastRetain = input;
           const items = (input.items as Record<string, unknown>[]) ?? [];
           for (const item of items) {
             state.memories.push({

@@ -46,7 +46,7 @@ MCP_TOOLSETS (contracts)        one toolset per tool, an optional section per to
 | `code` | | code usages, component drafts, the repo wiki |
 | `connectors` | | connectors, sync runs, tracker work items |
 | `workflows` | `workflows` | list, start, follow a run |
-| `agents` | | agents and their learnings |
+| `agents` | | agents, their learnings and [live skill discovery and loading](80-memory-banks.md#cross-client-skills-1836) |
 | `insights` | `analytics` | page insights, search gaps |
 | `memos` | `memos` | list and read memos |
 | `sharing` | | share links, exports, page access, access requests |

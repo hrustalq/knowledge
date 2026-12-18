@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import { parse as parseToml } from 'smol-toml';
 import type { McpConnectionInfo } from '@knowledge/contracts';
+import { skillHash } from './apply.js';
 import { ApiClient, ApiError } from './api.js';
 import type { ConfigFile, LedgerEntry, MemoryHookMode, Profile } from './config.js';
 import { configMode } from './config.js';
@@ -61,7 +62,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
     ? { id: 'auth', status: 'ok', message: 'authenticated for MCP only' }
     : await checkAuth(api, opts.profile.apiKey ?? null));
   state.destination = await memoryDestination(api, state.connection?.memory, opts.profile, opts.cwd ?? process.cwd());
-  checks.push(connCheck, checkKey(state), checkMemory(state, opts.profile));
+  checks.push(connCheck, checkKey(state), checkMemory(state, opts.profile), learnedSkillsCheck(state.connection));
   checks.push(...checkHarnesses(opts, state));
   return finish(configFile, opts.profileName, url, checks);
 }
@@ -145,6 +146,15 @@ async function checkConnection(state: LiveState): Promise<Check> {
   } catch {
     return { id: 'connection', status: 'fail', message: 'could not verify the MCP connection. Check the server URL and key.' };
   }
+}
+
+export function learnedSkillsCheck(connection?: McpConnectionInfo): Check {
+  const id = 'learned-skills';
+  if (!connection) return { id, status: 'skip', message: 'Could not verify access. Learned skills require a live MCP connection.' };
+  const offered = ['knowledge_list_skills', 'knowledge_load_skill'].every(name => connection.tools.some(tool => tool.name === name));
+  return offered
+    ? { id, status: 'ok', message: 'MCP offers learned skills on demand. The platform playbook contains no learned procedures.' }
+    : { id, status: 'warn', message: 'Learned skills unavailable. Check the server version and the key’s agents toolset.' };
 }
 
 function checkKey({ connection }: LiveState): Check {
@@ -356,6 +366,8 @@ function checkSkillsCheck(harness: string, entries: LedgerEntry[], connection: M
   for (const entry of entries) {
     const text = readText(absOf(entry, env));
     if (text === null) return { id, status: 'fail', message: `${entry.path} is missing` };
+    if (entry.skillHash && entry.skillHash !== skillHash(text))
+      return { id, status: 'fail', message: `${entry.path} was edited locally. Back up your edits before replacing the platform playbook.` };
     const stamp = installedSkillStamp(text);
     if (stamp) stamps.add(stamp);
     else return { id, status: 'fail', message: `${entry.path} carries no skill stamp` };

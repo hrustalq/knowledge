@@ -155,11 +155,12 @@ a skill, the record identifies the skill that actually fit the prompt and its
   The profile’s `agentKey` must match an enabled agent with review enabled
   in this workspace. The default key is `external`. An unregistered key
   still retains normally. Changing keys selects a different personal bank.
-  The narrower of the profile and agent modes wins. Only a private synchronous
+  The narrower of the profile and agent modes wins. For automatic hooks, only a private synchronous
   session digest with at least two message lines and at most 4,000 characters
   qualifies. The agent must allow `all` personal retention because hook
-  digests do not pass through the runtime’s durable-only filter. The outcome stays `unknown`. Named banks, manual decisions
-  shared with a project and ordinary saves cannot opt in through item metadata.
+  digests do not pass through the runtime’s durable-only filter. The outcome stays `unknown`.
+- Project review requires a [separate opt-in](#cross-client-skills-1836) for one
+  standalone procedure. Named banks and ordinary saves cannot opt in through item metadata.
 
 ### Scheduling and revocation
 
@@ -306,6 +307,68 @@ teardown removes proposals, personal skills and all revisions.
 The PostgreSQL fixtures in `apps/api/test/skill-review.e2e-spec.ts` and
 `skill-proposals.e2e-spec.ts` cover queue recovery, deduplication, competing
 reviewers, source withdrawal, authorization, prompt visibility and rollback.
+
+#### Cross-client skills (#1836)
+
+The generated Knowledge playbook explains the API and active MCP learnings.
+Approved procedures stay on the server. An external session can contribute
+one **separately written, project-safe procedure**. Never share a transcript,
+private context or attachments. The project can read the retained text
+immediately, even if an admin later rejects the proposed skill.
+
+1. In a test workspace, enable memory and the reflector model. Set the
+   originating agent’s project retention to `all` and skill learning to
+   `propose`. Use the same enabled agent key in your CLI profile. The writer
+   needs editor access, a workspace-pinned capture or write key with REST
+   access and permission to share with this project.
+2. In Claude Code, after verifying the steps and getting approval to share
+   this text, run the following with the project ID in `PROJECT_ID`.
+
+   ```sh
+   knowledge config set defaults.skillLearning propose
+   knowledge memory retain "Before importing records, check the schema. Run the import. Verify that row counts match. Watch for stale schemas." \
+     --project "$PROJECT_ID" --share-with-project --propose-skill
+   ```
+
+   The CLI requests synchronous session retain with `shareWithProject: true`
+   and `skillLearning: "propose"`. The limit is 4,000 characters. Automatic
+   hooks are optional and always retain privately. A successful retain only
+   confirms the save. After two quiet minutes the next sweep can queue
+   review. Weak or duplicate evidence may produce no draft. The reviewer
+   can propose a new project skill or correct an existing one in that
+   project. Even under `auto`, only an admin can approve.
+3. In **Settings → AI → Skills**, verify the project and evidence and
+   approve the proposal. In a fresh Codex session with a viewer or higher
+   role and the `agents` toolset, call `knowledge_list_skills` with
+   `workspaceId` and `projectId`. Find the procedure by applicability.
+   Call `knowledge_load_skill` with the same scope and the returned `id`
+   and `version`. Repeat in Claude Code. The two clients should receive
+   the same approved instructions.
+4. Edit and roll back the skill. Both earlier versions must fail to load.
+   List again to see the restored text under a new version. Disable it or
+   revoke project access and confirm it disappears and direct load fails.
+   For a private session, send `includePersonal: true` to both tools.
+   A second user, including an admin, cannot list or load the owner’s skills.
+
+Use the current version immediately before each use. A disconnected client
+must stop using previous instructions. Reconnect and list again. A server
+cannot erase text a client has already seen. A read key can load skills.
+A key excluding `agents` gets neither tool, and a project pin limits project
+selection. An MCP-only key cannot submit the CLI review request.
+
+With analytics enabled, a successful load records the skill ID and exact
+revision in `mcp_tool_calls`. Discovery, failures and calls with DNT or GPC
+leave both fields empty. A load records delivery only. The outcome remains
+unknown. No instruction body or transcript goes into the event.
+
+For a reproducible check, use a test database with migrations applied.
+The test uses separate MCP SDK clients, PostgreSQL and a fixed model reply.
+The CLI test uses a temporary home and a local HTTP fixture.
+
+```sh
+bunx --no-install --cwd apps/api vitest run --config vitest.config.e2e.ts test/skill-proposals.e2e-spec.ts
+bunx --no-install --cwd packages/cli vitest run test/integration.spec.ts
+```
 
 ## Switching it on
 

@@ -1276,6 +1276,23 @@ describe('McpService over a principal', () => {
     expect(outsider.accessRequests.create).not.toHaveBeenCalled();
   });
 
+  it('withholds skill tools and guidance without agents and checks workspace access before reading skills', async () => {
+    const { mcp } = service(accessWith('viewer'));
+    const activeSkills = vi.fn(async () => []);
+    Object.assign(mcp, { skills: { activeSkills } });
+    const key = { id: 'k', scope: 'read' as const, workspaceId: WS_A };
+    const limited = keyPrincipal({ ...key, toolsets: ['core'] });
+    expect(instructionsFor(limited)).not.toMatch(/knowledge_(list_skills|load_skill)/);
+    const client = await connect(mcp, limited);
+    const args = { id: FLOW_PAGE, version: new Date().toISOString() };
+    expect((await client.listTools()).tools.map(t => t.name)).not.toContain('knowledge_list_skills');
+    expect((await client.callTool({ name: 'knowledge_load_skill', arguments: { workspaceId: WS_A, ...args } })).isError).toBe(true);
+    const viewer = await connect(mcp, keyPrincipal(key));
+    expect((await viewer.callTool({ name: 'knowledge_list_skills', arguments: { workspaceId: WS_B } })).isError).toBe(true);
+    expect((await viewer.callTool({ name: 'knowledge_load_skill', arguments: { workspaceId: WS_B, ...args } })).isError).toBe(true);
+    expect(activeSkills).not.toHaveBeenCalled();
+  });
+
   it('learnings: a read-only key lists them; proposing is an editor write that can only propose (#70)', async () => {
     const reader = service(accessWith('viewer'));
     const readClient = await connect(reader.mcp, keyPrincipal({ id: 'k', scope: 'read', workspaceId: WS_A }));

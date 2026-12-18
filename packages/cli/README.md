@@ -45,6 +45,24 @@ prompt, or the browser: `--auth browser` opens the deployment's Connect page and
 the key it mints is handed back through a loopback callback on `127.0.0.1`
 (paste it into the terminal if the page cannot reach it).
 
+## Learned skills
+
+`knowledge install` writes the platform playbook. It leaves edited playbooks
+in place unless you use `--force`. Back up and move aside any old files
+marked `unverified-skill` before reinstalling.
+
+Run `knowledge doctor` to check for both tools in the `agents` toolset.
+Claude Code and Codex can use `knowledge_list_skills` to find an applicable
+procedure and `knowledge_load_skill` to fetch its current version. When
+disconnected or denied access, stop using previously loaded instructions.
+Learned procedures have no offline copy in the playbook.
+
+To request admin review of one verified procedure, enable project learning
+for the matching workspace agent, run `knowledge config set defaults.skillLearning propose`
+and add `--propose-skill` to an explicitly shared project save. The text
+becomes project memory immediately. Only submit material approved for every
+project reader. Automatic hook digests stay private.
+
 ## Memory hooks
 
 Choose one workspace in Connect and create a pinned key. A read key can

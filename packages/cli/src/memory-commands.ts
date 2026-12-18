@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   UUID_RE,
+  SESSION_DIGEST_MAX_CHARS,
   MEMORY_PROMOTE_KINDS,
   MEMORY_UNIT_KINDS,
   MEMORY_UNIT_TYPES,
@@ -92,7 +93,9 @@ Groups
 
 Owner-only by default. Use --bank <name|row UUID> for a deliberate named command.
 Use --project <id> to read project memory. Only retain <reviewed decision> --share-with-project
-shares a decision with project readers. Never share private context, drafts or attachments.`;
+shares a decision with project readers. Add --propose-skill to request review of a verified procedure
+after enabling defaults.skillLearning (propose or auto). Shared changes always require admin approval.
+Never share private context, drafts or attachments.`;
 
 /** Everything a group handler needs: the connected client, the chosen bank and the flags. */
 interface Run {
@@ -155,6 +158,11 @@ export async function memoryCommand(parsed: Parsed, reporter: Reporter, ctx: Mem
 
 async function selectBank(run: Run, group: string, action: string, third?: string): Promise<void> {
   const { flags } = run;
+  if (flags.proposeSkill) {
+    if (!flags.shareWithProject || flags.async) throw new CliError('--propose-skill requires synchronous retain with --share-with-project');
+    const mode = run.profile.defaults?.skillLearning;
+    if (mode !== 'propose' && mode !== 'auto') throw new CliError('Enable skill review with knowledge config set defaults.skillLearning propose');
+  }
   if (flags.shareWithProject && (group !== 'retain' || flags.bank || flags.stdin || flags.file))
     throw new CliError('--share-with-project needs a standalone decision: memory retain <text> [--project <id>]');
   if (group === 'revoke' && Boolean(flags.query) === Boolean(flags.before)) throw new CliError('usage: knowledge memory revoke --query <q> | --before <date>');
@@ -383,7 +391,11 @@ async function retainCommand(run: Run, parsed: Parsed, ctx: MemoryContext): Prom
   if (tags.length > 0) item.tags = [...(item.tags ?? []), ...tags];
   const input: RetainInput = { items: [item] };
   if (run.flags.async) input.async = true;
-  const res = await retainBatch(run, input);
+  if (run.flags.proposeSkill && item.content.length > SESSION_DIGEST_MAX_CHARS)
+    throw new CliError(`A procedure can contain at most ${SESSION_DIGEST_MAX_CHARS} characters`);
+  const res = run.flags.proposeSkill
+    ? await run.memory.retainSession(run.profile, { ...input, skillLearning: 'propose' }, run.cwd)
+    : await retainBatch(run, input);
   const operation = res.operationId ? ` (operation ${res.operationId})` : '';
   return emit(run, res, `retained ${res.itemsCount} item(s) in bank ${res.bankId}${operation}`);
 }

@@ -26,6 +26,6 @@ export type ReviewInput = {
   projectId: string | null;
   mode: SkillLearningMode;
   durableOnly: boolean;
-  kind: 'assistant-turn' | 'agent-run' | 'session';
+  kind: 'assistant-turn' | 'agent-run' | 'session' | 'project-session';
   signals: SessionSignals;
 };

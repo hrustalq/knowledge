@@ -85,7 +85,7 @@ export class AgentProcessor extends WorkerHost {
   private async claim(row: AgentRun): Promise<boolean> {
     const take = async () => {
       const claimed = await this.prisma.agentRun.updateMany({
-        where: { id: row.id, status: 'pending' },
+        where: { id: row.id, status: 'pending', attempt: row.attempt },
         data: { status: 'running', startedAt: new Date(), stage: null, progress: 0, warnings: [] },
       });
       return claimed.count === 1;
@@ -119,21 +119,23 @@ export class AgentProcessor extends WorkerHost {
    */
   private stepLog(row: AgentRun): AgentRunLog {
     const stop = new AbortController();
-    let written = 0;
+    const counts = { steps: 0, failures: 0 };
     return {
+      counts,
       signal: stop.signal,
       live: async () => {
         if (stop.signal.aborted) return false;
         // A failed read is not a cancel: carry on and let the next write decide.
         const running = await this.prisma.agentRun
-          .count({ where: { id: row.id, status: 'running' } })
+          .count({ where: { id: row.id, status: 'running', attempt: row.attempt } })
           .catch(() => 1);
         if (running === 0) stop.abort();
         return running > 0;
       },
       step: async (step: AgentRunStepInput) => {
-        if (stop.signal.aborted || written >= MAX_RUN_STEPS) return;
-        written++;
+        if (stop.signal.aborted || counts.steps >= MAX_RUN_STEPS) return;
+        counts.steps++;
+        if (step.ok === false) counts.failures++;
         const sources = step.sources?.length ? JSON.stringify(step.sources.slice(0, STEP_SOURCES_MAX)) : null;
         try {
           const landed = await this.prisma.$executeRaw`
@@ -141,7 +143,7 @@ export class AgentProcessor extends WorkerHost {
             SELECT ${row.workspaceId}::uuid, ${row.id}::uuid, ${step.kind}, ${step.name ?? null}, ${clip(step.args)},
                    ${clip(step.output)}, ${sources}::jsonb, ${step.ok ?? true}, ${step.tokens ?? null}::int,
                    ${step.durationMs ?? null}::int
-            WHERE EXISTS (SELECT 1 FROM agent_runs WHERE id = ${row.id}::uuid AND status = 'running')`;
+            WHERE EXISTS (SELECT 1 FROM agent_runs WHERE id = ${row.id}::uuid AND status = 'running' AND attempt = ${row.attempt}::int)`;
           if (landed === 0) {
             stop.abort();
             return;
@@ -181,7 +183,7 @@ export class AgentProcessor extends WorkerHost {
       if (update.warning && warnings.length < MAX_RUN_WARNINGS) warnings.push(update.warning);
       try {
         await this.prisma.agentRun.updateMany({
-          where: { id: runId, status: 'running' },
+          where: { id: runId, status: 'running', attempt: row.attempt },
           data: {
             ...(update.stage === undefined ? {} : { stage: update.stage }),
             ...(update.progress === undefined
@@ -236,7 +238,7 @@ export class AgentProcessor extends WorkerHost {
         // whichever of two executions happened to end second. If the row is no
         // longer 'running', the sweeper gave it away and ours is the stale copy.
         const settled = await this.prisma.agentRun.updateMany({
-          where: { id: runId, status: 'running' },
+          where: { id: runId, status: 'running', attempt: row.attempt },
           data: {
             status: 'succeeded',
             summary: result.summary,
@@ -252,6 +254,7 @@ export class AgentProcessor extends WorkerHost {
           this.logger.warn(`Agent run ${runId} finished after being re-queued; its result is discarded.`);
           return;
         }
+        log.remember?.();
         await this.events.publish({
           type: 'agent.run.succeeded',
           workspaceId: row.workspaceId,
@@ -271,7 +274,7 @@ export class AgentProcessor extends WorkerHost {
         // execution failing must not mark a run failed that a retry is still
         // working on, or the reader is told the run is dead while it runs.
         const settled = await this.prisma.agentRun.updateMany({
-          where: { id: runId, status: 'running' },
+          where: { id: runId, status: 'running', attempt: row.attempt },
           data: {
             status: 'failed',
             error: message.slice(0, 2_000),

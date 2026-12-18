@@ -26,6 +26,13 @@ in the pull request that introduces them — see
   Use `--bank <name>` or MCP `bankId` to reach them, including `default`.
   Use `--share-with-project` or MCP `shareWithProject` for a project decision.
 
+### Added
+
+- Workspace admins can opt agents into background skill review with
+  `memoryPolicy.skillLearning`. Reviews track applied skills, corrections
+  and observed outcomes. External sessions require separate CLI consent.
+  Review is off by default and leaves active skills unchanged. (#1831)
+
 ### Fixed
 
 - MCP no longer offers memory banks to an unpinned key. Connect and

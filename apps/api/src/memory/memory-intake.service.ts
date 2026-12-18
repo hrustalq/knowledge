@@ -1,3 +1,4 @@
+import { SESSION_DIGEST_MAX_CHARS, type SkillLearningMode } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { MemoryRuntimeService, type SessionSelection } from './memory-runtime.service.js';
 import { BadRequestException, Injectable } from '@nestjs/common';
@@ -42,7 +43,7 @@ export class MemoryIntakeService {
   }
 
   /** `caller` must have been resolved as an editor (`{ capture: true }`): this checks no role of its own. */
-  async retain(caller: MemoryCaller, destination: string | (SessionSelection & { shareWithProject?: boolean }), request: RetainRequest): Promise<RetainResponse> {
+  async retain(caller: MemoryCaller, destination: string | (SessionSelection & { shareWithProject?: boolean; skillLearning?: SkillLearningMode }), request: RetainRequest): Promise<RetainResponse> {
     const { principal } = caller;
     await this.rate.check('retain', principal);
     const items = readRetainItems(request.items, request.document_tags, this.limits);
@@ -69,7 +70,18 @@ export class MemoryIntakeService {
       audit(true);
       return { ...done, async: true, operation_id };
     }
-    const { usage } = await this.retainer.retain({ workspaceId: caller.workspaceId, bank, userId: principal.userId, items });
+    const [item] = items;
+    const mode = typeof destination === 'string' ? undefined : destination.skillLearning;
+    const review = typeof destination !== 'string' && !destination.shareWithProject &&
+      (mode === 'propose' || mode === 'auto') && items.length === 1 && item && !item.append &&
+      item.documentId.startsWith('session:') && item.content.length <= SESSION_DIGEST_MAX_CHARS && item.content.split('\n- ').length >= 3
+      ? {
+          kind: 'session' as const, durableOnly: false, principal, agentKey: destination.agentKey ?? 'external',
+          projectId: destination.projectId ?? null, mode,
+          signals: { skills: [], steps: 0, failures: 0, correctionOf: null },
+        }
+      : undefined;
+    const { usage } = await this.retainer.retain({ workspaceId: caller.workspaceId, bank, userId: principal.userId, items, review });
     audit(false);
     return { ...done, async: false, ...(usage ? { usage } : {}) };
   }

@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { SkillLearningMode } from '@knowledge/contracts';
 import type { HarnessScope, Os } from '@knowledge/setup/harness';
 import { CliError } from './errors.js';
 import { configPath } from './paths.js';
@@ -34,6 +35,7 @@ export interface InstallDefaults {
   signIn?: 'key' | 'oauth';
   kit?: boolean;
   memory?: MemoryHookMode;
+  skillLearning?: SkillLearningMode;
 }
 
 export interface Profile {

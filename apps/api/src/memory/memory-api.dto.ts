@@ -21,6 +21,8 @@ import {
 } from 'class-validator';
 import {
   SESSION_AGENT_KEY,
+  SKILL_LEARNING_MODES,
+  type SkillLearningMode,
   MEMORY_REFERENCE_BUDGETS,
   MEMORY_TAGS_MATCH,
   MEMORY_UNIT_KINDS,
@@ -339,6 +341,11 @@ export class MemorySessionRetainDto extends IntersectionType(MemorySessionDto, M
   @IsOptional()
   @IsBoolean()
   shareWithProject?: boolean;
+
+  @ApiPropertyOptional({ enum: SKILL_LEARNING_MODES, description: 'Opt one private synchronous session digest into review under the agent policy. Defaults to off.' })
+  @IsOptional()
+  @IsIn(SKILL_LEARNING_MODES)
+  skillLearning?: SkillLearningMode;
 }
 
 export class MemoryTimeWindowDto {

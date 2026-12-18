@@ -15,6 +15,7 @@ import {
   type MemoryRole,
 } from './memory-access.service.js';
 import { MemoryBanksService } from './memory-banks.service.js';
+import type { SessionSignals } from './session-evidence.js';
 import type { RetainItem } from './memory-facts.js';
 import { MemoryRecallService } from './memory-recall.service.js';
 import { MemoryRetainService } from './memory-retain.service.js';
@@ -265,6 +266,7 @@ export class MemoryRuntimeService {
       userId: string;
       sourceId: string;
       sourceKind: 'assistant-turn' | 'agent-run' | 'mention-reply';
+      signals?: SessionSignals;
       question: string;
       answer: string;
       shareWithProject: boolean;
@@ -322,12 +324,23 @@ export class MemoryRuntimeService {
             ],
             append: false,
           };
+          // A turn may be retained twice. Only its owner can review it, even when
+          // an ordinary memory copy is eligible for the project bank.
+          const { sourceKind: kind, signals } = input;
+          const mode = agent.memoryPolicy.skillLearning;
+          const durableOnly = agent.memoryPolicy[target.kind] === 'durable';
+          const review = mode !== 'off' && signals && (
+            (kind === 'agent-run' && target.kind === 'project') ||
+            (kind === 'assistant-turn' && target.kind === 'personal' &&
+              (signals.skills.length || signals.steps >= 2 || signals.failures || signals.correctionOf))
+          ) ? { principal: input.principal, agentKey: input.agentKey, projectId: input.projectId ?? null, kind, mode, signals, durableOnly } : undefined;
           await this.retain.retain({
+            review,
             workspaceId: input.workspaceId,
             bank,
             userId: input.userId,
             items: [item],
-            durableOnly: agent.memoryPolicy[target.kind] === 'durable',
+            durableOnly,
           });
         } catch (error) {
           this.logger.warn({

@@ -1951,12 +1951,16 @@
       },
       "project": {
         "$ref": "#/components/schemas/AgentMemoryMode"
+      },
+      "skillLearning": {
+        "$ref": "#/components/schemas/SkillLearningMode"
       }
     },
     "required": [
       "mode",
       "personal",
-      "project"
+      "project",
+      "skillLearning"
     ]
   },
   "AgentOutcomeGroup": {
@@ -30229,6 +30233,14 @@
     "required": [
       "secret",
       "setAt"
+    ]
+  },
+  "SkillLearningMode": {
+    "type": "string",
+    "enum": [
+      "off",
+      "propose",
+      "auto"
     ]
   },
   "SkillStackResponse": {

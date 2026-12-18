@@ -110,7 +110,7 @@ the bank is read or written, never in a prompt:
   retains its outcome there. It also asserts every caller is actually injected with the runtime —
   until #1167, a type-only import left every background run with none.
 
-Each agent's `memoryPolicy` controls retention only, with `mode: all | durable | off` and optional
+Each agent's `memoryPolicy` controls retention with `mode: all | durable | off` and optional
 `personal` and `project` overrides. Missing policy is `all`, exactly the previous behavior; `off`
 skips bank creation and writes without disabling recall. In `durable`, the extraction prompt tells
 the memorist to keep durable facts only (`DURABLE_ONLY_RULE` in `memory-facts.ts`: preferences,
@@ -119,6 +119,69 @@ an item, not only whole items of it (#1169); an item it answers with an explicit
 stores nothing. `all` sends the prompt unchanged. A missing extraction route, spent budget, failed call or unreadable answer still stores
 the masked request/outcome verbatim, so durable filtering is not claimed when extraction could not
 run. The same source id replaces earlier facts on retry, including replacing them with none.
+
+## Background skill review (#1831)
+
+A workspace admin can opt one agent into review with
+`PATCH /v1/ai/agents/:key` and the body
+`{"workspaceId":"<uuid>","memoryPolicy":{"skillLearning":"propose"}}`.
+The setting is independent of recall, retention and the older dismissal learner.
+A learning-only change preserves both retention scopes.
+
+- `off` is the default, including for previously configured agents. No history is backfilled.
+- `propose` permits review for a proposed change.
+- `auto` allows personal review to carry that preference. A project review
+  always uses `propose`. This phase verifies evidence and records references.
+  It makes no model calls and changes no skills. Candidate drafting follows in #1832.
+
+### What gets reviewed
+
+A review needs a successful retain. Each operation references up to eight masked
+memory units. Dropping every fact in durable mode leaves no work. When an agent uses
+a skill, the record identifies the skill that actually fit the prompt and its
+`updatedAt` version. The record distinguishes failed steps from the overall outcome.
+
+- A completed private assistant reply qualifies with an applied skill, at least
+  two tool calls, a failed call or a correction cue such as “Correction:” or
+  “Исправь” following an earlier reply. The cue links the preceding reply by ID.
+  The outcome stays `unknown` even if all tools returned successfully.
+  Only the owner’s bank contributes. Shared chats are excluded.
+- A successful background run qualifies after its attempt wins the terminal
+  status update. The run must belong to one project the whole workspace can
+  read. Its `succeeded` outcome describes execution. A private, failed,
+  cancelled or superseded run contributes nothing.
+- External review also requires consent in the CLI profile. Set
+  `knowledge config set defaults.memory auto` and
+  `knowledge config set defaults.skillLearning propose` (or `auto`).
+  The profile’s `agentKey` must match an enabled agent with review enabled
+  in this workspace. The default key is `external`. An unregistered key
+  still retains normally. Changing keys selects a different personal bank.
+  The narrower of the profile and agent modes wins. Only a private synchronous
+  session digest with at least two message lines and at most 4,000 characters
+  qualifies. The agent must allow `all` personal retention because hook
+  digests do not pass through the runtime’s durable-only filter. The outcome stays `unknown`. Named banks, manual decisions
+  shared with a project and ordinary saves cannot opt in through item metadata.
+
+### Scheduling and revocation
+
+The bank and source document determine one `skill_review` memory operation.
+Stop, pre-compact and session-end replace its pending unit references. After
+two quiet minutes the API’s next operation sweep delivers the external job.
+Other jobs are enqueued immediately. Redis receives only an operation ID.
+PostgreSQL keeps the claim and retry state across restarts. Terminal operations
+deduplicate the source until purged (`MEMORY_OPERATION_RETENTION_DAYS`, default 7).
+
+Set the agent’s `skillLearning` to `off` to stop new and pending reviews.
+`knowledge config set defaults.skillLearning off` stops future hook offers only.
+To cancel one queued operation, use
+`DELETE /v1/memory/banks/:id/operations/:operationId`. The worker rechecks
+the agent policy, workspace memory switch, user, credential, source, bank and
+audience before using the references. Revoking the key, sharing the chat or
+forgetting a referenced unit invalidates pending work. Inspect status and
+verified references with `GET` on the same operation path.
+
+The PostgreSQL fixture in `apps/api/test/skill-review.e2e-spec.ts` follows a
+digest through replacement, reconnect, sweep and competing worker claims.
 
 ## Switching it on
 

@@ -12,6 +12,8 @@ import { GraphService } from '../graph/graph.service.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { extractionBatches, extractionPrompt, readFacts, resolveObservationScopes, type Fact, type RetainItem } from './memory-facts.js';
+import type { ReviewInput } from './session-evidence.js';
+import { SkillReviewService } from './skill-review.service.js';
 import { MemoryUnitsService } from './memory-units.service.js';
 import type { TokenUsage } from './memory-service.types.js';
 
@@ -35,6 +37,8 @@ export interface RetainInput {
    * mean store nothing. Failures and missing models still retain verbatim.
    */
   durableOnly?: boolean;
+  /** Only the runtime and a private, opted-in hook can supply this. */
+  review?: ReviewInput;
 }
 
 /** One masker for a whole request, over each item's content and context: the same value gets the same placeholder throughout. */
@@ -83,6 +87,7 @@ export class MemoryRetainService {
     private readonly usage: AiUsageService,
     private readonly client: AssistantClient,
     private readonly units: MemoryUnitsService,
+    private readonly reviews: SkillReviewService,
   ) {}
 
   async retain(input: RetainInput): Promise<{ units: number; usage: TokenUsage | null }> {
@@ -124,6 +129,11 @@ export class MemoryRetainService {
       });
       // The rows are gone already; a failure here leaves orphans for the reap.
       await this.graph.deleteMemoryUnits(input.workspaceId, replaced).catch((e: Error) => this.logger.warn(`Replaced memory vectors not deleted, the reap will: ${e.message}`));
+      if (input.review && units.length) {
+        const ids = units.slice(0, 8).map(unit => unit.id);
+        await this.reviews.schedule(input.review, input.bank.id, input.workspaceId, units[0]!.item.documentId, ids)
+          .catch(() => this.logger.warn({ msg: 'Skill review skipped', bankId: input.bank.id }));
+      }
       return { units: units.length, usage };
     } catch (e) {
       await this.graph.deleteMemoryUnits(input.workspaceId, units.map((u) => u.id)).catch(() => undefined);

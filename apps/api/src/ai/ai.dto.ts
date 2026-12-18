@@ -31,6 +31,7 @@ import {
   AGENT_LEARNING_PERSON_SOURCES,
   AGENT_LEARNING_STATUSES,
   AGENT_MEMORY_MODES,
+  SKILL_LEARNING_MODES,
   AGENT_RUN_MAX_DOCUMENTS,
   AGENT_SCHEDULE_KINDS,
   AGENT_SCHEDULE_TIME_PATTERN,
@@ -1022,6 +1023,11 @@ export class SetAiBudgetDto {
 // ---- Agents (docs/features/20) ---------------------------------------------
 
 export class AgentMemoryPolicyDto {
+  @ApiPropertyOptional({ enum: SKILL_LEARNING_MODES, description: 'Review retained procedures. Defaults to off. Shared evidence always requires approval.' })
+  @IsOptional()
+  @IsIn(SKILL_LEARNING_MODES as unknown as string[], { message: vmsg('isIn') })
+  skillLearning?: AgentMemoryPolicy['skillLearning'];
+
   @ApiPropertyOptional({ enum: AGENT_MEMORY_MODES, description: 'Default retention mode; personal and project override it.' })
   @IsOptional()
   @IsIn(AGENT_MEMORY_MODES as unknown as string[], { message: vmsg('isIn') })

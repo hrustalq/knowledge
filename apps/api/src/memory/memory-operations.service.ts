@@ -12,6 +12,7 @@ import { MemoryConsolidationService } from './memory-consolidation.service.js';
 import { readObservationScopes, type RetainItem } from './memory-facts.js';
 import { MemoryMentalModelsService } from './memory-mental-models.service.js';
 import { maskItems, MemoryRetainService } from './memory-retain.service.js';
+import { SkillReviewService } from './skill-review.service.js';
 import { MemoryProducer } from './memory.producer.js';
 import type { MemoryOperationStatus } from '@knowledge/contracts';
 import type { CancelOperationResponse, ConsolidationResponse, OperationResponse, OperationStatusResponse, OperationsListResponse } from './memory-service.types.js';
@@ -63,6 +64,7 @@ export class MemoryOperationsService {
     private readonly mentalModels: MemoryMentalModelsService,
     private readonly producer: MemoryProducer,
     config: ConfigService<Env, true>,
+    private readonly reviews: SkillReviewService,
   ) {
     this.timeoutMs = config.get('MEMORY_OPERATION_TIMEOUT_MS', { infer: true });
     this.retentionMs = config.get('MEMORY_OPERATION_RETENTION_DAYS', { infer: true }) * 86_400_000;
@@ -149,6 +151,15 @@ export class MemoryOperationsService {
   }
 
   private async execute(row: MemoryOperation & { bank: MemoryBank }): Promise<void> {
+    if (row.type === 'skill_review') {
+      try {
+        const result = await this.reviews.process(row);
+        await this.settle(row.id, result ? { status: 'completed', result, payload: [] } : { status: 'cancelled', payload: [] });
+      } catch {
+        await this.settle(row.id, { status: 'failed', error: 'Skill review unavailable', payload: [] });
+      }
+      return;
+    }
     if (row.type === 'consolidation') return this.runConsolidation(row);
     if (row.type !== 'retain') {
       await this.settle(row.id, { status: 'failed', error: `Unsupported operation type ${row.type}`, payload: [] });

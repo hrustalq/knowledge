@@ -1,10 +1,10 @@
 import * as fs from 'node:fs';
 import { parse as parseToml } from 'smol-toml';
-import type { McpConnectionInfo, McpSkillStamp } from '@knowledge/contracts';
+import type { McpConnectionInfo } from '@knowledge/contracts';
 import { ApiClient, ApiError } from './api.js';
 import type { ConfigFile, LedgerEntry, MemoryHookMode, Profile } from './config.js';
 import { configMode } from './config.js';
-import { MEMORY_HOOK_MARKER, memoryHookEventNames } from './hook-install.js';
+import { autoBank, MEMORY_HOOK_MARKER, memoryHookEventNames, memoryRefusalReason } from './hook-install.js';
 import { configPath } from './paths.js';
 import { absolutePlannedPath } from './paths.js';
 
@@ -37,8 +37,7 @@ export interface DoctorOptions {
 interface LiveState {
   api: ApiClient;
   connection?: McpConnectionInfo;
-  skill?: McpSkillStamp;
-  key?: { prefix: string; scope: string; workspaceId: string | null; toolsets: string[] | null } | undefined;
+  autoRefusal?: string;
 }
 
 /** Everything `doctor` looks at: the config file, the server, and what the ledger says is installed. */
@@ -56,11 +55,16 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   }
   const state: LiveState = { api };
   checks.push(await checkServer(api));
-  checks.push(await checkAuth(api, opts.profile.apiKey ?? null));
   const connCheck = await checkConnection(state);
-  checks.push(connCheck);
-  checks.push(await checkKey(state, opts.profile.apiKey ?? null));
-  checks.push(checkMemory(state));
+  checks.push(state.connection?.memory?.mcpOnly
+    ? { id: 'auth', status: 'ok', message: 'authenticated for MCP only' }
+    : await checkAuth(api, opts.profile.apiKey ?? null));
+  if (opts.profile.defaults?.memory === 'auto') {
+    const bank = await autoBank(api, state.connection?.memory, opts.profile);
+    if ('reason' in bank) state.autoRefusal = bank.reason;
+    else if (bank.id !== (opts.profile.hookBankId ?? opts.profile.bankId)) state.autoRefusal = 'memory-bank-changed: check the selected bank and run knowledge install';
+  }
+  checks.push(connCheck, checkKey(state), checkMemory(state, opts.profile));
   checks.push(...checkHarnesses(opts, state));
   return finish(configFile, opts.profileName, url, checks);
 }
@@ -117,9 +121,7 @@ async function checkAuth(api: ApiClient, apiKey: string | null): Promise<Check> 
         ? 'no key was used: set KNOWLEDGE_API_KEY or run knowledge init'
         : err instanceof ApiError && err.status === 401
           ? 'the key was refused (401); mint a new one or run knowledge init'
-          : err instanceof Error
-            ? err.message
-            : String(err);
+          : 'could not verify the key. Check the server URL and access.';
     return { id: 'auth', status: 'fail', message: hint, details: { status: err instanceof ApiError ? err.status : 0 } };
   }
 }
@@ -128,7 +130,6 @@ async function checkConnection(state: LiveState): Promise<Check> {
   try {
     const connection = await state.api.connection();
     state.connection = connection;
-    state.skill = connection.skill;
     return {
       id: 'connection',
       status: 'ok',
@@ -144,59 +145,26 @@ async function checkConnection(state: LiveState): Promise<Check> {
         tools: connection.tools.length,
       },
     };
-  } catch (err) {
-    return { id: 'connection', status: 'fail', message: err instanceof Error ? err.message : String(err) };
+  } catch {
+    return { id: 'connection', status: 'fail', message: 'could not verify the MCP connection. Check the server URL and key.' };
   }
 }
 
-async function checkKey(state: LiveState, apiKey: string | null): Promise<Check> {
-  if (!apiKey) {
-    return { id: 'key', status: 'skip', message: 'no key in use (development server?)' };
-  }
-  try {
-    const { keys } = await state.api.apiKeys();
-    const current = keys.find((k) => k.prefix && apiKey.startsWith(k.prefix));
-    if (!current) {
-      return { id: 'key', status: 'warn', message: 'the key in use is not listed among this account’s API keys' };
-    }
-    state.key = { prefix: current.prefix, scope: current.scope, workspaceId: current.workspaceId, toolsets: current.toolsets };
-    const pinned = current.workspaceId ? `pinned to workspace ${current.workspaceId}` : 'not pinned to a workspace';
-    return {
-      id: 'key',
-      status: current.workspaceId ? 'ok' : 'warn',
-      message: `key ${current.prefix}… (${current.scope}, ${pinned})`,
-      details: { prefix: current.prefix, scope: current.scope, workspaceId: current.workspaceId, toolsets: current.toolsets },
-    };
-  } catch (err) {
-    return { id: 'key', status: 'warn', message: `could not list API keys: ${err instanceof Error ? err.message : String(err)}` };
-  }
+function checkKey({ connection }: LiveState): Check {
+  if (connection?.authMode === 'none') return { id: 'key', status: 'skip', message: 'development server' };
+  const key = connection?.memory;
+  if (!key?.scope) return { id: 'key', status: 'warn', message: 'could not verify the current key' };
+  const { scope, workspaceId, mcpOnly } = key;
+  const pin = workspaceId ? `pinned to workspace ${workspaceId}` : 'not pinned to a workspace';
+  return { id: 'key', status: workspaceId ? 'ok' : 'warn', message: `${scope}, ${pin}${mcpOnly ? ', MCP only' : ''}`, details: { scope, workspaceId, mcpOnly } };
 }
 
-/** Memory availability (#1783) and whether the key is pinned the way memory hooks need. */
-function checkMemory(state: LiveState): Check {
-  const connection = state.connection;
-  if (!connection) return { id: 'memory', status: 'skip', message: 'connection unknown' };
-  const offered = connection.tools.filter((t) => t.toolset === 'memory').length;
-  const off = connection.notOffered.find((n) => n.toolset === 'memory');
-  const pinned = state.key?.workspaceId ?? null;
-  const details = { offered, notOffered: off?.reason ?? null, workspacePinned: pinned };
-  if (offered === 0) {
-    return {
-      id: 'memory',
-      status: 'warn',
-      message: `memory tools are not offered${off ? ` (${off.reason})` : ''}`,
-      details,
-    };
-  }
-  if (!pinned && state.key) {
-    return {
-      id: 'memory',
-      status: 'warn',
-      message: `memory tools offered (${offered}) but the key is not pinned to a workspace; memory hooks need a workspace-pinned key`,
-      details,
-    };
-  }
-  return { id: 'memory', status: 'ok', message: `memory tools offered (${offered})${pinned ? `, key pinned to ${pinned}` : ''}`, details };
+function checkMemory({ connection, autoRefusal }: LiveState, profile: Profile): Check {
+  const access = connection?.memory;
+  const reason = autoRefusal ?? memoryRefusalReason({ access, profileWorkspaceId: profile.workspaceId ?? null, mode: 'auto' });
+  const direct = access?.access ? `MCP bank access: ${access.access}` : 'MCP bank access unavailable';
+  const message = `${direct}. ${reason ?? 'Key permits automatic REST hooks.'}`;
+  return { id: 'memory', status: reason ? 'warn' : 'ok', message, details: { ...access } };
 }
 
 function checkHarnesses(opts: DoctorOptions, state: LiveState): Check[] {
@@ -232,7 +200,12 @@ function checkHarness(
   const kit = entries.filter((e) => e.part === 'kit');
   if (kit.length > 0) out.push(checkKit(harness, kit, connection, env));
   const memoryHooks = entries.filter((e) => e.part === 'memory-hooks');
-  if (memoryHooks.length > 0) out.push(checkMemoryHooks(harness, memoryHooks, profile.defaults?.memory ?? 'nudge', env));
+  if (memoryHooks.length > 0) {
+    const mode = profile.defaults?.memory ?? 'nudge';
+    const check = checkMemoryHooks(harness, memoryHooks, mode, env);
+    const reason = state.autoRefusal ?? memoryRefusalReason({ access: connection?.memory, profileWorkspaceId: profile.workspaceId ?? null, mode });
+    out.push(check.status === 'ok' && reason ? { ...check, status: 'fail', message: reason } : check);
+  }
   return out;
 }
 

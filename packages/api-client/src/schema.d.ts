@@ -18312,12 +18312,21 @@ export interface components {
             authMode: "none" | "api-key";
             oauth: boolean;
             version: string;
+            memory?: components["schemas"]["McpMemoryAccess"];
             tools: components["schemas"]["McpToolSummary"][];
             notOffered: {
                 toolset: components["schemas"]["McpToolset"];
                 reason: components["schemas"]["McpToolsetOffReason"];
             }[];
             skill: components["schemas"]["McpSkillStamp"];
+        };
+        McpMemoryAccess: {
+            workspaceId: string | null;
+            scope: components["schemas"]["ApiKeyScope"] | null;
+            mcpOnly: boolean;
+            access: components["schemas"]["ApiKeyScope"] | null;
+            reason: components["schemas"]["McpToolsetOffReason"] | null;
+            auto: boolean;
         };
         McpSkillStamp: {
             stamp: string;
@@ -18332,7 +18341,7 @@ export interface components {
         /** @enum {string} */
         McpToolset: "core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "memory" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "projects" | "drafts";
         /** @enum {string} */
-        McpToolsetOffReason: "section-off" | "key-toolsets" | "person-off";
+        McpToolsetOffReason: "section-off" | "key-toolsets" | "person-off" | "workspace-required" | "workspace-access" | "unknown";
         MePermissionsResponse: {
             "platform:admin": boolean;
             "workspace:create": boolean;

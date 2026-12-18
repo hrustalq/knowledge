@@ -214,28 +214,29 @@ export type KnowledgeScope = (typeof KNOWLEDGE_SCOPES)[number]
 export const MEMORY_HOOK_MODES = ['nudge', 'auto', 'off'] as const
 export type MemoryHookMode = (typeof MEMORY_HOOK_MODES)[number]
 
-export type MemoryRefusal = 'no-harness' | 'unpinned' | 'not-offered' | 'key-scope' | 'key-limited'
+export type MemoryRefusal = 'no-harness' | 'unpinned' | 'not-offered' | 'key-scope' | 'key-limited' | 'unknown' | 'no-bank' | 'loading'
 
 export interface MemoryInput {
   harnessIds: readonly string[]
   knowledge: KnowledgeScope
-  /**
-   * The key this wizard is minting, when it mints one: memory hooks need a
-   * workspace-pinned full key. An existing key is not checked here — the CLI
-   * refuses it by name at install time.
-   */
-  key: { scope: ApiKeyScope; limited: boolean } | null
-  /** Whether the server offers the memory toolset to this caller. */
-  offered: boolean
+  key: { scope: ApiKeyScope; toolsets: readonly McpToolset[] | null } | null
+  available: boolean | null
+  canRetain: boolean
+  hasBank: boolean
 }
 
-/** Why memory hooks cannot be installed for these answers, or null when they can. */
-export function memoryRefusal(input: MemoryInput): MemoryRefusal | null {
+/** Nudge only suggests MCP calls. Auto also needs REST retain on an existing bank. */
+export function memoryRefusal(input: MemoryInput, mode: MemoryHookMode): MemoryRefusal | null {
+  if (mode === 'off') return null
   if (!input.harnessIds.some((id) => (MEMORY_HOOK_HARNESSES as readonly string[]).includes(id))) return 'no-harness'
   if (input.knowledge === 'all') return 'unpinned'
-  if (!input.offered) return 'not-offered'
-  if (input.key && input.key.scope !== 'write') return 'key-scope'
-  if (input.key?.limited) return 'key-limited'
+  if (!input.key) return 'unknown'
+  if (input.available === null) return 'loading'
+  if (!input.available || (input.key.toolsets && !input.key.toolsets.includes('memory'))) return 'not-offered'
+  if (mode === 'nudge') return null
+  if (input.key.toolsets) return 'key-limited'
+  if (input.key.scope === 'read' || !input.canRetain) return 'key-scope'
+  if (!input.hasBank) return 'no-bank'
   return null
 }
 
@@ -302,7 +303,7 @@ export function cliInitCommand(input: CliCommandInput): string {
   if (input.skill) args.push(flag('skill', input.skill))
   if (input.kit === true || input.kit === false) args.push(flag('kit', input.kit ? 'yes' : 'no'))
   args.push(flag('memory', input.memory))
-  if (input.memory !== 'off' && input.bank && input.bank !== 'default') args.push(flag('bank', input.bank))
+  if (input.memory !== 'off' && input.bank) args.push(flag('bank', input.bank))
   if (input.signIn) args.push(flag('sign-in', input.signIn))
   if (input.browserAuth) args.push(flag('auth', 'browser'))
   else args.push('--yes')

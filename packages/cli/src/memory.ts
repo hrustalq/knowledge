@@ -33,10 +33,8 @@ import type { ApiClient } from './api.js';
 import type { Profile } from './config.js';
 
 /**
- * The memory REST surface (`/v1/memory`, docs/features/80) as the CLI and the
- * memory hooks call it (#1783): one method per route, no server changes. `:id`
- * is the bank's free-text bank id (`default` is the bank a plain retain
- * creates), never the row id.
+ * MCP names a bank by bankId. REST routes take its row UUID. Automatic
+ * setup resolves the name once and keeps the UUID in the hook profile.
  */
 export const DEFAULT_BANK = 'default';
 

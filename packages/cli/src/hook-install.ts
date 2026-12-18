@@ -1,6 +1,9 @@
+import { UUID_RE, type McpMemoryAccess } from '@knowledge/contracts';
 import * as fs from 'node:fs';
 import { harnessOf, type HarnessDescriptor, type HarnessScope, type Os } from '@knowledge/setup/harness';
-import type { MemoryHookMode } from './config.js';
+import type { ApiClient } from './api.js';
+import type { MemoryHookMode, Profile } from './config.js';
+import { chooseBank, MemoryApi } from './memory.js';
 import { absolutePlannedPath, displayPlannedPath } from './paths.js';
 import type { PlannedChange, Refusal } from './plan-types.js';
 
@@ -146,11 +149,6 @@ export function memoryHookPatch(
   return `${JSON.stringify({ hooks }, null, 2)}\n`;
 }
 
-export interface MemoryHookKey {
-  workspaceId: string | null;
-  toolsets: string[] | null;
-}
-
 export interface MemoryHookOptions {
   harness: string;
   os: Os;
@@ -158,31 +156,43 @@ export interface MemoryHookOptions {
   scope: HarnessScope;
   repoRoot: string | null;
   env?: NodeJS.ProcessEnv;
-  /** The key in use, matched in `GET /v1/me/api-keys`; null when it could not be matched. */
-  key?: MemoryHookKey | null;
+  access: McpMemoryAccess | undefined;
   profileWorkspaceId?: string | null;
-  /** Whether the server offers the `memory` toolset to this key. */
-  memoryOffered: boolean;
-  memoryNotOfferedReason?: string | null;
 }
 
-export function memoryRefusalReason(input: {
-  key?: MemoryHookKey | null;
-  profileWorkspaceId?: string | null;
-  memoryOffered: boolean;
-  memoryNotOfferedReason?: string | null;
-}): string | null {
-  if (!input.memoryOffered) {
-    return `memory-not-offered${input.memoryNotOfferedReason ? ` (${input.memoryNotOfferedReason})` : ''}`;
+/** Never infer a credential's pin or rights from a local profile or a matching key prefix. */
+export function memoryRefusalReason({ access, profileWorkspaceId, mode }: Pick<MemoryHookOptions, 'access' | 'profileWorkspaceId' | 'mode'>): string | null {
+  if (!access || access.reason === 'unknown') return 'memory-key-unknown: cannot verify memory access. Check the server and key with knowledge doctor.';
+  if (access.reason === 'workspace-required') {
+    return 'memory-key-unpinned: choose one workspace in Connect and create a pinned key, then run knowledge init --knowledge workspace';
   }
-  const pinned = input.key ? input.key.workspaceId : (input.profileWorkspaceId ?? null);
-  if (!pinned) {
-    return 'memory-key-unpinned: memory hooks need an API key pinned to one workspace (run `knowledge init --knowledge workspace`)';
+  if (access.workspaceId && profileWorkspaceId && access.workspaceId !== profileWorkspaceId) {
+    return 'memory-workspace-mismatch: choose a key pinned to the profile workspace and run knowledge install';
   }
-  if (input.key?.toolsets && input.key.toolsets.length > 0) {
-    return 'memory-key-toolset-limited: memory hooks call the REST API, and this key is limited to the MCP toolsets';
+  if (!access.access) return `memory-not-offered (${access.reason}): check the memory toolset, workspace membership and memory settings`;
+  if (!access.workspaceId && !profileWorkspaceId) return 'memory-workspace-required: select a workspace for development';
+  if (mode === 'auto' && access.mcpOnly) {
+    return 'memory-key-toolset-limited: automatic hooks use REST. Choose a pinned capture or write key without a toolset limit, or use --memory nudge';
+  }
+  if (mode === 'auto' && !access.auto) {
+    return 'memory-key-scope: automatic retention needs editor access and a pinned capture or write key. Use --memory nudge for reminders';
   }
   return null;
+}
+
+/** Resolve an existing, visible REST row without creating a bank or attempting a write. */
+export async function autoBank(api: ApiClient, access: McpMemoryAccess | undefined, profile: Profile): Promise<{ id: string } | { reason: string }> {
+  const reason = memoryRefusalReason({ access, profileWorkspaceId: profile.workspaceId ?? null, mode: 'auto' });
+  if (reason) return { reason };
+  const workspaceId = access?.workspaceId ?? profile.workspaceId;
+  if (!workspaceId) return { reason: 'memory-workspace-required: choose one workspace' };
+  const selected = chooseBank(profile);
+  const list = await new MemoryApi(api).banks(workspaceId).catch(() => null);
+  if (!Array.isArray(list?.banks)) return { reason: 'memory-bank-unknown: cannot check banks in this workspace. Check access and memory settings.' };
+  const matches = list.banks.filter((bank) => bank.bankId === selected || bank.id === selected);
+  const id = matches.length === 1 && matches[0]?.id;
+  if (!id || !UUID_RE.test(id)) return { reason: 'memory-bank-unavailable: choose an existing bank with --bank. Check who can read it before enabling automatic saves.' };
+  return { id };
 }
 
 /** The four (or two) hook files and the merged settings patch for one harness, or the named refusal. */

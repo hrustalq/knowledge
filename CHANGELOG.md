@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- MCP no longer offers memory banks to an unpinned key. Connect and
+  `knowledge doctor` explain which actions the key allows. Automatic saves
+  require a pinned capture or write key with REST access and an existing
+  bank. Run `knowledge install` to refresh older guidance and hooks. (#1829)
 - Codex now receives memory reminders or recalled context on startup, resume
   and after compaction. Automatic saves retain conversation text and leave
   earlier decisions intact when a transcript has no usable messages. (#1828)

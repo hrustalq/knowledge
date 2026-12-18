@@ -2,7 +2,6 @@ import type {
   CaptureKitClient,
   CaptureKitResponse,
   CreateApiKeyResponse,
-  ListApiKeysResponse,
   ListProjectsResponse,
   ListWorkspacesResponse,
   McpConnectionInfo,
@@ -127,10 +126,6 @@ export class ApiClient {
 
   projects(workspaceId: string): Promise<ListProjectsResponse> {
     return this.request('GET', `/v1/projects?workspaceId=${encodeURIComponent(workspaceId)}`);
-  }
-
-  apiKeys(): Promise<ListApiKeysResponse> {
-    return this.request('GET', '/v1/me/api-keys');
   }
 
   createApiKey(input: { name: string; workspaceId?: string; scope?: 'read' | 'capture' | 'write' }): Promise<CreateApiKeyResponse> {

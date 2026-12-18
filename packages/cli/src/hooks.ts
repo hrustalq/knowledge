@@ -125,10 +125,7 @@ function memoryClient(profile: Profile, fetch?: typeof globalThis.fetch): Memory
 
 /** The one-line nudge `session-start` prints in `nudge` mode: no network, just the reminder. */
 export function memoryNudgeText(bank: string): string {
-  return (
-    `Knowledge memory (bank "${bank}"): call knowledge_recall_memory before answering when earlier context matters, ` +
-    `and knowledge_retain_memory when you learn something worth keeping.`
-  );
+  return `Knowledge memory (bank "${bank}"): check knowledge_whoami and the live tool list. Recall relevant context if available. Retain only if offered.`;
 }
 
 async function sessionStart(input: HookHandlerInput): Promise<string> {
@@ -137,7 +134,7 @@ async function sessionStart(input: HookHandlerInput): Promise<string> {
   const mode = memoryModeOf(profile);
   if (mode === 'off') return '';
   const bank = chooseBank(profile);
-  const context = mode === 'nudge' ? memoryNudgeText(bank) : await recallIntoContext(profile, bank, payload, fetch);
+  const context = mode === 'nudge' ? memoryNudgeText(bank) : await recallIntoContext(profile, profile.hookBankId ?? bank, payload, fetch);
   if (!context || input.harness !== 'codex') return context;
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context } });
 }
@@ -187,7 +184,7 @@ async function retainSessionDigest(input: HookHandlerInput, updateMode: 'replace
   if (!content) return '';
   const documentId = `session:${harness ?? 'harness'}:${sessionId}`;
   try {
-    await memoryClient(profile, fetch).retain(chooseBank(profile), {
+    await memoryClient(profile, fetch).retain(profile.hookBankId ?? chooseBank(profile), {
       items: [{ content, documentId, updateMode, context: `session ${sessionId}` }],
     });
   } catch {

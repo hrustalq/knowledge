@@ -134,15 +134,15 @@ ArcadeDB on boot. Without the index a retain answers 503 and says so.
 
 ## Connecting a client
 
-Production forwards `/api/*` to the API, so a client's base URL is `https://<host>/api`. The key
-must be **pinned to one workspace**: the bank is named in the path and the key says which
-workspace it lives in. A key with no pin gets a 400; a key limited to MCP toolsets is refused on
-every REST memory route.
+Production forwards `/api/*` to the API, so a client's base URL is `https://<host>/api`. For MCP,
+choose a key **pinned to one workspace** and use the bank's name. For REST, read
+`GET /v1/memory/banks?workspaceId=<uuid>` and use the visible bank's `id` (row UUID)
+in the path. A key limited to MCP toolsets cannot use REST memory routes.
 
 ```ts
 const api = 'https://<host>/api';
 const headers = { Authorization: `Bearer ${process.env.KNOWLEDGE_API_KEY}`, 'Content-Type': 'application/json' };
-const bank = 'my-agent';
+const bank = '<bank-row-uuid>';
 
 await fetch(`${api}/v1/memory/banks/${bank}/retain`, {
   method: 'POST',
@@ -161,8 +161,8 @@ const { text } = await (await fetch(`${api}/v1/memory/banks/${bank}/reflect`, {
 })).json();
 ```
 
-The bank is created by its first retain, and `GET /v1/memory/banks` lists the banks of the key's
-workspace. The full surface is under [Routes](#routes); the generated client
+REST retain requires an existing bank. An editor can create one with
+`POST /v1/memory/banks`. The full surface is under [Routes](#routes). The generated client
 (`@knowledge/api-client`) types every call, and the docs page lists them all.
 
 Over MCP, the platform's one MCP server at `POST https://<host>/api/v1/mcp` carries the `memory`
@@ -432,7 +432,12 @@ bank, and every other tool answers a 404 for a bank that does not exist. Each
 handler opens with `guard.memory(…)`, which is `MemoryAccessService.caller` —
 `MEMORY_ENABLED`, the key's pinned workspace, the role and its scope, and the
 workspace's `memory` section — and `MemoryAccessService.bank` then resolves the bank
-row, so offering is never the check. The toolset's `feature: 'memory'` is what
+row. Discovery checks the workspace pin, key restrictions, membership and feature
+switches before offering tools (#1829). `knowledge_whoami` and `GET /v1/mcp/connection`
+report the credential's `memory.scope`, effective MCP `memory.access`, the reason
+for an unavailable toolset and whether the credential permits automatic REST hooks
+(`memory.auto`). Bank visibility is checked separately. Run `knowledge install` and
+restart the session if the live skill stamp differs from the installed one. The toolset's `feature: 'memory'` is what
 switches it off wherever `MEMORY_ENABLED` is off or a workspace disabled the
 section: gone from the tool list, the instructions, the skill and
 `knowledge_whoami`'s `toolsets`. Recall, reflect and list wrap the bank's text as
@@ -490,14 +495,13 @@ transcripts leave the previous digest intact. The server masks retained text.
 
 The CLI writes both `knowledge-memory.sh` and `knowledge-memory.ps1`, registers
 the form for the target OS and merges the entries beside the capture kit's.
-Installation is refused — with the reason printed — when the API
-key is not pinned to a workspace (`memory-key-unpinned`), limited to MCP
-toolsets (`memory-key-toolset-limited`, since memory hooks call the REST API),
-or the server does not offer the memory toolset (`memory-not-offered`), and for
-harnesses outside those three (`memory-hooks-unsupported`). `doctor` reports
-`memory-hooks:<harness>:<scope>` (fail on a missing entry, warn when hooks are
-installed but mode is `off`). The generated skill section covers the hooks, how
-to pick a bank, the forget/revoke rule and promote-to-page.
+A pinned key with MCP memory access can use `nudge`, including a read key or
+a toolset-limited key that includes memory. Automatic hooks also need editor
+access and capture or write scope with REST access. Setup resolves the selected
+bank to its row UUID using only the bank list. If the bank is missing or the
+credential cannot be verified, automatic setup stops. Check who can read the
+bank before enabling saves. `knowledge doctor` checks installed hooks against
+current access and flags a missing or changed bank.
 
 ## The web section
 

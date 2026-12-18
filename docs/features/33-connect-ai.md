@@ -508,12 +508,13 @@ stay in the client table; the engine adds what a plan needs.
   any of them refuses is disabled and shows the reason (`no-global-hooks` for Codex,
   `no-project-config`, `no-skills`, `os-unsupported`, …). A pick that a later harness
   change invalidates falls back to the other scope, or is skipped when neither works.
-- **Memory hooks require a workspace-pinned full key.** `memoryRefusal` returns
-  `no-harness` (not Claude Code, Antigravity or Codex), `unpinned` (all workspaces),
-  `not-offered` (the memory toolset is off), `key-scope` (not read & write) or
-  `key-limited` (limited to MCP toolsets); `nudge` and `auto` are disabled with that
-  reason and the emitted mode is `off`. The knowledge step drives the key's workspace
-  pin and the CLI's `--workspace` / `--project`, and the key step reads the pin from it.
+- **Memory hooks** (#1829). Choose one workspace and create a pinned key.
+  A reminder needs MCP memory access, which can include a read-only key.
+  Automatic saves also need editor access, capture or write scope, no toolset
+  restriction and an existing bank. The wizard checks the selected workspace's
+  banks with the signed-in account. If it cannot verify a key, it leaves hooks
+  off and directs the user to `knowledge doctor`. The CLI checks the actual
+  credential again before installation.
 - **Tests.** `connect-plan.spec.ts` pins the pure logic; `apps/web/e2e/connect-wizard.spec.ts`
   walks the flow against the dev stack (multi-select, OS edit, disabled scopes with
   reasons, memory refusal, package-manager tabs, curl fallback).

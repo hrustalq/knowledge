@@ -44,6 +44,8 @@ export interface Profile {
   /** Default project for capture/memory filing. */
   projectId?: string;
   bankId?: string;
+  /** REST row verified at install time. Keep the MCP bank name separate. */
+  hookBankId?: string;
   apiKey?: string;
   /** The harnesses last installed for, so `install` with no `--harness` re-applies the same set. */
   harnesses?: string[];
@@ -191,6 +193,7 @@ export function getProfileValue(profile: Profile, key: string): unknown {
 /** Set a dotted key of a profile; `null`/`''` clears it. `defaults.*` keeps its value's type. */
 export function setProfileValue(profile: Profile, key: string, value: string): void {
   const parts = key.split('.');
+  if (key === 'url' || key === 'workspaceId' || key === 'bankId') delete profile.hookBankId;
   if (key === 'url') {
     profile.url = value.replace(/\/+$/, '');
     return;

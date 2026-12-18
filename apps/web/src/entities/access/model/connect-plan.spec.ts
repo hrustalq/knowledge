@@ -99,16 +99,26 @@ describe('connect plan', () => {
     expect(resolveComponentScope('mcp', 'project', ['codex'], 'linux')).toBe('global')
   })
 
-  it('refuses memory hooks with a named reason until a workspace-pinned full key is there', () => {
-    const base = { harnessIds: ['claude-code'], knowledge: 'workspace' as const, offered: true, key: { scope: 'write' as const, limited: false } }
-    expect(memoryRefusal(base)).toBeNull()
-    expect(memoryRefusal({ ...base, harnessIds: ['cursor'] })).toBe('no-harness')
-    expect(memoryRefusal({ ...base, knowledge: 'all' })).toBe('unpinned')
-    expect(memoryRefusal({ ...base, offered: false })).toBe('not-offered')
-    expect(memoryRefusal({ ...base, key: { scope: 'capture', limited: false } })).toBe('key-scope')
-    expect(memoryRefusal({ ...base, key: { scope: 'write', limited: true } })).toBe('key-limited')
-    // An existing key is not checked here: the CLI refuses it by name.
-    expect(memoryRefusal({ ...base, key: null })).toBeNull()
+  it('checks MCP reminders and automatic REST writes independently for the selected workspace', () => {
+    const base = {
+      harnessIds: ['claude-code'], knowledge: 'workspace' as const, available: true, canRetain: true, hasBank: true,
+      key: { scope: 'capture' as const, toolsets: null },
+    }
+    expect(memoryRefusal(base, 'auto')).toBeNull()
+    expect(memoryRefusal({ ...base, harnessIds: ['cursor'] }, 'auto')).toBe('no-harness')
+    expect(memoryRefusal({ ...base, knowledge: 'all' }, 'nudge')).toBe('unpinned')
+    expect(memoryRefusal({ ...base, available: false }, 'nudge')).toBe('not-offered')
+    expect(memoryRefusal({ ...base, available: null }, 'auto')).toBe('loading')
+    expect(memoryRefusal({ ...base, key: null }, 'auto')).toBe('unknown')
+    expect(memoryRefusal({ ...base, canRetain: false }, 'auto')).toBe('key-scope')
+    expect(memoryRefusal({ ...base, hasBank: false }, 'auto')).toBe('no-bank')
+    const read = { ...base, key: { scope: 'read' as const, toolsets: null } }
+    expect(memoryRefusal(read, 'auto')).toBe('key-scope')
+    expect(memoryRefusal(read, 'nudge')).toBeNull()
+    const limited = { ...base, key: { scope: 'write', toolsets: ['core', 'memory'] } } as const
+    expect(memoryRefusal(limited, 'auto')).toBe('key-limited')
+    expect(memoryRefusal(limited, 'nudge')).toBeNull()
+    expect(memoryRefusal({ ...base, key: { scope: 'write', toolsets: ['core'] } }, 'nudge')).toBe('not-offered')
   })
 
   it('builds the init command from the answers with the key kept out of the arguments', () => {
@@ -138,6 +148,7 @@ describe('connect plan', () => {
 
   it('switches the package runner, drops the workspace pair for "all" and the bank when memory is off', () => {
     const base = { url: 'https://kb.test', harnesses: ['claude-code'], os: 'windows' as const, knowledge: 'all' as const, memory: 'off' as const }
+    expect(cliInitCommand({ ...base, memory: 'auto', bank: 'default' })).toContain('--memory auto --bank default')
     expect(cliInitCommand({ ...base, packageManager: 'pnpm', bank: 'team' })).toBe(
       'pnpm dlx @hrustalq/knowledge-cli@latest init --url https://kb.test --harness claude-code --os windows --knowledge all --memory off --yes',
     )

@@ -1,7 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import type { McpServer, RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { MCP_TOOLSETS, MCP_TOOLSET_KEYS, featureOfToolset, toolsetOf } from '@knowledge/contracts';
-import type { McpConnectionInfo, McpToolSummary, McpToolset, PublishMode, WorkspaceFeature } from '@knowledge/contracts';
+import type { McpConnectionInfo, McpMemoryAccess, McpToolSummary, McpToolset, PublishMode, WorkspaceFeature, WorkspaceRole } from '@knowledge/contracts';
 import type { Principal } from '../auth/principal.js';
 import type { RecordedToolCall } from '../analytics/analytics.recorder.js';
 
@@ -291,6 +291,42 @@ function toolErrorEnvelope(e: unknown): { content: { type: 'text'; text: string 
   };
 }
 
+/** Discovery only. Every bank call still resolves the current workspace, role and feature in guard.memory. */
+export function memoryFor(
+  principal: Principal,
+  offSections: readonly WorkspaceFeature[] = [],
+  role?: WorkspaceRole | 'unknown',
+): McpMemoryAccess {
+  const key = principal.apiKey;
+  const workspaceId = key?.workspaceId ?? null;
+  const scope = key?.scope ?? null;
+  const mcpOnly = !!(key?.toolsets || key?.oauth || key?.install);
+  const dev = principal.mode === 'dev';
+  let reason: McpMemoryAccess['reason'] = null;
+  if (key?.toolsets && !key.toolsets.includes('memory')) reason = 'key-toolsets';
+  else if (!dev && !workspaceId) reason = 'workspace-required';
+  else if (role === 'unknown') reason = 'unknown';
+  else if (role === 'guest') reason = 'workspace-access';
+  else if (offSections.includes('memory')) reason = 'section-off';
+  let access = scope;
+  if (reason) access = null;
+  else if (dev) access = 'write';
+  else if (role === 'viewer') access = 'read';
+  return { workspaceId, scope, mcpOnly, access, reason, auto: !mcpOnly && (access === 'capture' || access === 'write') };
+}
+
+export function memoryGuidance(memory: McpMemoryAccess): string {
+  if (memory.reason === 'workspace-required') return 'For memory banks, choose one workspace in Connect and create a key pinned to it. Run knowledge install to refresh the skill.';
+  if (memory.reason === 'key-toolsets') return 'This key excludes the memory toolset. Choose a pinned key that includes memory.';
+  if (memory.reason === 'workspace-access') return 'Memory banks require workspace membership with at least viewer access.';
+  if (memory.reason === 'section-off') return 'Memory banks are disabled on the server or in this workspace.';
+  if (!memory.access) return 'Memory access is unknown. Run knowledge doctor before enabling hooks.';
+  if (!memory.workspaceId) return 'In development, pass workspaceId to each memory call.';
+  if (memory.mcpOnly) return 'This credential is MCP-only. Automatic memory hooks need a pinned capture or write key without a toolset limit.';
+  if (!memory.auto) return 'Memory is read-only. Automatic retention needs editor access and a pinned capture or write key.';
+  return '';
+}
+
 /**
  * Whether `principal` is offered the tool `name` — the one rule `settleTools`
  * applies (#822), and what the instructions are composed from before a tool is
@@ -303,6 +339,7 @@ export function isOffered(
   principal: Principal,
   offSections: readonly WorkspaceFeature[] = [],
   offToolsets: readonly McpToolset[] = [],
+  memory = memoryFor(principal, offSections),
 ): boolean {
   const toolset = toolsetOf(name);
   if (!toolset) return false;
@@ -313,7 +350,8 @@ export function isOffered(
   // A key limited to toolsets is offered those alone (#945).
   const list = principal.apiKey?.toolsets;
   if (list && !list.includes(toolset)) return false;
-  const scope = principal.apiKey?.scope ?? 'write';
+  const scope = toolset === 'memory' ? memory.access : (principal.apiKey?.scope ?? 'write');
+  if (!scope) return false;
   const readOnly = !WRITE_TOOLS.has(name) && !CAPTURE_TOOLS.has(name);
   return readOnly || scope === 'write' || (scope === 'capture' && CAPTURE_TOOLS.has(name));
 }
@@ -328,10 +366,12 @@ export function toolsetsNotOffered(
   principal: Principal,
   offSections: readonly WorkspaceFeature[] = [],
   offToolsets: readonly McpToolset[] = [],
+  memory = memoryFor(principal, offSections),
 ): McpConnectionInfo['notOffered'] {
   const list = principal.apiKey?.toolsets;
   return MCP_TOOLSET_KEYS.flatMap((toolset): McpConnectionInfo['notOffered'] => {
     const feature = featureOfToolset(toolset);
+    if (toolset === 'memory' && memory.reason) return [{ toolset, reason: memory.reason }];
     if (list && !list.includes(toolset)) return [{ toolset, reason: 'key-toolsets' }];
     if (feature && offSections.includes(feature)) return [{ toolset, reason: 'section-off' }];
     if (offToolsets.includes(toolset)) return [{ toolset, reason: 'person-off' }];
@@ -345,8 +385,10 @@ export function instructionsFor(
   offSections?: readonly WorkspaceFeature[],
   authoring?: Authoring,
   offToolsets: readonly McpToolset[] = [],
+  memory = memoryFor(principal, offSections),
 ): string {
-  return mcpInstructions((name) => isOffered(name, principal, offSections, offToolsets), authoring);
+  const text = mcpInstructions((name) => isOffered(name, principal, offSections, offToolsets, memory), authoring);
+  return [text, memoryGuidance(memory)].filter(Boolean).join('\n');
 }
 
 /**
@@ -365,13 +407,14 @@ export function settleTools(
   offSections: readonly WorkspaceFeature[] = [],
   // Toolsets a caller's own settings withhold (#1410), `notes` until the person turns it on.
   offToolsets: readonly McpToolset[] = [],
+  memory = memoryFor(principal, offSections),
 ): McpToolSummary[] {
   const offered: McpToolSummary[] = [];
   for (const [name, handle] of handles) {
     const readOnly = !WRITE_TOOLS.has(name) && !CAPTURE_TOOLS.has(name);
     // A tool filed in no toolset is not offered (#945); the spec fails before that ships.
     const toolset = toolsetOf(name);
-    if (!toolset || !isOffered(name, principal, offSections, offToolsets)) {
+    if (!toolset || !isOffered(name, principal, offSections, offToolsets, memory)) {
       handle.remove();
       continue;
     }

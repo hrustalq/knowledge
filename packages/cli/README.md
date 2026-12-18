@@ -47,8 +47,13 @@ the key it mints is handed back through a loopback callback on `127.0.0.1`
 
 ## Memory hooks
 
-With a workspace-pinned key and `knowledge` on your PATH, run
-`knowledge install --harness codex --hooks project --memory auto` in a trusted
+Choose one workspace in Connect and create a pinned key. A read key can
+use `--memory nudge`. Automatic saves require editor access and a capture
+or write key without a toolset limit. Choose an existing bank and check
+who can read it. Setup verifies access without saving a test memory.
+
+With `knowledge` on your PATH, run
+`knowledge install --harness codex --hooks project --memory auto --bank <bankId>` in a trusted
 project. Trust both `SessionStart` and `Stop` in Codex's `/hooks`, then run
 `knowledge doctor`. Repeat the install to upgrade an older Stop-only setup.
 

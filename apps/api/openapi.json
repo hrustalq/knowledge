@@ -53135,7 +53135,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.72.0",
+    "version": "0.73.0",
     "contact": {}
   },
   "tags": [],
@@ -83690,6 +83690,9 @@
           "version": {
             "type": "string"
           },
+          "memory": {
+            "$ref": "#/components/schemas/McpMemoryAccess"
+          },
           "tools": {
             "type": "array",
             "items": {
@@ -83727,6 +83730,53 @@
           "tools",
           "notOffered",
           "skill"
+        ]
+      },
+      "McpMemoryAccess": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyScope"
+              }
+            ],
+            "nullable": true
+          },
+          "mcpOnly": {
+            "type": "boolean"
+          },
+          "access": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyScope"
+              }
+            ],
+            "nullable": true
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpToolsetOffReason"
+              }
+            ],
+            "nullable": true
+          },
+          "auto": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "scope",
+          "mcpOnly",
+          "access",
+          "reason",
+          "auto"
         ]
       },
       "McpSkillStamp": {
@@ -83799,7 +83849,10 @@
         "enum": [
           "section-off",
           "key-toolsets",
-          "person-off"
+          "person-off",
+          "workspace-required",
+          "workspace-access",
+          "unknown"
         ]
       },
       "MePermissionsResponse": {

@@ -19,6 +19,7 @@ export function summarizeInstall(report: InstallReport) {
           url: report.server.url,
           version: report.server.version,
           authMode: report.server.authMode,
+          memory: report.server.memory,
           skill: { stamp: report.server.skill.stamp, kitVersion: report.server.skill.kitVersion },
         }
       : null,

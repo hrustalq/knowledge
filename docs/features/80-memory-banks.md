@@ -231,7 +231,29 @@ project skill or a patch to an existing project or workspace skill.
 Only a workspace admin can decide shared changes. Neither repository imports
 nor styleguides are eligible targets.
 
-**Review API** under `/v1/ai`
+#### Review in the web app (#1834)
+
+Open **Settings → AI → Skills**. Under **Skill learning**, workspace admins
+select an agent and save only its learning mode. The agent must be enabled
+and memory must be available for that audience. For an external session,
+select the agent whose key matches the CLI profile and opt in there too.
+
+**Proposals** groups pending changes above recent decisions. Opening a
+proposal reads the list again for the current policy and permissions. Each
+cited memory is read through its own access check. The review shows the
+audience, agent, reason, and new text or proposed line replacement. **Edit**
+and **Save** leave a pending draft. **Approve** or **Reject** acts on the
+displayed edit. A conflict refreshes the proposal. Reject an outdated patch
+and wait for a new one against the current skill.
+
+**All skills** labels learned skills separately from repository updates.
+Open **History** on a learned or manually authored skill to inspect accepted
+changes, including automatic updates. The owner or a shared skill's admin
+can expand an earlier version and choose **Restore this version**. A stale
+restore refreshes history for another review. The browser cases live in
+`apps/web/e2e/skill-review.spec.ts`.
+
+#### Review API under `/v1/ai`
 
 | Request | Behaviour |
 | --- | --- |

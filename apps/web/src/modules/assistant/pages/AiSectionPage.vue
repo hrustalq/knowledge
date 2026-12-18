@@ -22,7 +22,7 @@ import ConfiguratorPanel from '@/modules/assistant/components/ConfiguratorPanel.
 import AgentRunsPanel from '@/modules/assistant/components/AgentRunsPanel.vue'
 import AiCoveragePanel from '@/modules/assistant/components/AiCoveragePanel.vue'
 import AiFeedbackPanel from '@/modules/assistant/components/AiFeedbackPanel.vue'
-import AiSkillsPanel from '@/modules/assistant/components/AiSkillsPanel.vue'
+import AiSkillsSection from '@/modules/assistant/components/AiSkillsSection.vue'
 import AiStyleguidePanel from '@/modules/assistant/components/AiStyleguidePanel.vue'
 import AgentLearningsPanel from '@/modules/assistant/components/AgentLearningsPanel.vue'
 import AiPluginsPanel from '@/modules/assistant/components/AiPluginsPanel.vue'
@@ -48,7 +48,7 @@ const features = useFeaturesStore()
   <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="font-display text-2xl font-bold tracking-tight">{{ label ? t(label) : '' }}</h1>
-      <Badge v-if="!canManage && section !== 'configurator'" variant="outline">{{ t('ai.readOnlyBadge') }}</Badge>
+      <Badge v-if="!canManage && section !== 'configurator' && section !== 'skills'" variant="outline">{{ t('ai.readOnlyBadge') }}</Badge>
     </div>
 
     <div class="min-h-0 flex-1">
@@ -64,7 +64,7 @@ const features = useFeaturesStore()
       <AgentRunsPanel v-else-if="section === 'runs'" />
       <AiCoveragePanel v-else-if="section === 'coverage'" :can-manage="canManage" />
       <AiFeedbackPanel v-else-if="section === 'feedback'" :can-manage="canManage" />
-      <AiSkillsPanel v-else-if="section === 'skills'" :can-manage="canManage" />
+      <AiSkillsSection v-else-if="section === 'skills'" :can-manage="canManage" />
       <AiStyleguidePanel v-else-if="section === 'styleguide'" :can-manage="canManage" />
       <AgentLearningsPanel v-else-if="section === 'learnings'" :can-manage="canManage" />
       <AiPluginsPanel v-else-if="section === 'plugins'" :can-manage="canManage" />

@@ -9,7 +9,7 @@ import type { StreamTurnOptions } from './assistant-stream'
 const fetchApi = vi.fn()
 const stream = vi.fn<(options: StreamTurnOptions) => Promise<void>>()
 vi.mock('./assistant-stream', () => ({ streamAssistantTurn: (options: StreamTurnOptions) => stream(options) }))
-vi.mock('@/shared/api/queries', () => ({ fetchApi: (...a: unknown[]) => fetchApi(...a), api: {} }))
+vi.mock('@/shared/api/queries', () => ({ isApiRequestError: (e: unknown) => e instanceof Error && 'status' in e, fetchApi: (...a: unknown[]) => fetchApi(...a), api: { get: (...a: unknown[]) => fetchApi(null, ...a) } }))
 vi.mock('@/shared/api/api', () => ({ getWorkspaceId: () => 'ws', getProjectId: () => 'active-project' }))
 
 const { useAssistantStore } = await import('./assistant.store')
@@ -58,9 +58,14 @@ describe('context updates', () => {
   })
 })
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(r => { resolve = r })
+  return { promise, resolve }
+}
+
 function roster() {
-  let release!: () => void
-  const gate = new Promise<void>((r) => (release = r))
+  const { promise: gate, resolve: release } = deferred<void>()
   fetchApi.mockImplementation(async (_qc: unknown, path: string) => {
     if (path === '/v1/assistant/threads') {
       await gate
@@ -97,5 +102,112 @@ describe('assistant.openLatest', () => {
     await opening
     expect(store.activeThread).toBeNull()
     expect(store.threads).toHaveLength(1)
+  })
+})
+
+describe('thread navigation', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    fetchApi.mockReset()
+    stream.mockReset()
+  })
+
+  const other = { ...old, id: 't-other' }
+  const page = (thread: typeof old, id: string) => ({
+    thread, messages: [{ id, threadId: thread.id, role: 'assistant', content: id }], nextCursor: null,
+  })
+
+  it('blocks read-only sends and clears both the transcript and roster on revocation', async () => {
+    const store = useAssistantStore()
+    const thread = { ...old, sharedMode: 'read-only' }
+    fetchApi.mockResolvedValueOnce(page(thread, 'private'))
+    await store.openThread(old.id)
+    expect(store.canSend).toBe(false)
+    await store.sendMessage('test')
+    expect(stream).not.toHaveBeenCalled()
+    fetchApi.mockRejectedValueOnce(Object.assign(new Error('Revoked'), { status: 404 }))
+    await store.reloadActive()
+    expect(store.messages).toEqual([])
+    expect(store.threads).toEqual([])
+    expect(store.canSend).toBe(false)
+  })
+
+  it('selects immediately and discards late results, including the first read of the same chat', async () => {
+    const store = useAssistantStore()
+    fetchApi.mockResolvedValueOnce({ threads: [old, other], nextCursor: null })
+    await store.fetchThreads()
+    const first = deferred<unknown>()
+    fetchApi.mockReturnValueOnce(first.promise)
+    const loading = store.openThread(old.id)
+    expect(store.activeThread?.id).toBe(old.id)
+    expect(store.messagesLoading).toBe(true)
+    fetchApi.mockResolvedValueOnce(page(other, 'other'))
+    await store.openThread(other.id)
+    const last = deferred<unknown>()
+    fetchApi.mockReturnValueOnce(last.promise)
+    const back = store.openThread(old.id)
+    expect(store.messages).toEqual([])
+    first.resolve(page(old, 'stale'))
+    await loading
+    expect(store.messagesLoading).toBe(true)
+    last.resolve(page(old, 'latest'))
+    await back
+    expect(store.messages.map(m => m.id)).toEqual(['latest'])
+    expect(store.messagesLoading).toBe(false)
+  })
+
+  it('preserves independent frames, stop controls and completion when switching mid-stream', async () => {
+    const store = useAssistantStore()
+    const a = deferred<void>()
+    const b = deferred<void>()
+    stream.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
+    fetchApi.mockResolvedValueOnce(page(old, 'one')).mockResolvedValueOnce(page(other, 'two'))
+    await store.openThread(old.id)
+    const sendA = store.sendMessage('first')
+    const first = stream.mock.calls[0]![0]
+    const question = { ...store.messages.at(-1)!, id: 'persisted' }
+    await store.openThread(other.id)
+    expect(store.sending).toBe(false)
+    const sendB = store.sendMessage('second')
+    const second = stream.mock.calls[1]![0]
+    first.onFrame({ type: 'user-message', message: question })
+    first.onFrame({ type: 'delta', text: 'background' })
+    second.onFrame({ type: 'delta', text: 'foreground' })
+    expect(store.live?.text).toBe('foreground')
+    await store.openThread(old.id)
+    expect(store.live?.text).toBe('background')
+    const reply = { ...question, id: 'reply', role: 'assistant' as const }
+    first.onFrame({ type: 'done', message: reply })
+    expect(store.messages.map(m => m.id)).toEqual(['one', 'persisted', 'reply'])
+    await store.openThread(other.id)
+    a.resolve()
+    await sendA
+    expect(store.sending).toBe(true)
+    expect(store.live?.text).toBe('foreground')
+    store.stopStreaming()
+    expect(first.signal?.aborted).toBe(false)
+    expect(second.signal?.aborted).toBe(true)
+    store.startBlank()
+    b.resolve()
+    await sendB
+    expect(store.messages).toEqual([])
+    expect(fetchApi).toHaveBeenCalledTimes(2)
+  })
+
+  it('a finish event during opening wins over the older read and paging keeps the latest messages', async () => {
+    const store = useAssistantStore()
+    const initial = deferred<unknown>()
+    fetchApi.mockReturnValueOnce(initial.promise).mockResolvedValueOnce({ ...page(old, '2'), nextCursor: '2' })
+    const opening = store.openThread(old.id)
+    store.onTurnFinished(old.id)
+    initial.resolve(page(old, '1'))
+    await opening
+    fetchApi.mockResolvedValueOnce(page(old, '1'))
+    await Promise.all([store.loadOlder(), store.loadOlder()])
+    expect(fetchApi.mock.calls.at(-1)?.[2].query).toEqual({ cursor: '2', limit: 6 })
+    fetchApi.mockResolvedValueOnce({ ...page(old, '2'), nextCursor: '2' })
+    await store.reloadActive()
+    expect(store.messages.map(m => m.id)).toEqual(['1', '2'])
+    expect(store.view.cursor).toBeNull()
   })
 })

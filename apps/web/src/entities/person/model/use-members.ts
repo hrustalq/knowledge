@@ -30,5 +30,5 @@ export function useMembers(workspaceId?: MaybeRefOrGetter<string | null | undefi
   function nameOf(id: string | null | undefined): string {
     return memberOf(id)?.displayName ?? actorLabel(id)
   }
-  return { members, byId, memberOf, nameOf }
+  return { members, byId, memberOf, nameOf, query }
 }

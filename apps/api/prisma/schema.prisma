@@ -1179,6 +1179,7 @@ model ActivityLog {
 // ---------------------------------------------------------------------------
 
 model AssistantThread {
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz
   id          String   @id @default(uuid()) @db.Uuid
   workspaceId String   @map("workspace_id") @db.Uuid
   // Document the pane was opened from, if any — the default chat grounding.
@@ -1200,13 +1201,27 @@ model AssistantThread {
   updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   messages AssistantMessage[]
+  shares AssistantThreadShare[]
 
   @@index([workspaceId, updatedAt])
   @@index([documentId])
   @@map("assistant_threads")
 }
 
+model AssistantThreadShare {
+  threadId String @map("thread_id") @db.Uuid
+  userId   String @map("user_id") @db.Uuid
+  mode     String
+  thread   AssistantThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@id([threadId, userId])
+  @@index([userId])
+  @@map("assistant_thread_shares")
+}
+
 model AssistantMessage {
+  /// Null on assistant replies and legacy user turns (the owner).
+  authorId   String? @map("author_id") @db.Uuid
   id         String   @id @default(uuid()) @db.Uuid
   threadId   String   @map("thread_id") @db.Uuid
   role       String

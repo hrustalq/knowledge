@@ -30,7 +30,18 @@ import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui';
 
 export type AssistantMessageRole = 'user' | 'assistant';
 
+export const ASSISTANT_SHARE_MODES = ['read-only', 'cowork'] as const;
+export type AssistantShareMode = (typeof ASSISTANT_SHARE_MODES)[number];
+
+export function canReceiveAssistantChat(ownerId: string, member: { userId: string; role: string; disabled: boolean }) {
+  return member.userId !== ownerId && !member.disabled && member.role !== 'guest';
+}
+
 export interface AssistantThreadSummary {
+  /** Only present for a recipient. Only owners receive the grant list. */
+  sharedMode?: AssistantShareMode;
+  shares?: { userId: string; mode: AssistantShareMode }[];
+  archivedAt?: string | null;
   id: string;
   workspaceId: string;
   documentId: string | null;
@@ -432,6 +443,8 @@ export interface UpdateKnowledgeIssueResponse {
 }
 
 export interface AssistantMessageInfo {
+  /** Legacy user turns belong to the thread owner. */
+  authorId?: string | null;
   id: string;
   threadId: string;
   role: AssistantMessageRole;
@@ -471,6 +484,8 @@ export interface ListAssistantThreadsResponse {
 
 // GET /v1/assistant/threads/:id
 export interface GetAssistantThreadResponse {
+  /** Pass as cursor to read the next older page, or null at the beginning. */
+  nextCursor: string | null;
   thread: AssistantThreadSummary;
   messages: AssistantMessageInfo[];
   /** How full the thread's context window is (#1790); null before the first call. */
@@ -526,10 +541,12 @@ export interface DeleteAssistantThreadResponse {
 // per-message reset and edit controls cut with — both cut inclusively, which
 // is why there is no mode flag.
 export interface TruncateAssistantThreadResponse {
+  /** Pass as cursor to read the next older page, or null at the beginning. */
+  nextCursor: string | null;
   /** How many messages were dropped. */
   removed: number;
   thread: AssistantThreadSummary;
-  /** The surviving history, oldest first — the client replaces its state with this. */
+  /** Newest page of surviving messages, oldest first. */
   messages: AssistantMessageInfo[];
   /** Recomputed for the surviving history (#1790). */
   context: AssistantThreadContext | null;

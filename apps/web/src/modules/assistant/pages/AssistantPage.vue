@@ -22,12 +22,14 @@ import { ChatRail } from '@/entities/assistant'
 import { ChatPane } from '@/entities/assistant'
 import ThreadDocuments from '@/modules/assistant/components/ThreadDocuments.vue'
 import { ThreadDialogs } from '@/entities/assistant'
+import { useWorkspacesStore } from '@/stores/workspaces'
 import { hydration } from '@/shared/utils/hydration'
 
 const { t } = useI18n()
 
 const assistant = useAssistantStore()
 const route = useRoute()
+const workspaces = useWorkspacesStore()
 
 /** Small screens only: the rail lives in a sheet rather than beside the chat. */
 const railOpen = ref(false)
@@ -60,9 +62,13 @@ onServerPrefetch(() => open()?.catch(() => undefined))
 const openedOnServer = hydration.active && assistant.threadsLoaded && !assistant.error
 // Set during setup, so the server render and the first paint already show a
 // chat loading instead of an empty "New chat" that is about to be replaced (#931).
-if (!openedOnServer && !assistant.activeThread) assistant.resuming = true
-onMounted(() => {
-  if (!openedOnServer) void open()
+if (!hydration.active && !assistant.activeThread) assistant.resuming = true
+onMounted(async () => {
+  if (!openedOnServer) await open()
+  // The authorized thread determines which workspace supplies live events,
+  // models and page pickers when a shared link opens in another workspace.
+  const thread = assistant.activeThread
+  if (thread?.workspaceId && thread.id === linked) workspaces.switchWorkspace(thread.workspaceId, route.fullPath)
 })
 </script>
 

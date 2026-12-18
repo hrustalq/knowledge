@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
@@ -28,11 +29,14 @@ import { AssistantThreadsService } from './assistant-threads.service.js';
 import { StyleLintService } from './style-lint.service.js';
 import {
   AssistantAskDto,
+  AssistantThreadShareDto,
   AssistantLintDto,
   AssistantRelatedDto,
   AssistantReviewDto,
   AssistantSuggestDto,
+  AssistantMessagesQueryDto,
   CreateAssistantThreadDto,
+  ForkAssistantThreadDto,
   ListAssistantThreadsQueryDto,
   PostAssistantMessageDto,
   UpdateAssistantThreadDto,
@@ -129,7 +133,7 @@ export class AssistantController {
   @Returns('ListAssistantThreadsResponse')
   @Access('viewer', 'query')
   @ApiOperation({
-    summary: "List the caller's own chat pane threads in a workspace, most recently active first (search + keyset pagination)",
+    summary: "List owned and shared chats in a workspace, most recently active first (search + keyset pagination)",
   })
   listThreads(@Query() query: ListAssistantThreadsQueryDto, @CurrentPrincipal() principal: Principal): Promise<ListAssistantThreadsResponse> {
     return this.threads.listThreads(query.workspaceId, principal.userId, query);
@@ -137,23 +141,48 @@ export class AssistantController {
 
   // The routes below resolve their workspace from the thread id itself, so a
   // caller cannot pair a thread from one tenant with a workspaceId they happen
-  // to be a member of and have the ACL pass. The guard also holds them to the
-  // thread's own asker, and anyone else gets a 404 (#772).
+  // to be a member of and have the ACL pass. Only read and send opt into shares.
+
+  @Put('threads/:id/shares/:userId')
+  @Feature('assistant')
+  @Returns('UpdateAssistantThreadResponse')
+  @Access('viewer', 'assistant-thread')
+  @ApiOperation({ summary: "Set or revoke a workspace member's access to this chat" })
+  shareThread(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Body() dto: AssistantThreadShareDto,
+  ): Promise<UpdateAssistantThreadResponse> {
+    return this.threads.shareThread(id, userId, dto.mode);
+  }
 
   @Get('threads/:id')
   @Feature('assistant')
   @Returns('GetAssistantThreadResponse')
+  @Access('viewer', 'assistant-thread', { threadAccess: 'read' })
+  @ApiOperation({ summary: 'A page of messages, oldest first, starting with the newest page' })
+  getThread(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentPrincipal() principal: Principal,
+    @Query() query: AssistantMessagesQueryDto,
+  ): Promise<GetAssistantThreadResponse> {
+    return this.threads.getThread(id, principal.userId, query);
+  }
+
+  @Post('threads/:id/fork')
+  @Feature('assistant')
+  @Returns('CreateAssistantThreadResponse')
   @Access('viewer', 'assistant-thread')
-  @ApiOperation({ summary: 'A thread with its full message history, each reply carrying your own vote on it' })
-  getThread(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<GetAssistantThreadResponse> {
-    return this.threads.getThread(id, principal.userId);
+  @ApiOperation({ summary: 'Start an independent chat with a copy of the conversation through a chosen message' })
+  forkThread(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ForkAssistantThreadDto): Promise<CreateAssistantThreadResponse> {
+    return this.threads.forkThread(id, dto.messageId);
   }
 
   @Patch('threads/:id')
   @Feature('assistant')
   @Returns('UpdateAssistantThreadResponse')
   @Access('viewer', 'assistant-thread')
-  @ApiOperation({ summary: 'Rename a chat thread (null title restores the auto-derived one)' })
+  @ApiOperation({ summary: 'Rename, pin a model, archive or restore a chat thread' })
   updateThread(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateAssistantThreadDto): Promise<UpdateAssistantThreadResponse> {
     return this.threads.updateThread(id, dto);
   }
@@ -176,19 +205,20 @@ export class AssistantController {
   @Returns('TruncateAssistantThreadResponse')
   @Access('viewer', 'assistant-thread')
   @ApiOperation({
-    summary: 'Rewind a chat thread — deletes this message and every message after it, and returns what survives',
+    summary: 'Rewind a chat thread — deletes this message and every message after it, and returns the newest surviving page',
   })
   truncateThread(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('messageId', ParseUUIDPipe) messageId: string,
+    @CurrentPrincipal() principal: Principal,
   ): Promise<TruncateAssistantThreadResponse> {
-    return this.threads.truncateFrom(id, messageId);
+    return this.threads.truncateFrom(id, messageId, principal.userId);
   }
 
   @Post('threads/:id/messages')
   @Feature('assistant')
   @Returns('PostAssistantMessageResponse')
-  @Access('viewer', 'assistant-thread')
+  @Access('viewer', 'assistant-thread', { threadAccess: 'send' })
   @ApiOperation({
     summary:
       'Post a chat message — runs the tool harness (read + write tools) and returns the assistant reply; ' +
@@ -213,7 +243,7 @@ export class AssistantController {
    */
   @Post('threads/:id/messages/stream')
   @Feature('assistant')
-  @Access('viewer', 'assistant-thread')
+  @Access('viewer', 'assistant-thread', { threadAccess: 'send' })
   @ApiOperation({
     summary: 'Streamed chat turn (text/event-stream of AssistantStreamFrame) — same turn as POST .../messages',
   })

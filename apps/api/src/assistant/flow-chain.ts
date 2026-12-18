@@ -1,4 +1,8 @@
-import type { AssistantFlowAnswer, AssistantMessageInfo, FlowAnswers, FlowKey } from '@knowledge/contracts';
+import type { AssistantFlowAnswer, AssistantMessageInfo, AssistantPrompt, DecisionCapturePayload, FlowAnswers, FlowKey } from '@knowledge/contracts';
+
+/** Only normalized proposal fields. Answers and authority always come from the current turn. */
+export type DecisionDraft = DecisionCapturePayload & { title: string };
+export type StoredPrompt = AssistantPrompt & { decisionDraft?: DecisionDraft };
 
 /** The tool each flow belongs to — the one the model is told to call again. */
 export const FLOW_TOOL: Record<FlowKey, string> = {
@@ -6,17 +10,20 @@ export const FLOW_TOOL: Record<FlowKey, string> = {
   'mark-outdated': 'mark_outdated',
 };
 
-export interface OpenFlow {
+export interface ActiveFlow {
   flow: FlowKey;
-  /** This run's answers, oldest first, a later answer to the same question winning. */
   answers: FlowAnswers;
+  decisionDraft?: DecisionDraft;
+}
+
+export interface OpenFlow extends ActiveFlow {
   /** The question the newest prompt asks. */
   open: string;
   /** The question answered most recently — the one "Change" may re-answer. */
   lastAnswered: string | null;
 }
 
-type ChainMessage = Pick<AssistantMessageInfo, 'role' | 'prompt' | 'answer'>;
+export type ChainMessage = Pick<AssistantMessageInfo, 'role' | 'answer'> & { prompt: StoredPrompt | null };
 
 /**
  * The flow a thread is in the middle of, rebuilt from its messages (#425) —
@@ -32,9 +39,13 @@ export function openFlow(messages: ChainMessage[]): OpenFlow | null {
   const flow = prompt.flow;
 
   const given: AssistantFlowAnswer[] = [];
+  let decisionDraft: DecisionDraft | undefined;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role === 'assistant' && m.prompt?.kind === 'form' && m.prompt.flow === flow) continue;
+    if (m.role === 'assistant' && m.prompt?.kind === 'form' && m.prompt.flow === flow) {
+      if (flow === 'capture-decision') decisionDraft ??= m.prompt.decisionDraft;
+      continue;
+    }
     if (m.role === 'user' && m.answer?.flow === flow) {
       given.unshift(m.answer);
       continue;
@@ -43,7 +54,7 @@ export function openFlow(messages: ChainMessage[]): OpenFlow | null {
   }
   const answers: FlowAnswers = {};
   for (const a of given) answers[a.questionId] = a.value;
-  return { flow, answers, open: prompt.questionId, lastAnswered: given.at(-1)?.questionId ?? null };
+  return { flow, answers, open: prompt.questionId, lastAnswered: given.at(-1)?.questionId ?? null, decisionDraft };
 }
 
 /**

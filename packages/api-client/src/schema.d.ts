@@ -3288,11 +3288,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the caller's own chat pane threads in a workspace, most recently active first (search + keyset pagination) */
+        /** List owned and shared chats in a workspace, most recently active first (search + keyset pagination) */
         get: operations["AssistantController_listThreads"];
         put?: never;
         /** Start a new chat pane thread, optionally pinned to a document */
         post: operations["AssistantController_createThread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/assistant/threads/{id}/shares/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or revoke a workspace member's access to this chat */
+        put: operations["AssistantController_shareThread"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3306,7 +3323,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A thread with its full message history, each reply carrying your own vote on it */
+        /** A page of messages, oldest first, starting with the newest page */
         get: operations["AssistantController_getThread"];
         put?: never;
         post?: never;
@@ -3314,8 +3331,25 @@ export interface paths {
         delete: operations["AssistantController_deleteThread"];
         options?: never;
         head?: never;
-        /** Rename a chat thread (null title restores the auto-derived one) */
+        /** Rename, pin a model, archive or restore a chat thread */
         patch: operations["AssistantController_updateThread"];
+        trace?: never;
+    };
+    "/v1/assistant/threads/{id}/fork": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an independent chat with a copy of the conversation through a chosen message */
+        post: operations["AssistantController_forkThread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/assistant/threads/{id}/messages/{messageId}": {
@@ -3328,7 +3362,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Rewind a chat thread — deletes this message and every message after it, and returns what survives */
+        /** Rewind a chat thread — deletes this message and every message after it, and returns the newest surviving page */
         delete: operations["AssistantController_truncateThread"];
         options?: never;
         head?: never;
@@ -10823,7 +10857,22 @@ export interface components {
             documentId?: string;
             title?: string;
         };
+        AssistantThreadShareDto: {
+            /**
+             * @description Set to null to revoke access.
+             * @enum {string|null}
+             */
+            mode: "read-only" | "cowork" | null;
+        };
+        ForkAssistantThreadDto: {
+            /**
+             * Format: uuid
+             * @description Copy through this message, inclusive. Omit for the entire thread.
+             */
+            messageId?: string;
+        };
         UpdateAssistantThreadDto: {
+            archived?: boolean;
             /** @description null clears the manual title so the auto-derived one shows again */
             title?: string | null;
             /**
@@ -15241,6 +15290,7 @@ export interface components {
             dropped: number;
         };
         AssistantMessageInfo: {
+            authorId?: string | null;
             id: string;
             threadId: string;
             role: components["schemas"]["AssistantMessageRole"];
@@ -15302,6 +15352,8 @@ export interface components {
             issues: components["schemas"]["AssistantIssue"][];
             summary: string;
         };
+        /** @enum {string} */
+        AssistantShareMode: "read-only" | "cowork";
         AssistantSource: components["schemas"]["AssistantAskSource"] | components["schemas"]["AssistantWebSource"] | components["schemas"]["AssistantChatSource"];
         AssistantSuggestResponse: {
             enabled: boolean;
@@ -15316,6 +15368,12 @@ export interface components {
             measuredModel?: string;
         };
         AssistantThreadSummary: {
+            sharedMode?: components["schemas"]["AssistantShareMode"];
+            shares?: {
+                userId: string;
+                mode: components["schemas"]["AssistantShareMode"];
+            }[];
+            archivedAt?: string | null;
             id: string;
             workspaceId: string;
             documentId: string | null;
@@ -17305,6 +17363,7 @@ export interface components {
             terms: components["schemas"]["BlueprintGlossaryTerm"][];
         };
         GetAssistantThreadResponse: {
+            nextCursor: string | null;
             thread: components["schemas"]["AssistantThreadSummary"];
             messages: components["schemas"]["AssistantMessageInfo"][];
             context: components["schemas"]["AssistantThreadContext"] | null;
@@ -20946,6 +21005,7 @@ export interface components {
             route: components["schemas"]["TrackerRouteInfo"] | null;
         };
         TruncateAssistantThreadResponse: {
+            nextCursor: string | null;
             removed: number;
             thread: components["schemas"]["AssistantThreadSummary"];
             messages: components["schemas"]["AssistantMessageInfo"][];
@@ -32291,6 +32351,8 @@ export interface operations {
     AssistantController_listThreads: {
         parameters: {
             query: {
+                /** @description Show only archived threads. Omitted shows active threads. */
+                archived?: "true" | "false";
                 workspaceId: string;
                 /** @description Case-insensitive substring over the title and the messages */
                 search?: string;
@@ -32380,9 +32442,61 @@ export interface operations {
             };
         };
     };
-    AssistantController_getThread: {
+    AssistantController_shareThread: {
         parameters: {
             query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantThreadShareDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateAssistantThreadResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AssistantController_getThread: {
+        parameters: {
+            query?: {
+                /** @description Newest messages to return, default 12. */
+                limit?: number;
+                /** @description Read messages before this message in the same thread. */
+                cursor?: string;
+            };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
                 "Accept-Language"?: "en" | "ru";
@@ -32488,6 +32602,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UpdateAssistantThreadResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AssistantController_forkThread: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForkAssistantThreadDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateAssistantThreadResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

@@ -200,6 +200,7 @@ export const WORKSPACE_TEARDOWN = {
   SiteVersionPage: 'page',
 
   AssistantMessage: 'parent',
+  AssistantThreadShare: 'parent',
   ProjectCommitParent: 'parent',
   ProjectCommitChange: 'parent',
   WorkflowRunNode: 'parent',

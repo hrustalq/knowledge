@@ -5,7 +5,7 @@
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, ref } from 'vue'
 import { toast } from 'vue-sonner'
-import { MoreHorizontal, PanelLeft, Pencil, Plus, Trash2 } from 'lucide-vue-next'
+import { MoreHorizontal, PanelLeft, Plus } from 'lucide-vue-next'
 import type {
   AssistantChatAttachment,
   AssistantChatMode,
@@ -17,12 +17,7 @@ import type { A2uiActionMessage } from '@knowledge/a2ui'
 import { useAssistantStore } from '@/entities/assistant/model/assistant.store'
 import { usePermission } from '@/stores/permissions'
 import { Button } from '@knowledge/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@knowledge/ui/dropdown-menu'
+import ThreadMenu from './ThreadMenu.vue'
 import {
   Dialog,
   DialogContent,
@@ -83,6 +78,7 @@ async function handleSend(payload: {
   agentKey: string
   level?: string | null
 }) {
+  const view = assistant.view
   transcriptEl.value?.scrollToEnd()
   await assistant.sendMessage(payload.content, props.documentId, {
     mode: payload.mode,
@@ -92,7 +88,7 @@ async function handleSend(payload: {
     agentKey: payload.agentKey,
     level: payload.level,
   })
-  void nextTick(() => composerEl.value?.focus())
+  if (assistant.view === view) void nextTick(() => composerEl.value?.focus())
 }
 
 /**
@@ -242,41 +238,35 @@ function startNewThread() {
       <div class="min-w-0 flex-1">
         <h1 class="truncate text-sm font-semibold" :class="{ invisible: opening }">{{ title }}</h1>
         <p class="truncate text-caption text-muted-foreground">
-          {{ t('chat.headerHint') }}
+          {{ assistant.activeThread?.archivedAt ? t('chat.archivedChats') : t('chat.headerHint') }}
         </p>
       </div>
 
-      <Button variant="ghost" size="sm" class="shrink-0" :disabled="assistant.sending" @click="startNewThread">
+      <Button variant="ghost" size="sm" class="shrink-0" @click="startNewThread">
         <Plus class="size-3.5" />
         <span class="sr-only sm:not-sr-only">{{ t('chat.newChat') }}</span>
       </Button>
 
-      <DropdownMenu v-if="assistant.activeThread">
-        <DropdownMenuTrigger as-child>
-          <Button variant="ghost" size="icon-sm" class="shrink-0" :aria-label="t('chat.chatActions')">
-            <MoreHorizontal class="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" class="w-40">
-          <DropdownMenuItem @select="emit('rename', assistant.activeThread!)">
-            <Pencil class="size-3.5" />
-            {{ t('chat.rename') }}
-          </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" @select="emit('delete', assistant.activeThread!)">
-            <Trash2 class="size-3.5" />
-            {{ t('chat.delete') }}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <ThreadMenu
+        v-if="assistant.activeThread"
+        :thread="assistant.activeThread"
+        @rename="emit('rename', $event)"
+        @delete="emit('delete', $event)"
+      >
+        <Button variant="ghost" size="icon-sm" class="shrink-0" :aria-label="t('chat.chatActions')">
+          <MoreHorizontal class="size-4" />
+        </Button>
+      </ThreadMenu>
     </header>
 
     <ChatTranscript
+      :key="assistant.view.id"
       ref="transcriptEl"
       :messages="assistant.messages"
       :live="assistant.live"
       :loading="assistant.messagesLoading || assistant.resuming"
       :error="assistant.error"
-      :thread-id="assistant.activeThread?.id ?? null"
+      :thread-id="assistant.view.id ?? null"
       @answer="handlePromptAnswer"
       @switch-mode="handleModeSwitch"
       @reset="resetting = $event"
@@ -293,7 +283,15 @@ function startNewThread() {
          the editor's panel puts its pending-suggestions bar here. -->
     <slot name="dock" />
 
+    <p v-if="assistant.readOnly" class="shrink-0 border-t px-4 py-4 text-center text-sm text-muted-foreground">
+      {{ t('chat.share.readHint') }}
+    </p>
+    <p v-else-if="assistant.shared" class="shrink-0 border-t px-4 py-2 text-center text-caption text-muted-foreground">
+      {{ assistant.activeThread?.sharedMode ? t('chat.share.cowork') : t('chat.share.shared') }} · {{ t('chat.share.visible') }}
+    </p>
     <ChatComposer
+      v-if="!assistant.readOnly && (!assistant.view.id || assistant.activeThread)"
+      :key="assistant.view.id"
       ref="composerEl"
       :sending="assistant.sending"
       :placeholder="placeholder"

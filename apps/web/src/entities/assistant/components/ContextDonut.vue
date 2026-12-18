@@ -71,7 +71,7 @@ const { open, enter, leave, toggle, keepFocus } = usePreviewPopover()
       align="center"
       :side-offset="8"
       :aria-label="t('chat.context.title')"
-      class="w-[27rem] space-y-4 rounded-xl p-4 text-ui tabular-nums sm:p-5 sm:text-sm"
+      class="w-[22rem] space-y-2.5 rounded-xl p-3 text-ui tabular-nums"
       @pointerenter="enter"
       @pointerleave="leave"
       @open-auto-focus="keepFocus"
@@ -80,8 +80,8 @@ const { open, enter, leave, toggle, keepFocus } = usePreviewPopover()
     >
       <div>
         <div class="flex items-baseline justify-between gap-2">
-          <h3 class="font-display text-lg font-semibold">{{ t('chat.context.title') }}</h3>
-          <strong v-if="view" class="text-lg" :class="tone">{{ percent }}</strong>
+          <h3 class="font-display text-sm font-semibold">{{ t('chat.context.title') }}</h3>
+          <strong v-if="view" class="text-sm" :class="tone">{{ percent }}</strong>
         </div>
         <p class="break-all text-ui text-muted-foreground">{{ context.model }}</p>
       </div>
@@ -96,22 +96,22 @@ const { open, enter, leave, toggle, keepFocus } = usePreviewPopover()
           {{ t('chat.context.measured', { model: context.measuredModel }) }}
         </p>
       </div>
-      <div class="border-t pt-4">
+      <div class="border-t pt-2.5">
         <template v-if="resources.length">
-          <h4 class="mb-3 font-medium">{{ t(live ? 'chat.context.current' : 'chat.context.latest') }}</h4>
-          <dl class="grid grid-cols-[minmax(0,1.4fr)_1fr_auto_auto] items-center gap-2 sm:gap-3">
+          <h4 class="mb-1.5 font-medium">{{ t(live ? 'chat.context.current' : 'chat.context.latest') }}</h4>
+          <dl class="grid grid-cols-[minmax(0,1.4fr)_1fr_auto_auto] items-center gap-x-2 gap-y-1">
             <div v-for="row in resources" :key="row.key" class="col-span-full grid grid-cols-subgrid items-center">
               <dt class="wrap-anywhere">{{ t(`chat.context.resources.${row.key}`) }}</dt>
               <dd class="col-span-3 grid grid-cols-subgrid items-center">
                 <span class="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                   <span class="block h-full min-w-px rounded-full bg-primary/80" :style="{ width: row.width + '%' }" />
                 </span>
-                <span class="min-w-[7ch] text-right">{{ formatTokens(row.tokens) }}</span>
+                <span class="min-w-[4ch] text-right">{{ formatTokens(row.tokens) }}</span>
                 <span class="min-w-[6ch] text-right text-muted-foreground">{{ share(row.tokens, context.usedTokens) }}</span>
               </dd>
             </div>
           </dl>
-          <p class="mt-4 text-ui leading-relaxed text-muted-foreground">{{ t('chat.context.explanation') }}</p>
+          <p class="mt-2 text-caption text-muted-foreground">{{ t('chat.context.explanation') }}</p>
         </template>
         <p v-else class="text-muted-foreground">{{ t('chat.context.legacy') }}</p>
       </div>

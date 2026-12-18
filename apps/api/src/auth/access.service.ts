@@ -221,11 +221,15 @@ export class AccessService {
   }
 
   /**
-   * A chat thread and its messages are their asker's (#772). The turn ran under
-   * that person's scope, so its answers can quote pages nobody else may open.
+   * Shares apply only to transcript reads and new turns. Management and
+   * single-message routes (capture and feedback) remain owner-only (#772).
    * Anyone else gets the same 404 as a thread that does not exist.
    */
-  async requireOwnThread(principal: Principal, ref: { threadId: string } | { messageId: string }): Promise<void> {
+  async requireThreadAccess(
+    principal: Principal,
+    ref: { threadId: string } | { messageId: string },
+    access?: 'read' | 'send',
+  ): Promise<void> {
     if (principal.mode === 'dev') return;
     const owner =
       'threadId' in ref
@@ -234,6 +238,12 @@ export class AccessService {
             .findUnique({ where: { id: ref.messageId }, select: { thread: { select: { createdBy: true } } } })
             .then((message) => message?.thread ?? null);
     if (owner?.createdBy === principal.userId) return;
+    if (owner && access && 'threadId' in ref) {
+      const share = await this.prisma.assistantThreadShare.findUnique({
+        where: { threadId_userId: { threadId: ref.threadId, userId: principal.userId } },
+      });
+      if (share && (access === 'read' || share.mode === 'cowork')) return;
+    }
     throw new NotFoundException(
       'threadId' in ref
         ? t('error.assistant.threadNotFound', { id: ref.threadId })

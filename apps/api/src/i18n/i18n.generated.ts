@@ -359,6 +359,7 @@ export type I18nTranslations = {
     };
     "assistant": {
         "disabled": string;
+        "forkTitle": string;
         "note": {
             "published": string;
             "mergeRequest": string;
@@ -636,6 +637,18 @@ export type I18nTranslations = {
             "pipeline": {
                 "duplicateUnit": string;
                 "parserDegraded": string;
+            };
+            "pipelineSteering": {
+                "invalid": string;
+                "unknownId": string;
+                "notSelected": string;
+                "pluginNotAllowed": string;
+                "builtInVersion": string;
+                "pluginVersion": string;
+                "pluginVersionLocked": string;
+                "duplicate": string;
+                "pluginNotApproved": string;
+                "disableNotPermitted": string;
             };
             "plugins": {
                 "found": string;
@@ -967,11 +980,10 @@ export type I18nTranslations = {
             "workspaceRequired": string;
             "workspaceHeaderRequired": string;
             "bankNotFound": string;
-            "profileNotFound": string;
+            "bankExists": string;
             "bankIdInvalid": string;
             "bankIdReserved": string;
             "contentNotText": string;
-            "documentIdReserved": string;
             "itemsRequired": string;
             "itemTooLong": string;
             "timestampInvalid": string;
@@ -1000,23 +1012,8 @@ export type I18nTranslations = {
             };
             "bankRowNotFound": string;
             "confirmBankId": string;
-            "entityNotFound": string;
-            "relationNotFound": string;
-            "fileNotFound": string;
-            "fileChunk": string;
-            "aliasTaken": string;
-            "aliasNotFound": string;
-            "auditLogNotFound": string;
             "operationNotTerminal": string;
             "operationNotFound": string;
-            "uploadTooLarge": string;
-            "fileUploadInvalid": string;
-            "fileUploadRequestInvalid": string;
-            "fileTypeUnsupported": string;
-            "fileEmpty": string;
-            "archiveNotFound": string;
-            "archiveTooLarge": string;
-            "transferInvalid": string;
         };
         "memo": {
             "notFound": string;
@@ -1193,6 +1190,7 @@ export type I18nTranslations = {
         "assistant": {
             "providerDisabled": string;
             "roundsExhausted": string;
+            "invalidShareMember": string;
             "threadNotFound": string;
             "messageNotFound": string;
             "budgetUser": string;
@@ -1206,6 +1204,7 @@ export type I18nTranslations = {
             "upstreamAuth": string;
             "unreachable": string;
             "messageNotFoundById": string;
+            "contextWindowExceeded": string;
         };
         "feedback": {
             "disabled": string;

@@ -45,6 +45,20 @@ const ctx = { config: { maxToolCalls: 6, model: 'fake' }, userId: 'u', operation
 const tool = (name: string) => ({ type: 'function' as const, function: { name, parameters: { type: 'object' } } });
 
 describe('AssistantClient runs only offered tools', () => {
+  it('keeps the first MR in the trace if stopped before the second write', async () => {
+    const { client } = clientReplying([[{ name: 'propose_update' }, { name: 'create_document' }]]);
+    const stop = new AbortController();
+    const execute = vi.fn(async () => {
+      stop.abort();
+      return { content: '{"number":42}', ok: true };
+    });
+    const result = await client.runWithTools(ctx, [{ role: 'user', content: 'hi' }],
+      [tool('propose_update'), tool('create_document')], execute, { signal: stop.signal });
+    expect(result.cancelled).toBe(true);
+    expect(result.trace).toEqual([{ tool: 'propose_update', arguments: '{}', ok: true }]);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it('answers an unoffered write tool with an error and never executes it', async () => {
     const { client, seen } = clientReplying([[{ name: 'create_document', arguments: '{"title":"x"}' }], []]);
     const execute = vi.fn(async () => ({ content: '{"ok":true}', ok: true }));

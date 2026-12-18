@@ -29,7 +29,7 @@ describe('WORKSPACE_SOURCES', () => {
   it.each(SOURCES.filter((s) => !PAGE_SOURCES.includes(s)))('the guard reads %s from its param and refuses a malformed id', async (source) => {
     const row = WORKSPACE_SOURCES[source];
     const seen: unknown[] = [];
-    const access = { workspaceOf: async (_: string, id: unknown) => (seen.push(id), WS), requireRole: async () => undefined, requireOwnThread: async () => undefined };
+    const access = { workspaceOf: async (_: string, id: unknown) => (seen.push(id), WS), requireRole: async () => undefined, requireThreadAccess: async () => undefined };
     const run = (value: string) =>
       new AclGuard(
         { getAllAndOverride: () => undefined, get: () => ({ role: 'viewer', source, operator: false }) } as never,

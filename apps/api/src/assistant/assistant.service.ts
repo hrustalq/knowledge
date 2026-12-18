@@ -449,7 +449,7 @@ interface PreparedTurn {
   paneUi: boolean;
   /**
    * Whether this turn may be copied into the project's shared bank: neither it nor an earlier turn
-   * in its thread recalled the asker's personal bank or carried a draft or attachment
+   * in its thread used a personal skill, recalled the asker's bank or carried a draft or attachment
    * (`assistant_threads.private_context_at`). The runtime adds the audience test.
    */
   shareWithProject: boolean;
@@ -958,7 +958,7 @@ export class AssistantService {
       dto,
       principal,
       input.projectId ?? null,
-      !input.audience,
+      input.audience,
       false,
     );
     if (!opened.enabled)
@@ -1143,7 +1143,7 @@ export class AssistantService {
     dto: PostAssistantMessageDto,
     principal: Principal,
     projectId?: string | null,
-    memoryEnabled = true,
+    audience?: Audience,
     /** False for a team-chat turn: there is no pane to draw a surface in. */
     paneUi = true,
   ): Promise<
@@ -1162,7 +1162,8 @@ export class AssistantService {
       }
   > {
     const thread = await this.threads.getThreadOrThrow(threadId, paneUi ? principal.userId : undefined);
-    const shared = !!thread.shares?.length;
+    // A group bot thread may have no web shares, even when its creator is asking.
+    const shared = !!audience || !!thread.shares?.length;
     if (shared) dto = { ...dto, draft: undefined };
     // A flow answer is checked against the flow rebuilt from the thread
     // (#425) before it is stored: an older form submitted late changes nothing.
@@ -1263,7 +1264,7 @@ export class AssistantService {
       mode,
       principal,
       projectId,
-      memoryEnabled && !shared,
+      !shared,
       level,
       handoff,
       paneUi,

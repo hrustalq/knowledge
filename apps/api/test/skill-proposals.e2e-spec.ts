@@ -1,15 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AgentRun } from '@prisma/client';
+import { AgentExecutor } from '../src/agents/agent.executor.js';
 import { AiSkillsService } from '../src/ai/ai-skills.service.js';
 import type { Principal } from '../src/auth/principal.js';
 import { MemoryAccessService } from '../src/memory/memory-access.service.js';
 import { MemoryOperationsService } from '../src/memory/memory-operations.service.js';
 import { personalMemoryBankId, projectMemoryBankId } from '../src/memory/memory-reserved.js';
+import type { SessionSignals } from '../src/memory/session-evidence.js';
 import { SkillDraftService } from '../src/memory/skill-draft.service.js';
 import { SkillProposalsService } from '../src/memory/skill-proposals.service.js';
 import { SkillReviewService } from '../src/memory/skill-review.service.js';
-import { systemScope } from '../src/permissions/access-scope.js';
+import { clampToAudience, systemScope, WORKSPACE_AUDIENCE } from '../src/permissions/access-scope.js';
 import { createPrismaService } from '../src/prisma/prisma.service.js';
 
 const db = createPrismaService();
@@ -42,7 +45,6 @@ const prompt = async (principal = owner, privateTurn = true) => skills.renderPro
 ));
 
 beforeEach(async () => {
-  skills.invalidate(workspaceId);
   audit.record.mockClear();
   await db.user.create({ data: { id: owner.userId, email: owner.userId + '@example.org', displayName: 'Owner' } });
   await db.apiKey.create({ data: { workspaceId, userId: owner.userId, name: 'hook', prefix: 'fixture', scope: 'capture' } });
@@ -218,4 +220,58 @@ it('downgrades auto to manual review when policy narrows before the next API tic
   expect(await prompt()).toBe('');
   await api.review(owner, id, 'approve', 0);
   expect(await prompt()).toContain('Run the import');
+});
+
+it('refreshes background guidance in a separate skill service and records only the revision rendered for that run', async () => {
+  const agent = { key: agentKey, instructions: '', config: { enabled: true }, skillIds: [] as string[] };
+  const remember = vi.fn(async (_input: { signals: SessionSignals }) => undefined);
+  const executor = new AgentExecutor(...([] as unknown as ConstructorParameters<typeof AgentExecutor>));
+  const audienceScope = vi.fn(async scope => clampToAudience(scope, [projectId], new Set()));
+  let rendered = '';
+  Object.assign(executor, {
+    prisma: db, skills: new AiSkillsService(db, config), permissions: { scopeFor, audienceScope },
+    learnings: { promptFor: () => ({ prompt: '', learningIds: [] }), dismissedPrompt: () => '' },
+    memory: { remember },
+    dispatch: async (run: AgentRun) => {
+      rendered = await executor.guidance(run, agent as never);
+      return { summary: 'done', findings: [] };
+    },
+  });
+  const task = async (note = 'Import guide', project: string | null = projectId) => {
+    const run = await db.agentRun.create({ data: {
+      workspaceId, projectId: project, agentKey, createdBy: admin.userId, status: 'running',
+      input: { note, payload: 'Import guide' },
+    } });
+    await executor.run(run, agent as never, admin, vi.fn());
+    const [{ signals }] = remember.mock.lastCall!;
+    return { rendered, skills: signals.skills };
+  };
+  const empty = { rendered: '', skills: [] };
+  const { id } = await propose(true);
+  expect(await task()).toEqual(empty);
+  const { skillId } = await api.review(admin, id, 'approve', 0);
+  const history = await api.history(admin, skillId!);
+  const original = history.revisions[0]!;
+  const expected = (version: string, text: string) => ({
+    rendered: expect.stringContaining(text), skills: [{ id: skillId, projectId, version }],
+  });
+  expect(await task()).toEqual(expected(original.revision, 'Run the import'));
+  expect(audienceScope).toHaveBeenCalledWith(expect.objectContaining({ bypass: true }), WORKSPACE_AUDIENCE);
+  expect(await task('Unrelated')).toEqual(empty);
+  expect(await task('Import guide', null)).toEqual(empty);
+
+  const personal = await db.personalSkill.create({ data: { workspaceId, ownerId: admin.userId, name: 'Import guide', instructions: 'Private' } });
+  agent.skillIds = [skillId!, skillId!, personal.id];
+  const edit = await skills.update(skillId!, { instructions: 'Check the destination' });
+  expect(await task('Unrelated')).toEqual(expected(edit.updatedAt, 'Check the destination'));
+  const restored = await api.rollback(admin, skillId!, original.id, edit.updatedAt);
+  const next = await task();
+  expect(next).toEqual(expected(restored.currentRevision, 'Run the import'));
+  expect(next.rendered).not.toMatch(/Private|Check the destination/);
+  expect(restored.currentRevision).not.toBe(original.revision);
+  await db.project.update({ where: { id: projectId }, data: { restricted: true } });
+  expect(await task()).toEqual(empty);
+  await db.project.update({ where: { id: projectId }, data: { restricted: false } });
+  await skills.update(skillId!, { enabled: false });
+  expect(await task()).toEqual(empty);
 });

@@ -259,7 +259,6 @@ export class SkillProposalsService {
   }
 
   private async record(workspaceId: string, actor: string, decision: string, target: string | null) {
-    if (decision !== 'edit' && decision !== 'reject') this.prisma.onCommit(async () => this.skills.invalidate(workspaceId));
     await this.audit.record({ workspaceId, actor, action: 'ai.skill.updated', target, params: { decision }, ok: true });
   }
 }

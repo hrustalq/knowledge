@@ -56,6 +56,7 @@ export class AgentExecutor extends AgentServices {
       async () => {
         try {
           if (log) this.setRunLog(run.id, log);
+          if (projectId) this.ledgerOf(run).project = { projectId, principal };
           const brief = runBrief(run.input);
           const memory = this.memory;
           if (memory)

@@ -124,7 +124,7 @@ export class SkillDraftService {
     if (!agent.enabled || !agent.config.enabled || agent.missing.length) return none;
     const { projectId, signals, outcome } = review;
     const scope = projectId ? await projectScope(this.prisma, projectId) : null;
-    // Read live instructions, never the turn cache or a pending upstream version.
+    // Read live instructions, never a pending upstream version.
     const skills: Skill[] = shadowByScope(await this.prisma.aiSkill.findMany({
       where: { workspaceId, kind: 'skill', enabled: true, source: { in: ['manual', 'generated'] }, ...scopeWhere(scope), ...(!scope && { projectId: null }) },
       select: { id: true, name: true, instructions: true, updatedAt: true, projectId: true, blueprintId: true },

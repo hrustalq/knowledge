@@ -123,6 +123,17 @@ describe('AnalyticsRecorder', () => {
     expect(prisma.mcpToolCall.create.mock.calls.map(([a]) => (a as { data: { workspaceId: unknown } }).data.workspaceId)).toEqual([WS, null]);
   });
 
+  it('counts a load without skill identifiers when tracking is declined', async () => {
+    const { rec, prisma } = recorder();
+    await rec.toolCall({ principal: key, noTrack: true }, {
+      tool: 'knowledge_load_skill', workspaceId: WS, ok: true, errorCode: null, durationMs: 1,
+      skill: { id: DOC, version: new Date().toISOString() },
+    });
+    const [{ data }] = prisma.mcpToolCall.create.mock.calls[0]!;
+    expect(data).not.toHaveProperty('skillId');
+    expect(data).not.toHaveProperty('skillVersion');
+  });
+
   it('writes nothing with ANALYTICS_ENABLED=false, and the search gets no id', async () => {
     const { rec, prisma } = recorder({ env: { ANALYTICS_ENABLED: false } });
     expect(rec.search({ principal: key }, { workspaceId: WS, query: 'q', mode: 'hybrid', projectIds: [], resultDocIds: [], durationMs: 1 })).toBeNull();

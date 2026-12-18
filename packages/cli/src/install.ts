@@ -1,7 +1,7 @@
 import type { CaptureKitResponse, McpConnectionInfo } from '@knowledge/contracts';
 import type { HarnessScope, Os } from '@knowledge/setup/harness';
 import { ApiClient, ApiError } from './api.js';
-import { applyChange, mergeLedger, planChange, type ChangeResult } from './apply.js';
+import { applyChange, entryKey, mergeLedger, planChange, type ChangeResult } from './apply.js';
 import { writeConfig, type ConfigFile, type MemoryHookMode, type Profile } from './config.js';
 import { CliError } from './errors.js';
 import { configPath } from './paths.js';
@@ -89,6 +89,8 @@ export async function runInstall(input: InstallInput): Promise<InstallReport> {
   const provider = contentProvider(api);
   const harnesses: HarnessReport[] = [];
   const results: ChangeResult[] = [];
+  const options = { force: input.force, dryRun: input.dryRun, cliVersion: input.cliVersion, profile: input.profileName };
+  const hashes = new Map(input.cfg.installs.filter(e => e.profile === input.profileName).map(e => [entryKey(e), e.skillHash]));
   for (const harness of input.harnesses) {
     const plan: HarnessPlan = await planHarness({
       harness,
@@ -108,25 +110,15 @@ export async function runInstall(input: InstallInput): Promise<InstallReport> {
       env: input.env,
     });
     const changes = plan.changes.map((change) => {
-      const result = planChange(change, input.force);
-      applyChange(result, {
-        force: input.force,
-        dryRun: input.dryRun,
-        cliVersion: input.cliVersion,
-        profile: input.profileName,
-      });
+      const result = planChange(change, input.force, hashes.get(entryKey(change)));
+      applyChange(result, options);
       return result;
     });
     results.push(...changes);
     harnesses.push({ harness, changes, notes: plan.notes, refused: plan.refused });
   }
   if (!input.dryRun) {
-    input.cfg.installs = mergeLedger(input.cfg.installs, results, {
-      force: input.force,
-      dryRun: false,
-      cliVersion: input.cliVersion,
-      profile: input.profileName,
-    });
+    input.cfg.installs = mergeLedger(input.cfg.installs, results, options);
     writeConfig(input.cfg, configPath(input.env));
   }
   const counts = { add: 0, replace: 0, unchanged: 0, skipped: 0 };

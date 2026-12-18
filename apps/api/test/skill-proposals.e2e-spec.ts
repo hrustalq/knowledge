@@ -2,6 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentRun } from '@prisma/client';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { AnalyticsRecorder } from '../src/analytics/analytics.recorder.js';
+import { readPageText } from '../src/common/page-text.js';
+import { McpService } from '../src/mcp/mcp.service.js';
+import { MemoryBanksService } from '../src/memory/memory-banks.service.js';
+import { MemoryIntakeService } from '../src/memory/memory-intake.service.js';
+import { MemoryRetainService } from '../src/memory/memory-retain.service.js';
+import { MemoryRuntimeService } from '../src/memory/memory-runtime.service.js';
 import { AgentExecutor } from '../src/agents/agent.executor.js';
 import { AiSkillsService } from '../src/ai/ai-skills.service.js';
 import type { Principal } from '../src/auth/principal.js';
@@ -53,6 +62,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await db.mcpToolCall.deleteMany({ where: { workspaceId } });
   await db.memoryBank.deleteMany({ where: { workspaceId } });
   await db.skillRevision.deleteMany({ where: { workspaceId } });
   await db.personalSkill.deleteMany({ where: { workspaceId } });
@@ -274,4 +284,113 @@ it('refreshes background guidance in a separate skill service and records only t
   await db.project.update({ where: { id: projectId }, data: { restricted: false } });
   await skills.update(skillId!, { enabled: false });
   expect(await task()).toEqual(empty);
+});
+
+// Exercise the same synchronous session retain sent by the CLI. Only model and vector I/O are simulated here.
+async function claudeProcedure() {
+  const banks = new MemoryBanksService(db, access, audit as never, {} as never);
+  const graph = { memoryIndexReady: async () => true, upsertMemoryUnits: vi.fn(), deleteMemoryUnits: async () => undefined };
+  const retain = new MemoryRetainService(db, graph as never, { embedBatch: async () => [[1]] } as never,
+    { resolve: async () => ({ enabled: false }) } as never, {} as never, {} as never,
+    { invalidateFacts: async () => [], addScopeMemberships: vi.fn(), deleteBareObservations: async () => [] } as never, reviews);
+  const runtime = new MemoryRuntimeService(auth, features, permissions, access, {} as never, banks, {} as never, retain, config);
+  const intake = new MemoryIntakeService(banks, retain, worker, { check: vi.fn() } as never, config, runtime);
+  const key = await db.apiKey.findFirstOrThrow({ where: { workspaceId } });
+  const principal = { ...owner, apiKey: { id: key.id, scope: 'capture' as const, workspaceId } };
+  const caller = { workspaceId, principal, scope: scopeFor(owner) };
+  const shared = { agentKey, projectId, shareWithProject: true, skillLearning: 'propose' as const };
+  const content = 'Check the schema. Run the import. Row counts match.';
+  await expect(intake.retain(caller, shared, { items: [{ content, document_id: 'session:claude-code:private' }] })).rejects.toThrow();
+  await intake.retain(caller, { ...shared, skillLearning: 'off' }, { items: [{ content }] });
+  expect(await db.memoryOperation.count({ where: { workspaceId } })).toBe(0);
+  await intake.retain(caller, shared, { items: [{ content, document_id: 'claude-code-import' }] });
+  const op = await db.memoryOperation.findFirstOrThrow({ where: { workspaceId, status: 'queued' } });
+  expect(op.payload).toMatchObject({ kind: 'project-session', mode: 'propose', projectId });
+  const unit = await db.memoryUnit.findFirstOrThrow({ where: { workspaceId, documentId: 'claude-code-import' } });
+  chat.mockResolvedValueOnce(JSON.stringify({
+    action: 'create', name: 'Import guide', applicability: 'Before importing records', steps: ['Check the schema', 'Run the import'],
+    verification: 'Row counts match', pitfalls: ['Stale schema'], rationale: 'Check the source first', evidenceIds: [unit.id],
+  }));
+  await worker.run(op.id);
+  return db.skillProposal.findUniqueOrThrow({ where: { operationId: op.id } });
+}
+
+it('delivers an opted-in Claude Code project procedure to fresh Codex and Claude Code clients only while authorized', async ({ onTestFinished }) => {
+  const proposal = await claudeProcedure();
+  expect(proposal).toMatchObject({ projectId, ownerId: null, auto: false });
+  await expect(api.review(owner, proposal.id, 'approve', 0)).rejects.toThrow(ForbiddenException);
+  const analytics = new AnalyticsRecorder(db, { get: (name: string) => name === 'ANALYTICS_ENABLED' ? true : 'test' } as never);
+  const writes: Promise<void>[] = [];
+  const denied = new Set<string>();
+  const connect = async (name: string, user = owner, projectIds = [projectId]) => {
+    const mcp = new McpService(...([] as unknown as ConstructorParameters<typeof McpService>));
+    Object.assign(mcp, {
+      skills: new AiSkillsService(db, config), aiReadable: { enabled: () => false },
+      access: { workspaceExists: async () => workspaceId, requireRole: vi.fn() },
+      permissions: { scopeFor: () => ({ ...scopeFor(user), denied }) },
+      analytics: { toolCall: (...args: Parameters<AnalyticsRecorder['toolCall']>) => writes.push(analytics.toolCall(...args)) },
+    });
+    const { server } = mcp.buildServer({ ...user, mode: 'api-key', apiKey: {
+      id: randomUUID(), workspaceId, scope: 'read', toolsets: ['agents'], projectIds,
+    } });
+    const [remote, local] = InMemoryTransport.createLinkedPair();
+    await server.connect(remote);
+    const client = new Client({ name, version: '1' });
+    await client.connect(local);
+    onTestFinished(() => client.close());
+    const call = (tool: string, args: object) => client.callTool({ name: tool, arguments: { workspaceId, projectId, ...args } });
+    return {
+      async list(includePersonal = false) {
+        const response = await call('knowledge_list_skills', { includePersonal });
+        expect(response.isError).toBeFalsy();
+        return readPageText((response.content as { text: string }[])[0]!.text);
+      },
+      load: (id: string, version: string, includePersonal = false) => call('knowledge_load_skill', { id, version, includePersonal }),
+    };
+  };
+  const claude = await connect('claude-code');
+  expect(await claude.list()).toEqual({ skills: [] });
+  const approved = await api.review(admin, proposal.id, 'approve', 0);
+  const id = approved.skillId!;
+  const original = (await api.history(admin, id)).revisions[0]!;
+  const codex = await connect('codex');
+  const listing = await codex.list();
+  expect(listing).toMatchObject({ skills: [{
+    id, version: original.revision, audience: 'project', projectId, applicability: 'Before importing records',
+  }] });
+  expect(JSON.stringify(listing)).not.toContain('Run the import');
+  for (const client of [codex, claude]) {
+    const result = await client.load(id, original.revision);
+    expect(result.isError).toBeFalsy();
+    expect(JSON.stringify(result.content)).toContain('Run the import');
+  }
+  const edited = await skills.update(id, { instructions: 'Count rows first' });
+  const restored = await api.rollback(admin, id, original.id, edited.updatedAt);
+  expect((await codex.load(id, edited.updatedAt)).isError).toBe(true);
+  expect((await codex.load(id, original.revision)).isError).toBe(true);
+  expect(await codex.list()).toMatchObject({ skills: [{ id, version: restored.currentRevision }] });
+  expect(JSON.stringify((await codex.load(id, restored.currentRevision)).content)).toContain('Run the import');
+  const pinned = await connect('codex', owner, [randomUUID()]);
+  expect(await pinned.list()).toEqual({ skills: [] });
+  expect((await pinned.load(id, restored.currentRevision)).isError).toBe(true);
+  await db.project.update({ where: { id: projectId }, data: { restricted: true } });
+  denied.add(projectId);
+  expect(await codex.list()).toEqual({ skills: [] });
+  expect((await codex.load(id, restored.currentRevision)).isError).toBe(true);
+  denied.clear();
+  await skills.update(id, { enabled: false });
+  expect(await claude.list()).toEqual({ skills: [] });
+  expect((await claude.load(id, restored.currentRevision)).isError).toBe(true);
+  const own = await db.personalSkill.create({ data: { workspaceId, ownerId: owner.userId, name: 'Private', instructions: 'Owner only' } });
+  expect(await codex.list()).toEqual({ skills: [] });
+  expect(await codex.list(true)).toMatchObject({ skills: [{ id: own.id, audience: 'personal' }] });
+  const other = await connect('codex', admin);
+  expect(await other.list(true)).toEqual({ skills: [] });
+  expect((await other.load(own.id, own.updatedAt.toISOString(), true)).isError).toBe(true);
+  await Promise.all(writes);
+  const events = await db.mcpToolCall.findMany({ where: { workspaceId } });
+  const uses = events.filter(event => event.skillId);
+  expect(uses.map(event => event.skillVersion?.toISOString()).sort()).toEqual([original.revision, original.revision, restored.currentRevision]);
+  expect(uses.every(event => event.ok && event.tool === 'knowledge_load_skill' && event.skillId === id)).toBe(true);
+  expect(events.some(event => event.tool === 'knowledge_list_skills' && !event.skillVersion)).toBe(true);
 });

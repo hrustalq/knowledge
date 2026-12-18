@@ -16,7 +16,9 @@ import { readStyleRules } from '../agents/lint.js';
 import type { Env } from '../config/env.js';
 import { t } from '../i18n/t.js';
 
-type TurnSkill = Pick<AiSkill, 'id' | 'projectId' | 'updatedAt' | 'name' | 'description' | 'instructions' | 'triggers'> & { ownerId?: string };
+type SkillContext = { scope: AccessScope; projectId?: string | null; privateTurn?: boolean };
+
+type TurnSkill = Pick<AiSkill, 'id' | 'projectId' | 'updatedAt' | 'name' | 'description' | 'instructions' | 'triggers' | 'source' | 'blueprintId'> & { ownerId?: string };
 
 function personalSummary(row: PersonalSkill): AiSkillSummary {
   return {
@@ -282,6 +284,27 @@ export class AiSkillsService {
     await this.prisma.aiSkill.delete({ where: { id } });
   }
 
+  async activeSkills(
+    workspaceId: string,
+    context?: SkillContext,
+  ): Promise<TurnSkill[]> {
+    // A worker cannot observe invalidation in the API process. Read only the
+    // live columns for this audience once per turn (once per run in the ledger).
+    if (context && context.scope.workspaceId !== workspaceId) return [];
+    const projectId = context?.projectId;
+    const project = context && projectId && (await this.visibleProjects(context.scope, [projectId])).has(projectId)
+      ? await projectScope(this.prisma, projectId) : null;
+    const enabled: TurnSkill[] = shadowByScope(await this.prisma.aiSkill.findMany({
+      where: { workspaceId, kind: 'skill', enabled: true, ...scopeWhere(project), ...(!project && { projectId: null }) },
+      select: { id: true, projectId: true, blueprintId: true, source: true, updatedAt: true, name: true, description: true, instructions: true, triggers: true },
+      orderBy: { name: 'asc' },
+    }));
+    if (context?.privateTurn) {
+      for (const row of await this.personalSkills(context.scope)) enabled.push({ ...row, source: 'generated', blueprintId: null, projectId: null, description: '', triggers: [row.name] });
+    }
+    return enabled;
+  }
+
   /**
    * The skills that apply to one turn: explicit picks first (the user asked
    * for them, so they win the budget), then trigger matches against the
@@ -292,22 +315,9 @@ export class AiSkillsService {
     workspaceId: string,
     message: string,
     skillIds?: string[],
-    context?: { scope: AccessScope; projectId?: string | null; privateTurn?: boolean },
+    context?: SkillContext,
   ): Promise<TurnSkill[]> {
-    // A worker cannot observe invalidation in the API process. Read only the
-    // live columns for this audience once per turn (once per run in the ledger).
-    if (context && context.scope.workspaceId !== workspaceId) return [];
-    const projectId = context?.projectId;
-    const project = context && projectId && (await this.visibleProjects(context.scope, [projectId])).has(projectId)
-      ? await projectScope(this.prisma, projectId) : null;
-    const enabled: TurnSkill[] = shadowByScope(await this.prisma.aiSkill.findMany({
-      where: { workspaceId, kind: 'skill', enabled: true, ...scopeWhere(project), ...(!project && { projectId: null }) },
-      select: { id: true, projectId: true, blueprintId: true, updatedAt: true, name: true, description: true, instructions: true, triggers: true },
-      orderBy: { name: 'asc' },
-    }));
-    if (context?.privateTurn) {
-      for (const row of await this.personalSkills(context.scope)) enabled.push({ ...row, projectId: null, description: '', triggers: [row.name] });
-    }
+    const enabled = await this.activeSkills(workspaceId, context);
     if (enabled.length === 0) return [];
 
     const picked = new Set(skillIds ?? []);

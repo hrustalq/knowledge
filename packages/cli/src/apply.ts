@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { LedgerEntry } from './config.js';
@@ -33,14 +34,21 @@ function readIfPresent(file: string): string | null {
   }
 }
 
+export function skillHash(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
 /** Compare one planned change with the filesystem, without writing anything. */
-export function planChange(change: PlannedChange, force: boolean): ChangeResult {
+export function planChange(change: PlannedChange, force: boolean, previousHash?: string): ChangeResult {
   const existing = readIfPresent(change.absPath);
   if (change.action === 'write') {
     if (existing === null) return { ...change, kind: 'add', desired: change.content };
     if (existing === change.content) return { ...change, kind: 'unchanged', desired: change.content };
     if (change.marker && !existing.includes(change.marker) && !force) {
       return { ...change, kind: 'skipped', reason: 'exists-not-ours' };
+    }
+    if (change.part === 'skills' && !force && previousHash !== skillHash(existing)) {
+      return { ...change, kind: 'skipped', reason: previousHash ? 'locally-edited' : 'unverified-skill' };
     }
     return { ...change, kind: 'replace', desired: change.content };
   }
@@ -63,7 +71,7 @@ function writeFile(change: PlannedChange, text: string): void {
 
 /** Apply a planned change (a no-op when unchanged or skipped, and never in `--dry-run`). */
 export function applyChange(result: ChangeResult, opts: ApplyOptions): void {
-  if (opts.dryRun) return;
+  if (opts.dryRun || result.kind === 'skipped') return;
   if (result.kind === 'add' || result.kind === 'replace') writeFile(result, result.desired ?? result.content);
   if (!result.repoRoot) return;
   // Per-user generated files inside a repository stay out of `git status` and out of `.gitignore`.
@@ -90,6 +98,7 @@ export function ledgerEntry(result: ChangeResult, opts: ApplyOptions): LedgerEnt
     action: result.action,
     marker: result.marker,
     skillStamp: result.skillStamp,
+    ...(result.part === 'skills' && { skillHash: skillHash(result.content) }),
     kitVersion: result.kitVersion,
     cliVersion: opts.cliVersion,
     writtenAt: (opts.now ?? (() => new Date().toISOString()))(),
@@ -98,16 +107,12 @@ export function ledgerEntry(result: ChangeResult, opts: ApplyOptions): LedgerEnt
 
 /** Replace the ledger rows of this profile for the files this run owns. */
 export function mergeLedger(existing: readonly LedgerEntry[], results: readonly ChangeResult[], opts: ApplyOptions): LedgerEntry[] {
-  const owned = new Set(results.filter((r) => r.kind !== 'skipped').map((r) => keyOf(r)));
+  const owned = new Set(results.filter((r) => r.kind !== 'skipped').map(entryKey));
   const kept = existing.filter((e) => e.profile !== opts.profile || !owned.has(entryKey(e)));
   const added = results.map((r) => ledgerEntry(r, opts)).filter((e): e is LedgerEntry => e !== null);
   return [...kept, ...added];
 }
 
-export function entryKey(entry: LedgerEntry): string {
+export function entryKey(entry: LedgerEntry | PlannedChange): string {
   return `${entry.harness}\u0000${entry.part}\u0000${entry.scope}\u0000${entry.path}\u0000${entry.repoRoot ?? ''}`;
-}
-
-function keyOf(change: PlannedChange): string {
-  return `${change.harness}\u0000${change.part}\u0000${change.scope}\u0000${change.path}\u0000${change.repoRoot ?? ''}`;
 }

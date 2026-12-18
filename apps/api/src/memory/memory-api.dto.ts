@@ -342,7 +342,7 @@ export class MemorySessionRetainDto extends IntersectionType(MemorySessionDto, M
   @IsBoolean()
   shareWithProject?: boolean;
 
-  @ApiPropertyOptional({ enum: SKILL_LEARNING_MODES, description: 'Opt one private synchronous session digest into review under the agent policy. Defaults to off.' })
+  @ApiPropertyOptional({ enum: SKILL_LEARNING_MODES, description: 'Opt one synchronous session digest into private review. With shareWithProject, propose requests admin review of one standalone procedure. Defaults to off.' })
   @IsOptional()
   @IsIn(SKILL_LEARNING_MODES)
   skillLearning?: SkillLearningMode;

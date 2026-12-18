@@ -28,6 +28,7 @@ import { ConnectorWorkItemsService } from '../connectors/connector-work-items.se
 import { RepoWikiService } from '../connectors/repo-wiki.service.js';
 import { WorkflowsService } from '../workflows/workflows.service.js';
 import { AgentRegistryService } from '../agents/agent-registry.service.js';
+import { AiSkillsService } from '../ai/ai-skills.service.js';
 import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { AccessService } from '../auth/access.service.js';
 import { FeaturesService } from '../auth/features.service.js';
@@ -151,6 +152,7 @@ export class McpServices {
     readonly memoryReflect: MemoryReflectService,
     readonly memoryRate: MemoryRateService,
     readonly memoryWeb: MemoryWebService,
+    readonly skills: AiSkillsService,
   ) {}
 
   webUrl(): string {

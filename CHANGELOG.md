@@ -46,6 +46,10 @@ in the pull request that introduces them — see
 - Background agents can use approved project skills and match triggers in
   the run note. Assistant turns and runs pick up skill changes immediately.
   Personal skills stay in the owner’s private chats. (#1835)
+- Claude Code and Codex can discover and load approved procedures over MCP.
+  Each load checks the current version and access. Use `--propose-skill`
+  with `--share-with-project` to request admin review of a standalone
+  procedure. CLI setup and uninstall preserve edited playbooks. (#1836)
 
 ### Fixed
 
@@ -57,6 +61,12 @@ in the pull request that introduces them — see
   earlier decisions intact when a transcript has no usable messages. (#1828)
 
 ### Operations
+
+- Apply the MCP skill usage migration before updating the API. It adds
+  two nullable analytics columns that older images can ignore. Run
+  `knowledge install` and `knowledge doctor` to refresh client guidance.
+  Back up and move aside older playbooks marked `unverified-skill` before
+  reinstalling. (#1836)
 
 - Apply the skill proposal migration before updating the API and worker.
   It adds three tables and allows generated skills alongside manual and

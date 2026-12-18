@@ -29,6 +29,7 @@ const FLAGS: Record<string, FlagKind> = {
   // memory (#1783), memory hooks and `memory import|revoke`
   memory: 'string',
   bank: 'string',
+  'propose-skill': 'boolean',
   'share-with-project': 'boolean',
   query: 'string',
   before: 'string',
@@ -98,6 +99,7 @@ export interface Flags {
   version?: boolean;
   memory?: string;
   bank?: string;
+  proposeSkill?: boolean;
   shareWithProject?: boolean;
   query?: string;
   before?: string;

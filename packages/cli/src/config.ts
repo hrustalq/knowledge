@@ -70,6 +70,7 @@ export interface LedgerEntry {
   /** What proves the file (or the entry in it) is ours: a skill marker, the MCP server name, the hook file name. */
   marker: string | null;
   skillStamp: string | null;
+  skillHash?: string;
   kitVersion: number | null;
   cliVersion: string;
   writtenAt: string;

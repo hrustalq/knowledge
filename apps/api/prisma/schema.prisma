@@ -4930,17 +4930,20 @@ model SearchQuery {
 
 /// One MCP tool invocation, HTTP or stdio.
 model McpToolCall {
-  id          String   @id @default(uuid()) @db.Uuid
+  id           String    @id @default(uuid()) @db.Uuid
   /// Null when the tool takes no workspace (whoami) or names it some other way.
-  workspaceId String?  @map("workspace_id") @db.Uuid
-  tool        String
-  ok          Boolean
+  workspaceId  String?   @map("workspace_id") @db.Uuid
+  /// Only a successful knowledge_load_skill records the delivered revision.
+  skillId      String?   @map("skill_id") @db.Uuid
+  skillVersion DateTime? @map("skill_version") @db.Timestamptz
+  tool         String
+  ok           Boolean
   /// The thrown error's class name, or `tool-error` for an isError result.
-  errorCode   String?  @map("error_code")
-  readerKey   String?  @map("reader_key")
-  apiKeyId    String?  @map("api_key_id") @db.Uuid
-  durationMs  Int      @map("duration_ms")
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  errorCode    String?   @map("error_code")
+  readerKey    String?   @map("reader_key")
+  apiKeyId     String?   @map("api_key_id") @db.Uuid
+  durationMs   Int       @map("duration_ms")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([workspaceId, createdAt])
   @@index([apiKeyId, createdAt])

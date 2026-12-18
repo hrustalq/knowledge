@@ -184,7 +184,7 @@ export class SkillProposalsService {
       }
     }
     if (ownerId) return this.prisma.personalSkill.create({ data: { workspaceId, ownerId, name, instructions } });
-    if (result.kind !== 'agent-run' || row.projectId !== result.projectId) conflict();
+    if ((result.kind !== 'agent-run' && result.kind !== 'project-session') || row.projectId !== result.projectId) conflict();
     return this.prisma.aiSkill.create({ data: {
       workspaceId, projectId: row.projectId, name, instructions, source: 'generated',
       description: '', createdBy: actorId, triggers: [name],

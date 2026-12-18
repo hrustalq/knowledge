@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { AI_SKILL_INSTRUCTIONS_MAX, type SkillHistoryResponse, type SkillProposalSummary, type SkillRevisionSummary } from '@knowledge/contracts';
-import type { AiSkill, PersonalSkill, Prisma, SkillProposal } from '@prisma/client';
+import { AI_SKILL_INSTRUCTIONS_MAX, type SkillCuration, type SkillCurationAction, type SkillHistoryResponse, type SkillProposalSummary, type SkillRevisionSummary } from '@knowledge/contracts';
+import { DAY, EMPTY_USAGE, flagFor, overlapWith, skillUsage, type LiveSkill as Live } from './skill-curation.js';
+import type { Prisma, SkillProposal } from '@prisma/client';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
 import { AuditService } from '../auth/audit.service.js';
 import type { Principal } from '../auth/principal.js';
@@ -14,7 +15,6 @@ import { SkillReviewService, type Candidate } from './skill-review.service.js';
 
 const include = { operation: { include: { bank: true } } } as const;
 type Proposal = Prisma.SkillProposalGetPayload<{ include: typeof include }>;
-type Live = AiSkill | PersonalSkill;
 type Decision = 'edit' | 'reject' | 'approve' | 'auto';
 
 function conflict(): never {
@@ -93,7 +93,7 @@ export class SkillProposalsService {
   private async target(row: SkillProposal, result: Candidate) {
     const { decision, projectId } = result;
     if (decision.action !== 'patch') return null;
-    const where = { id: decision.targetId, workspaceId: row.workspaceId, updatedAt: new Date(decision.baseRevision) };
+    const where = { curation: { not: 'archived' }, id: decision.targetId, workspaceId: row.workspaceId, updatedAt: new Date(decision.baseRevision) };
     if (decision.personal) {
       if (!row.ownerId) return null;
       return this.prisma.personalSkill.findFirst({ where: { ...where, ownerId: row.ownerId } });
@@ -175,7 +175,7 @@ export class SkillProposalsService {
         (decision.action === 'patch' && !decision.personal))) conflict();
     if (decision.action === 'patch') {
       const target = await this.target(row, result);
-      if (!target) conflict();
+      if (!target || (automatic && target.curation === 'pinned')) conflict();
       if (!ownerId || decision.personal) {
         const lines = target.instructions.split(/(\r?\n)/);
         if (lines.filter(line => line.trim() === decision.before).length !== 1) conflict();
@@ -197,35 +197,143 @@ export class SkillProposalsService {
     if (!skill) missing(id);
     const scope = await this.permissions.scopeFor(principal, skill.workspaceId);
     if ('projectId' in skill && skill.projectId && !(await this.skills.visibleProjects(scope, [skill.projectId])).size) missing(id);
-    return { skill, canRollback: canWrite(scope, 'ownerId' in skill) };
+    const canRollback = canWrite(scope, 'ownerId' in skill);
+    const canCurate = canRollback && ('ownerId' in skill || (skill.source === 'generated' && skill.enabled && !skill.sourceConnectorId));
+    return { skill, canRollback, canCurate };
   }
 
   async history(principal: Principal, id: string): Promise<SkillHistoryResponse> {
-    const { skill, canRollback } = await this.live(principal, id);
+    const { skill, canRollback, canCurate } = await this.live(principal, id);
     const rows = await this.prisma.skillRevision.findMany({
       where: { workspaceId: skill.workspaceId, skillId: id }, orderBy: { revision: 'desc' },
     });
+    const usage = await skillUsage(this.prisma, skill, new Date());
+    const currentRevision = skill.updatedAt.toISOString();
+    const current = rows.find(row => row.revision.toISOString() === currentRevision);
+    const eligible = canCurate && 'ownerId' in skill && current?.action === 'auto' && current.agentKey &&
+      (skill.autoArchive || await this.reviews.curationMode(skill.workspaceId, current.agentKey, skill.ownerId) === 'auto');
+    const overlap = skill.curation === 'overlap' ? await overlapWith(this.prisma, skill) : null;
     return {
-      currentRevision: skill.updatedAt.toISOString(), canRollback,
+      currentRevision, canRollback: canRollback && skill.curation !== 'archived',
+      canCurate,
+      curation: skill.curation as SkillCuration, overlapWith: overlap,
+      autoArchive: eligible && 'ownerId' in skill ? skill.autoArchive : null,
+      usage: usage.get(currentRevision) ?? EMPTY_USAGE,
       revisions: rows.map(({ id, revision, instructions, action, actorId, agentKey, proposalId, restoredFrom }) => ({
+        usage: usage.get(revision.toISOString()) ?? EMPTY_USAGE,
         id, revision: revision.toISOString(), instructions, action: action as SkillRevisionSummary['action'],
         actorId, agentKey, proposalId, restoredFrom,
       })),
     };
   }
 
+  /** The API's exclusive memory ticker visits a bounded slice per minute.
+   * The due time doubles as a claim across replicas. One flag per live skill. */
+  async curateDue(now = new Date(), workspaceId?: string) {
+    const where = {
+      workspaceId, curation: { notIn: ['archived', 'pinned'] },
+      OR: [{ reviewAfter: null }, { reviewAfter: { lte: now } }],
+    };
+    const orderBy = { reviewAfter: { sort: 'asc', nulls: 'first' } } as const;
+    const rows: Live[] = [
+      ...await this.prisma.personalSkill.findMany({ where, orderBy, take: 10 }),
+      ...await this.prisma.aiSkill.findMany({ where: {
+        ...where, kind: 'skill', source: 'generated', enabled: true, blueprintId: null, sourceConnectorId: null,
+      }, orderBy, take: 10 }),
+    ];
+    for (const skill of rows) {
+      await this.transaction(async () => {
+        const { id, workspaceId, updatedAt, curation } = skill;
+        const reviewAfter = new Date(now.getTime() + DAY);
+        if (!await this.setState(skill, curation, reviewAfter)) return;
+        const [current, previous] = await this.prisma.skillRevision.findMany({
+          where: { workspaceId, skillId: id }, orderBy: { revision: 'desc' }, take: 2,
+        });
+        // A manual edit retires the generated base. Never infer consent from its name.
+        if (!current?.agentKey || current.revision.getTime() !== updatedAt.getTime()) return;
+        const mode = await this.reviews.curationMode(workspaceId, current.agentKey, 'ownerId' in skill ? skill.ownerId : null);
+        let flag: SkillCuration = 'active';
+        if (mode !== 'off') {
+          const usage = await skillUsage(this.prisma, skill, now);
+          flag = flagFor(now, updatedAt, usage.get(updatedAt.toISOString()) ?? EMPTY_USAGE,
+            previous && usage.get(previous.revision.toISOString())) ??
+            (await overlapWith(this.prisma, skill) ? 'overlap' : 'active');
+          if (flag === 'stale' && mode === 'auto' && current.action === 'auto' && 'ownerId' in skill && skill.autoArchive) {
+            await this.archive(skill, 'auto-archive', skill.ownerId);
+            return;
+          }
+        }
+        if (flag !== curation) await this.setState({ ...skill, reviewAfter }, flag, reviewAfter);
+      });
+    }
+  }
+
+  private async setState(skill: Live, curation: string, reviewAfter: Date | null, autoArchive?: boolean) {
+    const { id, workspaceId, updatedAt } = skill;
+    const where = { id, workspaceId, updatedAt, curation: skill.curation, reviewAfter: skill.reviewAfter };
+    // Prisma's @updatedAt names the instruction version. A review is not an edit.
+    const data = { updatedAt, curation, reviewAfter };
+    const result = 'ownerId' in skill
+      ? await this.prisma.personalSkill.updateMany({ where: { ...where, ownerId: skill.ownerId, autoArchive: skill.autoArchive },
+        data: { ...data, autoArchive } })
+      : await this.prisma.aiSkill.updateMany({ where: { ...where, source: 'generated', projectId: skill.projectId }, data });
+    return result.count;
+  }
+
+  async curate(principal: Principal, id: string, baseRevision: string, action: SkillCurationAction) {
+    await this.transaction(async () => {
+      const { skill, canRollback, canCurate } = await this.live(principal, id);
+      if (!canRollback) throw new ForbiddenException();
+      const personal = 'ownerId' in skill;
+      if (!canCurate) conflict();
+      if (skill.updatedAt.toISOString() !== baseRevision || (skill.curation === 'archived') !== (action === 'restore')) conflict();
+      if ((skill.curation === 'pinned') !== (action === 'unpin')) conflict();
+      if (action === 'archive' || action === 'restore') return this.archive(skill, action, principal.userId);
+      let autoArchive: boolean | undefined;
+      if (action === 'opt-in' || action === 'opt-out') {
+        if (!personal) conflict();
+        const current = await this.prisma.skillRevision.findFirst({
+          where: { skillId: id, workspaceId: skill.workspaceId, revision: skill.updatedAt, action: 'auto' },
+        });
+        if (!current?.agentKey) conflict();
+        autoArchive = action === 'opt-in';
+        if (autoArchive && await this.reviews.curationMode(skill.workspaceId, current.agentKey, skill.ownerId) !== 'auto') conflict();
+      }
+      let state = 'active';
+      if (autoArchive !== undefined) state = skill.curation;
+      if (action === 'pin') {
+        state = 'pinned';
+        autoArchive = false;
+      }
+      const next = action === 'keep' ? new Date(Date.now() + 90 * DAY) : null;
+      if (!await this.setState(skill, state, next, autoArchive)) conflict();
+      await this.record(skill.workspaceId, principal.userId, action, personal ? null : id);
+    });
+    return this.history(principal, id);
+  }
+
+  private async archive(skill: Live, action: 'archive' | 'auto-archive' | 'restore', actorId: string) {
+    const { id, workspaceId, updatedAt, instructions } = skill;
+    const { updatedAt: revision } = await this.replace(skill, instructions, action === 'restore' ? 'active' : 'archived');
+    const base = await this.prisma.skillRevision.findUniqueOrThrow({ where: { skillId_revision: { skillId: id, revision: updatedAt } } });
+    await this.prisma.skillRevision.create({ data: {
+      workspaceId, skillId: id, revision, instructions, actorId, action, agentKey: base.agentKey, restoredFrom: base.id,
+    } });
+    await this.record(workspaceId, actorId, action, 'ownerId' in skill ? null : id);
+  }
+
   async rollback(principal: Principal, id: string, revisionId: string, baseRevision: string) {
     await this.transaction(async () => {
       const { skill, canRollback } = await this.live(principal, id);
       if (!canRollback) throw new ForbiddenException();
-      if (skill.updatedAt.toISOString() !== baseRevision) conflict();
+      if (skill.curation === 'archived' || skill.updatedAt.toISOString() !== baseRevision) conflict();
       const { workspaceId } = skill;
       const version = await this.prisma.skillRevision.findFirst({ where: { id: revisionId, workspaceId, skillId: id } });
       if (!version) missing(revisionId);
       const live = await this.replace(skill, version.instructions);
       await this.prisma.skillRevision.create({ data: {
         workspaceId, skillId: id, revision: live.updatedAt, instructions: live.instructions,
-        actorId: principal.userId, action: 'rollback', restoredFrom: revisionId,
+        actorId: principal.userId, action: 'rollback', restoredFrom: revisionId, agentKey: version.agentKey,
       } });
       await this.record(workspaceId, principal.userId, 'rollback', 'ownerId' in skill ? null : id);
     });
@@ -234,13 +342,16 @@ export class SkillProposalsService {
 
   /** Save a previously unversioned manual base and compare-and-swap the live
    * text in the same transaction. Even rapid consecutive writes get distinct revisions. */
-  private async replace(skill: Live, instructions: string) {
+  private async replace(skill: Live, instructions: string, transition?: 'active' | 'archived') {
     const { id, workspaceId, updatedAt } = skill;
-    if (instructions.length > AI_SKILL_INSTRUCTIONS_MAX || instructions === skill.instructions) conflict();
-    const where = { id, workspaceId, updatedAt, instructions: skill.instructions };
-    const data = { instructions, updatedAt: new Date(Math.max(Date.now(), updatedAt.getTime() + 1)) };
+    if (!transition && (instructions.length > AI_SKILL_INSTRUCTIONS_MAX || instructions === skill.instructions)) conflict();
+    const where = { id, workspaceId, updatedAt, instructions: skill.instructions, curation: skill.curation };
+    const data = {
+      instructions, curation: transition ?? (skill.curation === 'pinned' ? 'pinned' : 'active'),
+      reviewAfter: null, updatedAt: new Date(Math.max(Date.now(), updatedAt.getTime() + 1)),
+    };
     const changed = 'ownerId' in skill
-      ? await this.prisma.personalSkill.updateMany({ where: { ...where, ownerId: skill.ownerId }, data })
+      ? await this.prisma.personalSkill.updateMany({ where: { ...where, ownerId: skill.ownerId, autoArchive: skill.autoArchive }, data: { ...data, autoArchive: false } })
       : await this.prisma.aiSkill.updateMany({ where: { ...where, kind: 'skill', source: skill.source, projectId: skill.projectId }, data });
     if (!changed.count) conflict();
     await this.prisma.skillRevision.createMany({ skipDuplicates: true, data: [{

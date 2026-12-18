@@ -58,6 +58,13 @@ export class SkillReviewService {
     const grant = await this.authorize(bank, createdBy, payload);
     if (!grant) return;
     payload.mode = grant.mode;
+    // Keep references on the authorized reply. Review operations expire independently.
+    if (payload.kind === 'assistant-turn' && (payload.signals.skills.length || payload.signals.correctionOf)) {
+      await this.prisma.assistantMessage.updateMany({
+        where: { id: payload.sourceId, role: 'assistant', thread: { workspaceId, createdBy, shares: { none: {} } } },
+        data: { skillSignals: payload.signals },
+      });
+    }
     const created = await withSubjectLock(this.prisma, `memory-bank:${bankId}`, async () => {
       // Retain replaces a document under this lock. A slower Stop must not restore obsolete ids.
       if (!(await this.live(bank, createdBy, payload))) return false;
@@ -158,21 +165,39 @@ export class SkillReviewService {
     }) === review.unitIds.length;
   }
 
+  private async learningPolicy(workspaceId: string, key: string, shared: boolean) {
+    const agent = await this.prisma.aiAgent.findUnique({
+      where: { workspaceId_key: { workspaceId, key } }, select: { enabled: true, memoryPolicy: true },
+    });
+    const policy = resolveAgentMemoryPolicy(agent?.memoryPolicy);
+    const retention = shared ? policy.project : policy.personal;
+    if (!agent?.enabled || policy.skillLearning === 'off' || retention === 'off' ||
+        (await this.features.offEverywhere([workspaceId])).includes('memory')) return null;
+    return { skillLearning: policy.skillLearning, retention };
+  }
+
+  async curationMode(workspaceId: string, key: string, ownerId: string | null) {
+    const policy = await this.learningPolicy(workspaceId, key, !ownerId);
+    if (!policy) return 'off';
+    if (!ownerId) return 'propose';
+    try {
+      const principal = await this.auth.principalFor(ownerId, 'en');
+      await this.auth.requireRole(principal, workspaceId, 'editor');
+      return policy.skillLearning;
+    } catch (error) {
+      if (error instanceof HttpException && error.getStatus() < 500) return 'off';
+      throw error;
+    }
+  }
+
   /** Re-read policy, grant, source and audience on both sides of the queue. */
   private async authorize(bank: MemoryBank, userId: string, review: Review) {
     const { workspaceId } = bank;
     const { agentKey, kind, projectId, sourceId } = review;
     const shared = kind === 'agent-run' || kind === 'project-session';
     const external = kind === 'session' || kind === 'project-session';
-    const agent = await this.prisma.aiAgent.findUnique({
-      where: { workspaceId_key: { workspaceId, key: agentKey } }, select: { enabled: true, memoryPolicy: true },
-    });
-    const policy = resolveAgentMemoryPolicy(agent?.memoryPolicy);
-    if (!agent?.enabled || policy.skillLearning === 'off' || review.mode === 'off') return null;
-    const retention = shared ? policy.project : policy.personal;
-    if (retention === 'off' || (retention === 'durable' && !review.durableOnly)) return null;
-    // Read through the workspace switch cache so a different process's revocation wins.
-    if ((await this.features.offEverywhere([workspaceId])).includes('memory')) return null;
+    const policy = await this.learningPolicy(workspaceId, agentKey, shared);
+    if (!policy || review.mode === 'off' || (policy.retention === 'durable' && !review.durableOnly)) return null;
     const principal = { ...await this.auth.principalFor(userId, 'en') };
     const now = new Date();
     if (review.keyId) {

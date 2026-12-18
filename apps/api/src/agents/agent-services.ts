@@ -8,7 +8,8 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { AgentRun } from '@prisma/client';
+import { Prisma, type AgentRun } from '@prisma/client';
+import { isPrivateRun } from '../ai/run-privacy.js';
 import type {
   ChatCompletionFunctionTool,
   ChatCompletionMessageParam,
@@ -396,6 +397,9 @@ export class AgentServices {
     const ledger = this.ledgerOf(run);
     this.ledgers.delete(run.id);
     try {
+      const policy = agent.memoryPolicy;
+      const measure = ledger.skills?.length && policy && policy.project !== 'off' && policy.skillLearning !== 'off' &&
+        !isPrivateRun(run) && await this.memory?.learningEnabled(run.workspaceId).catch(() => false);
       await this.prisma.agentRun.updateMany({
         where: { id: run.id, status: 'running', attempt: run.attempt },
         data: {
@@ -403,6 +407,7 @@ export class AgentServices {
           model: agent.config.enabled ? agent.config.model || null : null,
           promptHash: promptHashOf(agent.instructions, ledger.trusted),
           learningIds: ledger.learningIds,
+          appliedSkills: measure ? ledger.skills : Prisma.DbNull,
         },
       });
     } catch (error) {

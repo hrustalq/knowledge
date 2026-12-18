@@ -3220,6 +3220,9 @@
         "approved": "Approved",
         "rejected": "Rejected",
         "base": "Original instructions",
+        "archive": "Archived",
+        "auto-archive": "Archived automatically",
+        "restore": "Reactivated",
         "rollback": "Restored"
       },
       "review": "Review",
@@ -3242,6 +3245,33 @@
       "evidence": "Supporting memories",
       "draft": "Proposed instructions",
       "history": "History",
+      "flag": {
+        "stale": "Inactive",
+        "regression": "Fewer accepted outcomes",
+        "overlap": "Similar steps",
+        "pinned": "Pinned",
+        "archived": "Archived"
+      },
+      "reason": {
+        "stale": "No recorded use for 90 days. Keep this version or archive it to stop loading it.",
+        "regression": "Acceptance fell by at least 20 percentage points from the previous version. Compare the outcomes below.",
+        "overlap": "At least 80% of steps match {name}. Consider combining the instructions and archiving the duplicate.",
+        "pinned": "Pinned skills skip automatic changes and review reminders.",
+        "archived": "This skill is hidden from chat, agent runs and connected clients. Reactivate it to use the same instructions again."
+      },
+      "actions": {
+        "keep": "Keep for 90 days",
+        "pin": "Pin",
+        "unpin": "Unpin",
+        "archive": "Archive",
+        "restore": "Reactivate",
+        "opt-in": "Auto-archive after 90 inactive days",
+        "opt-out": "Turn off auto-archive"
+      },
+      "unused": "No recorded uses for this version",
+      "usage": "Uses {uses} · Accepted {accepted} · Failed {failed} · Unknown {unknown} · Corrections {corrections}",
+      "lastUsed": "Last used {date}",
+      "peer": "another skill",
       "historyOf": "Version history for {name}",
       "restoreHint": "Open a version to preview it. Restoring adds a new version and keeps the full history.",
       "current": "Current",

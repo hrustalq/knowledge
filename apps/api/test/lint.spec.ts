@@ -137,6 +137,7 @@ function harness() {
   const matches = (row: Record<string, unknown>, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([key, value]) => {
       if (key === 'OR') return (value as Array<Record<string, unknown>>).some((w) => matches(row, w));
+      if (value && typeof value === 'object' && 'not' in value) return row[key] !== value.not;
       if (value && typeof value === 'object' && 'in' in value) return (value.in as unknown[]).includes(row[key]);
       return row[key] === value;
     });

@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common
 import { ApiOperation, ApiProperty, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { IsDateString, IsIn, IsInt, IsNotEmpty, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 import {
-  AI_SKILL_INSTRUCTIONS_MAX, type ListSkillProposalsResponse, type SkillHistoryResponse, type SkillProposalSummary,
+  AI_SKILL_INSTRUCTIONS_MAX, SKILL_CURATION_ACTIONS, type SkillCurationAction, type ListSkillProposalsResponse, type SkillHistoryResponse, type SkillProposalSummary,
 } from '@knowledge/contracts';
 import { Access, CurrentPrincipal, Policy } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
@@ -31,14 +31,22 @@ class DecideSkillProposalDto extends ProposalEditDto {
   decision!: 'approve' | 'reject';
 }
 
-class RollbackSkillDto {
-  @ApiProperty({ format: 'uuid' })
-  @IsUUID()
-  revisionId!: string;
-
+class SkillBaseDto {
   @ApiProperty({ format: 'date-time', description: 'Current revision displayed to the reviewer' })
   @IsDateString()
   baseRevision!: string;
+}
+
+class RollbackSkillDto extends SkillBaseDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  revisionId!: string;
+}
+
+class CurateSkillDto extends SkillBaseDto {
+  @ApiProperty({ enum: [...SKILL_CURATION_ACTIONS] })
+  @IsIn(SKILL_CURATION_ACTIONS)
+  action!: SkillCurationAction;
 }
 
 @ApiTags('ai')
@@ -86,6 +94,17 @@ export class SkillProposalsController {
   @ApiOperation({ summary: 'Instruction revisions and the current base for rollback' })
   skillHistory(@Param('id', ParseUuidPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<SkillHistoryResponse> {
     return this.proposals.history(principal, id);
+  }
+
+  @Post('skills/:id/curation')
+  @Access('editor', 'ai-skill')
+  @Policy('skill-rollback')
+  @Returns('SkillHistoryResponse')
+  @ApiOperation({ summary: 'Review, protect, archive or reactivate a generated skill' })
+  curateSkill(
+    @Param('id', ParseUuidPipe) id: string, @Body() dto: CurateSkillDto, @CurrentPrincipal() principal: Principal,
+  ): Promise<SkillHistoryResponse> {
+    return this.proposals.curate(principal, id, dto.baseRevision, dto.action);
   }
 
   @Post('skills/:id/rollback')

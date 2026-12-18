@@ -18,6 +18,7 @@ import { MemoryAccessService } from '../src/memory/memory-access.service.js';
 import { MemoryOperationsService } from '../src/memory/memory-operations.service.js';
 import { personalMemoryBankId, projectMemoryBankId } from '../src/memory/memory-reserved.js';
 import type { SessionSignals } from '../src/memory/session-evidence.js';
+import { DAY } from '../src/memory/skill-curation.js';
 import { SkillDraftService } from '../src/memory/skill-draft.service.js';
 import { SkillProposalsService } from '../src/memory/skill-proposals.service.js';
 import { SkillReviewService } from '../src/memory/skill-review.service.js';
@@ -62,6 +63,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await db.answerFeedback.deleteMany({ where: { workspaceId } });
+  await db.assistantMessage.deleteMany({ where: { thread: { workspaceId } } });
+  await db.assistantThread.deleteMany({ where: { workspaceId } });
   await db.mcpToolCall.deleteMany({ where: { workspaceId } });
   await db.memoryBank.deleteMany({ where: { workspaceId } });
   await db.skillRevision.deleteMany({ where: { workspaceId } });
@@ -142,8 +146,10 @@ it('auto-applies only owner drafts, patches the accepted version and rolls back 
   await sweep();
   const first = await db.personalSkill.findFirstOrThrow({ where: { workspaceId } });
   expect(await prompt()).toContain('Run the import');
+  await api.curate(owner, first.id, first.updatedAt.toISOString(), 'opt-in');
   await propose(false, first.id, '2. Run the import');
   await sweep();
+  expect((await api.history(owner, first.id)).autoArchive).toBe(false);
   expect(await prompt()).toContain('Validate every column');
   const history = await api.history(owner, first.id);
   expect(history.revisions.map(r => r.action)).toEqual(['auto', 'auto']);
@@ -216,6 +222,8 @@ it('requires an admin to patch workspace instructions and preserves their origin
   await api.review(admin, id, 'approve', 0);
   expect(await prompt()).toContain('Validate every column');
   const history = await api.history(admin, skill.id);
+  expect(history.canCurate).toBe(false);
+  await expect(api.curate(admin, skill.id, history.currentRevision, 'archive')).rejects.toThrow(ConflictException);
   await api.rollback(admin, skill.id, history.revisions[1]!.id, history.currentRevision);
   expect(await prompt()).toContain('Run the import');
 });
@@ -233,7 +241,7 @@ it('downgrades auto to manual review when policy narrows before the next API tic
 });
 
 it('refreshes background guidance in a separate skill service and records only the revision rendered for that run', async () => {
-  const agent = { key: agentKey, instructions: '', config: { enabled: true }, skillIds: [] as string[] };
+  const agent = { key: agentKey, memoryPolicy: { skillLearning: 'propose', project: 'all' }, instructions: '', config: { enabled: true }, skillIds: [] as string[] };
   const remember = vi.fn(async (_input: { signals: SessionSignals }) => undefined);
   const executor = new AgentExecutor(...([] as unknown as ConstructorParameters<typeof AgentExecutor>));
   const audienceScope = vi.fn(async scope => clampToAudience(scope, [projectId], new Set()));
@@ -241,7 +249,7 @@ it('refreshes background guidance in a separate skill service and records only t
   Object.assign(executor, {
     prisma: db, skills: new AiSkillsService(db, config), permissions: { scopeFor, audienceScope },
     learnings: { promptFor: () => ({ prompt: '', learningIds: [] }), dismissedPrompt: () => '' },
-    memory: { remember },
+    memory: { remember, learningEnabled: async () => true },
     dispatch: async (run: AgentRun) => {
       rendered = await executor.guidance(run, agent as never);
       return { summary: 'done', findings: [] };
@@ -254,6 +262,8 @@ it('refreshes background guidance in a separate skill service and records only t
     } });
     await executor.run(run, agent as never, admin, vi.fn());
     const [{ signals }] = remember.mock.lastCall!;
+    const recorded = await db.agentRun.update({ where: { id: run.id }, data: { status: 'succeeded' } });
+    expect(recorded.appliedSkills ?? []).toEqual(signals.skills);
     return { rendered, skills: signals.skills };
   };
   const empty = { rendered: '', skills: [] };
@@ -364,12 +374,31 @@ it('delivers an opted-in Claude Code project procedure to fresh Codex and Claude
     expect(result.isError).toBeFalsy();
     expect(JSON.stringify(result.content)).toContain('Run the import');
   }
+  await Promise.all(writes);
+  expect((await api.history(admin, id)).usage).toMatchObject({ uses: 2, unknown: 2, failed: 0 });
+  await db.agentRun.create({ data: {
+    workspaceId, projectId, agentKey, createdBy: owner.userId, status: 'succeeded',
+    appliedSkills: [{ id, version: original.revision, projectId }], findings: [{ dismissedAt: new Date().toISOString() }, {}],
+  } });
+  expect((await api.history(admin, id)).usage).toMatchObject({ uses: 3, unknown: 2, failed: 1 });
+  await expect(api.curate(admin, id, original.revision, 'opt-in')).rejects.toThrow(ConflictException);
   const edited = await skills.update(id, { instructions: 'Count rows first' });
   const restored = await api.rollback(admin, id, original.id, edited.updatedAt);
   expect((await codex.load(id, edited.updatedAt)).isError).toBe(true);
   expect((await codex.load(id, original.revision)).isError).toBe(true);
   expect(await codex.list()).toMatchObject({ skills: [{ id, version: restored.currentRevision }] });
   expect(JSON.stringify((await codex.load(id, restored.currentRevision)).content)).toContain('Run the import');
+  await expect(api.curate(owner, id, restored.currentRevision, 'archive')).rejects.toThrow(ForbiddenException);
+  const archived = await api.curate(admin, id, restored.currentRevision, 'archive');
+  expect(await prompt()).toBe('');
+  expect(await codex.list()).toEqual({ skills: [] });
+  expect((await claude.load(id, archived.currentRevision)).isError).toBe(true);
+  await expect(api.curate(admin, id, restored.currentRevision, 'restore')).rejects.toThrow(ConflictException);
+  const live = await api.curate(admin, id, archived.currentRevision, 'restore');
+  expect(live.revisions[0]).toMatchObject({ action: 'restore', actorId: admin.userId, instructions: original.instructions });
+  expect(await prompt()).toContain('Run the import');
+  expect(await codex.list()).toMatchObject({ skills: [{ id, version: live.currentRevision }] });
+  expect((await codex.load(id, restored.currentRevision)).isError).toBe(true);
   const pinned = await connect('codex', owner, [randomUUID()]);
   expect(await pinned.list()).toEqual({ skills: [] });
   expect((await pinned.load(id, restored.currentRevision)).isError).toBe(true);
@@ -393,4 +422,84 @@ it('delivers an opted-in Claude Code project procedure to fresh Codex and Claude
   expect(uses.map(event => event.skillVersion?.toISOString()).sort()).toEqual([original.revision, original.revision, restored.currentRevision]);
   expect(uses.every(event => event.ok && event.tool === 'knowledge_load_skill' && event.skillId === id)).toBe(true);
   expect(events.some(event => event.tool === 'knowledge_list_skills' && !event.skillVersion)).toBe(true);
+});
+
+it('separates unknown replies and corrections from votes and compares only sufficiently observed revisions', async () => {
+  await propose();
+  await sweep();
+  const first = await db.personalSkill.findFirstOrThrow({ where: { workspaceId } });
+  const { id } = first;
+  await propose(false, id, '2. Run the import');
+  await sweep();
+  const { currentRevision } = await api.history(owner, id);
+  const createdBy = owner.userId;
+  const thread = await db.assistantThread.create({ data: { workspaceId, createdBy } });
+  const reply = (version: string, correctionOf: string | null = null) => ({
+    threadId: thread.id, id: randomUUID(), role: 'assistant', content: 'fixture',
+    skillSignals: { skills: [{ id, version, projectId: null }], correctionOf },
+  });
+  const replies = Array.from({ length: 40 }, (_, i) => reply(i < 20 ? first.updatedAt.toISOString() : currentRevision));
+  await db.assistantMessage.createMany({ data: [...replies, reply(currentRevision, replies[20]!.id)] });
+  const votes = replies.map(({ id: messageId }, i) => ({
+    workspaceId, createdBy, messageId, kind: 'vote', surface: 'assistant', query: 'fixture', rating: i < 32 ? 'up' : 'down',
+  }));
+  await db.answerFeedback.createMany({ data: votes.slice(0, 39) });
+  const check = (day: number) => api.curateDue(new Date(Date.now() + DAY * day), workspaceId);
+  await check(1);
+  const sparse = await api.history(owner, id);
+  expect(sparse.curation).toBe('active');
+  expect(sparse.usage).toMatchObject({ uses: 21, failed: 7, unknown: 2, accepted: 12, corrections: 1 });
+  expect(sparse.usage.lastUsed).toBeTruthy();
+  await db.answerFeedback.create({ data: votes[39]! });
+  await check(3);
+  await check(3);
+  const regressed = await api.history(owner, id);
+  expect(regressed.curation).toBe('regression');
+  expect(regressed.revisions).toHaveLength(2);
+  expect(regressed.revisions[1]!.usage.accepted).toBe(20);
+  await db.answerFeedback.updateMany({ where: { workspaceId }, data: { rating: 'up' } });
+  await db.answerFeedback.updateMany({ where: { workspaceId, messageId: { in: replies.slice(0, 8).map(r => r.id) } }, data: { rating: 'down' } });
+  await check(5);
+  expect((await api.history(owner, id)).curation).toBe('active');
+  await expect(api.history(admin, id)).rejects.toThrow(NotFoundException);
+});
+
+it('flags only matching audiences, respects keep and pin and requires live opt-in for automatic archive', async () => {
+  await propose();
+  await sweep();
+  const skill = await db.personalSkill.findFirstOrThrow({ where: { workspaceId } });
+  const { id, instructions } = skill;
+  const version = skill.updatedAt.toISOString();
+  const check = (days: number) => api.curateDue(new Date(skill.updatedAt.getTime() + DAY * days), workspaceId);
+  const decide = (action: Parameters<typeof api.curate>[3]) => api.curate(owner, id, version, action);
+  const peer = { workspaceId, instructions, createdAt: new Date(skill.createdAt.getTime() - DAY) };
+  await db.personalSkill.create({ data: { ...peer, ownerId: admin.userId, name: 'Private peer' } });
+  await db.aiSkill.create({ data: { ...peer, name: 'Manual', description: '', triggers: [] } });
+  await check(1);
+  expect((await api.history(owner, id)).curation).toBe('active');
+  await db.personalSkill.create({ data: { ...peer, ownerId: owner.userId, name: 'Same steps' } });
+  await check(3);
+  expect(await api.history(owner, id)).toMatchObject({ curation: 'overlap', overlapWith: 'Same steps' });
+  await decide('keep');
+  await check(5);
+  expect((await api.history(owner, id)).curation).toBe('active');
+  await check(91);
+  expect((await api.history(owner, id)).curation).toBe('stale');
+  await decide('pin');
+  await check(94);
+  await expect(decide('archive')).rejects.toThrow(ConflictException);
+  await decide('unpin');
+  await decide('opt-in');
+  await policy('off');
+  await check(95);
+  expect(await prompt()).toContain('Run the import');
+  await policy('auto');
+  await Promise.all([check(97), check(97)]);
+  expect(await prompt()).toBe('');
+  const archived = await api.history(owner, id);
+  expect(archived.revisions.map(r => r.action)).toEqual(['auto-archive', 'auto']);
+  const restored = await api.curate(owner, id, archived.currentRevision, 'restore');
+  expect(restored.autoArchive).toBeNull();
+  expect(await prompt()).toContain('Run the import');
+  expect(await db.aiSkill.findFirst({ where: { workspaceId } })).toMatchObject({ curation: 'active' });
 });

@@ -233,7 +233,7 @@ async function remove(skill: AiSkillSummary) {
           <!-- Wraps: an imported skill's description and provenance line are long,
                and the table's nowrap default would push Enabled off the page. -->
           <TableCell class="whitespace-normal">
-            <button class="text-left wrap-anywhere" :disabled="!canManage || !!skill.ownerId" @click="openEdit(skill)">
+            <button class="text-left wrap-anywhere" :disabled="!canManage || !!skill.ownerId || skill.curation === 'archived'" @click="openEdit(skill)">
               <span class="font-medium" :class="canManage && !skill.ownerId && 'hover:text-primary'">{{ skill.name }}</span>
               <Badge v-if="skill.projectId && skill.source !== 'generated'" variant="outline" class="ml-2">
                 {{ projects.items.find((p) => p.projectId === skill.projectId)?.name ?? t('chat.slash.project') }}
@@ -245,6 +245,9 @@ async function remove(skill: AiSkillSummary) {
                 <Badge variant="secondary">{{ t('ai.learning.generated') }}</Badge>
                 <SkillAudience :item="skill" />
               </template>
+              <span v-if="skill.curation && skill.curation !== 'active'" class="font-medium">
+                {{ t(`ai.learning.flag.${skill.curation}`) }}
+              </span>
               <Button variant="outline" size="sm" :aria-label="t('ai.learning.historyOf', { name: skill.name })" @click="historyId = skill.id">
                 {{ t('ai.learning.history') }}
               </Button>
@@ -285,14 +288,14 @@ async function remove(skill: AiSkillSummary) {
           <TableCell>
             <Checkbox
               :model-value="skill.enabled"
-              :disabled="!canManage || !!skill.ownerId"
+              :disabled="!canManage || !!skill.ownerId || skill.curation === 'archived'"
               :aria-label="t('common.enableNamed', { name: skill.name })"
               @update:model-value="toggle(skill, $event === true)"
             />
           </TableCell>
           <TableCell class="text-right">
             <Button
-              v-if="canManage && !skill.ownerId"
+              v-if="canManage && !skill.ownerId && skill.curation !== 'archived'"
               variant="ghost"
               size="sm"
               :aria-label="t('ai.skills.deleteNamed', { name: skill.name })"

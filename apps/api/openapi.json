@@ -53566,6 +53566,80 @@
         ]
       }
     },
+    "/v1/ai/skills/{id}/curation": {
+      "post": {
+        "operationId": "SkillProposalsController_curateSkill",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurateSkillDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillHistoryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Review, protect, archive or reactivate a generated skill",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/v1/ai/skills/{id}/rollback": {
       "post": {
         "operationId": "SkillProposalsController_rollbackSkill",
@@ -63906,22 +63980,48 @@
           "decision"
         ]
       },
-      "RollbackSkillDto": {
+      "CurateSkillDto": {
         "type": "object",
         "properties": {
-          "revisionId": {
-            "type": "string",
-            "format": "uuid"
-          },
           "baseRevision": {
             "type": "string",
             "format": "date-time",
             "description": "Current revision displayed to the reviewer"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "pin",
+              "unpin",
+              "archive",
+              "restore",
+              "opt-in",
+              "opt-out"
+            ]
           }
         },
         "required": [
-          "revisionId",
-          "baseRevision"
+          "baseRevision",
+          "action"
+        ]
+      },
+      "RollbackSkillDto": {
+        "type": "object",
+        "properties": {
+          "baseRevision": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Current revision displayed to the reviewer"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "baseRevision",
+          "revisionId"
         ]
       },
       "ApiErrorResponse": {
@@ -67824,6 +67924,9 @@
       "AiSkillSummary": {
         "type": "object",
         "properties": {
+          "curation": {
+            "$ref": "#/components/schemas/SkillCuration"
+          },
           "ownerId": {
             "type": "string"
           },
@@ -94242,9 +94345,37 @@
           "setAt"
         ]
       },
+      "SkillCuration": {
+        "type": "string",
+        "enum": [
+          "active",
+          "stale",
+          "regression",
+          "overlap",
+          "pinned",
+          "archived"
+        ]
+      },
       "SkillHistoryResponse": {
         "type": "object",
         "properties": {
+          "canCurate": {
+            "type": "boolean"
+          },
+          "curation": {
+            "$ref": "#/components/schemas/SkillCuration"
+          },
+          "overlapWith": {
+            "type": "string",
+            "nullable": true
+          },
+          "autoArchive": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "usage": {
+            "$ref": "#/components/schemas/SkillUsage"
+          },
           "currentRevision": {
             "type": "string"
           },
@@ -94259,6 +94390,11 @@
           }
         },
         "required": [
+          "canCurate",
+          "curation",
+          "overlapWith",
+          "autoArchive",
+          "usage",
           "currentRevision",
           "canRollback",
           "revisions"
@@ -94408,6 +94544,9 @@
       "SkillRevisionSummary": {
         "type": "object",
         "properties": {
+          "usage": {
+            "$ref": "#/components/schemas/SkillUsage"
+          },
           "id": {
             "type": "string"
           },
@@ -94423,7 +94562,10 @@
               "base",
               "approved",
               "auto",
-              "rollback"
+              "rollback",
+              "archive",
+              "auto-archive",
+              "restore"
             ]
           },
           "actorId": {
@@ -94444,6 +94586,7 @@
           }
         },
         "required": [
+          "usage",
           "id",
           "revision",
           "instructions",
@@ -94490,6 +94633,38 @@
           "version",
           "dir",
           "files"
+        ]
+      },
+      "SkillUsage": {
+        "type": "object",
+        "properties": {
+          "uses": {
+            "type": "number"
+          },
+          "lastUsed": {
+            "type": "string",
+            "nullable": true
+          },
+          "accepted": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "unknown": {
+            "type": "number"
+          },
+          "corrections": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "uses",
+          "lastUsed",
+          "accepted",
+          "failed",
+          "unknown",
+          "corrections"
         ]
       },
       "SourceCheckFailure": {

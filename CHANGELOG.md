@@ -28,6 +28,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Open **History** in Settings → AI → Skills to compare usage, outcomes and
+  corrections by version. Review inactive, regressing and similar skills,
+  pin a procedure or archive and reactivate it across chat and MCP.
+  Automatic archive requires personal opt-in for each eligible version. (#1837)
+
 - Workspace admins can opt agents into background skill review with
   `memoryPolicy.skillLearning`. Reviews track applied skills, corrections
   and observed outcomes. External sessions require separate CLI consent.
@@ -61,6 +66,12 @@ in the pull request that introduces them — see
   earlier decisions intact when a transcript has no usable messages. (#1828)
 
 ### Operations
+
+- Apply `20271218150000_skill_curation` before updating the API, worker and
+  MCP server. The additive columns and indexes support older images, but
+  older readers ignore archive state. Before rolling back, pause clients
+  that must keep archived instructions hidden. Resume after upgrading all
+  readers and checking the active roster. (#1837)
 
 - Apply the MCP skill usage migration before updating the API. It adds
   two nullable analytics columns that older images can ignore. Run

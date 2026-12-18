@@ -53,7 +53,7 @@ describe('draft-only skill reviewer', () => {
       { json: true },
     );
     expect(f.findMany.mock.calls[0]![0].where).toEqual({
-      workspaceId: 'ws', kind: 'skill', enabled: true, source: { in: ['manual', 'generated'] },
+      workspaceId: 'ws', kind: 'skill', enabled: true, curation: { not: 'archived' }, source: { in: ['manual', 'generated'] },
       OR: [{ projectId: 'project' }, { projectId: null, blueprintId: null }],
     });
     expect((await f.draft(procedure, 'another')).fingerprint).not.toEqual(decision.fingerprint);

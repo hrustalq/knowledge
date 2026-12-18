@@ -34,6 +34,7 @@ export class MemoryOperationsSweeper implements OnModuleInit, OnModuleDestroy {
       const done = await this.operations.sweep();
       await this.mentalModels.sweep();
       await this.proposals.sweep();
+      await this.proposals.curateDue();
       if (done.requeued || done.failed) this.logger.warn(`Memory operations: ${done.requeued} re-queued after a lost worker, ${done.failed} failed`);
     });
   }

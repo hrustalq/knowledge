@@ -128,6 +128,10 @@ export class MemoryRuntimeService {
    */
   private readonly minSemantic: number;
 
+  async learningEnabled(workspaceId: string) {
+    return !(await this.features.offEverywhere([workspaceId])).includes('memory');
+  }
+
   private sessionOwner(caller: MemoryCaller, input: SessionSelection) {
     return personalTarget(input.agentKey ?? 'external', caller.principal.userId);
   }

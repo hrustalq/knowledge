@@ -13,6 +13,20 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Codex now receives memory reminders or recalled context on startup, resume
+  and after compaction. Automatic saves retain conversation text and leave
+  earlier decisions intact when a transcript has no usable messages. (#1828)
+
+### Operations
+
+- After updating the CLI, rerun `knowledge install` in each Codex project.
+  Trust the `SessionStart` and `Stop` memory hooks in `/hooks`, then run
+  `knowledge doctor`.
+
 ## [0.73.0] — 2026-12-18
 
 ### Breaking

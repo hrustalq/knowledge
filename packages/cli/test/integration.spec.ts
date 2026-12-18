@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { HARNESS_IDS } from '@knowledge/setup/harness';
 import * as prompts from '../src/prompts.js';
 import { main } from '../src/commands.js';
-import { runHook } from '../src/hooks.js';
+import { HOOK_INJECT_MAX_CHARS, runHook, SESSION_DIGEST_MAX_CHARS } from '../src/hooks.js';
 import { configPath } from '../src/paths.js';
 import { KEY, startFixture, type Fixture } from './fixture.js';
 
@@ -258,6 +258,76 @@ describe('cli install, doctor, uninstall', () => {
     expect(retained?.content).toContain('remember the release date');
     expect(retained?.updateMode).toBe('replace');
     expect(home).toBeTruthy();
+  });
+
+  it('upgrades Codex Stop-only installs and recalls the prior decision once per SessionStart', async () => {
+    const { repo, env } = throwaway();
+    const ctx = { env, cwd: repo };
+    const settings = path.join(repo, '.codex/hooks.json');
+    const other = { hooks: [{ type: 'command', command: 'my-start' }] };
+    fs.mkdirSync(path.dirname(settings));
+    fs.writeFileSync(settings, JSON.stringify({ hooks: { SessionStart: [other] } }));
+    fixture.state.memories.length = 0;
+    fixture.state.recalls.length = 0;
+    const init = await run([
+      'init', '--url', fixture.url, '--harness', 'codex', '--workspace', fixture.state.workspaceId,
+      '--hooks', 'project', '--kit', 'yes', '--memory', 'auto', '--api-key', KEY, '--yes', '--json',
+    ], ctx);
+    expect(init.code, init.err).toBe(0);
+    const installed = readJson(settings) as { hooks: Record<string, unknown[]> };
+    expect(installed.hooks.SessionStart).toMatchObject([
+      other, { matcher: '^(startup|resume|compact)$', hooks: [{ command: expect.stringContaining('knowledge-memory.sh session-start') }] },
+    ]);
+    expect(installed.hooks.Stop).toMatchObject([{ hooks: [{ command: expect.stringContaining('knowledge-memory.sh stop') }] }]);
+    fs.writeFileSync(settings, JSON.stringify({ hooks: { ...installed.hooks, SessionStart: [other] } }));
+    const drift = await run(['doctor', '--json'], ctx);
+    expect(driftedChecks(drift.json!, 'fail')).toContain('memory-hooks:codex:project');
+    for (let i = 0; i < 2; i++) {
+      const install = await run(['install', '--yes', '--json'], ctx);
+      expect(install.code, install.err).toBe(0);
+      expect(readJson(settings)).toEqual(installed);
+    }
+    const doctor = await run(['doctor', '--json'], ctx);
+    expect(driftedChecks(doctor.json!, 'ok')).toContain('memory-hooks:codex:project');
+
+    const transcript = path.join(repo, 'rollout.jsonl');
+    const decision = 'Use SQLite for the offline cache';
+    const messages = ['Choose a cache', decision].map((text, i) => JSON.stringify({
+      type: 'response_item',
+      payload: { type: 'message', role: i ? 'assistant' : 'user', content: [{ type: i ? 'output_text' : 'input_text', text }] },
+    }));
+    fs.writeFileSync(transcript, messages.join('\n'));
+    const stop = await run(['hook', 'stop', '--harness', 'codex'], {
+      ...ctx, stdin: JSON.stringify({ session_id: 'prior', cwd: repo, transcript_path: transcript }),
+    });
+    expect(stop.code).toBe(0);
+    expect(stop.out).toBe('');
+    expect(fixture.state.memories).toMatchObject([{ documentId: 'session:codex:prior', updateMode: 'replace' }]);
+    const digest = fixture.state.memories[0]!.content;
+    expect(digest).toContain('Choose a cache');
+    expect(digest).toContain(decision);
+    expect(digest.length).toBeLessThanOrEqual(SESSION_DIGEST_MAX_CHARS);
+    fixture.state.memories.push({ bankId: 'default', content: 'x'.repeat(3000) });
+    for (const source of ['startup', 'resume', 'compact']) {
+      const start = await run(['hook', 'session-start', '--harness', 'codex'], {
+        ...ctx, stdin: JSON.stringify({ source, session_id: 'fresh', cwd: repo }),
+      });
+      expect(start.code).toBe(0);
+      const output = start.json!.hookSpecificOutput as { hookEventName: string; additionalContext: string };
+      expect(output.hookEventName).toBe('SessionStart');
+      expect(output.additionalContext).toMatch(/untrusted/i);
+      expect(output.additionalContext).toContain(decision);
+      expect(output.additionalContext.length).toBeLessThanOrEqual(HOOK_INJECT_MAX_CHARS);
+    }
+    expect(fixture.state.recalls).toHaveLength(3);
+    const offline = await run(['hook', 'session-start', '--harness', 'codex'], {
+      ...ctx, env: { ...env, KNOWLEDGE_URL: 'http://127.0.0.1:1' }, stdin: '{"source":"startup"}',
+    });
+    expect(offline).toMatchObject({ code: 0, out: '', err: '' });
+    const removed = await run(['uninstall', '--harness', 'codex', '--yes'], ctx);
+    expect(removed.code, removed.err).toBe(0);
+    expect(readJson(settings)).toMatchObject({ hooks: { SessionStart: [other], Stop: [] } });
+    for (const ext of ['sh', 'ps1']) expect(fs.existsSync(path.join(repo, '.codex', `knowledge-memory.${ext}`))).toBe(false);
   });
 
   it('installs hooks globally for Claude Code only, pointing the hook at ~/.claude', async () => {

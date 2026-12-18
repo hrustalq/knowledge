@@ -152,8 +152,12 @@ render. The CLI adds the filesystem side:
   a URL or a key; they call `knowledge hook <event> --harness <id>`) plus the
   entries merged into the harness settings for Claude Code (global, project),
   Antigravity (global, project) and Codex (project only), registering the form
-  for the target OS. The entries sit beside the capture kit's and a re-run
-  converges. Refused with the reason when the key is not workspace-pinned
+  for the target OS. All three use `SessionStart` and `Stop`. Claude Code also
+  uses `SessionEnd` and `PreCompact`. In Codex, one start hook handles
+  `startup`, `resume` and `compact`. To upgrade a Stop-only install, rerun
+  `knowledge install` in the project, trust both memory hooks in `/hooks` and
+  run `knowledge doctor`. Reinstalling keeps one entry per event alongside
+  the capture kit. Refused with the reason when the key is not workspace-pinned
   (`memory-key-unpinned`), is limited to MCP toolsets
   (`memory-key-toolset-limited`), the server offers no memory toolset
   (`memory-not-offered`), or the harness has no memory hooks

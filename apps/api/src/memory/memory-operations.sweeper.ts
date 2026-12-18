@@ -1,3 +1,4 @@
+import { SkillProposalsService } from './skill-proposals.service.js';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Ticker } from '../common/ticker.js';
 import { MemoryMentalModelsService } from './memory-mental-models.service.js';
@@ -15,6 +16,7 @@ export class MemoryOperationsSweeper implements OnModuleInit, OnModuleDestroy {
   private readonly ticker = new Ticker(this.logger);
 
   constructor(
+    private readonly proposals: SkillProposalsService,
     private readonly operations: MemoryOperationsService,
     private readonly mentalModels: MemoryMentalModelsService,
   ) {}
@@ -31,6 +33,7 @@ export class MemoryOperationsSweeper implements OnModuleInit, OnModuleDestroy {
     await this.ticker.exclusive(async () => {
       const done = await this.operations.sweep();
       await this.mentalModels.sweep();
+      await this.proposals.sweep();
       if (done.requeued || done.failed) this.logger.warn(`Memory operations: ${done.requeued} re-queued after a lost worker, ${done.failed} failed`);
     });
   }

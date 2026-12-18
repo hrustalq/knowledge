@@ -3829,12 +3829,16 @@
     "type": "string",
     "enum": [
       "manual",
-      "repo"
+      "repo",
+      "generated"
     ]
   },
   "AiSkillSummary": {
     "type": "object",
     "properties": {
+      "ownerId": {
+        "type": "string"
+      },
       "projectId": {
         "type": "string",
         "nullable": true
@@ -19964,6 +19968,20 @@
       "sessions"
     ]
   },
+  "ListSkillProposalsResponse": {
+    "type": "object",
+    "properties": {
+      "proposals": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillProposalSummary"
+        }
+      }
+    },
+    "required": [
+      "proposals"
+    ]
+  },
   "ListSourcePoliciesResponse": {
     "type": "object",
     "properties": {
@@ -30236,12 +30254,216 @@
       "setAt"
     ]
   },
+  "SkillHistoryResponse": {
+    "type": "object",
+    "properties": {
+      "currentRevision": {
+        "type": "string"
+      },
+      "canRollback": {
+        "type": "boolean"
+      },
+      "revisions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillRevisionSummary"
+        }
+      }
+    },
+    "required": [
+      "currentRevision",
+      "canRollback",
+      "revisions"
+    ]
+  },
   "SkillLearningMode": {
     "type": "string",
     "enum": [
       "off",
       "propose",
       "auto"
+    ]
+  },
+  "SkillProposalSummary": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "operationId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "create",
+          "patch"
+        ]
+      },
+      "ownerId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdBy": {
+        "type": "string"
+      },
+      "agentKey": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "targetId": {
+        "type": "string",
+        "nullable": true
+      },
+      "baseRevision": {
+        "type": "string",
+        "nullable": true
+      },
+      "before": {
+        "type": "string",
+        "nullable": true
+      },
+      "instructions": {
+        "type": "string"
+      },
+      "rationale": {
+        "type": "string"
+      },
+      "bankId": {
+        "type": "string"
+      },
+      "evidenceIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "mode": {
+        "$ref": "#/components/schemas/SkillLearningMode"
+      },
+      "canReview": {
+        "type": "boolean"
+      },
+      "canApprove": {
+        "type": "boolean"
+      },
+      "stale": {
+        "type": "boolean"
+      },
+      "edit": {
+        "type": "number"
+      },
+      "editedBy": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "auto"
+        ]
+      },
+      "decidedBy": {
+        "type": "string",
+        "nullable": true
+      },
+      "decidedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "skillId": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "operationId",
+      "action",
+      "ownerId",
+      "projectId",
+      "createdBy",
+      "agentKey",
+      "createdAt",
+      "name",
+      "targetId",
+      "baseRevision",
+      "before",
+      "instructions",
+      "rationale",
+      "bankId",
+      "evidenceIds",
+      "mode",
+      "canReview",
+      "canApprove",
+      "stale",
+      "edit",
+      "editedBy",
+      "status",
+      "decidedBy",
+      "decidedAt",
+      "skillId"
+    ]
+  },
+  "SkillRevisionSummary": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "instructions": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "base",
+          "approved",
+          "auto",
+          "rollback"
+        ]
+      },
+      "actorId": {
+        "type": "string",
+        "nullable": true
+      },
+      "agentKey": {
+        "type": "string",
+        "nullable": true
+      },
+      "proposalId": {
+        "type": "string",
+        "nullable": true
+      },
+      "restoredFrom": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "revision",
+      "instructions",
+      "action",
+      "actorId",
+      "agentKey",
+      "proposalId",
+      "restoredFrom"
     ]
   },
   "SkillStackResponse": {

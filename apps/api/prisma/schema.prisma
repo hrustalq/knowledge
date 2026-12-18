@@ -1639,7 +1639,7 @@ model AiSkill {
   createdBy           String?   @map("created_by") @db.Uuid
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  /// 'manual' | 'repo' (AI_SKILL_SOURCES, #70). A `repo` skill was read from a
+  /// 'manual' | 'repo' | 'generated' (AI_SKILL_SOURCES, #70). A `repo` skill was read from a
   /// guidance file of a repository connector and imported disabled.
   source              String    @default("manual")
   /// No FK: deleting the connector must not delete what an admin enabled.
@@ -5696,6 +5696,7 @@ model MemoryObservationHistory {
 /// stores them. `id` is the client's `operation_id` when it sent one, so a
 /// re-submit finds the row instead of making a second.
 model MemoryOperation {
+  proposal    SkillProposal?
   id          String     @id @default(uuid()) @db.Uuid
   workspaceId String     @map("workspace_id") @db.Uuid
   bankId      String     @map("bank_id") @db.Uuid
@@ -5727,4 +5728,63 @@ model MemoryOperation {
   @@index([status, updatedAt])
   @@index([status, notBefore])
   @@map("memory_operations")
+}
+
+/// Kept out of the admin roster and the shared prompt cache, including on rollback.
+model PersonalSkill {
+  id           String   @id @default(uuid()) @db.Uuid
+  workspaceId  String   @map("workspace_id") @db.Uuid
+  ownerId      String   @map("owner_id") @db.Uuid
+  name         String
+  instructions String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([workspaceId, ownerId, name])
+  @@map("personal_skills")
+}
+
+/// One editable draft per successful review. The operation retains the original
+/// diff and evidence. Credential references stay private to the recheck.
+model SkillProposal {
+  id           String          @id @default(uuid()) @db.Uuid
+  operationId  String          @unique @map("operation_id") @db.Uuid
+  operation    MemoryOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
+  workspaceId  String          @map("workspace_id") @db.Uuid
+  ownerId      String?         @map("owner_id") @db.Uuid
+  projectId    String?         @map("project_id") @db.Uuid
+  keyId        String?         @map("key_id") @db.Uuid
+  sessionId    String?         @map("session_id") @db.Uuid
+  name         String
+  instructions String
+  auto         Boolean         @default(false)
+  edit         Int             @default(0)
+  editedBy     String?         @map("edited_by") @db.Uuid
+  status       String          @default("pending")
+  decidedBy    String?         @map("decided_by") @db.Uuid
+  decidedAt    DateTime?       @map("decided_at") @db.Timestamptz
+  skillId      String?         @map("skill_id") @db.Uuid
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([workspaceId, ownerId, createdAt])
+  @@index([auto, status, createdAt])
+  @@map("skill_proposals")
+}
+
+/// Append-only instruction history. References can outlive the source operation.
+model SkillRevision {
+  id           String   @id @default(uuid()) @db.Uuid
+  workspaceId  String   @map("workspace_id") @db.Uuid
+  skillId      String   @map("skill_id") @db.Uuid
+  revision     DateTime @db.Timestamptz
+  instructions String
+  action       String
+  actorId      String?  @map("actor_id") @db.Uuid
+  agentKey     String?  @map("agent_key")
+  proposalId   String?  @map("proposal_id") @db.Uuid
+  restoredFrom String?  @map("restored_from") @db.Uuid
+
+  @@unique([skillId, revision])
+  @@index([workspaceId])
+  @@map("skill_revisions")
 }

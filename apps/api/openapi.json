@@ -53289,6 +53289,356 @@
           "memory"
         ]
       }
+    },
+    "/v1/ai/skill-proposals": {
+      "get": {
+        "operationId": "SkillProposalsController_listSkillProposals",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSkillProposalsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Personal and shared proposals visible to the caller",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/skill-proposals/{id}": {
+      "patch": {
+        "operationId": "SkillProposalsController_editSkillProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditSkillProposalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillProposalSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Edit the proposed text and require explicit review",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/skill-proposals/{id}/decision": {
+      "post": {
+        "operationId": "SkillProposalsController_decideSkillProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideSkillProposalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillProposalSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Approve or reject the displayed proposal",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/skills/{id}/history": {
+      "get": {
+        "operationId": "SkillProposalsController_skillHistory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillHistoryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Instruction revisions and the current base for rollback",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/skills/{id}/rollback": {
+      "post": {
+        "operationId": "SkillProposalsController_rollbackSkill",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollbackSkillDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillHistoryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Restore one instruction revision as a new revision",
+        "tags": [
+          "ai"
+        ]
+      }
     }
   },
   "info": {
@@ -63519,6 +63869,61 @@
           "kind"
         ]
       },
+      "EditSkillProposalDto": {
+        "type": "object",
+        "properties": {
+          "edit": {
+            "type": "number",
+            "description": "Edit number displayed to the reviewer"
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 8000
+          }
+        },
+        "required": [
+          "edit",
+          "instructions"
+        ]
+      },
+      "DecideSkillProposalDto": {
+        "type": "object",
+        "properties": {
+          "edit": {
+            "type": "number",
+            "description": "Edit number displayed to the reviewer"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          }
+        },
+        "required": [
+          "edit",
+          "decision"
+        ]
+      },
+      "RollbackSkillDto": {
+        "type": "object",
+        "properties": {
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "baseRevision": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Current revision displayed to the reviewer"
+          }
+        },
+        "required": [
+          "revisionId",
+          "baseRevision"
+        ]
+      },
       "ApiErrorResponse": {
         "type": "object",
         "properties": {
@@ -67412,12 +67817,16 @@
         "type": "string",
         "enum": [
           "manual",
-          "repo"
+          "repo",
+          "generated"
         ]
       },
       "AiSkillSummary": {
         "type": "object",
         "properties": {
+          "ownerId": {
+            "type": "string"
+          },
           "projectId": {
             "type": "string",
             "nullable": true
@@ -83547,6 +83956,20 @@
           "sessions"
         ]
       },
+      "ListSkillProposalsResponse": {
+        "type": "object",
+        "properties": {
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillProposalSummary"
+            }
+          }
+        },
+        "required": [
+          "proposals"
+        ]
+      },
       "ListSourcePoliciesResponse": {
         "type": "object",
         "properties": {
@@ -93819,12 +94242,216 @@
           "setAt"
         ]
       },
+      "SkillHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "currentRevision": {
+            "type": "string"
+          },
+          "canRollback": {
+            "type": "boolean"
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillRevisionSummary"
+            }
+          }
+        },
+        "required": [
+          "currentRevision",
+          "canRollback",
+          "revisions"
+        ]
+      },
       "SkillLearningMode": {
         "type": "string",
         "enum": [
           "off",
           "propose",
           "auto"
+        ]
+      },
+      "SkillProposalSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "patch"
+            ]
+          },
+          "ownerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "agentKey": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "baseRevision": {
+            "type": "string",
+            "nullable": true
+          },
+          "before": {
+            "type": "string",
+            "nullable": true
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "bankId": {
+            "type": "string"
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SkillLearningMode"
+          },
+          "canReview": {
+            "type": "boolean"
+          },
+          "canApprove": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "edit": {
+            "type": "number"
+          },
+          "editedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "auto"
+            ]
+          },
+          "decidedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "skillId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "operationId",
+          "action",
+          "ownerId",
+          "projectId",
+          "createdBy",
+          "agentKey",
+          "createdAt",
+          "name",
+          "targetId",
+          "baseRevision",
+          "before",
+          "instructions",
+          "rationale",
+          "bankId",
+          "evidenceIds",
+          "mode",
+          "canReview",
+          "canApprove",
+          "stale",
+          "edit",
+          "editedBy",
+          "status",
+          "decidedBy",
+          "decidedAt",
+          "skillId"
+        ]
+      },
+      "SkillRevisionSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "base",
+              "approved",
+              "auto",
+              "rollback"
+            ]
+          },
+          "actorId": {
+            "type": "string",
+            "nullable": true
+          },
+          "agentKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "proposalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "restoredFrom": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "instructions",
+          "action",
+          "actorId",
+          "agentKey",
+          "proposalId",
+          "restoredFrom"
         ]
       },
       "SkillStackResponse": {

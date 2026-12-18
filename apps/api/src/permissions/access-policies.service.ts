@@ -8,7 +8,7 @@ import { AccessPolicyRegistry, type PolicyContext } from './access-policy.js';
 import { PermissionService } from './permission.service.js';
 
 /**
- * The ten request-shaped access policies (#1651), registered on the registry
+ * The request-shaped access policies (#1651), registered on the registry
  * `AclGuard` runs after `@Access`.
  *
  * Each one delegates to the same `require*` method the controller handler
@@ -42,6 +42,18 @@ export class AccessPoliciesService implements OnModuleInit {
     this.registry.register('glossary-document-view', (ctx) => this.glossaryDocumentView(ctx));
     this.registry.register('knowledge-health-admin-bulk', (ctx) => this.knowledgeHealthAdminBulk(ctx));
     this.registry.register('ai-learning-activation-admin', (ctx) => this.aiLearningActivationAdmin(ctx));
+    this.registry.register('skill-reviewer', async ({ params, workspaceId, principal, access }) => {
+      const row = await this.prisma.skillProposal.findUnique({ where: { id: params.id, workspaceId }, select: { ownerId: true } });
+      if (!row || (row.ownerId && row.ownerId !== principal.userId)) {
+        throw new NotFoundException(t('error.ai.skillNotFound', { id: params.id }));
+      }
+      if (!row.ownerId) await access.requireRole(principal, workspaceId, 'admin');
+    });
+    this.registry.register('skill-rollback', async ({ params, workspaceId, principal, access }) => {
+      const own = await this.prisma.personalSkill.findUnique({ where: { id: params.id, workspaceId }, select: { ownerId: true } });
+      if (own && own.ownerId !== principal.userId) throw new NotFoundException(t('error.ai.skillNotFound', { id: params.id }));
+      if (!own) await access.requireRole(principal, workspaceId, 'admin');
+    });
     this.registry.register('project-manage', (ctx) => this.projectManage(ctx));
     this.registry.register('document-create-under', (ctx) => this.documentCreateUnder(ctx));
     this.registry.register('document-publish-manage', (ctx) => this.documentPublishManage(ctx));

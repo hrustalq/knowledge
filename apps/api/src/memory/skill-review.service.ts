@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { apiKeyScopeOf, authMethodOf, resolveAgentMemoryPolicy } from '@knowledge/contracts';
 import { HttpException, Injectable } from '@nestjs/common';
-import type { MemoryBank, MemoryOperation } from '@prisma/client';
+import type { MemoryBank, MemoryOperation, SkillProposal } from '@prisma/client';
 import { isPrivateRun } from '../ai/run-privacy.js';
 import { projectPinOf } from '../auth/api-keys.service.js';
 import { AccessService } from '../auth/access.service.js';
@@ -22,6 +22,9 @@ type Review = Omit<ReviewInput, 'principal'> & {
   keyId: string | null;
   sessionId: string | null;
 };
+
+type Result = NonNullable<Awaited<ReturnType<SkillReviewService['process']>>>;
+export type Candidate = Result & { decision: Exclude<Result['decision'], { action: 'none' }> };
 
 /** A UUIDv8 scoped to the owning bank. Never put a harness's arbitrary session id on the queue. */
 function reviewId(bankId: string, documentId: string) {
@@ -100,6 +103,42 @@ export class SkillReviewService {
     const current = await this.check(row, review);
     if (!current || !(await this.live(bank, createdBy, review))) return null;
     return { ...evidence, mode: current.mode, decision };
+  }
+
+  /** Called in the same worker transaction that settled the winning operation. */
+  async stage(row: MemoryOperation & { bank: MemoryBank }, result: Result) {
+    const { decision, mode } = result;
+    if (decision.action === 'none') return;
+    const { keyId, sessionId } = row.payload as unknown as Review;
+    const ownerId = row.bank.ownerId;
+    const personal = decision.action === 'create' || decision.personal;
+    const projectId = decision.action === 'patch' ? decision.targetProjectId : row.bank.projectId;
+    const instructions = decision.action === 'patch' ? decision.after : [
+      decision.applicability, ...decision.steps.map((step, i) => (i + 1) + '. ' + step),
+      ...decision.pitfalls.map(text => '⚠ ' + text), '✓ ' + decision.verification,
+    ].join('\n');
+    await this.prisma.skillProposal.create({ data: {
+      operationId: row.id, workspaceId: row.workspaceId, ownerId, projectId: ownerId ? null : projectId,
+      name: decision.name, instructions, keyId, sessionId,
+      auto: mode === 'auto' && ownerId === row.createdBy && personal,
+    } });
+  }
+
+  /** Reconstruct the original credential only on the server. Never authorize a
+   * personal draft against the reviewer's (possibly wider) scope. */
+  async recheck(proposal: SkillProposal, row: MemoryOperation & { bank: MemoryBank }, result: Candidate) {
+    const { bank, createdBy, workspaceId } = row;
+    if (row.id !== proposal.operationId || workspaceId !== proposal.workspaceId || bank.workspaceId !== workspaceId ||
+        row.type !== 'skill_review' || row.status !== 'completed' || bank.ownerId !== proposal.ownerId) return null;
+    if (result.kind === 'agent-run') {
+      const audience = result.decision.action === 'patch' ? result.decision.targetProjectId : bank.projectId;
+      if (proposal.projectId !== audience) return null;
+      if (proposal.ownerId || bank.projectId !== result.projectId || !bank.projectId) return null;
+    } else if (proposal.ownerId !== createdBy || bank.projectId || proposal.projectId) return null;
+    const review = { ...result, keyId: proposal.keyId, sessionId: proposal.sessionId };
+    const grant = await this.check(row, review);
+    if (!grant || !(await this.live(bank, createdBy, review))) return null;
+    return grant.mode;
   }
 
   private async check(row: MemoryOperation & { bank: MemoryBank }, review: Review) {

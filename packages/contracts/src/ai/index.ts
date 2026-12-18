@@ -1273,15 +1273,69 @@ export interface AiConnectionTestResponse {
 /**
  * Where a skill's text came from (#70). `manual`: an admin wrote it. `repo`: a
  * guidance file in a connected repository (`AGENTS.md`, `CLAUDE.md`, …),
- * imported disabled — fetched bytes are untrusted until an admin enables them.
+ * imported disabled. Generated skills come from the proposal review workflow.
  */
-export const AI_SKILL_SOURCES = ['manual', 'repo'] as const;
+export const AI_SKILL_SOURCES = ['manual', 'repo', 'generated'] as const;
 export type AiSkillSource = (typeof AI_SKILL_SOURCES)[number];
 
 /** A skill's instruction budget — the DTO's cap and one turn's whole skill budget. */
 export const AI_SKILL_INSTRUCTIONS_MAX = 8_000;
 
+export interface SkillProposalSummary {
+  id: string;
+  operationId: string;
+  /** A private correction to a shared reference creates a personal skill. */
+  action: 'create' | 'patch';
+  ownerId: string | null;
+  projectId: string | null;
+  createdBy: string;
+  agentKey: string;
+  createdAt: string;
+  name: string;
+  targetId: string | null;
+  baseRevision: string | null;
+  before: string | null;
+  /** New instructions or the replacement for the single line in before. */
+  instructions: string;
+  rationale: string;
+  bankId: string;
+  evidenceIds: string[];
+  mode: SkillLearningMode;
+  canReview: boolean;
+  canApprove: boolean;
+  stale: boolean;
+  edit: number;
+  editedBy: string | null;
+  status: 'pending' | 'approved' | 'rejected' | 'auto';
+  decidedBy: string | null;
+  decidedAt: string | null;
+  skillId: string | null;
+}
+
+export interface ListSkillProposalsResponse {
+  proposals: SkillProposalSummary[];
+}
+
+export interface SkillRevisionSummary {
+  id: string;
+  revision: string;
+  instructions: string;
+  action: 'base' | 'approved' | 'auto' | 'rollback';
+  actorId: string | null;
+  agentKey: string | null;
+  proposalId: string | null;
+  restoredFrom: string | null;
+}
+
+export interface SkillHistoryResponse {
+  currentRevision: string;
+  canRollback: boolean;
+  revisions: SkillRevisionSummary[];
+}
+
 export interface AiSkillSummary {
+  /** Present only on the caller's private generated skills. */
+  ownerId?: string;
   /** Null for a workspace skill. A project skill applies only in its project. */
   projectId: string | null;
   id: string;

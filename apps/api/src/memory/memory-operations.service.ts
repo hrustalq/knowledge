@@ -154,8 +154,11 @@ export class MemoryOperationsService {
     if (row.type === 'skill_review') {
       try {
         const result = await this.reviews.process(row);
-        if (!result) return this.settle(row.id, { status: 'cancelled', payload: [] });
-        if (result.decision.action === 'none') return this.settle(row.id, { status: 'completed', result, payload: [] });
+        if (!result || result.decision.action === 'none') {
+          if (result) await this.settle(row.id, { status: 'completed', result, payload: [] });
+          else await this.settle(row.id, { status: 'cancelled', payload: [] });
+          return;
+        }
         // Different sessions (even different personal agent banks) can discover the same procedure.
         // Serialize the lookup and the terminal write, never the upstream call.
         const { fingerprint } = result.decision;
@@ -167,10 +170,11 @@ export class MemoryOperationsService {
             },
             select: { id: true },
           });
-          await this.settle(row.id, {
+          const settled = await this.settle(row.id, {
             status: 'completed', payload: [],
             result: duplicate ? { ...result, decision: { action: 'none', reason: 'duplicate' } } : result,
           });
+          if (settled && !duplicate) await this.reviews.stage(row, result);
         });
       } catch {
         await this.settle(row.id, { status: 'failed', error: 'Skill review unavailable', payload: [] });
@@ -211,8 +215,9 @@ export class MemoryOperationsService {
     }
   }
 
-  private async settle(id: string, data: { status: Status; error?: string; payload: []; result?: Prisma.InputJsonObject | typeof Prisma.DbNull }): Promise<void> {
-    await this.prisma.memoryOperation.updateMany({ where: { id, status: 'running' }, data: { ...data, completedAt: new Date() } });
+  private async settle(id: string, data: { status: Status; error?: string; payload: []; result?: Prisma.InputJsonObject | typeof Prisma.DbNull }) {
+    const { count } = await this.prisma.memoryOperation.updateMany({ where: { id, status: 'running' }, data: { ...data, completedAt: new Date() } });
+    return count === 1;
   }
 
   async list(bank: MemoryBank, query: { status?: string; type?: string; limit?: number; offset?: number }): Promise<OperationsListResponse> {

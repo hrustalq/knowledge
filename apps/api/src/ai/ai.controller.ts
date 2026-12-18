@@ -389,7 +389,7 @@ export class AiController {
   @Access('viewer', 'ai-skill')
   @ApiOperation({ summary: 'One skill' })
   async getSkill(@Param('id', ParseUUIDPipe) id: string, @CurrentPrincipal() principal: Principal): Promise<AiSkillSummary> {
-    const skill = await this.skills.get(id);
+    const skill = await this.skills.get(id, principal.userId);
     if (skill.projectId) {
       const scope = await this.permissions.scopeFor(principal, skill.workspaceId);
       const visible = await this.skills.visibleProjects(scope, [skill.projectId]);

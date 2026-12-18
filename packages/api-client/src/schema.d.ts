@@ -9793,6 +9793,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ai/skill-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personal and shared proposals visible to the caller */
+        get: operations["SkillProposalsController_listSkillProposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/skill-proposals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit the proposed text and require explicit review */
+        patch: operations["SkillProposalsController_editSkillProposal"];
+        trace?: never;
+    };
+    "/v1/ai/skill-proposals/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject the displayed proposal */
+        post: operations["SkillProposalsController_decideSkillProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/skills/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Instruction revisions and the current base for rollback */
+        get: operations["SkillProposalsController_skillHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/skills/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore one instruction revision as a new revision */
+        post: operations["SkillProposalsController_rollbackSkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -13702,6 +13787,26 @@ export interface components {
              */
             kind: "gotcha" | "convention" | "howto";
         };
+        EditSkillProposalDto: {
+            /** @description Edit number displayed to the reviewer */
+            edit: number;
+            instructions: string;
+        };
+        DecideSkillProposalDto: {
+            /** @description Edit number displayed to the reviewer */
+            edit: number;
+            /** @enum {string} */
+            decision: "approve" | "reject";
+        };
+        RollbackSkillDto: {
+            /** Format: uuid */
+            revisionId: string;
+            /**
+             * Format: date-time
+             * @description Current revision displayed to the reviewer
+             */
+            baseRevision: string;
+        };
         ApiErrorResponse: {
             /**
              * @description HTTP status (0 is reserved for client-synthesized errors)
@@ -14622,8 +14727,9 @@ export interface components {
             externalAiActions: components["schemas"]["AiSettingsSource"];
         };
         /** @enum {string} */
-        AiSkillSource: "manual" | "repo";
+        AiSkillSource: "manual" | "repo" | "generated";
         AiSkillSummary: {
+            ownerId?: string;
             projectId: string | null;
             id: string;
             workspaceId: string;
@@ -18295,6 +18401,9 @@ export interface components {
         ListSessionsResponse: {
             sessions: components["schemas"]["SessionView"][];
         };
+        ListSkillProposalsResponse: {
+            proposals: components["schemas"]["SkillProposalSummary"][];
+        };
         ListSourcePoliciesResponse: {
             policies: components["schemas"]["SourcePolicy"][];
             webAccess: components["schemas"]["WebAccessSettings"];
@@ -20673,8 +20782,54 @@ export interface components {
             secret: string;
             setAt: string;
         };
+        SkillHistoryResponse: {
+            currentRevision: string;
+            canRollback: boolean;
+            revisions: components["schemas"]["SkillRevisionSummary"][];
+        };
         /** @enum {string} */
         SkillLearningMode: "off" | "propose" | "auto";
+        SkillProposalSummary: {
+            id: string;
+            operationId: string;
+            /** @enum {string} */
+            action: "create" | "patch";
+            ownerId: string | null;
+            projectId: string | null;
+            createdBy: string;
+            agentKey: string;
+            createdAt: string;
+            name: string;
+            targetId: string | null;
+            baseRevision: string | null;
+            before: string | null;
+            instructions: string;
+            rationale: string;
+            bankId: string;
+            evidenceIds: string[];
+            mode: components["schemas"]["SkillLearningMode"];
+            canReview: boolean;
+            canApprove: boolean;
+            stale: boolean;
+            edit: number;
+            editedBy: string | null;
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected" | "auto";
+            decidedBy: string | null;
+            decidedAt: string | null;
+            skillId: string | null;
+        };
+        SkillRevisionSummary: {
+            id: string;
+            revision: string;
+            instructions: string;
+            /** @enum {string} */
+            action: "base" | "approved" | "auto" | "rollback";
+            actorId: string | null;
+            agentKey: string | null;
+            proposalId: string | null;
+            restoredFrom: string | null;
+        };
         SkillStackResponse: {
             version: number;
             dir: string;
@@ -54387,6 +54542,228 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptureResult"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_listSkillProposals: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSkillProposalsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_editSkillProposal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditSkillProposalDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillProposalSummary"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_decideSkillProposal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideSkillProposalDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillProposalSummary"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_skillHistory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillHistoryResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_rollbackSkill: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollbackSkillDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillHistoryResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

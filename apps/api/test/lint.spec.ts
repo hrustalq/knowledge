@@ -141,6 +141,7 @@ function harness() {
       return row[key] === value;
     });
   const prisma = {
+    personalSkill: { findMany: vi.fn(async () => []) },
     aiSkill: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => rows.filter((r) => matches(r as never, where))),
       findFirstOrThrow: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {

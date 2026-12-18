@@ -25,8 +25,6 @@ import type {
   AssistantUiBlock,
   BlueprintLevel,
   DraftEditOp,
-  FlowAnswers,
-  FlowKey,
   Locale,
   PostAssistantMessageResponse,
 } from '@knowledge/contracts';
@@ -50,6 +48,7 @@ import { PermissionService } from '../permissions/permission.service.js';
 import { projectLevel } from '../projects/methodology-scope.js';
 import {
   canSee,
+  WORKSPACE_AUDIENCE,
   visibilityWhere,
   type AccessScope,
   type Audience,
@@ -69,8 +68,9 @@ import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { AiPluginsService } from '../ai/ai-plugins.service.js';
 import { AssistantToolsService, FLOW_TOOLS } from './assistant.tools.js';
 import { toolCallLabel } from './assistant-tool-label.js';
-import { acceptsAnswer, FLOW_TOOL, openFlow } from './flow-chain.js';
+import { acceptsAnswer, FLOW_TOOL, type ActiveFlow, type DecisionDraft } from './flow-chain.js';
 import { ContextMeter } from './context-meter.js';
+import { chatHistory, historyRoom, recentPages } from './chat-history.js';
 import { AssistantThreadsService } from './assistant-threads.service.js';
 import {
   AgentRegistryService,
@@ -307,16 +307,16 @@ function workItemClause(repos: Array<{ id: string; name: string }>): string {
   );
 }
 
-/** How far back a flow's run of prompts and answers is looked for: a flow is a handful of questions, each two messages. */
-const FLOW_HISTORY = 40;
-
 /**
  * Appended on a turn that answers a flow step (#425). The person's answer is
  * already in the server's hands; the model's only job is to call the tool
  * again so the next question — or the task — happens.
  */
-function flowClause(flow: FlowKey): string {
-  const tool = FLOW_TOOL[flow];
+function flowClause(flow: ActiveFlow): string {
+  const tool = FLOW_TOOL[flow.flow];
+  if (flow.decisionDraft)
+    return '\n\nThe user answered a decision form. Call capture_decision once now with {}. The server has the original ' +
+      'proposal and answers. If it asks another question, end your turn. Otherwise briefly report the result.';
   return (
     `\n\nThe user's message answers a question ${tool} asked. Call ${tool} again now, with the same arguments ` +
     'you gave it before — the server applies their answer; never pass answers yourself. If it asks the next ' +
@@ -404,7 +404,10 @@ interface PreparedTurn {
    * hand `web_fetch` a URL with its query (#1105).
    */
   typed?: string[];
+  audience?: Audience;
   contextMeter: ContextMeter;
+  /** Fresh excerpts become sources only when cited or explicitly read again. */
+  recentSources?: AssistantAskSource[];
   collected: Map<string, AssistantSource>;
   inspectedConflicts: InspectedConflicts;
   uiBlocks: AssistantUiBlock[];
@@ -413,7 +416,8 @@ interface PreparedTurn {
    * calls ask_user twice cannot bury its own form under a second one. */
   prompt: AssistantPrompt | null;
   /** The question flow this turn answers a step of (#425), or null. */
-  flow: { flow: FlowKey; answers: FlowAnswers } | null;
+  flow: ActiveFlow | null;
+  decisionDraft?: DecisionDraft;
   /**
    * The editor's draft, with this turn's own edits applied as they land — so a
    * second `edit_draft` is checked against the page the first one left. Null
@@ -827,11 +831,14 @@ export class AssistantService {
     trace: AssistantToolCall[],
     toolErrors: number,
     maxToolCalls: number,
+    recentSources: AssistantAskSource[] = [],
   ) {
     const final = finalizeCitations(content.trim(), labels.known());
+    const cited = recentSources.filter(source => source.cite && final.citedLabels.has(source.cite)
+      && !collected.some(other => assistantSourceKey(other) === source.documentId));
     const sources = await this.provenance.decorateSources(
       workspaceId,
-      collected,
+      [...collected, ...cited],
     );
     const confidence = assessAnswer(
       answerSignals({
@@ -884,6 +891,7 @@ export class AssistantService {
           // then intersects on top — a workspace that turns the web on still
           // only gets it in the agents whose list names it.
           ...this.tools.definitions(turn.mode, {
+            resumeDecision: !!turn.flow?.decisionDraft,
             web: turn.agent.config.webAccess.effective !== 'off',
             code: turn.repos.length > 0,
             tasks: turn.taskRepos.length > 0,
@@ -1043,6 +1051,7 @@ export class AssistantService {
           // then intersects on top — a workspace that turns the web on still
           // only gets it in the agents whose list names it.
           ...this.tools.definitions(turn.mode, {
+            resumeDecision: !!turn.flow?.decisionDraft,
             web: turn.agent.config.webAccess.effective !== 'off',
             code: turn.repos.length > 0,
             tasks: turn.taskRepos.length > 0,
@@ -1099,8 +1108,9 @@ export class AssistantService {
     // Stopped early. Whatever the model had written is kept — people stop
     // because they already have what they needed, and an answer that visibly
     // ends mid-thought is more use than one that vanishes. A turn stopped
-    // before it said anything leaves no reply unless it already produced a view.
-    if (cancelled && !content.trim() && !turn.uiBlocks.length) {
+    // before it said anything can still have shown a form or completed a write.
+    const wrote = trace.some(call => call.ok && WRITE_TOOL_NAMES.has(call.tool));
+    if (cancelled && !content.trim() && !turn.uiBlocks.length && !turn.prompt && !wrote) {
       await this.events.publish({
         type: 'assistant.turn.finished',
         workspaceId: thread.workspaceId,
@@ -1148,14 +1158,14 @@ export class AssistantService {
         call: AiCallContext;
       }
   > {
-    const thread = await this.threads.getThreadOrThrow(threadId);
+    const thread = await this.threads.getThreadOrThrow(threadId, paneUi ? principal.userId : undefined);
+    const shared = !!thread.shares?.length;
+    if (shared) dto = { ...dto, draft: undefined };
     // A flow answer is checked against the flow rebuilt from the thread
     // (#425) before it is stored: an older form submitted late changes nothing.
     let flow: PreparedTurn['flow'] = null;
     if (dto.answer) {
-      const open = openFlow(
-        await this.threads.recentHistory(threadId, FLOW_HISTORY),
-      );
+      const open = await this.threads.currentFlow(threadId);
       if (!open || !acceptsAnswer(open, dto.answer)) {
         throw new ConflictException({
           statusCode: 409,
@@ -1165,11 +1175,12 @@ export class AssistantService {
       }
       flow = {
         flow: open.flow,
+        decisionDraft: open.decisionDraft,
         answers: { ...open.answers, [dto.answer.questionId]: dto.answer.value },
       };
     }
     // Refused before the message is stored: a 400 must not leave a turn behind.
-    const level = await this.turnLevel(thread, dto, principal);
+    const level = await this.turnLevel(thread, dto, principal, shared);
     // The offering message of an accepted handoff (#1478), validated before
     // the user's message is stored for the same reason.
     const handoff = await this.handoffMessage(threadId, dto);
@@ -1177,15 +1188,7 @@ export class AssistantService {
       threadId,
       'user',
       dto.content,
-      dto.answer
-        ? {
-            answer: {
-              flow: dto.answer.flow,
-              questionId: dto.answer.questionId,
-              value: dto.answer.value,
-            },
-          }
-        : {},
+      { authorId: principal.userId, answer: dto.answer },
     );
     await this.threads.autoTitle(threadId, dto.content);
 
@@ -1218,6 +1221,9 @@ export class AssistantService {
         'assistant',
         t('assistant.disabled', undefined, principal.locale),
       );
+      if (shared) await this.events.publish({
+        type: 'assistant.turn.finished', workspaceId: thread.workspaceId, subjectId: threadId,
+      });
       return {
         enabled: false,
         userMessage,
@@ -1254,16 +1260,17 @@ export class AssistantService {
       mode,
       principal,
       projectId,
-      memoryEnabled,
+      memoryEnabled && !shared,
       level,
       handoff,
       paneUi,
+      shared,
     );
     if (flow) {
       turn.flow = flow;
       const system = turn.messages[0];
       if (system?.role === 'system' && typeof system.content === 'string')
-        system.content += flowClause(flow.flow);
+        system.content += flowClause(flow);
     }
     call.contextMeter = turn.contextMeter;
     turn.paneUi = paneUi;
@@ -1295,6 +1302,7 @@ export class AssistantService {
       trace,
       turn.toolErrors,
       turn.agent.config.maxToolCalls,
+      turn.recentSources,
     );
     const assistantMessage = await this.threads.appendMessage(
       thread.id,
@@ -1306,6 +1314,7 @@ export class AssistantService {
         uiBlocks: [...turn.uiBlocks, ...compiled.blocks],
         contextUsage: turn.contextMeter.current ? { ...turn.contextMeter.current, pin: thread.modelId } : undefined,
         prompt: turn.prompt,
+        decisionDraft: turn.decisionDraft,
         citations: settled.citations,
         confidence: settled.confidence,
       },
@@ -1558,7 +1567,7 @@ export class AssistantService {
       seenUrl: (url) =>
         seenIn([...(turn.typed ?? []), ...webUrlsOf(turn.collected)])(url),
       ...(ctx.projectId ? { projectId: ctx.projectId } : {}),
-      ...(ctx.audience ? { audience: ctx.audience } : {}),
+      audience: ctx.audience ?? turn.audience,
       ...(ctx.channel ? { channel: ctx.channel } : {}),
       ...(turn.flow ? { flow: turn.flow } : {}),
       ...(turn.level ? { level: turn.level } : {}),
@@ -1586,7 +1595,10 @@ export class AssistantService {
       });
     }
     if (result.uiBlock) turn.uiBlocks.push(result.uiBlock);
-    if (result.prompt && !turn.prompt) turn.prompt = result.prompt;
+    if (result.prompt && !turn.prompt) {
+      turn.prompt = result.prompt;
+      turn.decisionDraft = result.decisionDraft;
+    }
     await this.events.publish({
       type: 'assistant.tool-call.finished',
       workspaceId: thread.workspaceId,
@@ -1594,7 +1606,10 @@ export class AssistantService {
       title: name,
       patch: { ok: result.ok },
     });
-    return { content: result.content, ok: result.ok, label: toolCallLabel(name, JSON.stringify(args), result) };
+    const label = result.openedMergeRequest
+      ? `!${result.openedMergeRequest}`
+      : toolCallLabel(name, JSON.stringify(args), result);
+    return { content: result.content, ok: result.ok, label };
   }
 
   /**
@@ -1768,23 +1783,26 @@ export class AssistantService {
     thread: AssistantThread,
     dto: PostAssistantMessageDto,
     principal: Principal,
+    shared: boolean,
   ): Promise<TurnLevel | null> {
+    const canPin = !shared || thread.createdBy === principal.userId;
     if (dto.level === null) {
-      if (thread.level) await this.prisma.assistantThread.update({ where: { id: thread.id }, data: { level: null } });
+      if (canPin && thread.level) await this.prisma.assistantThread.update({ where: { id: thread.id }, data: { level: null } });
       return null;
     }
     const key = dto.level ?? thread.level;
     if (!key) return null;
     const pageId = dto.documentId ?? thread.documentId;
-    const page = pageId
-      ? await this.readablePage(await this.permissions.scopeFor(principal, thread.workspaceId), thread.workspaceId, pageId)
+    const scope = pageId ? await this.permissions.scopeFor(principal, thread.workspaceId) : null;
+    const page = pageId && scope
+      ? await this.readablePage(shared ? await this.permissions.audienceScope(scope, WORKSPACE_AUDIENCE) : scope, thread.workspaceId, pageId)
       : null;
     const found = page ? await projectLevel(this.prisma, page.projectId, key) : null;
     if (!found) {
       if (dto.level === undefined) return null;
       throw new BadRequestException({ statusCode: 400, message: t('error.assistant.levelUnavailable'), reason: 'level-unavailable' });
     }
-    if (dto.level !== undefined && dto.level !== thread.level)
+    if (canPin && dto.level !== undefined && dto.level !== thread.level)
       await this.prisma.assistantThread.update({ where: { id: thread.id }, data: { level: dto.level } });
     return found;
   }
@@ -1870,6 +1888,7 @@ export class AssistantService {
     /** The offering message an accepted handoff continues from (#1478), already validated. */
     handoff: AssistantMessageInfo | null = null,
     paneUi = true,
+    shared = false,
   ): Promise<PreparedTurn> {
     const threadId = thread.id;
     const attachments = (dto.attachments ?? []).slice(0, 3);
@@ -1888,10 +1907,8 @@ export class AssistantService {
     // title and nothing about where it lives, so "what section is this in"
     // could only be answered by hunting for it.
     let turnTrail = '';
-    const scope = await this.permissions.scopeFor(
-      principal,
-      thread.workspaceId,
-    );
+    const ownScope = await this.permissions.scopeFor(principal, thread.workspaceId);
+    const scope = shared ? await this.permissions.audienceScope(ownScope, WORKSPACE_AUDIENCE) : ownScope;
     if (groundingDocumentId) {
       // Grounding is reading: a page the caller may not open grounds nothing (#76).
       const doc = await this.readablePage(
@@ -2139,10 +2156,41 @@ export class AssistantService {
     const priorTurns = (await this.threads.recentHistory(threadId, 16)).filter(
       (m) => m.id !== userMessageId,
     );
-    const history: ChatCompletionMessageParam[] = priorTurns.map((m) => ({
-      role: m.role,
-      content: m.content.slice(0, 4_000),
-    }));
+    // A structured answer continues a specific task. A handoff already carries
+    // its own sources, and a group chat must never inherit personal page access.
+    let room = paneUi && !dto.answer
+      ? historyRoom(priorTurns, agent.config.contextLimit,
+          system.length + dto.content.length + grounding.reduce((n, block) => n + block.length + 2, 0))
+      : 0;
+    const recentSources: AssistantAskSource[] = [];
+    let guidance = '';
+    if (room && !handoff && (!agent.tools.length || agent.tools.includes('read_document'))) {
+      const excluded = new Set(manualDocumentIds);
+      if (groundingDocumentId) excluded.add(groundingDocumentId);
+      const recent = await recentPages(this.prisma, scope, priorTurns, excluded, room, async id => {
+        await this.permissions.auditBypassRead(principal, scope, { type: 'document', id });
+        return this.documents.getContent(id);
+      }, labels, passages);
+      if (recent.blocks.length) {
+        grounding.unshift(...recent.blocks);
+        recentSources.push(...recent.sources);
+        for (const block of recent.blocks) {
+          documentChars += block.length;
+          room -= block.length + 2;
+        }
+        guidance = '\n\nUse recent_document excerpts when relevant. Only current labels are citable. ' +
+          'recent_pages lists earlier references for lookup only. Use read_document for missing details or before editing.';
+      }
+    }
+    // Other participants' turns are context, never the caller's instructions
+    // or a source of trusted URLs, even after a grant is revoked or a fork.
+    const mine = (m: AssistantMessageInfo) => (m.authorId ?? thread.createdBy) === principal.userId;
+    const history = chatHistory(priorTurns, room);
+    history.forEach((m, i) => {
+      if (m.role === 'user' && !mine(priorTurns[i])) {
+        m.content = wrapUntrusted(m.content, 'other_participant', 'conversation');
+      }
+    });
 
     return {
       mode,
@@ -2150,8 +2198,10 @@ export class AssistantService {
       repos,
       taskRepos,
       chat,
+      recentSources,
+      audience: shared ? WORKSPACE_AUDIENCE : undefined,
       messages: [
-        { role: 'system', content: system },
+        { role: 'system', content: system + guidance },
         ...history,
         {
           role: 'user',
@@ -2167,7 +2217,7 @@ export class AssistantService {
         memory: agentMemory?.text.length ?? 0,
       }),
       typed: [
-        ...priorTurns.filter((m) => m.role === 'user').map((m) => m.content),
+        ...priorTurns.filter((m) => m.role === 'user' && mine(m)).map((m) => m.content),
         dto.content,
       ],
       collected: new Map<string, AssistantSource>([

@@ -1923,20 +1923,23 @@ select.kn-api-method:focus-visible { outline: 2px solid var(--ring); outline-off
 
 /* Streaming caret (assistant output) -------------------------------------- */
 
-.markdown-body.is-streaming > :last-child::after {
+.markdown-body.is-streaming .kn-stream-tail::after {
   content: '';
   display: inline-block;
-  width: 0.45em;
-  height: 1em;
-  margin-left: 0.12em;
+  width: 0.18em;
+  height: 0.92em;
+  margin-inline: 0.08em -0.26em;
   vertical-align: text-bottom;
   border-radius: 1px;
   background: var(--primary);
   animation: md-caret 1s steps(2, jump-none) infinite;
 }
+.markdown-body.is-streaming .kn-reveal { animation: md-reveal 140ms ease-out both; }
+@keyframes md-reveal { from { opacity: 0.55; } to { opacity: 1; } }
 @keyframes md-caret { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
 @media (prefers-reduced-motion: reduce) {
-  .markdown-body.is-streaming > :last-child::after { animation: none; opacity: 0.6; }
+  .markdown-body.is-streaming .kn-reveal { animation: none; }
+  .markdown-body.is-streaming .kn-stream-tail::after { animation: none; opacity: 0.6; }
 }
 
 /* Page lede (title) — same measure as the prose so they read as one column. */

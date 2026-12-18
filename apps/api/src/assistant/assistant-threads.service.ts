@@ -1,9 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
   AnswerCitation,
   AnswerConfidence,
   AssistantFlowAnswer,
   AssistantSource,
+  AssistantShareMode,
   AssistantMessageInfo,
   AssistantMessageRole,
   AssistantPrompt,
@@ -18,13 +19,19 @@ import type {
   TruncateAssistantThreadResponse,
   UpdateAssistantThreadResponse,
 } from '@knowledge/contracts';
+import { canReceiveAssistantChat } from '@knowledge/contracts';
 import { blankToNull } from '@knowledge/utils/blank-to-null';
+import { EventsPublisher } from '../events/events.publisher.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '@prisma/client';
 import type { AssistantMessage, AssistantThread } from '@prisma/client';
 import { t } from '../i18n/t.js';
 import { AnswerFeedbackService } from '../feedback/answer-feedback.service.js';
 import { AiConfigService } from '../ai/ai-config.service.js';
+import { openFlow, type ChainMessage, type DecisionDraft, type StoredPrompt } from './flow-chain.js';
+
+const withShares = { shares: { select: { userId: true, mode: true } } } as const;
+type ThreadWithShares = Prisma.AssistantThreadGetPayload<{ include: typeof withShares }>;
 
 const DEFAULT_THREAD_PAGE = 50;
 const MAX_THREAD_PAGE = 100;
@@ -32,10 +39,8 @@ const MAX_THREAD_PAGE = 100;
 const AUTO_TITLE_CHARS = 60;
 
 /**
- * Persistence for the chat pane's multi-turn threads (docs/features/09
- * follow-up). Deliberately thin: no business logic beyond
- * shape-mapping — AssistantService owns the actual turn (tool harness,
- * provider call, event publishing).
+ * Persistence and sharing for multi-turn threads. AssistantService runs the
+ * turn and publishes its progress. Access changes go only to affected users.
  */
 @Injectable()
 export class AssistantThreadsService {
@@ -43,6 +48,7 @@ export class AssistantThreadsService {
     private readonly prisma: PrismaService,
     private readonly feedback: AnswerFeedbackService,
     private readonly aiConfig: AiConfigService,
+    private readonly events: EventsPublisher,
   ) {}
 
   async createThread(
@@ -68,8 +74,8 @@ export class AssistantThreadsService {
    */
   async listThreads(
     workspaceId: string,
-    createdBy: string,
-    opts: { search?: string; limit?: number; cursor?: string } = {},
+    viewerId: string,
+    opts: { search?: string; limit?: number; cursor?: string; archived?: string } = {},
   ): Promise<ListAssistantThreadsResponse> {
     const take = Math.min(Math.max(opts.limit ?? DEFAULT_THREAD_PAGE, 1), MAX_THREAD_PAGE);
     const search = opts.search?.trim();
@@ -77,8 +83,9 @@ export class AssistantThreadsService {
     const rows = await this.prisma.assistantThread.findMany({
       where: {
         workspaceId,
-        // A person's own threads (#772): their answers can quote pages nobody else may open.
-        createdBy,
+        // Keep this disjunction separate from the search OR, including for archives.
+        AND: [{ OR: [{ createdBy: viewerId }, { shares: { some: { userId: viewerId } } }] }],
+        archivedAt: opts.archived === 'true' ? { not: null } : null,
         ...(before && !Number.isNaN(before.getTime()) ? { updatedAt: { lt: before } } : {}),
         // A chat is findable by what was said in it, not only by its title —
         // most threads never get renamed, so title-only search finds nothing.
@@ -91,28 +98,62 @@ export class AssistantThreadsService {
             }
           : {}),
       },
+      include: withShares,
       orderBy: { updatedAt: 'desc' },
       take: take + 1,
     });
     const page = rows.slice(0, take);
     const nextCursor = rows.length > take ? (page.at(-1)?.updatedAt.toISOString() ?? null) : null;
     if (page.length === 0) return { threads: [], nextCursor: null };
-    // Latest message per thread, for the history-list preview line.
-    const latest = await this.prisma.assistantMessage.findMany({
-      where: { threadId: { in: page.map((t) => t.id) } },
-      orderBy: [{ threadId: 'asc' }, { createdAt: 'desc' }],
-      distinct: ['threadId'],
-    });
+    // Prisma distinct can fetch every message before deduplicating in memory.
+    const latest = await this.prisma.$queryRaw<{ threadId: string; content: string | null }[]>`
+      SELECT t.id AS "threadId", (
+        SELECT left(content, 140) FROM assistant_messages
+        WHERE thread_id = t.id ORDER BY created_at DESC, id DESC LIMIT 1
+      ) AS content FROM assistant_threads t WHERE t.id IN (${Prisma.join(page.map(({ id }) => Prisma.sql`${id}::uuid`))})
+    `;
     const previewByThread = new Map(latest.map((m) => [m.threadId, m.content]));
     return {
-      threads: page.map((t) => this.toSummary(t, previewByThread.get(t.id))),
+      threads: page.map((t) => this.toSummary(t, previewByThread.get(t.id) ?? undefined, viewerId)),
       nextCursor,
     };
   }
 
+  async shareThread(threadId: string, userId: string, mode: AssistantShareMode | null): Promise<UpdateAssistantThreadResponse> {
+    const thread = await this.getThreadOrThrow(threadId);
+    const { workspaceId, createdBy } = thread;
+    if (mode === null) {
+      // A departed member's grant must remain revocable.
+      await this.prisma.assistantThreadShare.deleteMany({ where: { threadId, userId } });
+    } else {
+      const member = await this.prisma.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId } }, select: { role: true, userId: true, user: { select: { disabledAt: true } } },
+      });
+      if (!member || !canReceiveAssistantChat(createdBy, { ...member, disabled: !!member.user.disabledAt })) {
+        throw new BadRequestException(t('error.assistant.invalidShareMember'));
+      }
+      await this.prisma.assistantThreadShare.upsert({
+        where: { threadId_userId: { threadId, userId } },
+        create: { threadId, userId, mode },
+        update: { mode },
+      });
+    }
+    await this.notifyParticipants(thread, [userId, createdBy]);
+    return { thread: this.toSummary(await this.getThreadOrThrow(threadId)) };
+  }
+
+  private async notifyParticipants(
+    thread: { id: string; workspaceId: string; shares?: { userId: string }[] },
+    recipients = thread.shares?.map(s => s.userId) ?? [],
+  ) {
+    await Promise.all(recipients.map(userId => this.events.publish({
+      type: 'assistant.thread.changed', workspaceId: thread.workspaceId, subjectId: thread.id, userId,
+    })));
+  }
+
   async updateThread(
     threadId: string,
-    patch: { title?: string | null; modelId?: string | null },
+    patch: { title?: string | null; modelId?: string | null; archived?: boolean },
   ): Promise<UpdateAssistantThreadResponse> {
     const current = await this.getThreadOrThrow(threadId);
     // A pin from another tenant would route this workspace's turns — and its
@@ -127,69 +168,71 @@ export class AssistantThreadsService {
         throw new NotFoundException(t('error.ai.modelUnavailable', { id: patch.modelId }));
       }
     }
-    const thread = await this.prisma.assistantThread.update({
-      where: { id: threadId },
-      data: {
-        ...(patch.title !== undefined ? { title: blankToNull(patch.title) } : {}),
-        ...(patch.modelId !== undefined ? { modelId: patch.modelId } : {}),
-        // A rename is metadata, not activity: keep the roster ordered by when
-        // the conversation last moved, not by when someone tidied its label.
-        updatedAt: undefined,
-      },
-    });
+    // Metadata changes preserve the time of the last turn.
+    const data: Prisma.AssistantThreadUpdateInput = { updatedAt: current.updatedAt };
+    if (patch.title !== undefined) data.title = blankToNull(patch.title);
+    if (patch.modelId !== undefined) data.modelId = patch.modelId;
+    if (patch.archived !== undefined) data.archivedAt = patch.archived ? new Date() : null;
+    const thread = await this.prisma.assistantThread.update({ where: { id: threadId }, data, include: withShares });
+    await this.notifyParticipants(thread);
     return { thread: this.toSummary(thread) };
   }
 
   /** Deletes the thread and its history. No FK cascade on the relation, so messages go first. */
   async deleteThread(threadId: string): Promise<DeleteAssistantThreadResponse> {
-    await this.getThreadOrThrow(threadId);
+    const thread = await this.getThreadOrThrow(threadId);
     await this.prisma.$transaction([
       this.prisma.assistantMessage.deleteMany({ where: { threadId } }),
       this.prisma.assistantThread.delete({ where: { id: threadId } }),
     ]);
+    await this.notifyParticipants(thread);
     return { ok: true };
   }
 
-  /**
-   * Rewinds a thread to a message: that message and every message after it are
-   * deleted. One primitive behind both per-message controls in the chat — the
-   * reset button and an edit's save — because both cut inclusively.
-   *
-   * Cuts on an id set read in order rather than on `createdAt >= pivot`:
-   * `assistant_messages.created_at` is not unique, so two rows written in the
-   * same millisecond would make a timestamp comparison ambiguous about which
-   * side of the cut they fall on. A thread holds a conversation's worth of
-   * rows, so reading their ids first costs nothing.
-   */
-  async truncateFrom(threadId: string, messageId: string): Promise<TruncateAssistantThreadResponse> {
-    await this.getThreadOrThrow(threadId);
-    const rows = await this.prisma.assistantMessage.findMany({
-      where: { threadId },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: { id: true },
-    });
-    const at = rows.findIndex((r) => r.id === messageId);
-    // Also the answer for a message id belonging to some other thread.
-    if (at < 0) throw new NotFoundException(t('error.assistant.messageNotFound', { messageId, threadId }));
-    const doomed = rows.slice(at).map((r) => r.id);
+  /** Copy stored turns in one snapshot, including private flow state, never votes or usage rows. */
+  async forkThread(threadId: string, messageId?: string): Promise<CreateAssistantThreadResponse> {
+    return this.prisma.$transaction(async (tx) => {
+      const source = await tx.assistantThread.findUnique({ where: { id: threadId } });
+      if (!source) throw new NotFoundException(t('error.assistant.threadNotFound', { id: threadId }));
+      const { workspaceId, createdBy, documentId, modelId, level, privateContextAt } = source;
+      const thread = await tx.assistantThread.create({
+        data: {
+          workspaceId, createdBy, documentId, modelId, level, privateContextAt,
+          title: source.title ? t('assistant.forkTitle', { title: source.title }).slice(0, 300) : null,
+        },
+      });
+      // New random ids must not reorder messages with identical timestamps.
+      const through = messageId ? Prisma.sql`AND (created_at, id) <= (
+        SELECT created_at, id FROM assistant_messages WHERE thread_id = ${threadId}::uuid AND id = ${messageId}::uuid
+      )` : Prisma.empty;
+      const copied = await tx.$executeRaw`
+        INSERT INTO assistant_messages (id, thread_id, author_id, role, content, tool_calls, sources, ui_blocks,
+          prompt, citations, confidence, answer, context_usage, created_at)
+        SELECT gen_random_uuid(), ${thread.id}::uuid, author_id, role, content, tool_calls, sources, ui_blocks,
+          prompt, citations, confidence, answer, context_usage,
+          created_at - (row_number() OVER (ORDER BY created_at DESC, id DESC) - 1) * interval '1 microsecond'
+        FROM assistant_messages WHERE thread_id = ${threadId}::uuid ${through}
+      `;
+      if (messageId && !copied) throw new NotFoundException(t('error.assistant.messageNotFound', { messageId, threadId }));
+      return { thread: this.toSummary(thread) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
 
-    const [, thread] = await this.prisma.$transaction([
-      this.prisma.assistantMessage.deleteMany({ where: { id: { in: doomed } } }),
-      // Truncating is not metadata the way a rename is: the conversation
-      // itself changed, so the roster should re-sort around it.
-      this.prisma.assistantThread.update({ where: { id: threadId }, data: { updatedAt: new Date() } }),
-    ]);
-
-    const survivors = await this.prisma.assistantMessage.findMany({
-      where: { threadId },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  /** Rewind inclusively, using the same stable ordering as history and forks. */
+  async truncateFrom(threadId: string, messageId: string, viewerId?: string): Promise<TruncateAssistantThreadResponse> {
+    const removed = await this.prisma.$transaction(async (tx) => {
+      const count = await tx.$executeRaw`
+        DELETE FROM assistant_messages WHERE thread_id = ${threadId}::uuid AND (created_at, id) >= (
+          SELECT created_at, id FROM assistant_messages WHERE thread_id = ${threadId}::uuid AND id = ${messageId}::uuid
+        )
+      `;
+      if (!count) throw new NotFoundException(t('error.assistant.messageNotFound', { messageId, threadId }));
+      await tx.assistantThread.update({ where: { id: threadId }, data: { updatedAt: new Date() } });
+      return count;
     });
-    return {
-      removed: doomed.length,
-      thread: this.toSummary(thread, survivors.at(-1)?.content),
-      messages: survivors.map((m) => this.toMessageInfo(m)),
-      context: await this.contextForMessages(thread, survivors),
-    };
+    const page = await this.getThread(threadId, viewerId);
+    await this.notifyParticipants(page.thread);
+    return { ...page, removed };
   }
 
   /**
@@ -216,12 +259,23 @@ export class AssistantThreadsService {
    * carries that person's own vote (docs/features/38, phase 2) — one batched
    * read, so the thumbs survive a reload without a request per message.
    */
-  async getThread(threadId: string, viewerId?: string): Promise<GetAssistantThreadResponse> {
+  async getThread(
+    threadId: string,
+    viewerId?: string,
+    { limit = 12, cursor }: { limit?: number; cursor?: string } = {},
+  ): Promise<GetAssistantThreadResponse> {
     const thread = await this.getThreadOrThrow(threadId);
-    const messages = await this.prisma.assistantMessage.findMany({
+    if (cursor && !await this.prisma.assistantMessage.findFirst({
+      where: { threadId, id: cursor }, select: { id: true },
+    })) throw new NotFoundException(t('error.assistant.messageNotFound', { messageId: cursor, threadId }));
+    const rows = await this.prisma.assistantMessage.findMany({
       where: { threadId },
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      cursor: cursor ? { id: cursor } : undefined,
+      skip: cursor ? 1 : 0,
+      take: limit + 1,
     });
+    const messages = rows.slice(0, limit).reverse();
     const votes = viewerId
       ? await this.feedback.ownVotes(
           messages.filter((m) => m.role === 'assistant').map((m) => m.id),
@@ -229,22 +283,30 @@ export class AssistantThreadsService {
         )
       : new Map();
     return {
-      thread: this.toSummary(thread),
+      thread: this.toSummary(thread, cursor ? undefined : messages.at(-1)?.content, viewerId),
+      nextCursor: rows.length > limit ? messages[0]!.id : null,
       messages: messages.map((m) =>
         m.role === 'assistant' ? { ...this.toMessageInfo(m), feedback: votes.get(m.id) ?? null } : this.toMessageInfo(m),
       ),
-      context: await this.contextForMessages(thread, messages),
+      context: cursor ? null : await this.contextForMessages(thread, messages, rows.length > limit),
     };
   }
 
   /** The newest surviving reply owns its context, even after a rewind and reload. */
-  private async contextForMessages(thread: AssistantThread, messages: AssistantMessage[]): Promise<AssistantThreadContext | null> {
-    const reply = messages.findLast((message) => message.role === 'assistant' && message.contextUsage);
-    if (!reply) {
-      const legacy = messages.findLast((message) => message.role === 'assistant');
-      if (!legacy) return null;
-      return this.threadContext(thread, legacy.createdAt);
+  private async contextForMessages(thread: AssistantThread, messages: AssistantMessage[], hasMore: boolean): Promise<AssistantThreadContext | null> {
+    let reply: Pick<AssistantMessage, 'contextUsage' | 'createdAt'> | null | undefined =
+      messages.findLast((message) => message.role === 'assistant' && message.contextUsage)
+      ?? messages.findLast((message) => message.role === 'assistant');
+    // A small page can consist entirely of unanswered questions.
+    if (!reply && hasMore) {
+      reply = await this.prisma.assistantMessage.findFirst({
+        where: { threadId: thread.id, role: 'assistant' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { contextUsage: true, createdAt: true },
+      });
     }
+    if (!reply) return null;
+    if (!reply.contextUsage) return this.threadContext(thread, reply.createdAt);
     const { pin, ...saved } = reply.contextUsage as unknown as AssistantThreadContext & { pin: string | null };
     // A selected agent may run on its own model. Keep that actual window
     // unless the reader has since switched the thread's model.
@@ -284,8 +346,15 @@ export class AssistantThreadsService {
     };
   }
 
-  async getThreadOrThrow(threadId: string): Promise<AssistantThread> {
-    const thread = await this.prisma.assistantThread.findUnique({ where: { id: threadId } });
+  async getThreadOrThrow(threadId: string, senderId?: string): Promise<ThreadWithShares> {
+    // Recheck with the turn snapshot in case access changed since the guard.
+    const thread = await this.prisma.assistantThread.findUnique({
+      where: {
+        id: threadId,
+        OR: senderId ? [{ createdBy: senderId }, { shares: { some: { userId: senderId, mode: 'cowork' } } }] : undefined,
+      },
+      include: withShares,
+    });
     if (!thread) throw new NotFoundException(t('error.assistant.threadNotFound', { id: threadId }));
     return thread;
   }
@@ -299,6 +368,17 @@ export class AssistantThreadsService {
   async messageInThread(threadId: string, messageId: string): Promise<AssistantMessageInfo | null> {
     const row = await this.prisma.assistantMessage.findFirst({ where: { id: messageId, threadId } });
     return row ? this.toMessageInfo(row) : null;
+  }
+
+  /** Only this server-side walk of the current run gets the private proposal on its first form. */
+  async currentFlow(threadId: string) {
+    const rows = await this.prisma.assistantMessage.findMany({
+      where: { threadId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { role: true, prompt: true, answer: true },
+      take: 40,
+    });
+    return openFlow(rows.reverse() as unknown as ChainMessage[]);
   }
 
   /** Prior turns for the provider call, oldest first, most recent last. */
@@ -316,10 +396,12 @@ export class AssistantThreadsService {
     role: AssistantMessageRole,
     content: string,
     opts: {
+      authorId?: string;
       toolCalls?: AssistantToolCall[];
       sources?: AssistantSource[];
       uiBlocks?: AssistantUiBlock[];
       prompt?: AssistantPrompt | null;
+      decisionDraft?: DecisionDraft;
       citations?: AnswerCitation[];
       confidence?: AnswerConfidence | null;
       answer?: AssistantFlowAnswer | null;
@@ -331,13 +413,16 @@ export class AssistantThreadsService {
         data: {
           threadId,
           role,
+          authorId: opts.authorId,
           content,
           toolCalls: (opts.toolCalls ?? []) as object,
           sources: (opts.sources ?? []) as object,
           uiBlocks: (opts.uiBlocks ?? []) as object,
           // Prisma distinguishes a SQL NULL from a JSON `null` literal; a turn
           // that asked nothing wants the column empty, not the string "null".
-          prompt: opts.prompt ? (opts.prompt as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+          prompt: opts.prompt
+            ? ({ ...opts.prompt, decisionDraft: opts.decisionDraft } as unknown as Prisma.InputJsonValue)
+            : Prisma.DbNull,
           citations: (opts.citations ?? []) as object,
           // Same NULL-vs-null rule as `prompt`: a turn that was not assessed
           // (a user turn, a disabled provider) leaves the column empty.
@@ -356,17 +441,26 @@ export class AssistantThreadsService {
     await this.prisma.assistantMessage.update({ where: { id: messageId }, data: { citations: citations as object } });
   }
 
-  private toSummary(t: AssistantThread, lastMessagePreview?: string): AssistantThreadSummary {
+  private toSummary(
+    thread: AssistantThread & { shares?: ThreadWithShares['shares'] },
+    lastMessagePreview?: string,
+    viewerId = thread.createdBy,
+  ): AssistantThreadSummary {
+    const shares = (thread.shares ?? []) as NonNullable<AssistantThreadSummary['shares']>;
+    const grant = shares.find(s => s.userId === viewerId);
+    if (viewerId !== thread.createdBy && !grant) throw new NotFoundException(t('error.assistant.threadNotFound', { id: thread.id }));
     return {
-      id: t.id,
-      workspaceId: t.workspaceId,
-      documentId: t.documentId,
-      title: t.title,
-      modelId: t.modelId,
-      level: t.level,
-      createdBy: t.createdBy,
-      createdAt: t.createdAt.toISOString(),
-      updatedAt: t.updatedAt.toISOString(),
+      ...(grant ? { sharedMode: grant.mode } : { shares }),
+      id: thread.id,
+      archivedAt: thread.archivedAt?.toISOString() ?? null,
+      workspaceId: thread.workspaceId,
+      documentId: thread.documentId,
+      title: thread.title,
+      modelId: thread.modelId,
+      level: thread.level,
+      createdBy: thread.createdBy,
+      createdAt: thread.createdAt.toISOString(),
+      updatedAt: thread.updatedAt.toISOString(),
       ...(lastMessagePreview !== undefined
         ? { lastMessagePreview: lastMessagePreview.slice(0, 140) }
         : {}),
@@ -374,15 +468,19 @@ export class AssistantThreadsService {
   }
 
   private toMessageInfo(m: AssistantMessage): AssistantMessageInfo {
+    const stored = m.prompt as unknown as StoredPrompt | null;
+    const prompt = stored ? { ...stored } : null;
+    if (prompt) delete prompt.decisionDraft;
     return {
       id: m.id,
       threadId: m.threadId,
       role: m.role as AssistantMessageRole,
+      authorId: m.authorId,
       content: m.content,
       toolCalls: (m.toolCalls ?? []) as unknown as AssistantToolCall[],
       sources: (m.sources ?? []) as unknown as AssistantSource[],
       uiBlocks: (m.uiBlocks ?? []) as unknown as AssistantUiBlock[],
-      prompt: (m.prompt ?? null) as unknown as AssistantPrompt | null,
+      prompt,
       citations: (m.citations ?? []) as unknown as AnswerCitation[],
       confidence: (m.confidence ?? null) as unknown as AnswerConfidence | null,
       answer: (m.answer ?? null) as unknown as AssistantFlowAnswer | null,

@@ -23,7 +23,7 @@ import { documentDetailQuery } from '@/entities/document'
 import { useProjectsStore } from '@/stores/projects'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
-import { CircleHelp, CornerDownLeft, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
+import { CircleHelp, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
 import type { AssistantChatAttachment, AssistantChatMode } from '@knowledge/contracts'
 import { ASSISTANT_MESSAGE_MAX_CHARS } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
@@ -335,7 +335,7 @@ function onKeydown(e: KeyboardEvent) {
 
 const canSend = computed(
   () =>
-    !props.sending &&
+    assistant.canSend &&
     !tooLong.value &&
     !menuEl.value?.open &&
     (draft.value.trim().length > 0 || attachments.value.length > 0),
@@ -494,11 +494,11 @@ function send() {
                 <DocumentPickerWidget v-model="appliedDocs" />
 
                 <SkillPicker v-model="skillIds" :skills="skills" />
-                <LevelPicker ref="levelPicker" v-model="level" :project-id="pageProject" />
+                <LevelPicker v-if="assistant.ownsThread" ref="levelPicker" v-model="level" :project-id="pageProject" />
                 <AgentPicker v-model="agentKey" :level-agent="levelPicker?.levelAgent ?? null" />
               </div>
 
-              <ModelPicker />
+              <ModelPicker v-if="assistant.ownsThread" />
               <ContextDonut
                 v-if="contextUsage"
                 :context="contextUsage"
@@ -564,13 +564,6 @@ function send() {
               :class="tooLong ? 'text-destructive' : 'text-muted-foreground'"
             >
               {{ formatNumber(draft.length) }} / {{ formatNumber(ASSISTANT_MESSAGE_MAX_CHARS) }}
-            </span>
-
-            <span
-              class="hidden items-center gap-1 pr-1 text-caption text-muted-foreground @3xl:inline-flex"
-            >
-              <CornerDownLeft class="size-3" />
-              {{ t('chat.toSend') }}
             </span>
 
             <div class="ml-auto inline-flex shrink-0 items-center gap-1">

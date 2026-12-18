@@ -13,6 +13,45 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Breaking
+
+- **HTTP** — Chat reads and rewinds return the newest page of messages.
+  **Migration:** Pass each `nextCursor` as `cursor` to
+  `GET /v1/assistant/threads/:id` and prepend each older page until the
+  cursor is null. The default page size is 12.
+
+### Added
+
+- Share an assistant chat with selected workspace members. **Read-only**
+  shows the conversation as it grows. **Cowork** also lets a member send
+  messages under their own name. The owner can change or revoke access.
+- Archive chats and restore them from **Archived chats**. Fork a whole
+  conversation from its menu or start a separate chat from a reply.
+
+### Fixed
+
+- Switching chats selects the new conversation immediately. Replies keep
+  streaming in their own chat. Scroll up to load earlier messages in place.
+
+- **Assistant chat stays steadier while replies stream.** The caret follows
+  the text, and the compact context popup shows whole token counts.
+- **Decision forms preserve the original proposal** through project, page
+  and reviewer selection. Follow-ups keep recent page excerpts, longer
+  replies and MR numbers when space permits. Stopping a reply preserves
+  completed writes and forms. Context checks now count tool definitions
+  and arguments.
+
+### Operations
+
+- Apply `20271218120000_assistant_thread_sharing` before updating the API.
+  The grants table and nullable message author column need no backfill.
+  Older versions ignore grants and only the owner can open a shared chat.
+- Apply `20271217150000_assistant_thread_archive` before updating the API.
+  The nullable column needs no backfill. Older versions ignore it and show
+  archived chats in the regular list.
+
 ## [0.72.0] — 2026-12-18
 
 ### Changed

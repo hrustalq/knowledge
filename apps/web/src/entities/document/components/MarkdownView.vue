@@ -130,6 +130,7 @@ function firstHtml(): string {
 async function render() {
   const markdown = props.markdown ?? ''
   const resolvePage = await pageRefResolver(markdown)
+  if (markdown !== (props.markdown ?? '')) return
   const raw = markdownToHtml(markdown, { resolvePage })
   // Unmounted in the same patch that replaces the markup holding their hosts.
   c4.value = []
@@ -142,6 +143,19 @@ async function render() {
       // Decorations that make sense on unfinished text (citation markers,
       // docs/features/38) hang off this; the heavy passes above still wait.
       emit('rendered', root)
+      // Follow the last nested block, including loose list items and table
+      // cells. A caret on the outer list would create another line.
+      root.querySelector('.kn-stream-tail')?.classList.remove('kn-stream-tail')
+      let tail = root.lastElementChild
+      while (tail?.matches('ul, ol, blockquote, table, thead, tbody, tr, pre') ||
+        tail?.lastElementChild?.matches('p, ul, ol, blockquote, pre')) {
+        tail = tail.lastElementChild
+      }
+      // A fenced block includes a final newline even mid-token.
+      if (tail?.matches('pre > code') && tail.lastChild instanceof Text) {
+        tail.lastChild.data = tail.lastChild.data.replace(/\n$/, '')
+      }
+      tail?.classList.add('kn-stream-tail')
     }
     return
   }

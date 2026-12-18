@@ -18317,6 +18317,19 @@
         "operationId": "AssistantController_listThreads",
         "parameters": [
           {
+            "name": "archived",
+            "required": false,
+            "in": "query",
+            "description": "Show only archived threads. Omitted shows active threads.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
             "name": "workspaceId",
             "required": true,
             "in": "query",
@@ -18400,7 +18413,89 @@
             }
           }
         },
-        "summary": "List the caller's own chat pane threads in a workspace, most recently active first (search + keyset pagination)",
+        "summary": "List owned and shared chats in a workspace, most recently active first (search + keyset pagination)",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/v1/assistant/threads/{id}/shares/{userId}": {
+      "put": {
+        "operationId": "AssistantController_shareThread",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantThreadShareDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateAssistantThreadResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Set or revoke a workspace member's access to this chat",
         "tags": [
           "assistant"
         ]
@@ -18415,6 +18510,27 @@
             "required": true,
             "in": "path",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Newest messages to return, default 12.",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Read messages before this message in the same thread.",
+            "schema": {
+              "format": "uuid",
               "type": "string"
             }
           },
@@ -18464,7 +18580,7 @@
             }
           }
         },
-        "summary": "A thread with its full message history, each reply carrying your own vote on it",
+        "summary": "A page of messages, oldest first, starting with the newest page",
         "tags": [
           "assistant"
         ]
@@ -18536,7 +18652,7 @@
             }
           }
         },
-        "summary": "Rename a chat thread (null title restores the auto-derived one)",
+        "summary": "Rename, pin a model, archive or restore a chat thread",
         "tags": [
           "assistant"
         ]
@@ -18599,6 +18715,80 @@
           }
         },
         "summary": "Delete a chat thread and its whole message history",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/v1/assistant/threads/{id}/fork": {
+      "post": {
+        "operationId": "AssistantController_forkThread",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForkAssistantThreadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateAssistantThreadResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start an independent chat with a copy of the conversation through a chosen message",
         "tags": [
           "assistant"
         ]
@@ -18670,7 +18860,7 @@
             }
           }
         },
-        "summary": "Rewind a chat thread — deletes this message and every message after it, and returns what survives",
+        "summary": "Rewind a chat thread — deletes this message and every message after it, and returns the newest surviving page",
         "tags": [
           "assistant"
         ]
@@ -52945,7 +53135,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.71.0",
+    "version": "0.72.0",
     "contact": {}
   },
   "tags": [],
@@ -56007,9 +56197,39 @@
           "workspaceId"
         ]
       },
+      "AssistantThreadShareDto": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "read-only",
+              "cowork"
+            ],
+            "nullable": true,
+            "description": "Set to null to revoke access."
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "ForkAssistantThreadDto": {
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Copy through this message, inclusive. Omit for the entire thread."
+          }
+        }
+      },
       "UpdateAssistantThreadDto": {
         "type": "object",
         "properties": {
+          "archived": {
+            "type": "boolean"
+          },
           "title": {
             "type": "string",
             "nullable": true,
@@ -70205,6 +70425,10 @@
       "AssistantMessageInfo": {
         "type": "object",
         "properties": {
+          "authorId": {
+            "type": "string",
+            "nullable": true
+          },
           "id": {
             "type": "string"
           },
@@ -70491,6 +70715,13 @@
           "summary"
         ]
       },
+      "AssistantShareMode": {
+        "type": "string",
+        "enum": [
+          "read-only",
+          "cowork"
+        ]
+      },
       "AssistantSource": {
         "anyOf": [
           {
@@ -70552,6 +70783,31 @@
       "AssistantThreadSummary": {
         "type": "object",
         "properties": {
+          "sharedMode": {
+            "$ref": "#/components/schemas/AssistantShareMode"
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string"
+                },
+                "mode": {
+                  "$ref": "#/components/schemas/AssistantShareMode"
+                }
+              },
+              "required": [
+                "userId",
+                "mode"
+              ]
+            }
+          },
+          "archivedAt": {
+            "type": "string",
+            "nullable": true
+          },
           "id": {
             "type": "string"
           },
@@ -79218,6 +79474,10 @@
       "GetAssistantThreadResponse": {
         "type": "object",
         "properties": {
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
           "thread": {
             "$ref": "#/components/schemas/AssistantThreadSummary"
           },
@@ -79237,6 +79497,7 @@
           }
         },
         "required": [
+          "nextCursor",
           "thread",
           "messages",
           "context"
@@ -95035,6 +95296,10 @@
       "TruncateAssistantThreadResponse": {
         "type": "object",
         "properties": {
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
           "removed": {
             "type": "number"
           },
@@ -95057,6 +95322,7 @@
           }
         },
         "required": [
+          "nextCursor",
           "removed",
           "thread",
           "messages",

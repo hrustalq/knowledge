@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AssistantFormPrompt, AssistantMessageInfo } from '@knowledge/contracts';
 import { FLOW_NO_LINK, FLOW_SCOPE_SUBTREE } from '@knowledge/contracts';
 import { AssistantToolsService } from '../src/assistant/assistant.tools.js';
+import { AssistantThreadsService } from '../src/assistant/assistant-threads.service.js';
+import { AssistantService } from '../src/assistant/assistant.service.js';
 import { acceptsAnswer, openFlow } from '../src/assistant/flow-chain.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 import { FlowsService } from '../src/flows/flows.service.js';
@@ -90,6 +92,7 @@ function tools() {
     })),
   };
   const prisma = {
+    mergeRequest: { findFirst: vi.fn(async () => ({ number: 42 })) },
     project: { findMany: vi.fn(async () => [{ id: PROJECT, name: 'Platform' }]) },
     document: {
       findUnique: vi.fn(async () => ({ id: PAGE, workspaceId: WS, title: 'Search' })),
@@ -123,6 +126,86 @@ const ctx = { principal: DEV_PRINCIPAL, workspaceId: WS, mode: 'agent' as const 
 const formOf = (res: { prompt?: unknown }) => res.prompt as AssistantFormPrompt;
 
 describe('capture_decision', () => {
+  it.each(['form', 'write', 'empty'])('stopping an empty stream retains an already completed action (%s)', async kind => {
+    const svc = Object.create(AssistantService.prototype) as AssistantService;
+    const turn = {
+      mode: 'agent', repos: [], taskRepos: [], uiBlocks: [], contextMeter: {},
+      prompt: kind === 'form' ? ask('project').prompt : null,
+      agent: { tools: [], surfaces: ['interactive'], config: { webAccess: { effective: 'off' } } },
+    };
+    const trace = kind === 'write' ? [{ tool: 'propose_update', ok: true, label: '!42', arguments: '{}' }] : [];
+    const finishTurn = vi.fn(async () => ({ id: 'm-reply' }));
+    Object.assign(svc, {
+      openTurn: async () => ({ enabled: true, turn, thread: { id: 't', workspaceId: WS }, call: {} }),
+      client: { runWithToolsStream: async () => ({ content: '', trace, cancelled: true }) },
+      tools: { definitions: () => [] }, plugins: { toolsFor: async () => [] },
+      events: { publish: vi.fn() }, finishTurn,
+    });
+    await svc.streamMessage('t', { content: 'Continue' }, DEV_PRINCIPAL, vi.fn());
+    expect(finishTurn).toHaveBeenCalledTimes(kind === 'empty' ? 0 : 1);
+  });
+
+  it('resumes the original proposal after a reload without putting its text in the form or trusting regenerated arguments', async () => {
+    const { svc, captures } = tools();
+    const original = {
+      title: 'Use RRF', context: 'ranking '.repeat(700) + 'private ending', decision: 'Fuse with RRF',
+      alternatives: ['Score normalization'], consequences: 'Rerank candidates', relatedDocumentIds: [PAGE],
+    };
+    const first = await svc.execute('capture_decision', original, ctx);
+    expect(first.decisionDraft).toEqual(original);
+    expect(JSON.stringify([first.prompt, first.content])).not.toContain('private ending');
+    const rows: unknown[] = [];
+    const threads = new AssistantThreadsService({
+      assistantMessage: {
+        create: ({ data }: { data: object }) => {
+          const row = { ...data, id: String(rows.length), createdAt: new Date() };
+          rows.unshift(row);
+          return row;
+        },
+        findMany: () => [...rows],
+      },
+      assistantThread: { update: vi.fn() },
+      $transaction: (ops: unknown[]) => Promise.all(ops),
+    } as never, {} as never, {} as never, {} as never);
+    const sent = await threads.appendMessage('thread', 'assistant', 'Choose project', first);
+    expect(JSON.stringify(sent)).not.toContain('private ending');
+    expect(JSON.stringify(await threads.recentHistory('thread'))).not.toContain('private ending');
+    const flow = await threads.currentFlow('thread');
+    expect(flow?.decisionDraft).toEqual(original);
+    const project = reply('project', PROJECT);
+    await threads.appendMessage('thread', 'user', 'Project', { answer: project.answer });
+    const second = await svc.execute('capture_decision', {}, {
+      ...ctx, flow: { ...flow!, answers: { project: PROJECT } },
+    });
+    expect(second.prompt).toMatchObject({ questionId: 'relatedPage' });
+    expect(second.decisionDraft).toBeUndefined();
+    expect(captures.capture).not.toHaveBeenCalled();
+    await threads.appendMessage('thread', 'assistant', 'Link a page?', second);
+    const resumed = await threads.currentFlow('thread');
+    const finished = { ...resumed!, answers: { ...resumed!.answers, relatedPage: FLOW_NO_LINK } };
+    await svc.execute('capture_decision', {}, { ...ctx, mode: 'ask', flow: finished });
+    expect(captures.capture).not.toHaveBeenCalled();
+    await svc.execute('capture_decision', { ...decision, decision: 'different' }, { ...ctx, flow: finished });
+    expect(captures.capture).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: original.title, context: original.context, decision: original.decision,
+        alternatives: original.alternatives, consequences: original.consequences, projectId: PROJECT }),
+      DEV_PRINCIPAL,
+    );
+    await threads.appendMessage('thread', 'user', 'New topic');
+    await threads.appendMessage('thread', 'assistant', 'Choose project', { prompt: first.prompt });
+    expect((await threads.currentFlow('thread'))?.decisionDraft).toBeUndefined();
+  });
+
+  it('offers the empty continuation only in Agent mode when a draft exists', () => {
+    const { svc } = tools();
+    Object.assign(svc, { readTools: { definitions: () => [] }, code: { definitions: () => [] } });
+    const schema = (mode: 'agent' | 'ask', resumeDecision: boolean) => svc.definitions(mode, { resumeDecision })
+      .find(t => t.function.name === 'capture_decision')?.function.parameters;
+    expect(schema('agent', true)).toEqual({ type: 'object', properties: {}, additionalProperties: false });
+    expect(schema('ask', true)).toBeUndefined();
+    expect(schema('agent', false)?.required).toContain('decision');
+  });
+
   it('asks for the project when none was named, and writes nothing', async () => {
     const { svc, captures } = tools();
     const { projectId: _named, ...unnamed } = decision;
@@ -143,6 +226,8 @@ describe('capture_decision', () => {
       { ...ctx, flow: { flow: 'capture-decision', answers } },
     );
     expect(res.ok).toBe(true);
+    expect(res.openedMergeRequest).toBe(42);
+    expect(JSON.parse(res.content).number).toBe(42);
     expect(captures.capture).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: PROJECT, relatedDocumentIds: [PAGE], session: { client: 'assistant' } }),
       DEV_PRINCIPAL,

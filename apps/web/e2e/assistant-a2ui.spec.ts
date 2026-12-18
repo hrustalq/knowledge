@@ -188,9 +188,7 @@ test('only the newest turn renders the surface — one live copy, not a second o
   await expect(page.getByLabel('Your name')).toHaveCount(1)
 })
 
-test('a streamed form stays out of Markdown until the validated update lands', async ({ page }) => {
-  await openThread(page)
-  await page.getByLabel('Your name').fill('Ada')
+async function controlStream(page: Page) {
   // route.fulfill delivers a whole body at once. Hold the stream open between
   // deltas so the browser actually paints the incomplete block.
   await page.evaluate(() => {
@@ -212,6 +210,61 @@ test('a streamed form stays out of Markdown until the validated update lands', a
   const send = (detail: unknown) => page.evaluate((detail) => {
     window.dispatchEvent(new CustomEvent('assistant-frame', { detail }))
   }, detail)
+  return send
+}
+
+test('streamed lists keep the caret inline and the previous rows stable', async ({ page }) => {
+  await openThread(page)
+  const send = await controlStream(page)
+  await expect(surfaceButton(page, 'Send')).toBeVisible()
+  const previous = page.locator('[data-index="1"]').filter({ hasText: 'What should I call you?' })
+  const height = await previous.evaluate(el => el.clientHeight)
+  await surfaceButton(page, 'Send').click()
+  await send({ type: 'user-message', message: actionUserMessage })
+  const content = '- First\n- Second'
+  await send({ type: 'delta', text: content })
+  const prose = page.locator('.markdown-body.is-streaming')
+  await expect(prose.locator('li.kn-stream-tail')).toHaveText('Second')
+  expect(await previous.evaluate(el => el.clientHeight)).toBe(height)
+  const before = await prose.boundingBox()
+  await send({ type: 'done', message: { ...reply, content, uiBlocks: [] } })
+  await expect(prose).toHaveCount(0)
+  const settled = page.locator('.markdown-body').filter({ hasText: 'Second' })
+  await expect(settled).toBeVisible()
+  expect(await settled.boundingBox()).toMatchObject({ height: before!.height, y: before!.y })
+})
+
+test('a burst arriving with done still paints an intermediate reply', async ({ page }) => {
+  await openThread(page)
+  const send = await controlStream(page)
+  await surfaceButton(page, 'Send').click()
+  await send({ type: 'user-message', message: actionUserMessage })
+  const content = 'An answer delivered in one burst. '.repeat(24).trim()
+  const partial = await page.evaluate(async ({ content, reply }) => {
+    const painted = new Promise<boolean>((resolve) => {
+      const observer = new MutationObserver(() => {
+        const text = document.querySelector('.markdown-body.is-streaming')?.textContent?.trim()
+        if (text || document.body.textContent?.includes(content)) {
+          observer.disconnect()
+          resolve(!!text && text.length < content.length && content.startsWith(text))
+        }
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+    })
+    for (const detail of [{ type: 'delta', text: content }, { type: 'done', message: { ...reply, content, uiBlocks: [] } }]) {
+      window.dispatchEvent(new CustomEvent('assistant-frame', { detail }))
+    }
+    return painted
+  }, { content, reply })
+  expect(partial).toBe(true)
+  await expect(page.getByText(content)).toBeVisible()
+  await expect(page.locator('.markdown-body.is-streaming')).toHaveCount(0)
+})
+
+test('a streamed form stays out of Markdown until the validated update lands', async ({ page }) => {
+  await openThread(page)
+  await page.getByLabel('Your name').fill('Ada')
+  const send = await controlStream(page)
   await surfaceButton(page, 'Send').click()
   await send({ type: 'user-message', message: actionUserMessage })
   await send({ type: 'delta', text: 'Thanks <a2' })

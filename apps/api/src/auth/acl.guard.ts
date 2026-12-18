@@ -163,9 +163,12 @@ export class AclGuard implements CanActivate {
       } else if (spec.source === 'connector-run') {
         await this.permissions.requireConnectorVisible(principal, { runId: req.params.runId });
       } else if (spec.source === 'assistant-thread') {
-        await this.access.requireOwnThread(principal, { threadId: req.params.id });
+        if (!SAFE_METHODS.has(req.method) && principal.apiKey) {
+          this.access.requireKeyAllows(principal.apiKey, workspaceId, 'editor');
+        }
+        await this.access.requireThreadAccess(principal, { threadId: req.params.id }, spec.threadAccess);
       } else if (spec.source === 'assistant-message') {
-        await this.access.requireOwnThread(principal, { messageId: req.params.id });
+        await this.access.requireThreadAccess(principal, { messageId: req.params.id });
       }
     }
     // Route-declared conditional checks (#1651): after the check that proves

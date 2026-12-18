@@ -440,6 +440,7 @@
   "assistant": {
     "providerDisabled": "Assistant provider is disabled for this workspace",
     "roundsExhausted": "The assistant ran out of steps before finishing an answer. Try again, or narrow the question.",
+    "invalidShareMember": "Choose another workspace member with access to the assistant.",
     "threadNotFound": "Assistant thread {id} not found",
     "messageNotFound": "Message {messageId} not found in thread {threadId}",
     "budgetUser": "Your monthly AI token budget for this workspace is spent. Ask a workspace admin to raise it.",

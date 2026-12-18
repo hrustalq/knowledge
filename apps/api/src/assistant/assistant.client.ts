@@ -11,7 +11,7 @@ import type {
   ChatCompletionMessageParam,
 } from 'openai/resources/chat/completions';
 import type { AssistantToolCall, AiDiscoveredModel, AiUsageOperation } from '@knowledge/contracts';
-import type { ContextMeter } from './context-meter.js';
+import { estimatePrompt, type ContextMeter } from './context-meter.js';
 import { parseModelList } from './model-list.js';
 import { errorText } from '@knowledge/utils/error-text';
 import type { ResolvedAiConfig } from '../ai/ai-config.service.js';
@@ -168,17 +168,11 @@ export function fromUsage(
 function estimateFor(
   messages: ChatCompletionMessageParam[],
   completion: string,
+  tools?: unknown,
+  calls?: unknown[],
 ): AiUsageTokens {
-  const promptChars = messages.reduce(
-    (n, m) =>
-      n +
-      (typeof m.content === 'string'
-        ? m.content.length
-        : JSON.stringify(m.content ?? '').length),
-    0,
-  );
-  const promptTokens = estimateTokens('x'.repeat(promptChars));
-  const completionTokens = estimateTokens(completion);
+  const promptTokens = estimatePrompt(messages, tools);
+  const completionTokens = estimateTokens(completion + (calls?.length ? JSON.stringify(calls) : ''));
   return {
     promptTokens,
     completionTokens,
@@ -381,7 +375,7 @@ export class AssistantClient {
       content,
       tokens: completion.usage
         ? fromUsage(completion.usage)
-        : estimateFor(messages, content),
+        : estimateFor(withLocaleDirective(messages, ctx.locale), content),
     };
   }
 
@@ -441,7 +435,7 @@ export class AssistantClient {
             );
           const tokens = completion.usage
             ? fromUsage(completion.usage)
-            : estimateFor(params.messages, message.content ?? '');
+            : estimateFor(withLocaleDirective(params.messages, ctx.locale), message.content ?? '', params.tools, message.tool_calls);
           usage.promptTokens += tokens.promptTokens;
           usage.completionTokens += tokens.completionTokens;
           usage.totalTokens += tokens.totalTokens;
@@ -705,8 +699,8 @@ export class AssistantClient {
       );
       for (const p of live) {
         if (PARALLEL_SAFE_TOOLS.has(p.call.name)) continue;
-        if (signal?.aborted)
-          return { content: round.content, trace, cancelled: true };
+        // Keep the trace of completed writes even when the next call is cancelled.
+        if (signal?.aborted) break;
         await runOne(p.call, p.at);
       }
 
@@ -714,6 +708,7 @@ export class AssistantClient {
       // this transcript is what the next round reads, and it should not depend
       // on which fetch happened to return first.
       for (const [at, { call, allowed, isOffered }] of planned.entries()) {
+        if (signal?.aborted && !results[at]) continue;
         if (!isOffered) {
           this.logger.warn(`Refused tool ${call.name}: not offered this round`);
           trace.push({
@@ -757,6 +752,7 @@ export class AssistantClient {
           content: result.content.slice(0, MAX_TOOL_RESULT_CHARS),
         });
       }
+      if (signal?.aborted) return { content: round.content, trace, cancelled: true };
     }
   }
 
@@ -783,8 +779,8 @@ export class AssistantClient {
     toolCalls: Array<{ id: string; name: string; arguments: string }>;
     cancelled: boolean;
   }> {
-    this.assertFitsContext(ctx.config, params.messages);
     const messages = withLocaleDirective(params.messages, ctx.locale);
+    this.assertFitsContext(ctx.config, messages, params.tools);
     ctx.contextMeter?.begin(messages, params.tools);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
@@ -845,7 +841,7 @@ export class AssistantClient {
       const cancelled = signal?.aborted === true;
       this.bill(
         ctx,
-        reported ?? estimateFor(params.messages, content),
+        reported ?? estimateFor(messages, content, params.tools, [...partial.values()]),
         startedAt,
         {
           ok: cancelled,
@@ -864,7 +860,7 @@ export class AssistantClient {
       .filter((c) => c.name);
     this.bill(
       ctx,
-      reported ?? estimateFor(params.messages, content),
+      reported ?? estimateFor(messages, content, params.tools, [...partial.values()]),
       startedAt,
       {
         ok: true,
@@ -881,8 +877,8 @@ export class AssistantClient {
       'model' | 'temperature'
     >,
   ) {
-    this.assertFitsContext(ctx.config, params.messages);
     const messages = withLocaleDirective(params.messages, ctx.locale);
+    this.assertFitsContext(ctx.config, messages, params.tools);
     ctx.contextMeter?.begin(messages, params.tools);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
@@ -898,8 +894,10 @@ export class AssistantClient {
         completion.usage
           ? fromUsage(completion.usage)
           : estimateFor(
-              params.messages,
+              messages,
               completion.choices[0]?.message?.content ?? '',
+              params.tools,
+              completion.choices[0]?.message?.tool_calls,
             ),
         startedAt,
         {
@@ -910,7 +908,7 @@ export class AssistantClient {
       );
       return completion;
     } catch (err) {
-      this.bill(ctx, estimateFor(params.messages, ''), startedAt, {
+      this.bill(ctx, estimateFor(messages, '', params.tools), startedAt, {
         ok: false,
         error: errorText(err),
       });
@@ -945,25 +943,17 @@ export class AssistantClient {
    * spending an upstream call that could only come back as the provider's own
    * "maximum context length" error. Unknown window (null) → no check.
    *
-   * This checks the next prompt’s message text. The composer measures the
+   * Includes locale, tool schemas and replayed arguments. The composer measures the
    * latest model call including tools and generated output.
    */
   private assertFitsContext(
     config: ResolvedAiConfig,
     messages: ChatCompletionMessageParam[],
+    tools?: unknown,
   ): void {
     const limit = config.contextLimit;
     if (!limit) return;
-    const estimate = messages.reduce(
-      (n, m) =>
-        n +
-        estimateTokens(
-          typeof m.content === 'string'
-            ? m.content
-            : JSON.stringify(m.content ?? ''),
-        ),
-      0,
-    );
+    const estimate = estimatePrompt(messages, tools);
     if (estimate <= limit) return;
     throw new BadRequestException(
       t('error.assistant.contextWindowExceeded', {

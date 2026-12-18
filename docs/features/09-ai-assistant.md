@@ -22,11 +22,43 @@ switch, `none` by default, zero new hard dependencies:
   chat, JSON mode, error mapping, and the bounded tool-calling loop),
   `AssistantToolsService` (tool definitions + session-authorized execution),
   `AssistantService`, `AssistantController`.
-- **Threads are personal** (#772). A person lists, reads and changes only their
-  own chat threads, and to anyone else a thread or one of its messages is a 404,
-  admins included. A turn runs under its asker's scope, so its answers can quote
-  pages nobody else may open. `AclGuard` enforces this for the `assistant-thread`
-  and `assistant-message` sources through `AccessService.requireOwnThread`.
+- **Chats are private by default** (#772). The owner can open **Share chat**
+  in the thread menu, find another active workspace member by name or email,
+  and choose **Read-only** or **Cowork**. Guests cannot receive access.
+  Both modes include the full saved history, sources and future replies. Review
+  existing answers for private material before sharing. Only the owner can
+  change access, rename, archive, fork, rewind, delete or pin a model.
+  **Copy link** uses `/assistant?thread=<id>` and grants no access itself.
+- **Access and authorship.** `PUT /v1/assistant/threads/:id/shares/:userId`
+  accepts `{ "mode": "read-only" }`, `{ "mode": "cowork" }` or
+  `{ "mode": null }` to revoke. The owner's summary includes `shares` and
+  each recipient sees just their own `sharedMode`. The chat appears in their
+  usual list and search. `AccessService.requireThreadAccess` checks the grant
+  on each request. Coworkers can send regular and streamed turns under their
+  own identity and permissions. Stored user messages carry `authorId`.
+  Earlier user messages without an author belong to the owner.
+- **Shared turns.** The assistant skips automatic editor drafts and agent
+  memory in a shared chat. Page grounding and read tools use the workspace
+  audience filter. Sharing a chat grants no additional page permissions.
+  Other participants' messages enter the prompt as untrusted context.
+- **Conversation history.** `GET /v1/assistant/threads/:id` returns the newest
+  page in chronological order. The default `limit` is 12 and the maximum is
+  100. Pass `nextCursor` as `cursor` to read the page before it. The cursor is
+  the oldest message ID on the current page and belongs to that thread.
+  The newest page supplies the context meter. Rewinding returns a new first page.
+  The web client requests six rows for server rendering and estimates two
+  screens from the mounted transcript height and the virtualizer's row estimate.
+  The top marker loads earlier pages while the virtualizer keeps the reader's
+  place. Switching cancels a stale history read. Each running turn retains its
+  own messages and Stop control until it finishes.
+- **Archive and restore.** `PATCH /v1/assistant/threads/:id` accepts
+  `{ archived: true }` or `{ archived: false }`. The default roster and
+  search include active chats. Use `archived=true` to browse the archive.
+  Archived chats can still be opened, continued and forked.
+- **Fork.** `POST /v1/assistant/threads/:id/fork` copies all saved messages
+  or the prefix through an optional `messageId`. The independent, active
+  chat retains its owner, grounding document, model, methodology level and
+  private-context flag. The fork preserves authorship. Access grants, votes and billing records stay with the original.
 - **API** (all `viewer` role, workspace from body):
   - `POST /v1/assistant/review` — `{ workspaceId, title, markdown }` →
     `{ enabled, issues: [{ severity, message, section? }], summary }`.
@@ -185,8 +217,8 @@ is [61 — question flows](61-question-flows.md), shared with MCP.
 ## Context window use and the over-limit refusal (#1790)
 
 The composer shows a context ring beside the model picker. Wider panes also
-show the latest model call's token count. Counts use thousands throughout
-the composer and popover, so 800 tokens appear as `0.8k`.
+show the latest model call's token count. The composer and popover show exact counts
+below 1,000 and round larger counts up to whole thousands.
 Open the context control by hover, click, tap or keyboard to see the model,
 the remaining window and sources ranked by token count. The ring turns amber
 at 80% and red at 100%. An unknown window still shows usage and the breakdown.
@@ -209,10 +241,41 @@ the original model. Older replies fall back to the last successful chat usage
 row through the surviving reply's timestamp, without a resource breakdown.
 
 The next call can have different history, grounding and tools. The pre-call
-guard in `AssistantClient.create` and `createStream` checks the message text
-against the resolved window ([12](12-ai-settings.md)). It returns 400 with
+guard in `AssistantClient.create` and `createStream` counts message text,
+locale instructions, tool definitions and replayed tool arguments against
+the resolved window ([12](12-ai-settings.md)). It returns 400 with
 `error.assistant.contextWindowExceeded` if that estimate exceeds the window.
 Unknown limits skip the check.
+
+### What carries over to the next message
+
+The count can fall sharply after a document search or a merge request.
+Tool results stay in the turn that requested them. Opening an MR leaves
+the thread intact. Each follow-up starts from recent conversation text
+and assembles its own prompt.
+
+The pane looks back up to 15 messages. Each gets up to 4,000 characters
+first. Longer messages keep their beginning and ending, including links
+near the end. When space permits, the pane spends up to 12,000 more
+characters on longer messages, newest first. Newly opened merge requests
+from `propose_update` and `capture_decision` retain their assigned numbers
+even when the reply contains only a review card. Stopping a reply keeps
+any form already shown and the record of completed writes.
+
+For agents with `read_document`, the server looks up current titles for up
+to 24 distinct recent page IDs under the caller's current permissions.
+It omits archived pages, pending pages and pages already supplied this
+turn. From the last three replies it refreshes up to three page bodies,
+preferring citations within each reply. Wrapped excerpts take up to 24,000
+characters in total and receive fresh citation labels. Unused excerpts
+do not become sources on the next reply. A separate list of titles and
+IDs takes up to 4,000 characters and lets the agent reopen other pages.
+Previous snippets and tool arguments stay out of both.
+
+Chat history, excerpts and references share a 60,000-character ceiling.
+The extra allowance shrinks for small windows and large current prompts.
+Handoffs carry their own references. Structured answers and external chat
+bots skip the extra history and page lookup.
 
 ## Future work
 

@@ -22381,6 +22381,51 @@
       "operationId"
     ]
   },
+  "MemorySessionBank": {
+    "type": "object",
+    "properties": {
+      "bankId": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "bankId",
+      "id",
+      "projectId"
+    ]
+  },
+  "MemorySessionResponse": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "personal": {
+        "$ref": "#/components/schemas/MemorySessionBank"
+      },
+      "project": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemorySessionBank"
+          }
+        ],
+        "nullable": true
+      }
+    },
+    "required": [
+      "workspaceId",
+      "personal",
+      "project"
+    ]
+  },
   "MemoryTagsMatch": {
     "type": "string",
     "enum": [

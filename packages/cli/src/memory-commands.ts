@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+  UUID_RE,
   MEMORY_PROMOTE_KINDS,
   MEMORY_UNIT_KINDS,
   MEMORY_UNIT_TYPES,
@@ -25,7 +26,6 @@ import { readConfig, resolveProfile, type Profile } from './config.js';
 import { CliError } from './errors.js';
 import {
   MemoryApi,
-  chooseBank,
   type ConsolidateInput,
   type CreateBankInput,
   type CreateDirectiveInput,
@@ -56,7 +56,7 @@ import { readStdin } from './stdin.js';
  * `knowledge memory …` (#1783): the whole `/v1/memory` REST surface as a
  * command, plus two local workflows built on it — `import` (a loop of retains
  * over existing local memory files) and `revoke` (list → confirm → delete).
- * No server route is added: every subcommand maps to a route in `MemoryApi`.
+ * Session defaults resolve on the server. An explicit name selects a visible REST row.
  */
 export interface MemoryContext {
   env?: NodeJS.ProcessEnv;
@@ -90,7 +90,9 @@ Groups
   import       <path>  (memory.jsonl, a memories/ or memory-bank/ folder, CLAUDE.md / AGENTS.md) [--tag <t>] [--async]
   revoke       --query <q> | --before <date>  [--yes]
 
-The bank is --bank <id>, else the profile's bankId, else "default".`;
+Owner-only by default. Use --bank <name|row UUID> for a deliberate named command.
+Use --project <id> to read project memory. Only retain <reviewed decision> --share-with-project
+shares a decision with project readers. Never share private context, drafts or attachments.`;
 
 /** Everything a group handler needs: the connected client, the chosen bank and the flags. */
 interface Run {
@@ -112,6 +114,7 @@ export async function memoryCommand(parsed: Parsed, reporter: Reporter, ctx: Mem
   }
   const run = connectRun(parsed.flags, reporter, ctx);
   const action = second ?? 'list';
+  await selectBank(run, group, action, third);
   switch (group) {
     case 'banks':
       return banksGroup(run, action, third);
@@ -150,6 +153,34 @@ export async function memoryCommand(parsed: Parsed, reporter: Reporter, ctx: Mem
   }
 }
 
+async function selectBank(run: Run, group: string, action: string, third?: string): Promise<void> {
+  const { flags } = run;
+  if (flags.shareWithProject && (group !== 'retain' || flags.bank || flags.stdin || flags.file))
+    throw new CliError('--share-with-project needs a standalone decision: memory retain <text> [--project <id>]');
+  if (group === 'revoke' && Boolean(flags.query) === Boolean(flags.before)) throw new CliError('usage: knowledge memory revoke --query <q> | --before <date>');
+  if (group === 'banks' && !['get', 'bind', 'delete'].includes(action)) return;
+  const named = group === 'banks' ? third ?? flags.bank : flags.bank;
+  if (group === 'banks' && action === 'delete' && (!named || !flags.confirm || (!UUID_RE.test(named) && flags.confirm !== named)))
+    throw new CliError(`deleting a bank needs --confirm ${named ?? '<bankId>'}`);
+  if (named) {
+    if (UUID_RE.test(named)) {
+      run.bank = named;
+      return;
+    }
+    const { banks } = await run.memory.banks(requireWorkspace(run, 'named bank'));
+    const match = banks.find((b) => b.bankId === named);
+    if (!match) throw new CliError('Named memory bank unavailable');
+    run.bank = match.id;
+    return;
+  }
+  if (group === 'retain' || group === 'import') return; // Server resolves and creates on the write.
+  const session = await run.memory.session(run.profile, run.cwd);
+  const project = flags.project && group !== 'banks' && !(group === 'memories' && action === 'promote');
+  const target = project ? session.project : session.personal;
+  if (!target?.id) throw new CliError('No eligible memory bank yet. Retain a decision first.');
+  run.bank = target.id;
+}
+
 function connectRun(flags: Flags, reporter: Reporter, ctx: MemoryContext): Run {
   const env = ctx.env ?? process.env;
   const cfg = readConfig(configPath(env));
@@ -163,8 +194,12 @@ function connectRun(flags: Flags, reporter: Reporter, ctx: MemoryContext): Run {
   });
   return {
     flags,
-    bank: chooseBank(profile, flags.bank),
-    profile,
+    bank: 'personal',
+    profile: {
+      ...profile,
+      ...(flags.workspace ? { workspaceId: flags.workspace } : {}),
+      ...(flags.project ? { projectId: flags.project } : {}),
+    },
     memory: new MemoryApi(api),
     reporter,
     cwd: ctx.cwd ?? process.cwd(),
@@ -189,9 +224,9 @@ async function banksGroup(run: Run, action: string, arg: string | undefined): Pr
     case 'create':
       return banksCreate(run, arg);
     case 'get':
-      return banksGet(run, arg);
+      return banksGet(run);
     case 'bind':
-      return banksBind(run, arg);
+      return banksBind(run);
     case 'delete':
       return banksDelete(run, arg);
     default:
@@ -216,30 +251,27 @@ async function banksCreate(run: Run, arg: string | undefined): Promise<number> {
   return emit(run, res, `created bank ${res.bankId}`);
 }
 
-async function banksGet(run: Run, arg: string | undefined): Promise<number> {
-  const res = await run.memory.bank(arg ?? run.bank);
+async function banksGet(run: Run): Promise<number> {
+  const res = await run.memory.bank(run.bank);
   return emit(run, res, formatBank(res));
 }
 
-async function banksBind(run: Run, arg: string | undefined): Promise<number> {
+async function banksBind(run: Run): Promise<number> {
   const project = run.flags.project;
   if (!project) throw new CliError('usage: knowledge memory banks bind [bankId] --project <id|none>');
   const input: UpdateBankInput = { projectId: project === 'none' || project === 'null' ? null : project };
-  const res = await run.memory.bind(arg ?? run.bank, input);
+  const res = await run.memory.bind(run.bank, input);
   return emit(run, res, `bound bank ${res.bankId} to ${res.projectId ?? 'the whole workspace'}`);
 }
 
 async function banksDelete(run: Run, arg: string | undefined): Promise<number> {
-  const bankId = arg ?? run.bank;
-  if (run.flags.confirm !== bankId) {
-    throw new CliError(`deleting a bank needs its id typed again: pass --confirm ${bankId}`);
-  }
-  await run.memory.deleteBank(bankId);
+  const bankId = arg ?? run.flags.bank ?? run.bank;
+  await run.memory.deleteBank(run.bank, requireArg(run.flags.confirm, '--confirm <bankId>'));
   return emit(run, { deleted: bankId }, `deleted bank ${bankId}`);
 }
 
 function requireWorkspace(run: Run, what: string): string {
-  const workspaceId = run.flags.workspace ?? run.profile.workspaceId;
+  const workspaceId = run.profile.workspaceId;
   if (!workspaceId) {
     throw new CliError(
       `${what} needs a workspace: pass --workspace <id> or pin one with \`knowledge config set workspaceId <id>\``,
@@ -338,6 +370,12 @@ function assignNumber<K extends keyof SettingsInput>(
 
 /* ------------------------------------------------------- retain/recall/reflect */
 
+function retainBatch(run: Run, input: RetainInput) {
+  return run.flags.bank
+    ? run.memory.retain(run.bank, input)
+    : run.memory.retainSession(run.profile, input, run.flags.shareWithProject ? run.cwd : undefined);
+}
+
 async function retainCommand(run: Run, parsed: Parsed, ctx: MemoryContext): Promise<number> {
   const item = await retainItem(run, parsed, ctx);
   if (!item) throw new CliError('usage: knowledge memory retain <text> | --file <path> | --stdin');
@@ -345,7 +383,7 @@ async function retainCommand(run: Run, parsed: Parsed, ctx: MemoryContext): Prom
   if (tags.length > 0) item.tags = [...(item.tags ?? []), ...tags];
   const input: RetainInput = { items: [item] };
   if (run.flags.async) input.async = true;
-  const res = await run.memory.retain(run.bank, input);
+  const res = await retainBatch(run, input);
   const operation = res.operationId ? ` (operation ${res.operationId})` : '';
   return emit(run, res, `retained ${res.itemsCount} item(s) in bank ${res.bankId}${operation}`);
 }
@@ -757,7 +795,7 @@ async function importCommand(run: Run, parsed: Parsed): Promise<number> {
     const input: RetainInput = { items: group };
     if (tags.length > 0) input.documentTags = tags;
     if (run.flags.async) input.async = true;
-    const res = await run.memory.retain(run.bank, input);
+    const res = await retainBatch(run, input);
     retained += res.itemsCount ?? group.length;
     if (res.operationId) operations.push(res.operationId);
     if (!run.flags.json) run.reporter.line(`  batch ${index + 1}/${groups.length}: ${group.length} item(s)`);
@@ -782,9 +820,6 @@ interface RevokeMatch {
 }
 
 async function revokeCommand(run: Run): Promise<number> {
-  const hasQuery = Boolean(run.flags.query);
-  const hasBefore = Boolean(run.flags.before);
-  if (hasQuery === hasBefore) throw new CliError('usage: knowledge memory revoke --query <q> | --before <date>');
   const before = run.flags.before ? parseBefore(run.flags.before) : null;
   const matches = await revokeMatches(run, before);
   if (run.flags.json && !run.flags.yes) return emit(run, { bankId: run.bank, matches, deleted: 0, dryRun: true });

@@ -58,7 +58,7 @@ API use the same `MemoryRuntimeService`.
 Where the two scopes meet a wider audience, the narrower one wins, and the rule is enforced where
 the bank is read or written, never in a prompt:
 
-- **Runtime bank ids are reserved.** No route creates a bank named
+- **Runtime bank ids are reserved.** No caller can create or rebind a bank named
   `agent:<key>:user:<id>` or `project:<id>` (400); only `MemoryBanksService.runtimeBank` does. The
   runtime reads its banks by direct id and uses a row only while its owner,
   agent and project equal the ones the runtime would give it (`holdsRuntimeIdentity`). A row that
@@ -161,13 +161,13 @@ const { text } = await (await fetch(`${api}/v1/memory/banks/${bank}/reflect`, {
 })).json();
 ```
 
-REST retain requires an existing bank. An editor can create one with
+REST retain by row UUID requires an existing bank. An editor can create one with
 `POST /v1/memory/banks`. The full surface is under [Routes](#routes). The generated client
 (`@knowledge/api-client`) types every call, and the docs page lists them all.
 
 Over MCP, the platform's one MCP server at `POST https://<host>/api/v1/mcp` carries the `memory`
 toolset — `knowledge_retain_memory`, `knowledge_recall_memory`, `knowledge_reflect_memory`,
-`knowledge_list_memories` and `knowledge_forget_memory`, each taking a `bankId`. A key limited to
+`knowledge_list_memories` and `knowledge_forget_memory`, each taking an optional `bankId`. A key limited to
 the `memory` toolset may call only those.
 
 ```bash
@@ -426,13 +426,11 @@ is filed in `MCP_TOOLSETS` (`packages/contracts/src/identity/index.ts`) with
 | `knowledge_forget_memory` | `MemoryWebService.deleteUnit` | editor (`WRITE_TOOLS`) |
 
 Arguments and answers are the native camelCase shapes of the `/v1/memory` routes.
-Every tool takes `bankId` (the bank's id in the workspace, `"default"` when left
-out) and, only under `AUTH_MODE=none`, `workspaceId`; a first retain creates the
+Every tool takes an optional `bankId` (an explicit named bank, owner-only memory when omitted) and, only under `AUTH_MODE=none`, `workspaceId`; a first retain creates the
 bank, and every other tool answers a 404 for a bank that does not exist. Each
 handler opens with `guard.memory(…)`, which is `MemoryAccessService.caller` —
 `MEMORY_ENABLED`, the key's pinned workspace, the role and its scope, and the
-workspace's `memory` section — and `MemoryAccessService.bank` then resolves the bank
-row. Discovery checks the workspace pin, key restrictions, membership and feature
+workspace's `memory` section. Named reads use `MemoryAccessService.bank` and session reads use `MemoryRuntimeService.sessionBank`. Discovery checks the workspace pin, key restrictions, membership and feature
 switches before offering tools (#1829). `knowledge_whoami` and `GET /v1/mcp/connection`
 report the credential's `memory.scope`, effective MCP `memory.access`, the reason
 for an unavailable toolset and whether the credential permits automatic REST hooks
@@ -454,8 +452,51 @@ answer plain ids and status. The services behind them live in `MemoryCoreModule`
 `retain` (text, `--file`, `--stdin`, `--document-id`, `--tag`, `--update-mode`,
 `--async`), `recall`, `reflect`, `consolidate`, `memories list|show|forget|promote|history`,
 `forget <id>`, `observations list|scopes|delete`, `mental-models …`, `directives …`,
-`operations list|get|cancel`, `stats`. The bank is `--bank <id>`, else the
-profile's `bankId`, else `default`.
+`operations list|get|cancel`, `stats`. Use `--bank <name-or-row-UUID>` to select an ordinary bank deliberately.
+
+### External session memory (#1830)
+
+The CLI, hooks and MCP use the same owner-only bank in the pinned workspace,
+`agent:<agentKey>:user:<authenticated user id>`. The agent key defaults to
+`external` across clients. To separate agents, set `knowledge config set agentKey codex`
+in the corresponding profile and pass the same `agentKey` in MCP calls.
+A key must be pinned in authenticated mode. In development all clients use
+the same synthetic owner. Use authenticated keys for real privacy.
+
+`GET /v1/memory/session?workspaceId=…` accepts optional `agentKey`, `projectId`
+and `repo`. It returns personal and eligible project bank names and row IDs
+without creating anything. A null row ID means no retain yet. Explicit
+project selection takes priority. Otherwise the CLI sends the host and path
+of the Git origin, without credentials. Only one visible project with an
+enabled codebase or markdown-git connector in this workspace qualifies.
+Missing, ambiguous or inaccessible projects yield no project bank.
+Stale runtime identities fail resolution. The client never retries against
+a workspace bank.
+
+`POST /v1/memory/session/retain` accepts the same selection and a retain
+body. It creates the destination on first use. Automatic digests and CLI
+imports always stay personal. Hooks can recall both scopes. For manual
+project recall use `knowledge memory recall "retry policy" --project <id>`
+or pass `projectId` or `repo` to an MCP read.
+
+Only share a standalone decision approved for everyone who can read the
+project. For example, run `knowledge memory retain "Retry billing three times" --project <id> --share-with-project --document-id billing-retries`.
+REST and MCP use `shareWithProject: true`. This declares the text safe to
+share. The server checks the writer's project audience on each request and
+accepts one item with content and an optional document ID. It cannot infer
+privacy from arbitrary text. Exclude private memories, drafts, attachments
+and transcripts. Extra context, tags, metadata and session source IDs are
+rejected. Sharing writes only to the project. Selecting a project alone
+keeps the write private.
+
+**Upgrade.** Update the CLI, run `knowledge install` without `--bank`, and
+check `knowledge doctor`. Legacy `bankId` and cached `hookBankId` no longer
+route session operations. Previous entries keep their original audience.
+Review those entries using `knowledge memory memories list --bank default`
+or the old bank name. Use `forget <id>` or `revoke --query <text>` with
+the same explicit bank to remove them. Older direct digest writes with
+`session:` IDs are refused. Hook mode is independent of manual memory
+commands and the capture kit.
 
 Two local workflows sit on top of retains and deletes:
 
@@ -477,12 +518,12 @@ behave per the profile's `defaults.memory` mode:
 
 | mode | session-start | stop / session-end / pre-compact |
 | --- | --- | --- |
-| `auto` | recalls from the bank and injects the memories (≤ 2000 chars) | retains a bounded digest (≤ 4000 chars; newest transcript messages) as `session:<harness>:<id>`, replacing on stop and appending on pre-compact |
+| `auto` | recalls personal and eligible project memories (≤ 2000 chars) | retains a bounded digest (≤ 4000 chars; newest transcript messages) as `session:<harness>:<id>`, replacing on each event so retries do not duplicate it |
 | `nudge` (default) | one line reminding the agent to recall and retain | nothing |
 | `off` | nothing | nothing |
 
 All three clients use `SessionStart` and `Stop`. Claude Code also replaces the
-digest on `SessionEnd` and appends on `PreCompact`. Claude Code and Antigravity
+digest on `SessionEnd` and `PreCompact`. Claude Code and Antigravity
 support global and project installs. For Codex, run `knowledge install` in the
 trusted project and trust both memory hooks in `/hooks`. One
 [Codex start hook](https://developers.openai.com/codex/hooks/) covers startup,
@@ -497,11 +538,9 @@ The CLI writes both `knowledge-memory.sh` and `knowledge-memory.ps1`, registers
 the form for the target OS and merges the entries beside the capture kit's.
 A pinned key with MCP memory access can use `nudge`, including a read key or
 a toolset-limited key that includes memory. Automatic hooks also need editor
-access and capture or write scope with REST access. Setup resolves the selected
-bank to its row UUID using only the bank list. If the bank is missing or the
-credential cannot be verified, automatic setup stops. Check who can read the
-bank before enabling saves. `knowledge doctor` checks installed hooks against
-current access and flags a missing or changed bank.
+access and capture or write scope with REST access. Setup and `knowledge doctor` show the
+owner-only destination and any project available for recall. Automatic
+setup stops if the server cannot verify the session destination.
 
 ## The web section
 

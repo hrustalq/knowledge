@@ -186,14 +186,17 @@ export async function startFixture(): Promise<Fixture> {
       return json(200, { ...kitOf(client ?? '', state.kitVersion), version: state.kitVersion });
     }
     const rowId = '55555555-5555-4555-8555-555555555555';
+    if (path === '/v1/memory/session' && req.method === 'GET') {
+      return json(200, { workspaceId: state.workspaceId, personal: { id: rowId, bankId: 'agent:external:user:alice', projectId: null }, project: null });
+    }
     if (path === '/v1/memory/banks' && req.method === 'GET') {
       return json(200, { banks: [{ id: rowId, bankId: 'default' }] });
     }
     const memoryRoute = /^\/v1\/memory\/banks\/([^/]+)\/(retain|recall)$/.exec(path);
-    if (memoryRoute && req.method === 'POST') {
-      if (memoryRoute[1] !== rowId) return json(400, { message: 'expected bank row UUID' });
-      const bankId = 'default';
-      const action = memoryRoute[2]!;
+    if ((memoryRoute || path === '/v1/memory/session/retain') && req.method === 'POST') {
+      if (memoryRoute && memoryRoute[1] !== rowId) return json(400, { message: 'expected bank row UUID' });
+      const bankId = 'agent:external:user:alice';
+      const action = memoryRoute?.[2] ?? 'retain';
       let body = '';
       req.setEncoding('utf8');
       req.on('data', (c: string) => (body += c));

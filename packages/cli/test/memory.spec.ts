@@ -33,6 +33,7 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
+const PERSONAL = '55555555-5555-4555-8555-555555555555';
 const BANK = {
   id: 'b-1',
   bankId: 'default',
@@ -189,7 +190,7 @@ function harness(responder: (call: Call) => unknown = defaultAnswer): {
   fs.mkdirSync(repo, { recursive: true });
   const env = { HOME: home, USERPROFILE: home, PATH: process.env.PATH ?? '' };
   const cfg = emptyConfig();
-  cfg.profiles.default = { url: 'https://kb.test', apiKey: 'kn_x', workspaceId: 'w-1', projectId: 'p-1' };
+  cfg.profiles.default = { url: 'https://kb.test', apiKey: 'kn_x', workspaceId: 'w-1', projectId: 'p-1', bankId: 'old-workspace' };
   writeConfig(cfg, configPath(env));
   const calls: Call[] = [];
   const fetch = (async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -199,6 +200,14 @@ function harness(responder: (call: Call) => unknown = defaultAnswer): {
       path: `${u.pathname}${u.search}`,
       body: init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined,
     };
+    if (u.pathname === '/v1/memory/session') {
+      return Response.json({ workspaceId: 'w-1', personal: { bankId: 'agent:external:user:alice', id: PERSONAL, projectId: null }, project: null });
+    }
+    if (u.pathname === '/v1/memory/banks' && call.method === 'GET') {
+      // Name lookup and list share this endpoint.
+      calls.push(call);
+      return Response.json({ banks: [{ ...BANK, id: 'agent', bankId: 'agent' }] });
+    }
     calls.push(call);
     const answer = responder(call);
     if (answer === undefined) return new Response(null, { status: 204 });
@@ -277,8 +286,8 @@ describe('knowledge memory route mapping', () => {
       name: 'retain text with source id, tags and context',
       argv: ['memory', 'retain', 'remember this', '--document-id', 'doc-1', '--tag', 'a', '--tag', 'b', '--context', 'ctx'],
       method: 'POST',
-      path: '/v1/memory/banks/default/retain',
-      body: { items: [{ content: 'remember this', documentId: 'doc-1', context: 'ctx', tags: ['a', 'b'] }] },
+      path: '/v1/memory/session/retain',
+      body: { workspaceId: 'w-1', agentKey: 'external', projectId: 'p-1', items: [{ content: 'remember this', documentId: 'doc-1', context: 'ctx', tags: ['a', 'b'] }] },
     },
     {
       name: 'retain from stdin into a chosen bank',
@@ -403,9 +412,28 @@ describe('knowledge memory route mapping', () => {
       const h = harness();
       const res = await runMemory(c.argv, h, { stdin: 'from stdin' });
       expect(res.code, res.err).toBe(0);
-      expect(h.calls).toEqual([{ method: c.method, path: c.path, ...(c.body === undefined ? {} : { body: c.body }) }]);
+      const named = c.path.startsWith('/v1/memory/banks/agent');
+      expect(h.calls).toEqual([
+        ...(named ? [{ method: 'GET', path: '/v1/memory/banks?workspaceId=w-1' }] : []),
+        { method: c.method, path: c.path.replace('/banks/default/', '/banks/' + PERSONAL + '/'), ...(c.body === undefined ? {} : { body: c.body }) },
+      ]);
     });
   }
+
+  it('shares only a deliberate decision and never sends files or imports to project memory', async () => {
+    const h = harness();
+    const flags = ['--project', 'p-2', '--share-with-project'];
+    const saved = await runMemory(['memory', 'retain', 'Limit retries to three', ...flags], h);
+    expect(saved.code, saved.err).toBe(0);
+    for (const args of [['retain', '--file', 'draft.md'], ['retain', '--stdin'], ['import', 'private'], ['retain', 'text', '--bank', 'team']]) {
+      const refused = await runMemory(['memory', ...args, ...flags], h);
+      expect(refused.err).toContain('standalone decision');
+    }
+    expect(h.calls).toEqual([{
+      method: 'POST', path: '/v1/memory/session/retain',
+      body: { workspaceId: 'w-1', agentKey: 'external', projectId: 'p-2', shareWithProject: true, items: [{ content: 'Limit retries to three' }] },
+    }]);
+  });
 
   it('retains a file as one item', async () => {
     const h = harness();
@@ -413,7 +441,7 @@ describe('knowledge memory route mapping', () => {
     const res = await runMemory(['memory', 'retain', '--file', 'note.md'], h);
     expect(res.code, res.err).toBe(0);
     expect(h.calls).toEqual([
-      { method: 'POST', path: '/v1/memory/banks/default/retain', body: { items: [{ content: 'note body\n' }] } },
+      { method: 'POST', path: '/v1/memory/session/retain', body: { workspaceId: 'w-1', agentKey: 'external', projectId: 'p-1', items: [{ content: 'note body\n' }] } },
     ]);
   });
 
@@ -453,8 +481,9 @@ describe('knowledge memory import', () => {
     expect(h.calls).toEqual([
       {
         method: 'POST',
-        path: '/v1/memory/banks/default/retain',
+        path: '/v1/memory/session/retain',
         body: {
+          workspaceId: 'w-1', agentKey: 'external', projectId: 'p-1',
           items: [
             { content: 'Alice works at Google', documentId: 'm-1', timestamp: '2026-01-01', tags: ['people'] },
             { content: 'Bob likes tea' },
@@ -538,8 +567,8 @@ describe('knowledge memory revoke', () => {
     expect(res.code, res.err).toBe(0);
     expect(res.out).toContain('m-old');
     expect(h.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-      'GET /v1/memory/banks/default/memories?limit=200&offset=0',
-      'DELETE /v1/memory/banks/default/memories/m-old',
+      `GET /v1/memory/banks/${PERSONAL}/memories?limit=200&offset=0`,
+      `DELETE /v1/memory/banks/${PERSONAL}/memories/m-old`,
     ]);
     expect(res.out).toContain('deleted 1 memory(ies)');
   });

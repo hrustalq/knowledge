@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, IntersectionType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -20,6 +20,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  SESSION_AGENT_KEY,
   MEMORY_REFERENCE_BUDGETS,
   MEMORY_TAGS_MATCH,
   MEMORY_UNIT_KINDS,
@@ -309,6 +310,35 @@ export class MemoryRetainDto {
   @IsOptional()
   @IsUUID()
   operationId?: string;
+}
+
+export class MemorySessionDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  workspaceId!: string;
+
+  @ApiPropertyOptional({ description: 'Personal agent key, external when omitted' })
+  @IsOptional()
+  @Matches(SESSION_AGENT_KEY)
+  agentKey?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Explicit project takes precedence over repo' })
+  @IsOptional()
+  @IsUUID()
+  projectId?: string;
+
+  @ApiPropertyOptional({ description: 'Repository remote without credentials' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: vmsg('maxLength') })
+  repo?: string;
+}
+
+export class MemorySessionRetainDto extends IntersectionType(MemorySessionDto, MemoryRetainDto) {
+  @ApiPropertyOptional({ description: 'Explicitly share one reviewed decision free of personal context, drafts and private attachments with project readers' })
+  @IsOptional()
+  @IsBoolean()
+  shareWithProject?: boolean;
 }
 
 export class MemoryTimeWindowDto {

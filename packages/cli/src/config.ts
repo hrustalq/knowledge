@@ -43,8 +43,9 @@ export interface Profile {
   workspaceId?: string;
   /** Default project for capture/memory filing. */
   projectId?: string;
+  agentKey?: string;
+  /** Legacy values. Neither is trusted as a destination for session memory. */
   bankId?: string;
-  /** REST row verified at install time. Keep the MCP bank name separate. */
   hookBankId?: string;
   apiKey?: string;
   /** The harnesses last installed for, so `install` with no `--harness` re-applies the same set. */
@@ -198,8 +199,8 @@ export function setProfileValue(profile: Profile, key: string, value: string): v
     profile.url = value.replace(/\/+$/, '');
     return;
   }
-  if (!['workspaceId', 'projectId', 'bankId', 'apiKey', 'defaults'].includes(parts[0]!)) {
-    throw new CliError(`unknown profile key: ${key} (known: url, workspaceId, projectId, bankId, apiKey, defaults.*)`);
+  if (!['workspaceId', 'projectId', 'agentKey', 'bankId', 'apiKey', 'defaults'].includes(parts[0]!)) {
+    throw new CliError(`unknown profile key: ${key} (known: url, workspaceId, projectId, agentKey, bankId, apiKey, defaults.*)`);
   }
   const clear = value === '' || value === 'null';
   if (parts.length === 1) {

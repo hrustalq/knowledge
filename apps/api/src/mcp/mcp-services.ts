@@ -46,6 +46,7 @@ import { NotesService } from '../notes/notes.service.js';
 import { NoteSearchService } from '../notes/note-search.service.js';
 import { NoteSettingsService } from '../notes/note-settings.service.js';
 import { MemoryAccessService, type MemoryRole } from '../memory/memory-access.service.js';
+import { MemoryRuntimeService } from '../memory/memory-runtime.service.js';
 import { MemoryIntakeService } from '../memory/memory-intake.service.js';
 import { MemoryRateService } from '../memory/memory-rate.service.js';
 import { MemoryRecallService } from '../memory/memory-recall.service.js';
@@ -145,6 +146,7 @@ export class McpServices {
     // `/v1/memory` route asks, and the rest are the services those routes call.
     readonly memoryAccess: MemoryAccessService,
     readonly memoryIntake: MemoryIntakeService,
+    readonly memoryRuntime: MemoryRuntimeService,
     readonly memoryRecall: MemoryRecallService,
     readonly memoryReflect: MemoryReflectService,
     readonly memoryRate: MemoryRateService,

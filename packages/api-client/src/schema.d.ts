@@ -9285,6 +9285,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/memory/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve owner-only and eligible project memory without creating banks */
+        get: operations["MemoryApiController_session"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/session/retain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retain privately unless explicitly sharing a reviewed project decision */
+        post: operations["MemoryApiController_retainSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/memory/banks": {
         parameters: {
             query?: never;
@@ -13354,6 +13388,54 @@ export interface components {
             /** @description As on the view: must match it, or the heartbeat changes nothing */
             noTrack?: boolean;
         };
+        MemoryRetainItemDto: {
+            /** @description The text to retain */
+            content: string;
+            /** @description When or where it was said, as context for consolidation */
+            context?: string;
+            /** @description Re-retaining the same documentId replaces it, and appends with updateMode `append` */
+            documentId?: string;
+            /** @description ISO date, or `unset` for a timeless item */
+            timestamp?: string;
+            /** @description Client metadata, kept as strings */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            tags?: string[];
+            /** @description How this item's observations are scoped: combined | shared | per_tag | all_combinations, or a list of tag lists */
+            observationScopes?: string | string[][];
+            /**
+             * @description What a repeated documentId does with what is already stored
+             * @enum {string}
+             */
+            updateMode?: "replace" | "append";
+        };
+        MemorySessionRetainDto: {
+            /** Format: uuid */
+            workspaceId: string;
+            /** @description Personal agent key, external when omitted */
+            agentKey?: string;
+            /**
+             * Format: uuid
+             * @description Explicit project takes precedence over repo
+             */
+            projectId?: string;
+            /** @description Repository remote without credentials */
+            repo?: string;
+            /** @description What to remember */
+            items: components["schemas"]["MemoryRetainItemDto"][];
+            /** @description Tags given to every item */
+            documentTags?: string[];
+            /** @description Store an operation for the worker and answer its id at once */
+            async?: boolean;
+            /**
+             * Format: uuid
+             * @description A client-chosen operation id, so sending the same request twice makes one operation
+             */
+            operationId?: string;
+            /** @description Explicitly share one reviewed decision free of personal context, drafts and private attachments with project readers */
+            shareWithProject?: boolean;
+        };
         CreateMemoryBankDto: {
             /**
              * Format: uuid
@@ -13418,28 +13500,6 @@ export interface components {
             /** @description At most 20 strategies; null clears them */
             consolidationStrategies?: components["schemas"]["MemoryConsolidationStrategyDto"][] | null;
             disposition?: components["schemas"]["MemoryDispositionDto"];
-        };
-        MemoryRetainItemDto: {
-            /** @description The text to retain */
-            content: string;
-            /** @description When or where it was said, as context for consolidation */
-            context?: string;
-            /** @description Re-retaining the same documentId replaces it, and appends with updateMode `append` */
-            documentId?: string;
-            /** @description ISO date, or `unset` for a timeless item */
-            timestamp?: string;
-            /** @description Client metadata, kept as strings */
-            metadata?: {
-                [key: string]: unknown;
-            };
-            tags?: string[];
-            /** @description How this item's observations are scoped: combined | shared | per_tag | all_combinations, or a list of tag lists */
-            observationScopes?: string | string[][];
-            /**
-             * @description What a repeated documentId does with what is already stored
-             * @enum {string}
-             */
-            updateMode?: "replace" | "append";
         };
         MemoryRetainDto: {
             /** @description What to remember */
@@ -18788,6 +18848,16 @@ export interface components {
             itemsCount: number;
             async: boolean;
             operationId: string | null;
+        };
+        MemorySessionBank: {
+            bankId: string;
+            id: string | null;
+            projectId: string | null;
+        };
+        MemorySessionResponse: {
+            workspaceId: string;
+            personal: components["schemas"]["MemorySessionBank"];
+            project: components["schemas"]["MemorySessionBank"] | null;
         };
         /** @enum {string} */
         MemoryTagsMatch: "any" | "all" | "any_strict" | "all_strict" | "exact";
@@ -52343,6 +52413,98 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_session: {
+        parameters: {
+            query: {
+                workspaceId: string;
+                /** @description Personal agent key, external when omitted */
+                agentKey?: string;
+                /** @description Explicit project takes precedence over repo */
+                projectId?: string;
+                /** @description Repository remote without credentials */
+                repo?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemorySessionResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_retainSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemorySessionRetainDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryRetainResponse"];
+                };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
             "4XX": {

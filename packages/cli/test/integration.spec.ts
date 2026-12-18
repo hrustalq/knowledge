@@ -117,7 +117,7 @@ describe('cli install, doctor, uninstall', () => {
     );
     expect(first.code, first.err).toBe(0);
     const report = first.json!;
-    expect(Object.keys(report)).toEqual(['profile', 'url', 'os', 'dryRun', 'server', 'harnesses', 'counts']);
+    expect(Object.keys(report)).toEqual(['profile', 'url', 'os', 'dryRun', 'server', 'harnesses', 'counts', 'memoryDestination']);
     expect(report.dryRun).toBe(false);
     expect((report.server as { name: string; version: string }).name).toBe('knowledge');
     expect((report.server as { version: string }).version).toBe('0.69.0');
@@ -214,7 +214,7 @@ describe('cli install, doctor, uninstall', () => {
     const requests = fixture.state.requests.slice(start);
     expect(requests.every((r) => r.startsWith('GET '))).toBe(true);
     expect(requests).not.toContain('GET /v1/me/api-keys');
-    expect(requests.some((r) => r.includes('/v1/memory/banks?workspaceId='))).toBe(true);
+    expect(requests.some((r) => r.includes('/v1/memory/session?workspaceId='))).toBe(true);
   });
 
   it('installs memory hooks, doctor passes, session-start injects and stop retains against the server', async () => {
@@ -266,14 +266,15 @@ describe('cli install, doctor, uninstall', () => {
     const checks = doctor.json!.checks as { id: string; status: string }[];
     expect(checks.find((c) => c.id === 'memory-hooks:claude-code:project')?.status).toBe('ok');
     expect(checks.find((c) => c.id === 'memory')?.status).toBe('ok');
+    expect(doctor.out).toContain('agent:external:user:alice (owner only)');
 
-    fixture.state.memories.push({ bankId: 'default', content: 'Alice works at Google' });
+    fixture.state.memories.push({ bankId: 'agent:external:user:alice', content: 'Alice works at Google' });
     const started = await runHook('session-start', JSON.stringify({ session_id: 's-it', cwd: repo }), {
       env,
       harness: 'claude-code',
     });
     expect(started.stdout).toContain('Alice works at Google');
-    expect(fixture.state.recalls).toEqual([{ bankId: 'default', query: `Recent context and decisions for ${repo}` }]);
+    expect(fixture.state.recalls).toEqual([{ bankId: 'agent:external:user:alice', query: `Recent context and decisions for ${repo}` }]);
 
     const transcript = path.join(repo, 'transcript.jsonl');
     fs.writeFileSync(
@@ -339,7 +340,7 @@ describe('cli install, doctor, uninstall', () => {
     expect(digest).toContain('Choose a cache');
     expect(digest).toContain(decision);
     expect(digest.length).toBeLessThanOrEqual(SESSION_DIGEST_MAX_CHARS);
-    fixture.state.memories.push({ bankId: 'default', content: 'x'.repeat(3000) });
+    fixture.state.memories.push({ bankId: 'agent:external:user:alice', content: 'x'.repeat(3000) });
     for (const source of ['startup', 'resume', 'compact']) {
       const start = await run(['hook', 'session-start', '--harness', 'codex'], {
         ...ctx, stdin: JSON.stringify({ source, session_id: 'fresh', cwd: repo }),

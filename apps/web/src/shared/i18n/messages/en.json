@@ -5511,7 +5511,7 @@
             },
             "auto": {
               "label": "Auto",
-              "hint": "Recall at session start and save recent conversation text to the selected bank on Stop. Check who can read it first."
+              "hint": "Recall personal and available project memory at session start. Stop saves recent messages to your private bank. Only you can read them."
             },
             "off": {
               "label": "Off",
@@ -5525,11 +5525,8 @@
             "key-scope": "Auto needs editor access and a capture or write key. Read-only keys can use Nudge.",
             "key-limited": "This key only allows MCP. Auto uses REST and needs a key without toolset limits.",
             "unknown": "Key access is unknown. Run knowledge doctor with the CLI key, then knowledge install to refresh the skill.",
-            "no-bank": "Choose an existing bank below or create one in Memory settings first.",
             "loading": "Checking memory access…"
-          },
-          "bankLegend": "Memory bank",
-          "bankDefault": "default"
+          }
         }
       },
       "configure": {
@@ -5621,7 +5618,7 @@
           },
           {
             "q": "Why are memory hooks off?",
-            "a": "Nudge uses MCP. Auto also needs REST access to an existing bank. After changing keys, run knowledge doctor and knowledge install, then restart the session."
+            "a": "Nudge uses MCP. Auto also needs REST access and a key that can retain memories. After changing keys, run knowledge doctor and knowledge install, then restart the session."
           }
         ],
         "configure": [
@@ -5667,7 +5664,7 @@
           },
           {
             "q": "What is the default project for?",
-            "a": "Captures and memory filing record it in the CLI profile, so a proposal lands in that project without naming it each time."
+            "a": "The CLI uses it for capture proposals and project recall. Automatic saves remain private."
           }
         ],
         "scopes": [
@@ -5860,7 +5857,7 @@
       },
       "knowledge": {
         "title": "How far should it reach?",
-        "hint": "A workspace or project scope pins the API key there and gives the CLI a default project for captures and memory filing.",
+        "hint": "Choose a workspace to pin the key. A default project can also supply context for sessions.",
         "legend": "Knowledge scope",
         "options": {
           "all": {
@@ -5873,7 +5870,7 @@
           },
           "project": {
             "label": "One workspace and a project",
-            "hint": "Also stores a default project for capture and memory filing."
+            "hint": "Use this project for capture proposals and memory recall. Automatic saves stay private."
           }
         },
         "workspaceLabel": "Workspace",
@@ -5883,7 +5880,7 @@
         "needsWorkspace": "Pick a workspace to continue.",
         "needsProject": "Pick a project to continue.",
         "noteWorkspace": "The key is pinned to {workspace}.",
-        "noteProject": "The key is pinned to {workspace}; {project} is the default project for capture and memory filing."
+        "noteProject": "The key is pinned to {workspace}. The default project for capture and recall is {project}."
       },
       "scopes": {
         "title": "Where does each piece go?",

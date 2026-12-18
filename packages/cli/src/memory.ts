@@ -1,4 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { UUID_RE } from '@knowledge/contracts';
+import { CliError } from './errors.js';
 import type {
+  MemorySessionResponse,
   CaptureResult,
   MemoryBankListResponse,
   MemoryBankProfile,
@@ -32,14 +36,26 @@ import type {
 import type { ApiClient } from './api.js';
 import type { Profile } from './config.js';
 
-/**
- * MCP names a bank by bankId. REST routes take its row UUID. Automatic
- * setup resolves the name once and keeps the UUID in the hook profile.
- */
-export const DEFAULT_BANK = 'default';
+// Never send remote credentials, URL parameters or local paths to the server.
+export function repositoryRemote(cwd: string): string | undefined {
+  try {
+    const raw = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8', timeout: 800, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const url = new URL(raw.replace(/^[\w.-]+@([^:/\s]+):/, 'ssh://$1/'));
+    if (['ssh:', 'https:', 'http:', 'git:'].includes(url.protocol) && url.host && url.pathname.length > 1)
+      return 'https://' + url.host + url.pathname;
+  } catch {
+    // No origin, unsupported URL, or Git unavailable. Personal memory still works.
+  }
+  return undefined;
+}
 
-export function chooseBank(profile: Profile | null | undefined, flag?: string): string {
-  return flag || profile?.bankId || DEFAULT_BANK;
+function sessionInput(profile: Profile, cwd?: string) {
+  if (!profile.workspaceId) throw new CliError('Session memory needs a workspace. Run knowledge init --knowledge workspace.');
+  return {
+    workspaceId: profile.workspaceId,
+    agentKey: profile.agentKey ?? 'external',
+    ...(profile.projectId ? { projectId: profile.projectId } : cwd ? { repo: repositoryRemote(cwd) } : {}),
+  };
 }
 
 export function bankPath(bank: string, suffix = ''): string {
@@ -179,6 +195,24 @@ export interface UpdateDirectiveInput {
 export class MemoryApi {
   constructor(private readonly api: ApiClient) {}
 
+  async session(profile: Profile, cwd: string): Promise<MemorySessionResponse> {
+    const input = sessionInput(profile, cwd);
+    const result = await this.api.request<MemorySessionResponse>('GET', '/v1/memory/session' + qs(input));
+    const { personal, project } = result;
+    if (result.workspaceId !== input.workspaceId || !personal?.bankId.startsWith('agent:' + input.agentKey + ':user:') ||
+        personal.projectId !== null || (personal.id !== null && !UUID_RE.test(personal.id)) ||
+        (project && (!project.projectId || project.bankId !== 'project:' + project.projectId ||
+          (profile.projectId && project.projectId !== profile.projectId) || (project.id !== null && !UUID_RE.test(project.id)))))
+      throw new CliError('Invalid session memory binding. Run knowledge doctor.');
+    return result;
+  }
+
+  retainSession(profile: Profile, input: RetainInput, shareFrom?: string): Promise<MemoryRetainResponse> {
+    return this.api.request('POST', '/v1/memory/session/retain', {
+      ...sessionInput(profile, shareFrom), ...input, ...(shareFrom ? { shareWithProject: true } : {}),
+    });
+  }
+
   // banks
   banks(workspaceId: string): Promise<MemoryBankListResponse> {
     return this.api.request('GET', `/v1/memory/banks${qs({ workspaceId })}`);
@@ -192,8 +226,8 @@ export class MemoryApi {
   bind(bank: string, input: UpdateBankInput): Promise<MemoryBankSummary> {
     return this.api.request('PATCH', bankPath(bank), input);
   }
-  deleteBank(bank: string): Promise<void> {
-    return this.api.request('DELETE', `${bankPath(bank)}${qs({ confirm: bank })}`);
+  deleteBank(bank: string, confirm: string): Promise<void> {
+    return this.api.request('DELETE', `${bankPath(bank)}${qs({ confirm })}`);
   }
   profile(bank: string): Promise<MemoryBankProfile> {
     return this.api.request('GET', bankPath(bank, '/profile'));

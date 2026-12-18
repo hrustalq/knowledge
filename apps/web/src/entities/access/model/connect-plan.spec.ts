@@ -101,7 +101,7 @@ describe('connect plan', () => {
 
   it('checks MCP reminders and automatic REST writes independently for the selected workspace', () => {
     const base = {
-      harnessIds: ['claude-code'], knowledge: 'workspace' as const, available: true, canRetain: true, hasBank: true,
+      harnessIds: ['claude-code'], knowledge: 'workspace' as const, available: true, canRetain: true,
       key: { scope: 'capture' as const, toolsets: null },
     }
     expect(memoryRefusal(base, 'auto')).toBeNull()
@@ -111,7 +111,6 @@ describe('connect plan', () => {
     expect(memoryRefusal({ ...base, available: null }, 'auto')).toBe('loading')
     expect(memoryRefusal({ ...base, key: null }, 'auto')).toBe('unknown')
     expect(memoryRefusal({ ...base, canRetain: false }, 'auto')).toBe('key-scope')
-    expect(memoryRefusal({ ...base, hasBank: false }, 'auto')).toBe('no-bank')
     const read = { ...base, key: { scope: 'read' as const, toolsets: null } }
     expect(memoryRefusal(read, 'auto')).toBe('key-scope')
     expect(memoryRefusal(read, 'nudge')).toBeNull()
@@ -135,12 +134,11 @@ describe('connect plan', () => {
       skill: 'stack',
       kit: true,
       memory: 'nudge',
-      bank: 'team',
     })
     expect(command).toBe(
       'npx @hrustalq/knowledge-cli@latest init --url https://kb.test/api --harness claude-code,codex --os macos --knowledge project ' +
         '--workspace w1 --project p1 --mcp project --hooks project --skills global --skill stack --kit yes ' +
-        '--memory nudge --bank team --yes',
+        '--memory nudge --yes',
     )
     expect(command).not.toContain('api-key')
     expect(command).not.toContain('KNOWLEDGE_API_KEY')
@@ -148,8 +146,8 @@ describe('connect plan', () => {
 
   it('switches the package runner, drops the workspace pair for "all" and the bank when memory is off', () => {
     const base = { url: 'https://kb.test', harnesses: ['claude-code'], os: 'windows' as const, knowledge: 'all' as const, memory: 'off' as const }
-    expect(cliInitCommand({ ...base, memory: 'auto', bank: 'default' })).toContain('--memory auto --bank default')
-    expect(cliInitCommand({ ...base, packageManager: 'pnpm', bank: 'team' })).toBe(
+    expect(cliInitCommand({ ...base, memory: 'auto' })).not.toContain('--bank')
+    expect(cliInitCommand({ ...base, packageManager: 'pnpm' })).toBe(
       'pnpm dlx @hrustalq/knowledge-cli@latest init --url https://kb.test --harness claude-code --os windows --knowledge all --memory off --yes',
     )
     expect(cliInitCommand({ ...base, packageManager: 'yarn' })).toMatch(/^yarn dlx @hrustalq\/knowledge-cli@latest init /)

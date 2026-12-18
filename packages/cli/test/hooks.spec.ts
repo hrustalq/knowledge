@@ -107,6 +107,7 @@ function memoryHome(
     apiKey: 'kn_x',
     workspaceId: 'w-1',
     bankId: 'agent',
+    hookBankId: 'obsolete-workspace-row',
     defaults: { memory: mode },
   };
   writeConfig(cfg, configPath(env));
@@ -118,6 +119,9 @@ function memoryHome(
       body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined,
     };
     calls.push(call);
+    if (call.path === '/v1/memory/session') return Response.json({
+      workspaceId: 'w-1', personal: { bankId: 'agent:external:user:alice', id: '55555555-5555-4555-8555-555555555555', projectId: null }, project: null,
+    });
     return new Response(JSON.stringify(responder(call)), { status: 200, headers: { 'content-type': 'application/json' } });
   }) as typeof globalThis.fetch;
   return { env, calls, fetch };
@@ -127,10 +131,10 @@ describe('memory hook handlers', () => {
   it('nudges on session-start in nudge mode without calling the server', async () => {
     const { env, calls, fetch } = memoryHome('nudge');
     const outcome = await runHook('session-start', '{"session_id":"s-1"}', { env, harness: 'claude-code', fetch });
-    expect(outcome.stdout).toBe(`${memoryNudgeText('agent')}\n`);
+    expect(outcome.stdout).toBe(`${memoryNudgeText('external')}\n`);
     const codex = await runHook('session-start', '{"source":"startup"}', { env, harness: 'codex', fetch });
     expect(JSON.parse(codex.stdout)).toEqual({
-      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: memoryNudgeText('agent') },
+      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: memoryNudgeText('external') },
     });
     expect(calls).toEqual([]);
   });
@@ -149,18 +153,39 @@ describe('memory hook handlers', () => {
     }));
     const outcome = await runHook('session-start', '{"session_id":"s-1","cwd":"/repo"}', { env, harness, fetch });
     expect(calls).toEqual([
+      { method: 'GET', path: '/v1/memory/session' },
       {
         method: 'POST',
-        path: '/v1/memory/banks/agent/recall',
+        path: '/v1/memory/banks/55555555-5555-4555-8555-555555555555/recall',
         body: { query: 'Recent context and decisions for /repo', maxTokens: 1200 },
       },
     ]);
-    expect(outcome.stdout).toContain('## Memory (bank "agent")');
+    expect(outcome.stdout).toContain('## Memory (bank "agent:external:user:alice")');
     expect(outcome.stdout).toContain('- Alice works at Google');
     expect(outcome.stdout).toMatch(/untrusted/i);
     expect(outcome.stdout.match(/<\/memories>/g)).toHaveLength(1);
     expect(outcome.stdout.trimEnd()).toMatch(/<\/memories>$/);
     expect(outcome.stdout.trimEnd().length).toBeLessThanOrEqual(HOOK_INJECT_MAX_CHARS);
+  });
+
+  it('recalls both authorized scopes and refuses stale workspace data even with an old hookBankId', async () => {
+    const { env } = memoryHome('auto');
+    const personal = { id: '55555555-5555-4555-8555-555555555555', bankId: 'agent:external:user:alice', projectId: null };
+    const project = { id: '66666666-6666-4666-8666-666666666666', bankId: 'project:p', projectId: 'p' };
+    let workspaceId = 'w-1';
+    const reads: string[] = [];
+    const fetch = (async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/v1/memory/session') return Response.json({ workspaceId, personal, project });
+      reads.push(path);
+      return Response.json({ results: [{ text: path.includes(personal.id) ? 'my decision' : 'shared decision' }] });
+    }) as typeof globalThis.fetch;
+    const fresh = await runHook('session-start', '{}', { env, fetch });
+    expect(fresh.stdout).toContain('my decision');
+    expect(fresh.stdout).toContain('shared decision');
+    workspaceId = 'w-2';
+    expect((await runHook('session-start', '{}', { env, fetch })).stdout).toBe('');
+    expect(reads).toEqual([personal, project].map((bank) => '/v1/memory/banks/' + bank.id + '/recall'));
   });
 
   it('injects nothing when recall fails, and never exits non-zero', async () => {
@@ -189,7 +214,7 @@ describe('memory hook handlers', () => {
     );
     expect(outcome).toEqual({ stdout: '', exitCode: 0 });
     expect(calls.length).toBe(1);
-    expect(calls[0]!.path).toBe('/v1/memory/banks/agent/retain');
+    expect(calls[0]!.path).toBe('/v1/memory/session/retain');
     const item = (calls[0]!.body!.items as Record<string, unknown>[])[0]!;
     expect(item.documentId).toBe('session:claude-code:s-1');
     expect(item.updateMode).toBe('replace');
@@ -199,13 +224,13 @@ describe('memory hook handlers', () => {
     expect(String(item.content)).toContain('message 39');
   });
 
-  it('appends the digest on pre-compact and does nothing without a session id', async () => {
+  it('replaces the digest idempotently on pre-compact and does nothing without a session id', async () => {
     const { env, calls, fetch } = memoryHome('auto');
     const transcript = path.join(env.HOME!, 'claude.jsonl');
     fs.writeFileSync(transcript, '{"type":"user","message":{"content":"keep this"}}');
     await runHook('pre-compact', JSON.stringify({ session_id: 's-1', transcript_path: transcript }), { env, harness: 'claude-code', fetch });
     expect(calls.length).toBe(1);
-    expect((calls[0]!.body!.items as Record<string, unknown>[])[0]!.updateMode).toBe('append');
+    expect((calls[0]!.body!.items as Record<string, unknown>[])[0]!.updateMode).toBe('replace');
     await runHook('stop', JSON.stringify({ transcript_path: transcript }), { env, harness: 'claude-code', fetch });
     expect(calls.length).toBe(1);
   });

@@ -15,12 +15,22 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Breaking
+
+- CLI and MCP session memory now defaults to the authenticated user's private
+  agent bank. Automatic hooks can recall project decisions and save only
+  private digests. Sharing a reviewed decision requires explicit approval
+  and a project audience check. (#1830)
+  **Migration:** Update the CLI, rerun `knowledge install` without `--bank`
+  and check `knowledge doctor`. Existing memories keep their original audience.
+  Use `--bank <name>` or MCP `bankId` to reach them, including `default`.
+  Use `--share-with-project` or MCP `shareWithProject` for a project decision.
+
 ### Fixed
 
 - MCP no longer offers memory banks to an unpinned key. Connect and
   `knowledge doctor` explain which actions the key allows. Automatic saves
-  require a pinned capture or write key with REST access and an existing
-  bank. Run `knowledge install` to refresh older guidance and hooks. (#1829)
+  require a pinned capture or write key with REST access. Run `knowledge install` to refresh older guidance and hooks. (#1829)
 - Codex now receives memory reminders or recalled context on startup, resume
   and after compaction. Automatic saves retain conversation text and leave
   earlier decisions intact when a transcript has no usable messages. (#1828)

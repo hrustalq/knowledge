@@ -28,8 +28,6 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { ApiKeyInfo, ApiKeyScope, McpConnectionInfo } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { confirm } from '@knowledge/ui/confirm'
-import { Label } from '@knowledge/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { api, apiQueryOptions, fetchApi } from '@/shared/api/queries'
 import { ownPath } from '@/shared/utils/own-path'
@@ -215,7 +213,6 @@ const fresh = computed(() => {
 /* -------------------------------------------------------------- the memory */
 
 const memoryPick = ref<MemoryHookMode | null>(null)
-const bankId = ref('default')
 const memoryKey = computed(() => needsKey.value ? fresh.value?.key ?? null : null)
 const canRetain = usePermission('workspace:contribute', pinnedWorkspaceId)
 // Read the selected workspace as the signed-in person. Probing a newly minted key would mark it used.
@@ -224,7 +221,6 @@ const bankList = useQuery(computed(() => ({
   enabled: !!pinnedWorkspaceId.value && !cliCallback,
   retry: false,
 })))
-const banks = computed(() => bankList.data.value?.banks ?? [])
 function memoryBlock(mode: MemoryHookMode): MemoryRefusal | null {
   return memoryRefusal({
     harnessIds: selectedIds.value,
@@ -232,7 +228,6 @@ function memoryBlock(mode: MemoryHookMode): MemoryRefusal | null {
     key: auth.value ? memoryKey.value : { scope: 'write', toolsets: null },
     available: bankList.isPending.value ? null : bankList.isSuccess.value,
     canRetain: canRetain.value,
-    hasBank: banks.value.some((b) => b.bankId === bankId.value),
   }, mode)
 }
 const memoryMode = computed<MemoryHookMode>({
@@ -260,21 +255,6 @@ const memoryOptions = computed(() =>
 
 watch(pinnedWorkspaceId, () => {
   if (memoryPick.value === 'auto') memoryPick.value = null
-  bankId.value = 'default'
-})
-const bankOptions = computed(() => {
-  const list = [{ value: 'default', label: t('connect.wizard.preferences.memory.bankDefault') }]
-  for (const b of banks.value) {
-    if (b.bankId === 'default') continue
-    list.push({ value: b.bankId, label: b.name && b.name !== b.bankId ? `${b.name} (${b.bankId})` : b.bankId })
-  }
-  return list
-})
-watch(bankOptions, (opts) => {
-  if (!opts.some((o) => o.value === bankId.value)) {
-    if (memoryPick.value === 'auto') memoryPick.value = null
-    bankId.value = 'default'
-  }
 })
 
 /* --------------------------------------------------------------- the setup */
@@ -309,7 +289,6 @@ const commandBase = computed<Omit<CliCommandInput, 'packageManager'>>(() => ({
   skill: stackable.value ? skillFormat.value : null,
   kit: hasKit.value ? wantsKit.value : null,
   memory: memoryMode.value,
-  bank: memoryMode.value === 'off' ? null : bankId.value,
   browserAuth: browserAuth.value,
   signIn: auth.value ? (canSignIn.value ? signIn.value : 'key') : null,
 }))
@@ -699,15 +678,6 @@ const verifySignIn = computed(() => {
               :note="memoryNote"
               :options="memoryOptions"
             />
-            <div v-if="!memoryBlock('nudge') && pinnedWorkspaceId" class="flex min-w-0 flex-col gap-1.5">
-              <Label for="kn-wiz-bank" class="text-xs">{{ t('connect.wizard.preferences.memory.bankLegend') }}</Label>
-              <Select v-model="bankId">
-                <SelectTrigger id="kn-wiz-bank" class="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="b in bankOptions" :key="b.value" :value="b.value">{{ b.label }}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
           </div>
         </div>
         <div v-if="step === 'configure'">

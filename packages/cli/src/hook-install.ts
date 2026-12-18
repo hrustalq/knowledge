@@ -1,9 +1,9 @@
-import { UUID_RE, type McpMemoryAccess } from '@knowledge/contracts';
+import { type McpMemoryAccess } from '@knowledge/contracts';
 import * as fs from 'node:fs';
 import { harnessOf, type HarnessDescriptor, type HarnessScope, type Os } from '@knowledge/setup/harness';
 import type { ApiClient } from './api.js';
 import type { MemoryHookMode, Profile } from './config.js';
-import { chooseBank, MemoryApi } from './memory.js';
+import { MemoryApi } from './memory.js';
 import { absolutePlannedPath, displayPlannedPath } from './paths.js';
 import type { PlannedChange, Refusal } from './plan-types.js';
 
@@ -180,19 +180,18 @@ export function memoryRefusalReason({ access, profileWorkspaceId, mode }: Pick<M
   return null;
 }
 
-/** Resolve an existing, visible REST row without creating a bank or attempting a write. */
-export async function autoBank(api: ApiClient, access: McpMemoryAccess | undefined, profile: Profile): Promise<{ id: string } | { reason: string }> {
-  const reason = memoryRefusalReason({ access, profileWorkspaceId: profile.workspaceId ?? null, mode: 'auto' });
+export async function memoryDestination(api: ApiClient, access: McpMemoryAccess | undefined, profile: Profile, cwd: string) {
+  const mode = profile.defaults?.memory ?? 'nudge';
+  if (mode !== 'auto') return { message: `${mode} — no automatic reads or saves. MCP defaults to owner-only memory.` };
+  const reason = memoryRefusalReason({ access, profileWorkspaceId: profile.workspaceId ?? null, mode });
   if (reason) return { reason };
-  const workspaceId = access?.workspaceId ?? profile.workspaceId;
-  if (!workspaceId) return { reason: 'memory-workspace-required: choose one workspace' };
-  const selected = chooseBank(profile);
-  const list = await new MemoryApi(api).banks(workspaceId).catch(() => null);
-  if (!Array.isArray(list?.banks)) return { reason: 'memory-bank-unknown: cannot check banks in this workspace. Check access and memory settings.' };
-  const matches = list.banks.filter((bank) => bank.bankId === selected || bank.id === selected);
-  const id = matches.length === 1 && matches[0]?.id;
-  if (!id || !UUID_RE.test(id)) return { reason: 'memory-bank-unavailable: choose an existing bank with --bank. Check who can read it before enabling automatic saves.' };
-  return { id };
+  try {
+    const session = await new MemoryApi(api).session(profile, cwd);
+    const shared = session.project ? `${session.project.bankId} (project readers, explicit sharing only)` : 'no eligible project';
+    return { message: `Automatic saves to ${session.personal.bankId} (owner only). Project recall: ${shared}.`, session };
+  } catch {
+    return { reason: 'memory-bank-unavailable: cannot verify owner-only session memory. Check the workspace, key and server version.' };
+  }
 }
 
 /** The four (or two) hook files and the merged settings patch for one harness, or the named refusal. */

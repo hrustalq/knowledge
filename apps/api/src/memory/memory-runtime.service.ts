@@ -1,10 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import type { MemorySessionResponse } from '@knowledge/contracts';
+import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AgentRegistryService } from '../agents/agent-registry.service.js';
 import { AccessService } from '../auth/access.service.js';
 import { FeaturesService } from '../auth/features.service.js';
 import type { Principal } from '../auth/principal.js';
 import type { Env } from '../config/env.js';
+import { t } from '../i18n/t.js';
 import type { Audience } from '../permissions/access-scope.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import {
@@ -18,12 +20,14 @@ import { MemoryRecallService } from './memory-recall.service.js';
 import { MemoryRetainService } from './memory-retain.service.js';
 import type { RecallResult } from './memory-service.types.js';
 
-export const personalMemoryBankId = (
-  agentKey: string,
-  userId: string,
-): string => `agent:${agentKey}:user:${userId}`;
-export const projectMemoryBankId = (projectId: string): string =>
-  `project:${projectId}`;
+import { personalMemoryBankId, projectMemoryBankId } from './memory-reserved.js';
+export { personalMemoryBankId, projectMemoryBankId } from './memory-reserved.js';
+
+export interface SessionSelection {
+  agentKey?: string;
+  projectId?: string;
+  repo?: string;
+}
 
 interface MemoryTarget {
   kind: 'personal' | 'project';
@@ -62,17 +66,21 @@ const INPUT_CHARS = 12_000;
 export function memoryTargets(
   input: Pick<AgentMemoryInput, 'agentKey' | 'projectId'> & { userId: string },
 ): MemoryTarget[] {
-  const personal: MemoryTarget = {
+  const personal = personalTarget(input.agentKey, input.userId);
+  return input.projectId ? [personal, projectTarget(input.projectId)] : [personal];
+}
+
+function personalTarget(agentKey: string, userId: string): MemoryTarget {
+  return {
     kind: 'personal',
-    bankId: personalMemoryBankId(input.agentKey, input.userId),
+    bankId: personalMemoryBankId(agentKey, userId),
     projectId: null,
-    agentKey: input.agentKey,
-    ownerId: input.userId,
-    name: `${input.agentKey} · personal`,
+    agentKey,
+    ownerId: userId,
+    name: `${agentKey} · personal`,
     mission:
       'Remember this user’s durable preferences, decisions and working context for this agent. These are not shared project requirements.',
   };
-  return input.projectId ? [personal, projectTarget(input.projectId)] : [personal];
 }
 
 function projectTarget(projectId: string): MemoryTarget {
@@ -118,6 +126,39 @@ export class MemoryRuntimeService {
    * out of project memory. Keyword matches are kept: a shared word is relevance the floor cannot see.
    */
   private readonly minSemantic: number;
+
+  private sessionOwner(caller: MemoryCaller, input: SessionSelection) {
+    return personalTarget(input.agentKey ?? 'external', caller.principal.userId);
+  }
+
+  /** Read-only discovery for setup and hooks. Only a retain may create a row. */
+  async session(caller: MemoryCaller, input: SessionSelection): Promise<MemorySessionResponse> {
+    const describe = async (target: MemoryTarget) => {
+      const row = await this.banks.runtimeBank(caller, target, { create: false, strict: true });
+      return { bankId: target.bankId, id: row?.id ?? null, projectId: target.projectId };
+    };
+    const id = await this.access.sessionProject(caller, input);
+    return {
+      workspaceId: caller.workspaceId,
+      personal: await describe(this.sessionOwner(caller, input)),
+      project: id ? await describe(projectTarget(id)) : null,
+    };
+  }
+
+  /** Guarded REST and MCP requests only. Re-evaluate the audience on the write itself. */
+  async sessionBank(caller: MemoryCaller, input: SessionSelection, { project, create }: { project: boolean; create: boolean }) {
+    let target = this.sessionOwner(caller, input);
+    if (project) {
+      const id = await this.access.sessionProject(caller, input);
+      if (!id) throw new NotFoundException(t('error.memory.sessionUnavailable'));
+      if (create && !(await this.access.withinProjectAudience(caller.scope, id)))
+        throw new ForbiddenException(t('error.memory.sessionUnavailable'));
+      target = projectTarget(id);
+    }
+    const bank = await this.banks.runtimeBank(caller, target, { create, strict: true });
+    if (!bank) throw new NotFoundException(t('error.memory.bankNotFound', { bankId: target.bankId }));
+    return bank;
+  }
 
   /** Recall both scopes as untrusted grounding. Empty means memory is off, empty, or unavailable; the agent run still proceeds. */
   async ground(
@@ -180,8 +221,7 @@ export class MemoryRuntimeService {
   }
 
   /**
-   * Ticket context (#1194): the project banks of `projectIds` the caller may read, never a personal one — a CLI caller
-   * has no runtime personal bank. Only memories that passed the semantic floor: the keyword leg ORs the query's words,
+   * Ticket context (#1194): the project banks of `projectIds` the caller may read, never a personal one. Only memories that passed the semantic floor: the keyword leg ORs the query's words,
    * so on a ticket-length query it matches nearly anything, and "nothing relevant" must stay a possible answer.
    * Best first across banks. Empty when memory is off or the caller may not read; never throws.
    */

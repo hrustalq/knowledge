@@ -58,6 +58,10 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Assistant chats keep the selected agent, mode and skill project across
+  turns and restore earlier sources on resume. Page pickers search the
+  workspace, and assistant and MCP searches prioritize exact page titles. (#1848)
+
 - MCP no longer offers memory banks to an unpinned key. Connect and
   `knowledge doctor` explain which actions the key allows. Automatic saves
   require a pinned capture or write key with REST access. Run `knowledge install` to refresh older guidance and hooks. (#1829)

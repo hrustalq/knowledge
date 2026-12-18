@@ -10,7 +10,8 @@ const fetchApi = vi.fn()
 const stream = vi.fn<(options: StreamTurnOptions) => Promise<void>>()
 vi.mock('./assistant-stream', () => ({ streamAssistantTurn: (options: StreamTurnOptions) => stream(options) }))
 vi.mock('@/shared/api/queries', () => ({ isApiRequestError: (e: unknown) => e instanceof Error && 'status' in e, fetchApi: (...a: unknown[]) => fetchApi(...a), api: { get: (...a: unknown[]) => fetchApi(null, ...a) } }))
-vi.mock('@/shared/api/api', () => ({ getWorkspaceId: () => 'ws', getProjectId: () => 'active-project' }))
+const project = vi.fn(() => 'active-project')
+vi.mock('@/shared/api/api', () => ({ getWorkspaceId: () => 'ws', getProjectId: () => project() }))
 
 const { useAssistantStore } = await import('./assistant.store')
 
@@ -115,6 +116,44 @@ describe('thread navigation', () => {
   const other = { ...old, id: 't-other' }
   const page = (thread: typeof old, id: string) => ({
     thread, messages: [{ id, threadId: thread.id, role: 'assistant', content: id }], nextCursor: null,
+  })
+
+  it('keeps the original skill project and agent on follow-ups across project and thread switches', async () => {
+    const store = useAssistantStore()
+    fetchApi.mockResolvedValueOnce(page(old, 'one')).mockResolvedValueOnce(page(other, 'two')).mockResolvedValueOnce(page(old, 'one'))
+    await store.openThread(old.id)
+    store.view.composer.agentKey = 'auditor'
+    project.mockReturnValue('switched')
+    try {
+      stream.mockImplementation(async ({ onFrame }) => {
+        onFrame({ type: 'done', message: { ...store.messages.at(-1)!, role: 'assistant' } })
+      })
+      await store.sendMessage('after switching')
+      expect(stream.mock.calls[0]![0].body).toMatchObject({ skillProjectId: 'active-project', agentKey: 'auditor' })
+      await store.openThread(other.id)
+      expect(store.view.composer.agentKey).toBe('')
+      await store.sendMessage('in another chat')
+      expect(stream.mock.calls[1]![0].body.skillProjectId).toBe('switched')
+      await store.openThread(old.id)
+      await store.sendMessage('resumed')
+      expect(stream.mock.calls[2]![0].body).toMatchObject({ skillProjectId: 'active-project', agentKey: 'auditor' })
+    } finally {
+      project.mockReturnValue('active-project')
+    }
+  })
+
+  it('restores sources before the visible page, preferring newer copies and dropping stale ones on reload', async () => {
+    const store = useAssistantStore()
+    const first = { documentId: '1', title: 'First' }
+    const second = { documentId: '2', title: 'Second' }
+    const latest = { ...first, title: 'Current' }
+    const response = { thread: old, messages: [{ ...page(old, 'reply').messages[0], sources: [latest] }] }
+    fetchApi.mockResolvedValueOnce({ ...response, earlierSources: [first, second], nextCursor: 'reply' })
+    await store.openThread(old.id)
+    expect(store.documentsTouched).toEqual([latest, second])
+    fetchApi.mockResolvedValueOnce({ ...response, nextCursor: null })
+    await store.reloadActive()
+    expect(store.documentsTouched).toEqual([latest])
   })
 
   it('blocks read-only sends and clears both the transcript and roster on revocation', async () => {

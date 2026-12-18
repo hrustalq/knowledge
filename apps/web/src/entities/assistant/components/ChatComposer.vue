@@ -8,7 +8,7 @@
 // zone for attachments, SpeechRecognition for dictation, key handlers for
 // shell-style history recall.
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, toRefs, watch } from 'vue'
 import {
   onKeyStroke,
   useDropZone,
@@ -20,18 +20,18 @@ import {
 import { toast } from 'vue-sonner'
 import { useQuery } from '@tanstack/vue-query'
 import { documentDetailQuery } from '@/entities/document'
-import { useProjectsStore } from '@/stores/projects'
+import { useAuthStore } from '@/stores/auth'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { CircleHelp, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
-import type { AssistantChatAttachment, AssistantChatMode } from '@knowledge/contracts'
+import type { AssistantChatAttachment } from '@knowledge/contracts'
 import { ASSISTANT_MESSAGE_MAX_CHARS } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
 import { Button } from '@knowledge/ui/button'
 import { Textarea } from '@knowledge/ui/textarea'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@knowledge/ui/tooltip'
 import { nativeEl } from '@knowledge/ui/cn'
-import DocumentPickerWidget, { type AppliedDocRef } from '@/entities/assistant/components/DocumentPickerWidget.vue'
+import DocumentPickerWidget from '@/entities/assistant/components/DocumentPickerWidget.vue'
 import SkillPicker from './SkillPicker.vue'
 import AgentPicker from './AgentPicker.vue'
 import ModelPicker from './ModelPicker.vue'
@@ -55,20 +55,17 @@ const props = defineProps<{
   documentId?: string
 }>()
 
+export interface ComposerMessage {
+  content: string
+  attachments: AssistantChatAttachment[]
+  documentRefs: string[]
+  skillIds: string[]
+  /** Omitted when there are no levels to pick: the thread's own then holds. */
+  level?: string | null
+}
+
 const emit = defineEmits<{
-  (
-    e: 'send',
-    payload: {
-      content: string
-      mode: AssistantChatMode
-      attachments: AssistantChatAttachment[]
-      documentRefs: string[]
-      skillIds: string[]
-      agentKey: string
-      /** Omitted when there are no levels to pick: the thread's own then holds. */
-      level?: string | null
-    },
-  ): void
+  (e: 'send', payload: ComposerMessage): void
   (e: 'stop'): void
 }>()
 
@@ -83,27 +80,44 @@ defineExpose({
   },
 })
 
-const attachments = ref<AssistantChatAttachment[]>([])
-const appliedDocs = ref<AppliedDocRef[]>([])
-// Skills explicitly applied to the next turn; trigger matches apply on their own.
-const skillIds = ref<string[]>([])
-// Both skills and levels follow the grounding page. In a standalone chat only
-// skills can use the project selected in the sidebar.
-const projects = useProjectsStore()
+const assistant = useAssistantStore()
+const auth = useAuthStore()
+// Capture this instance's composer. File reads finishing after navigation
+// belong to the chat where they started.
+const { attachments, appliedDocs, skillIds, agentKey, mode, skillProjectId, draft } = toRefs(assistant.view.composer)
+const threadId = assistant.view.id
+onMounted(() => {
+  if (!threadId) return
+  const key = `kn_assistant:${getWorkspaceId()}:${auth.me?.userId}:${threadId}`
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
+    if (typeof saved?.agentKey === 'string') agentKey.value = saved.agentKey
+    if (saved?.mode === 'ask' || saved?.mode === 'agent') mode.value = saved.mode
+    if (saved?.skillProjectId === null || typeof saved?.skillProjectId === 'string') skillProjectId.value = saved.skillProjectId
+  } catch {
+    // In-memory choices still work when storage is unavailable.
+  }
+  watch([agentKey, mode, skillProjectId], ([agentKey, mode, skillProjectId]) => {
+    try {
+      localStorage.setItem(key, JSON.stringify({ agentKey, mode, skillProjectId }))
+    } catch {
+      // Private browsing or a full quota.
+    }
+  }, { immediate: true })
+})
+
 const page = useQuery(computed(() => ({ ...documentDetailQuery(props.documentId ?? ''), enabled: !!props.documentId })))
 const pageProject = computed(() => props.documentId ? page.data.value?.document.projectId : undefined)
-const skillProject = computed(() => props.documentId ? pageProject.value : projects.activeId)
+const skillProject = computed(() => props.documentId ? pageProject.value : skillProjectId.value)
 const skillQuery = useQuery(apiQueryOptions('/v1/ai/skills', { query: { workspaceId: getWorkspaceId() } }))
 const skills = computed(() =>
   (skillQuery.data.value?.skills ?? []).filter((s) => s.enabled && (!s.projectId || s.projectId === skillProject.value)),
 )
 watch(skills, (available) => {
+  if (!skillQuery.data.value || (props.documentId && !page.data.value)) return
   skillIds.value = skillIds.value.filter((id) => available.some((s) => s.id === id))
 })
-// '' = follow the mode; 'auto' = ask the router (docs/features/20).
-const agentKey = ref('')
 // The methodology level (#1128): remembered by the thread, so it opens on the thread's.
-const assistant = useAssistantStore()
 const contextUsage = computed(() => assistant.live?.context ?? assistant.context)
 const level = ref<string | null>(null)
 const levelPicker = ref<InstanceType<typeof LevelPicker> | null>(null)
@@ -119,21 +133,19 @@ const dropZoneEl = ref<HTMLElement | null>(null)
 // Autosize: `rows=1` with a max height only ever produced a one-line box that
 // scrolled internally, which hides the start of anything longer than a
 // sentence. The field now grows with the draft up to a ceiling.
-const { textarea: inputEl, input: draft } = useTextareaAutosize({ styleProp: 'height' })
+const { textarea: inputEl } = useTextareaAutosize({ input: draft, styleProp: 'height' })
 // useTextareaAutosize measures the element itself, so unwrap it from the
 // Textarea component instance rather than binding the instance.
 const setInputEl = (c: unknown) => {
   inputEl.value = nativeEl<HTMLTextAreaElement>(c) ?? undefined
 }
 
-// Shared with the transcript's mode-switch prompt, which can flip it too —
-// see use-mode.ts. Still persisted under the same key it always was.
-const mode = assistantMode
-// A viewer cannot use the write tools, so parking the chat in Agent mode only
-// produces refusals from the API. Fall back to Ask rather than let it lie.
+// Keep the default for new chats, but switching threads restores that chat's
+// mode. Permission changes still take effect immediately.
+watch(mode, (value) => { assistantMode.value = value })
 watch(
-  () => props.canEdit,
-  (can) => {
+  [() => props.canEdit, mode],
+  ([can]) => {
     if (!can) mode.value = 'ask'
   },
   { immediate: true },
@@ -351,11 +363,9 @@ function send() {
   const turnLevel = levelPicker.value?.turnLevel()
   emit('send', {
     content,
-    mode: mode.value,
     attachments: attachments.value,
     documentRefs: appliedDocs.value.map((d) => d.documentId),
     skillIds: skillIds.value,
-    agentKey: agentKey.value,
     ...(turnLevel !== undefined ? { level: turnLevel } : {}),
   })
   draft.value = ''

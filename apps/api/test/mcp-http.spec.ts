@@ -857,7 +857,7 @@ describe('McpService over a principal', () => {
     svc.search.search.mockResolvedValueOnce({ results: [hit('a', 'a1'), hit('b', 'b1'), hit('a', 'a2')] } as never);
     const client = await connect(svc.mcp, keyPrincipal({ id: 'k', scope: 'read', workspaceId: null }));
     const res = await client.callTool({ name: 'knowledge_search', arguments: { workspaceId: WS_A, query: 'deploy' } });
-    expect(svc.search.search).toHaveBeenCalledWith(expect.objectContaining({ limit: 8 }), expect.anything(), expect.anything());
+    expect(svc.search.search).toHaveBeenCalledWith(expect.objectContaining({ limit: 8, preferExactTitle: true }), expect.anything(), expect.anything());
     const body = readPageText((res.content as { text: string }[])[0]!.text) as { results: { chunkId: string }[] };
     expect(body.results.map((r) => r.chunkId)).toEqual(['a1', 'b1']);
   });

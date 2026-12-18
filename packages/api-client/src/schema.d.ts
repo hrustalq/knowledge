@@ -17570,6 +17570,7 @@ export interface components {
             nextCursor: string | null;
             thread: components["schemas"]["AssistantThreadSummary"];
             messages: components["schemas"]["AssistantMessageInfo"][];
+            earlierSources?: components["schemas"]["AssistantSource"][];
             context: components["schemas"]["AssistantThreadContext"] | null;
         };
         GetStyleguideResponse: {
@@ -21299,6 +21300,7 @@ export interface components {
             removed: number;
             thread: components["schemas"]["AssistantThreadSummary"];
             messages: components["schemas"]["AssistantMessageInfo"][];
+            earlierSources?: components["schemas"]["AssistantSource"][];
             context: components["schemas"]["AssistantThreadContext"] | null;
         };
         TrustWeights: {

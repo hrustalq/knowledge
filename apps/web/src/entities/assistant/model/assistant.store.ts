@@ -32,6 +32,7 @@ import { assistantSourceKey } from '@knowledge/contracts'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api, fetchApi, isApiRequestError } from '@/shared/api/queries'
 import { getProjectId, getWorkspaceId } from '@/shared/api/api'
+import { assistantMode } from './use-mode'
 import { streamAssistantTurn } from '@/entities/assistant/model/assistant-stream'
 import { useFeedbackStore } from '@/entities/assistant/model/feedback.store'
 import { onKnowledgeEvent } from '@/stores/events'
@@ -165,13 +166,29 @@ function emptyTurn(): LiveTurn {
   }
 }
 
+// Only the composer survives an idle thread switch. Never put unsent text or
+// attachments in browser storage, or hydrate them from another participant.
+function composerState() {
+  return {
+    agentKey: '',
+    mode: assistantMode.value,
+    skillProjectId: getProjectId(),
+    draft: '',
+    attachments: [] as AssistantChatAttachment[],
+    appliedDocs: [] as { documentId: string; title: string }[],
+    skillIds: [] as string[],
+  }
+}
+
 // A running turn retains its own view across navigation. Idle conversations
 // are released on switch so reopening them always reads the latest page.
-function conversation(id?: string, thread?: AssistantThreadSummary) {
+function conversation(id?: string, thread?: AssistantThreadSummary, composer = composerState()) {
   return {
     id,
+    composer,
     thread: thread ?? null,
     messages: [] as AssistantMessageInfo[],
+    earlierSources: [] as AssistantSource[],
     cursor: null as string | null,
     olderLoading: false,
     olderError: null as string | null,
@@ -183,6 +200,13 @@ function conversation(id?: string, thread?: AssistantThreadSummary) {
     creating: false,
     error: null as string | null,
   }
+}
+
+function composerTurn(view: ReturnType<typeof conversation>, content: string, documentId: string | undefined, opts: SendOptions, bridge: DraftBridge | null) {
+  const { agentKey, mode, skillProjectId } = view.composer
+  const body = turnBody(content, documentId, { ...opts, agentKey: opts.agentKey ?? agentKey, mode: opts.mode ?? mode }, bridge)
+  if (!documentId && !view.thread?.documentId) body.skillProjectId = skillProjectId ?? undefined
+  return body
 }
 
 export const useAssistantStore = defineStore('assistant', {
@@ -197,6 +221,8 @@ export const useAssistantStore = defineStore('assistant', {
     rosterRequest: 0,
     rosterError: null as string | null,
     view: conversation(),
+    blankKey: 0,
+    composers: {} as Record<string, ReturnType<typeof composerState>>,
     running: {} as Record<string, ReturnType<typeof conversation>>,
     // Before mount (including SSR) the transcript renders six rows in flow.
     messageLimit: 6,
@@ -228,12 +254,16 @@ export const useAssistantStore = defineStore('assistant', {
       // (docs/features/25). Keying by `documentId` alone collapsed every web
       // citation in a thread into a single `undefined` slot.
       const byKey = new Map<string, AssistantSource>()
-      for (const m of state.view.messages) {
-        for (const s of m.sources) byKey.set(assistantSourceKey(s), s)
+      function remember(source: AssistantSource) {
+        const key = assistantSourceKey(source)
+        byKey.delete(key)
+        byKey.set(key, source)
       }
-      // Mid-turn citations belong here too, otherwise the pane sits empty
-      // through the exact moment the assistant is finding things.
-      for (const s of state.view.live?.sources ?? []) byKey.set(assistantSourceKey(s), s)
+      for (const source of state.view.earlierSources) remember(source)
+      for (const m of state.view.messages) {
+        for (const source of m.sources) remember(source)
+      }
+      for (const source of state.view.live?.sources ?? []) remember(source)
       return [...byKey.values()].reverse()
     },
     /** This thread's own sent messages, oldest first — the composer walks this backwards on ArrowUp
@@ -324,6 +354,13 @@ export const useAssistantStore = defineStore('assistant', {
       this.startBlank()
     },
 
+    // Save on departure so a server-rendered view also keeps the edits made
+    // after hydration (JSON serialization does not preserve shared references).
+    leaveView() {
+      this.view.read?.abort()
+      if (this.view.thread) this.composers[this.view.thread.id] = this.view.composer
+    },
+
     /**
      * A new chat that does not exist yet: the next message creates it. What the
      * editor's panel offers as "New chat", so trying the button and walking
@@ -331,7 +368,8 @@ export const useAssistantStore = defineStore('assistant', {
      */
     startBlank() {
       this.resuming = false
-      this.view.read?.abort()
+      this.leaveView()
+      this.blankKey++
       this.view = conversation()
       if (this.archived) void this.showArchived(false)
     },
@@ -362,13 +400,14 @@ export const useAssistantStore = defineStore('assistant', {
     async openThread(threadId: string) {
       this.resuming = false
       if (this.view.id === threadId && !this.view.error) return
-      this.view.read?.abort()
+      this.leaveView()
       const running = Object.hasOwn(this.running, threadId) && this.running[threadId]
       if (running) {
         this.view = running
         return
       }
-      this.view = conversation(threadId, this.threads.find((t) => t.id === threadId))
+      const composer = Object.hasOwn(this.composers, threadId) ? this.composers[threadId] : undefined
+      this.view = conversation(threadId, this.threads.find((t) => t.id === threadId), composer)
       this.view.loading = true
       await this.reloadActive()
     },
@@ -442,6 +481,7 @@ export const useAssistantStore = defineStore('assistant', {
     /** Deletes the thread; if it was open, falls back to the next one in the roster. */
     async deleteThread(threadId: string) {
       await api.delete('/v1/assistant/threads/{id}', { path: { id: threadId } })
+      delete this.composers[threadId]
       const index = this.threads.findIndex((t) => t.id === threadId)
       if (index >= 0) this.threads.splice(index, 1)
       if (this.activeThread?.id !== threadId) return
@@ -473,6 +513,7 @@ export const useAssistantStore = defineStore('assistant', {
       view.messages = res.messages
       view.cursor = res.nextCursor
       useFeedbackStore().hydrate(res.messages)
+      view.earlierSources = res.earlierSources ?? []
       view.context = res.context
       view.live = null
       this.syncSummary(res.thread)
@@ -560,7 +601,7 @@ export const useAssistantStore = defineStore('assistant', {
       view.read?.abort()
       view.error = null
       const bridge = this.shared ? null : draftBridge
-      const body = turnBody(content, documentId, opts, bridge)
+      const body = composerTurn(view, content, documentId, opts, bridge)
       if (!view.thread) {
         view.creating = true
         try {
@@ -569,6 +610,7 @@ export const useAssistantStore = defineStore('assistant', {
           })
           view.thread = thread
           view.id = thread.id
+          if (view !== this.view) this.composers[thread.id] = view.composer
           this.syncSummary(thread)
         } catch (e) {
           view.error = (e as Error).message
@@ -595,7 +637,6 @@ export const useAssistantStore = defineStore('assistant', {
         answer: opts.answer,
       }
       view.messages.push(placeholder)
-      if (!documentId && !thread.documentId) body.skillProjectId = getProjectId() ?? undefined
       // The server keeps it on the thread; mirror that so a thread switch reopens on it.
       if (opts.level !== undefined) thread.level = opts.level
 
@@ -728,6 +769,7 @@ export const useAssistantStore = defineStore('assistant', {
           view.messages = res.messages
           view.cursor = res.nextCursor
         }
+        view.earlierSources = res.earlierSources ?? []
         view.context = res.context
         view.live = null
         useFeedbackStore().hydrate(res.messages)
@@ -735,6 +777,7 @@ export const useAssistantStore = defineStore('assistant', {
       } catch (e) {
         if (read.signal.aborted || view !== this.view) return
         if (isApiRequestError(e) && [403, 404].includes(e.status)) {
+          delete this.composers[id]
           this.threads = this.threads.filter(t => t.id !== id)
           this.view = { ...conversation(id), error: e.message }
         } else if (view.loading) view.error = (e as Error).message

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
 import { contextWindowOf, type AssistantMessageInfo } from '@knowledge/contracts';
-import { chatHistory, historyRoom, recentPages } from '../src/assistant/chat-history.js';
+import { chatHistory, paneHistory, recentPages } from '../src/assistant/chat-history.js';
 import { systemScope } from '../src/permissions/access-scope.js';
 import { CiteLabels } from '../src/assistant/citations.js';
 import { ContextMeter } from '../src/assistant/context-meter.js';
@@ -188,15 +188,23 @@ describe('pane follow-up history', () => {
     role: 'assistant', content: 'x'.repeat(n), sources: [], citations: [], toolCalls: [],
   } as AssistantMessageInfo));
 
+  it('keeps earlier short exchanges without taking away recent excerpts or exceeding the history budget', () => {
+    const messages = prior(Array(64).fill(200));
+    expect(paneHistory(messages, null, 0)).toEqual({ priorTurns: messages, room: 40_000 });
+    expect(paneHistory(messages, 8_000, 10_000)).toEqual({ priorTurns: messages.slice(-15), room: 3_000 });
+    const long = prior(Array(64).fill(6_000));
+    expect(paneHistory(long, null, 0)).toEqual({ priorTurns: long.slice(-15), room: 0 });
+  });
+
   it('keeps the previous allowance for every message and spends spare characters on the most recent first', () => {
     const messages = prior([8_000, 30, 5_000]);
     const history = chatHistory(messages, 1_500);
     expect(history.map(m => m.content.length)).toEqual([4_500, 30, 5_000]);
-    expect(historyRoom(messages, 1_000_000, 50_000)).toBe(40_000);
+    expect(paneHistory(messages, 1_000_000, 50_000).room).toBe(40_000);
     messages[0].content += 'MR !42';
     expect(chatHistory(messages, 0)[0].content).toMatch(/clipped[\s\S]*MR !42$/);
-    expect(historyRoom(messages, 8_000, 10_000)).toBe(0);
-    expect(historyRoom(prior(Array(15).fill(6_000)), null, 0)).toBe(0);
+    expect(paneHistory(messages, 8_000, 10_000).room).toBe(0);
+    expect(paneHistory(prior(Array(15).fill(6_000)), null, 0).room).toBe(0);
   });
 
   it('remembers a successful MR number after a card-only answer without replaying arguments or failed calls', () => {

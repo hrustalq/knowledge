@@ -248,8 +248,10 @@ allowed (`ResolvedAiConfig.privateOk`).
 **Project skills.** When creating a skill, an admin can limit it to the active
 project with `projectId`. Omitting it keeps the skill available workspace-wide.
 The composer and skill picker share enabled choices for the grounding page’s
-project, or the active sidebar project in a standalone chat. The latter is
-sent as `skillProjectId` and affects skills only. The API checks project
+project. A standalone chat remembers the sidebar project from when that
+person first opened the chat in this browser. Switching sidebar projects
+leaves the conversation's skills unchanged. This project is sent as
+`skillProjectId` and affects skills only. The API checks project
 visibility and scope for listings, explicit selections and trigger matches.
 A turn without a project skips project skills. An owner’s private assistant
 turn can also use their personal skills. Shared chats, workflows and

@@ -38,11 +38,23 @@ export function chatHistory(prior: AssistantMessageInfo[], extra: number) {
   }).reverse();
 }
 
-/** Use at most half a known window for initial text. Keep the existing allowance if it's already full. */
-export function historyRoom(prior: AssistantMessageInfo[], limit: number | null, promptChars: number): number {
-  const base = prior.reduce((sum, m) => sum + Math.min(historyText(m).length, BASE_CHARS), 0);
+/** Preserve the last 15 messages and the space for excerpts and longer
+ * replies. Short conversations can fit many earlier turns in the remainder.
+ * Use at most half a known window for initial text, keeping the previous
+ * allowance if it is already full. */
+export function paneHistory(messages: AssistantMessageInfo[], limit: number | null, promptChars: number) {
+  let start = Math.max(0, messages.length - 15);
   const ceiling = limit ? Math.min(60_000, limit * 2 - promptChars) : 60_000;
-  return Math.max(0, Math.min(EXTRA_CHAT_CHARS + INDEX_CHARS + EXCERPT_CHARS, ceiling - base));
+  const cost = (message: AssistantMessageInfo) => Math.min(BASE_CHARS, historyText(message).length);
+  let spare = ceiling - messages.slice(start).reduce((n, m) => n + cost(m), 0);
+  const room = Math.max(0, Math.min(EXTRA_CHAT_CHARS + INDEX_CHARS + EXCERPT_CHARS, spare));
+  spare -= room;
+  while (start > 0) {
+    spare -= cost(messages[start - 1]!);
+    if (spare < 0) break;
+    start--;
+  }
+  return { priorTurns: messages.slice(start), room };
 }
 
 type Page = { documentId: string; title: string };

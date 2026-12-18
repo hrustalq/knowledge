@@ -13,8 +13,8 @@
 // assistant panel — the same wording from the rail's row menu, the chat header
 // or the panel.
 import { useI18n } from 'vue-i18n'
-import { onMounted, onServerPrefetch, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { onMounted, onServerPrefetch, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAssistantStore } from '@/entities/assistant'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@knowledge/ui/sheet'
 import { PageLayout } from '@knowledge/ui/layout'
@@ -29,6 +29,7 @@ const { t } = useI18n()
 
 const assistant = useAssistantStore()
 const route = useRoute()
+const router = useRouter()
 const workspaces = useWorkspacesStore()
 
 /** Small screens only: the rail lives in a sheet rather than beside the chat. */
@@ -41,9 +42,14 @@ function onSheetAutoFocus(event: Event) {
   if (matchMedia('(pointer: coarse)').matches) event.preventDefault()
 }
 
-// `?thread=` is an opening instruction (a chat bot's "open the full answer"
-// link, issue #71), not two-way state: the rail drives selection afterwards.
+// Open a linked chat (#71). Keep the URL on the subsequent selection so
+// reloading or returning with Back cannot resurrect the original link.
 const linked = typeof route.query.thread === 'string' ? route.query.thread : null
+
+watch(() => assistant.view.id, (thread) => {
+  if (route.path !== '/assistant' || route.query.thread === thread) return
+  void router.replace({ query: { ...route.query, thread }, hash: route.hash })
+})
 
 /** The opening move: the linked chat, else the latest one. */
 function open() {

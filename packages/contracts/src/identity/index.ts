@@ -1155,6 +1155,17 @@ export interface McpToolSummary {
   readOnly: boolean;
 }
 
+/** Direct bank access, before any individual bank's ACL. Capture adds retain, write adds forget. */
+export interface McpMemoryAccess {
+  workspaceId: string | null;
+  scope: ApiKeyScope | null;
+  mcpOnly: boolean;
+  access: ApiKeyScope | null;
+  reason: McpToolsetOffReason | null;
+  /** Automatic hooks require REST retain. A reminder uses only MCP. */
+  auto: boolean;
+}
+
 // GET /v1/mcp/connection
 export interface McpConnectionInfo {
   /** Streamable HTTP endpoint, absolute — this is what goes into a client's config. */
@@ -1166,6 +1177,8 @@ export interface McpConnectionInfo {
   /** The server signs clients in with OAuth (#1352, MCP_OAUTH_ENABLED): a client that can skips the key. */
   oauth: boolean;
   version: string;
+  /** Absent on older servers. */
+  memory?: McpMemoryAccess;
   /** Tools the calling credential would be offered. */
   tools: McpToolSummary[];
   /** The toolsets it is not offered at all, each with why (#945). */
@@ -1206,10 +1219,11 @@ export interface SkillStackResponse {
 /**
  * Why a whole toolset is missing from an offer: its section is off in every
  * workspace the caller reaches, the key's own toolset list leaves it out, or
- * the person's own settings withhold it (`notes`, #1410).
+ * the person's settings withhold it (`notes`, #1410). Memory also requires
+ * verified workspace access and, outside development, a pinned credential.
  * A key's scope hides single write tools, never a whole toolset.
  */
-export type McpToolsetOffReason = 'section-off' | 'key-toolsets' | 'person-off';
+export type McpToolsetOffReason = 'section-off' | 'key-toolsets' | 'person-off' | 'workspace-required' | 'workspace-access' | 'unknown';
 
 
 
@@ -2192,7 +2206,7 @@ export const MCP_TOOLSETS = {
     feature: 'workflows',
     tools: ['knowledge_list_workflows', 'knowledge_start_workflow', 'knowledge_get_workflow_run'],
   },
-  agents: { tools: ['knowledge_list_agents', 'knowledge_list_agent_learnings', 'knowledge_propose_agent_learning'] },
+  agents: { tools: ['knowledge_list_agents', 'knowledge_list_skills', 'knowledge_load_skill', 'knowledge_list_agent_learnings', 'knowledge_propose_agent_learning'] },
   insights: { feature: 'analytics', tools: ['knowledge_get_page_insights', 'knowledge_list_search_gaps'] },
   memos: { feature: 'memos', tools: ['knowledge_list_memos', 'knowledge_get_memo'] },
   // #1410: no `feature` — no workspace owns a note (docs/features/88 § MCP). Its

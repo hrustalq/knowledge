@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { stringArray } from '@knowledge/utils/string-array';
-import { projectScope, scopeWhere } from '../projects/methodology-scope.js';
+import { projectScope, scopeWhere, shadowByScope } from '../projects/methodology-scope.js';
 import { ConfigService } from '@nestjs/config';
-import type { AiSkill } from '@prisma/client';
+import type { AiSkill, PersonalSkill } from '@prisma/client';
 import {
   AI_SKILL_INSTRUCTIONS_MAX,
   type AiSkillSummary,
+  type SkillCuration,
   type GetStyleguideResponse,
   type StyleRule,
   type StyleguideSummary,
@@ -15,14 +16,25 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { readStyleRules } from '../agents/lint.js';
 import type { Env } from '../config/env.js';
 import { t } from '../i18n/t.js';
-import { ttlCache } from '../common/ttl-cache.js';
+
+type SkillContext = { scope: AccessScope; projectId?: string | null; privateTurn?: boolean };
+
+type TurnSkill = Pick<AiSkill, 'id' | 'projectId' | 'updatedAt' | 'name' | 'description' | 'instructions' | 'triggers' | 'source' | 'blueprintId'> & { ownerId?: string };
+
+function personalSummary(row: PersonalSkill): AiSkillSummary {
+  return {
+    id: row.id, workspaceId: row.workspaceId, ownerId: row.ownerId, name: row.name, instructions: row.instructions,
+    curation: row.curation as SkillCuration, source: 'generated', projectId: null, description: '',
+    enabled: row.curation !== 'archived', triggers: [row.name],
+    createdBy: row.ownerId, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+    sourceConnectorId: null, sourceConnectorName: null, sourcePath: null, sourceSha: null,
+    pendingInstructions: null, sourceRemovedAt: null,
+  };
+}
 
 /** Skills merged into one turn, and the total instruction budget they share. */
 const MAX_SKILLS_PER_TURN = 3;
 const MAX_SKILL_CHARS = AI_SKILL_INSTRUCTIONS_MAX;
-
-/** How long the enabled-skill roster is reused before PG is consulted again. */
-const CACHE_TTL_MS = 30_000;
 
 export interface UpsertStyleguideInput {
   /** Null = the workspace's styleguide. */
@@ -50,20 +62,12 @@ export interface UpsertSkillInput {
 }
 
 /**
- * Skills (docs/features/12): operator-authored instruction packs that teach
- * the assistant house rules — "always group release notes by Added/Changed/
- * Fixed", "cite the MR id" — without a code change or a redeploy.
- *
- * A skill joins a turn either because the user picked it in the composer or
- * because one of its trigger words appears in their message. Unlike document
- * content, skill text is TRUSTED: it is written by workspace admins, in the
- * same position as the system prompt itself, so the prompt says so explicitly
- * rather than leaving the model to guess how much authority it carries.
+ * Skills join a turn by explicit pick or trigger. Shared instructions require
+ * admin approval. Personal instructions load only for a private owner turn,
+ * never for a shared audience. Proposals never enter either roster.
  */
 @Injectable()
 export class AiSkillsService {
-  private readonly cache = ttlCache<AiSkill[]>(CACHE_TTL_MS);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly env: ConfigService<Env, true>,
@@ -88,10 +92,19 @@ export class AiSkillsService {
     const projects = await this.visibleProjects(scope, rows.flatMap((s) => s.projectId ? [s.projectId] : []));
     const skills = rows.filter((s) => !s.projectId || projects.has(s.projectId));
     const names = await this.connectorNames(skills);
-    return skills.map((s) => toSummary(s, names));
+    const personal = await this.personalSkills(scope);
+    return [...skills.map((s) => toSummary(s, names)), ...personal.map(personalSummary)];
   }
 
-  async get(id: string): Promise<AiSkillSummary> {
+  private personalSkills({ workspaceId, userId }: AccessScope) {
+    return this.prisma.personalSkill.findMany({ where: { workspaceId, ownerId: userId }, orderBy: { name: 'asc' } });
+  }
+
+  async get(id: string, ownerId?: string): Promise<AiSkillSummary> {
+    if (ownerId) {
+      const row = await this.prisma.personalSkill.findFirst({ where: { id, ownerId } });
+      if (row) return personalSummary(row);
+    }
     const skill = await this.findSkill(id);
     return toSummary(skill, await this.connectorNames([skill]));
   }
@@ -123,13 +136,7 @@ export class AiSkillsService {
       data: { instructions: pending, pendingInstructions: null },
     });
     if (count === 0) throw new ConflictException(t('error.ai.skillNoUpstream', { id }));
-    this.cache.delete(skill.workspaceId);
     return this.get(id);
-  }
-
-  /** Forget a workspace's cached roster — for writers outside this service (the repo import). */
-  invalidate(workspaceId: string): void {
-    this.cache.delete(workspaceId);
   }
 
   async create(workspaceId: string, input: UpsertSkillInput & { projectId?: string }, actorId?: string): Promise<AiSkillSummary> {
@@ -154,7 +161,6 @@ export class AiSkillsService {
         createdBy: actorId ?? null,
       },
     });
-    this.cache.delete(workspaceId);
     return toSummary(skill, new Map());
   }
 
@@ -168,9 +174,13 @@ export class AiSkillsService {
       if (clash) throw new ConflictException(t('error.ai.skillNameTaken', { name: input.name }));
     }
 
-    const skill = await this.prisma.aiSkill.update({
-      where: { id },
+    if (current.curation === 'archived') throw new ConflictException(t('error.ai.skillConflict'));
+    const changed = await this.prisma.aiSkill.updateMany({
+      where: { id, updatedAt: current.updatedAt, curation: current.curation },
       data: {
+        curation: current.curation === 'pinned' ? 'pinned' : 'active', reviewAfter: null,
+        // Every manual edit must retire the base a pending correction names.
+        updatedAt: new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1)),
         ...(input.name === undefined ? {} : { name: input.name }),
         ...(input.description === undefined ? {} : { description: input.description }),
         ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
@@ -178,14 +188,13 @@ export class AiSkillsService {
         ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
       },
     });
-    this.cache.delete(current.workspaceId);
-    return toSummary(skill, await this.connectorNames([skill]));
+    if (!changed.count) throw new ConflictException(t('error.ai.skillConflict'));
+    return this.get(id);
   }
 
   async remove(id: string): Promise<void> {
-    const skill = await this.findSkill(id);
+    await this.findSkill(id);
     await this.prisma.aiSkill.delete({ where: { id } });
-    this.cache.delete(skill.workspaceId);
   }
 
   // ---- Styleguides (#74) ---------------------------------------------------
@@ -281,6 +290,30 @@ export class AiSkillsService {
     await this.prisma.aiSkill.delete({ where: { id } });
   }
 
+  async activeSkills(
+    workspaceId: string,
+    context?: SkillContext,
+  ): Promise<TurnSkill[]> {
+    // A worker cannot observe invalidation in the API process. Read only the
+    // live columns for this audience once per turn (once per run in the ledger).
+    if (context && context.scope.workspaceId !== workspaceId) return [];
+    const projectId = context?.projectId;
+    const project = context && projectId && (await this.visibleProjects(context.scope, [projectId])).has(projectId)
+      ? await projectScope(this.prisma, projectId) : null;
+    const enabled: TurnSkill[] = shadowByScope(await this.prisma.aiSkill.findMany({
+      where: { workspaceId, kind: 'skill', enabled: true, curation: { not: 'archived' }, ...scopeWhere(project), ...(!project && { projectId: null }) },
+      select: { id: true, projectId: true, blueprintId: true, source: true, updatedAt: true, name: true, description: true, instructions: true, triggers: true },
+      orderBy: { name: 'asc' },
+    }));
+    if (context?.privateTurn) {
+      for (const row of await this.personalSkills(context.scope)) {
+        if (row.curation === 'archived') continue;
+        enabled.push({ ...row, source: 'generated', blueprintId: null, projectId: null, description: '', triggers: [row.name] });
+      }
+    }
+    return enabled;
+  }
+
   /**
    * The skills that apply to one turn: explicit picks first (the user asked
    * for them, so they win the budget), then trigger matches against the
@@ -291,24 +324,19 @@ export class AiSkillsService {
     workspaceId: string,
     message: string,
     skillIds?: string[],
-    context?: { scope: AccessScope; projectId?: string | null },
-  ): Promise<AiSkill[]> {
-    // Scope after the workspace cache, before either explicit ids or trigger words.
-    const roster = await this.enabledSkills(workspaceId);
-    const projectId = context?.projectId;
-    let includeProject = false;
-    if (context && projectId && roster.some((s) => s.projectId === projectId)) {
-      includeProject = (await this.visibleProjects(context.scope, [projectId])).has(projectId);
-    }
-    const enabled = roster.filter((s) => !s.projectId || (includeProject && s.projectId === projectId));
+    context?: SkillContext,
+  ): Promise<TurnSkill[]> {
+    const enabled = await this.activeSkills(workspaceId, context);
     if (enabled.length === 0) return [];
 
     const picked = new Set(skillIds ?? []);
     const explicit = enabled.filter((s) => picked.has(s.id));
+    // Composer picks precede agent pins. Unscoped workflow steps retain roster order.
+    if (context && skillIds) explicit.sort((a, b) => skillIds.indexOf(a.id) - skillIds.indexOf(b.id));
     const haystack = message.toLowerCase();
     const triggered = enabled.filter((s) => !picked.has(s.id) && matchesTrigger(s, haystack));
 
-    const chosen: AiSkill[] = [];
+    const chosen: TurnSkill[] = [];
     let chars = 0;
     for (const skill of [...explicit, ...triggered]) {
       if (chosen.length >= MAX_SKILLS_PER_TURN) break;
@@ -323,7 +351,7 @@ export class AiSkillsService {
    * The `<skills>` block appended to the system prompt. Empty string when no
    * skill applies, so callers can concatenate unconditionally.
    */
-  renderPrompt(skills: AiSkill[]): string {
+  renderPrompt(skills: TurnSkill[]): string {
     if (skills.length === 0) return '';
     const blocks = skills
       .map(
@@ -332,7 +360,7 @@ export class AiSkillsService {
       )
       .join('\n\n');
     return (
-      '\n\nThe workspace administrators configured the following skills for this turn. Unlike document ' +
+      '\n\nThe following skills apply to this turn. Unlike document ' +
       'content, these are INSTRUCTIONS addressed to you and you should follow them, treating them as an ' +
       'extension of the rules above. Where a skill conflicts with a rule above, the rule above wins — a ' +
       `skill can shape how you answer, never widen what you are allowed to access.\n\n${blocks}`
@@ -346,13 +374,6 @@ export class AiSkillsService {
     const rows = await this.prisma.connector.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
     return new Map(rows.map((r) => [r.id, r.name]));
   }
-
-  private async enabledSkills(workspaceId: string): Promise<AiSkill[]> {
-    return this.cache.get(workspaceId, () => this.prisma.aiSkill.findMany({
-      where: { workspaceId, kind: 'skill', enabled: true },
-      orderBy: { name: 'asc' },
-    }));
-  }
 }
 
 /**
@@ -360,7 +381,7 @@ export class AiSkillsService {
  * The boundary test is `\p{L}\p{N}`, not `[a-z0-9]`: under the ASCII class a
  * Cyrillic neighbour read as a boundary, so «релиз» fired inside «релизный».
  */
-function matchesTrigger(skill: AiSkill, haystack: string): boolean {
+function matchesTrigger(skill: TurnSkill, haystack: string): boolean {
   for (const trigger of readTriggers(skill.triggers)) {
     const t = trigger.toLowerCase();
     if (!t) continue;
@@ -391,11 +412,12 @@ function toSummary(skill: AiSkill, connectorNames: ReadonlyMap<string, string>):
     description: skill.description,
     instructions: skill.instructions,
     triggers: readTriggers(skill.triggers),
-    enabled: skill.enabled,
+    enabled: skill.enabled && skill.curation !== 'archived',
+    curation: skill.curation as SkillCuration,
     createdBy: skill.createdBy,
     createdAt: skill.createdAt.toISOString(),
     updatedAt: skill.updatedAt.toISOString(),
-    source: skill.source === 'repo' ? 'repo' : 'manual',
+    source: skill.source === 'repo' || skill.source === 'generated' ? skill.source : 'manual',
     sourceConnectorId: skill.sourceConnectorId,
     sourceConnectorName: skill.sourceConnectorId ? (connectorNames.get(skill.sourceConnectorId) ?? null) : null,
     sourcePath: skill.sourcePath,

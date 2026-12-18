@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { useAuthStore } from '@/stores/auth'
-import { useDocumentsStore } from '@/stores/documents'
+import { useWorkspacePages } from '../model/use-workspace-pages'
 import { useAssistantStore } from '../model/assistant.store'
 import { MODE_AGENT_KEYS } from '../model/use-mode'
 import {
@@ -51,7 +51,6 @@ const props = defineProps<{
 const emit = defineEmits<{ run: [CommandRun]; complete: [text: string]; focus: [] }>()
 const { t, locale } = useI18n()
 const assistant = useAssistantStore()
-const documents = useDocumentsStore()
 const workspaceId = getWorkspaceId()
 const recent = useStorage<string[]>(`kn_composer_recent:${workspaceId}:${useAuthStore().me?.userId}`, [])
 const modelsQuery = useQuery(apiQueryOptions('/v1/ai/models/choices', { query: { workspaceId } }))
@@ -131,16 +130,7 @@ function switchTab(index: number) {
   emit('complete', target.prefix)
 }
 
-const pagesError = ref(false)
-watch(argCommand, async (command) => {
-  if (command !== 'page' || documents.loaded) return
-  pagesError.value = false
-  try {
-    await documents.fetchList()
-  } catch {
-    pagesError.value = true
-  }
-}, { immediate: true })
+const { pages, projectNames, loading: pagesLoading, failed: pagesError } = useWorkspacePages(() => argCommand.value === 'page')
 
 // Each search index depends only on the current dataset, never the draft.
 const argRanking = computed(() => {
@@ -158,7 +148,10 @@ const argRanking = computed(() => {
     for (const a of customAgents.value) rows.push({ key: 'agent:' + a.key, label: a.name, hint: a.description, run: { command, value: a.key } })
   }
   if (command === 'page') {
-    for (const d of documents.items) rows.push({ key: 'page:' + d.documentId, label: d.title, run: { command, value: d.documentId, label: d.title } })
+    for (const d of pages.value) rows.push({
+      key: 'page:' + d.documentId, label: d.title, hint: projectNames.value.get(d.projectId ?? ''),
+      run: { command, value: d.documentId, label: d.title },
+    })
   }
   return createArgRanking(rows)
 })
@@ -198,7 +191,7 @@ const status = computed(() => {
   }
   if (tab.value === 'page') {
     if (pagesError.value) return t('chat.slash.failed')
-    if (!documents.loaded) return t('chat.slash.loading')
+    if (pagesLoading.value) return t('chat.slash.loading')
   }
   if (tab.value === 'all' || tab.value === 'skill') {
     if (props.skillsLoading) return t('chat.slash.loading')

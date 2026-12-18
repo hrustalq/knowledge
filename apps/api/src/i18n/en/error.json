@@ -226,6 +226,7 @@
     "timedOut": "Parsing {filename} took longer than {seconds}s and was stopped"
   },
   "memory": {
+    "sessionUnavailable": "Project memory requires one visible project and a decision safe for all its readers. Share only the decision text and an optional document ID.",
     "disabled": "Memory banks are not enabled here",
     "workspaceRequired": "Memory routes need an API key pinned to one workspace: the key decides which workspace \"default\" means",
     "workspaceHeaderRequired": "With AUTH_MODE=none, name the workspace in an X-Workspace-Id header",
@@ -348,6 +349,8 @@
   },
   "ai": {
     "disabled": "The drafter agent is turned off for this workspace, so this AI assist cannot run.",
+    "skillConflict": "This skill or proposal has changed, or its source is unavailable. Reload before reviewing it again.",
+    "skillInvalid": "Enter instructions within the skill length limit.",
     "skillNotFound": "Skill {id} not found",
     "skillNameTaken": "A skill named \"{name}\" already exists in this workspace",
     "pluginNotFound": "Plugin {id} not found",

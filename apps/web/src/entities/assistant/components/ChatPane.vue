@@ -7,8 +7,6 @@ import { computed, nextTick, ref } from 'vue'
 import { toast } from 'vue-sonner'
 import { MoreHorizontal, PanelLeft, Plus } from 'lucide-vue-next'
 import type {
-  AssistantChatAttachment,
-  AssistantChatMode,
   AssistantFlowAnswer,
   AssistantMessageInfo,
   AssistantThreadSummary,
@@ -27,8 +25,7 @@ import {
   DialogTitle,
 } from '@knowledge/ui/dialog'
 import ChatTranscript from './ChatTranscript.vue'
-import ChatComposer from './ChatComposer.vue'
-import { assistantMode } from '../model/use-mode'
+import ChatComposer, { type ComposerMessage } from './ChatComposer.vue'
 import { threadLabel } from '../model/thread-label'
 
 const { t } = useI18n()
@@ -69,25 +66,10 @@ const placeholder = computed(() =>
     : t('chat.askPlaceholderWorkspace'),
 )
 
-async function handleSend(payload: {
-  content: string
-  mode: AssistantChatMode
-  attachments: AssistantChatAttachment[]
-  documentRefs: string[]
-  skillIds: string[]
-  agentKey: string
-  level?: string | null
-}) {
+async function handleSend({ content, ...options }: ComposerMessage) {
   const view = assistant.view
   transcriptEl.value?.scrollToEnd()
-  await assistant.sendMessage(payload.content, props.documentId, {
-    mode: payload.mode,
-    attachments: payload.attachments,
-    documentRefs: payload.documentRefs,
-    skillIds: payload.skillIds,
-    agentKey: payload.agentKey,
-    level: payload.level,
-  })
+  await assistant.sendMessage(content, props.documentId, options)
   if (assistant.view === view) void nextTick(() => composerEl.value?.focus())
 }
 
@@ -97,7 +79,7 @@ async function handleSend(payload: {
  */
 async function handlePromptAnswer(text: string, answer?: AssistantFlowAnswer) {
   transcriptEl.value?.scrollToEnd()
-  await assistant.sendMessage(text, props.documentId, { mode: assistantMode.value, ...(answer ? { answer } : {}) })
+  await assistant.sendMessage(text, props.documentId, { answer })
   // The next question of a flow takes focus itself, so Enter answers it.
   const next = assistant.messages.at(-1)?.prompt
   if (next?.kind === 'form' && next.flow) return
@@ -111,7 +93,7 @@ async function handlePromptAnswer(text: string, answer?: AssistantFlowAnswer) {
  */
 async function handleSurfaceAction(text: string, action: A2uiActionMessage) {
   transcriptEl.value?.scrollToEnd()
-  await assistant.sendMessage(text, props.documentId, { mode: assistantMode.value, a2uiAction: action })
+  await assistant.sendMessage(text, props.documentId, { a2uiAction: action })
 }
 
 /**
@@ -126,11 +108,11 @@ async function handleSurfaceAction(text: string, action: A2uiActionMessage) {
  * request is made until this runs.
  */
 async function handleModeSwitch(intent: string, agent?: string, messageId?: string) {
-  assistantMode.value = 'agent'
+  assistant.view.composer.mode = 'agent'
   transcriptEl.value?.scrollToEnd()
   await assistant.sendMessage(intent, props.documentId, {
-    mode: 'agent',
-    ...(agent && messageId ? { agentKey: agent, handoffFrom: messageId } : {}),
+    agentKey: agent ?? '',
+    handoffFrom: messageId,
   })
   void nextTick(() => composerEl.value?.focus())
 }
@@ -167,7 +149,7 @@ async function confirmReset() {
   try {
     const { restored } = await assistant.resetFrom(target, {
       documentId: props.documentId,
-      mode: assistantMode.value,
+      mode: assistant.view.composer.mode,
     })
     resetting.value = null
     // A user message comes back to the composer: you rewound to just before
@@ -189,7 +171,7 @@ async function handleEdit(payload: { message: AssistantMessageInfo; content: str
   try {
     await assistant.editMessage(payload.message.id, payload.content, {
       documentId: props.documentId,
-      mode: assistantMode.value,
+      mode: assistant.view.composer.mode,
     })
   } catch (e) {
     toast.error((e as Error).message)
@@ -209,7 +191,7 @@ function prefill(text: string) {
  */
 async function send(text: string) {
   transcriptEl.value?.scrollToEnd()
-  await assistant.sendMessage(text, props.documentId, { mode: assistantMode.value })
+  await assistant.sendMessage(text, props.documentId)
 }
 
 defineExpose({ prefill, send, focus: () => composerEl.value?.focus() })
@@ -291,7 +273,7 @@ function startNewThread() {
     </p>
     <ChatComposer
       v-if="!assistant.readOnly && (!assistant.view.id || assistant.activeThread)"
-      :key="assistant.view.id"
+      :key="assistant.view.id ?? assistant.blankKey"
       ref="composerEl"
       :sending="assistant.sending"
       :placeholder="placeholder"
@@ -314,7 +296,7 @@ function startNewThread() {
             {{ t('chat.resetBodyUser', { count: t('count.messages', { n: resetCount }, resetCount) }) }}
           </template>
           <template v-else>
-            {{ t('chat.resetBodyAssistant', { count: t('count.messages', { n: resetCount }, resetCount), mode: assistantMode }) }}
+            {{ t('chat.resetBodyAssistant', { count: t('count.messages', { n: resetCount }, resetCount), mode: assistant.view.composer.mode }) }}
           </template>
         </DialogDescription>
       </DialogHeader>

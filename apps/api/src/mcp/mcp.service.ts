@@ -2,10 +2,10 @@ import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundEx
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CAPTURE_KIT_CLIENTS, MCP_LEARNING_TARGET, SKILL_DIRS, SKILL_DIR_KEYS, mcpClients, type CaptureKitClient, type SkillDirKey } from '@knowledge/contracts';
-import type { CaptureKitResponse, McpSkillStamp, McpToolSummary, McpToolset, SkillStackResponse, WorkspaceFeature, WorkspaceRole } from '@knowledge/contracts';
+import type { CaptureKitResponse, McpSkillStamp, McpMemoryAccess, McpToolSummary, McpToolset, SkillStackResponse, WorkspaceFeature, WorkspaceRole } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { DEV_PRINCIPAL, type Principal } from '../auth/principal.js';
-import { CAPTURE_TOOLS, MCP_SERVER_NAME, authoringOf, featureOfTool, instructionsFor, isOffered, offeredToolsets, settleTools, trackTools } from './mcp-tools.js';
+import { CAPTURE_TOOLS, MCP_SERVER_NAME, authoringOf, featureOfTool, instructionsFor, isOffered, memoryFor, offeredToolsets, settleTools, trackTools } from './mcp-tools.js';
 import { publishModeOf } from '../auth/editing-policy.service.js';
 import { CAPTURE_KIT_VERSION, renderCaptureKit, renderCaptureKitInstaller } from './capture-kit.js';
 import { renderSetupInstaller, type SetupInput } from './setup.js';
@@ -141,10 +141,11 @@ export interface McpExtras {
   instructions?: string;
   /**
    * The sections off in every workspace this caller reaches (#945), from
-   * `sectionsOffFor`: their toolsets are not offered. Async, so computed by the
+   * `discoveryFor`: their toolsets are not offered. Async, so computed by the
    * caller. Absent offers every section's tools — the per-call gate is the check.
    */
   offSections?: readonly WorkspaceFeature[];
+  memory?: McpMemoryAccess;
   /**
    * Toolsets withheld for a reason no workspace owns (#1410): `notes` until the
    * person turns notes on. Computed by the caller like `offSections`, because the
@@ -162,17 +163,16 @@ export class McpService extends McpServices {
     // ponytail: learnings read once at startup; a learning approved later reaches a restarted stdio server.
     // Likewise the sections and the person's own switches: one turned off later is refused per call
     // until a restart drops its tools.
-    const offSections = await this.sectionsOffFor(DEV_PRINCIPAL);
-    const offToolsets = await this.offToolsetsFor(DEV_PRINCIPAL);
-    const instructions = await this.instructionsFor(DEV_PRINCIPAL, offSections, offToolsets);
-    await this.buildServer(DEV_PRINCIPAL, { instructions, offSections, offToolsets }).server.connect(new StdioServerTransport());
+    const { offSections, memory, offToolsets } = await this.discoveryFor(DEV_PRINCIPAL);
+    const instructions = await this.instructionsFor(DEV_PRINCIPAL, offSections, offToolsets, memory);
+    await this.buildServer(DEV_PRINCIPAL, { instructions, offSections, offToolsets, memory }).server.connect(new StdioServerTransport());
   }
 
   /** The instructions for the tools this caller is offered, plus the team guidance it is given (#305). */
-  async instructionsFor(principal: Principal, offSections?: readonly WorkspaceFeature[], offToolsets?: readonly McpToolset[]): Promise<string> {
+  async instructionsFor(principal: Principal, offSections?: readonly WorkspaceFeature[], offToolsets?: readonly McpToolset[], memory?: McpMemoryAccess): Promise<string> {
     const whoami = await this.whoami(principal);
     return (
-      instructionsFor(principal, offSections, authoringOf(whoami.workspaces), offToolsets) +
+      instructionsFor(principal, offSections, authoringOf(whoami.workspaces), offToolsets, memory) +
       renderMcpLearnings(await this.learningsFor(whoami), 'text')
     );
   }
@@ -215,7 +215,7 @@ export class McpService extends McpServices {
   buildServer(principal: Principal, extras: McpExtras = {}): { server: McpServer; tools: McpToolSummary[] } {
     const server = new McpServer(
       { name: MCP_SERVER_NAME, version: PRODUCT_VERSION },
-      { instructions: extras.instructions ?? instructionsFor(principal, extras.offSections, undefined, extras.offToolsets) },
+      { instructions: extras.instructions ?? instructionsFor(principal, extras.offSections, undefined, extras.offToolsets, extras.memory) },
     );
     // Every call is filed as `mcp` traffic (#79), whoever the principal is.
     const caller: AnalyticsCaller = { principal, channel: 'mcp', ...(extras.noTrack ? { noTrack: true } : {}) };
@@ -231,21 +231,20 @@ export class McpService extends McpServices {
       caller,
       guard,
       svc: this,
-      whoami: () => this.whoami(principal),
-      skill: () => this.skillFor(principal, undefined, extras),
-      skillStamp: () => this.skillStampFor(principal, extras),
-      stack: () => this.skillStackOf(principal, extras),
-      offered: (tool) => isOffered(tool, principal, extras.offSections, extras.offToolsets),
-      offeredToolsets: async () => {
-        // A failed read withholds notes rather than failing whoami; the per-call guard still refuses.
-        const off =
-          extras.offToolsets ??
-          (await this.offToolsetsFor(principal).catch((err: unknown) => {
-            this.logger.warn({ err }, 'MCP note settings unavailable; the notes toolset is withheld');
-            return ['notes'] as const;
-          }));
-        return offeredToolsets((tool) => isOffered(tool, principal, extras.offSections, off));
+      // A tools/call request has no listing extras. Derive the live offer and stamp from one read.
+      whoami: async () => {
+        const input = await this.skillInput(principal, undefined, extras);
+        const names = new Set(input.tools.map((tool) => tool.name));
+        return {
+          ...input.whoami,
+          memory: input.memory,
+          toolsets: offeredToolsets((name) => names.has(name)),
+          skill: { stamp: skillStamp(input), kitVersion: CAPTURE_KIT_VERSION },
+        };
       },
+      skill: () => this.skillFor(principal, undefined, extras),
+      stack: () => this.skillStackOf(principal, extras),
+      offered: (tool) => isOffered(tool, principal, extras.offSections, extras.offToolsets, extras.memory),
     };
     registerSearchTools(ctx);
     registerPagesTools(ctx);
@@ -274,7 +273,7 @@ export class McpService extends McpServices {
       registerDraftTools(server, { drafts: extras.drafts, principal, guard, json });
     }
 
-    return { server, tools: settleTools(handles, principal, extras.offSections, extras.offToolsets) };
+    return { server, tools: settleTools(handles, principal, extras.offSections, extras.offToolsets, extras.memory) };
   }
 
   /** The SKILL.md for `principal` — see skill.ts. `url` overrides the endpoint it names. */
@@ -323,16 +322,7 @@ export class McpService extends McpServices {
 
   private async skillInput(principal: Principal, url: string | undefined, extras: McpExtras): Promise<SkillInput> {
     const whoami = await this.whoami(principal);
-    const offSections = extras.offSections ?? (await this.features.offEverywhere(whoami.workspaces.map((w) => w.workspaceId)));
-    // The skill, the stack and the installer read the same offer: a route that passes neither
-    // still withholds a personal toolset the person turned off (#1410). A failed read withholds
-    // notes rather than failing the document, as the controller's own read does.
-    const offToolsets =
-      extras.offToolsets ??
-      (await this.offToolsetsFor(principal).catch((err: unknown) => {
-        this.logger.warn({ err }, 'MCP note settings unavailable; the notes toolset is withheld');
-        return ['notes'] as const;
-      }));
+    const { offSections, memory, offToolsets } = await this.discoveryFor(principal, extras);
     return {
       url: url ?? this.publicUrl(),
       serverName: MCP_SERVER_NAME,
@@ -340,7 +330,8 @@ export class McpService extends McpServices {
       authMode: this.config.get('AUTH_MODE') === 'api-key' ? 'api-key' : 'none',
       webUrl: this.webUrl(),
       whoami,
-      tools: this.toolsFor(principal, { ...extras, offSections, offToolsets }),
+      memory,
+      tools: this.toolsFor(principal, { ...extras, offSections, offToolsets, memory }),
       learnings: await this.learningsFor(whoami),
       git: this.config.get('GIT_REMOTE_ENABLED') === true && !offSections.includes('git'),
     };
@@ -485,10 +476,26 @@ export class McpService extends McpServices {
     return { workspaces: found.filter((w) => seesAll || roleOf.has(w.id)), roleOf };
   }
 
-  /** The sections off in every workspace `principal` reaches (#945): `McpExtras.offSections`. */
-  async sectionsOffFor(principal: Principal): Promise<WorkspaceFeature[]> {
-    const { workspaces } = await this.reachable(principal);
-    return this.features.offEverywhere(workspaces.map((w) => w.id));
+  /** One offer for listings, instructions, skill stamps and tools/call requests without listing extras. */
+  async discoveryFor(principal: Principal, extras: McpExtras = {}) {
+    const offToolsets = extras.offToolsets ?? await this.offToolsetsFor(principal).catch((err: unknown) => {
+      this.logger.warn({ err }, 'MCP note settings unavailable; the notes toolset is withheld');
+      return ['notes'] as const;
+    });
+    if (extras.offSections) {
+      return { offToolsets, offSections: extras.offSections, memory: extras.memory ?? memoryFor(principal, extras.offSections) };
+    }
+    try {
+      // Use the actual membership before whoami caps page editing for capture keys.
+      const { workspaces, roleOf } = await this.reachable(principal);
+      const offSections = await this.features.offEverywhere(workspaces.map((w) => w.id));
+      const pin = principal.apiKey?.workspaceId;
+      const role = pin && !principal.isAdmin ? (roleOf.get(pin) ?? 'guest') : undefined;
+      return { offToolsets, offSections, memory: memoryFor(principal, offSections, role) };
+    } catch (err) {
+      this.logger.warn({ err }, 'MCP sections unavailable');
+      return { offToolsets, offSections: [], memory: memoryFor(principal, [], 'unknown') };
+    }
   }
 
   /**

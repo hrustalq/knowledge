@@ -1,3 +1,6 @@
+import { NotFoundException } from '@nestjs/common';
+import { stringArray } from '@knowledge/utils/string-array';
+import { t } from '../../i18n/t.js';
 import { z } from 'zod';
 import { AGENT_LEARNING_MAX_CHARS, AGENT_LEARNING_STATUSES, type AiAgentChoice } from '@knowledge/contracts';
 import { json, pageJson, type McpToolContext } from './context.js';
@@ -5,6 +8,61 @@ import { json, pageJson, type McpToolContext } from './context.js';
 /** Agents, their learnings and document workflows (docs/features/17, 20, #70). */
 export function registerAgentsTools(ctx: McpToolContext): void {
   const { server, principal, guard, svc } = ctx;
+  const project = z.string().uuid().describe('Include skills for this project. Omit for workspace skills only.');
+  const personal = z.boolean().describe('Include your own personal skills only in a private session.');
+  const active = async ({ workspaceId, projectId, includePersonal }: { workspaceId: string; projectId?: string; includePersonal?: boolean }) => {
+    const scope = await guard.scope(workspaceId);
+    const pin = principal.apiKey?.projectIds;
+    if (projectId && pin?.length && !pin.includes(projectId)) return [];
+    return svc.skills.activeSkills(workspaceId, { scope, projectId, privateTurn: includePersonal });
+  };
+
+  server.registerTool(
+    'knowledge_list_skills',
+    {
+      description: 'Discover active procedures for this task by applicability, audience, ID and version. Load only a match with knowledge_load_skill.',
+      inputSchema: { workspaceId: z.string().uuid(), projectId: project.optional(), includePersonal: personal.optional() },
+    },
+    async (input) => {
+      await guard.ws(input.workspaceId, 'viewer');
+      const skills = await active(input);
+      return pageJson('knowledge_list_skills', {
+        skills: skills.map(skill => {
+          const triggers = stringArray(skill.triggers);
+          // A generated procedure opens with applicability, followed by numbered steps.
+          const when = skill.source === 'generated' ? /^([^\n]+)\n1\. /.exec(skill.instructions)?.[1] : undefined;
+          let audience = 'workspace';
+          if (skill.ownerId) audience = 'personal';
+          else if (skill.projectId) audience = 'project';
+          else if (skill.blueprintId) audience = 'methodology';
+          return {
+            id: skill.id, version: skill.updatedAt.toISOString(), name: skill.name, triggers,
+            applicability: skill.description || when || triggers.join(', ') || skill.name,
+            audience,
+            projectId: skill.projectId, blueprintId: skill.blueprintId,
+          };
+        }),
+      });
+    },
+  );
+
+  server.registerTool(
+    'knowledge_load_skill',
+    {
+      description: 'Load one live procedure immediately before use. Repeat the list scope, ID and version. If unavailable, discard previous instructions and list again.',
+      inputSchema: {
+        workspaceId: z.string().uuid(), projectId: project.optional(), includePersonal: personal.optional(),
+        id: z.string().uuid(), version: z.string().datetime(),
+      },
+    },
+    async (input) => {
+      await guard.ws(input.workspaceId, 'viewer');
+      const skill = (await active(input)).find(s => s.id === input.id && s.updatedAt.toISOString() === input.version);
+      if (!skill) throw new NotFoundException(t('error.ai.skillNotFound', { id: input.id }));
+      return json({ id: skill.id, version: skill.updatedAt.toISOString(), projectId: skill.projectId, instructions: skill.instructions });
+    },
+  );
+
   // ------------------------------------------------------------ learnings
   // Team guidance (#70). Reading the approved list is how an external coding
   // agent picks up what this team has taught its agents; proposing is open to

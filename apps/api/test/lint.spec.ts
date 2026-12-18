@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { AiSkill } from '@prisma/client';
-import type { StyleRule } from '@knowledge/contracts';
+import { AI_SKILL_INSTRUCTIONS_MAX, type StyleRule } from '@knowledge/contracts';
 import { lintMessages, readLintViolations, readStyleRules, renderStyleguide } from '../src/agents/lint.js';
 import { AiSkillsService } from '../src/ai/ai-skills.service.js';
 import { AssistantService } from '../src/assistant/assistant.service.js';
 import { StyleLintService } from '../src/assistant/style-lint.service.js';
-import { systemScope } from '../src/permissions/access-scope.js';
+import { clampToAudience, systemScope, WORKSPACE_AUDIENCE } from '../src/permissions/access-scope.js';
 import { DEV_PRINCIPAL } from '../src/auth/principal.js';
 
 /**
@@ -137,10 +137,12 @@ function harness() {
   const matches = (row: Record<string, unknown>, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([key, value]) => {
       if (key === 'OR') return (value as Array<Record<string, unknown>>).some((w) => matches(row, w));
+      if (value && typeof value === 'object' && 'not' in value) return row[key] !== value.not;
       if (value && typeof value === 'object' && 'in' in value) return (value.in as unknown[]).includes(row[key]);
       return row[key] === value;
     });
   const prisma = {
+    personalSkill: { findMany: vi.fn(async () => []) },
     aiSkill: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => rows.filter((r) => matches(r as never, where))),
       findFirstOrThrow: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
@@ -162,7 +164,6 @@ function harness() {
         const row = {
           id: `row-${++seq}`,
           kind: 'skill',
-          projectId: null,
           blueprintId: null,
           rules: null,
           description: '',
@@ -178,6 +179,7 @@ function harness() {
           createdAt: new Date(),
           updatedAt: new Date(),
           ...data,
+          projectId: data.projectId ?? null,
         } as AiSkill;
         rows.push(row);
         return row;
@@ -200,7 +202,7 @@ function harness() {
 const guide = (projectId: string | null, name: string, rules: StyleRule[] = RULES) => ({ projectId, name, description: '', rules });
 
 describe('project skills', () => {
-  it('scopes listings, explicit ids and triggers after reading the shared workspace cache', async () => {
+  it('scopes listings, explicit ids and triggers to a visible project', async () => {
     const { skills } = harness();
     const input = { name: 'Local', description: '', instructions: 'Project rules', triggers: ['review'], projectId: PROJECT };
     await expect(skills.create(OTHER_WS, input)).rejects.toBeInstanceOf(NotFoundException);
@@ -216,6 +218,82 @@ describe('project skills', () => {
       const turn = await skills.forTurn(WS, 'review', [local.id], context);
       expect(turn.map((s) => s.id)).toEqual([common.id]);
     }
+  });
+});
+
+describe('skill selection (#1835)', () => {
+  it('reserves the count and character budgets for explicit choices, once each', async () => {
+    const { skills } = harness();
+    const add = (name: string, instructions = name) =>
+      skills.create(WS, { name, description: '', instructions, triggers: ['review'] });
+    const a = await add('A');
+    const b = await add('B');
+    const c = await add('C');
+    const d = await add('D');
+    const large = await add('E', 'x'.repeat(AI_SKILL_INSTRUCTIONS_MAX - 1));
+    const context = { scope: systemScope(WS) };
+    const ids = (rows: { id: string }[]) => rows.map(s => s.id);
+    expect(await skills.forTurn(WS, 'unrelated', [], context)).toEqual([]);
+    expect(ids(await skills.forTurn(WS, 'Review', [d.id, d.id, c.id], context))).toEqual([d.id, c.id, a.id]);
+    expect(ids(await skills.forTurn(WS, '', [d.id, c.id, b.id, a.id], context))).toEqual([d.id, c.id, b.id]);
+    expect(ids(await skills.forTurn(WS, 'review', [large.id], context))).toEqual([large.id, a.id]);
+    // Workflow calls have no audience context and retain their existing deterministic order.
+    expect(ids(await skills.forTurn(WS, '', [d.id, c.id]))).toEqual([c.id, d.id]);
+    expect(await skills.forTurn(WS, 'review', [a.id], { scope: systemScope(OTHER_WS) })).toEqual([]);
+  });
+
+  it('keeps owner and restricted instructions out of both group bots and shared web threads', async () => {
+    const { prisma, skills, rows } = harness();
+    const local = await skills.create(WS, { name: 'Local', projectId: PROJECT, description: '', instructions: 'Project only' });
+    rows[0]!.pendingInstructions = 'Pending upstream';
+    const ownerId = DEV_PRINCIPAL.userId;
+    const personal = { id: 'personal', ownerId, name: 'Review', instructions: 'Owner only', updatedAt: new Date(0) };
+    prisma.personalSkill.findMany.mockResolvedValue([personal] as never);
+    const scope = { ...systemScope(WS), userId: ownerId };
+    const thread = { id: 'thread', workspaceId: WS, createdBy: ownerId, shares: [] as string[], privateContextAt: null as Date | null };
+    const svc = Object.create(AssistantService.prototype) as AssistantService;
+    Object.assign(svc, {
+      skills,
+      prisma: { assistantThread: { updateMany: () => { thread.privateContextAt = new Date(); } } },
+      permissions: { scopeFor: () => scope, audienceScope: () => clampToAudience(scope, [PROJECT], new Set()) },
+      threads: { getThreadOrThrow: () => thread, appendMessage: () => ({ id: 'user' }), autoTitle: vi.fn(), recentHistory: () => [] },
+      aiConfig: { resolve: () => ({}) }, aiUsage: { assertWithinBudget: vi.fn() }, events: { publish: vi.fn() },
+      resolveTurnAgent: () => ({
+        key: 'researcher', instructions: 'Role', config: { enabled: true, webAccess: { effective: 'off' } },
+        tools: [], surfaces: ['interactive'], skillIds: [local.id],
+      }),
+      code: { repositories: () => [] }, tasks: { repositories: () => [] }, tools: { chatAvailable: () => false },
+      learnings: { promptFor: () => ({ prompt: '' }) },
+    });
+    const open = async (group = false, content = 'Review') => {
+      const result = await svc['openTurn'](thread.id, { content }, DEV_PRINCIPAL, PROJECT, group ? WORKSPACE_AUDIENCE : undefined, !group);
+      if (!result.enabled) throw new Error('disabled');
+      return result.turn;
+    };
+    const group = await open(true);
+    thread.shares = ['other'];
+    const shared = await open();
+    for (const turn of [group, shared]) {
+      expect(turn.memoryEnabled).toBe(false);
+      expect(turn.skills).toEqual([]);
+      expect(JSON.stringify(turn.messages)).not.toMatch(/Owner only|Project only|Pending upstream/);
+    }
+    expect(prisma.personalSkill.findMany).not.toHaveBeenCalled();
+    thread.shares = [];
+    const own = await open();
+    const system = own.messages[0]!.content;
+    expect(system).toContain('Owner only');
+    expect(system).toContain('Project only');
+    expect(system).not.toContain('Pending upstream');
+    expect(own.skills).toEqual([
+      { id: local.id, projectId: PROJECT, version: local.updatedAt },
+      { id: personal.id, projectId: null, version: personal.updatedAt.toISOString() },
+    ]);
+    expect(own.shareWithProject).toBe(false);
+    expect(thread.privateContextAt).toBeInstanceOf(Date);
+    const followup = await open(false, 'Continue');
+    expect(followup.messages[0]!.content).not.toContain('Owner only');
+    expect(followup.shareWithProject).toBe(false);
   });
 });
 

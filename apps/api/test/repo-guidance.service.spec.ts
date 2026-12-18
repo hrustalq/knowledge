@@ -203,7 +203,7 @@ describe('RepoGuidanceService', () => {
       contextFor: vi.fn(async () => ({ config: {} })),
     };
     const aiSkills = new AiSkillsService(prisma as never, { get: () => 50 } as never);
-    const service = new RepoGuidanceService(prisma as never, connectors as never, aiSkills, activity as never);
+    const service = new RepoGuidanceService(prisma as never, connectors as never, activity as never);
     return { service, aiSkills, prisma };
   }
 

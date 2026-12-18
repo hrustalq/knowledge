@@ -24,14 +24,12 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'vue-sonner'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, X } from 'lucide-vue-next'
-import { useQueryClient } from '@tanstack/vue-query'
-import type { ApiKeyInfo, ApiKeyScope, McpConnectionInfo, MemoryBankSummary } from '@knowledge/contracts'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import type { ApiKeyInfo, ApiKeyScope, McpConnectionInfo } from '@knowledge/contracts'
 import { Button } from '@knowledge/ui/button'
 import { confirm } from '@knowledge/ui/confirm'
-import { Label } from '@knowledge/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@knowledge/ui/select'
 import { Skeleton } from '@knowledge/ui/skeleton'
-import { api, fetchApi } from '@/shared/api/queries'
+import { api, apiQueryOptions, fetchApi } from '@/shared/api/queries'
 import { ownPath } from '@/shared/utils/own-path'
 import {
   browserOsHints,
@@ -66,6 +64,7 @@ import {
   type MemoryRefusal,
   type Os,
 } from '@/entities/access'
+import { usePermission } from '@/stores/permissions'
 import { useWorkspacesStore } from '@/stores/workspaces'
 import ChoiceCards from '../components/connect/ChoiceCards.vue'
 import ClientCards from '../components/connect/ClientCards.vue'
@@ -214,55 +213,48 @@ const fresh = computed(() => {
 /* -------------------------------------------------------------- the memory */
 
 const memoryPick = ref<MemoryHookMode | null>(null)
-const memoryOffered = computed(() => !!connection.value?.tools.some((x) => x.toolset === 'memory'))
-const memoryBlock = computed<MemoryRefusal | null>(() =>
-  memoryRefusal({
+const memoryKey = computed(() => needsKey.value ? fresh.value?.key ?? null : null)
+const canRetain = usePermission('workspace:contribute', pinnedWorkspaceId)
+// Read the selected workspace as the signed-in person. Probing a newly minted key would mark it used.
+const bankList = useQuery(computed(() => ({
+  ...apiQueryOptions('/v1/memory/banks', { query: { workspaceId: pinnedWorkspaceId.value ?? '' } }),
+  enabled: !!pinnedWorkspaceId.value && !cliCallback,
+  retry: false,
+})))
+function memoryBlock(mode: MemoryHookMode): MemoryRefusal | null {
+  return memoryRefusal({
     harnessIds: selectedIds.value,
     knowledge: knowledge.value,
-    key: keyMode.value === 'new' && needsKey.value ? { scope: keyScope.value, limited: keyLimited.value } : null,
-    offered: memoryOffered.value,
-  }),
-)
+    key: auth.value ? memoryKey.value : { scope: 'write', toolsets: null },
+    available: bankList.isPending.value ? null : bankList.isSuccess.value,
+    canRetain: canRetain.value,
+  }, mode)
+}
 const memoryMode = computed<MemoryHookMode>({
-  get: () => (memoryBlock.value === null ? (memoryPick.value ?? 'nudge') : 'off'),
+  get: () => {
+    const mode = memoryPick.value ?? 'nudge'
+    return memoryBlock(mode) ? 'off' : mode
+  },
   set: (v) => (memoryPick.value = v),
+})
+const memoryNote = computed(() => {
+  const reason = memoryBlock('auto')
+  return reason ? t(`connect.wizard.preferences.memory.reasons.${reason}`) : undefined
 })
 const memoryOptions = computed(() =>
   MEMORY_HOOK_MODES.map((m) => {
-    const blocked = m !== 'off' && memoryBlock.value
+    const blocked = memoryBlock(m)
     return {
       value: m,
       label: t(`connect.wizard.preferences.memory.modes.${m}.label`),
-      hint: blocked ? t(`connect.wizard.preferences.memory.reasons.${memoryBlock.value}`) : t(`connect.wizard.preferences.memory.modes.${m}.hint`),
+      hint: blocked ? undefined : t(`connect.wizard.preferences.memory.modes.${m}.hint`),
       disabled: !!blocked,
     }
   }),
 )
 
-const bankId = ref('default')
-const banks = ref<MemoryBankSummary[]>([])
-watch(
-  [memoryMode, pinnedWorkspaceId],
-  async ([mode, ws], _, onCleanup) => {
-    let stale = false
-    onCleanup(() => { stale = true })
-    banks.value = []
-    if (mode === 'off' || !ws) return
-    const result = await fetchApi(queryClient, '/v1/memory/banks', { query: { workspaceId: ws } }).catch(() => null)
-    if (!stale) banks.value = result?.banks ?? []
-  },
-  { immediate: true },
-)
-const bankOptions = computed(() => {
-  const list = [{ value: 'default', label: t('connect.wizard.preferences.memory.bankDefault') }]
-  for (const b of banks.value) {
-    if (b.bankId === 'default') continue
-    list.push({ value: b.bankId, label: b.name && b.name !== b.bankId ? `${b.name} (${b.bankId})` : b.bankId })
-  }
-  return list
-})
-watch(bankOptions, (opts) => {
-  if (!opts.some((o) => o.value === bankId.value)) bankId.value = 'default'
+watch(pinnedWorkspaceId, () => {
+  if (memoryPick.value === 'auto') memoryPick.value = null
 })
 
 /* --------------------------------------------------------------- the setup */
@@ -297,7 +289,6 @@ const commandBase = computed<Omit<CliCommandInput, 'packageManager'>>(() => ({
   skill: stackable.value ? skillFormat.value : null,
   kit: hasKit.value ? wantsKit.value : null,
   memory: memoryMode.value,
-  bank: memoryMode.value === 'off' ? null : bankId.value,
   browserAuth: browserAuth.value,
   signIn: auth.value ? (canSignIn.value ? signIn.value : 'key') : null,
 }))
@@ -684,17 +675,9 @@ const verifySignIn = computed(() => {
               v-model="memoryMode"
               name="kn-wiz-memory"
               :legend="t('connect.wizard.preferences.memory.legend')"
+              :note="memoryNote"
               :options="memoryOptions"
             />
-            <div v-if="memoryMode !== 'off' && pinnedWorkspaceId" class="flex min-w-0 flex-col gap-1.5">
-              <Label for="kn-wiz-bank" class="text-xs">{{ t('connect.wizard.preferences.memory.bankLegend') }}</Label>
-              <Select v-model="bankId">
-                <SelectTrigger id="kn-wiz-bank" class="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="b in bankOptions" :key="b.value" :value="b.value">{{ b.label }}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
           </div>
         </div>
         <div v-if="step === 'configure'">

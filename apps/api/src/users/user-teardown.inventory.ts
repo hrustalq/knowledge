@@ -70,6 +70,8 @@ export const USER_TEARDOWN = {
   ChatConversation: 'keep',
   PlaudImport: 'keep',
   MemoryBank: 'keep',
+  PersonalSkill: 'keep',
+  SkillProposal: 'keep',
   // A note outlives every container (docs/features/88 § Deletion 1): the row,
   // its transcript, summary, findings and references stay, unreadable.
   Note: 'keep',

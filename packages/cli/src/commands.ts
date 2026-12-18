@@ -1,6 +1,6 @@
-import type { McpConnectionInfo, MeResponse } from '@knowledge/contracts';
+import type { McpConnectionInfo } from '@knowledge/contracts';
 import { HARNESSES, HARNESS_IDS, type HarnessScope } from '@knowledge/setup/harness';
-import { ApiClient, ApiError, normalizeUrl } from './api.js';
+import { ApiClient, normalizeUrl } from './api.js';
 import { oneOf, parseArgs, parseBoolFlag, type Flags, type Parsed } from './args.js';
 import { AUTH_MODES, openBrowser, resolveAuth, type AuthSource } from './auth.js';
 import { detectOs, parseOs, configPath } from './paths.js';
@@ -20,10 +20,11 @@ import {
   type Profile,
 } from './config.js';
 import { CliError } from './errors.js';
-import { runDoctor } from './doctor.js';
+import { learnedSkillsCheck, runDoctor } from './doctor.js';
 import { findRepoRoot } from './git.js';
+import { memoryDestination } from './hook-install.js';
 import { runHook } from './hooks.js';
-import { runInstall, type InstallReport } from './install.js';
+import { connectionOf, runInstall, type InstallReport } from './install.js';
 import { memoryCommand } from './memory-commands.js';
 import { detectedHarnesses, isKitClient } from './plan.js';
 import * as prompts from './prompts.js';
@@ -110,12 +111,12 @@ Flags
   --workspace <id>         workspace to pin the key to and file captures in
   --project <id>           default project for capture/memory filing
   --mcp <global|project>   where the MCP config goes
-  --skills <global|project>  where the skill goes
+  --skills <global|project>  where the generated platform playbook goes
   --hooks <global|project>   where the harness hooks (capture kit) go
-  --skill <stack|single>   skill stack (default) or one SKILL.md
+  --skill <stack|single>   playbook stack (default) or one SKILL.md. Learned skills load live over MCP.
   --kit <yes|no>           install the capture kit (Claude Code, Cursor, Codex) in the repository
   --memory <auto|nudge|off>  memory hooks: act, nudge the agent (default), or none
-  --bank <id>              memory bank for memory hooks and memory commands
+  --bank <id>              explicit named bank for knowledge memory commands
   --sign-in <key|oauth>    how installed MCP clients sign in (OAuth where supported)
   --auth <env|flag|prompt|browser>  how the API key is obtained
   --api-key <key>          the API key (or use $KNOWLEDGE_API_KEY)
@@ -175,7 +176,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   const auth = await resolveAuth({
     ...(authMode ? { auth: authMode } : {}),
     ...(workspace ? { workspaceId: workspace } : {}),
-    keyScope: memoryFlag && memoryFlag !== 'off' ? 'write' : kitFlag ? 'capture' : 'read',
+    keyScope: memoryFlag === 'auto' || kitFlag ? 'capture' : 'read',
     ...(flags.apiKey ? { apiKeyFlag: flags.apiKey } : {}),
     profile: stored,
     env,
@@ -188,17 +189,18 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   let apiKey = auth.apiKey;
   let source: AuthSource = auth.source;
   let api = apiOf(ctx, url, apiKey);
-  const me = await whoamiOf(api, apiKey);
+  let connection = await connectionOf(api);
 
   const knowledge = reach ?? (interactive ? await pickKnowledge(api) : 'all');
-  const workspaceId = knowledge === 'all' ? null : (workspace ?? await pickWorkspace(api, me));
+  const workspaceId = knowledge === 'all' ? null : (workspace ?? await pickWorkspace(api));
   const projectId = knowledge === 'project' && workspaceId ? (project ?? await pickProject(api, workspaceId)) : null;
-  if (workspaceId && apiKey) {
-    const pinned = await ensurePinnedKey({ api, apiKey, source, workspaceId, dryRun: flags.dryRun ?? false });
+  if (workspaceId && apiKey && connection.authMode !== 'none') {
+    const pinned = await ensurePinnedKey({ api, apiKey, source, workspaceId, current: connection.memory, dryRun: flags.dryRun ?? false });
     if (pinned.apiKey !== apiKey) {
       apiKey = pinned.apiKey;
       source = pinned.source;
       api = apiOf(ctx, url, apiKey);
+      connection = await connectionOf(api);
     }
   }
 
@@ -236,8 +238,8 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
       ? await prompts.askSelect(
           'Memory hooks?',
           [
-            { value: 'nudge' as const, label: 'Nudge — session start reminds the agent to recall and retain (recommended)' },
-            { value: 'auto' as const, label: 'Auto — session start injects recalled memories and session end retains a digest' },
+            { value: 'nudge' as const, label: 'Nudge — remind the agent to check available memory tools (recommended)' },
+            { value: 'auto' as const, label: 'Auto — recall at SessionStart and save a conversation digest on Stop' },
             { value: 'off' as const, label: 'Off — install no memory hooks' },
           ],
           defaults.memory ?? 'nudge',
@@ -270,6 +272,11 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   if (flags.bank) nextStored.bankId = flags.bank;
   if (apiKey && source !== 'env' && source !== 'stored' && source !== 'none') nextStored.apiKey = apiKey;
 
+  delete nextStored.hookBankId;
+  if (memoryMode === 'auto' && flags.bank) throw new CliError('memory-bank-unavailable: --bank is for manual commands. Automatic saves are owner only.');
+  if (memoryMode === 'auto' && !nextStored.workspaceId && connection.memory?.workspaceId) nextStored.workspaceId = connection.memory.workspaceId;
+  const destination = await memoryDestination(api, connection.memory, nextStored, cwd);
+  if (destination.reason) throw new CliError(destination.reason);
   putProfile(cfg, profileName, nextStored);
   cfg.activeProfile = profileName;
 
@@ -291,9 +298,14 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     force: Boolean(flags.force),
     dryRun: Boolean(flags.dryRun),
     api,
+    connection,
   });
-  if (flags.json) reporter.document(summarizeInstall(report));
-  else printInstallReport(reporter, report);
+  if (flags.json) reporter.document({ ...summarizeInstall(report), memoryDestination: destination });
+  else {
+    printInstallReport(reporter, report);
+    reporter.line(destination.message!);
+  }
+  if (memoryMode === 'auto' && report.harnesses.every((h) => h.refused.some((r) => r.part === 'memory-hooks'))) return 1;
   if (interactive && !flags.dryRun) prompts.outro('Done. Start a new session in the harness to load the skill and the MCP server.');
   return 0;
 }
@@ -308,22 +320,6 @@ async function resolveUrl(flags: Flags, env: NodeJS.ProcessEnv, stored: Profile,
   });
   if (!answer) throw new CliError('a server URL is required');
   return normalizeUrl(answer);
-}
-
-async function whoamiOf(api: ApiClient, apiKey: string | null): Promise<MeResponse> {
-  try {
-    return await api.whoami();
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 401 && apiKey === null) {
-      throw new CliError(
-        'the server requires an API key: set KNOWLEDGE_API_KEY, pass --api-key, or run `knowledge init --auth browser`.',
-      );
-    }
-    if (err instanceof ApiError && err.status === 401) {
-      throw new CliError('the server refused the API key (401). Mint a new one or run `knowledge init --auth browser`.');
-    }
-    throw new CliError(err instanceof Error ? err.message : String(err));
-  }
 }
 
 async function pickKnowledge(api: ApiClient): Promise<KnowledgeScope> {
@@ -343,13 +339,13 @@ async function pickKnowledge(api: ApiClient): Promise<KnowledgeScope> {
   );
 }
 
-async function pickWorkspace(api: ApiClient, me: MeResponse): Promise<string> {
+async function pickWorkspace(api: ApiClient): Promise<string> {
   const listed = await api.workspaces().then(
     (r) => r.workspaces,
     () => [] as { workspaceId: string; name: string }[],
   );
   if (listed.length === 0) {
-    const fallback = me.memberships.map((w) => w.workspaceId);
+    const fallback = await api.whoami().then((me) => me.memberships.map((w) => w.workspaceId), () => []);
     if (fallback.length === 1) return fallback[0]!;
     throw new CliError('no workspace to pick from: pass --workspace <id>');
   }
@@ -378,19 +374,13 @@ async function pickProject(api: ApiClient, workspaceId: string): Promise<string>
  */
 async function ensurePinnedKey(input: {
   api: ApiClient;
+  current: McpConnectionInfo['memory'];
   apiKey: string;
   source: AuthSource;
   workspaceId: string;
   dryRun: boolean;
 }): Promise<{ apiKey: string; source: AuthSource }> {
-  const { api, apiKey, source, workspaceId } = input;
-  let keys: Awaited<ReturnType<ApiClient['apiKeys']>>['keys'];
-  try {
-    keys = (await api.apiKeys()).keys;
-  } catch {
-    return { apiKey, source };
-  }
-  const current = keys.find((k) => k.prefix && apiKey.startsWith(k.prefix));
+  const { api, apiKey, source, workspaceId, current } = input;
   if (!current) return { apiKey, source };
   if (current.workspaceId === workspaceId) return { apiKey, source };
   if (current.workspaceId) {
@@ -480,6 +470,7 @@ function printInstallReport(reporter: Reporter, report: InstallReport): void {
   reporter.line(
     `Installing for profile "${report.profile}" → ${report.url}${server ? ` (server ${server.serverName}, v${server.version})` : ''}`,
   );
+  if (server) reporter.line(learnedSkillsCheck(server).message);
   for (const harness of report.harnesses) {
     reporter.line('');
     reporter.line(harness.harness);
@@ -514,6 +505,7 @@ async function doctorCommand(parsed: Parsed, reporter: Reporter, ctx: CommandCon
   const profile = commandProfile(cfg, env, parsed.flags);
   const api = profile.url ? apiOf(ctx, profile.url, profile.apiKey ?? null) : undefined;
   const report = await runDoctor({
+    cwd: ctx.cwd ?? process.cwd(),
     cfg,
     profileName,
     profile,
@@ -653,6 +645,7 @@ function describeProfile(name: string, profile: Profile, active: boolean) {
     workspaceId: profile.workspaceId ?? null,
     projectId: profile.projectId ?? null,
     bankId: profile.bankId ?? null,
+    agentKey: profile.agentKey ?? 'external',
     apiKeyPrefix: profile.apiKey ? `${profile.apiKey.slice(0, 10)}…` : null,
     harnesses: profile.harnesses ?? [],
     defaults: profile.defaults ?? {},
@@ -672,7 +665,7 @@ async function hookCommand(parsed: Parsed, ctx: CommandContext): Promise<number>
     ...(parsed.flags.harness?.[0] ? { harness: parsed.flags.harness[0] } : {}),
     ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
   });
-  if (outcome.stdout) process.stdout.write(outcome.stdout);
+  if (outcome.stdout) (ctx.stdout ?? process.stdout).write(outcome.stdout);
   return outcome.exitCode;
 }
 

@@ -58,7 +58,7 @@ API use the same `MemoryRuntimeService`.
 Where the two scopes meet a wider audience, the narrower one wins, and the rule is enforced where
 the bank is read or written, never in a prompt:
 
-- **Runtime bank ids are reserved.** No route creates a bank named
+- **Runtime bank ids are reserved.** No caller can create or rebind a bank named
   `agent:<key>:user:<id>` or `project:<id>` (400); only `MemoryBanksService.runtimeBank` does. The
   runtime reads its banks by direct id and uses a row only while its owner,
   agent and project equal the ones the runtime would give it (`holdsRuntimeIdentity`). A row that
@@ -110,7 +110,7 @@ the bank is read or written, never in a prompt:
   retains its outcome there. It also asserts every caller is actually injected with the runtime —
   until #1167, a type-only import left every background run with none.
 
-Each agent's `memoryPolicy` controls retention only, with `mode: all | durable | off` and optional
+Each agent's `memoryPolicy` controls retention with `mode: all | durable | off` and optional
 `personal` and `project` overrides. Missing policy is `all`, exactly the previous behavior; `off`
 skips bank creation and writes without disabling recall. In `durable`, the extraction prompt tells
 the memorist to keep durable facts only (`DURABLE_ONLY_RULE` in `memory-facts.ts`: preferences,
@@ -119,6 +119,316 @@ an item, not only whole items of it (#1169); an item it answers with an explicit
 stores nothing. `all` sends the prompt unchanged. A missing extraction route, spent budget, failed call or unreadable answer still stores
 the masked request/outcome verbatim, so durable filtering is not claimed when extraction could not
 run. The same source id replaces earlier facts on retry, including replacing them with none.
+
+## Background skill review (#1831)
+
+A workspace admin can opt one agent into review with
+`PATCH /v1/ai/agents/:key` and the body
+`{"workspaceId":"<uuid>","memoryPolicy":{"skillLearning":"propose"}}`.
+The setting is independent of recall, retention and the older dismissal learner.
+A learning-only change preserves both retention scopes.
+
+- `off` is the default, including for previously configured agents. No history is backfilled.
+- `propose` permits review for a proposed change.
+- `auto` allows the API to activate a new personal skill or an update to
+  the same owner’s generated skill. Shared changes always require admin review.
+
+### What gets reviewed
+
+A review needs a successful retain. Each operation references up to eight masked
+memory units. Dropping every fact in durable mode leaves no work. When an agent uses
+a skill, the record identifies the skill that actually fit the prompt and its
+`updatedAt` version. The record distinguishes failed steps from the overall outcome.
+
+- A completed private assistant reply qualifies with an applied skill, at least
+  two tool calls, a failed call or a correction cue such as “Correction:” or
+  “Исправь” following an earlier reply. The cue links the preceding reply by ID.
+  The outcome stays `unknown` even if all tools returned successfully.
+  Only the owner’s bank contributes. Shared chats are excluded.
+- A successful background run qualifies after its attempt wins the terminal
+  status update. The run must belong to one project the whole workspace can
+  read. Its `succeeded` outcome describes execution. A private, failed,
+  cancelled or superseded run contributes nothing.
+- External review also requires consent in the CLI profile. Set
+  `knowledge config set defaults.memory auto` and
+  `knowledge config set defaults.skillLearning propose` (or `auto`).
+  The profile’s `agentKey` must match an enabled agent with review enabled
+  in this workspace. The default key is `external`. An unregistered key
+  still retains normally. Changing keys selects a different personal bank.
+  The narrower of the profile and agent modes wins. For automatic hooks, only a private synchronous
+  session digest with at least two message lines and at most 4,000 characters
+  qualifies. The agent must allow `all` personal retention because hook
+  digests do not pass through the runtime’s durable-only filter. The outcome stays `unknown`.
+- Project review requires a [separate opt-in](#cross-client-skills-1836) for one
+  standalone procedure. Named banks and ordinary saves cannot opt in through item metadata.
+
+### Scheduling and revocation
+
+The bank and source document determine one `skill_review` memory operation.
+Stop, pre-compact and session-end replace its pending unit references. After
+two quiet minutes the API’s next operation sweep delivers the external job.
+Other jobs are enqueued immediately. Redis receives only an operation ID.
+PostgreSQL keeps the claim and retry state across restarts. Terminal operations
+deduplicate the source until purged (`MEMORY_OPERATION_RETENTION_DAYS`, default 7).
+
+Set the agent’s `skillLearning` to `off` to stop new and pending reviews.
+`knowledge config set defaults.skillLearning off` stops future hook offers only.
+To cancel one queued operation, use
+`DELETE /v1/memory/banks/:id/operations/:operationId`. The worker rechecks
+the agent policy, workspace memory switch, user, credential, source, bank and
+audience before using the references. Revoking the key, sharing the chat or
+forgetting a referenced unit invalidates pending work. Inspect status and
+verified references with `GET` on the same operation path.
+
+### Skill draft contract (#1832)
+
+A claimed review can spend one JSON call through the workspace’s `reflector`
+route. Usage appears as `skill-review` for the originating user. The worker
+checks workspace and user token budgets and shares the key’s or person’s
+`MEMORY_REFLECT_RATE_PER_MIN` limit. The provider timeout applies with no SDK
+retry. A recovered worker claim must pass these checks again. A timeout,
+exhausted budget or unavailable limiter fails the operation with a generic
+error. Retention and ordinary recall continue independently.
+
+The reviewer has no tools. It sees only untrusted material from the queued
+document in the authorized bank and at most one current skill. In durable mode
+it reads up to 1,000 characters per retained fact. Otherwise it reads the first
+8,000 characters of the masked source once, citing its first unit. The worker
+rechecks authority and evidence before returning a candidate.
+
+Read `resultMetadata.decision` on a completed operation. The surrounding
+metadata supplies `agentKey`, `kind`, `sourceId`, `unitIds`, `signals`,
+`outcome`, `mode` and the server-selected `audience` (owner or project).
+
+| `action` | Meaning and fields |
+| --- | --- |
+| `none` | No draft. This includes facts, preferences, insufficient evidence, a disabled provider, malformed replies, unsafe text and duplicates. |
+| `create` | A new `name`, `applicability`, two to eight distinct `steps`, `pitfalls` and `verification`. Each step and the check must occur in the cited material. |
+| `patch` | One `targetId`, the current skill’s `updatedAt` as `baseRevision`, one uniquely matching instruction line in `before` and its evidence-backed replacement in `after`. |
+
+Both draft actions include a `rationale`, distinct `evidenceIds` drawn from
+the supplied units and a server-generated `fingerprint`. A named or quoted
+applied skill takes priority. Otherwise the worker looks for a uniquely named
+enabled manual or generated skill in scope. Only a personal review can
+consider that owner’s personal skills.
+It declines ambiguous matches and excludes styleguides and repository imports.
+Within a workspace and audience, the same normalized step sequence or target
+and edit can yield only one draft while the operation is retained. Deleting
+the operation or letting it expire removes that record.
+
+### Review and history (#1833)
+
+The worker stages one proposal with the completed operation, in the same
+transaction. It cannot publish. The API checks eligible automatic proposals
+once per minute. A draft created under `propose` stays manual even if the
+agent later switches to `auto`. An edit also cancels automatic publication.
+
+**Audience** comes from the source bank and the server-selected target.
+A private session can never change a shared skill. If it corrects a shared
+instruction, the owner can explicitly accept the correction as a separate
+personal skill. Only the replacement text goes into that skill. The shared
+target remains a reference. A successful shared run can propose a new
+project skill or a patch to an existing project or workspace skill.
+Only a workspace admin can decide shared changes. Neither repository imports
+nor styleguides are eligible targets.
+
+#### Review in the web app (#1834)
+
+Open **Settings → AI → Skills**. Under **Skill learning**, workspace admins
+select an agent and save only its learning mode. The agent must be enabled
+and memory must be available for that audience. For an external session,
+select the agent whose key matches the CLI profile and opt in there too.
+
+**Proposals** groups pending changes above recent decisions. Opening a
+proposal reads the list again for the current policy and permissions. Each
+cited memory is read through its own access check. The review shows the
+audience, agent, reason, and new text or proposed line replacement. **Edit**
+and **Save** leave a pending draft. **Approve** or **Reject** acts on the
+displayed edit. A conflict refreshes the proposal. Reject an outdated patch
+and wait for a new one against the current skill.
+
+**All skills** labels learned skills separately from repository updates.
+Open **History** on a learned or manually authored skill to inspect accepted
+changes, including automatic updates. The owner or a shared skill's admin
+can expand an earlier version and choose **Restore this version**. A stale
+restore refreshes history for another review. The browser cases live in
+`apps/web/e2e/skill-review.spec.ts`.
+
+#### Review API under `/v1/ai`
+
+| Request | Behaviour |
+| --- | --- |
+| `GET /skill-proposals?workspaceId=…` | Lists visible proposals, their source operation, cited unit IDs, rationale, proposed instructions, any original line and base, decision, and permission flags. An owner ID means personal, a project ID means project, and both null mean workspace. |
+| `PATCH /skill-proposals/:id` | Send `edit` and `instructions` to replace the draft text. For a patch this is the replacement for `before`. The response increments `edit`. |
+| `POST /skill-proposals/:id/decision` | Send the displayed `edit` and `decision` of `approve` or `reject`. Only one decision can win. |
+| `GET /skills/:id/history` | Returns `currentRevision`, `canRollback` and immutable instruction snapshots, newest first. |
+| `POST /skills/:id/rollback` | Send a prior `revisionId` and the displayed `currentRevision` as `baseRevision`. Appends a revision restoring that text, preserving the skill’s name, triggers, audience and enabled state. |
+
+The API checks the original user, credential, policy, source, bank and
+evidence again at activation. A changed target, missing evidence, disabled
+learning or a competing decision returns HTTP 409. Refresh before deciding.
+Reject a stale patch and obtain a fresh proposal against the new base.
+A failed automatic check leaves the proposal for review. The first accepted
+patch also snapshots any unversioned manual base. Review and rollback write
+an audit decision without instructions or evidence. Personal audit events
+omit the target ID.
+
+#### Applying skills (#1835)
+
+The assistant and background workers read active instructions from PostgreSQL
+when they build guidance. Approval, disablement and rollback take effect on
+the next eligible turn or run. Each stage of a run gets the same guidance.
+Outcome review records the skill IDs, project IDs and revision timestamps
+from those rows, without copying instructions into the trace.
+
+The assistant gives your selections priority over the agent’s pinned skills,
+then matches triggers in your message. Each skill counts once toward the
+limit of three skills and 8,000 instruction characters. Personal skills apply
+only in the owner’s private conversation. Using one keeps that turn and
+later replies in the thread out of project memory. Group chats and shared
+threads use workspace visibility even when the owner asks the question.
+
+Background agents match triggers in the run note. Webhook payloads, page
+titles and document content cannot select instructions. A project skill
+requires a single attributed project that the owner and the whole workspace
+can access. Background runs never load personal skills. Workflow steps keep
+their existing workspace selection and match only the author’s prompt.
+
+**Retention.** Proposals and their original diffs follow the operation.
+Deleting its bank or operation, or the terminal-operation retention sweep
+(default seven days), removes the proposal. Forgetting or replacing a cited
+unit blocks activation and clears evidence links on review. The draft can
+still contain excerpts until the operation is deleted. Turning learning off
+stops new activation. Accepted instructions and revision history survive
+source expiry or deletion, so the owner or admin can roll back without the
+original evidence. History requires access to the live skill. Workspace
+teardown removes proposals, personal skills and all revisions.
+
+The PostgreSQL fixtures in `apps/api/test/skill-review.e2e-spec.ts` and
+`skill-proposals.e2e-spec.ts` cover queue recovery, deduplication, competing
+reviewers, source withdrawal, authorization, prompt visibility and rollback.
+
+#### Cross-client skills (#1836)
+
+The generated Knowledge playbook explains the API and active MCP learnings.
+Approved procedures stay on the server. An external session can contribute
+one **separately written, project-safe procedure**. Never share a transcript,
+private context or attachments. The project can read the retained text
+immediately, even if an admin later rejects the proposed skill.
+
+1. In a test workspace, enable memory and the reflector model. Set the
+   originating agent’s project retention to `all` and skill learning to
+   `propose`. Use the same enabled agent key in your CLI profile. The writer
+   needs editor access, a workspace-pinned capture or write key with REST
+   access and permission to share with this project.
+2. In Claude Code, after verifying the steps and getting approval to share
+   this text, run the following with the project ID in `PROJECT_ID`.
+
+   ```sh
+   knowledge config set defaults.skillLearning propose
+   knowledge memory retain "Before importing records, check the schema. Run the import. Verify that row counts match. Watch for stale schemas." \
+     --project "$PROJECT_ID" --share-with-project --propose-skill
+   ```
+
+   The CLI requests synchronous session retain with `shareWithProject: true`
+   and `skillLearning: "propose"`. The limit is 4,000 characters. Automatic
+   hooks are optional and always retain privately. A successful retain only
+   confirms the save. After two quiet minutes the next sweep can queue
+   review. Weak or duplicate evidence may produce no draft. The reviewer
+   can propose a new project skill or correct an existing one in that
+   project. Even under `auto`, only an admin can approve.
+3. In **Settings → AI → Skills**, verify the project and evidence and
+   approve the proposal. In a fresh Codex session with a viewer or higher
+   role and the `agents` toolset, call `knowledge_list_skills` with
+   `workspaceId` and `projectId`. Find the procedure by applicability.
+   Call `knowledge_load_skill` with the same scope and the returned `id`
+   and `version`. Repeat in Claude Code. The two clients should receive
+   the same approved instructions.
+4. Edit and roll back the skill. Both earlier versions must fail to load.
+   List again to see the restored text under a new version. Disable it or
+   revoke project access and confirm it disappears and direct load fails.
+   For a private session, send `includePersonal: true` to both tools.
+   A second user, including an admin, cannot list or load the owner’s skills.
+
+Use the current version immediately before each use. A disconnected client
+must stop using previous instructions. Reconnect and list again. A server
+cannot erase text a client has already seen. A read key can load skills.
+A key excluding `agents` gets neither tool, and a project pin limits project
+selection. An MCP-only key cannot submit the CLI review request.
+
+With analytics enabled, a successful load records the skill ID and exact
+revision in `mcp_tool_calls`. Discovery, failures and calls with DNT or GPC
+leave both fields empty. A load records delivery only. The outcome remains
+unknown. No instruction body or transcript goes into the event.
+
+For a reproducible check, use a test database with migrations applied.
+The test uses separate MCP SDK clients, PostgreSQL and a fixed model reply.
+The CLI test uses a temporary home and a local HTTP fixture.
+
+```sh
+bunx --no-install --cwd apps/api vitest run --config vitest.config.e2e.ts test/skill-proposals.e2e-spec.ts
+bunx --no-install --cwd packages/cli vitest run test/integration.spec.ts
+```
+
+#### Skill outcomes and curation (#1837)
+
+Open **Settings → AI → Skills → All skills → History**. The first counts
+describe the current version. Expand an older version to compare it.
+A personal history is visible only to its owner. A shared history follows
+the skill’s workspace and project permissions. The response includes counts
+and last use without message text, voter identity, or run details.
+
+| Source | How to interpret one recorded use |
+| --- | --- |
+| Authorized private chat review | An upvote counts as accepted and a downvote as failed. An unrated reply stays unknown. A correction cue on a later reply is counted separately against the original reply, even without a vote. |
+| Non-private background run with learning and project retention enabled | A failed run or any dismissed finding counts once as failed. A successful run with findings counts as accepted when all have settled as accepted under the [outcome ledger](55-learning-loop.md). No findings or unresolved findings leave the outcome unknown. |
+| Successful MCP load with analytics | The client received that revision. Its outcome is unknown. Listing, denied requests and analytics opt-outs contribute nothing. |
+
+These numbers reflect retained events. Deleting a message, run, vote or
+analytics event can change them. Expiring a review operation alone leaves
+its message attribution intact. Unrecorded activity, including offline use
+of a copy, cannot reset the inactivity clock. Use **Pin** if that matters.
+
+The API checks up to ten personal and ten shared generated skills each
+minute under the memory ticker’s exclusive lock. A database claim makes
+each due again after a day. There are no additional model calls or
+embeddings. The cost is indexed PostgreSQL reads, a due-time update and
+at most one current flag per skill. Checks require memory, an enabled
+originating agent and its learning and retention policy. Manual and imported
+skills stay out. Checks prefer the first applicable reason below.
+
+1. **Fewer accepted outcomes** means a drop of at least 20 percentage points
+   from the previous revision, with at least 20 known outcomes on each side.
+   Unknown outcomes never enter that denominator.
+2. **Inactive** means 90 days since last recorded use, or since publication
+   if there is no use. Only an automatically published personal revision
+   offers **Auto-archive** under the agent’s `auto` policy. The owner must
+   opt in separately. The API rechecks policy and owner access at execution.
+   Pinning, changing the revision or reactivating clears consent.
+3. **Similar steps** compares up to 50 older unpinned, active procedures
+   belonging to the same owner or the same project or workspace audience.
+   At least two numbered steps must match after case and whitespace
+   normalization, covering at least 80% of each procedure. Compare both
+   histories before consolidating. No text is combined automatically.
+
+**Keep for 90 days** postpones checks. **Pin** also prevents automatic
+patches until you unpin. Shared actions require an admin. For direct use,
+send `baseRevision` from history and `action` (`keep`, `pin`, `unpin`,
+`archive`, `restore`, `opt-in` or `opt-out`) to
+`POST /v1/ai/skills/:id/curation`. Refresh history after a 409.
+
+**Recovery.** Archive removes a skill from future prompts and MCP discovery.
+Existing sessions may already have the text. Open the archived row’s history
+and choose **Reactivate** to publish those same instructions under a fresh
+version, then list again in the client. To undo a bad edit, restore an
+earlier version from history. Archive and reactivation append snapshots and
+audit decisions. Neither purges history. Older application images ignore
+archive state, so keep clients offline during a rollback if necessary.
+
+The PostgreSQL scenario in `skill-proposals.e2e-spec.ts` above retains a
+Claude Code procedure, approves it, loads it from a second SDK client,
+checks unknown delivery and a dismissed finding, then rolls back, archives
+and reactivates it. The model reply and finding are fixtures.
 
 ## Switching it on
 
@@ -134,15 +444,15 @@ ArcadeDB on boot. Without the index a retain answers 503 and says so.
 
 ## Connecting a client
 
-Production forwards `/api/*` to the API, so a client's base URL is `https://<host>/api`. The key
-must be **pinned to one workspace**: the bank is named in the path and the key says which
-workspace it lives in. A key with no pin gets a 400; a key limited to MCP toolsets is refused on
-every REST memory route.
+Production forwards `/api/*` to the API, so a client's base URL is `https://<host>/api`. For MCP,
+choose a key **pinned to one workspace** and use the bank's name. For REST, read
+`GET /v1/memory/banks?workspaceId=<uuid>` and use the visible bank's `id` (row UUID)
+in the path. A key limited to MCP toolsets cannot use REST memory routes.
 
 ```ts
 const api = 'https://<host>/api';
 const headers = { Authorization: `Bearer ${process.env.KNOWLEDGE_API_KEY}`, 'Content-Type': 'application/json' };
-const bank = 'my-agent';
+const bank = '<bank-row-uuid>';
 
 await fetch(`${api}/v1/memory/banks/${bank}/retain`, {
   method: 'POST',
@@ -161,13 +471,13 @@ const { text } = await (await fetch(`${api}/v1/memory/banks/${bank}/reflect`, {
 })).json();
 ```
 
-The bank is created by its first retain, and `GET /v1/memory/banks` lists the banks of the key's
-workspace. The full surface is under [Routes](#routes); the generated client
+REST retain by row UUID requires an existing bank. An editor can create one with
+`POST /v1/memory/banks`. The full surface is under [Routes](#routes). The generated client
 (`@knowledge/api-client`) types every call, and the docs page lists them all.
 
 Over MCP, the platform's one MCP server at `POST https://<host>/api/v1/mcp` carries the `memory`
 toolset — `knowledge_retain_memory`, `knowledge_recall_memory`, `knowledge_reflect_memory`,
-`knowledge_list_memories` and `knowledge_forget_memory`, each taking a `bankId`. A key limited to
+`knowledge_list_memories` and `knowledge_forget_memory`, each taking an optional `bankId`. A key limited to
 the `memory` toolset may call only those.
 
 ```bash
@@ -426,13 +736,16 @@ is filed in `MCP_TOOLSETS` (`packages/contracts/src/identity/index.ts`) with
 | `knowledge_forget_memory` | `MemoryWebService.deleteUnit` | editor (`WRITE_TOOLS`) |
 
 Arguments and answers are the native camelCase shapes of the `/v1/memory` routes.
-Every tool takes `bankId` (the bank's id in the workspace, `"default"` when left
-out) and, only under `AUTH_MODE=none`, `workspaceId`; a first retain creates the
+Every tool takes an optional `bankId` (an explicit named bank, owner-only memory when omitted) and, only under `AUTH_MODE=none`, `workspaceId`; a first retain creates the
 bank, and every other tool answers a 404 for a bank that does not exist. Each
 handler opens with `guard.memory(…)`, which is `MemoryAccessService.caller` —
 `MEMORY_ENABLED`, the key's pinned workspace, the role and its scope, and the
-workspace's `memory` section — and `MemoryAccessService.bank` then resolves the bank
-row, so offering is never the check. The toolset's `feature: 'memory'` is what
+workspace's `memory` section. Named reads use `MemoryAccessService.bank` and session reads use `MemoryRuntimeService.sessionBank`. Discovery checks the workspace pin, key restrictions, membership and feature
+switches before offering tools (#1829). `knowledge_whoami` and `GET /v1/mcp/connection`
+report the credential's `memory.scope`, effective MCP `memory.access`, the reason
+for an unavailable toolset and whether the credential permits automatic REST hooks
+(`memory.auto`). Bank visibility is checked separately. Run `knowledge install` and
+restart the session if the live skill stamp differs from the installed one. The toolset's `feature: 'memory'` is what
 switches it off wherever `MEMORY_ENABLED` is off or a workspace disabled the
 section: gone from the tool list, the instructions, the skill and
 `knowledge_whoami`'s `toolsets`. Recall, reflect and list wrap the bank's text as
@@ -449,8 +762,51 @@ answer plain ids and status. The services behind them live in `MemoryCoreModule`
 `retain` (text, `--file`, `--stdin`, `--document-id`, `--tag`, `--update-mode`,
 `--async`), `recall`, `reflect`, `consolidate`, `memories list|show|forget|promote|history`,
 `forget <id>`, `observations list|scopes|delete`, `mental-models …`, `directives …`,
-`operations list|get|cancel`, `stats`. The bank is `--bank <id>`, else the
-profile's `bankId`, else `default`.
+`operations list|get|cancel`, `stats`. Use `--bank <name-or-row-UUID>` to select an ordinary bank deliberately.
+
+### External session memory (#1830)
+
+The CLI, hooks and MCP use the same owner-only bank in the pinned workspace,
+`agent:<agentKey>:user:<authenticated user id>`. The agent key defaults to
+`external` across clients. To separate agents, set `knowledge config set agentKey codex`
+in the corresponding profile and pass the same `agentKey` in MCP calls.
+A key must be pinned in authenticated mode. In development all clients use
+the same synthetic owner. Use authenticated keys for real privacy.
+
+`GET /v1/memory/session?workspaceId=…` accepts optional `agentKey`, `projectId`
+and `repo`. It returns personal and eligible project bank names and row IDs
+without creating anything. A null row ID means no retain yet. Explicit
+project selection takes priority. Otherwise the CLI sends the host and path
+of the Git origin, without credentials. Only one visible project with an
+enabled codebase or markdown-git connector in this workspace qualifies.
+Missing, ambiguous or inaccessible projects yield no project bank.
+Stale runtime identities fail resolution. The client never retries against
+a workspace bank.
+
+`POST /v1/memory/session/retain` accepts the same selection and a retain
+body. It creates the destination on first use. Automatic digests and CLI
+imports always stay personal. Hooks can recall both scopes. For manual
+project recall use `knowledge memory recall "retry policy" --project <id>`
+or pass `projectId` or `repo` to an MCP read.
+
+Only share a standalone decision approved for everyone who can read the
+project. For example, run `knowledge memory retain "Retry billing three times" --project <id> --share-with-project --document-id billing-retries`.
+REST and MCP use `shareWithProject: true`. This declares the text safe to
+share. The server checks the writer's project audience on each request and
+accepts one item with content and an optional document ID. It cannot infer
+privacy from arbitrary text. Exclude private memories, drafts, attachments
+and transcripts. Extra context, tags, metadata and session source IDs are
+rejected. Sharing writes only to the project. Selecting a project alone
+keeps the write private.
+
+**Upgrade.** Update the CLI, run `knowledge install` without `--bank`, and
+check `knowledge doctor`. Legacy `bankId` and cached `hookBankId` no longer
+route session operations. Previous entries keep their original audience.
+Review those entries using `knowledge memory memories list --bank default`
+or the old bank name. Use `forget <id>` or `revoke --query <text>` with
+the same explicit bank to remove them. Older direct digest writes with
+`session:` IDs are refused. Hook mode is independent of manual memory
+commands and the capture kit.
 
 Two local workflows sit on top of retains and deletes:
 
@@ -472,23 +828,29 @@ behave per the profile's `defaults.memory` mode:
 
 | mode | session-start | stop / session-end / pre-compact |
 | --- | --- | --- |
-| `auto` | recalls from the bank and injects the memories (≤ 2000 chars) | retains a bounded digest (≤ 4000 chars; newest transcript messages) as `session:<harness>:<id>`, replacing on stop and appending on pre-compact |
+| `auto` | recalls personal and eligible project memories (≤ 2000 chars) | retains a bounded digest (≤ 4000 chars; newest transcript messages) as `session:<harness>:<id>`, replacing on each event so retries do not duplicate it |
 | `nudge` (default) | one line reminding the agent to recall and retain | nothing |
 | `off` | nothing | nothing |
 
-Hooks install for Claude Code (global, project: `SessionStart`, `Stop`,
-`SessionEnd`, `PreCompact`), Antigravity (global, project: `SessionStart`,
-`Stop`) and Codex (project only: `Stop`; `no-global-hooks` at global scope), as
-both `knowledge-memory.sh` and `knowledge-memory.ps1`, registering the form for
-the target OS and merging the entries into the harness settings file beside the
-capture kit's. Installation is refused — with the reason printed — when the API
-key is not pinned to a workspace (`memory-key-unpinned`), limited to MCP
-toolsets (`memory-key-toolset-limited`, since memory hooks call the REST API),
-or the server does not offer the memory toolset (`memory-not-offered`), and for
-harnesses outside those three (`memory-hooks-unsupported`). `doctor` reports
-`memory-hooks:<harness>:<scope>` (fail on a missing entry, warn when hooks are
-installed but mode is `off`). The generated skill section covers the hooks, how
-to pick a bank, the forget/revoke rule and promote-to-page.
+All three clients use `SessionStart` and `Stop`. Claude Code also replaces the
+digest on `SessionEnd` and `PreCompact`. Claude Code and Antigravity
+support global and project installs. For Codex, run `knowledge install` in the
+trusted project and trust both memory hooks in `/hooks`. One
+[Codex start hook](https://developers.openai.com/codex/hooks/) covers startup,
+resume and post-compaction recall through `hookSpecificOutput.additionalContext`.
+
+Recalled text is wrapped as untrusted data within the character limit. The
+digest includes only recent user and assistant text, including Codex
+`response_item.payload.content` blocks. Empty, unreadable or tool-only
+transcripts leave the previous digest intact. The server masks retained text.
+
+The CLI writes both `knowledge-memory.sh` and `knowledge-memory.ps1`, registers
+the form for the target OS and merges the entries beside the capture kit's.
+A pinned key with MCP memory access can use `nudge`, including a read key or
+a toolset-limited key that includes memory. Automatic hooks also need editor
+access and capture or write scope with REST access. Setup and `knowledge doctor` show the
+owner-only destination and any project available for recall. Automatic
+setup stops if the server cannot verify the session destination.
 
 ## The web section
 

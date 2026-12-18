@@ -772,6 +772,36 @@
     },
     {
       "method": "GET",
+      "path": "/v1/ai/skill-proposals",
+      "tag": "ai",
+      "summary": "Personal and shared proposals visible to the caller",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/ai/skill-proposals/{id}",
+      "tag": "ai",
+      "summary": "Edit the proposed text and require explicit review",
+      "role": "editor",
+      "source": "skill-proposal",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ai/skill-proposals/{id}/decision",
+      "tag": "ai",
+      "summary": "Approve or reject the displayed proposal",
+      "role": "editor",
+      "source": "skill-proposal",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/ai/skills",
       "tag": "ai",
       "summary": "Skills in the workspace (viewer — the chat composer offers them)",
@@ -826,6 +856,36 @@
       "tag": "ai",
       "summary": "Make an imported skill's pending upstream text its instructions (#70)",
       "role": "admin",
+      "source": "ai-skill",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ai/skills/{id}/curation",
+      "tag": "ai",
+      "summary": "Review, protect, archive or reactivate a generated skill",
+      "role": "editor",
+      "source": "ai-skill",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ai/skills/{id}/history",
+      "tag": "ai",
+      "summary": "Instruction revisions and the current base for rollback",
+      "role": "viewer",
+      "source": "ai-skill",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ai/skills/{id}/rollback",
+      "tag": "ai",
+      "summary": "Restore one instruction revision as a new revision",
+      "role": "editor",
       "source": "ai-skill",
       "public": false,
       "platformAdmin": false
@@ -4842,6 +4902,26 @@
     },
     {
       "method": "GET",
+      "path": "/v1/memory/session",
+      "tag": "memory",
+      "summary": "Resolve owner-only and eligible project memory without creating banks",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/memory/session/retain",
+      "tag": "memory",
+      "summary": "Retain privately unless explicitly sharing a reviewed project decision",
+      "role": "editor",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/memos",
       "tag": "memos",
       "summary": "My memos, newest first, and whether this server can transcribe",
@@ -8787,6 +8867,24 @@
       ]
     },
     {
+      "name": "knowledge_list_skills",
+      "description": "Discover active procedures for this task by applicability, audience, ID and version. Load only a match with knowledge_load_skill.",
+      "inputs": [
+        {
+          "name": "workspaceId",
+          "optional": false
+        },
+        {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "includePersonal",
+          "optional": true
+        }
+      ]
+    },
+    {
       "name": "knowledge_list_templates",
       "description": "List the page templates offered in a workspace (built-ins such as builtin:adr, builtin:runbook, builtin:postmortem, plus the workspace's own). Pass projectId to include that project's templates.",
       "inputs": [
@@ -8847,6 +8945,32 @@
         {
           "name": "projectId",
           "optional": true
+        }
+      ]
+    },
+    {
+      "name": "knowledge_load_skill",
+      "description": "Load one live procedure immediately before use. Repeat the list scope, ID and version. If unavailable, discard previous instructions and list again.",
+      "inputs": [
+        {
+          "name": "workspaceId",
+          "optional": false
+        },
+        {
+          "name": "projectId",
+          "optional": true
+        },
+        {
+          "name": "includePersonal",
+          "optional": true
+        },
+        {
+          "name": "id",
+          "optional": false
+        },
+        {
+          "name": "version",
+          "optional": false
         }
       ]
     },
@@ -9250,6 +9374,10 @@
       "name": "knowledge_retain_memory",
       "description": "Use it when a decision is made, a preference or a fact about a person or a system comes up, or work context is worth keeping. Retaining the same `documentId` again replaces what it held (or appends, with `updateMode: \"append\"`).",
       "inputs": [
+        {
+          "name": "shareWithProject",
+          "optional": true
+        },
         {
           "name": "items",
           "optional": true

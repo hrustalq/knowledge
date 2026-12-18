@@ -21,6 +21,7 @@ import type {
   MemoryRecallResponse,
   MemoryReflectResponse,
   MemoryRetainResponse,
+  MemorySessionResponse,
   MemoryUnitDetail,
   MemoryUnitListResponse,
 } from '@knowledge/contracts';
@@ -44,11 +45,17 @@ import {
   MemoryRecallDto,
   MemoryReflectDto,
   MemoryRetainDto,
+  MemorySessionDto,
+  MemorySessionRetainDto,
   RefreshMemoryModelDto,
   UpdateMemoryBankSettingsDto,
   UpdateMemoryDirectiveDto,
   UpdateMemoryModelDto,
 } from './memory-api.dto.js';
+import { MemoryAccessService } from './memory-access.service.js';
+import { MemoryRuntimeService } from './memory-runtime.service.js';
+import { MemoryIntakeService } from './memory-intake.service.js';
+import { retainRequest, retainResponse } from './memory-api.map.js';
 import { MemoryApiService } from './memory-api.service.js';
 
 /**
@@ -68,7 +75,30 @@ import { MemoryApiService } from './memory-api.service.js';
 @UseInterceptors(MemoryAuditInterceptor)
 @Controller('v1/memory')
 export class MemoryApiController {
-  constructor(private readonly api: MemoryApiService) {}
+  constructor(
+    private readonly api: MemoryApiService,
+    private readonly access: MemoryAccessService,
+    private readonly runtime: MemoryRuntimeService,
+    private readonly intake: MemoryIntakeService,
+  ) {}
+
+  @Get('session')
+  @Returns('MemorySessionResponse')
+  @Access('viewer', 'query')
+  @ApiOperation({ summary: 'Resolve owner-only and eligible project memory without creating banks' })
+  async session(@Query() query: MemorySessionDto, @CurrentPrincipal() principal: Principal): Promise<MemorySessionResponse> {
+    return this.runtime.session(await this.access.caller(principal, query.workspaceId, 'viewer'), query);
+  }
+
+  @Post('session/retain')
+  @HttpCode(200)
+  @Returns('MemoryRetainResponse')
+  @Access('editor', 'body', { capture: true })
+  @ApiOperation({ summary: 'Retain privately unless explicitly sharing a reviewed project decision' })
+  async retainSession(@Body() dto: MemorySessionRetainDto, @CurrentPrincipal() principal: Principal): Promise<MemoryRetainResponse> {
+    const caller = await this.access.caller(principal, dto.workspaceId, 'editor', { capture: true });
+    return retainResponse(await this.intake.retain(caller, dto, retainRequest(dto)));
+  }
 
   // ---------------------------------------------------------------- banks
 

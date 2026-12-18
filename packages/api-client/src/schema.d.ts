@@ -9285,6 +9285,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/memory/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve owner-only and eligible project memory without creating banks */
+        get: operations["MemoryApiController_session"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/memory/session/retain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retain privately unless explicitly sharing a reviewed project decision */
+        post: operations["MemoryApiController_retainSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/memory/banks": {
         parameters: {
             query?: never;
@@ -9753,6 +9787,108 @@ export interface paths {
         put?: never;
         /** Propose a memory as a page: a capture, and so a merge request someone reviews. The memory stays in the bank */
         post: operations["MemoryWebController_promote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/skill-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personal and shared proposals visible to the caller */
+        get: operations["SkillProposalsController_listSkillProposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/skill-proposals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Edit the proposed text and require explicit review */
+        patch: operations["SkillProposalsController_editSkillProposal"];
+        trace?: never;
+    };
+    "/v1/ai/skill-proposals/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or reject the displayed proposal */
+        post: operations["SkillProposalsController_decideSkillProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/skills/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Instruction revisions and the current base for rollback */
+        get: operations["SkillProposalsController_skillHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/skills/{id}/curation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review, protect, archive or reactivate a generated skill */
+        post: operations["SkillProposalsController_curateSkill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/skills/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore one instruction revision as a new revision */
+        post: operations["SkillProposalsController_rollbackSkill"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11392,6 +11528,11 @@ export interface components {
             agentKey?: string;
         };
         AgentMemoryPolicyDto: {
+            /**
+             * @description Review retained procedures. Defaults to off. Shared evidence always requires approval.
+             * @enum {string}
+             */
+            skillLearning?: "off" | "propose" | "auto";
             /**
              * @description Default retention mode; personal and project override it.
              * @enum {string}
@@ -13354,6 +13495,59 @@ export interface components {
             /** @description As on the view: must match it, or the heartbeat changes nothing */
             noTrack?: boolean;
         };
+        MemoryRetainItemDto: {
+            /** @description The text to retain */
+            content: string;
+            /** @description When or where it was said, as context for consolidation */
+            context?: string;
+            /** @description Re-retaining the same documentId replaces it, and appends with updateMode `append` */
+            documentId?: string;
+            /** @description ISO date, or `unset` for a timeless item */
+            timestamp?: string;
+            /** @description Client metadata, kept as strings */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            tags?: string[];
+            /** @description How this item's observations are scoped: combined | shared | per_tag | all_combinations, or a list of tag lists */
+            observationScopes?: string | string[][];
+            /**
+             * @description What a repeated documentId does with what is already stored
+             * @enum {string}
+             */
+            updateMode?: "replace" | "append";
+        };
+        MemorySessionRetainDto: {
+            /** Format: uuid */
+            workspaceId: string;
+            /** @description Personal agent key, external when omitted */
+            agentKey?: string;
+            /**
+             * Format: uuid
+             * @description Explicit project takes precedence over repo
+             */
+            projectId?: string;
+            /** @description Repository remote without credentials */
+            repo?: string;
+            /** @description What to remember */
+            items: components["schemas"]["MemoryRetainItemDto"][];
+            /** @description Tags given to every item */
+            documentTags?: string[];
+            /** @description Store an operation for the worker and answer its id at once */
+            async?: boolean;
+            /**
+             * Format: uuid
+             * @description A client-chosen operation id, so sending the same request twice makes one operation
+             */
+            operationId?: string;
+            /** @description Explicitly share one reviewed decision free of personal context, drafts and private attachments with project readers */
+            shareWithProject?: boolean;
+            /**
+             * @description Opt one synchronous session digest into private review. With shareWithProject, propose requests admin review of one standalone procedure. Defaults to off.
+             * @enum {string}
+             */
+            skillLearning?: "off" | "propose" | "auto";
+        };
         CreateMemoryBankDto: {
             /**
              * Format: uuid
@@ -13418,28 +13612,6 @@ export interface components {
             /** @description At most 20 strategies; null clears them */
             consolidationStrategies?: components["schemas"]["MemoryConsolidationStrategyDto"][] | null;
             disposition?: components["schemas"]["MemoryDispositionDto"];
-        };
-        MemoryRetainItemDto: {
-            /** @description The text to retain */
-            content: string;
-            /** @description When or where it was said, as context for consolidation */
-            context?: string;
-            /** @description Re-retaining the same documentId replaces it, and appends with updateMode `append` */
-            documentId?: string;
-            /** @description ISO date, or `unset` for a timeless item */
-            timestamp?: string;
-            /** @description Client metadata, kept as strings */
-            metadata?: {
-                [key: string]: unknown;
-            };
-            tags?: string[];
-            /** @description How this item's observations are scoped: combined | shared | per_tag | all_combinations, or a list of tag lists */
-            observationScopes?: string | string[][];
-            /**
-             * @description What a repeated documentId does with what is already stored
-             * @enum {string}
-             */
-            updateMode?: "replace" | "append";
         };
         MemoryRetainDto: {
             /** @description What to remember */
@@ -13631,6 +13803,35 @@ export interface components {
              * @enum {string}
              */
             kind: "gotcha" | "convention" | "howto";
+        };
+        EditSkillProposalDto: {
+            /** @description Edit number displayed to the reviewer */
+            edit: number;
+            instructions: string;
+        };
+        DecideSkillProposalDto: {
+            /** @description Edit number displayed to the reviewer */
+            edit: number;
+            /** @enum {string} */
+            decision: "approve" | "reject";
+        };
+        CurateSkillDto: {
+            /**
+             * Format: date-time
+             * @description Current revision displayed to the reviewer
+             */
+            baseRevision: string;
+            /** @enum {string} */
+            action: "keep" | "pin" | "unpin" | "archive" | "restore" | "opt-in" | "opt-out";
+        };
+        RollbackSkillDto: {
+            /**
+             * Format: date-time
+             * @description Current revision displayed to the reviewer
+             */
+            baseRevision: string;
+            /** Format: uuid */
+            revisionId: string;
         };
         ApiErrorResponse: {
             /**
@@ -14119,6 +14320,7 @@ export interface components {
             mode: components["schemas"]["AgentMemoryMode"];
             personal: components["schemas"]["AgentMemoryMode"];
             project: components["schemas"]["AgentMemoryMode"];
+            skillLearning: components["schemas"]["SkillLearningMode"];
         };
         AgentOutcomeGroup: {
             source: components["schemas"]["AgentOutcomeSource"];
@@ -14551,8 +14753,10 @@ export interface components {
             externalAiActions: components["schemas"]["AiSettingsSource"];
         };
         /** @enum {string} */
-        AiSkillSource: "manual" | "repo";
+        AiSkillSource: "manual" | "repo" | "generated";
         AiSkillSummary: {
+            curation?: components["schemas"]["SkillCuration"];
+            ownerId?: string;
             projectId: string | null;
             id: string;
             workspaceId: string;
@@ -14608,7 +14812,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        AiUsageOperation: "ask" | "chat" | "chat-stream" | "review" | "suggest" | "glossary" | "import" | "workflow" | "route" | "agent" | "connector" | "codebase" | "wiki" | "changelog" | "chat-capture" | "component-draft" | "lint" | "audit" | "note-audit" | "contradiction" | "community" | "harvest" | "citation_check" | "coach" | "memory-extract" | "memory-recall" | "memory-reflect" | "memory-mental-model" | "memory-consolidate" | "memory-consolidate-screen" | "extraction" | "public_ask" | "test-suite" | "test-fixture-ranking" | "transcription" | "speaker-match" | "memo" | "memo-triage" | "source-recipe" | "source-judge" | "blueprint-derive" | "blueprint-generate" | "blueprint-interview" | "purpose-interview" | "configurator";
+        AiUsageOperation: "ask" | "chat" | "chat-stream" | "review" | "suggest" | "glossary" | "import" | "workflow" | "route" | "agent" | "connector" | "codebase" | "wiki" | "changelog" | "chat-capture" | "component-draft" | "lint" | "audit" | "note-audit" | "contradiction" | "community" | "harvest" | "citation_check" | "coach" | "memory-extract" | "memory-recall" | "memory-reflect" | "skill-review" | "memory-mental-model" | "memory-consolidate" | "memory-consolidate-screen" | "extraction" | "public_ask" | "test-suite" | "test-fixture-ranking" | "transcription" | "speaker-match" | "memo" | "memo-triage" | "source-recipe" | "source-judge" | "blueprint-derive" | "blueprint-generate" | "blueprint-interview" | "purpose-interview" | "configurator";
         AiUsageResponse: {
             from: string;
             to: string;
@@ -17366,6 +17570,7 @@ export interface components {
             nextCursor: string | null;
             thread: components["schemas"]["AssistantThreadSummary"];
             messages: components["schemas"]["AssistantMessageInfo"][];
+            earlierSources?: components["schemas"]["AssistantSource"][];
             context: components["schemas"]["AssistantThreadContext"] | null;
         };
         GetStyleguideResponse: {
@@ -18224,6 +18429,9 @@ export interface components {
         ListSessionsResponse: {
             sessions: components["schemas"]["SessionView"][];
         };
+        ListSkillProposalsResponse: {
+            proposals: components["schemas"]["SkillProposalSummary"][];
+        };
         ListSourcePoliciesResponse: {
             policies: components["schemas"]["SourcePolicy"][];
             webAccess: components["schemas"]["WebAccessSettings"];
@@ -18312,12 +18520,21 @@ export interface components {
             authMode: "none" | "api-key";
             oauth: boolean;
             version: string;
+            memory?: components["schemas"]["McpMemoryAccess"];
             tools: components["schemas"]["McpToolSummary"][];
             notOffered: {
                 toolset: components["schemas"]["McpToolset"];
                 reason: components["schemas"]["McpToolsetOffReason"];
             }[];
             skill: components["schemas"]["McpSkillStamp"];
+        };
+        McpMemoryAccess: {
+            workspaceId: string | null;
+            scope: components["schemas"]["ApiKeyScope"] | null;
+            mcpOnly: boolean;
+            access: components["schemas"]["ApiKeyScope"] | null;
+            reason: components["schemas"]["McpToolsetOffReason"] | null;
+            auto: boolean;
         };
         McpSkillStamp: {
             stamp: string;
@@ -18332,7 +18549,7 @@ export interface components {
         /** @enum {string} */
         McpToolset: "core" | "authoring" | "quality" | "review" | "graph" | "conflicts" | "captures" | "memory" | "qa" | "api-reference" | "code" | "connectors" | "workflows" | "agents" | "insights" | "memos" | "notes" | "sharing" | "embeds" | "chat" | "projects" | "drafts";
         /** @enum {string} */
-        McpToolsetOffReason: "section-off" | "key-toolsets" | "person-off";
+        McpToolsetOffReason: "section-off" | "key-toolsets" | "person-off" | "workspace-required" | "workspace-access" | "unknown";
         MePermissionsResponse: {
             "platform:admin": boolean;
             "workspace:create": boolean;
@@ -18779,6 +18996,16 @@ export interface components {
             itemsCount: number;
             async: boolean;
             operationId: string | null;
+        };
+        MemorySessionBank: {
+            bankId: string;
+            id: string | null;
+            projectId: string | null;
+        };
+        MemorySessionResponse: {
+            workspaceId: string;
+            personal: components["schemas"]["MemorySessionBank"];
+            project: components["schemas"]["MemorySessionBank"] | null;
         };
         /** @enum {string} */
         MemoryTagsMatch: "any" | "all" | "any_strict" | "all_strict" | "exact";
@@ -20583,6 +20810,62 @@ export interface components {
             secret: string;
             setAt: string;
         };
+        /** @enum {string} */
+        SkillCuration: "active" | "stale" | "regression" | "overlap" | "pinned" | "archived";
+        SkillHistoryResponse: {
+            canCurate: boolean;
+            curation: components["schemas"]["SkillCuration"];
+            overlapWith: string | null;
+            autoArchive: boolean | null;
+            usage: components["schemas"]["SkillUsage"];
+            currentRevision: string;
+            canRollback: boolean;
+            revisions: components["schemas"]["SkillRevisionSummary"][];
+        };
+        /** @enum {string} */
+        SkillLearningMode: "off" | "propose" | "auto";
+        SkillProposalSummary: {
+            id: string;
+            operationId: string;
+            /** @enum {string} */
+            action: "create" | "patch";
+            ownerId: string | null;
+            projectId: string | null;
+            createdBy: string;
+            agentKey: string;
+            createdAt: string;
+            name: string;
+            targetId: string | null;
+            baseRevision: string | null;
+            before: string | null;
+            instructions: string;
+            rationale: string;
+            bankId: string;
+            evidenceIds: string[];
+            mode: components["schemas"]["SkillLearningMode"];
+            canReview: boolean;
+            canApprove: boolean;
+            stale: boolean;
+            edit: number;
+            editedBy: string | null;
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected" | "auto";
+            decidedBy: string | null;
+            decidedAt: string | null;
+            skillId: string | null;
+        };
+        SkillRevisionSummary: {
+            usage: components["schemas"]["SkillUsage"];
+            id: string;
+            revision: string;
+            instructions: string;
+            /** @enum {string} */
+            action: "base" | "approved" | "auto" | "rollback" | "archive" | "auto-archive" | "restore";
+            actorId: string | null;
+            agentKey: string | null;
+            proposalId: string | null;
+            restoredFrom: string | null;
+        };
         SkillStackResponse: {
             version: number;
             dir: string;
@@ -20591,6 +20874,14 @@ export interface components {
                 content: string;
                 toolset: components["schemas"]["McpToolset"];
             }[];
+        };
+        SkillUsage: {
+            uses: number;
+            lastUsed: string | null;
+            accepted: number;
+            failed: number;
+            unknown: number;
+            corrections: number;
         };
         /** @enum {string} */
         SourceCheckFailure: "no-content" | "landmark" | "words" | "headings" | "unsupported" | "spec-invalid";
@@ -21009,6 +21300,7 @@ export interface components {
             removed: number;
             thread: components["schemas"]["AssistantThreadSummary"];
             messages: components["schemas"]["AssistantMessageInfo"][];
+            earlierSources?: components["schemas"]["AssistantSource"][];
             context: components["schemas"]["AssistantThreadContext"] | null;
         };
         TrustWeights: {
@@ -52355,6 +52647,98 @@ export interface operations {
             };
         };
     };
+    MemoryApiController_session: {
+        parameters: {
+            query: {
+                workspaceId: string;
+                /** @description Personal agent key, external when omitted */
+                agentKey?: string;
+                /** @description Explicit project takes precedence over repo */
+                projectId?: string;
+                /** @description Repository remote without credentials */
+                repo?: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemorySessionResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    MemoryApiController_retainSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemorySessionRetainDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryRetainResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     MemoryWebController_list: {
         parameters: {
             query: {
@@ -54203,6 +54587,274 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CaptureResult"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_listSkillProposals: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSkillProposalsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_editSkillProposal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditSkillProposalDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillProposalSummary"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_decideSkillProposal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideSkillProposalDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillProposalSummary"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_skillHistory: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillHistoryResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_curateSkill: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CurateSkillDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillHistoryResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillProposalsController_rollbackSkill: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollbackSkillDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillHistoryResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

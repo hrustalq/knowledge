@@ -3186,6 +3186,99 @@
     "forExample": "For example",
     "adminCanAdd": "A workspace admin can add one.",
     "adminCanConnect": "A workspace admin can connect one.",
+    "learning": {
+      "roster": "All skills",
+      "proposals": "Proposals",
+      "settings": "Skill learning",
+      "agent": "Agent",
+      "generated": "Learned",
+      "personal": "Only you",
+      "project": "Project · {name}",
+      "workspace": "Entire workspace",
+      "policy": "Admins set learning for each agent. This leaves memory hooks and retention unchanged. External sessions also need your consent.",
+      "readOnly": "You can read this proposal but cannot decide it.",
+      "adminOnly": "Only workspace admins can change these settings.",
+      "memoryOff": "Memory is off in this workspace. Learning is paused.",
+      "disabled": "This agent is disabled. Learning is paused.",
+      "noPersonal": "Personal memory is off. The agent cannot learn personal skills.",
+      "noProject": "Project memory is off. The agent cannot learn from project runs.",
+      "mode": {
+        "off": "Off",
+        "propose": "Propose",
+        "auto": "Automatic"
+      },
+      "explain": {
+        "off": "Stop new proposals and approvals. Existing skills stay active.",
+        "propose": "Review each change before it takes effect. Owners approve personal skills. Admins approve shared skills.",
+        "auto": "The agent can create and update learned skills for one person automatically. Shared changes and edited drafts still need approval."
+      },
+      "pending": "Awaiting review",
+      "recent": "Recent decisions",
+      "empty": "No proposals to review. Check Skill learning to see how agents can suggest changes.",
+      "status": {
+        "auto": "Applied automatically",
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "base": "Original instructions",
+        "archive": "Archived",
+        "auto-archive": "Archived automatically",
+        "restore": "Reactivated",
+        "rollback": "Restored"
+      },
+      "review": "Review",
+      "reject": "Reject",
+      "approve": "Approve",
+      "done": {
+        "edit": "Draft saved for review",
+        "approve": "Skill approved",
+        "reject": "Proposal rejected"
+      },
+      "gone": "This proposal is no longer available.",
+      "conflict": "The change couldn’t be applied. Review the latest version and permissions before trying again.",
+      "stale": "The target skill has changed. Reject this proposal and wait for one based on the latest version.",
+      "outdated": "Outdated",
+      "blocked": "Approval is unavailable. The learning policy or access to the source has changed.",
+      "create": "New instructions",
+      "patch": "Proposed replacement",
+      "reference": "This creates a personal skill with the new text. The shared skill stays unchanged.",
+      "base": "Based on the version from {date}",
+      "evidence": "Supporting memories",
+      "draft": "Proposed instructions",
+      "history": "History",
+      "flag": {
+        "stale": "Inactive",
+        "regression": "Fewer accepted outcomes",
+        "overlap": "Similar steps",
+        "pinned": "Pinned",
+        "archived": "Archived"
+      },
+      "reason": {
+        "stale": "No recorded use for 90 days. Keep this version or archive it to stop loading it.",
+        "regression": "Acceptance fell by at least 20 percentage points from the previous version. Compare the outcomes below.",
+        "overlap": "At least 80% of steps match {name}. Consider combining the instructions and archiving the duplicate.",
+        "pinned": "Pinned skills skip automatic changes and review reminders.",
+        "archived": "This skill is hidden from chat, agent runs and connected clients. Reactivate it to use the same instructions again."
+      },
+      "actions": {
+        "keep": "Keep for 90 days",
+        "pin": "Pin",
+        "unpin": "Unpin",
+        "archive": "Archive",
+        "restore": "Reactivate",
+        "opt-in": "Auto-archive after 90 inactive days",
+        "opt-out": "Turn off auto-archive"
+      },
+      "unused": "No recorded uses for this version",
+      "usage": "Uses {uses} · Accepted {accepted} · Failed {failed} · Unknown {unknown} · Corrections {corrections}",
+      "lastUsed": "Last used {date}",
+      "peer": "another skill",
+      "historyOf": "Version history for {name}",
+      "restoreHint": "Open a version to preview it. Restoring adds a new version and keeps the full history.",
+      "current": "Current",
+      "restore": "Restore this version",
+      "restored": "Instructions restored as a new version",
+      "noVersions": "No saved versions yet. The first accepted change also saves the original instructions."
+    },
     "skills": {
       "new": "New skill",
       "edit": "Edit skill",
@@ -5507,11 +5600,11 @@
           "modes": {
             "nudge": {
               "label": "Nudge",
-              "hint": "At session start the agent is reminded to recall and retain; nothing is sent until it asks."
+              "hint": "Remind the agent to check available memory tools at session start. Nothing is saved automatically."
             },
             "auto": {
               "label": "Auto",
-              "hint": "Session start injects recalled memories and session end retains a short digest."
+              "hint": "Recall personal and available project memory at session start. Stop saves recent messages to your private bank. Only you can read them."
             },
             "off": {
               "label": "Off",
@@ -5520,13 +5613,13 @@
           },
           "reasons": {
             "no-harness": "Memory hooks install for Claude Code, Antigravity and Codex only.",
-            "unpinned": "Memory hooks need a key pinned to one workspace: pick one workspace above.",
-            "not-offered": "This account is not offered the memory tools.",
-            "key-scope": "Memory hooks need a read & write key: pick Read & write in the key step.",
-            "key-limited": "Memory hooks call the REST API, so the key cannot be limited to MCP toolsets."
-          },
-          "bankLegend": "Memory bank",
-          "bankDefault": "default"
+            "unpinned": "Use a key pinned to one workspace. Choose Workspace or Project before creating the key.",
+            "not-offered": "Check that memory is enabled in this workspace and included in the key’s MCP toolsets.",
+            "key-scope": "Auto needs editor access and a capture or write key. Read-only keys can use Nudge.",
+            "key-limited": "This key only allows MCP. Auto uses REST and needs a key without toolset limits.",
+            "unknown": "Key access is unknown. Run knowledge doctor with the CLI key, then knowledge install to refresh the skill.",
+            "loading": "Checking memory access…"
+          }
         }
       },
       "configure": {
@@ -5618,7 +5711,7 @@
           },
           {
             "q": "Why are memory hooks off?",
-            "a": "They need one workspace pinned to the key, a read & write key, and a tool that supports hooks. The reason is shown beside the choice."
+            "a": "Nudge uses MCP. Auto also needs REST access and a key that can retain memories. After changing keys, run knowledge doctor and knowledge install, then restart the session."
           }
         ],
         "configure": [
@@ -5664,7 +5757,7 @@
           },
           {
             "q": "What is the default project for?",
-            "a": "Captures and memory filing record it in the CLI profile, so a proposal lands in that project without naming it each time."
+            "a": "The CLI uses it for capture proposals and project recall. Automatic saves remain private."
           }
         ],
         "scopes": [
@@ -5857,7 +5950,7 @@
       },
       "knowledge": {
         "title": "How far should it reach?",
-        "hint": "A workspace or project scope pins the API key there and gives the CLI a default project for captures and memory filing.",
+        "hint": "Choose a workspace to pin the key. A default project can also supply context for sessions.",
         "legend": "Knowledge scope",
         "options": {
           "all": {
@@ -5870,7 +5963,7 @@
           },
           "project": {
             "label": "One workspace and a project",
-            "hint": "Also stores a default project for capture and memory filing."
+            "hint": "Use this project for capture proposals and memory recall. Automatic saves stay private."
           }
         },
         "workspaceLabel": "Workspace",
@@ -5880,7 +5973,7 @@
         "needsWorkspace": "Pick a workspace to continue.",
         "needsProject": "Pick a project to continue.",
         "noteWorkspace": "The key is pinned to {workspace}.",
-        "noteProject": "The key is pinned to {workspace}; {project} is the default project for capture and memory filing."
+        "noteProject": "The key is pinned to {workspace}. The default project for capture and recall is {project}."
       },
       "scopes": {
         "title": "Where does each piece go?",
@@ -6098,6 +6191,9 @@
       "offReason": {
         "section-off": "Not offered: this section is switched off.",
         "key-toolsets": "Not offered: outside this key's toolsets.",
+        "workspace-required": "For direct bank access, choose one workspace in Connect and create a key pinned to it. Run knowledge install to refresh the skill.",
+        "workspace-access": "Ask a workspace admin for viewer access.",
+        "unknown": "Could not check access. Retry with knowledge doctor.",
         "person-off": "Not offered: this is turned off for you."
       },
       "offHereHint": "Switched off in this workspace; offered because another workspace you reach has it on. Calls here are refused.",

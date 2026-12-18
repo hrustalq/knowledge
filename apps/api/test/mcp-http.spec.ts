@@ -16,7 +16,7 @@ import { DEV_PRINCIPAL, type Principal } from '../src/auth/principal.js';
 import { GraphQueryService } from '../src/graph/graph-query.service.js';
 import { McpService, type McpExtras } from '../src/mcp/mcp.service.js';
 import type { AgentLearning } from '@prisma/client';
-import { CAPTURE_TOOLS, FEATURE_TOOLS, MCP_INSTRUCTIONS, WRITE_TOOLS, authoringOf, instructionsFor, mcpInstructions, settleTools, toolsetsNotOffered } from '../src/mcp/mcp-tools.js';
+import { CAPTURE_TOOLS, FEATURE_TOOLS, MCP_INSTRUCTIONS, WRITE_TOOLS, authoringOf, instructionsFor, mcpInstructions, memoryFor, settleTools, toolsetsNotOffered } from '../src/mcp/mcp-tools.js';
 import { choosePromptLearnings } from '../src/ai/agent-learnings.service.js';
 import { STACK_MARKER, renderSkill, renderSkillStack, renderSkillStackInstaller, skillStamp, stackToolsets, type McpWhoami } from '../src/mcp/skill.js';
 import { CAPTURE_KIT_VERSION } from '../src/mcp/capture-kit.js';
@@ -243,7 +243,11 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
   };
   const config = { get: (key: string) => ({ AUTH_MODE: 'api-key', API_PUBLIC_URL: 'https://kb.example.com/api', WEB_BASE_URL: 'http://localhost:5173' })[key] };
   const deps = {
-    prisma: {},
+    prisma: {
+      workspaceMember: { findMany: vi.fn(async () => [{ workspaceId: WS_A, role: 'editor' }]) },
+      workspace: { findMany: vi.fn(async () => [{ id: WS_A, name: 'Eng' }]) },
+      workspaceSettings: { findMany: vi.fn(async () => []) },
+    },
     storage: {},
     documents,
     compare: {},
@@ -277,7 +281,7 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     history: {},
     ingestionAdmin: {},
     workflows: {},
-    projects: {},
+    projects: { list: vi.fn(async () => ({ projects: [] })) },
     connectors: {},
     workItems: {},
     connectorProducer: { enqueue: vi.fn(async () => undefined) },
@@ -467,10 +471,11 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     }),
     bank: vi.fn(async (_caller: unknown, bankId: string) => ({ id: MEMORY_BANK_ROW, bankId, workspaceId: WS_A, projectId: null, ownerId: null })),
   };
+  const memoryRuntime = { sessionBank: vi.fn(async () => ({ id: MEMORY_BANK_ROW, bankId: 'agent:external:user:alice' })) };
   const memoryIntake = {
-    retain: vi.fn(async (_c: unknown, bankId: string, req: { async?: boolean; items: unknown[] }) => ({
+    retain: vi.fn(async (_c: unknown, bankId: string | object, req: { async?: boolean; items: unknown[] }) => ({
       success: true,
-      bank_id: bankId,
+      bank_id: typeof bankId === 'string' ? bankId : 'agent:external:user:alice',
       items_count: req.items.length,
       async: req.async === true,
       operation_id: req.async === true ? 'op-1' : undefined,
@@ -508,6 +513,7 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
       noteSearch,
       memoryAccess,
       memoryIntake,
+      memoryRuntime,
       memoryRecall,
       memoryReflect,
       memoryRate,
@@ -524,6 +530,7 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     noteSearch,
     memoryAccess,
     memoryIntake,
+    memoryRuntime,
     memoryRecall,
     memoryReflect,
     memoryRate,
@@ -549,6 +556,7 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     analyticsQuery: deps.analyticsQuery,
     chatSearch: deps.chatSearch,
     features: deps.features,
+    members: deps.prisma.workspaceMember.findMany,
   };
 }
 
@@ -779,7 +787,7 @@ describe('McpService over a principal', () => {
       const features = new FeaturesService(prisma as never, { get: () => true } as never, { record: async () => {} } as never);
       Object.assign(s.mcp as unknown as { prisma: object; features: object }, { prisma, features });
       const offered = async (principal: Principal) =>
-        s.mcp.toolsFor(principal, { drafts: fakeDrafts(), offSections: await s.mcp.sectionsOffFor(principal) }).map((t) => t.name);
+        s.mcp.toolsFor(principal, { drafts: fakeDrafts(), ...(await s.mcp.discoveryFor(principal)) }).map((t) => t.name);
       return { ...s, offered, findSettings };
     }
     const write = (workspaceId: string | null, extra: Partial<Principal> = {}) => keyPrincipal({ id: 'k', scope: 'write', workspaceId }, extra);
@@ -799,7 +807,7 @@ describe('McpService over a principal', () => {
 
       const overview = vi.fn();
       Object.assign(mcp as unknown as { testSuites: object }, { testSuites: { overview } });
-      const client = await connect(mcp, principal, { offSections: await mcp.sectionsOffFor(principal) });
+      const client = await connect(mcp, principal, await mcp.discoveryFor(principal));
       const refused = await client.callTool({ name: 'knowledge_qa_overview', arguments: { workspaceId: WS_B } });
       expect(refused.isError).toBe(true);
       expect(JSON.stringify(refused.content)).toContain('"statusCode\\":404');
@@ -849,7 +857,7 @@ describe('McpService over a principal', () => {
     svc.search.search.mockResolvedValueOnce({ results: [hit('a', 'a1'), hit('b', 'b1'), hit('a', 'a2')] } as never);
     const client = await connect(svc.mcp, keyPrincipal({ id: 'k', scope: 'read', workspaceId: null }));
     const res = await client.callTool({ name: 'knowledge_search', arguments: { workspaceId: WS_A, query: 'deploy' } });
-    expect(svc.search.search).toHaveBeenCalledWith(expect.objectContaining({ limit: 8 }), expect.anything(), expect.anything());
+    expect(svc.search.search).toHaveBeenCalledWith(expect.objectContaining({ limit: 8, preferExactTitle: true }), expect.anything(), expect.anything());
     const body = readPageText((res.content as { text: string }[])[0]!.text) as { results: { chunkId: string }[] };
     expect(body.results.map((r) => r.chunkId)).toEqual(['a1', 'b1']);
   });
@@ -900,7 +908,7 @@ describe('McpService over a principal', () => {
 
   it('offers a capture key the reads and nothing that writes, merges, approves or syncs (#73)', async () => {
     const { mcp } = service(accessWith('editor'));
-    const agent = await connect(mcp, keyPrincipal({ id: 'k', scope: 'capture', workspaceId: null }));
+    const agent = await connect(mcp, keyPrincipal({ id: 'k', scope: 'capture', workspaceId: WS_A }));
     const offered = (await agent.listTools()).tools.map((t) => t.name);
     expect(offered).toContain('knowledge_search');
     for (const name of WRITE_TOOLS) if (!CAPTURE_TOOLS.has(name)) expect(offered).not.toContain(name);
@@ -915,7 +923,7 @@ describe('McpService over a principal', () => {
     ]) {
       expect(offered).not.toContain(name);
     }
-    const reader = await connect(mcp, keyPrincipal({ id: 'k', scope: 'read', workspaceId: null }));
+    const reader = await connect(mcp, keyPrincipal({ id: 'k', scope: 'read', workspaceId: WS_A }));
     const read = (await reader.listTools()).tools.map((t) => t.name);
     for (const name of CAPTURE_TOOLS) expect(read).not.toContain(name);
     // The reads (find_similar and list_captures among them) plus the five capture tools, nothing else.
@@ -1266,6 +1274,23 @@ describe('McpService over a principal', () => {
     const refused = await outsiderClient.callTool({ name: 'knowledge_request_access', arguments: { documentId: doc, level: 'view' } });
     expect(refused.isError).toBe(true);
     expect(outsider.accessRequests.create).not.toHaveBeenCalled();
+  });
+
+  it('withholds skill tools and guidance without agents and checks workspace access before reading skills', async () => {
+    const { mcp } = service(accessWith('viewer'));
+    const activeSkills = vi.fn(async () => []);
+    Object.assign(mcp, { skills: { activeSkills } });
+    const key = { id: 'k', scope: 'read' as const, workspaceId: WS_A };
+    const limited = keyPrincipal({ ...key, toolsets: ['core'] });
+    expect(instructionsFor(limited)).not.toMatch(/knowledge_(list_skills|load_skill)/);
+    const client = await connect(mcp, limited);
+    const args = { id: FLOW_PAGE, version: new Date().toISOString() };
+    expect((await client.listTools()).tools.map(t => t.name)).not.toContain('knowledge_list_skills');
+    expect((await client.callTool({ name: 'knowledge_load_skill', arguments: { workspaceId: WS_A, ...args } })).isError).toBe(true);
+    const viewer = await connect(mcp, keyPrincipal(key));
+    expect((await viewer.callTool({ name: 'knowledge_list_skills', arguments: { workspaceId: WS_B } })).isError).toBe(true);
+    expect((await viewer.callTool({ name: 'knowledge_load_skill', arguments: { workspaceId: WS_B, ...args } })).isError).toBe(true);
+    expect(activeSkills).not.toHaveBeenCalled();
   });
 
   it('learnings: a read-only key lists them; proposing is an editor write that can only propose (#70)', async () => {
@@ -1759,8 +1784,9 @@ describe('renderSkill', () => {
   const skillInputFor = (scope: 'write' | 'read' | 'capture', offSections: McpExtras['offSections'] = []) => ({
     ...base,
     git: true,
-    whoami: { ...base.whoami, apiKey: { scope, workspaceId: null, projectIds: null } },
-    tools: service(accessWith('admin')).mcp.toolsFor(keyPrincipal({ id: 'k', scope, workspaceId: null }), { drafts: fakeDrafts(), offSections }),
+    whoami: { ...base.whoami, apiKey: { scope, workspaceId: WS_A, projectIds: null } },
+    memory: memoryFor(keyPrincipal({ id: 'k', scope, workspaceId: WS_A }), offSections),
+    tools: service(accessWith('admin')).mcp.toolsFor(keyPrincipal({ id: 'k', scope, workspaceId: WS_A }), { drafts: fakeDrafts(), offSections }),
   });
 
   describe('the content stamp (#1349)', () => {
@@ -2557,7 +2583,7 @@ describe('a key limited to toolsets (#945)', () => {
 
   it('GET /v1/mcp/connection names the toolsets not offered and why', async () => {
     const { mcp } = service(accessWith('editor'));
-    vi.spyOn(mcp, 'sectionsOffFor').mockResolvedValue(['qa']);
+    vi.spyOn(mcp.features, 'offEverywhere').mockResolvedValue(['qa']);
     vi.spyOn(mcp, 'whoami').mockResolvedValue({ userId: 'u', email: 'a@example.com', displayName: 'Ada', mode: 'api-key', apiKey: null, workspaces: [] });
     const controller = new McpController(mcp, { get: () => 'api-key' } as never, fakeDrafts(false) as never);
     const info = await controller.connection(limited('write', ['core', 'graph', 'qa']));
@@ -2568,7 +2594,7 @@ describe('a key limited to toolsets (#945)', () => {
     // #1349: the stamp the skill route would carry for the same caller.
     expect(await mcp.skillFor(limited('write', ['core', 'graph', 'qa']), undefined, { offSections: ['qa'] })).toContain(`stamp \`${info.skill.stamp}\``);
     expect(info.skill.kitVersion).toBe(CAPTURE_KIT_VERSION);
-    expect((await controller.connection(keyPrincipal({ id: 'k', scope: 'read', workspaceId: null }))).notOffered).toEqual([{ toolset: 'qa', reason: 'section-off' }]);
+    expect((await controller.connection(keyPrincipal({ id: 'k', scope: 'read', workspaceId: null }))).notOffered).toEqual(expect.arrayContaining([{ toolset: 'qa', reason: 'section-off' }, { toolset: 'memory', reason: 'workspace-required' }]));
   });
 
   it('is MCP-only: refused wherever a bearer is resolved, unless the route is the MCP endpoint', async () => {
@@ -2668,7 +2694,7 @@ describe('server instructions follow the offer (#945)', () => {
   });
 
   it('sends a write key with nothing switched off the whole text, and a read key no write flow', () => {
-    expect(instructionsFor(key('write'))).toBe(MCP_INSTRUCTIONS);
+    expect(instructionsFor(keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A }))).toBe(MCP_INSTRUCTIONS);
     const read = instructionsFor(key('read'));
     expect(read).not.toMatch(/knowledge_feedback|knowledge_create_branch|knowledge_capture_decision|needs_input/);
     expect(read).toContain('Prefer verified pages; say so when you rely on an outdated, expired or edited one.\n');
@@ -2897,9 +2923,9 @@ describe('the offered tool set (#822)', () => {
 
   it.each([
     ['the stdio principal', DEV_PRINCIPAL],
-    ['a write key', keyPrincipal({ id: 'k', scope: 'write', workspaceId: null })],
-    ['a capture key', keyPrincipal({ id: 'k', scope: 'capture', workspaceId: null })],
-    ['a read key', keyPrincipal({ id: 'k', scope: 'read', workspaceId: null })],
+    ['a write key', keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A })],
+    ['a capture key', keyPrincipal({ id: 'k', scope: 'capture', workspaceId: WS_A })],
+    ['a read key', keyPrincipal({ id: 'k', scope: 'read', workspaceId: WS_A })],
   ])('%s', async (_who, principal) => {
     const client = await connect(service(accessWith('admin')).mcp, principal, { drafts: fakeDrafts() });
     const { tools } = await client.listTools();
@@ -3387,6 +3413,79 @@ describe('the memory toolset (#1764)', () => {
   const READ_TOOLS = ['knowledge_recall_memory', 'knowledge_reflect_memory', 'knowledge_list_memories'];
   const ALL_TOOLS = ['knowledge_retain_memory', ...READ_TOOLS, 'knowledge_forget_memory'];
 
+  it.each(['read', 'write'] as const)('withholds bank calls for an unpinned %s key while preserving context and development access', async (scope) => {
+    const s = service(accessWith('editor'));
+    const unpinned = keyPrincipal({ id: 'secret-key-id', scope, workspaceId: null });
+    const { client, close } = await overHttp(s.mcp, unpinned);
+    try {
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      expect(names).toContain('knowledge_context');
+      expect(names.filter((n) => ALL_TOOLS.includes(n))).toEqual([]);
+      const who = JSON.parse(textOf(await client.callTool({ name: 'knowledge_whoami', arguments: {} })));
+      expect(who.toolsets).not.toContain('memory');
+      expect(who.memory).toMatchObject({ access: null, reason: 'workspace-required', auto: false });
+      expect(JSON.stringify(who)).not.toContain('secret-key-id');
+      expect(client.getInstructions()).toContain('pinned');
+      const skill = await s.mcp.skillFor(unpinned);
+      expect(skill).toContain('knowledge install');
+      expect(skill).not.toContain('knowledge_recall_memory');
+      expect((await client.callTool({ name: 'knowledge_list_memories', arguments: { workspaceId: WS_A } })).isError).toBe(true);
+      expect(s.memoryAccess.caller).not.toHaveBeenCalled();
+      expect(s.memoryWeb.memories).not.toHaveBeenCalled();
+      expect(s.memoryIntake.retain).not.toHaveBeenCalled();
+    } finally {
+      await close();
+    }
+    const dev = await connect(s.mcp, DEV_PRINCIPAL);
+    expect((await dev.callTool({ name: 'knowledge_list_memories', arguments: { workspaceId: WS_A } })).isError).toBeFalsy();
+    expect(s.memoryAccess.caller).toHaveBeenCalledWith(DEV_PRINCIPAL, WS_A, 'viewer', {});
+  });
+
+  it.each([
+    [read(), 'read', false],
+    [capture(), 'capture', true],
+    [write(), 'write', true],
+    [keyPrincipal({ id: 'k', scope: 'capture', workspaceId: WS_A, toolsets: ['core', 'memory'] }), 'capture', false],
+    [keyPrincipal({ id: 'k', scope: 'write', workspaceId: WS_A, toolsets: ['core'] }), null, false],
+  ] as const)('reports direct access and automatic hooks separately for %j', async (principal, access, auto) => {
+    const s = service(accessWith('editor'));
+    const info = await new McpController(s.mcp, { get: () => 'api-key' } as never, fakeDrafts(false) as never).connection(principal);
+    expect(info.memory).toMatchObject({ workspaceId: WS_A, access, auto });
+    expect(info.tools.some((t) => t.name === 'knowledge_retain_memory')).toBe(access === 'write' || access === 'capture');
+    const skill = await s.mcp.skillFor(principal);
+    expect(skill.includes('knowledge install --memory auto')).toBe(auto);
+    expect(skill.includes('knowledge_recall_memory')).toBe(!!access);
+    expect(s.memoryAccess.caller).not.toHaveBeenCalled();
+    expect(s.memoryIntake.retain).not.toHaveBeenCalled();
+    expect(s.memoryWeb.deleteUnit).not.toHaveBeenCalled();
+  });
+
+  it('refreshes listings, whoami and the skill stamp when the pinned workspace changes after setup', async () => {
+    const s = service(accessWith('editor'));
+    const { client, close } = await overHttp(s.mcp, write());
+    try {
+      const who = async () => JSON.parse(textOf(await client.callTool({ name: 'knowledge_whoami', arguments: {} })));
+      const names = async () => (await client.listTools()).tools.map((t) => t.name);
+      expect(await names()).toContain('knowledge_retain_memory');
+      const before = await who();
+      expect(before.memory.auto).toBe(true);
+      s.members.mockResolvedValue([{ workspaceId: WS_A, role: 'viewer' }]);
+      expect(await names()).not.toContain('knowledge_retain_memory');
+      expect((await who()).memory).toMatchObject({ access: 'read', auto: false });
+      s.features.offEverywhere.mockResolvedValue(['memory']);
+      expect(await names()).not.toContain('knowledge_list_memories');
+      const after = await who();
+      expect(after.toolsets).not.toContain('memory');
+      expect(after.memory).toMatchObject({ reason: 'section-off', auto: false });
+      expect(after.skill.stamp).not.toEqual(before.skill.stamp);
+      s.memoryAccess.caller.mockRejectedValueOnce(new NotFoundException('Memory disabled'));
+      expect((await client.callTool({ name: 'knowledge_list_memories', arguments: {} })).isError).toBe(true);
+      expect(s.memoryWeb.memories).not.toHaveBeenCalled();
+    } finally {
+      await close();
+    }
+  });
+
   it('offers the reads to a read key, the retain to a capture key, and the forget only to an editor’s key', async () => {
     const asRead = (await (await connect(service(accessWith('editor')).mcp, read())).listTools()).tools;
     for (const name of READ_TOOLS) expect(asRead.map((t) => t.name), name).toContain(name);
@@ -3471,9 +3570,24 @@ describe('the memory toolset (#1764)', () => {
       { items: [{ content: 'Alice works at Google', tags: ['user:a'], context: 'chat', document_id: 'src-1' }], async: true },
     );
 
-    // No bankId names the default bank; a sync retain answers its status.
+    // No bankId requests an owner-only session retain.
     await client.callTool({ name: 'knowledge_retain_memory', arguments: { items: [{ content: 'x' }] } });
-    expect(s.memoryIntake.retain).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceId: WS_A }), 'default', { items: [{ content: 'x' }] });
+    expect(s.memoryIntake.retain).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceId: WS_A }), expect.objectContaining({ items: [{ content: 'x' }] }), { items: [{ content: 'x' }] });
+  });
+
+  it('defaults to the owner, resolves project reads on request and keeps sharing explicit', async () => {
+    const s = service(accessWith('editor'));
+    const client = await connect(s.mcp, write());
+    for (const project of [false, true]) {
+      const selection = project ? { agentKey: 'codex', projectId: WS_A } : { agentKey: 'codex' };
+      await client.callTool({ name: 'knowledge_recall_memory', arguments: { ...selection, query: 'billing' } });
+      expect(s.memoryRuntime.sessionBank).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining(selection), { project, create: false });
+    }
+    const args = { items: [{ content: 'three retries' }], projectId: WS_A, shareWithProject: true };
+    await client.callTool({ name: 'knowledge_retain_memory', arguments: args });
+    expect(s.memoryIntake.retain).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining(args), { items: args.items });
+    await client.callTool({ name: 'knowledge_retain_memory', arguments: { ...args, bankId: 'default' } });
+    expect(s.memoryIntake.retain).toHaveBeenCalledOnce();
   });
 
   it('recalls and reflects through their services, wrapped as memory text', async () => {

@@ -70,7 +70,7 @@ import { AssistantToolsService, FLOW_TOOLS } from './assistant.tools.js';
 import { toolCallLabel } from './assistant-tool-label.js';
 import { acceptsAnswer, FLOW_TOOL, type ActiveFlow, type DecisionDraft } from './flow-chain.js';
 import { ContextMeter } from './context-meter.js';
-import { chatHistory, historyRoom, recentPages } from './chat-history.js';
+import { chatHistory, paneHistory, recentPages } from './chat-history.js';
 import { AssistantThreadsService } from './assistant-threads.service.js';
 import {
   AgentRegistryService,
@@ -97,6 +97,7 @@ import { wrapUntrusted } from '../common/untrusted.js';
 import { handoffGrounding } from './handoff.js';
 import { handoffTarget, pageWriteTools } from '../agents/agent-capabilities.js';
 import { seenIn } from './web-fetch-target.js';
+import { appliedSkills, turnSignals } from '../memory/session-evidence.js';
 import { MemoryRuntimeService } from '../memory/memory-runtime.service.js';
 import {
   A2uiCompileError,
@@ -438,6 +439,8 @@ interface PreparedTurn {
   level?: string;
   /** False when the answer is visible to a whole chat, whose audience personal and project memories must not enter. */
   memoryEnabled: boolean;
+  skills: ReturnType<typeof appliedSkills>;
+  previousReplyId?: string;
   /**
    * Whether this turn's answer goes to the chat pane, which is what can draw an
    * A2UI surface (docs/features/92). A team-chat turn has no pane: it is never
@@ -446,7 +449,7 @@ interface PreparedTurn {
   paneUi: boolean;
   /**
    * Whether this turn may be copied into the project's shared bank: neither it nor an earlier turn
-   * in its thread recalled the asker's personal bank or carried a draft or attachment
+   * in its thread used a personal skill, recalled the asker's bank or carried a draft or attachment
    * (`assistant_threads.private_context_at`). The runtime adds the audience test.
    */
   shareWithProject: boolean;
@@ -955,7 +958,7 @@ export class AssistantService {
       dto,
       principal,
       input.projectId ?? null,
-      !input.audience,
+      input.audience,
       false,
     );
     if (!opened.enabled)
@@ -1140,7 +1143,7 @@ export class AssistantService {
     dto: PostAssistantMessageDto,
     principal: Principal,
     projectId?: string | null,
-    memoryEnabled = true,
+    audience?: Audience,
     /** False for a team-chat turn: there is no pane to draw a surface in. */
     paneUi = true,
   ): Promise<
@@ -1159,7 +1162,8 @@ export class AssistantService {
       }
   > {
     const thread = await this.threads.getThreadOrThrow(threadId, paneUi ? principal.userId : undefined);
-    const shared = !!thread.shares?.length;
+    // A group bot thread may have no web shares, even when its creator is asking.
+    const shared = !!audience || !!thread.shares?.length;
     if (shared) dto = { ...dto, draft: undefined };
     // A flow answer is checked against the flow rebuilt from the thread
     // (#425) before it is stored: an older form submitted late changes nothing.
@@ -1260,7 +1264,7 @@ export class AssistantService {
       mode,
       principal,
       projectId,
-      memoryEnabled && !shared,
+      !shared,
       level,
       handoff,
       paneUi,
@@ -1329,6 +1333,7 @@ export class AssistantService {
           userId: principal.userId,
           sourceId: assistantMessage.id,
           sourceKind: 'assistant-turn',
+          signals: turnSignals(turn.skills, trace, turn.question, turn.previousReplyId),
           question: turn.question,
           answer: settled.text,
           shareWithProject: turn.shareWithProject,
@@ -2049,10 +2054,19 @@ export class AssistantService {
         })
       : undefined;
     if (agentMemory?.text) grounding.push(agentMemory.text);
+    // A client-selected project only scopes skills. It cannot change memory,
+    // tool access, or override the page or chat binding that grounds this turn.
+    const skillProjectId = projectId ?? (groundingDocumentId ? null : dto.skillProjectId);
+    const skills = await this.skills.forTurn(
+      thread.workspaceId,
+      dto.content,
+      [...(dto.skillIds ?? []), ...agent.skillIds],
+      { scope, projectId: skillProjectId, privateTurn: !shared && thread.createdBy === principal.userId },
+    );
     // Private input taints the thread, not only the turn (#1169): a later
     // answer can repeat what this one was told, from the history it is sent.
     const privateInput =
-      !!agentMemory?.personal || !!draft || attachments.length > 0 || numbers.length > 0;
+      skills.some(s => s.ownerId) || !!agentMemory?.personal || !!draft || attachments.length > 0 || numbers.length > 0;
     if (privateInput && !thread.privateContextAt) {
       await this.prisma.assistantThread.updateMany({
         where: { id: threadId, privateContextAt: null },
@@ -2071,17 +2085,7 @@ export class AssistantService {
     // And whether any group's chat is searchable (#339): one indexed query.
     const chat = await this.tools.chatAvailable(thread.workspaceId);
 
-    // A client-selected project only scopes skills. It cannot change memory,
-    // tool access, or override the page or chat binding that grounds this turn.
-    const skillProjectId = projectId ?? (groundingDocumentId ? null : dto.skillProjectId);
-    const skillPrompt = this.skills.renderPrompt(
-      await this.skills.forTurn(
-        thread.workspaceId,
-        dto.content,
-        [...(dto.skillIds ?? []), ...agent.skillIds],
-        { scope, projectId: skillProjectId },
-      ),
-    );
+    const skillPrompt = this.skills.renderPrompt(skills);
     // The turn's static instructions come from the agent the mode selected
     // (docs/features/20) — Ask mode is the researcher, Agent mode the author.
     // Everything appended below is *grounding*, which is per-turn and stays
@@ -2153,15 +2157,18 @@ export class AssistantService {
         })
       ).prompt;
 
-    const priorTurns = (await this.threads.recentHistory(threadId, 16)).filter(
+    // The provider reads saved history independently of the visible transcript.
+    // Structured answers and external chat keep their existing short window.
+    const extend = paneUi && !dto.answer;
+    const saved = (await this.threads.recentHistory(threadId, extend ? 65 : 16)).filter(
       (m) => m.id !== userMessageId,
     );
-    // A structured answer continues a specific task. A handoff already carries
-    // its own sources, and a group chat must never inherit personal page access.
-    let room = paneUi && !dto.answer
-      ? historyRoom(priorTurns, agent.config.contextLimit,
+    const window = extend
+      ? paneHistory(saved, agent.config.contextLimit,
           system.length + dto.content.length + grounding.reduce((n, block) => n + block.length + 2, 0))
-      : 0;
+      : { priorTurns: saved, room: 0 };
+    const { priorTurns } = window;
+    let room = window.room;
     const recentSources: AssistantAskSource[] = [];
     let guidance = '';
     if (room && !handoff && (!agent.tools.length || agent.tools.includes('read_document'))) {
@@ -2217,7 +2224,7 @@ export class AssistantService {
         memory: agentMemory?.text.length ?? 0,
       }),
       typed: [
-        ...priorTurns.filter((m) => m.role === 'user' && mine(m)).map((m) => m.content),
+        ...priorTurns.slice(-15).filter((m) => m.role === 'user' && mine(m)).map((m) => m.content),
         dto.content,
       ],
       collected: new Map<string, AssistantSource>([
@@ -2259,6 +2266,8 @@ export class AssistantService {
       projectId,
       ...(level ? { level: level.level.key } : {}),
       memoryEnabled,
+      skills: appliedSkills(skills),
+      previousReplyId: priorTurns.findLast(m => m.role === 'assistant')?.id,
       shareWithProject: !privateInput && !thread.privateContextAt,
     };
   }

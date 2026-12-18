@@ -16,8 +16,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SearchService } from '../search/search.service.js';
 import { MemoryRuntimeService } from '../memory/memory-runtime.service.js';
 import { AnalyticsRecorder, type AnalyticsCaller } from '../analytics/analytics.recorder.js';
-import { canSeeProject, type AccessScope } from '../permissions/access-scope.js';
-import { repositorySegments } from '../components/component-match.js';
+import type { AccessScope } from '../permissions/access-scope.js';
+import { visibleMemoryProjects } from '../memory/memory-projects.js';
 import { estimateTokens } from '../ai/ai-usage.service.js';
 import { pageText } from '../common/page-text.js';
 import { readAliases } from '../glossary/glossary.service.js';
@@ -25,9 +25,6 @@ import { projectScope } from '../projects/methodology-scope.js';
 
 /** The MCP tool's name: the answer is measured as that tool renders it. */
 export const CONTEXT_TOOL = 'knowledge_context';
-/** Connector kinds whose `repoUrl` says a repository belongs to a project. */
-const REPO_KINDS = ['codebase', 'markdown-git'];
-
 /**
  * Ticket context (#1193): what the workspace already knows about a ticket, as
  * pointers inside a hard budget. One embedding (the search's) plus SQL, no
@@ -59,7 +56,7 @@ export class ContextService {
         { workspaceId: dto.workspaceId, query: dto.query, groupBy: 'page', limit: CONTEXT_LIMITS.pages + Math.min(exclude.size, 20) },
         scope,
       ),
-      this.projectsFor(dto, scope),
+      visibleMemoryProjects(this.prisma, scope, dto),
     ]);
     const [terms, memories] = await Promise.all([
       this.termsFor(dto.workspaceId, dto.query, projectIds),
@@ -118,33 +115,6 @@ export class ContextService {
       durationMs: Date.now() - startedAt,
     });
     return res;
-  }
-
-  /**
-   * The projects memory comes from: those whose code or docs connector reads
-   * `repo`, plus `projectIds`, kept only when they are this workspace's and
-   * the caller may see them — a restricted project's id is never echoed back.
-   */
-  private async projectsFor(dto: ContextRequest, scope: AccessScope): Promise<string[]> {
-    const wanted = new Set(dto.projectIds ?? []);
-    const key = dto.repo ? repositorySegments(dto.repo).join('/') : '';
-    if (key) {
-      const connectors = await this.prisma.connector.findMany({
-        where: { workspaceId: dto.workspaceId, kind: { in: REPO_KINDS } },
-        select: { projectId: true, config: true },
-      });
-      for (const c of connectors) {
-        const url = (c.config as Record<string, unknown> | null)?.repoUrl;
-        if (typeof url === 'string' && repositorySegments(url).join('/') === key) wanted.add(c.projectId);
-      }
-    }
-    if (!wanted.size) return [];
-    const rows = await this.prisma.project.findMany({
-      where: { workspaceId: dto.workspaceId, id: { in: [...wanted] } },
-      select: { id: true, restricted: true },
-      orderBy: { createdAt: 'asc' },
-    });
-    return rows.filter((p) => canSeeProject(scope, p)).map((p) => p.id);
   }
 
   /** The vocabulary of those projects (or the workspace's alone), the terms the query names. */

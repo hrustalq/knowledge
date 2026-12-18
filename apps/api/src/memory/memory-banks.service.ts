@@ -225,7 +225,7 @@ export class MemoryBanksService {
   async runtimeBank(
     caller: MemoryCaller,
     target: RuntimeBankIdentity & Pick<MemoryBank, 'bankId' | 'name' | 'mission'>,
-    opts: { create: boolean },
+    opts: { create: boolean; strict?: boolean },
   ): Promise<MemoryBank | null> {
     const where = { workspaceId_bankId: { workspaceId: caller.workspaceId, bankId: target.bankId } };
     const row =
@@ -239,7 +239,9 @@ export class MemoryBanksService {
             mission: target.mission,
           })
         : null);
-    return row && holdsRuntimeIdentity(row, target) ? row : null;
+    if (!row || holdsRuntimeIdentity(row, target)) return row;
+    if (opts.strict) throw new ConflictException(t('error.memory.bankIdReserved', { bankId: target.bankId }));
+    return null;
   }
 
   private async create(

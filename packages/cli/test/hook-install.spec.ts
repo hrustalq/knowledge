@@ -25,6 +25,8 @@ function workspace(): { env: NodeJS.ProcessEnv; repo: string } {
   return { env: { HOME: home, USERPROFILE: home }, repo };
 }
 
+const pinned = { workspaceId: 'w-1', scope: 'write', mcpOnly: false, access: 'write', reason: null, auto: true } as const;
+
 function options(env: NodeJS.ProcessEnv, repo: string, overrides: Partial<MemoryHookOptions> = {}): MemoryHookOptions {
   return {
     harness: 'claude-code',
@@ -33,8 +35,7 @@ function options(env: NodeJS.ProcessEnv, repo: string, overrides: Partial<Memory
     scope: 'project',
     repoRoot: repo,
     env,
-    key: { workspaceId: 'w-1', toolsets: null },
-    memoryOffered: true,
+    access: pinned,
     ...overrides,
   };
 }
@@ -64,7 +65,7 @@ describe('memory hook install plan', () => {
     expect(sh.content).toContain('knowledge hook "${1:-session-start}" --harness claude-code');
     expect(sh.content).not.toMatch(/kn_|apiKey|https?:\/\//);
     expect(ps.path).toBe('.claude/hooks/knowledge-memory.ps1');
-    expect(ps.content).toContain('& knowledge hook $Event --harness claude-code');
+    expect(ps.content).toContain('[Console]::In.ReadToEnd() | & knowledge hook $HookEvent --harness claude-code');
     expect(ps.content).not.toMatch(/kn_|apiKey|https?:\/\//);
 
     const merge = mergeChange(changes);
@@ -130,30 +131,33 @@ describe('memory hook install plan', () => {
     const codex = planMemoryHooks(options(env, repo, { harness: 'codex' }));
     expect(codex.refused).toEqual([]);
     const codexHooks = JSON.parse(mergeChange(codex.changes).content) as { hooks: Record<string, unknown> };
-    expect(Object.keys(codexHooks.hooks)).toEqual(['Stop']);
+    expect(Object.keys(codexHooks.hooks)).toEqual(['SessionStart', 'Stop']);
     expect(mergeChange(codex.changes).path).toBe('.codex/hooks.json');
+    const windows = planMemoryHooks(options(env, repo, { harness: 'codex', os: 'windows' }));
+    expect(JSON.parse(mergeChange(windows.changes).content).hooks.SessionStart).toMatchObject([
+      { hooks: [{ command: expect.stringContaining('knowledge-memory.ps1" session-start') }] },
+    ]);
+    expect(writeChange(windows.changes, 'knowledge-memory.ps1').content).toContain('--harness codex');
   });
 
-  it('names the reason it refuses a key that is not workspace-pinned or is toolset-limited', () => {
+  it('requires verified access to the profile workspace, even if a workspace is saved', () => {
     const { env, repo } = workspace();
-    const unpinned = planMemoryHooks(options(env, repo, { key: { workspaceId: null, toolsets: null } }));
-    expect(unpinned.changes).toEqual([]);
-    expect(unpinned.refused[0]).toMatchObject({ part: 'memory-hooks', reason: expect.stringContaining('memory-key-unpinned') });
+    const plan = (access: MemoryHookOptions['access']) => planMemoryHooks(options(env, repo, { access, profileWorkspaceId: 'w-1' }));
+    expect(plan(undefined).refused[0]?.reason).toContain('memory-key-unknown');
+    expect(plan({ ...pinned, workspaceId: null, access: null, reason: 'workspace-required', auto: false }).refused[0]?.reason).toContain('memory-key-unpinned');
+    expect(plan({ ...pinned, workspaceId: 'w-2' }).refused[0]?.reason).toContain('memory-workspace-mismatch');
+    expect(plan({ ...pinned, access: null, reason: 'section-off', auto: false }).refused[0]?.reason).toContain('memory-not-offered (section-off)');
+  });
 
-    const limited = planMemoryHooks(options(env, repo, { key: { workspaceId: 'w-1', toolsets: ['memory'] } }));
-    expect(limited.changes).toEqual([]);
-    expect(limited.refused[0]).toMatchObject({
-      part: 'memory-hooks',
-      reason: expect.stringContaining('memory-key-toolset-limited'),
-    });
-
-    const noMemory = planMemoryHooks(options(env, repo, { memoryOffered: false, memoryNotOfferedReason: 'feature-off' }));
-    expect(noMemory.refused[0]).toMatchObject({ part: 'memory-hooks', reason: 'memory-not-offered (feature-off)' });
-
-    const fallback = planMemoryHooks(options(env, repo, { key: null, profileWorkspaceId: 'w-1' }));
-    expect(fallback.refused).toEqual([]);
-    const fallbackUnpinned = planMemoryHooks(options(env, repo, { key: null, profileWorkspaceId: null }));
-    expect(fallbackUnpinned.refused[0]!.reason).toContain('memory-key-unpinned');
+  it.each([
+    [{ ...pinned, scope: 'read', access: 'read', auto: false }, 'memory-key-scope'],
+    [{ ...pinned, mcpOnly: true, auto: false }, 'memory-key-toolset-limited'],
+  ] as const)('allows reminders but refuses automatic writes for %j', (access, reason) => {
+    const { env, repo } = workspace();
+    expect(planMemoryHooks(options(env, repo, { access })).refused).toEqual([]);
+    const plan = planMemoryHooks(options(env, repo, { access, mode: 'auto' }));
+    expect(plan.changes).toEqual([]);
+    expect(plan.refused[0]?.reason).toContain(reason);
   });
 
   it('refuses unsupported harnesses, a missing repository and mode off', () => {

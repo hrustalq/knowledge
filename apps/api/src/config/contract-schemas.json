@@ -1951,12 +1951,16 @@
       },
       "project": {
         "$ref": "#/components/schemas/AgentMemoryMode"
+      },
+      "skillLearning": {
+        "$ref": "#/components/schemas/SkillLearningMode"
       }
     },
     "required": [
       "mode",
       "personal",
-      "project"
+      "project",
+      "skillLearning"
     ]
   },
   "AgentOutcomeGroup": {
@@ -3825,12 +3829,19 @@
     "type": "string",
     "enum": [
       "manual",
-      "repo"
+      "repo",
+      "generated"
     ]
   },
   "AiSkillSummary": {
     "type": "object",
     "properties": {
+      "curation": {
+        "$ref": "#/components/schemas/SkillCuration"
+      },
+      "ownerId": {
+        "type": "string"
+      },
       "projectId": {
         "type": "string",
         "nullable": true
@@ -4096,6 +4107,7 @@
       "memory-extract",
       "memory-recall",
       "memory-reflect",
+      "skill-review",
       "memory-mental-model",
       "memory-consolidate",
       "memory-consolidate-screen",
@@ -16134,6 +16146,12 @@
           "$ref": "#/components/schemas/AssistantMessageInfo"
         }
       },
+      "earlierSources": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantSource"
+        }
+      },
       "context": {
         "anyOf": [
           {
@@ -19959,6 +19977,20 @@
       "sessions"
     ]
   },
+  "ListSkillProposalsResponse": {
+    "type": "object",
+    "properties": {
+      "proposals": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillProposalSummary"
+        }
+      }
+    },
+    "required": [
+      "proposals"
+    ]
+  },
   "ListSourcePoliciesResponse": {
     "type": "object",
     "properties": {
@@ -20337,6 +20369,9 @@
       "version": {
         "type": "string"
       },
+      "memory": {
+        "$ref": "#/components/schemas/McpMemoryAccess"
+      },
       "tools": {
         "type": "array",
         "items": {
@@ -20374,6 +20409,53 @@
       "tools",
       "notOffered",
       "skill"
+    ]
+  },
+  "McpMemoryAccess": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string",
+        "nullable": true
+      },
+      "scope": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ApiKeyScope"
+          }
+        ],
+        "nullable": true
+      },
+      "mcpOnly": {
+        "type": "boolean"
+      },
+      "access": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ApiKeyScope"
+          }
+        ],
+        "nullable": true
+      },
+      "reason": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/McpToolsetOffReason"
+          }
+        ],
+        "nullable": true
+      },
+      "auto": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "workspaceId",
+      "scope",
+      "mcpOnly",
+      "access",
+      "reason",
+      "auto"
     ]
   },
   "McpSkillStamp": {
@@ -20446,7 +20528,10 @@
     "enum": [
       "section-off",
       "key-toolsets",
-      "person-off"
+      "person-off",
+      "workspace-required",
+      "workspace-access",
+      "unknown"
     ]
   },
   "MePermissionsResponse": {
@@ -22326,6 +22411,51 @@
       "itemsCount",
       "async",
       "operationId"
+    ]
+  },
+  "MemorySessionBank": {
+    "type": "object",
+    "properties": {
+      "bankId": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "bankId",
+      "id",
+      "projectId"
+    ]
+  },
+  "MemorySessionResponse": {
+    "type": "object",
+    "properties": {
+      "workspaceId": {
+        "type": "string"
+      },
+      "personal": {
+        "$ref": "#/components/schemas/MemorySessionBank"
+      },
+      "project": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/MemorySessionBank"
+          }
+        ],
+        "nullable": true
+      }
+    },
+    "required": [
+      "workspaceId",
+      "personal",
+      "project"
     ]
   },
   "MemoryTagsMatch": {
@@ -30133,6 +30263,258 @@
       "setAt"
     ]
   },
+  "SkillCuration": {
+    "type": "string",
+    "enum": [
+      "active",
+      "stale",
+      "regression",
+      "overlap",
+      "pinned",
+      "archived"
+    ]
+  },
+  "SkillHistoryResponse": {
+    "type": "object",
+    "properties": {
+      "canCurate": {
+        "type": "boolean"
+      },
+      "curation": {
+        "$ref": "#/components/schemas/SkillCuration"
+      },
+      "overlapWith": {
+        "type": "string",
+        "nullable": true
+      },
+      "autoArchive": {
+        "type": "boolean",
+        "nullable": true
+      },
+      "usage": {
+        "$ref": "#/components/schemas/SkillUsage"
+      },
+      "currentRevision": {
+        "type": "string"
+      },
+      "canRollback": {
+        "type": "boolean"
+      },
+      "revisions": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillRevisionSummary"
+        }
+      }
+    },
+    "required": [
+      "canCurate",
+      "curation",
+      "overlapWith",
+      "autoArchive",
+      "usage",
+      "currentRevision",
+      "canRollback",
+      "revisions"
+    ]
+  },
+  "SkillLearningMode": {
+    "type": "string",
+    "enum": [
+      "off",
+      "propose",
+      "auto"
+    ]
+  },
+  "SkillProposalSummary": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "operationId": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "create",
+          "patch"
+        ]
+      },
+      "ownerId": {
+        "type": "string",
+        "nullable": true
+      },
+      "projectId": {
+        "type": "string",
+        "nullable": true
+      },
+      "createdBy": {
+        "type": "string"
+      },
+      "agentKey": {
+        "type": "string"
+      },
+      "createdAt": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "targetId": {
+        "type": "string",
+        "nullable": true
+      },
+      "baseRevision": {
+        "type": "string",
+        "nullable": true
+      },
+      "before": {
+        "type": "string",
+        "nullable": true
+      },
+      "instructions": {
+        "type": "string"
+      },
+      "rationale": {
+        "type": "string"
+      },
+      "bankId": {
+        "type": "string"
+      },
+      "evidenceIds": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "mode": {
+        "$ref": "#/components/schemas/SkillLearningMode"
+      },
+      "canReview": {
+        "type": "boolean"
+      },
+      "canApprove": {
+        "type": "boolean"
+      },
+      "stale": {
+        "type": "boolean"
+      },
+      "edit": {
+        "type": "number"
+      },
+      "editedBy": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "auto"
+        ]
+      },
+      "decidedBy": {
+        "type": "string",
+        "nullable": true
+      },
+      "decidedAt": {
+        "type": "string",
+        "nullable": true
+      },
+      "skillId": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "operationId",
+      "action",
+      "ownerId",
+      "projectId",
+      "createdBy",
+      "agentKey",
+      "createdAt",
+      "name",
+      "targetId",
+      "baseRevision",
+      "before",
+      "instructions",
+      "rationale",
+      "bankId",
+      "evidenceIds",
+      "mode",
+      "canReview",
+      "canApprove",
+      "stale",
+      "edit",
+      "editedBy",
+      "status",
+      "decidedBy",
+      "decidedAt",
+      "skillId"
+    ]
+  },
+  "SkillRevisionSummary": {
+    "type": "object",
+    "properties": {
+      "usage": {
+        "$ref": "#/components/schemas/SkillUsage"
+      },
+      "id": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "instructions": {
+        "type": "string"
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "base",
+          "approved",
+          "auto",
+          "rollback",
+          "archive",
+          "auto-archive",
+          "restore"
+        ]
+      },
+      "actorId": {
+        "type": "string",
+        "nullable": true
+      },
+      "agentKey": {
+        "type": "string",
+        "nullable": true
+      },
+      "proposalId": {
+        "type": "string",
+        "nullable": true
+      },
+      "restoredFrom": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "usage",
+      "id",
+      "revision",
+      "instructions",
+      "action",
+      "actorId",
+      "agentKey",
+      "proposalId",
+      "restoredFrom"
+    ]
+  },
   "SkillStackResponse": {
     "type": "object",
     "properties": {
@@ -30169,6 +30551,38 @@
       "version",
       "dir",
       "files"
+    ]
+  },
+  "SkillUsage": {
+    "type": "object",
+    "properties": {
+      "uses": {
+        "type": "number"
+      },
+      "lastUsed": {
+        "type": "string",
+        "nullable": true
+      },
+      "accepted": {
+        "type": "number"
+      },
+      "failed": {
+        "type": "number"
+      },
+      "unknown": {
+        "type": "number"
+      },
+      "corrections": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "uses",
+      "lastUsed",
+      "accepted",
+      "failed",
+      "unknown",
+      "corrections"
     ]
   },
   "SourceCheckFailure": {
@@ -31957,6 +32371,12 @@
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/AssistantMessageInfo"
+        }
+      },
+      "earlierSources": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AssistantSource"
         }
       },
       "context": {

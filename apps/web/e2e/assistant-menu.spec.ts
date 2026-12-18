@@ -22,7 +22,7 @@ async function open(page: Page, language = 'en', agents = [{ key: 'auditor', nam
   await page.route('**/v1/ai/agents/choices?*', (route) => route.fulfill({ json: { agents } }))
   await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }] } }))
   await page.route('**/v1/documents/' + doc + '*', (route) => route.fulfill({ json: { document: { documentId: doc, projectId } } }))
-  await page.route('**/v1/documents?*', (route) => route.fulfill({ json: { items: [{ documentId: doc, title: 'Run book' }], nextCursor: null } }))
+  await page.route('**/v1/documents/nav?*', (route) => route.fulfill({ json: { pages: [{ documentId: doc, title: 'Run book', projectId }] } }))
   await page.goto('/assistant?thread=' + id)
   const input = page.locator('#chat-input')
   await input.fill('/')
@@ -156,4 +156,46 @@ test('compact agent search keeps the draft, scrolls the roster and sends the sel
   const request = page.waitForRequest('**/messages/stream')
   await send.click()
   expect((await request).postDataJSON()).toMatchObject({ content: 'Keep this draft', agentKey: 'editor-39' })
+})
+
+test('a new chat keeps its agent after creation and when reopened, with workspace pages from outside the sidebar', async ({ page }) => {
+  const input = await open(page)
+  const created = { id: crypto.randomUUID(), title: 'Pinned chat', documentId: null, updatedAt: new Date().toISOString() }
+  await page.route('**/v1/assistant/threads', route => route.fulfill({ json: { thread: created } }))
+  await page.route('**/v1/assistant/threads/' + created.id + '**', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { thread: created, messages: [] } })
+    const reply = {
+      id: crypto.randomUUID(), threadId: created.id, role: 'assistant', content: 'Finished review',
+      sources: [], toolCalls: [], uiBlocks: [], citations: [], prompt: null, confidence: null, createdAt: new Date().toISOString(),
+    }
+    return route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify({ type: 'done', message: reply })}\n\n` })
+  })
+  await page.getByRole('button', { name: 'New chat', exact: true }).last().click()
+  await page.getByRole('radio', { name: 'Agent' }).click()
+  await input.fill('#Auditor')
+  await input.press('Enter')
+  await page.getByRole('button', { name: 'Apply documents' }).click()
+  await page.getByPlaceholder('Search pages by title…').fill('Run book')
+  await page.getByRole('button', { name: 'Run book' }).click()
+  await page.keyboard.press('Escape')
+  const send = async (text: string) => {
+    await input.fill(text)
+    const request = page.waitForRequest('**/messages/stream')
+    await input.press('Enter')
+    return (await request).postDataJSON()
+  }
+  expect(await send('First question')).toMatchObject({ mode: 'agent', agentKey: 'auditor', documentRefs: [doc] })
+  await expect(page.getByText('Finished review')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Agent: Auditor' })).toBeVisible()
+  await input.fill('My follow-up')
+  await page.getByRole('button', { name: /^Commands/ }).first().click()
+  await expect(page.getByRole('button', { name: 'Agent: Default' })).toBeVisible()
+  await page.getByRole('radio', { name: 'Ask' }).click()
+  await page.getByRole('button', { name: /^Pinned chat/ }).click()
+  await expect(input).toHaveValue('My follow-up')
+  expect(await send('Second question')).toMatchObject({ mode: 'agent', agentKey: 'auditor' })
+  await expect(page).toHaveURL(new RegExp('thread=' + created.id))
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Agent: Auditor' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: 'Agent' })).toHaveAttribute('aria-checked', 'true')
 })

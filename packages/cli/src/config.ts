@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import type { SkillLearningMode } from '@knowledge/contracts';
 import type { HarnessScope, Os } from '@knowledge/setup/harness';
 import { CliError } from './errors.js';
 import { configPath } from './paths.js';
@@ -34,6 +35,7 @@ export interface InstallDefaults {
   signIn?: 'key' | 'oauth';
   kit?: boolean;
   memory?: MemoryHookMode;
+  skillLearning?: SkillLearningMode;
 }
 
 export interface Profile {
@@ -43,7 +45,10 @@ export interface Profile {
   workspaceId?: string;
   /** Default project for capture/memory filing. */
   projectId?: string;
+  agentKey?: string;
+  /** Legacy values. Neither is trusted as a destination for session memory. */
   bankId?: string;
+  hookBankId?: string;
   apiKey?: string;
   /** The harnesses last installed for, so `install` with no `--harness` re-applies the same set. */
   harnesses?: string[];
@@ -65,6 +70,7 @@ export interface LedgerEntry {
   /** What proves the file (or the entry in it) is ours: a skill marker, the MCP server name, the hook file name. */
   marker: string | null;
   skillStamp: string | null;
+  skillHash?: string;
   kitVersion: number | null;
   cliVersion: string;
   writtenAt: string;
@@ -191,12 +197,13 @@ export function getProfileValue(profile: Profile, key: string): unknown {
 /** Set a dotted key of a profile; `null`/`''` clears it. `defaults.*` keeps its value's type. */
 export function setProfileValue(profile: Profile, key: string, value: string): void {
   const parts = key.split('.');
+  if (key === 'url' || key === 'workspaceId' || key === 'bankId') delete profile.hookBankId;
   if (key === 'url') {
     profile.url = value.replace(/\/+$/, '');
     return;
   }
-  if (!['workspaceId', 'projectId', 'bankId', 'apiKey', 'defaults'].includes(parts[0]!)) {
-    throw new CliError(`unknown profile key: ${key} (known: url, workspaceId, projectId, bankId, apiKey, defaults.*)`);
+  if (!['workspaceId', 'projectId', 'agentKey', 'bankId', 'apiKey', 'defaults'].includes(parts[0]!)) {
+    throw new CliError(`unknown profile key: ${key} (known: url, workspaceId, projectId, agentKey, bankId, apiKey, defaults.*)`);
   }
   const clear = value === '' || value === 'null';
   if (parts.length === 1) {

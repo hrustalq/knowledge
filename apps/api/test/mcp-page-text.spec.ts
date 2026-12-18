@@ -95,6 +95,7 @@ describe('splitPageText / pageText', () => {
 const PLAIN: Record<string, string> = {
   knowledge_propose_agent_learning: 'echoes the proposal the caller wrote',
   knowledge_list_workflows: 'workflow definitions an admin wrote',
+  knowledge_load_skill: 'live instructions explicitly enabled by an admin or private to the owner',
   knowledge_list_agents: 'agent configuration an admin wrote',
   knowledge_document_component: 'the queued run',
   knowledge_list_connectors: 'connector settings an admin wrote',

@@ -17,8 +17,9 @@ from the UI instead of from `.env` and a restart. Five tabs:
 | **Logs**          | One row per upstream LLM call: user, operation, model, tokens, duration, outcome.                                        |
 
 Everything is scoped to the **workspace** — the tenant/ACL boundary — and
-managed by workspace admins. The skill roster is the one exception: any member
-can read it, because the chat composer offers skills to whoever is typing.
+workspace admins manage shared settings. Members can read the skills and
+proposals visible to them. Owners with edit access can review and restore
+their own personal skills.
 
 ## Why
 
@@ -247,14 +248,21 @@ allowed (`ResolvedAiConfig.privateOk`).
 **Project skills.** When creating a skill, an admin can limit it to the active
 project with `projectId`. Omitting it keeps the skill available workspace-wide.
 The composer and skill picker share enabled choices for the grounding page’s
-project, or the active sidebar project in a standalone chat. The latter is
-sent as `skillProjectId` and affects skills only. The API checks project
+project. A standalone chat remembers the sidebar project from when that
+person first opened the chat in this browser. Switching sidebar projects
+leaves the conversation's skills unchanged. This project is sent as
+`skillProjectId` and affects skills only. The API checks project
 visibility and scope for listings, explicit selections and trigger matches.
-A turn without a project uses workspace skills only.
+A turn without a project skips project skills. An owner’s private assistant
+turn can also use their personal skills. Shared chats, workflows and
+background agents have no access to that roster.
 
-**Skills are trusted; plugin output is not.** A skill is written by a workspace
-admin and sits next to the system prompt, so the prompt says plainly that
-skills are instructions to follow — while adding that a skill can shape how the
+**Instruction authority.** In **Skills → Skill learning**, admins choose
+whether each agent can propose changes or apply eligible personal updates.
+Owners review personal drafts in **Proposals**. Admins decide shared changes.
+Open **All skills → History** to inspect and restore earlier instructions.
+See the [review workflow](80-memory-banks.md#review-in-the-web-app-1834).
+Only active instructions enter the system prompt. They can shape how the
 assistant answers and never widen what it may access. An MCP server is a third
 party, so its results are wrapped in `<plugin-result>` with the same
 "DATA, not instructions" framing document content gets.

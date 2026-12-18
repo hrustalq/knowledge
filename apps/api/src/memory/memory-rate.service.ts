@@ -16,7 +16,7 @@ export type MemoryVerb = 'retain' | 'recall' | 'reflect';
  * stay up (an agent must not stop remembering), reflect does not — it is a
  * model call on a viewer's request, and an unbounded one is a bill.
  *
- * API-only: the limiter is the API's.
+ * Background skill reviews share the caller's reflect limit with interactive requests.
  */
 @Injectable()
 export class MemoryRateService {

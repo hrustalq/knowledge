@@ -488,6 +488,8 @@ export interface GetAssistantThreadResponse {
   nextCursor: string | null;
   thread: AssistantThreadSummary;
   messages: AssistantMessageInfo[];
+  /** Latest occurrence of each source before the first page, oldest first. */
+  earlierSources?: AssistantSource[];
   /** How full the thread's context window is (#1790); null before the first call. */
   context: AssistantThreadContext | null;
 }
@@ -548,6 +550,8 @@ export interface TruncateAssistantThreadResponse {
   thread: AssistantThreadSummary;
   /** Newest page of surviving messages, oldest first. */
   messages: AssistantMessageInfo[];
+  /** Latest occurrence of each source before the first page, oldest first. */
+  earlierSources?: AssistantSource[];
   /** Recomputed for the surviving history (#1790). */
   context: AssistantThreadContext | null;
 }
@@ -1273,15 +1277,90 @@ export interface AiConnectionTestResponse {
 /**
  * Where a skill's text came from (#70). `manual`: an admin wrote it. `repo`: a
  * guidance file in a connected repository (`AGENTS.md`, `CLAUDE.md`, …),
- * imported disabled — fetched bytes are untrusted until an admin enables them.
+ * imported disabled. Generated skills come from the proposal review workflow.
  */
-export const AI_SKILL_SOURCES = ['manual', 'repo'] as const;
+export const AI_SKILL_SOURCES = ['manual', 'repo', 'generated'] as const;
 export type AiSkillSource = (typeof AI_SKILL_SOURCES)[number];
 
 /** A skill's instruction budget — the DTO's cap and one turn's whole skill budget. */
 export const AI_SKILL_INSTRUCTIONS_MAX = 8_000;
 
+export interface SkillProposalSummary {
+  id: string;
+  operationId: string;
+  /** A private correction to a shared reference creates a personal skill. */
+  action: 'create' | 'patch';
+  ownerId: string | null;
+  projectId: string | null;
+  createdBy: string;
+  agentKey: string;
+  createdAt: string;
+  name: string;
+  targetId: string | null;
+  baseRevision: string | null;
+  before: string | null;
+  /** New instructions or the replacement for the single line in before. */
+  instructions: string;
+  rationale: string;
+  bankId: string;
+  evidenceIds: string[];
+  mode: SkillLearningMode;
+  canReview: boolean;
+  canApprove: boolean;
+  stale: boolean;
+  edit: number;
+  editedBy: string | null;
+  status: 'pending' | 'approved' | 'rejected' | 'auto';
+  decidedBy: string | null;
+  decidedAt: string | null;
+  skillId: string | null;
+}
+
+export interface ListSkillProposalsResponse {
+  proposals: SkillProposalSummary[];
+}
+
+export const SKILL_CURATION_ACTIONS = ['keep', 'pin', 'unpin', 'archive', 'restore', 'opt-in', 'opt-out'] as const;
+export type SkillCurationAction = (typeof SKILL_CURATION_ACTIONS)[number];
+export type SkillCuration = 'active' | 'stale' | 'regression' | 'overlap' | 'pinned' | 'archived';
+
+export interface SkillUsage {
+  uses: number;
+  lastUsed: string | null;
+  accepted: number;
+  failed: number;
+  unknown: number;
+  corrections: number;
+}
+
+export interface SkillRevisionSummary {
+  usage: SkillUsage;
+  id: string;
+  revision: string;
+  instructions: string;
+  action: 'base' | 'approved' | 'auto' | 'rollback' | 'archive' | 'auto-archive' | 'restore';
+  actorId: string | null;
+  agentKey: string | null;
+  proposalId: string | null;
+  restoredFrom: string | null;
+}
+
+export interface SkillHistoryResponse {
+  canCurate: boolean;
+  curation: SkillCuration;
+  overlapWith: string | null;
+  /** Null unless this revision is eligible for a personal opt-in. */
+  autoArchive: boolean | null;
+  usage: SkillUsage;
+  currentRevision: string;
+  canRollback: boolean;
+  revisions: SkillRevisionSummary[];
+}
+
 export interface AiSkillSummary {
+  curation?: SkillCuration;
+  /** Present only on the caller's private generated skills. */
+  ownerId?: string;
   /** Null for a workspace skill. A project skill applies only in its project. */
   projectId: string | null;
   id: string;
@@ -1575,6 +1654,8 @@ export type AiUsageOperation =
   | 'memory-recall'
   /** Answering a question over a memory bank's recalled memories (#986): one row per reflect. */
   | 'memory-reflect'
+  /** One background review of retained evidence for a skill draft (#1832). */
+  | 'skill-review'
   /** Generating a saved mental model, or structured output from its merged delta document (#1160). */
   | 'memory-mental-model'
   /** The `consolidator` folding a bank's new facts into observations (#993). One row per batch, billed to no person (the zeros stub). */
@@ -2252,11 +2333,15 @@ export const ASSISTANT_WRITE_TOOL_NAMES = [
 export const AGENT_MEMORY_MODES = ['all', 'durable', 'off'] as const;
 export type AgentMemoryMode = (typeof AGENT_MEMORY_MODES)[number];
 
-/** Retention only: recall is controlled by the workspace's memory switch. Scope values override `mode`. */
+export const SKILL_LEARNING_MODES = ['off', 'propose', 'auto'] as const;
+export type SkillLearningMode = (typeof SKILL_LEARNING_MODES)[number];
+
+/** Recall follows the workspace switch. Learning requires separate opt-in and never widens retention. */
 export interface AgentMemoryPolicy {
   mode: AgentMemoryMode;
   personal: AgentMemoryMode;
   project: AgentMemoryMode;
+  skillLearning: SkillLearningMode;
 }
 
 /** A missing or malformed stored value retains the pre-policy behavior rather than disabling memory. */
@@ -2265,6 +2350,7 @@ export function resolveAgentMemoryPolicy(value: unknown): AgentMemoryPolicy {
   const mode = (AGENT_MEMORY_MODES as readonly unknown[]).includes(input.mode) ? input.mode as AgentMemoryMode : 'all';
   return {
     mode,
+    skillLearning: input.skillLearning === 'auto' || input.skillLearning === 'propose' ? input.skillLearning : 'off',
     personal: (AGENT_MEMORY_MODES as readonly unknown[]).includes(input.personal) ? input.personal as AgentMemoryMode : mode,
     project: (AGENT_MEMORY_MODES as readonly unknown[]).includes(input.project) ? input.project as AgentMemoryMode : mode,
   };

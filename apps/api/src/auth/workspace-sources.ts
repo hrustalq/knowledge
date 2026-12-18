@@ -59,7 +59,15 @@ const ROWS = {
         .then((row) => row?.thread.workspaceId),
   },
   'knowledge-issue': { subject: 'knowledgeIssue', missing: 'error.knowledgeIssue.notFound', find: own((db) => db.knowledgeIssue) },
-  'ai-skill': { subject: 'skill', missing: 'error.ai.skillNotFound', find: own((db) => db.aiSkill) },
+  'skill-proposal': { subject: 'skill', missing: 'error.ai.skillNotFound', find: own((db) => db.skillProposal) },
+  'ai-skill': {
+    subject: 'skill',
+    missing: 'error.ai.skillNotFound',
+    find: async (db, id) => {
+      const query = { where: { id: String(id) }, select: { workspaceId: true } };
+      return (await db.aiSkill.findUnique(query) ?? await db.personalSkill.findUnique(query))?.workspaceId;
+    },
+  },
   'ai-plugin': { subject: 'plugin', missing: 'error.ai.pluginNotFound', find: own((db) => db.aiPlugin) },
   'ai-provider': { subject: 'provider', missing: 'error.ai.providerNotFound', find: own((db) => db.aiProvider) },
   'ai-model': { subject: 'model', missing: 'error.ai.modelNotFound', find: own((db) => db.aiModel) },

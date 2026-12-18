@@ -59,7 +59,7 @@ function service(
       ),
     },
     project: {
-      findMany: vi.fn(async () => (opts.restricted ? [{ id: PROJECT }] : [])),
+      findMany: vi.fn(async () => [{ id: PROJECT, restricted: !!opts.restricted }]),
     },
   };
   // The real key rule and role ladder, over a fake roster: the resolver must ask them, not restate them.
@@ -183,6 +183,16 @@ describe('memory request resolver (#986)', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('hides missing projects and stale reserved identities even on direct reads', async () => {
+    const { svc } = service();
+    const rows = [
+      { bankId: 'project:' + OTHER, projectId: OTHER, agentKey: null, ownerId: null },
+      { bankId: 'project:' + PROJECT, projectId: null, agentKey: null, ownerId: null },
+      { bankId: 'agent:codex:user:u1', projectId: null, agentKey: null, ownerId: null },
+    ];
+    expect(await svc.visible(scope({ bypass: true }), rows)).toEqual([]);
+  });
+
   it('keeps a personal bank owner-only even for an admin scope', async () => {
     const caller = (s: AccessScope) => ({
       principal: keyed({}),
@@ -199,6 +209,33 @@ describe('memory request resolver (#986)', () => {
         'agent',
       ),
     ).resolves.toMatchObject({ bankId: 'agent' });
+  });
+});
+
+describe('external session project selection (#1830)', () => {
+  it('uses one authorized project, ignores duplicate connectors and never guesses after an invalid explicit selection', async () => {
+    const repo = 'git@example.test:org/repo.git';
+    const config = { repoUrl: 'https://example.test/org/repo' };
+    const connectors = [{ projectId: PROJECT, config }, { projectId: PROJECT, config }];
+    const prisma = {
+      connector: { findMany: vi.fn(async () => connectors) },
+      project: { findMany: vi.fn(async ({ where }) => [PROJECT, OTHER].filter((id) => where.id.in.includes(id)).map((id) => ({ id, restricted: id === OTHER }))) },
+    };
+    const access = new MemoryAccessService(prisma as never, {} as never, {} as never, {} as never);
+    const caller = { principal: keyed({}), workspaceId: WS, scope: scope() };
+    expect(await access.sessionProject(caller, {})).toBeNull();
+    expect(await access.sessionProject(caller, { repo: 'git@example.test:org/missing.git' })).toBeNull();
+    expect(await access.sessionProject(caller, { repo })).toBe(PROJECT);
+    expect(prisma.connector.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ workspaceId: WS, enabled: true }) }));
+    expect(await access.sessionProject(caller, { repo, projectId: WS })).toBeNull();
+    connectors.push({ projectId: OTHER, config });
+    expect(await access.sessionProject(caller, { repo })).toBeNull();
+    expect(await access.sessionProject(caller, { repo, projectId: OTHER })).toBe(OTHER);
+    caller.scope = scope({ denied: new Set([OTHER]) });
+    expect(await access.sessionProject(caller, { repo, projectId: OTHER })).toBeNull();
+    expect(await access.sessionProject(caller, { repo })).toBe(PROJECT);
+    caller.principal = keyed({ projectIds: [OTHER] });
+    expect(await access.sessionProject(caller, { repo })).toBeNull();
   });
 });
 

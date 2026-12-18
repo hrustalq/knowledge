@@ -486,7 +486,7 @@ stay in the client table; the engine adds what a plan needs.
 
 - **One command first.** `knowledge init --url … --harness … --os … --knowledge …
   --workspace … --project … --mcp … --hooks … --skills … --skill … --kit … --memory …
-  --bank … --yes` does everything the wizard used to hand out as a curl: the URL is the
+  --yes` does everything the wizard used to hand out as a curl: the URL is the
   deployment root (`deploymentUrlOf` strips `/v1/mcp` off the connection URL). Tabs
   switch the runner between `npx`, `pnpm dlx`, `yarn dlx` and `bunx`; the key sits in
   the OS-correct environment line (`export …` on sh, `$env:… = "…"` on PowerShell) and
@@ -496,8 +496,8 @@ stay in the client table; the engine adds what a plan needs.
   workspace pin. The user confirms the handoff or copies the key if delivery
   fails. The client choice travels separately as `--sign-in oauth|key`. The
   wizard requests a temporary installer key only when the curl fallback opens.
-  `--yes` keeps the run non-interactive; `--bank` is new on `init`
-  and stores the profile's `bankId` for memory hooks and memory commands.
+  `--yes` keeps the run non-interactive. Automatic saves always go to the
+  authenticated user's personal agent bank.
 - **The curl script stays as the fallback.** Under "No Node? Use the curl script" each
   chosen tool gets its existing `/v1/mcp/setup/install?client=…` command (rendered from
   `@knowledge/setup`), with `skill=single`, `kit=no`, `scope=project` and
@@ -508,12 +508,13 @@ stay in the client table; the engine adds what a plan needs.
   any of them refuses is disabled and shows the reason (`no-global-hooks` for Codex,
   `no-project-config`, `no-skills`, `os-unsupported`, …). A pick that a later harness
   change invalidates falls back to the other scope, or is skipped when neither works.
-- **Memory hooks require a workspace-pinned full key.** `memoryRefusal` returns
-  `no-harness` (not Claude Code, Antigravity or Codex), `unpinned` (all workspaces),
-  `not-offered` (the memory toolset is off), `key-scope` (not read & write) or
-  `key-limited` (limited to MCP toolsets); `nudge` and `auto` are disabled with that
-  reason and the emitted mode is `off`. The knowledge step drives the key's workspace
-  pin and the CLI's `--workspace` / `--project`, and the key step reads the pin from it.
+- **Memory hooks** (#1829). Choose one workspace and create a pinned key.
+  A reminder needs MCP memory access, which can include a read-only key.
+  Automatic saves also need editor access, capture or write scope, no toolset
+  restriction and a verified personal destination. The wizard checks the selected workspace's
+  banks with the signed-in account. If it cannot verify a key, it leaves hooks
+  off and directs the user to `knowledge doctor`. The CLI checks the actual
+  credential again before installation.
 - **Tests.** `connect-plan.spec.ts` pins the pure logic; `apps/web/e2e/connect-wizard.spec.ts`
   walks the flow against the dev stack (multi-select, OS edit, disabled scopes with
   reasons, memory refusal, package-manager tabs, curl fallback).

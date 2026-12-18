@@ -49984,6 +49984,165 @@
         ]
       }
     },
+    "/v1/memory/session": {
+      "get": {
+        "operationId": "MemoryApiController_session",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "agentKey",
+            "required": false,
+            "in": "query",
+            "description": "Personal agent key, external when omitted",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "projectId",
+            "required": false,
+            "in": "query",
+            "description": "Explicit project takes precedence over repo",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "repo",
+            "required": false,
+            "in": "query",
+            "description": "Repository remote without credentials",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemorySessionResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Resolve owner-only and eligible project memory without creating banks",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
+    "/v1/memory/session/retain": {
+      "post": {
+        "operationId": "MemoryApiController_retainSession",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemorySessionRetainDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryRetainResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retain privately unless explicitly sharing a reviewed project decision",
+        "tags": [
+          "memory"
+        ]
+      }
+    },
     "/v1/memory/banks": {
       "post": {
         "operationId": "MemoryApiController_createBank",
@@ -53130,12 +53289,436 @@
           "memory"
         ]
       }
+    },
+    "/v1/ai/skill-proposals": {
+      "get": {
+        "operationId": "SkillProposalsController_listSkillProposals",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSkillProposalsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Personal and shared proposals visible to the caller",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/skill-proposals/{id}": {
+      "patch": {
+        "operationId": "SkillProposalsController_editSkillProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditSkillProposalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillProposalSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Edit the proposed text and require explicit review",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/skill-proposals/{id}/decision": {
+      "post": {
+        "operationId": "SkillProposalsController_decideSkillProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideSkillProposalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillProposalSummary"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Approve or reject the displayed proposal",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/skills/{id}/history": {
+      "get": {
+        "operationId": "SkillProposalsController_skillHistory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillHistoryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Instruction revisions and the current base for rollback",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/skills/{id}/curation": {
+      "post": {
+        "operationId": "SkillProposalsController_curateSkill",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurateSkillDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillHistoryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Review, protect, archive or reactivate a generated skill",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ai/skills/{id}/rollback": {
+      "post": {
+        "operationId": "SkillProposalsController_rollbackSkill",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollbackSkillDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillHistoryResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Restore one instruction revision as a new revision",
+        "tags": [
+          "ai"
+        ]
+      }
     }
   },
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.72.0",
+    "version": "0.73.0",
     "contact": {}
   },
   "tags": [],
@@ -57508,6 +58091,15 @@
       "AgentMemoryPolicyDto": {
         "type": "object",
         "properties": {
+          "skillLearning": {
+            "type": "string",
+            "enum": [
+              "off",
+              "propose",
+              "auto"
+            ],
+            "description": "Review retained procedures. Defaults to off. Shared evidence always requires approval."
+          },
           "mode": {
             "type": "string",
             "enum": [
@@ -62520,6 +63112,128 @@
           "activeMs"
         ]
       },
+      "MemoryRetainItemDto": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The text to retain"
+          },
+          "context": {
+            "type": "string",
+            "description": "When or where it was said, as context for consolidation"
+          },
+          "documentId": {
+            "type": "string",
+            "description": "Re-retaining the same documentId replaces it, and appends with updateMode `append`"
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "ISO date, or `unset` for a timeless item"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Client metadata, kept as strings"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "observationScopes": {
+            "description": "How this item's observations are scoped: combined | shared | per_tag | all_combinations, or a list of tag lists",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "updateMode": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "append"
+            ],
+            "description": "What a repeated documentId does with what is already stored"
+          }
+        },
+        "required": [
+          "content"
+        ]
+      },
+      "MemorySessionRetainDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agentKey": {
+            "type": "string",
+            "description": "Personal agent key, external when omitted"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Explicit project takes precedence over repo"
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository remote without credentials"
+          },
+          "items": {
+            "description": "What to remember",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemoryRetainItemDto"
+            }
+          },
+          "documentTags": {
+            "description": "Tags given to every item",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "async": {
+            "type": "boolean",
+            "description": "Store an operation for the worker and answer its id at once"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A client-chosen operation id, so sending the same request twice makes one operation"
+          },
+          "shareWithProject": {
+            "type": "boolean",
+            "description": "Explicitly share one reviewed decision free of personal context, drafts and private attachments with project readers"
+          },
+          "skillLearning": {
+            "type": "string",
+            "enum": [
+              "off",
+              "propose",
+              "auto"
+            ],
+            "description": "Opt one synchronous session digest into private review. With shareWithProject, propose requests admin review of one standalone procedure. Defaults to off."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "items"
+        ]
+      },
       "CreateMemoryBankDto": {
         "type": "object",
         "properties": {
@@ -62686,66 +63400,6 @@
             "$ref": "#/components/schemas/MemoryDispositionDto"
           }
         }
-      },
-      "MemoryRetainItemDto": {
-        "type": "object",
-        "properties": {
-          "content": {
-            "type": "string",
-            "description": "The text to retain"
-          },
-          "context": {
-            "type": "string",
-            "description": "When or where it was said, as context for consolidation"
-          },
-          "documentId": {
-            "type": "string",
-            "description": "Re-retaining the same documentId replaces it, and appends with updateMode `append`"
-          },
-          "timestamp": {
-            "type": "string",
-            "description": "ISO date, or `unset` for a timeless item"
-          },
-          "metadata": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "Client metadata, kept as strings"
-          },
-          "tags": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "observationScopes": {
-            "description": "How this item's observations are scoped: combined | shared | per_tag | all_combinations, or a list of tag lists",
-            "oneOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              }
-            ]
-          },
-          "updateMode": {
-            "type": "string",
-            "enum": [
-              "replace",
-              "append"
-            ],
-            "description": "What a repeated documentId does with what is already stored"
-          }
-        },
-        "required": [
-          "content"
-        ]
       },
       "MemoryRetainDto": {
         "type": "object",
@@ -63287,6 +63941,87 @@
           "projectId",
           "title",
           "kind"
+        ]
+      },
+      "EditSkillProposalDto": {
+        "type": "object",
+        "properties": {
+          "edit": {
+            "type": "number",
+            "description": "Edit number displayed to the reviewer"
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 8000
+          }
+        },
+        "required": [
+          "edit",
+          "instructions"
+        ]
+      },
+      "DecideSkillProposalDto": {
+        "type": "object",
+        "properties": {
+          "edit": {
+            "type": "number",
+            "description": "Edit number displayed to the reviewer"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          }
+        },
+        "required": [
+          "edit",
+          "decision"
+        ]
+      },
+      "CurateSkillDto": {
+        "type": "object",
+        "properties": {
+          "baseRevision": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Current revision displayed to the reviewer"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "keep",
+              "pin",
+              "unpin",
+              "archive",
+              "restore",
+              "opt-in",
+              "opt-out"
+            ]
+          }
+        },
+        "required": [
+          "baseRevision",
+          "action"
+        ]
+      },
+      "RollbackSkillDto": {
+        "type": "object",
+        "properties": {
+          "baseRevision": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Current revision displayed to the reviewer"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "baseRevision",
+          "revisionId"
         ]
       },
       "ApiErrorResponse": {
@@ -65304,12 +66039,16 @@
           },
           "project": {
             "$ref": "#/components/schemas/AgentMemoryMode"
+          },
+          "skillLearning": {
+            "$ref": "#/components/schemas/SkillLearningMode"
           }
         },
         "required": [
           "mode",
           "personal",
-          "project"
+          "project",
+          "skillLearning"
         ]
       },
       "AgentOutcomeGroup": {
@@ -67178,12 +67917,19 @@
         "type": "string",
         "enum": [
           "manual",
-          "repo"
+          "repo",
+          "generated"
         ]
       },
       "AiSkillSummary": {
         "type": "object",
         "properties": {
+          "curation": {
+            "$ref": "#/components/schemas/SkillCuration"
+          },
+          "ownerId": {
+            "type": "string"
+          },
           "projectId": {
             "type": "string",
             "nullable": true
@@ -67449,6 +68195,7 @@
           "memory-extract",
           "memory-recall",
           "memory-reflect",
+          "skill-review",
           "memory-mental-model",
           "memory-consolidate",
           "memory-consolidate-screen",
@@ -79487,6 +80234,12 @@
               "$ref": "#/components/schemas/AssistantMessageInfo"
             }
           },
+          "earlierSources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantSource"
+            }
+          },
           "context": {
             "anyOf": [
               {
@@ -83312,6 +84065,20 @@
           "sessions"
         ]
       },
+      "ListSkillProposalsResponse": {
+        "type": "object",
+        "properties": {
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillProposalSummary"
+            }
+          }
+        },
+        "required": [
+          "proposals"
+        ]
+      },
       "ListSourcePoliciesResponse": {
         "type": "object",
         "properties": {
@@ -83690,6 +84457,9 @@
           "version": {
             "type": "string"
           },
+          "memory": {
+            "$ref": "#/components/schemas/McpMemoryAccess"
+          },
           "tools": {
             "type": "array",
             "items": {
@@ -83727,6 +84497,53 @@
           "tools",
           "notOffered",
           "skill"
+        ]
+      },
+      "McpMemoryAccess": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyScope"
+              }
+            ],
+            "nullable": true
+          },
+          "mcpOnly": {
+            "type": "boolean"
+          },
+          "access": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiKeyScope"
+              }
+            ],
+            "nullable": true
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/McpToolsetOffReason"
+              }
+            ],
+            "nullable": true
+          },
+          "auto": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "scope",
+          "mcpOnly",
+          "access",
+          "reason",
+          "auto"
         ]
       },
       "McpSkillStamp": {
@@ -83799,7 +84616,10 @@
         "enum": [
           "section-off",
           "key-toolsets",
-          "person-off"
+          "person-off",
+          "workspace-required",
+          "workspace-access",
+          "unknown"
         ]
       },
       "MePermissionsResponse": {
@@ -85679,6 +86499,51 @@
           "itemsCount",
           "async",
           "operationId"
+        ]
+      },
+      "MemorySessionBank": {
+        "type": "object",
+        "properties": {
+          "bankId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "bankId",
+          "id",
+          "projectId"
+        ]
+      },
+      "MemorySessionResponse": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string"
+          },
+          "personal": {
+            "$ref": "#/components/schemas/MemorySessionBank"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemorySessionBank"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "workspaceId",
+          "personal",
+          "project"
         ]
       },
       "MemoryTagsMatch": {
@@ -93486,6 +94351,258 @@
           "setAt"
         ]
       },
+      "SkillCuration": {
+        "type": "string",
+        "enum": [
+          "active",
+          "stale",
+          "regression",
+          "overlap",
+          "pinned",
+          "archived"
+        ]
+      },
+      "SkillHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "canCurate": {
+            "type": "boolean"
+          },
+          "curation": {
+            "$ref": "#/components/schemas/SkillCuration"
+          },
+          "overlapWith": {
+            "type": "string",
+            "nullable": true
+          },
+          "autoArchive": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "usage": {
+            "$ref": "#/components/schemas/SkillUsage"
+          },
+          "currentRevision": {
+            "type": "string"
+          },
+          "canRollback": {
+            "type": "boolean"
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillRevisionSummary"
+            }
+          }
+        },
+        "required": [
+          "canCurate",
+          "curation",
+          "overlapWith",
+          "autoArchive",
+          "usage",
+          "currentRevision",
+          "canRollback",
+          "revisions"
+        ]
+      },
+      "SkillLearningMode": {
+        "type": "string",
+        "enum": [
+          "off",
+          "propose",
+          "auto"
+        ]
+      },
+      "SkillProposalSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "operationId": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "patch"
+            ]
+          },
+          "ownerId": {
+            "type": "string",
+            "nullable": true
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "agentKey": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "baseRevision": {
+            "type": "string",
+            "nullable": true
+          },
+          "before": {
+            "type": "string",
+            "nullable": true
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "bankId": {
+            "type": "string"
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SkillLearningMode"
+          },
+          "canReview": {
+            "type": "boolean"
+          },
+          "canApprove": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "edit": {
+            "type": "number"
+          },
+          "editedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "auto"
+            ]
+          },
+          "decidedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true
+          },
+          "skillId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "operationId",
+          "action",
+          "ownerId",
+          "projectId",
+          "createdBy",
+          "agentKey",
+          "createdAt",
+          "name",
+          "targetId",
+          "baseRevision",
+          "before",
+          "instructions",
+          "rationale",
+          "bankId",
+          "evidenceIds",
+          "mode",
+          "canReview",
+          "canApprove",
+          "stale",
+          "edit",
+          "editedBy",
+          "status",
+          "decidedBy",
+          "decidedAt",
+          "skillId"
+        ]
+      },
+      "SkillRevisionSummary": {
+        "type": "object",
+        "properties": {
+          "usage": {
+            "$ref": "#/components/schemas/SkillUsage"
+          },
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "base",
+              "approved",
+              "auto",
+              "rollback",
+              "archive",
+              "auto-archive",
+              "restore"
+            ]
+          },
+          "actorId": {
+            "type": "string",
+            "nullable": true
+          },
+          "agentKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "proposalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "restoredFrom": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "usage",
+          "id",
+          "revision",
+          "instructions",
+          "action",
+          "actorId",
+          "agentKey",
+          "proposalId",
+          "restoredFrom"
+        ]
+      },
       "SkillStackResponse": {
         "type": "object",
         "properties": {
@@ -93522,6 +94639,38 @@
           "version",
           "dir",
           "files"
+        ]
+      },
+      "SkillUsage": {
+        "type": "object",
+        "properties": {
+          "uses": {
+            "type": "number"
+          },
+          "lastUsed": {
+            "type": "string",
+            "nullable": true
+          },
+          "accepted": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "unknown": {
+            "type": "number"
+          },
+          "corrections": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "uses",
+          "lastUsed",
+          "accepted",
+          "failed",
+          "unknown",
+          "corrections"
         ]
       },
       "SourceCheckFailure": {
@@ -95310,6 +96459,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AssistantMessageInfo"
+            }
+          },
+          "earlierSources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantSource"
             }
           },
           "context": {

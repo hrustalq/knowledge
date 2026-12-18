@@ -30,7 +30,7 @@ opencode, Zed).
 `--knowledge all|workspace|project`, `--workspace`, `--project`,
 `--mcp global|project`, `--skills global|project`, `--hooks global|project`,
 `--skill stack|single`, `--kit yes|no`, `--sign-in key|oauth`, `--auth env|flag|prompt|browser`,
-`--api-key`, `--yes`, `--dry-run`, `--force`, `--json`, `--keep-config`.
+`--memory auto|nudge|off`, `--api-key`, `--yes`, `--dry-run`, `--force`, `--json`, `--keep-config`.
 
 Use `--name value` or `--name=value`. For switches, use `--json` or an explicit
 value such as `--json=false`. Use `--` before literal text starting with a dash,
@@ -44,6 +44,55 @@ The key comes from `--api-key`, `$KNOWLEDGE_API_KEY`, the saved profile, a hidde
 prompt, or the browser: `--auth browser` opens the deployment's Connect page and
 the key it mints is handed back through a loopback callback on `127.0.0.1`
 (paste it into the terminal if the page cannot reach it).
+
+## Learned skills
+
+`knowledge install` writes the platform playbook. It leaves edited playbooks
+in place unless you use `--force`. Back up and move aside any old files
+marked `unverified-skill` before reinstalling.
+
+Run `knowledge doctor` to check for both tools in the `agents` toolset.
+Claude Code and Codex can use `knowledge_list_skills` to find an applicable
+procedure and `knowledge_load_skill` to fetch its current version. When
+disconnected or denied access, stop using previously loaded instructions.
+Learned procedures have no offline copy in the playbook.
+
+To request admin review of one verified procedure, enable project learning
+for the matching workspace agent, run `knowledge config set defaults.skillLearning propose`
+and add `--propose-skill` to an explicitly shared project save. The text
+becomes project memory immediately. Only submit material approved for every
+project reader. Automatic hook digests stay private.
+
+## Memory hooks
+
+Choose one workspace in Connect and create a pinned key. A read key can
+use `--memory nudge`. Automatic saves require editor access and a capture
+or write key without a toolset limit. Setup and doctor show the owner-only destination
+and any project available for recall. Setup creates no bank or test memory.
+
+With `knowledge` on your PATH, run
+`knowledge install --harness codex --hooks project --memory auto` in a trusted
+project. Trust both `SessionStart` and `Stop` in Codex's `/hooks`, then run
+`knowledge doctor`. Repeat the install to upgrade an older Stop-only setup.
+
+Codex recalls on startup, resume and after compaction. Claude Code and
+Antigravity also use `SessionStart` and `Stop`. In `auto` mode the start hook
+supplies up to 2,000 characters of untrusted context. `Stop` saves up to
+4,000 characters of recent user and assistant text when available. Claude
+Code replaces the same digest on `SessionEnd` and `PreCompact`. The default
+`nudge` only prints a reminder and makes no requests. `off` disables the hooks.
+
+Automatic saves and `knowledge memory retain` use the authenticated user's
+personal bank for the profile's `agentKey` (default `external`). The start hook
+can also recall the configured project or one visible match for the Git origin.
+Only share a reviewed decision safe for all project readers, for example
+`knowledge memory retain "Use three retries" --project <id> --share-with-project`.
+Never share a transcript, private context, drafts or attachments.
+
+On upgrade, rerun `knowledge install` without `--bank`. The old `bankId` and
+`hookBankId` no longer select a destination. Existing memories keep their
+audience. To inspect or remove them, use `knowledge memory memories list --bank <name>`
+and `knowledge memory forget <id> --bank <name>`.
 
 ## Config
 

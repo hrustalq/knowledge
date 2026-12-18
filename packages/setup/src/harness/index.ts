@@ -131,7 +131,7 @@ export const HARNESSES: readonly HarnessDescriptor[] = [
       // Codex loads `.codex/hooks.json` only in a trusted project, and each entry must be trusted in /hooks.
       global: no('no-global-hooks'),
       project: ok('.codex/hooks.json'),
-      events: ['PostToolUse', 'UserPromptSubmit', 'Stop'],
+      events: ['SessionStart', 'PostToolUse', 'UserPromptSubmit', 'Stop'],
       note: 'Codex runs a new hook only once you trust it, and loads project hooks only in a trusted project.',
     },
     cli: { register: true, signIn: true },

@@ -148,6 +148,15 @@ describe("the level's agent", () => {
     expect((await picker().resolveTurnAgent(thread(), { content: 'hi', agentKey: 'researcher' }, 'ask', level)).key).toBe('researcher');
   });
 
+  it('keeps an explicit write-capable agent in Agent mode across successive requests', async () => {
+    const service = picker(['propose_update']);
+    const agentKey = 'modeller-be27393b';
+    for (const content of ['first', 'follow-up']) {
+      expect((await service.resolveTurnAgent(thread(), { content, agentKey }, 'agent', null)).key).toBe(agentKey);
+    }
+    expect((await service.resolveTurnAgent(thread(), { content: 'read only', agentKey }, 'ask', null)).key).toBe('researcher');
+  });
+
   it('never brings a write tool into Ask mode', async () => {
     expect((await picker(['propose_update']).resolveTurnAgent(thread(), { content: 'hi' }, 'ask', level)).key).toBe('researcher');
     expect((await picker(['propose_update']).resolveTurnAgent(thread(), { content: 'hi' }, 'agent', level)).key).toBe('modeller-be27393b');
@@ -170,6 +179,6 @@ describe('search_knowledge at a level', () => {
     );
     await tools.execute('search_knowledge', { query: 'rules', level: 'code' }, { principal: DEV_PRINCIPAL, workspaceId: WS, level: 'rules' });
     const [dto] = search.mock.calls[0] as unknown as [Record<string, unknown>];
-    expect(dto).toMatchObject({ level: 'rules' });
+    expect(dto).toMatchObject({ level: 'rules', preferExactTitle: true });
   });
 });

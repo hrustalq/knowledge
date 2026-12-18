@@ -976,6 +976,7 @@ export type I18nTranslations = {
             "timedOut": string;
         };
         "memory": {
+            "sessionUnavailable": string;
             "disabled": string;
             "workspaceRequired": string;
             "workspaceHeaderRequired": string;
@@ -1098,6 +1099,8 @@ export type I18nTranslations = {
         };
         "ai": {
             "disabled": string;
+            "skillConflict": string;
+            "skillInvalid": string;
             "skillNotFound": string;
             "skillNameTaken": string;
             "pluginNotFound": string;

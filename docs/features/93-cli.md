@@ -35,8 +35,8 @@ with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 | `knowledge install` | Idempotent re-apply of the saved profile (or the flags given): prints a per-harness diff of `add` / `replace` / `unchanged` / `skipped` with the reason. |
 | `knowledge doctor [--json]` | Config file (exists, 0600), server reachability (`/healthz`), auth (`/v1/me`), connection (`/v1/mcp/connection`), the key in use (scope, workspace pin), memory availability, and per harness the installed MCP entry and URL, the skill stamp and the capture kit version. Non-zero exit when any check fails, for CI. |
 | `knowledge uninstall [--harness …] [--keep-config]` | Removes exactly what the ledger says the CLI wrote: a marked file, the MCP entry it merged in, the TOML table it upserted, the hook entries that run its script, the `.git/info/exclude` lines. Leaves everything it did not write. |
-| `knowledge config` / `profile` | `list`, `use <name>`, `get <key>`, `set <key> <value>`, `path`. Profiles carry `url`, `workspaceId`, `projectId`, `bankId`, `apiKey` and `defaults.*`. `apiKey` reads back masked. |
-| `knowledge memory …` | The whole `/v1/memory` surface (#1783): `banks list\|create\|get\|bind\|delete`, `profile`, `settings`, `retain`, `recall`, `reflect`, `consolidate`, `memories list\|show\|forget\|promote\|history`, `forget <id>`, `observations list\|scopes\|delete`, `mental-models`, `directives`, `operations`, `stats`, plus `import <path>` (a `memory.jsonl`, a `memories/`/`memory-bank/` folder, or a bounded `CLAUDE.md`/`AGENTS.md` extract as a loop of ≤100-item retains) and `revoke --query\|--before` (list → confirm → delete). `--bank` else the profile's `bankId` else `default`. |
+| `knowledge config` / `profile` | `list`, `use <name>`, `get <key>`, `set <key> <value>`, `path`. Profiles carry `url`, `workspaceId`, `projectId`, `agentKey`, `apiKey` and `defaults.*`. `apiKey` reads back masked. |
+| `knowledge memory …` | The whole `/v1/memory` surface (#1783): `banks list\|create\|get\|bind\|delete`, `profile`, `settings`, `retain`, `recall`, `reflect`, `consolidate`, `memories list\|show\|forget\|promote\|history`, `forget <id>`, `observations list\|scopes\|delete`, `mental-models`, `directives`, `operations`, `stats`, plus `import <path>` (a `memory.jsonl`, a `memories/`/`memory-bank/` folder, or a bounded `CLAUDE.md`/`AGENTS.md` extract as a loop of ≤100-item retains) and `revoke --query\|--before` (list → confirm → delete). Owner-only unless an explicit `--bank` or a reviewed `--share-with-project` decision selects another destination. |
 | `knowledge hook <event>` | Runtime a harness hook entry calls (`session-start`, `stop`, `session-end`, `pre-compact`): reads the hook's JSON on stdin, resolves the profile and runs the event under the profile's `defaults.memory` mode — `auto` recalls and injects memories at session start and retains a bounded digest (≤ 4000 chars, newest transcript messages) as `session:<harness>:<id>` at stop/session-end/pre-compact; `nudge` prints a one-line reminder; `off` does nothing. Always exits 0 so a broken CLI can never wedge a session. |
 | `knowledge version` / `--version` | CLI version (from the package, stamped at build) and the server product version when a profile is configured and reachable. |
 
@@ -47,7 +47,7 @@ with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 all|workspace|project`, `--workspace <id>`, `--project <id>`, `--mcp global|project`,
 `--hooks global|project`, `--skills global|project`, `--skill stack|single`,
 `--kit yes|no`, `--memory auto|nudge|off`, `--auth env|flag|prompt|browser`, `--api-key`, `--yes`,
-`--dry-run`, `--force`, `--json`, `--keep-config`, `--help`; `memory` adds `--bank`,
+`--dry-run`, `--force`, `--json`, `--keep-config`, `--help`; `memory` adds `--bank`, `--share-with-project`, `--propose-skill`,
 `--query`, `--before`, `--file`, `--stdin`, `--tag`, `--type`, `--limit`/`--offset`,
 `--document-id`, `--context`, `--name`/`--mission`/`--title`/`--kind`/`--content` and the
 resource flags.
@@ -70,8 +70,8 @@ version 1:
     "default": {
       "url": "https://knowledge.hrustalq.dev",
       "workspaceId": "…",          // the key is pinned to it, or absent for all workspaces
-      "projectId": "…",            // default project for capture/memory filing
-      "bankId": "…",               // memory bank (#1783)
+      "projectId": "…",            // default project for capture and recall
+      "agentKey": "external",      // personal memory for this agent and owner
       "apiKey": "kn_…",            // never written when it came from the environment
       "harnesses": ["claude-code", "codex"],
       "defaults": { "os": "macos", "knowledge": "workspace", "mcp": "global", "skills": "global", "hooks": "project", "skill": "stack", "kit": true, "memory": "nudge" }
@@ -122,8 +122,8 @@ to one workspace: an unpinned **write** key mints a new key pinned to that
 workspace (`POST /v1/me/api-keys`, named `Knowledge CLI`) and stores it in the
 profile; a key pinned elsewhere, a read/capture key, or a key handed over through
 `KNOWLEDGE_API_KEY` (which would keep overriding the stored one) is refused with
-the fix. `--project` additionally stores the default project for capture/memory
-filing.
+the fix. `--project` additionally stores the default project for capture and memory
+recall.
 
 ### What is written where
 
@@ -140,7 +140,15 @@ render. The CLI adds the filesystem side:
 - **Skills** — the stack (`knowledge-core` plus one skill per offered toolset)
   or a single `SKILL.md`, into the harness's skills directory. A folder whose
   file does not carry our marker is `skipped (exists-not-ours)` unless
-  `--force`.
+  `--force`. The CLI records a SHA-256 hash of each generated playbook.
+  Normal reinstall and uninstall preserve local changes, including edits that
+  leave the stamp intact. A differing playbook from an older install without
+  a recorded hash is skipped as `unverified-skill`. Back up your changes
+  and move the old file aside before reinstalling. Review `--dry-run`
+  before using `--force`, which can overwrite local files.
+- **Learned skills** load on demand over MCP. Setup checks which tools the
+  connection offers. It never writes learned procedures to the skills
+  directory. See [the Claude Code and Codex walkthrough](80-memory-banks.md#cross-client-skills-1836).
 - **Capture kit** (`--kit yes`, default) — the harness hook set the CLI owns
   today: skill/rule, hook script and the hook entries merged into the client's
   settings, for Claude Code, Cursor and Codex. Project scope (the default) writes
@@ -152,16 +160,22 @@ render. The CLI adds the filesystem side:
   a URL or a key; they call `knowledge hook <event> --harness <id>`) plus the
   entries merged into the harness settings for Claude Code (global, project),
   Antigravity (global, project) and Codex (project only), registering the form
-  for the target OS. The entries sit beside the capture kit's and a re-run
-  converges. Refused with the reason when the key is not workspace-pinned
-  (`memory-key-unpinned`), is limited to MCP toolsets
-  (`memory-key-toolset-limited`), the server offers no memory toolset
-  (`memory-not-offered`), or the harness has no memory hooks
-  (`memory-hooks-unsupported`). Ledger part `memory-hooks`.
+  for the target OS. All three use `SessionStart` and `Stop`. Claude Code also
+  uses `SessionEnd` and `PreCompact`. In Codex, one start hook handles
+  `startup`, `resume` and `compact`. To upgrade a Stop-only install, rerun
+  `knowledge install` in the project, trust both memory hooks in `/hooks` and
+  run `knowledge doctor`. Reinstalling keeps one entry per event alongside
+  the capture kit. A pinned key that can recall via MCP can use `nudge`.
+  Automatic hooks also require editor access, an unrestricted capture or write
+  key. Setup and doctor resolve the owner-only destination and any eligible
+  project for recall without saving a test memory. Existing `bankId` and
+  `hookBankId` values are ignored. See [migration and explicit project sharing](80-memory-banks.md#external-session-memory-1830).
+  If verification fails, automatic setup
+  stops before writing the profile or hooks. Ledger part `memory-hooks`.
 - **Project-scope per-user files** (the skill stack, future hooks) also get a
   line in `.git/info/exclude` under a `# knowledge CLI — per-user generated files
   (not for commit)` header, so they stay out of `git status` without touching
-  `.gitignore`. `uninstall` takes the line back out.
+  `.gitignore`. `uninstall` removes the line when it removes the file.
 - Every refusal the descriptor names (`no-project-config`, `no-global-hooks`,
   `no-skills`, `manual-client`, `no-env-in-headers`, `os-unsupported`,
   `no-repo`, …) is printed as `skipped <part> (<scope>): <reason>` and stored in
@@ -176,14 +190,15 @@ Checks (`--json` carries the same list as `{ id, status, message, details }`):
 | `config` | exists (fail when absent), mode must not be group/world readable (fail with the `chmod 600` fix) |
 | `profile` | the active profile has a url |
 | `server` | `GET /healthz` answers |
-| `auth` | `GET /v1/me` answers — 401 names the next step |
+| `auth` | MCP-only credentials authenticate through the connection response. Other keys use `GET /v1/me` |
 | `connection` | `GET /v1/mcp/connection`: server name, MCP URL, auth mode, server version, skill stamp, kit version |
-| `key` | the key in use, matched by prefix in `GET /v1/me/api-keys`: scope, workspace pin, toolsets (`warn` when unpinned) |
-| `memory` | memory tools offered (`MEMORY_ENABLED`, key toolsets, person switch) and whether the key is workspace-pinned the way memory hooks need (`warn`) |
+| `key` | scope, pin and MCP-only status from the authenticated connection (warn when unpinned or unknown) |
+| `memory` | effective MCP access and eligibility for automatic REST hooks, including selected bank verification for an automatic profile |
 | `mcp:<harness>:<scope>` | the installed config has our entry and it points at the server's MCP URL (fail on missing/other URL) |
-| `skills:<harness>:<scope>` | every installed skill file exists and carries the server's current stamp (fail on drift) |
+| `skills:<harness>:<scope>` | checks platform playbooks against the recorded hash and current server stamp |
+| `learned-skills` | checks for both live MCP tools, warns if unavailable and skips if the connection cannot be verified |
 | `kit:<harness>:<scope>` | the installed hook script's kit version equals `connection.skill.kitVersion` (fail on drift) |
-| `memory-hooks:<harness>:<scope>` | the installed memory hook scripts exist and the harness settings carry our entries for every event the harness supports, matching the profile's memory mode (fail on a missing entry, warn when mode is `off` and hooks are still installed) |
+| `memory-hooks:<harness>:<scope>` | the installed memory hook scripts exist and the harness settings carry our entries for every event the harness supports, matching the profile's memory mode (fail on a missing entry or lost access, warn when mode is `off` and hooks are still installed) |
 
 Exit code 1 when any check is `fail`; warnings never fail. A harness named with
 `--harness` that has no ledger entries reports `warn: not installed`.

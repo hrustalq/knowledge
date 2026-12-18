@@ -12,6 +12,7 @@ import { MemoryConsolidationService } from './memory-consolidation.service.js';
 import { readObservationScopes, type RetainItem } from './memory-facts.js';
 import { MemoryMentalModelsService } from './memory-mental-models.service.js';
 import { maskItems, MemoryRetainService } from './memory-retain.service.js';
+import { SkillReviewService } from './skill-review.service.js';
 import { MemoryProducer } from './memory.producer.js';
 import type { MemoryOperationStatus } from '@knowledge/contracts';
 import type { CancelOperationResponse, ConsolidationResponse, OperationResponse, OperationStatusResponse, OperationsListResponse } from './memory-service.types.js';
@@ -63,6 +64,7 @@ export class MemoryOperationsService {
     private readonly mentalModels: MemoryMentalModelsService,
     private readonly producer: MemoryProducer,
     config: ConfigService<Env, true>,
+    private readonly reviews: SkillReviewService,
   ) {
     this.timeoutMs = config.get('MEMORY_OPERATION_TIMEOUT_MS', { infer: true });
     this.retentionMs = config.get('MEMORY_OPERATION_RETENTION_DAYS', { infer: true }) * 86_400_000;
@@ -149,6 +151,36 @@ export class MemoryOperationsService {
   }
 
   private async execute(row: MemoryOperation & { bank: MemoryBank }): Promise<void> {
+    if (row.type === 'skill_review') {
+      try {
+        const result = await this.reviews.process(row);
+        if (!result || result.decision.action === 'none') {
+          if (result) await this.settle(row.id, { status: 'completed', result, payload: [] });
+          else await this.settle(row.id, { status: 'cancelled', payload: [] });
+          return;
+        }
+        // Different sessions (even different personal agent banks) can discover the same procedure.
+        // Serialize the lookup and the terminal write, never the upstream call.
+        const { fingerprint } = result.decision;
+        await withSubjectLock(this.prisma, `skill-draft:${row.workspaceId}:${fingerprint}`, async () => {
+          const duplicate = await this.prisma.memoryOperation.findFirst({
+            where: {
+              workspaceId: row.workspaceId, type: 'skill_review', status: 'completed',
+              result: { path: ['decision', 'fingerprint'], equals: fingerprint },
+            },
+            select: { id: true },
+          });
+          const settled = await this.settle(row.id, {
+            status: 'completed', payload: [],
+            result: duplicate ? { ...result, decision: { action: 'none', reason: 'duplicate' } } : result,
+          });
+          if (settled && !duplicate) await this.reviews.stage(row, result);
+        });
+      } catch {
+        await this.settle(row.id, { status: 'failed', error: 'Skill review unavailable', payload: [] });
+      }
+      return;
+    }
     if (row.type === 'consolidation') return this.runConsolidation(row);
     if (row.type !== 'retain') {
       await this.settle(row.id, { status: 'failed', error: `Unsupported operation type ${row.type}`, payload: [] });
@@ -183,8 +215,9 @@ export class MemoryOperationsService {
     }
   }
 
-  private async settle(id: string, data: { status: Status; error?: string; payload: []; result?: Prisma.InputJsonObject | typeof Prisma.DbNull }): Promise<void> {
-    await this.prisma.memoryOperation.updateMany({ where: { id, status: 'running' }, data: { ...data, completedAt: new Date() } });
+  private async settle(id: string, data: { status: Status; error?: string; payload: []; result?: Prisma.InputJsonObject | typeof Prisma.DbNull }) {
+    const { count } = await this.prisma.memoryOperation.updateMany({ where: { id, status: 'running' }, data: { ...data, completedAt: new Date() } });
+    return count === 1;
   }
 
   async list(bank: MemoryBank, query: { status?: string; type?: string; limit?: number; offset?: number }): Promise<OperationsListResponse> {

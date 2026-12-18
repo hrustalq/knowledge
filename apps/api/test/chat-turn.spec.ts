@@ -106,9 +106,9 @@ describe('AssistantService.runChatTurn', () => {
       't-1',
       { content: 'how do we deploy?', mode: 'ask', agentKey: 'researcher' },
       DEV_PRINCIPAL,
-      // no bound project, memory on, and no chat pane to draw a surface in (#1730)
+      // no bound project, private audience, and no chat pane to draw a surface in (#1730)
       null,
-      true,
+      undefined,
       false,
     );
     expect(h.offered()).toContain('search_knowledge');
@@ -123,7 +123,7 @@ describe('AssistantService.runChatTurn', () => {
       { content: 'how do we deploy?', mode: 'ask' },
       DEV_PRINCIPAL,
       null,
-      false,
+      WORKSPACE_AUDIENCE,
       false,
     );
   });

@@ -3,7 +3,6 @@ import { Prisma, type Connector } from '@prisma/client';
 import type { RepoGuidanceImportResponse } from '@knowledge/contracts';
 import { ActivityService } from '../../activity/activity.service.js';
 import { SYSTEM_ACTOR } from '../../activity/actor.js';
-import { AiSkillsService } from '../../ai/ai-skills.service.js';
 import { t, withLocale } from '../../i18n/t.js';
 import { asLocale } from '../../i18n/locale.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -43,7 +42,6 @@ export class RepoGuidanceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly connectors: ConnectorsService,
-    private readonly skills: AiSkillsService,
     private readonly activity: ActivityService,
   ) {}
 
@@ -100,7 +98,6 @@ export class RepoGuidanceService {
 
     const changed = result.created + result.updated + result.pending + result.removed;
     if (changed > 0) {
-      this.skills.invalidate(row.workspaceId);
       void this.activity.record({
         workspaceId: row.workspaceId,
         actor: actorId ?? SYSTEM_ACTOR,

@@ -253,6 +253,7 @@ import type {
   ListRevisionsResponse,
   ListSavedFiltersResponse,
   ListSessionsResponse,
+  ListSkillProposalsResponse,
   ListSourcePoliciesResponse,
   ListSsoDomainsResponse,
   ListTemplateVersionsResponse,
@@ -300,6 +301,7 @@ import type {
   MemoryRecallResponse,
   MemoryReflectResponse,
   MemoryRetainResponse,
+  MemorySessionResponse,
   MemoryUnitDetail,
   MemoryUnitListResponse,
   MergeMergeRequestResponse,
@@ -398,6 +400,8 @@ import type {
   SiteSignInResponse,
   SiteVersionSummary,
   SiteVisitorSecretResponse,
+  SkillHistoryResponse,
+  SkillProposalSummary,
   SkillStackResponse,
   SourcePolicy,
   SourceRecipePreview,
@@ -700,6 +704,7 @@ export interface ContractResponses {
   ListRevisionsResponse: ListRevisionsResponse;
   ListSavedFiltersResponse: ListSavedFiltersResponse;
   ListSessionsResponse: ListSessionsResponse;
+  ListSkillProposalsResponse: ListSkillProposalsResponse;
   ListSourcePoliciesResponse: ListSourcePoliciesResponse;
   ListSsoDomainsResponse: ListSsoDomainsResponse;
   ListTemplateVersionsResponse: ListTemplateVersionsResponse;
@@ -747,6 +752,7 @@ export interface ContractResponses {
   MemoryRecallResponse: MemoryRecallResponse;
   MemoryReflectResponse: MemoryReflectResponse;
   MemoryRetainResponse: MemoryRetainResponse;
+  MemorySessionResponse: MemorySessionResponse;
   MemoryUnitDetail: MemoryUnitDetail;
   MemoryUnitListResponse: MemoryUnitListResponse;
   MergeMergeRequestResponse: MergeMergeRequestResponse;
@@ -845,6 +851,8 @@ export interface ContractResponses {
   SiteSignInResponse: SiteSignInResponse;
   SiteVersionSummary: SiteVersionSummary;
   SiteVisitorSecretResponse: SiteVisitorSecretResponse;
+  SkillHistoryResponse: SkillHistoryResponse;
+  SkillProposalSummary: SkillProposalSummary;
   SkillStackResponse: SkillStackResponse;
   SourcePolicy: SourcePolicy;
   SourceRecipePreview: SourceRecipePreview;

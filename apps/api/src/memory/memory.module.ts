@@ -1,4 +1,9 @@
 import { Module } from '@nestjs/common';
+import { AiCoreModule } from '../ai/ai-core.module.js';
+import { AuthCoreModule } from '../auth/auth-core.module.js';
+import { PrismaModule } from '../prisma/prisma.module.js';
+import { SkillProposalsController } from './skill-proposals.controller.js';
+import { SkillProposalsService } from './skill-proposals.service.js';
 import { CapturesCoreModule } from '../captures/captures-core.module.js';
 import { PermissionsCoreModule } from '../permissions/permissions-core.module.js';
 import { MemoryApiController } from './memory-api.controller.js';
@@ -17,9 +22,9 @@ import { MemoryWebCoreModule } from './memory-web-core.module.js';
  * toolset (#1764) shares them.
  */
 @Module({
-  imports: [MemoryCoreModule, MemoryWebCoreModule, PermissionsCoreModule, CapturesCoreModule],
-  controllers: [MemoryApiController, MemoryWebController],
-  providers: [MemoryOperationsSweeper, MemoryApiService],
+  imports: [PrismaModule, AuthCoreModule, AiCoreModule, MemoryCoreModule, MemoryWebCoreModule, PermissionsCoreModule, CapturesCoreModule],
+  controllers: [MemoryApiController, MemoryWebController, SkillProposalsController],
+  providers: [SkillProposalsService, MemoryOperationsSweeper, MemoryApiService],
   exports: [MemoryCoreModule],
 })
 export class MemoryModule {}

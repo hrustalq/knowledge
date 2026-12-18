@@ -288,8 +288,34 @@ export class AssistantThreadsService {
       messages: messages.map((m) =>
         m.role === 'assistant' ? { ...this.toMessageInfo(m), feedback: votes.get(m.id) ?? null } : this.toMessageInfo(m),
       ),
+      ...(!cursor && rows.length > limit ? { earlierSources: await this.earlierSources(threadId, messages[0]!.id) } : {}),
       context: cursor ? null : await this.contextForMessages(thread, messages, rows.length > limit),
     };
+  }
+
+  // The sources rail covers the whole authorized thread, even when only a
+  // screenful of messages is loaded. Select the newest copy per source in PG
+  // (assistantSourceKey), using the same timestamp tie-break as pagination.
+  private async earlierSources(threadId: string, before: string): Promise<AssistantSource[]> {
+    const rows = await this.prisma.$queryRaw<{ source: AssistantSource }[]>`
+      SELECT source FROM (
+        SELECT DISTINCT ON (identity_key) source, created_at, id, ord FROM (
+          SELECT s.source, m.created_at, m.id, s.ord,
+            CASE s.source->>'kind'
+              WHEN 'web' THEN s.source->>'url'
+              WHEN 'chat' THEN 'chat:' || (s.source->>'chunkId')
+              ELSE s.source->>'documentId'
+            END AS identity_key
+          FROM assistant_messages m
+          CROSS JOIN LATERAL jsonb_array_elements(m.sources) WITH ORDINALITY AS s(source, ord)
+          WHERE m.thread_id = ${threadId}::uuid AND (m.created_at, m.id) < (
+            SELECT created_at, id FROM assistant_messages WHERE thread_id = ${threadId}::uuid AND id = ${before}::uuid
+          )
+        ) entries
+        ORDER BY identity_key, created_at DESC, id DESC, ord DESC
+      ) latest ORDER BY created_at, id, ord
+    `;
+    return rows.map(row => row.source);
   }
 
   /** The newest surviving reply owns its context, even after a rewind and reload. */

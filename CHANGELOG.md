@@ -13,6 +13,85 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.74.0] — 2026-12-18
+
+### Breaking
+
+- CLI and MCP session memory now defaults to the authenticated user's private
+  agent bank. Automatic hooks can recall project decisions and save only
+  private digests. Sharing a reviewed decision requires explicit approval
+  and a project audience check. (#1830)
+  **Migration:** Update the CLI, rerun `knowledge install` without `--bank`
+  and check `knowledge doctor`. Existing memories keep their original audience.
+  Use `--bank <name>` or MCP `bankId` to reach them, including `default`.
+  Use `--share-with-project` or MCP `shareWithProject` for a project decision.
+
+### Added
+
+- Open **History** in Settings → AI → Skills to compare usage, outcomes and
+  corrections by version. Review inactive, regressing and similar skills,
+  pin a procedure or archive and reactivate it across chat and MCP.
+  Automatic archive requires personal opt-in for each eligible version. (#1837)
+
+- Workspace admins can opt agents into background skill review with
+  `memoryPolicy.skillLearning`. Reviews track applied skills, corrections
+  and observed outcomes. External sessions require separate CLI consent.
+  Review is off by default. (#1831)
+- Opted-in reviews can now draft a reusable procedure or a correction to a
+  specific skill. The memory operation shows the evidence and the base
+  revision for a correction. Reviews use the reflector route and share its
+  rate limit. AI usage lists these calls as `skill-review`. (#1832)
+- Review, edit and decide generated skill proposals through the API. Owners
+  can opt into automatic personal updates. Shared changes require admin
+  approval. Stale proposals cannot overwrite newer instructions, and rollback
+  restores an earlier version as a new revision. (#1833)
+- In Settings → AI → Skills, review proposed instructions and their audience,
+  see automatic updates and restore earlier versions. Admins can set learning
+  per agent without changing memory capture. (#1834)
+- Background agents can use approved project skills and match triggers in
+  the run note. Assistant turns and runs pick up skill changes immediately.
+  Personal skills stay in the owner’s private chats. (#1835)
+- Claude Code and Codex can discover and load approved procedures over MCP.
+  Each load checks the current version and access. Use `--propose-skill`
+  with `--share-with-project` to request admin review of a standalone
+  procedure. CLI setup and uninstall preserve edited playbooks. (#1836)
+
+### Fixed
+
+- Assistant chats keep the selected agent, mode and skill project across
+  turns and restore earlier sources on resume. Page pickers search the
+  workspace, and assistant and MCP searches prioritize exact page titles. (#1848)
+
+- MCP no longer offers memory banks to an unpinned key. Connect and
+  `knowledge doctor` explain which actions the key allows. Automatic saves
+  require a pinned capture or write key with REST access. Run `knowledge install` to refresh older guidance and hooks. (#1829)
+- Codex now receives memory reminders or recalled context on startup, resume
+  and after compaction. Automatic saves retain conversation text and leave
+  earlier decisions intact when a transcript has no usable messages. (#1828)
+
+### Operations
+
+- Apply `20271218150000_skill_curation` before updating the API, worker and
+  MCP server. The additive columns and indexes support older images, but
+  older readers ignore archive state. Before rolling back, pause clients
+  that must keep archived instructions hidden. Resume after upgrading all
+  readers and checking the active roster. (#1837)
+
+- Apply the MCP skill usage migration before updating the API. It adds
+  two nullable analytics columns that older images can ignore. Run
+  `knowledge install` and `knowledge doctor` to refresh client guidance.
+  Back up and move aside older playbooks marked `unverified-skill` before
+  reinstalling. (#1836)
+
+- Apply the skill proposal migration before updating the API and worker.
+  It adds three tables and allows generated skills alongside manual and
+  repository skills. Older images can run against the expanded schema.
+  They ignore personal skills and proposals. Previously approved shared
+  instructions remain active after an image rollback. (#1833)
+- After updating the CLI, rerun `knowledge install` in each Codex project.
+  Trust the `SessionStart` and `Stop` memory hooks in `/hooks`, then run
+  `knowledge doctor`.
+
 ## [0.73.0] — 2026-12-18
 
 ### Breaking
@@ -9575,7 +9654,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.73.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.74.0...HEAD
+[0.74.0]: https://github.com/hrustalq/knowledge/compare/v0.73.0...v0.74.0
 [0.73.0]: https://github.com/hrustalq/knowledge/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/hrustalq/knowledge/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/hrustalq/knowledge/compare/v0.70.1...v0.71.0

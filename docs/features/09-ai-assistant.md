@@ -45,7 +45,9 @@ switch, `none` by default, zero new hard dependencies:
   page in chronological order. The default `limit` is 12 and the maximum is
   100. Pass `nextCursor` as `cursor` to read the page before it. The cursor is
   the oldest message ID on the current page and belongs to that thread.
-  The newest page supplies the context meter. Rewinding returns a new first page.
+  The newest page supplies the context meter and `earlierSources`, the latest
+  copy of each citation from older pages. The sources rail can show the full
+  thread before the reader scrolls. Rewinding returns a new first page.
   The web client requests six rows for server rendering and estimates two
   screens from the mounted transcript height and the virtualizer's row estimate.
   The top marker loads earlier pages while the virtualizer keeps the reader's
@@ -120,7 +122,18 @@ checks or discussion. Both actions require a person's click.
 
 The agent picker searches names, keys and descriptions. Results scroll
 below the search field. In a narrow pane the agent picker and Ask/Agent
-switch show icons only. Voice input sits beside Send.
+switch show icons only. Voice input sits beside Send. The browser remembers
+the selected agent and mode per person, workspace and thread. Follow-ups,
+prompt replies, retries and edits use that selection. An accepted handoff
+can name another agent for that turn. Unsent drafts and attachments stay
+in memory while switching threads and are cleared on a browser reload.
+
+**Apply documents**, `/page`, `@` and `$` search the full workspace title
+index under the reader's permissions. Sidebar filters and pagination have
+no effect. The assistant's `search_knowledge` and MCP's `knowledge_search`
+also check for exact current titles, case-insensitively. A matching indexed
+page can supply its opening passage when its body missed both search legs.
+Historical searches skip this lookup.
 
 Start a message with `/` to search enabled skills and commands together.
 `@` or `$` opens page references and `#` opens agents. Tabs let you browse
@@ -254,8 +267,9 @@ Tool results stay in the turn that requested them. Opening an MR leaves
 the thread intact. Each follow-up starts from recent conversation text
 and assembles its own prompt.
 
-The pane looks back up to 15 messages. Each gets up to 4,000 characters
-first. Longer messages keep their beginning and ending, including links
+The pane reserves room for the last 15 messages and can include up to 64
+when earlier messages fit alongside the excerpt and long-reply allowances.
+Each gets up to 4,000 characters first. Longer messages keep their beginning and ending, including links
 near the end. When space permits, the pane spends up to 12,000 more
 characters on longer messages, newest first. Newly opened merge requests
 from `propose_update` and `capture_decision` retain their assigned numbers

@@ -56,6 +56,7 @@ export class AgentExecutor extends AgentServices {
       async () => {
         try {
           if (log) this.setRunLog(run.id, log);
+          if (projectId) this.ledgerOf(run).project = { projectId, principal };
           const brief = runBrief(run.input);
           const memory = this.memory;
           if (memory)
@@ -84,7 +85,8 @@ export class AgentExecutor extends AgentServices {
           // delays a run that finished. Same audience as the recall; a private
           // run (a memo's, a restricted project's drift check) is its owner's
           // alone, so it is not copied into a shared bank.
-          void memory
+          const skills = this.ledgers.get(run.id)?.skills ?? [];
+          const remember = () => void memory
             ?.remember({
               principal,
               workspaceId: run.workspaceId,
@@ -93,6 +95,7 @@ export class AgentExecutor extends AgentServices {
               userId: principal.userId,
               sourceId: run.id,
               sourceKind: 'agent-run',
+              signals: { skills, steps: log?.counts?.steps ?? 0, failures: log?.counts?.failures ?? 0, correctionOf: null },
               question:
                 brief || run.subjectKey || agent.description || agent.name,
               answer: [
@@ -107,6 +110,8 @@ export class AgentExecutor extends AgentServices {
                 `Agent run ${run.id} memory retention failed: ${String(error)}`,
               ),
             );
+          if (log) log.remember = remember;
+          else remember();
           return result;
         } finally {
           this.clearMemoryGrounding(run.id);

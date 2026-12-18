@@ -21,6 +21,7 @@ export interface Fixture {
     memories: { bankId: string; content: string; documentId?: string; updateMode?: string; tags?: string[]; context?: string }[];
     recalls: { bankId: string; query: string }[];
     requests: string[];
+    lastRetain?: Record<string, unknown>;
   };
   close(): Promise<void>;
 }
@@ -134,17 +135,26 @@ export async function startFixture(): Promise<Fixture> {
       });
     }
     if (path === '/v1/mcp/connection') {
+      const current = state.keys.find((k) => bearer === k.apiKey);
+      const access = current?.workspaceId ? current.scope : null;
+      const mcpOnly = !!current?.toolsets;
       return json(200, {
         url: `${url}/v1/mcp`,
         serverName: 'knowledge',
         authMode: 'api-key',
         oauth: true,
         version: state.serverVersion,
+        memory: current && {
+          workspaceId: current.workspaceId, scope: current.scope, mcpOnly, access,
+          reason: access ? null : 'workspace-required', auto: !!access && access !== 'read' && !mcpOnly,
+        },
         tools: [
           { name: 'knowledge_whoami', description: 'Who am I', toolset: 'core', readOnly: true },
           { name: 'knowledge_search', description: 'Search', toolset: 'core', readOnly: true },
-          { name: 'knowledge_retain_memory', description: 'Retain', toolset: 'memory', readOnly: false },
-          { name: 'knowledge_recall_memory', description: 'Recall', toolset: 'memory', readOnly: true },
+          ...(!current?.toolsets || current.toolsets.includes('agents')
+            ? ['knowledge_list_skills', 'knowledge_load_skill'].map(name => ({ name, toolset: 'agents', readOnly: true })) : []),
+          ...(access && access !== 'read' ? [{ name: 'knowledge_retain_memory', description: 'Retain', toolset: 'memory', readOnly: false }] : []),
+          ...(access ? [{ name: 'knowledge_recall_memory', description: 'Recall', toolset: 'memory', readOnly: true }] : []),
         ],
         notOffered: [],
         skill: { stamp: state.stamp, kitVersion: state.kitVersion },
@@ -178,16 +188,25 @@ export async function startFixture(): Promise<Fixture> {
       const client = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams.get('client');
       return json(200, { ...kitOf(client ?? '', state.kitVersion), version: state.kitVersion });
     }
+    const rowId = '55555555-5555-4555-8555-555555555555';
+    if (path === '/v1/memory/session' && req.method === 'GET') {
+      return json(200, { workspaceId: state.workspaceId, personal: { id: rowId, bankId: 'agent:external:user:alice', projectId: null }, project: null });
+    }
+    if (path === '/v1/memory/banks' && req.method === 'GET') {
+      return json(200, { banks: [{ id: rowId, bankId: 'default' }] });
+    }
     const memoryRoute = /^\/v1\/memory\/banks\/([^/]+)\/(retain|recall)$/.exec(path);
-    if (memoryRoute && req.method === 'POST') {
-      const bankId = decodeURIComponent(memoryRoute[1]!);
-      const action = memoryRoute[2]!;
+    if ((memoryRoute || path === '/v1/memory/session/retain') && req.method === 'POST') {
+      if (memoryRoute && memoryRoute[1] !== rowId) return json(400, { message: 'expected bank row UUID' });
+      const bankId = 'agent:external:user:alice';
+      const action = memoryRoute?.[2] ?? 'retain';
       let body = '';
       req.setEncoding('utf8');
       req.on('data', (c: string) => (body += c));
       req.on('end', () => {
         const input = body ? (JSON.parse(body) as Record<string, unknown>) : {};
         if (action === 'retain') {
+          state.lastRetain = input;
           const items = (input.items as Record<string, unknown>[]) ?? [];
           for (const item of items) {
             state.memories.push({

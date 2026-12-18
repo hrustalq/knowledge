@@ -56,6 +56,7 @@ export function registerSearchTools(ctx: McpToolContext): void {
         {
           workspaceId,
           query,
+          preferExactTitle: true,
           limit: limit ?? 8,
           ...(asOf ? { asOf } : {}),
           ...(knownAt ? { knownAt } : {}),

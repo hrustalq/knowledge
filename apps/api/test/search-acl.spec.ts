@@ -69,7 +69,8 @@ function prismaOver(fixtures: WhereRow[]) {
     project: { findMany: async () => [] }, // no methodology: no levels (#1126)
     document: {
       findMany: vi.fn(async ({ where }: { where: Prisma.DocumentWhereInput }) =>
-        fixtures.filter((r) => matchesWhere(where, r)).map(pgRow),
+        fixtures.filter((r) => matchesWhere(where.title ? { AND: where.AND } : where, r)).map(pgRow)
+          .filter(row => !where.title || row.title.toLowerCase() === (where.title as Prisma.StringFilter).equals?.toString().toLowerCase()),
       ),
     },
   };
@@ -128,6 +129,36 @@ function build(opts: {
   );
   return { svc, graph, permissions, prisma };
 }
+
+describe('tool searches by exact title', () => {
+  const dto = { workspaceId: WS, query: ' TITLE BBBB ', preferExactTitle: true, limit: 1 };
+
+  it('finds a real opening chunk without a body match, ahead of unrelated hits and without a fake cosine', async () => {
+    const { svc, graph, prisma } = build({ hits: [hit(OPEN2, 0.99)] });
+    const openingChunks = vi.fn(async () => [hit(OPEN, 1)]);
+    Object.assign(graph, { openingChunks });
+    const result = await svc.search(dto, MEMBER);
+    expect(prisma.document.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        workspaceId: WS, archivedAt: null, pendingMergeRequestId: null,
+        title: { equals: 'TITLE BBBB', mode: 'insensitive' },
+        AND: [{ AND: [{ NOT: { restrictedBy: { hasSome: [SECRET] } } }] }],
+      }),
+    }));
+    expect(openingChunks).toHaveBeenCalledWith(WS, [OPEN]);
+    expect(result.results.map(r => r.documentId)).toEqual([OPEN]);
+    expect(result.results[0].chunkId).toBe(hit(OPEN, 1).chunkId);
+    expect(result.results[0].vectorScore).toBeUndefined();
+  });
+
+  it('rechecks grants, project and tag filters even on title-only results', async () => {
+    for (const filters of [{ projectIds: ['elsewhere'] }, { tags: ['missing'] }]) {
+      const { svc, graph } = build({ hits: [] });
+      Object.assign(graph, { openingChunks: async () => [hit(OPEN, 1), hit(SECRET, 1)] });
+      expect((await svc.search({ ...dto, filters }, MEMBER)).results).toEqual([]);
+    }
+  });
+});
 
 describe('PermissionService.documentFilterFor', () => {
   const { permissions } = build({ hits: [] });

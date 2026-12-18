@@ -28,6 +28,7 @@ import { ConnectorWorkItemsService } from '../connectors/connector-work-items.se
 import { RepoWikiService } from '../connectors/repo-wiki.service.js';
 import { WorkflowsService } from '../workflows/workflows.service.js';
 import { AgentRegistryService } from '../agents/agent-registry.service.js';
+import { AiSkillsService } from '../ai/ai-skills.service.js';
 import { AgentLearningsService } from '../ai/agent-learnings.service.js';
 import { AccessService } from '../auth/access.service.js';
 import { FeaturesService } from '../auth/features.service.js';
@@ -46,6 +47,7 @@ import { NotesService } from '../notes/notes.service.js';
 import { NoteSearchService } from '../notes/note-search.service.js';
 import { NoteSettingsService } from '../notes/note-settings.service.js';
 import { MemoryAccessService, type MemoryRole } from '../memory/memory-access.service.js';
+import { MemoryRuntimeService } from '../memory/memory-runtime.service.js';
 import { MemoryIntakeService } from '../memory/memory-intake.service.js';
 import { MemoryRateService } from '../memory/memory-rate.service.js';
 import { MemoryRecallService } from '../memory/memory-recall.service.js';
@@ -145,10 +147,12 @@ export class McpServices {
     // `/v1/memory` route asks, and the rest are the services those routes call.
     readonly memoryAccess: MemoryAccessService,
     readonly memoryIntake: MemoryIntakeService,
+    readonly memoryRuntime: MemoryRuntimeService,
     readonly memoryRecall: MemoryRecallService,
     readonly memoryReflect: MemoryReflectService,
     readonly memoryRate: MemoryRateService,
     readonly memoryWeb: MemoryWebService,
+    readonly skills: AiSkillsService,
   ) {}
 
   webUrl(): string {

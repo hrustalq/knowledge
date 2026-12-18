@@ -80234,6 +80234,12 @@
               "$ref": "#/components/schemas/AssistantMessageInfo"
             }
           },
+          "earlierSources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantSource"
+            }
+          },
           "context": {
             "anyOf": [
               {
@@ -96453,6 +96459,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/AssistantMessageInfo"
+            }
+          },
+          "earlierSources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantSource"
             }
           },
           "context": {

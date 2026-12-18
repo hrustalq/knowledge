@@ -785,6 +785,19 @@ export class GraphService {
     await this.arcade.command('sqlscript', statements.join(';\n'), params);
   }
 
+  /** A citable passage for a title match even when the body never says the title. */
+  async openingChunks(workspaceId: string, documentIds: string[]): Promise<ChunkHit[]> {
+    if (!documentIds.length) return [];
+    const rows = await this.arcade.query<Omit<ChunkHit, 'score'>>(
+      'sql',
+      `SELECT chunkId, documentId, revisionId, text, headingPath FROM Chunk
+       WHERE workspaceId = :workspaceId AND documentId IN :documentIds AND idx = 0 AND ${LIVE}`,
+      { workspaceId, documentIds },
+    );
+    // Exact lexical evidence, never a vector score.
+    return rows.map(row => ({ ...row, score: 1 }));
+  }
+
   /**
    * A revision's chunks in full, as written, in order: the document detail
    * page's chunk list, and the re-mirror into the BM25 index after a failed

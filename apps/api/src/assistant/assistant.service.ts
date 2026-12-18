@@ -70,7 +70,7 @@ import { AssistantToolsService, FLOW_TOOLS } from './assistant.tools.js';
 import { toolCallLabel } from './assistant-tool-label.js';
 import { acceptsAnswer, FLOW_TOOL, type ActiveFlow, type DecisionDraft } from './flow-chain.js';
 import { ContextMeter } from './context-meter.js';
-import { chatHistory, historyRoom, recentPages } from './chat-history.js';
+import { chatHistory, paneHistory, recentPages } from './chat-history.js';
 import { AssistantThreadsService } from './assistant-threads.service.js';
 import {
   AgentRegistryService,
@@ -2157,15 +2157,18 @@ export class AssistantService {
         })
       ).prompt;
 
-    const priorTurns = (await this.threads.recentHistory(threadId, 16)).filter(
+    // The provider reads saved history independently of the visible transcript.
+    // Structured answers and external chat keep their existing short window.
+    const extend = paneUi && !dto.answer;
+    const saved = (await this.threads.recentHistory(threadId, extend ? 65 : 16)).filter(
       (m) => m.id !== userMessageId,
     );
-    // A structured answer continues a specific task. A handoff already carries
-    // its own sources, and a group chat must never inherit personal page access.
-    let room = paneUi && !dto.answer
-      ? historyRoom(priorTurns, agent.config.contextLimit,
+    const window = extend
+      ? paneHistory(saved, agent.config.contextLimit,
           system.length + dto.content.length + grounding.reduce((n, block) => n + block.length + 2, 0))
-      : 0;
+      : { priorTurns: saved, room: 0 };
+    const { priorTurns } = window;
+    let room = window.room;
     const recentSources: AssistantAskSource[] = [];
     let guidance = '';
     if (room && !handoff && (!agent.tools.length || agent.tools.includes('read_document'))) {
@@ -2221,7 +2224,7 @@ export class AssistantService {
         memory: agentMemory?.text.length ?? 0,
       }),
       typed: [
-        ...priorTurns.filter((m) => m.role === 'user' && mine(m)).map((m) => m.content),
+        ...priorTurns.slice(-15).filter((m) => m.role === 'user' && mine(m)).map((m) => m.content),
         dto.content,
       ],
       collected: new Map<string, AssistantSource>([

@@ -15,6 +15,27 @@ describe('assistant conversation history', () => {
     await prisma.$disconnect();
   });
 
+  it('restores sources from outside the newest page and removes them on rewind', async () => {
+    const { thread } = await threads.createThread(workspaceId, randomUUID());
+    const page = { documentId: randomUUID(), title: 'Updated' };
+    const web = { kind: 'web', url: 'https://example.com', site: 'example.com', title: 'Site' };
+    const chat = { kind: 'chat', chunkId: randomUUID(), title: 'Team' };
+    const ids = Array.from({ length: 4 }, () => randomUUID()).sort();
+    const createdAt = new Date();
+    await prisma.assistantMessage.createMany({
+      data: [[{ ...page, title: 'Old' }, web], [chat], [page], []].map((sources, i) => ({
+        id: ids[i], threadId: thread.id, role: 'user', content: String(i), createdAt, sources,
+      })),
+    });
+    const latest = await threads.getThread(thread.id, undefined, { limit: 1 });
+    expect(latest.earlierSources).toEqual([web, chat, page]);
+    const older = await threads.getThread(thread.id, undefined, { limit: 1, cursor: latest.nextCursor! });
+    expect(older.earlierSources).toBeUndefined();
+    const rewind = await threads.truncateFrom(thread.id, ids[1]!);
+    expect(rewind.earlierSources).toBeUndefined();
+    expect(rewind.messages[0].sources).toEqual([{ ...page, title: 'Old' }, web]);
+  });
+
   it('pages timestamp ties, archives and forks an independent private prefix', async () => {
     const source = await prisma.assistantThread.create({
       data: { workspaceId, createdBy: owner, documentId: randomUUID(), modelId: randomUUID(), privateContextAt: new Date() },

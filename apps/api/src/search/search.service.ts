@@ -14,6 +14,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import type { DocumentAclFilter } from '../common/document-acl.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { visibilityWhere, type AccessScope } from '../permissions/access-scope.js';
+import { escapeLike } from '../common/like.js';
+import { LISTED_PAGE } from '../common/listed-page.js';
 import { isScaffoldStub, SCAFFOLD_ORIGIN } from '../common/scaffold-stub.js';
 import { GraphService, type ChunkHit } from '../graph/graph.service.js';
 import { EMBEDDING_PROVIDER, type EmbeddingProvider } from '../embedding/embedding.provider.js';
@@ -71,7 +73,7 @@ export class SearchService {
    */
   @TimingScope()
   async search(
-    dto: SearchDto,
+    dto: SearchDto & { preferExactTitle?: boolean },
     scope: AccessScope,
     caller?: AnalyticsCaller,
     observe?: (pool: SearchPool) => void,
@@ -166,10 +168,13 @@ export class SearchService {
       return [await timed(() => vectorLeg(n)), [[], textMs]];
     };
 
-    const [[[vectorHitsFirst, vectorMs], [textHitsFirst, fulltextMs]], [taggedDocs, tagsMs]] = await Promise.all([
+    const [[[vectorHitsFirst, vectorMs], [textHitsFirst, fulltextMs]], [taggedDocs, tagsMs], titleHits] = await Promise.all([
       legs(fetchK),
       // Overlaps the embedding round-trip rather than serializing after it.
       timed(() => (tagKeys ? this.graph.getDocumentIdsByTags(dto.workspaceId, tagKeys, acl, at) : Promise.resolve(null))),
+      // Current titles cannot describe an as-of search. Tool callers ask for
+      // exact matches explicitly, independently of optional BM25 indexing.
+      dto.preferExactTitle && !at ? this.titleHits(dto, scope, k) : [],
     ]);
     let vectorHits = vectorHitsFirst;
     let textHits = textHitsFirst;
@@ -194,7 +199,7 @@ export class SearchService {
     let trustOf = new Map<string, DocumentTrust>();
     let aclFiltered = 0;
     const join = async () => {
-      const joined = await this.join(vectorHits, textHits, scope, dto.workspaceId);
+      const joined = await this.join([...vectorHits, ...titleHits], textHits, scope, dto.workspaceId);
       if (joined) ({ docById, trustOf, aclFiltered } = joined);
     };
     // Archived pages drop first, whatever the switch says: they are put away,
@@ -276,6 +281,18 @@ export class SearchService {
       hits = fuse();
     }
 
+    // Keep an existing passage when either search leg found the page. A
+    // missing match gets its opening chunk, subject to the same PG post-filter.
+    const exact = new Set(titleHits.filter(admits).map(h => h.documentId));
+    if (exact.size) {
+      const covered = new Set(hits.map(h => h.documentId));
+      for (const hit of titleHits) {
+        if (!exact.has(hit.documentId) || covered.has(hit.documentId)) continue;
+        hits.push(hit);
+        covered.add(hit.documentId);
+      }
+    }
+
     if (hits.length === 0) {
       communitiesRead.catch(() => undefined);
       return { results: [], ...health(), ...record([]) };
@@ -284,6 +301,7 @@ export class SearchService {
     const readable = await communitiesRead;
     const { weighted, levelOfPage } = await this.rerank(dto, hits, docById, trustOf, readable, settings, trustOn, priorOn);
 
+    if (exact.size) weighted.sort((a, b) => Number(exact.has(b.documentId)) - Number(exact.has(a.documentId)));
     const results = this.buildResults(weighted, docById, levelOfPage, dto, byPage, k);
     await this.attachResultMetadata(dto.workspaceId, results, readable, acl, at);
 
@@ -320,6 +338,26 @@ export class SearchService {
       return { results, related, ...health(), ...recorded };
     }
     return { results, ...health(), ...recorded };
+  }
+
+  private async titleHits(dto: SearchDto, scope: AccessScope, limit: number): Promise<ChunkHit[]> {
+    const title = dto.query.trim();
+    if (!title) return [];
+    const projects = dto.filters?.projectIds;
+    const pages = await this.prisma.document.findMany({
+      where: {
+        workspaceId: dto.workspaceId,
+        ...LISTED_PAGE,
+        archivedAt: dto.filters?.includeArchived ? undefined : null,
+        projectId: projects?.length ? { in: projects } : undefined,
+        title: { equals: escapeLike(title), mode: 'insensitive' },
+        AND: [visibilityWhere(scope)],
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+      take: Math.max(limit, 20),
+    });
+    return this.graph.openingChunks(dto.workspaceId, pages.map(p => p.id));
   }
 
   @Timed('communityMs')

@@ -488,6 +488,8 @@ export interface GetAssistantThreadResponse {
   nextCursor: string | null;
   thread: AssistantThreadSummary;
   messages: AssistantMessageInfo[];
+  /** Latest occurrence of each source before the first page, oldest first. */
+  earlierSources?: AssistantSource[];
   /** How full the thread's context window is (#1790); null before the first call. */
   context: AssistantThreadContext | null;
 }
@@ -548,6 +550,8 @@ export interface TruncateAssistantThreadResponse {
   thread: AssistantThreadSummary;
   /** Newest page of surviving messages, oldest first. */
   messages: AssistantMessageInfo[];
+  /** Latest occurrence of each source before the first page, oldest first. */
+  earlierSources?: AssistantSource[];
   /** Recomputed for the surviving history (#1790). */
   context: AssistantThreadContext | null;
 }

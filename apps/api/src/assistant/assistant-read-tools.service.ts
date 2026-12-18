@@ -403,6 +403,7 @@ export class AssistantReadToolsService {
         workspaceId: ctx.workspaceId, // pinned — never from args
         query,
         mode: 'hybrid',
+        preferExactTitle: true,
         limit,
         ...(ctx.projectId ? { filters: { projectIds: [ctx.projectId] } } : {}),
         ...(ctx.level ? { level: ctx.level } : {}),

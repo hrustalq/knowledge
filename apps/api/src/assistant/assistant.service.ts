@@ -97,6 +97,7 @@ import { wrapUntrusted } from '../common/untrusted.js';
 import { handoffGrounding } from './handoff.js';
 import { handoffTarget, pageWriteTools } from '../agents/agent-capabilities.js';
 import { seenIn } from './web-fetch-target.js';
+import { appliedSkills, turnSignals } from '../memory/session-evidence.js';
 import { MemoryRuntimeService } from '../memory/memory-runtime.service.js';
 import {
   A2uiCompileError,
@@ -438,6 +439,8 @@ interface PreparedTurn {
   level?: string;
   /** False when the answer is visible to a whole chat, whose audience personal and project memories must not enter. */
   memoryEnabled: boolean;
+  skills: ReturnType<typeof appliedSkills>;
+  previousReplyId?: string;
   /**
    * Whether this turn's answer goes to the chat pane, which is what can draw an
    * A2UI surface (docs/features/92). A team-chat turn has no pane: it is never
@@ -1329,6 +1332,7 @@ export class AssistantService {
           userId: principal.userId,
           sourceId: assistantMessage.id,
           sourceKind: 'assistant-turn',
+          signals: turnSignals(turn.skills, trace, turn.question, turn.previousReplyId),
           question: turn.question,
           answer: settled.text,
           shareWithProject: turn.shareWithProject,
@@ -2074,14 +2078,13 @@ export class AssistantService {
     // A client-selected project only scopes skills. It cannot change memory,
     // tool access, or override the page or chat binding that grounds this turn.
     const skillProjectId = projectId ?? (groundingDocumentId ? null : dto.skillProjectId);
-    const skillPrompt = this.skills.renderPrompt(
-      await this.skills.forTurn(
-        thread.workspaceId,
-        dto.content,
-        [...(dto.skillIds ?? []), ...agent.skillIds],
-        { scope, projectId: skillProjectId },
-      ),
+    const skills = await this.skills.forTurn(
+      thread.workspaceId,
+      dto.content,
+      [...(dto.skillIds ?? []), ...agent.skillIds],
+      { scope, projectId: skillProjectId },
     );
+    const skillPrompt = this.skills.renderPrompt(skills);
     // The turn's static instructions come from the agent the mode selected
     // (docs/features/20) — Ask mode is the researcher, Agent mode the author.
     // Everything appended below is *grounding*, which is per-turn and stays
@@ -2259,6 +2262,8 @@ export class AssistantService {
       projectId,
       ...(level ? { level: level.level.key } : {}),
       memoryEnabled,
+      skills: appliedSkills(skills),
+      previousReplyId: priorTurns.findLast(m => m.role === 'assistant')?.id,
       shareWithProject: !privateInput && !thread.privateContextAt,
     };
   }

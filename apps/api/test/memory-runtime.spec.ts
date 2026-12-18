@@ -122,14 +122,16 @@ describe('agent memory policy', () => {
   it('defaults to all and resolves independent scope overrides', () => {
     expect(resolveAgentMemoryPolicy(undefined)).toEqual({
       mode: 'all',
+      skillLearning: 'off',
       personal: 'all',
       project: 'all',
     });
     expect(
       resolveAgentMemoryPolicy({ mode: 'durable', project: 'off' }),
-    ).toEqual({ mode: 'durable', personal: 'durable', project: 'off' });
+    ).toEqual({ mode: 'durable', personal: 'durable', project: 'off', skillLearning: 'off' });
     expect(resolveAgentMemoryPolicy({ mode: 'invalid' })).toEqual({
       mode: 'all',
+      skillLearning: 'off',
       personal: 'all',
       project: 'all',
     });
@@ -138,7 +140,7 @@ describe('agent memory policy', () => {
   it('validates the policy DTO, including nested values', async () => {
     const valid = plainToInstance(UpdateAiAgentDto, {
       workspaceId: WS,
-      memoryPolicy: { mode: 'durable', personal: 'all' },
+      memoryPolicy: { mode: 'durable', personal: 'all', skillLearning: 'propose' },
     });
     expect(await validate(valid)).toEqual([]);
     const invalid = plainToInstance(UpdateAiAgentDto, {
@@ -146,6 +148,8 @@ describe('agent memory policy', () => {
       memoryPolicy: { mode: 'everything' },
     });
     expect((await validate(invalid))[0]?.property).toBe('memoryPolicy');
+    const invalidLearning = plainToInstance(UpdateAiAgentDto, { workspaceId: WS, memoryPolicy: { skillLearning: 'all' } });
+    expect((await validate(invalidLearning))[0]?.property).toBe('memoryPolicy');
   });
 });
 
@@ -323,6 +327,18 @@ describe('MemoryRuntimeService', () => {
     question: 'q',
     answer: 'a',
   };
+  it('only reviews meaningful personal turns and leaves ordinary retention working when disabled', async () => {
+    const signals = { skills: [], steps: 2, failures: 0, correctionOf: null };
+    const off = service();
+    await off.svc.remember({ ...turn, signals });
+    expect(off.retain.retain).toHaveBeenCalledTimes(2);
+    expect(off.retain.retain.mock.calls.every(([call]) => !call.review)).toBe(true);
+    const on = service({ memoryPolicy: { skillLearning: 'propose' } });
+    await on.svc.remember({ ...turn, signals });
+    await on.svc.remember({ ...turn, signals: { ...signals, steps: 0 } });
+    expect(on.retain.retain.mock.calls.map(([call]) => call.review?.kind)).toEqual(['assistant-turn', undefined, undefined, undefined]);
+  });
+
   const scopes = (retain: { retain: { mock: { calls: Array<[{ items: Array<{ metadata: { memory_scope: string } }> }]> } } }) =>
     retain.retain.mock.calls.map(([call]) => call.items[0]!.metadata.memory_scope);
 

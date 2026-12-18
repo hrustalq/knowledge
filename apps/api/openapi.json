@@ -57667,6 +57667,15 @@
       "AgentMemoryPolicyDto": {
         "type": "object",
         "properties": {
+          "skillLearning": {
+            "type": "string",
+            "enum": [
+              "off",
+              "propose",
+              "auto"
+            ],
+            "description": "Review retained procedures. Defaults to off. Shared evidence always requires approval."
+          },
           "mode": {
             "type": "string",
             "enum": [
@@ -62785,6 +62794,15 @@
           "shareWithProject": {
             "type": "boolean",
             "description": "Explicitly share one reviewed decision free of personal context, drafts and private attachments with project readers"
+          },
+          "skillLearning": {
+            "type": "string",
+            "enum": [
+              "off",
+              "propose",
+              "auto"
+            ],
+            "description": "Opt one private synchronous session digest into review under the agent policy. Defaults to off."
           }
         },
         "required": [
@@ -65516,12 +65534,16 @@
           },
           "project": {
             "$ref": "#/components/schemas/AgentMemoryMode"
+          },
+          "skillLearning": {
+            "$ref": "#/components/schemas/SkillLearningMode"
           }
         },
         "required": [
           "mode",
           "personal",
-          "project"
+          "project",
+          "skillLearning"
         ]
       },
       "AgentOutcomeGroup": {
@@ -93794,6 +93816,14 @@
         "required": [
           "secret",
           "setAt"
+        ]
+      },
+      "SkillLearningMode": {
+        "type": "string",
+        "enum": [
+          "off",
+          "propose",
+          "auto"
         ]
       },
       "SkillStackResponse": {

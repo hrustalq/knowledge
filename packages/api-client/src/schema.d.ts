@@ -11427,6 +11427,11 @@ export interface components {
         };
         AgentMemoryPolicyDto: {
             /**
+             * @description Review retained procedures. Defaults to off. Shared evidence always requires approval.
+             * @enum {string}
+             */
+            skillLearning?: "off" | "propose" | "auto";
+            /**
              * @description Default retention mode; personal and project override it.
              * @enum {string}
              */
@@ -13435,6 +13440,11 @@ export interface components {
             operationId?: string;
             /** @description Explicitly share one reviewed decision free of personal context, drafts and private attachments with project readers */
             shareWithProject?: boolean;
+            /**
+             * @description Opt one private synchronous session digest into review under the agent policy. Defaults to off.
+             * @enum {string}
+             */
+            skillLearning?: "off" | "propose" | "auto";
         };
         CreateMemoryBankDto: {
             /**
@@ -14179,6 +14189,7 @@ export interface components {
             mode: components["schemas"]["AgentMemoryMode"];
             personal: components["schemas"]["AgentMemoryMode"];
             project: components["schemas"]["AgentMemoryMode"];
+            skillLearning: components["schemas"]["SkillLearningMode"];
         };
         AgentOutcomeGroup: {
             source: components["schemas"]["AgentOutcomeSource"];
@@ -20662,6 +20673,8 @@ export interface components {
             secret: string;
             setAt: string;
         };
+        /** @enum {string} */
+        SkillLearningMode: "off" | "propose" | "auto";
         SkillStackResponse: {
             version: number;
             dir: string;

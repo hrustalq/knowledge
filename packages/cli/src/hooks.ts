@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import { SESSION_DIGEST_MAX_CHARS } from '@knowledge/contracts';
 import type { ConfigFile, Profile } from './config.js';
 import { memoryModeOf, readConfig, resolveProfile } from './config.js';
 import { ApiClient } from './api.js';
@@ -25,7 +26,7 @@ export const HOOK_EVENTS = ['session-start', 'stop', 'session-end', 'pre-compact
 export type HookEvent = (typeof HOOK_EVENTS)[number];
 
 /** Characters a session digest may hold: the server masks the text, and the cap keeps the item small. */
-export const SESSION_DIGEST_MAX_CHARS = 4_000;
+export { SESSION_DIGEST_MAX_CHARS };
 /** Characters `session-start` injects into the harness context at most. */
 export const HOOK_INJECT_MAX_CHARS = 2_000;
 /** Messages read off the tail of a harness transcript for the digest. */
@@ -180,9 +181,11 @@ async function retainSessionDigest(input: HookHandlerInput): Promise<string> {
   if (!sessionId) return '';
   const content = sessionDigest(payload, harness);
   if (!content) return '';
+  const learning = profile.defaults?.skillLearning;
   const documentId = `session:${harness ?? 'harness'}:${sessionId}`;
   try {
     await memoryClient(profile, fetch).retainSession(profile, {
+      ...(learning === 'propose' || learning === 'auto' ? { skillLearning: learning } : {}),
       items: [{ content, documentId, updateMode: 'replace', context: `session ${sessionId}` }],
     });
   } catch {

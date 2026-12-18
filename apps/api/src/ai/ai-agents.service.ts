@@ -133,7 +133,7 @@ export class AiAgentsService {
       instructions: dto.instructions,
       tools: dto.tools ?? undefined,
       skillIds: dto.skillIds ?? undefined,
-      memoryPolicy: memoryPolicyInput(dto.memoryPolicy),
+      memoryPolicy: memoryPolicyInput(dto.memoryPolicy, existing?.memoryPolicy),
       modelId: dto.modelId,
       temperature: dto.temperature,
       maxToolCalls: dto.maxToolCalls,
@@ -297,10 +297,13 @@ export class AiAgentsService {
   }
 }
 
-function memoryPolicyInput(value: UpdateAiAgentDto['memoryPolicy']) {
+function memoryPolicyInput(value: UpdateAiAgentDto['memoryPolicy'], current: unknown) {
   if (value === undefined) return undefined;
   if (value === null) return Prisma.DbNull;
-  return resolveAgentMemoryPolicy(value) as unknown as Prisma.InputJsonValue;
+  // A learning-only PATCH must never turn retention back on (or vice versa).
+  const previous = resolveAgentMemoryPolicy(current);
+  const retention = value.mode === undefined && value.personal === undefined && value.project === undefined ? previous : value;
+  return resolveAgentMemoryPolicy({ ...retention, skillLearning: value.skillLearning ?? previous.skillLearning }) as unknown as Prisma.InputJsonValue;
 }
 
 function scheduleWeekdaysInput(value: UpdateAiAgentDto['scheduleWeekdays']) {

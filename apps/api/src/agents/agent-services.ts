@@ -67,6 +67,7 @@ import { TemplatesService } from '../templates/templates.service.js';
 import { CompareService } from '../documents/compare.service.js';
 import { TrackerRegistry } from '../connectors/tracker-registry.service.js';
 import type { Principal } from '../auth/principal.js';
+import { appliedSkills } from '../memory/session-evidence.js';
 import { currentAgentRun } from '../ai/agent-run-context.js';
 // A value import, not `import type`: DI reads the constructor's emitted type, and a type-only
 // import emits `Object`, which `@Optional()` silently resolves to undefined (#1167).
@@ -117,6 +118,9 @@ export interface AgentRunLog {
   live(): Promise<boolean>;
   /** Aborted once `live` has said no: a tool loop in flight stops at its next round. */
   signal: AbortSignal;
+  /** Called only after this execution wins the guarded success write. */
+  remember?: () => void;
+  counts?: { steps: number; failures: number };
 }
 
 /**
@@ -169,6 +173,7 @@ export const MAX_FINDINGS = 20;
  */
 interface RunLedger {
   guidance: Promise<string> | null;
+  skills?: ReturnType<typeof appliedSkills>;
   trusted: Set<string>;
   learningIds: string[];
 }
@@ -201,7 +206,7 @@ export function promptHashOf(
 export class AgentServices {
   readonly logger = new Logger('AgentExecutor');
   /** In-flight runs' ledgers, by run id. A run's entry lives from its first prompt to its stamp. */
-  private readonly ledgers = new Map<string, RunLedger>();
+  protected readonly ledgers = new Map<string, RunLedger>();
   /** In-flight runs' memory recall, by run id: asked on a run's first model call, so a runner that never calls one never recalls. */
   private readonly memoryGroundings = new Map<string, () => Promise<string>>();
   /** In-flight runs' step logs (#1247), by run id; found through the run context, so no runner passes one. */
@@ -350,6 +355,7 @@ export class AgentServices {
       this.learnings.dismissedPrompt(run.workspaceId, agent.key),
     ]);
     const skillText = this.skills.renderPrompt(skills);
+    ledger.skills = appliedSkills(skills);
     ledger.trusted.add(skillText);
     ledger.trusted.add(learnings.prompt);
     ledger.learningIds = learnings.learningIds;
@@ -389,7 +395,7 @@ export class AgentServices {
     this.ledgers.delete(run.id);
     try {
       await this.prisma.agentRun.updateMany({
-        where: { id: run.id, status: 'running' },
+        where: { id: run.id, status: 'running', attempt: run.attempt },
         data: {
           providerId: agent.config.enabled ? agent.config.providerId : null,
           model: agent.config.enabled ? agent.config.model || null : null,

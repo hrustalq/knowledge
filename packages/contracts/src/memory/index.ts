@@ -7,6 +7,7 @@
 /** The capture origin a promoted memory carries: `platform` is this, `chatTitle` the bank's name. */
 export const MEMORY_ORIGIN_PLATFORM = 'memory';
 
+export const SESSION_DIGEST_MAX_CHARS = 4_000;
 export const SESSION_AGENT_KEY = /^[a-zA-Z0-9._-]{1,64}$/;
 
 export interface MemorySessionBank {

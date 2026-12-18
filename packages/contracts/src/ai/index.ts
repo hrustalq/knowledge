@@ -2252,11 +2252,15 @@ export const ASSISTANT_WRITE_TOOL_NAMES = [
 export const AGENT_MEMORY_MODES = ['all', 'durable', 'off'] as const;
 export type AgentMemoryMode = (typeof AGENT_MEMORY_MODES)[number];
 
-/** Retention only: recall is controlled by the workspace's memory switch. Scope values override `mode`. */
+export const SKILL_LEARNING_MODES = ['off', 'propose', 'auto'] as const;
+export type SkillLearningMode = (typeof SKILL_LEARNING_MODES)[number];
+
+/** Recall follows the workspace switch. Learning requires separate opt-in and never widens retention. */
 export interface AgentMemoryPolicy {
   mode: AgentMemoryMode;
   personal: AgentMemoryMode;
   project: AgentMemoryMode;
+  skillLearning: SkillLearningMode;
 }
 
 /** A missing or malformed stored value retains the pre-policy behavior rather than disabling memory. */
@@ -2265,6 +2269,7 @@ export function resolveAgentMemoryPolicy(value: unknown): AgentMemoryPolicy {
   const mode = (AGENT_MEMORY_MODES as readonly unknown[]).includes(input.mode) ? input.mode as AgentMemoryMode : 'all';
   return {
     mode,
+    skillLearning: input.skillLearning === 'auto' || input.skillLearning === 'propose' ? input.skillLearning : 'off',
     personal: (AGENT_MEMORY_MODES as readonly unknown[]).includes(input.personal) ? input.personal as AgentMemoryMode : mode,
     project: (AGENT_MEMORY_MODES as readonly unknown[]).includes(input.project) ? input.project as AgentMemoryMode : mode,
   };

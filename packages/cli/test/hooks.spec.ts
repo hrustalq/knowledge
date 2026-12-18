@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { emptyConfig, writeConfig, type MemoryHookMode, type Profile } from '../src/config.js';
+import { emptyConfig, readConfig, writeConfig, type MemoryHookMode, type Profile } from '../src/config.js';
 import {
   HOOK_INJECT_MAX_CHARS,
   SESSION_DIGEST_MAX_CHARS,
@@ -215,6 +215,7 @@ describe('memory hook handlers', () => {
     expect(outcome).toEqual({ stdout: '', exitCode: 0 });
     expect(calls.length).toBe(1);
     expect(calls[0]!.path).toBe('/v1/memory/session/retain');
+    expect(calls[0]!.body).not.toHaveProperty('skillLearning');
     const item = (calls[0]!.body!.items as Record<string, unknown>[])[0]!;
     expect(item.documentId).toBe('session:claude-code:s-1');
     expect(item.updateMode).toBe('replace');
@@ -222,6 +223,21 @@ describe('memory hook handlers', () => {
     expect(String(item.content).length).toBeLessThanOrEqual(SESSION_DIGEST_MAX_CHARS);
     expect(String(item.content)).toContain('working directory: /repo');
     expect(String(item.content)).toContain('message 39');
+  });
+
+  it('offers only explicitly opted-in automatic digests for private review', async () => {
+    const { env, calls, fetch } = memoryHome('auto');
+    const config = readConfig(configPath(env));
+    config.profiles.default!.defaults!.skillLearning = 'propose';
+    writeConfig(config, configPath(env));
+    const transcript = path.join(env.HOME!, 'session.jsonl');
+    fs.writeFileSync(transcript, '{"type":"user","content":"run checks"}\n{"type":"assistant","content":"done"}');
+    for (const event of ['pre-compact', 'stop']) {
+      await runHook(event, JSON.stringify({ session_id: 's-1', transcript_path: transcript }), { env, harness: 'codex', fetch });
+    }
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.body).toMatchObject({ skillLearning: 'propose', items: [{ documentId: 'session:codex:s-1' }] });
+    expect(calls[1]!.body).toEqual(calls[0]!.body);
   });
 
   it('replaces the digest idempotently on pre-compact and does nothing without a session id', async () => {

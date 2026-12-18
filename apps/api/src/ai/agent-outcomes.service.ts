@@ -66,10 +66,10 @@ export function outcomeFilterSql(source: AgentOutcomeSource, outcome: AgentOutco
 }
 
 /** A finding's elements, tolerating a run whose findings column is null or not an array. */
-const FINDINGS = Prisma.sql`jsonb_array_elements(CASE WHEN jsonb_typeof(r.findings) = 'array' THEN r.findings ELSE '[]'::jsonb END)`;
+export const FINDINGS = Prisma.sql`jsonb_array_elements(CASE WHEN jsonb_typeof(r.findings) = 'array' THEN r.findings ELSE '[]'::jsonb END)`;
 
 /** The merge request a finding was proposed as. The guard keeps a malformed id from failing the cast. */
-const FINDING_MR = Prisma.sql`LEFT JOIN merge_requests mr ON mr.id = (
+export const FINDING_MR = Prisma.sql`LEFT JOIN merge_requests mr ON mr.id = (
   CASE WHEN f.finding->>'mergeRequestId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
        THEN (f.finding->>'mergeRequestId')::uuid END)`;
 

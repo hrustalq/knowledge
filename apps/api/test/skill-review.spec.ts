@@ -19,7 +19,7 @@ function fixture(kind: 'agent-run' | 'assistant-turn' | 'session' = 'assistant-t
   const prisma = {
     aiAgent: { findUnique: vi.fn(async () => agent) },
     apiKey: { findFirst: vi.fn(async () => key) },
-    assistantMessage: { findFirst: vi.fn(async () => ({ id: 'reply' })) },
+    assistantMessage: { updateMany: vi.fn(), findFirst: vi.fn(async () => ({ id: 'reply' })) },
     agentRun: { findFirst: vi.fn(async () => ({ subjectKey: 'doc:1' })) },
     memoryUnit: {
       count: vi.fn(async () => 1),
@@ -58,6 +58,10 @@ describe('skill review eligibility', () => {
       kind: 'assistant-turn', sourceId: 'source', audience: { ownerId: userId }, outcome: 'unknown', mode: 'auto',
       signals: { failures: 1, steps: 1, correctionOf: 'previous', skills: [{ id: 'skill', version: new Date(0).toISOString() }] },
     });
+    expect(f.prisma.assistantMessage.updateMany).toHaveBeenCalledWith({
+      where: { id: 'source', role: 'assistant', thread: { workspaceId, createdBy: userId, shares: { none: {} } } },
+      data: { skillSignals: f.input.signals },
+    });
     expect(f.prisma.assistantMessage.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'source', role: 'assistant', thread: { workspaceId, createdBy: userId, shares: { none: {} } } },
     }));
@@ -92,6 +96,7 @@ describe('skill review eligibility', () => {
     f.agent.memoryPolicy = { skillLearning: 'auto', project: 'all', personal: 'off' };
     await f.schedule();
     expect(f.prisma.memoryOperation.createMany).not.toHaveBeenCalled();
+    expect(f.prisma.assistantMessage.updateMany).not.toHaveBeenCalled();
     f.agent.memoryPolicy.personal = 'all';
     await f.schedule();
     f.agent.memoryPolicy.skillLearning = 'propose';

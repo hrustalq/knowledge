@@ -1316,11 +1316,25 @@ export interface ListSkillProposalsResponse {
   proposals: SkillProposalSummary[];
 }
 
+export const SKILL_CURATION_ACTIONS = ['keep', 'pin', 'unpin', 'archive', 'restore', 'opt-in', 'opt-out'] as const;
+export type SkillCurationAction = (typeof SKILL_CURATION_ACTIONS)[number];
+export type SkillCuration = 'active' | 'stale' | 'regression' | 'overlap' | 'pinned' | 'archived';
+
+export interface SkillUsage {
+  uses: number;
+  lastUsed: string | null;
+  accepted: number;
+  failed: number;
+  unknown: number;
+  corrections: number;
+}
+
 export interface SkillRevisionSummary {
+  usage: SkillUsage;
   id: string;
   revision: string;
   instructions: string;
-  action: 'base' | 'approved' | 'auto' | 'rollback';
+  action: 'base' | 'approved' | 'auto' | 'rollback' | 'archive' | 'auto-archive' | 'restore';
   actorId: string | null;
   agentKey: string | null;
   proposalId: string | null;
@@ -1328,12 +1342,19 @@ export interface SkillRevisionSummary {
 }
 
 export interface SkillHistoryResponse {
+  canCurate: boolean;
+  curation: SkillCuration;
+  overlapWith: string | null;
+  /** Null unless this revision is eligible for a personal opt-in. */
+  autoArchive: boolean | null;
+  usage: SkillUsage;
   currentRevision: string;
   canRollback: boolean;
   revisions: SkillRevisionSummary[];
 }
 
 export interface AiSkillSummary {
+  curation?: SkillCuration;
   /** Present only on the caller's private generated skills. */
   ownerId?: string;
   /** Null for a workspace skill. A project skill applies only in its project. */

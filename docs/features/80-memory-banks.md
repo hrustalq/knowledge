@@ -370,6 +370,66 @@ bunx --no-install --cwd apps/api vitest run --config vitest.config.e2e.ts test/s
 bunx --no-install --cwd packages/cli vitest run test/integration.spec.ts
 ```
 
+#### Skill outcomes and curation (#1837)
+
+Open **Settings → AI → Skills → All skills → History**. The first counts
+describe the current version. Expand an older version to compare it.
+A personal history is visible only to its owner. A shared history follows
+the skill’s workspace and project permissions. The response includes counts
+and last use without message text, voter identity, or run details.
+
+| Source | How to interpret one recorded use |
+| --- | --- |
+| Authorized private chat review | An upvote counts as accepted and a downvote as failed. An unrated reply stays unknown. A correction cue on a later reply is counted separately against the original reply, even without a vote. |
+| Non-private background run with learning and project retention enabled | A failed run or any dismissed finding counts once as failed. A successful run with findings counts as accepted when all have settled as accepted under the [outcome ledger](55-learning-loop.md). No findings or unresolved findings leave the outcome unknown. |
+| Successful MCP load with analytics | The client received that revision. Its outcome is unknown. Listing, denied requests and analytics opt-outs contribute nothing. |
+
+These numbers reflect retained events. Deleting a message, run, vote or
+analytics event can change them. Expiring a review operation alone leaves
+its message attribution intact. Unrecorded activity, including offline use
+of a copy, cannot reset the inactivity clock. Use **Pin** if that matters.
+
+The API checks up to ten personal and ten shared generated skills each
+minute under the memory ticker’s exclusive lock. A database claim makes
+each due again after a day. There are no additional model calls or
+embeddings. The cost is indexed PostgreSQL reads, a due-time update and
+at most one current flag per skill. Checks require memory, an enabled
+originating agent and its learning and retention policy. Manual and imported
+skills stay out. Checks prefer the first applicable reason below.
+
+1. **Fewer accepted outcomes** means a drop of at least 20 percentage points
+   from the previous revision, with at least 20 known outcomes on each side.
+   Unknown outcomes never enter that denominator.
+2. **Inactive** means 90 days since last recorded use, or since publication
+   if there is no use. Only an automatically published personal revision
+   offers **Auto-archive** under the agent’s `auto` policy. The owner must
+   opt in separately. The API rechecks policy and owner access at execution.
+   Pinning, changing the revision or reactivating clears consent.
+3. **Similar steps** compares up to 50 older unpinned, active procedures
+   belonging to the same owner or the same project or workspace audience.
+   At least two numbered steps must match after case and whitespace
+   normalization, covering at least 80% of each procedure. Compare both
+   histories before consolidating. No text is combined automatically.
+
+**Keep for 90 days** postpones checks. **Pin** also prevents automatic
+patches until you unpin. Shared actions require an admin. For direct use,
+send `baseRevision` from history and `action` (`keep`, `pin`, `unpin`,
+`archive`, `restore`, `opt-in` or `opt-out`) to
+`POST /v1/ai/skills/:id/curation`. Refresh history after a 409.
+
+**Recovery.** Archive removes a skill from future prompts and MCP discovery.
+Existing sessions may already have the text. Open the archived row’s history
+and choose **Reactivate** to publish those same instructions under a fresh
+version, then list again in the client. To undo a bad edit, restore an
+earlier version from history. Archive and reactivation append snapshots and
+audit decisions. Neither purges history. Older application images ignore
+archive state, so keep clients offline during a rollback if necessary.
+
+The PostgreSQL scenario in `skill-proposals.e2e-spec.ts` above retains a
+Claude Code procedure, approves it, loads it from a second SDK client,
+checks unknown delivery and a dismissed finding, then rolls back, archives
+and reactivates it. The model reply and finding are fixtures.
+
 ## Switching it on
 
 Off by default, twice:

@@ -1220,6 +1220,7 @@ model AssistantThreadShare {
 }
 
 model AssistantMessage {
+  skillSignals Json? @map("skill_signals")
   /// Null on assistant replies and legacy user turns (the owner).
   authorId   String? @map("author_id") @db.Uuid
   id         String   @id @default(uuid()) @db.Uuid
@@ -1257,6 +1258,7 @@ model AssistantMessage {
   thread AssistantThread @relation(fields: [threadId], references: [id])
 
   @@index([threadId, createdAt])
+  @@index([skillSignals(ops: JsonbPathOps)], type: Gin, map: "reply_skill_uses")
   @@map("assistant_messages")
 }
 
@@ -1627,6 +1629,9 @@ model AiUserBudget {
 /// system prompt — trusted text, unlike document content. Selected explicitly
 /// from the composer or by keyword match against the user's message.
 model AiSkill {
+  /// Curation state changes leave the instruction version intact until archive or restore.
+  curation    String    @default("active")
+  reviewAfter DateTime? @map("review_after") @db.Timestamptz
   id                  String    @id @default(uuid()) @db.Uuid
   workspaceId         String    @map("workspace_id") @db.Uuid
   name                String
@@ -1765,6 +1770,7 @@ model AiAgent {
 /// non-UUID and the usage insert is silently dropped. A run with nobody to bill
 /// or authorise as is not a run this feature will start.
 model AgentRun {
+  appliedSkills Json? @map("applied_skills")
   id          String  @id @default(uuid()) @db.Uuid
   workspaceId String  @map("workspace_id") @db.Uuid
   /// ai_agents.key — resolved through the registry at execution time.
@@ -1841,6 +1847,7 @@ model AgentRun {
   @@index([workspaceId, agentKey, createdAt])
   @@index([workspaceId, agentKey, subjectKey, createdAt])
   @@index([triggerId, subjectKey, createdAt])
+  @@index([appliedSkills(ops: JsonbPathOps)], type: Gin, map: "run_skill_uses")
   @@map("agent_runs")
 }
 
@@ -5735,6 +5742,10 @@ model MemoryOperation {
 
 /// Kept out of the admin roster and the shared prompt cache, including on rollback.
 model PersonalSkill {
+  /// Curation state changes leave the instruction version intact until archive or restore.
+  curation    String    @default("active")
+  reviewAfter DateTime? @map("review_after") @db.Timestamptz
+  autoArchive Boolean @default(false) @map("auto_archive")
   id           String   @id @default(uuid()) @db.Uuid
   workspaceId  String   @map("workspace_id") @db.Uuid
   ownerId      String   @map("owner_id") @db.Uuid

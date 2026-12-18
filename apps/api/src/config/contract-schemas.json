@@ -3836,6 +3836,9 @@
   "AiSkillSummary": {
     "type": "object",
     "properties": {
+      "curation": {
+        "$ref": "#/components/schemas/SkillCuration"
+      },
       "ownerId": {
         "type": "string"
       },
@@ -30254,9 +30257,37 @@
       "setAt"
     ]
   },
+  "SkillCuration": {
+    "type": "string",
+    "enum": [
+      "active",
+      "stale",
+      "regression",
+      "overlap",
+      "pinned",
+      "archived"
+    ]
+  },
   "SkillHistoryResponse": {
     "type": "object",
     "properties": {
+      "canCurate": {
+        "type": "boolean"
+      },
+      "curation": {
+        "$ref": "#/components/schemas/SkillCuration"
+      },
+      "overlapWith": {
+        "type": "string",
+        "nullable": true
+      },
+      "autoArchive": {
+        "type": "boolean",
+        "nullable": true
+      },
+      "usage": {
+        "$ref": "#/components/schemas/SkillUsage"
+      },
       "currentRevision": {
         "type": "string"
       },
@@ -30271,6 +30302,11 @@
       }
     },
     "required": [
+      "canCurate",
+      "curation",
+      "overlapWith",
+      "autoArchive",
+      "usage",
       "currentRevision",
       "canRollback",
       "revisions"
@@ -30420,6 +30456,9 @@
   "SkillRevisionSummary": {
     "type": "object",
     "properties": {
+      "usage": {
+        "$ref": "#/components/schemas/SkillUsage"
+      },
       "id": {
         "type": "string"
       },
@@ -30435,7 +30474,10 @@
           "base",
           "approved",
           "auto",
-          "rollback"
+          "rollback",
+          "archive",
+          "auto-archive",
+          "restore"
         ]
       },
       "actorId": {
@@ -30456,6 +30498,7 @@
       }
     },
     "required": [
+      "usage",
       "id",
       "revision",
       "instructions",
@@ -30502,6 +30545,38 @@
       "version",
       "dir",
       "files"
+    ]
+  },
+  "SkillUsage": {
+    "type": "object",
+    "properties": {
+      "uses": {
+        "type": "number"
+      },
+      "lastUsed": {
+        "type": "string",
+        "nullable": true
+      },
+      "accepted": {
+        "type": "number"
+      },
+      "failed": {
+        "type": "number"
+      },
+      "unknown": {
+        "type": "number"
+      },
+      "corrections": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "uses",
+      "lastUsed",
+      "accepted",
+      "failed",
+      "unknown",
+      "corrections"
     ]
   },
   "SourceCheckFailure": {

@@ -22,6 +22,10 @@ The loop closes that gap **without training anything**:
 4. **The tuner** (`make tune`) replays the backtest datasets offline and
    **proposes** values for four retrieval and dedupe knobs.
 
+[Skill history](80-memory-banks.md#skill-outcomes-and-curation-1837) uses
+the same finding and vote rules to compare procedure revisions. The API's
+memory ticker checks these revisions independently of `LEARNER_ENABLED`.
+
 This is outcome-driven, in-context reinforcement at the scale of one
 deployment. It is not RL on weights: a few hundred merge requests are not
 enough reward signal, and the Mac mini cannot train.

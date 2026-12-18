@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import type { SkillProposalSummary } from '@knowledge/contracts'
+import { hydrated } from './fixtures/editor-ai-panel'
 import { asMember } from './fixtures/notes'
 
 // The API's PostgreSQL skill-proposals suite exercises publication and access.
@@ -18,6 +19,7 @@ const draft: SkillProposalSummary = {
 async function queue(page: Page, row: SkillProposalSummary) {
   await page.route('**/v1/ai/skill-proposals?*', route => route.fulfill({ json: { proposals: [row] } }))
   await page.goto('/settings/ai/skills')
+  await hydrated(page)
   await page.getByRole('tab', { name: 'Proposals' }).click()
   await expect(page.getByRole('tabpanel')).toContainText(row.name)
 }
@@ -164,8 +166,39 @@ test('learning-only change takes effect on the next review', async ({ page }) =>
   await page.getByRole('radio', { name: /^Off/ }).check()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+  await hydrated(page)
   await page.getByRole('tab', { name: 'Proposals' }).click()
   await page.getByRole('button', { name: 'Review', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('Approval is unavailable')
   await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0)
 })
+
+for (const width of [390, 1280]) {
+  test('reviews evidence and reverses archive at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const skill = { ...draft, id: 'guide', source: 'generated', ownerId: 'me', enabled: true, triggers: [], curation: 'stale' }
+    const usage = { uses: 3, accepted: 1, failed: 0, unknown: 2, corrections: 1, lastUsed: base }
+    const history = { canCurate: true, canRollback: true, currentRevision: current, usage, curation: 'stale', autoArchive: false,
+      revisions: [{ ...skill, action: 'auto', revision: current, usage }] }
+    await page.route('**/v1/ai/skills?*', route => route.fulfill({ json: { skills: [skill] } }))
+    await page.route('**/v1/ai/skills/guide/history', route => route.fulfill({ json: history }))
+    await page.route('**/v1/ai/skills/guide/curation', route => {
+      const archive = skill.curation === 'stale'
+      expect(route.request().postDataJSON()).toEqual({ action: archive ? 'archive' : 'restore', baseRevision: history.currentRevision })
+      skill.curation = history.curation = archive ? 'archived' : 'active'
+      history.currentRevision = archive ? '2026-12-03T10:00:00Z' : '2026-12-04T10:00:00Z'
+      skill.enabled = history.canRollback = !archive
+      return route.fulfill({ json: history })
+    })
+    await page.goto('/settings/ai/skills')
+    await page.getByRole('button', { name: 'Version history for Import guide' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText('Unknown 2')
+    await expect(dialog).toContainText('Corrections 1')
+    await expect(dialog.getByRole('button', { name: 'Keep for 90 days' })).toBeVisible()
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await dialog.getByRole('button', { name: 'Archive', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Reactivate' }).click()
+    await expect(dialog.getByRole('button', { name: 'Pin', exact: true })).toBeVisible()
+  })
+}

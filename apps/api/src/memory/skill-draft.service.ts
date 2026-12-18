@@ -126,11 +126,11 @@ export class SkillDraftService {
     const scope = projectId ? await projectScope(this.prisma, projectId) : null;
     // Read live instructions, never a pending upstream version.
     const skills: Skill[] = shadowByScope(await this.prisma.aiSkill.findMany({
-      where: { workspaceId, kind: 'skill', enabled: true, source: { in: ['manual', 'generated'] }, ...scopeWhere(scope), ...(!scope && { projectId: null }) },
+      where: { workspaceId, kind: 'skill', enabled: true, curation: { not: 'archived' }, source: { in: ['manual', 'generated'] }, ...scopeWhere(scope), ...(!scope && { projectId: null }) },
       select: { id: true, name: true, instructions: true, updatedAt: true, projectId: true, blueprintId: true },
     }));
     if ('ownerId' in review.audience && review.audience.ownerId === principal.userId) {
-      const own = await this.prisma.personalSkill.findMany({ where: { workspaceId, ownerId: principal.userId } });
+      const own = await this.prisma.personalSkill.findMany({ where: { workspaceId, ownerId: principal.userId, curation: { not: 'archived' } } });
       for (const row of own) skills.push({ ...row, projectId: null, blueprintId: null });
     }
     const target = targetFor(skills, signals, evidence);

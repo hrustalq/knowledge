@@ -6,6 +6,7 @@ import type { AiSkill, PersonalSkill } from '@prisma/client';
 import {
   AI_SKILL_INSTRUCTIONS_MAX,
   type AiSkillSummary,
+  type SkillCuration,
   type GetStyleguideResponse,
   type StyleRule,
   type StyleguideSummary,
@@ -22,7 +23,9 @@ type TurnSkill = Pick<AiSkill, 'id' | 'projectId' | 'updatedAt' | 'name' | 'desc
 
 function personalSummary(row: PersonalSkill): AiSkillSummary {
   return {
-    ...row, source: 'generated', projectId: null, description: '', enabled: true, triggers: [row.name],
+    id: row.id, workspaceId: row.workspaceId, ownerId: row.ownerId, name: row.name, instructions: row.instructions,
+    curation: row.curation as SkillCuration, source: 'generated', projectId: null, description: '',
+    enabled: row.curation !== 'archived', triggers: [row.name],
     createdBy: row.ownerId, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
     sourceConnectorId: null, sourceConnectorName: null, sourcePath: null, sourceSha: null,
     pendingInstructions: null, sourceRemovedAt: null,
@@ -171,9 +174,11 @@ export class AiSkillsService {
       if (clash) throw new ConflictException(t('error.ai.skillNameTaken', { name: input.name }));
     }
 
-    const skill = await this.prisma.aiSkill.update({
-      where: { id },
+    if (current.curation === 'archived') throw new ConflictException(t('error.ai.skillConflict'));
+    const changed = await this.prisma.aiSkill.updateMany({
+      where: { id, updatedAt: current.updatedAt, curation: current.curation },
       data: {
+        curation: current.curation === 'pinned' ? 'pinned' : 'active', reviewAfter: null,
         // Every manual edit must retire the base a pending correction names.
         updatedAt: new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1)),
         ...(input.name === undefined ? {} : { name: input.name }),
@@ -183,7 +188,8 @@ export class AiSkillsService {
         ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
       },
     });
-    return toSummary(skill, await this.connectorNames([skill]));
+    if (!changed.count) throw new ConflictException(t('error.ai.skillConflict'));
+    return this.get(id);
   }
 
   async remove(id: string): Promise<void> {
@@ -295,12 +301,15 @@ export class AiSkillsService {
     const project = context && projectId && (await this.visibleProjects(context.scope, [projectId])).has(projectId)
       ? await projectScope(this.prisma, projectId) : null;
     const enabled: TurnSkill[] = shadowByScope(await this.prisma.aiSkill.findMany({
-      where: { workspaceId, kind: 'skill', enabled: true, ...scopeWhere(project), ...(!project && { projectId: null }) },
+      where: { workspaceId, kind: 'skill', enabled: true, curation: { not: 'archived' }, ...scopeWhere(project), ...(!project && { projectId: null }) },
       select: { id: true, projectId: true, blueprintId: true, source: true, updatedAt: true, name: true, description: true, instructions: true, triggers: true },
       orderBy: { name: 'asc' },
     }));
     if (context?.privateTurn) {
-      for (const row of await this.personalSkills(context.scope)) enabled.push({ ...row, source: 'generated', blueprintId: null, projectId: null, description: '', triggers: [row.name] });
+      for (const row of await this.personalSkills(context.scope)) {
+        if (row.curation === 'archived') continue;
+        enabled.push({ ...row, source: 'generated', blueprintId: null, projectId: null, description: '', triggers: [row.name] });
+      }
     }
     return enabled;
   }
@@ -403,7 +412,8 @@ function toSummary(skill: AiSkill, connectorNames: ReadonlyMap<string, string>):
     description: skill.description,
     instructions: skill.instructions,
     triggers: readTriggers(skill.triggers),
-    enabled: skill.enabled,
+    enabled: skill.enabled && skill.curation !== 'archived',
+    curation: skill.curation as SkillCuration,
     createdBy: skill.createdBy,
     createdAt: skill.createdAt.toISOString(),
     updatedAt: skill.updatedAt.toISOString(),

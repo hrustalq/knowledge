@@ -64,7 +64,7 @@ describe('memory hook install plan', () => {
     expect(sh.content).toContain('knowledge hook "${1:-session-start}" --harness claude-code');
     expect(sh.content).not.toMatch(/kn_|apiKey|https?:\/\//);
     expect(ps.path).toBe('.claude/hooks/knowledge-memory.ps1');
-    expect(ps.content).toContain('& knowledge hook $Event --harness claude-code');
+    expect(ps.content).toContain('[Console]::In.ReadToEnd() | & knowledge hook $HookEvent --harness claude-code');
     expect(ps.content).not.toMatch(/kn_|apiKey|https?:\/\//);
 
     const merge = mergeChange(changes);
@@ -130,8 +130,13 @@ describe('memory hook install plan', () => {
     const codex = planMemoryHooks(options(env, repo, { harness: 'codex' }));
     expect(codex.refused).toEqual([]);
     const codexHooks = JSON.parse(mergeChange(codex.changes).content) as { hooks: Record<string, unknown> };
-    expect(Object.keys(codexHooks.hooks)).toEqual(['Stop']);
+    expect(Object.keys(codexHooks.hooks)).toEqual(['SessionStart', 'Stop']);
     expect(mergeChange(codex.changes).path).toBe('.codex/hooks.json');
+    const windows = planMemoryHooks(options(env, repo, { harness: 'codex', os: 'windows' }));
+    expect(JSON.parse(mergeChange(windows.changes).content).hooks.SessionStart).toMatchObject([
+      { hooks: [{ command: expect.stringContaining('knowledge-memory.ps1" session-start') }] },
+    ]);
+    expect(writeChange(windows.changes, 'knowledge-memory.ps1').content).toContain('--harness codex');
   });
 
   it('names the reason it refuses a key that is not workspace-pinned or is toolset-limited', () => {

@@ -476,12 +476,21 @@ behave per the profile's `defaults.memory` mode:
 | `nudge` (default) | one line reminding the agent to recall and retain | nothing |
 | `off` | nothing | nothing |
 
-Hooks install for Claude Code (global, project: `SessionStart`, `Stop`,
-`SessionEnd`, `PreCompact`), Antigravity (global, project: `SessionStart`,
-`Stop`) and Codex (project only: `Stop`; `no-global-hooks` at global scope), as
-both `knowledge-memory.sh` and `knowledge-memory.ps1`, registering the form for
-the target OS and merging the entries into the harness settings file beside the
-capture kit's. Installation is refused — with the reason printed — when the API
+All three clients use `SessionStart` and `Stop`. Claude Code also replaces the
+digest on `SessionEnd` and appends on `PreCompact`. Claude Code and Antigravity
+support global and project installs. For Codex, run `knowledge install` in the
+trusted project and trust both memory hooks in `/hooks`. One
+[Codex start hook](https://developers.openai.com/codex/hooks/) covers startup,
+resume and post-compaction recall through `hookSpecificOutput.additionalContext`.
+
+Recalled text is wrapped as untrusted data within the character limit. The
+digest includes only recent user and assistant text, including Codex
+`response_item.payload.content` blocks. Empty, unreadable or tool-only
+transcripts leave the previous digest intact. The server masks retained text.
+
+The CLI writes both `knowledge-memory.sh` and `knowledge-memory.ps1`, registers
+the form for the target OS and merges the entries beside the capture kit's.
+Installation is refused — with the reason printed — when the API
 key is not pinned to a workspace (`memory-key-unpinned`), limited to MCP
 toolsets (`memory-key-toolset-limited`, since memory hooks call the REST API),
 or the server does not offer the memory toolset (`memory-not-offered`), and for

@@ -237,7 +237,7 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
           'Memory hooks?',
           [
             { value: 'nudge' as const, label: 'Nudge — session start reminds the agent to recall and retain (recommended)' },
-            { value: 'auto' as const, label: 'Auto — session start injects recalled memories and session end retains a digest' },
+            { value: 'auto' as const, label: 'Auto — recall at SessionStart and save a conversation digest on Stop' },
             { value: 'off' as const, label: 'Off — install no memory hooks' },
           ],
           defaults.memory ?? 'nudge',
@@ -672,7 +672,7 @@ async function hookCommand(parsed: Parsed, ctx: CommandContext): Promise<number>
     ...(parsed.flags.harness?.[0] ? { harness: parsed.flags.harness[0] } : {}),
     ...(ctx.fetch ? { fetch: ctx.fetch } : {}),
   });
-  if (outcome.stdout) process.stdout.write(outcome.stdout);
+  if (outcome.stdout) (ctx.stdout ?? process.stdout).write(outcome.stdout);
   return outcome.exitCode;
 }
 

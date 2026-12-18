@@ -30,7 +30,7 @@ opencode, Zed).
 `--knowledge all|workspace|project`, `--workspace`, `--project`,
 `--mcp global|project`, `--skills global|project`, `--hooks global|project`,
 `--skill stack|single`, `--kit yes|no`, `--sign-in key|oauth`, `--auth env|flag|prompt|browser`,
-`--api-key`, `--yes`, `--dry-run`, `--force`, `--json`, `--keep-config`.
+`--memory auto|nudge|off`, `--api-key`, `--yes`, `--dry-run`, `--force`, `--json`, `--keep-config`.
 
 Use `--name value` or `--name=value`. For switches, use `--json` or an explicit
 value such as `--json=false`. Use `--` before literal text starting with a dash,
@@ -44,6 +44,20 @@ The key comes from `--api-key`, `$KNOWLEDGE_API_KEY`, the saved profile, a hidde
 prompt, or the browser: `--auth browser` opens the deployment's Connect page and
 the key it mints is handed back through a loopback callback on `127.0.0.1`
 (paste it into the terminal if the page cannot reach it).
+
+## Memory hooks
+
+With a workspace-pinned key and `knowledge` on your PATH, run
+`knowledge install --harness codex --hooks project --memory auto` in a trusted
+project. Trust both `SessionStart` and `Stop` in Codex's `/hooks`, then run
+`knowledge doctor`. Repeat the install to upgrade an older Stop-only setup.
+
+Codex recalls on startup, resume and after compaction. Claude Code and
+Antigravity also use `SessionStart` and `Stop`. In `auto` mode the start hook
+supplies up to 2,000 characters of untrusted context. `Stop` saves up to
+4,000 characters of recent user and assistant text when available. Claude
+Code also saves on `SessionEnd` and appends on `PreCompact`. The default
+`nudge` only prints a reminder and makes no requests. `off` disables the hooks.
 
 ## Config
 

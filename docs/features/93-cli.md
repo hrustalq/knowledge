@@ -35,8 +35,8 @@ with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 | `knowledge install` | Idempotent re-apply of the saved profile (or the flags given): prints a per-harness diff of `add` / `replace` / `unchanged` / `skipped` with the reason. |
 | `knowledge doctor [--json]` | Config file (exists, 0600), server reachability (`/healthz`), auth (`/v1/me`), connection (`/v1/mcp/connection`), the key in use (scope, workspace pin), memory availability, and per harness the installed MCP entry and URL, the skill stamp and the capture kit version. Non-zero exit when any check fails, for CI. |
 | `knowledge uninstall [--harness …] [--keep-config]` | Removes exactly what the ledger says the CLI wrote: a marked file, the MCP entry it merged in, the TOML table it upserted, the hook entries that run its script, the `.git/info/exclude` lines. Leaves everything it did not write. |
-| `knowledge config` / `profile` | `list`, `use <name>`, `get <key>`, `set <key> <value>`, `path`. Profiles carry `url`, `workspaceId`, `projectId`, `bankId`, `apiKey` and `defaults.*`. `apiKey` reads back masked. |
-| `knowledge memory …` | The whole `/v1/memory` surface (#1783): `banks list\|create\|get\|bind\|delete`, `profile`, `settings`, `retain`, `recall`, `reflect`, `consolidate`, `memories list\|show\|forget\|promote\|history`, `forget <id>`, `observations list\|scopes\|delete`, `mental-models`, `directives`, `operations`, `stats`, plus `import <path>` (a `memory.jsonl`, a `memories/`/`memory-bank/` folder, or a bounded `CLAUDE.md`/`AGENTS.md` extract as a loop of ≤100-item retains) and `revoke --query\|--before` (list → confirm → delete). `--bank` else the profile's `bankId` else `default`. |
+| `knowledge config` / `profile` | `list`, `use <name>`, `get <key>`, `set <key> <value>`, `path`. Profiles carry `url`, `workspaceId`, `projectId`, `agentKey`, `apiKey` and `defaults.*`. `apiKey` reads back masked. |
+| `knowledge memory …` | The whole `/v1/memory` surface (#1783): `banks list\|create\|get\|bind\|delete`, `profile`, `settings`, `retain`, `recall`, `reflect`, `consolidate`, `memories list\|show\|forget\|promote\|history`, `forget <id>`, `observations list\|scopes\|delete`, `mental-models`, `directives`, `operations`, `stats`, plus `import <path>` (a `memory.jsonl`, a `memories/`/`memory-bank/` folder, or a bounded `CLAUDE.md`/`AGENTS.md` extract as a loop of ≤100-item retains) and `revoke --query\|--before` (list → confirm → delete). Owner-only unless an explicit `--bank` or a reviewed `--share-with-project` decision selects another destination. |
 | `knowledge hook <event>` | Runtime a harness hook entry calls (`session-start`, `stop`, `session-end`, `pre-compact`): reads the hook's JSON on stdin, resolves the profile and runs the event under the profile's `defaults.memory` mode — `auto` recalls and injects memories at session start and retains a bounded digest (≤ 4000 chars, newest transcript messages) as `session:<harness>:<id>` at stop/session-end/pre-compact; `nudge` prints a one-line reminder; `off` does nothing. Always exits 0 so a broken CLI can never wedge a session. |
 | `knowledge version` / `--version` | CLI version (from the package, stamped at build) and the server product version when a profile is configured and reachable. |
 
@@ -47,7 +47,7 @@ with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 all|workspace|project`, `--workspace <id>`, `--project <id>`, `--mcp global|project`,
 `--hooks global|project`, `--skills global|project`, `--skill stack|single`,
 `--kit yes|no`, `--memory auto|nudge|off`, `--auth env|flag|prompt|browser`, `--api-key`, `--yes`,
-`--dry-run`, `--force`, `--json`, `--keep-config`, `--help`; `memory` adds `--bank`,
+`--dry-run`, `--force`, `--json`, `--keep-config`, `--help`; `memory` adds `--bank`, `--share-with-project`,
 `--query`, `--before`, `--file`, `--stdin`, `--tag`, `--type`, `--limit`/`--offset`,
 `--document-id`, `--context`, `--name`/`--mission`/`--title`/`--kind`/`--content` and the
 resource flags.
@@ -70,9 +70,8 @@ version 1:
     "default": {
       "url": "https://knowledge.hrustalq.dev",
       "workspaceId": "…",          // the key is pinned to it, or absent for all workspaces
-      "projectId": "…",            // default project for capture/memory filing
-      "bankId": "…",               // selected memory bank (#1783)
-      "hookBankId": "…",           // verified REST row UUID for automatic hooks (#1829)
+      "projectId": "…",            // default project for capture and recall
+      "agentKey": "external",      // personal memory for this agent and owner
       "apiKey": "kn_…",            // never written when it came from the environment
       "harnesses": ["claude-code", "codex"],
       "defaults": { "os": "macos", "knowledge": "workspace", "mcp": "global", "skills": "global", "hooks": "project", "skill": "stack", "kit": true, "memory": "nudge" }
@@ -123,8 +122,8 @@ to one workspace: an unpinned **write** key mints a new key pinned to that
 workspace (`POST /v1/me/api-keys`, named `Knowledge CLI`) and stores it in the
 profile; a key pinned elsewhere, a read/capture key, or a key handed over through
 `KNOWLEDGE_API_KEY` (which would keep overriding the stored one) is refused with
-the fix. `--project` additionally stores the default project for capture/memory
-filing.
+the fix. `--project` additionally stores the default project for capture and memory
+recall.
 
 ### What is written where
 
@@ -160,8 +159,10 @@ render. The CLI adds the filesystem side:
   run `knowledge doctor`. Reinstalling keeps one entry per event alongside
   the capture kit. A pinned key that can recall via MCP can use `nudge`.
   Automatic hooks also require editor access, an unrestricted capture or write
-  key and a visible bank. Setup checks the authenticated connection and resolves
-  `--bank` with a read-only bank list. If verification fails, automatic setup
+  key. Setup and doctor resolve the owner-only destination and any eligible
+  project for recall without saving a test memory. Existing `bankId` and
+  `hookBankId` values are ignored. See [migration and explicit project sharing](80-memory-banks.md#external-session-memory-1830).
+  If verification fails, automatic setup
   stops before writing the profile or hooks. Ledger part `memory-hooks`.
 - **Project-scope per-user files** (the skill stack, future hooks) also get a
   line in `.git/info/exclude` under a `# knowledge CLI — per-user generated files

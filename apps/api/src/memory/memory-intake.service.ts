@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { t } from '../i18n/t.js';
+import { MemoryRuntimeService, type SessionSelection } from './memory-runtime.service.js';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
 import type { MemoryCaller } from './memory-access.service.js';
@@ -34,16 +36,31 @@ export class MemoryIntakeService {
     private readonly operations: MemoryOperationsService,
     private readonly rate: MemoryRateService,
     config: ConfigService<Env, true>,
+    private readonly runtime: MemoryRuntimeService,
   ) {
     this.limits = { maxItems: config.get('MEMORY_RETAIN_MAX_ITEMS', { infer: true }), maxChars: config.get('MEMORY_RETAIN_MAX_CHARS', { infer: true }) };
   }
 
   /** `caller` must have been resolved as an editor (`{ capture: true }`): this checks no role of its own. */
-  async retain(caller: MemoryCaller, bankId: string, request: RetainRequest): Promise<RetainResponse> {
+  async retain(caller: MemoryCaller, destination: string | (SessionSelection & { shareWithProject?: boolean }), request: RetainRequest): Promise<RetainResponse> {
     const { principal } = caller;
     await this.rate.check('retain', principal);
     const items = readRetainItems(request.items, request.document_tags, this.limits);
-    const bank = await this.banks.ensure(caller, bankId);
+    // A named bank must never bypass the project decision and audience checks.
+    if (typeof destination === 'string') {
+      // Older hooks posted their digest directly to a cached, potentially shared row.
+      if (destination.startsWith('project:') || items.some((item) => item.documentId.startsWith('session:')))
+        throw new BadRequestException(t('error.memory.sessionUnavailable'));
+    } else if (destination.shareWithProject) {
+      // Only a separately authored decision. No transcript, context, attachments or metadata.
+      const [item] = request.items;
+      if (request.items.length !== 1 || !item || request.document_tags || String(item.document_id).startsWith('session:') ||
+          Object.keys(item).some((key) => key !== 'content' && key !== 'document_id'))
+        throw new BadRequestException(t('error.memory.sessionUnavailable'));
+    }
+    const bank = typeof destination === 'string'
+      ? await this.banks.ensure(caller, destination)
+      : await this.runtime.sessionBank(caller, destination, { project: destination.shareWithProject === true, create: true });
     const done = { success: true, bank_id: bank.bankId, items_count: items.length };
     // The audit row for the REST route and the MCP tools alike (#1168).
     const audit = (async: boolean) => this.banks.recordWrite(caller.workspaceId, principal.userId, bank.bankId, { action: 'memory.retained', params: { items: items.length, async } });

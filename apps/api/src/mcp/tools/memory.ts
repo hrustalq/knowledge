@@ -1,15 +1,18 @@
 import { z } from 'zod';
-import { MEMORY_REFERENCE_BUDGETS, MEMORY_TAGS_MATCH, MEMORY_UNIT_KINDS, MEMORY_UNIT_TYPES } from '@knowledge/contracts';
+import { SESSION_AGENT_KEY, MEMORY_REFERENCE_BUDGETS, MEMORY_TAGS_MATCH, MEMORY_UNIT_KINDS, MEMORY_UNIT_TYPES } from '@knowledge/contracts';
 import type { MemoryCaller } from '../../memory/memory-access.service.js';
 import { recallQuery, recallResponse, reflectQuery, reflectResponse, retainRequest, retainResponse } from '../../memory/memory-api.map.js';
 import { json, pageJson, type McpToolContext } from './context.js';
-
-/** The bank a call names when it names none, as the memory endpoints' default bank is. */
-const DEFAULT_BANK = 'default';
+import type { SessionSelection } from '../../memory/memory-runtime.service.js';
+import { BadRequestException } from '@nestjs/common';
+import { t } from '../../i18n/t.js';
 
 /** What every memory tool takes: the bank it acts in, and the workspace only under AUTH_MODE=none. */
 const BANK = {
-  bankId: z.string().optional().describe('The memory bank id in the workspace; "default" when left out. A bank is created on a first retain'),
+  bankId: z.string().optional().describe('Explicit named bank. Omit for owner-only memory.'),
+  agentKey: z.string().regex(SESSION_AGENT_KEY).optional().describe('Personal agent key, external when omitted. Match the CLI profile.'),
+  projectId: z.string().uuid().optional().describe('Read project memory. Retain stays private unless shareWithProject is explicit.'),
+  repo: z.string().max(500).optional().describe('Credential-free Git remote to resolve one visible project when projectId is absent.'),
   workspaceId: z
     .string()
     .uuid()
@@ -45,7 +48,10 @@ const MEMORY = 'Long-term memory: an agent’s own notes from earlier sessions. 
  */
 export function registerMemoryTools(ctx: McpToolContext): void {
   const { server, principal, guard, svc } = ctx;
-  const bankOf = (caller: MemoryCaller, bankId: string | undefined) => svc.memoryAccess.bank(caller, bankId ?? DEFAULT_BANK);
+  const bankOf = (caller: MemoryCaller, input: SessionSelection & { bankId?: string }) =>
+    input.bankId !== undefined
+      ? svc.memoryAccess.bank(caller, input.bankId)
+      : svc.memoryRuntime.sessionBank(caller, input, { project: input.projectId !== undefined || input.repo !== undefined, create: false });
 
   server.registerTool(
     'knowledge_retain_memory',
@@ -56,6 +62,7 @@ export function registerMemoryTools(ctx: McpToolContext): void {
         'Retaining the same `documentId` again replaces what it held (or appends, with `updateMode: "append"`).',
       inputSchema: {
         ...BANK,
+        shareWithProject: z.boolean().optional().describe('Only with explicit user approval of one project-safe decision (content and optional documentId). Never share personal context, transcripts, drafts or private attachments.'),
         items: z
           .array(
             z.object({
@@ -81,7 +88,8 @@ export function registerMemoryTools(ctx: McpToolContext): void {
     },
     async (input) => {
       const caller = await guard.memory(input.workspaceId, 'editor', { capture: true });
-      return json(retainResponse(await svc.memoryIntake.retain(caller, input.bankId ?? DEFAULT_BANK, retainRequest(input))));
+      if (input.bankId !== undefined && input.shareWithProject) throw new BadRequestException(t('error.memory.sessionUnavailable'));
+      return json(retainResponse(await svc.memoryIntake.retain(caller, input.bankId ?? input, retainRequest(input))));
     },
   );
 
@@ -114,7 +122,7 @@ export function registerMemoryTools(ctx: McpToolContext): void {
     },
     async (input) => {
       const caller = await guard.memory(input.workspaceId, 'viewer');
-      const bank = await bankOf(caller, input.bankId);
+      const bank = await bankOf(caller, input);
       await svc.memoryRate.check('recall', principal);
       return pageJson('knowledge_recall_memory', recallResponse(await svc.memoryRecall.recall(bank, recallQuery(input, principal.userId))));
     },
@@ -145,7 +153,7 @@ export function registerMemoryTools(ctx: McpToolContext): void {
     },
     async (input) => {
       const caller = await guard.memory(input.workspaceId, 'viewer');
-      const bank = await bankOf(caller, input.bankId);
+      const bank = await bankOf(caller, input);
       await svc.memoryRate.check('reflect', principal);
       return pageJson('knowledge_reflect_memory', reflectResponse(await svc.memoryReflect.reflect(bank, reflectQuery(input, principal))));
     },
@@ -167,7 +175,7 @@ export function registerMemoryTools(ctx: McpToolContext): void {
     },
     async (input) => {
       const caller = await guard.memory(input.workspaceId, 'viewer');
-      const bank = await bankOf(caller, input.bankId);
+      const bank = await bankOf(caller, input);
       const { q, type, limit, offset } = input;
       return pageJson('knowledge_list_memories', await svc.memoryWeb.memories(principal, bank.id, { q, type, limit, offset }));
     },
@@ -186,7 +194,7 @@ export function registerMemoryTools(ctx: McpToolContext): void {
     },
     async (input) => {
       const caller = await guard.memory(input.workspaceId, 'editor');
-      const bank = await bankOf(caller, input.bankId);
+      const bank = await bankOf(caller, input);
       await svc.memoryWeb.deleteUnit(principal, bank.id, input.memoryId);
       return json({ bankId: bank.bankId, memoryId: input.memoryId, forgotten: true });
     },

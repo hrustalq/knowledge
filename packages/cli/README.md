@@ -49,11 +49,11 @@ the key it mints is handed back through a loopback callback on `127.0.0.1`
 
 Choose one workspace in Connect and create a pinned key. A read key can
 use `--memory nudge`. Automatic saves require editor access and a capture
-or write key without a toolset limit. Choose an existing bank and check
-who can read it. Setup verifies access without saving a test memory.
+or write key without a toolset limit. Setup and doctor show the owner-only destination
+and any project available for recall. Setup creates no bank or test memory.
 
 With `knowledge` on your PATH, run
-`knowledge install --harness codex --hooks project --memory auto --bank <bankId>` in a trusted
+`knowledge install --harness codex --hooks project --memory auto` in a trusted
 project. Trust both `SessionStart` and `Stop` in Codex's `/hooks`, then run
 `knowledge doctor`. Repeat the install to upgrade an older Stop-only setup.
 
@@ -61,8 +61,20 @@ Codex recalls on startup, resume and after compaction. Claude Code and
 Antigravity also use `SessionStart` and `Stop`. In `auto` mode the start hook
 supplies up to 2,000 characters of untrusted context. `Stop` saves up to
 4,000 characters of recent user and assistant text when available. Claude
-Code also saves on `SessionEnd` and appends on `PreCompact`. The default
+Code replaces the same digest on `SessionEnd` and `PreCompact`. The default
 `nudge` only prints a reminder and makes no requests. `off` disables the hooks.
+
+Automatic saves and `knowledge memory retain` use the authenticated user's
+personal bank for the profile's `agentKey` (default `external`). The start hook
+can also recall the configured project or one visible match for the Git origin.
+Only share a reviewed decision safe for all project readers, for example
+`knowledge memory retain "Use three retries" --project <id> --share-with-project`.
+Never share a transcript, private context, drafts or attachments.
+
+On upgrade, rerun `knowledge install` without `--bank`. The old `bankId` and
+`hookBankId` no longer select a destination. Existing memories keep their
+audience. To inspect or remove them, use `knowledge memory memories list --bank <name>`
+and `knowledge memory forget <id> --bank <name>`.
 
 ## Config
 

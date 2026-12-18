@@ -1,3 +1,4 @@
+import { visibleMemoryProjects } from './memory-projects.js';
 import { ASCII_CONTROLS } from '../common/ascii-controls.js';
 import {
   BadRequestException,
@@ -10,10 +11,8 @@ import { AccessService } from '../auth/access.service.js';
 import { FeaturesService } from '../auth/features.service.js';
 import type { Principal } from '../auth/principal.js';
 import { t } from '../i18n/t.js';
-import {
-  canSeeProject,
-  type AccessScope,
-} from '../permissions/access-scope.js';
+import type { AccessScope } from '../permissions/access-scope.js';
+import { isReservedBankId, personalMemoryBankId, projectMemoryBankId } from './memory-reserved.js';
 import { restrictedNodeIds } from '../permissions/acl-read.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -109,31 +108,17 @@ export class MemoryAccessService {
   }
 
   /** Personal banks are owner-only; project banks follow `canSeeProject`. An admin bypass never opens somebody else's personal memory. */
-  async visible<
-    B extends { projectId: string | null; ownerId?: string | null },
-  >(scope: AccessScope, rows: B[]): Promise<B[]> {
-    const projectIds = [
-      ...new Set(rows.flatMap((b) => (b.projectId ? [b.projectId] : []))),
-    ];
-    const restricted = new Set(
-      projectIds.length
-        ? (
-            await this.prisma.project.findMany({
-              where: { id: { in: projectIds }, restricted: true },
-              select: { id: true },
-            })
-          ).map((p) => p.id)
-        : [],
-    );
-    return rows.filter(
-      (b) =>
-        (!b.ownerId || b.ownerId === scope.userId) &&
-        (b.projectId === null ||
-          canSeeProject(scope, {
-            id: b.projectId,
-            restricted: restricted.has(b.projectId),
-          })),
-    );
+  async visible<B extends Pick<MemoryBank, 'bankId' | 'projectId' | 'agentKey' | 'ownerId'>>(scope: AccessScope, rows: B[]): Promise<B[]> {
+    const projectIds = rows.flatMap((b) => (b.projectId ? [b.projectId] : []));
+    const visible = new Set(await visibleMemoryProjects(this.prisma, scope, { projectIds }));
+    return rows.filter((b) => {
+      if (b.ownerId && b.ownerId !== scope.userId) return false;
+      if (b.projectId && !visible.has(b.projectId)) return false;
+      // A stale row must not become readable by naming its UUID or reserved name directly.
+      if (!isReservedBankId(b.bankId)) return true;
+      if (b.projectId) return !b.ownerId && !b.agentKey && b.bankId === projectMemoryBankId(b.projectId);
+      return !!b.ownerId && !!b.agentKey && b.bankId === personalMemoryBankId(b.agentKey, b.ownerId);
+    });
   }
 
   /**
@@ -145,6 +130,14 @@ export class MemoryAccessService {
   async withinProjectAudience(scope: AccessScope, projectId: string): Promise<boolean> {
     const restricted = await restrictedNodeIds(this.prisma, scope.workspaceId);
     return restricted.every((id) => id === projectId || (!scope.bypass && scope.denied.has(id)));
+  }
+
+  /** An explicit project takes precedence. Never guess between visible repository bindings. */
+  async sessionProject(caller: MemoryCaller, input: { projectId?: string; repo?: string }): Promise<string | null> {
+    const ids = await visibleMemoryProjects(this.prisma, caller.scope, input.projectId ? { projectIds: [input.projectId] } : { repo: input.repo }, true);
+    const pin = caller.principal.apiKey?.projectIds;
+    const eligible = pin?.length ? ids.filter((id) => pin.includes(id)) : ids;
+    return eligible.length === 1 ? eligible[0]! : null;
   }
 
   /** Step 2 of the rule above: the workspace a memory request names, before any role is checked. */

@@ -22,7 +22,7 @@ import {
 import { CliError } from './errors.js';
 import { runDoctor } from './doctor.js';
 import { findRepoRoot } from './git.js';
-import { autoBank } from './hook-install.js';
+import { memoryDestination } from './hook-install.js';
 import { runHook } from './hooks.js';
 import { connectionOf, runInstall, type InstallReport } from './install.js';
 import { memoryCommand } from './memory-commands.js';
@@ -116,7 +116,7 @@ Flags
   --skill <stack|single>   skill stack (default) or one SKILL.md
   --kit <yes|no>           install the capture kit (Claude Code, Cursor, Codex) in the repository
   --memory <auto|nudge|off>  memory hooks: act, nudge the agent (default), or none
-  --bank <id>              memory bank for memory hooks and memory commands
+  --bank <id>              explicit named bank for knowledge memory commands
   --sign-in <key|oauth>    how installed MCP clients sign in (OAuth where supported)
   --auth <env|flag|prompt|browser>  how the API key is obtained
   --api-key <key>          the API key (or use $KNOWLEDGE_API_KEY)
@@ -273,11 +273,10 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
   if (apiKey && source !== 'env' && source !== 'stored' && source !== 'none') nextStored.apiKey = apiKey;
 
   delete nextStored.hookBankId;
-  if (memoryMode === 'auto') {
-    const bank = await autoBank(api, connection.memory, nextStored);
-    if ('reason' in bank) throw new CliError(bank.reason);
-    nextStored.hookBankId = bank.id;
-  }
+  if (memoryMode === 'auto' && flags.bank) throw new CliError('memory-bank-unavailable: --bank is for manual commands. Automatic saves are owner only.');
+  if (memoryMode === 'auto' && !nextStored.workspaceId && connection.memory?.workspaceId) nextStored.workspaceId = connection.memory.workspaceId;
+  const destination = await memoryDestination(api, connection.memory, nextStored, cwd);
+  if (destination.reason) throw new CliError(destination.reason);
   putProfile(cfg, profileName, nextStored);
   cfg.activeProfile = profileName;
 
@@ -301,8 +300,11 @@ async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandConte
     api,
     connection,
   });
-  if (flags.json) reporter.document(summarizeInstall(report));
-  else printInstallReport(reporter, report);
+  if (flags.json) reporter.document({ ...summarizeInstall(report), memoryDestination: destination });
+  else {
+    printInstallReport(reporter, report);
+    reporter.line(destination.message!);
+  }
   if (memoryMode === 'auto' && report.harnesses.every((h) => h.refused.some((r) => r.part === 'memory-hooks'))) return 1;
   if (interactive && !flags.dryRun) prompts.outro('Done. Start a new session in the harness to load the skill and the MCP server.');
   return 0;
@@ -502,6 +504,7 @@ async function doctorCommand(parsed: Parsed, reporter: Reporter, ctx: CommandCon
   const profile = commandProfile(cfg, env, parsed.flags);
   const api = profile.url ? apiOf(ctx, profile.url, profile.apiKey ?? null) : undefined;
   const report = await runDoctor({
+    cwd: ctx.cwd ?? process.cwd(),
     cfg,
     profileName,
     profile,
@@ -641,6 +644,7 @@ function describeProfile(name: string, profile: Profile, active: boolean) {
     workspaceId: profile.workspaceId ?? null,
     projectId: profile.projectId ?? null,
     bankId: profile.bankId ?? null,
+    agentKey: profile.agentKey ?? 'external',
     apiKeyPrefix: profile.apiKey ? `${profile.apiKey.slice(0, 10)}…` : null,
     harnesses: profile.harnesses ?? [],
     defaults: profile.defaults ?? {},

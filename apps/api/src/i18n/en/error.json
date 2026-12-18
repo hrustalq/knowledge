@@ -226,6 +226,7 @@
     "timedOut": "Parsing {filename} took longer than {seconds}s and was stopped"
   },
   "memory": {
+    "sessionUnavailable": "Project memory requires one visible project and a decision safe for all its readers. Share only the decision text and an optional document ID.",
     "disabled": "Memory banks are not enabled here",
     "workspaceRequired": "Memory routes need an API key pinned to one workspace: the key decides which workspace \"default\" means",
     "workspaceHeaderRequired": "With AUTH_MODE=none, name the workspace in an X-Workspace-Id header",

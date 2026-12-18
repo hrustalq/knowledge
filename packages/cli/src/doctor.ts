@@ -4,7 +4,7 @@ import type { McpConnectionInfo } from '@knowledge/contracts';
 import { ApiClient, ApiError } from './api.js';
 import type { ConfigFile, LedgerEntry, MemoryHookMode, Profile } from './config.js';
 import { configMode } from './config.js';
-import { autoBank, MEMORY_HOOK_MARKER, memoryHookEventNames, memoryRefusalReason } from './hook-install.js';
+import { memoryDestination, MEMORY_HOOK_MARKER, memoryHookEventNames, memoryRefusalReason } from './hook-install.js';
 import { configPath } from './paths.js';
 import { absolutePlannedPath } from './paths.js';
 
@@ -26,6 +26,7 @@ export interface DoctorReport {
 }
 
 export interface DoctorOptions {
+  cwd?: string;
   cfg: ConfigFile;
   profileName: string;
   profile: Profile;
@@ -37,7 +38,7 @@ export interface DoctorOptions {
 interface LiveState {
   api: ApiClient;
   connection?: McpConnectionInfo;
-  autoRefusal?: string;
+  destination?: Awaited<ReturnType<typeof memoryDestination>>;
 }
 
 /** Everything `doctor` looks at: the config file, the server, and what the ledger says is installed. */
@@ -59,11 +60,7 @@ export async function runDoctor(opts: DoctorOptions): Promise<DoctorReport> {
   checks.push(state.connection?.memory?.mcpOnly
     ? { id: 'auth', status: 'ok', message: 'authenticated for MCP only' }
     : await checkAuth(api, opts.profile.apiKey ?? null));
-  if (opts.profile.defaults?.memory === 'auto') {
-    const bank = await autoBank(api, state.connection?.memory, opts.profile);
-    if ('reason' in bank) state.autoRefusal = bank.reason;
-    else if (bank.id !== (opts.profile.hookBankId ?? opts.profile.bankId)) state.autoRefusal = 'memory-bank-changed: check the selected bank and run knowledge install';
-  }
+  state.destination = await memoryDestination(api, state.connection?.memory, opts.profile, opts.cwd ?? process.cwd());
   checks.push(connCheck, checkKey(state), checkMemory(state, opts.profile));
   checks.push(...checkHarnesses(opts, state));
   return finish(configFile, opts.profileName, url, checks);
@@ -159,12 +156,12 @@ function checkKey({ connection }: LiveState): Check {
   return { id: 'key', status: workspaceId ? 'ok' : 'warn', message: `${scope}, ${pin}${mcpOnly ? ', MCP only' : ''}`, details: { scope, workspaceId, mcpOnly } };
 }
 
-function checkMemory({ connection, autoRefusal }: LiveState, profile: Profile): Check {
+function checkMemory({ connection, destination }: LiveState, profile: Profile): Check {
   const access = connection?.memory;
-  const reason = autoRefusal ?? memoryRefusalReason({ access, profileWorkspaceId: profile.workspaceId ?? null, mode: 'auto' });
+  const reason = destination?.reason ?? memoryRefusalReason({ access, profileWorkspaceId: profile.workspaceId ?? null, mode: 'auto' });
   const direct = access?.access ? `MCP bank access: ${access.access}` : 'MCP bank access unavailable';
-  const message = `${direct}. ${reason ?? 'Key permits automatic REST hooks.'}`;
-  return { id: 'memory', status: reason ? 'warn' : 'ok', message, details: { ...access } };
+  const message = [direct, destination?.message, reason].filter(Boolean).join(' ');
+  return { id: 'memory', status: reason ? 'warn' : 'ok', message, details: { ...access, destination } };
 }
 
 function checkHarnesses(opts: DoctorOptions, state: LiveState): Check[] {
@@ -203,7 +200,7 @@ function checkHarness(
   if (memoryHooks.length > 0) {
     const mode = profile.defaults?.memory ?? 'nudge';
     const check = checkMemoryHooks(harness, memoryHooks, mode, env);
-    const reason = state.autoRefusal ?? memoryRefusalReason({ access: connection?.memory, profileWorkspaceId: profile.workspaceId ?? null, mode });
+    const reason = state.destination?.reason ?? memoryRefusalReason({ access: connection?.memory, profileWorkspaceId: profile.workspaceId ?? null, mode });
     out.push(check.status === 'ok' && reason ? { ...check, status: 'fail', message: reason } : check);
   }
   return out;

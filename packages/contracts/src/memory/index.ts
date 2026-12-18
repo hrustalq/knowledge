@@ -7,6 +7,21 @@
 /** The capture origin a promoted memory carries: `platform` is this, `chatTitle` the bank's name. */
 export const MEMORY_ORIGIN_PLATFORM = 'memory';
 
+export const SESSION_AGENT_KEY = /^[a-zA-Z0-9._-]{1,64}$/;
+
+export interface MemorySessionBank {
+  bankId: string;
+  /** Null until the first retain. */
+  id: string | null;
+  projectId: string | null;
+}
+
+export interface MemorySessionResponse {
+  workspaceId: string;
+  personal: MemorySessionBank;
+  project: MemorySessionBank | null;
+}
+
 export interface MemoryBankSummary {
   /** The row id, for this platform's routes. */
   id: string;

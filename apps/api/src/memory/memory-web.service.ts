@@ -21,6 +21,7 @@ import { MemoryAccessService, type MemoryCaller } from './memory-access.service.
 import type { UpdateMemoryBankDto } from './memory-api.dto.js';
 import { MemoryBanksService } from './memory-banks.service.js';
 import { MemoryConsolidationService } from './memory-consolidation.service.js';
+import { isReservedBankId } from './memory-reserved.js';
 import { MemoryUnitsService } from './memory-units.service.js';
 
 type Unit = MemoryUnit & { _count: { evidence: number } };
@@ -118,7 +119,8 @@ export class MemoryWebService {
    */
   async updateBank(principal: Principal, id: string, dto: UpdateMemoryBankDto): Promise<MemoryBankSummary> {
     const { bank } = await this.bankFor(principal, id);
-    if (dto.projectId !== undefined) {
+    if (dto.projectId !== undefined && dto.projectId !== bank.projectId) {
+      if (isReservedBankId(bank.bankId)) throw new BadRequestException(t('error.memory.bankIdReserved', { bankId: bank.bankId }));
       if (dto.projectId) {
         const project = await this.prisma.project.findFirst({ where: { id: dto.projectId, workspaceId: bank.workspaceId }, select: { id: true } });
         if (!project) throw new NotFoundException(t('error.project.notFound', { id: dto.projectId }));

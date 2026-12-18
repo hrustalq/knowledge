@@ -976,6 +976,7 @@ export type I18nTranslations = {
             "timedOut": string;
         };
         "memory": {
+            "sessionUnavailable": string;
             "disabled": string;
             "workspaceRequired": string;
             "workspaceHeaderRequired": string;

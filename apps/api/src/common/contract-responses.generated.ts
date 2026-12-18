@@ -300,6 +300,7 @@ import type {
   MemoryRecallResponse,
   MemoryReflectResponse,
   MemoryRetainResponse,
+  MemorySessionResponse,
   MemoryUnitDetail,
   MemoryUnitListResponse,
   MergeMergeRequestResponse,
@@ -747,6 +748,7 @@ export interface ContractResponses {
   MemoryRecallResponse: MemoryRecallResponse;
   MemoryReflectResponse: MemoryReflectResponse;
   MemoryRetainResponse: MemoryRetainResponse;
+  MemorySessionResponse: MemorySessionResponse;
   MemoryUnitDetail: MemoryUnitDetail;
   MemoryUnitListResponse: MemoryUnitListResponse;
   MergeMergeRequestResponse: MergeMergeRequestResponse;

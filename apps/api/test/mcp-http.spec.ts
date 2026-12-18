@@ -471,10 +471,11 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     }),
     bank: vi.fn(async (_caller: unknown, bankId: string) => ({ id: MEMORY_BANK_ROW, bankId, workspaceId: WS_A, projectId: null, ownerId: null })),
   };
+  const memoryRuntime = { sessionBank: vi.fn(async () => ({ id: MEMORY_BANK_ROW, bankId: 'agent:external:user:alice' })) };
   const memoryIntake = {
-    retain: vi.fn(async (_c: unknown, bankId: string, req: { async?: boolean; items: unknown[] }) => ({
+    retain: vi.fn(async (_c: unknown, bankId: string | object, req: { async?: boolean; items: unknown[] }) => ({
       success: true,
-      bank_id: bankId,
+      bank_id: typeof bankId === 'string' ? bankId : 'agent:external:user:alice',
       items_count: req.items.length,
       async: req.async === true,
       operation_id: req.async === true ? 'op-1' : undefined,
@@ -512,6 +513,7 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
       noteSearch,
       memoryAccess,
       memoryIntake,
+      memoryRuntime,
       memoryRecall,
       memoryReflect,
       memoryRate,
@@ -528,6 +530,7 @@ function service(access: AccessService, aiReadable: unknown = { enabled: () => t
     noteSearch,
     memoryAccess,
     memoryIntake,
+    memoryRuntime,
     memoryRecall,
     memoryReflect,
     memoryRate,
@@ -3550,9 +3553,24 @@ describe('the memory toolset (#1764)', () => {
       { items: [{ content: 'Alice works at Google', tags: ['user:a'], context: 'chat', document_id: 'src-1' }], async: true },
     );
 
-    // No bankId names the default bank; a sync retain answers its status.
+    // No bankId requests an owner-only session retain.
     await client.callTool({ name: 'knowledge_retain_memory', arguments: { items: [{ content: 'x' }] } });
-    expect(s.memoryIntake.retain).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceId: WS_A }), 'default', { items: [{ content: 'x' }] });
+    expect(s.memoryIntake.retain).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceId: WS_A }), expect.objectContaining({ items: [{ content: 'x' }] }), { items: [{ content: 'x' }] });
+  });
+
+  it('defaults to the owner, resolves project reads on request and keeps sharing explicit', async () => {
+    const s = service(accessWith('editor'));
+    const client = await connect(s.mcp, write());
+    for (const project of [false, true]) {
+      const selection = project ? { agentKey: 'codex', projectId: WS_A } : { agentKey: 'codex' };
+      await client.callTool({ name: 'knowledge_recall_memory', arguments: { ...selection, query: 'billing' } });
+      expect(s.memoryRuntime.sessionBank).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining(selection), { project, create: false });
+    }
+    const args = { items: [{ content: 'three retries' }], projectId: WS_A, shareWithProject: true };
+    await client.callTool({ name: 'knowledge_retain_memory', arguments: args });
+    expect(s.memoryIntake.retain).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining(args), { items: args.items });
+    await client.callTool({ name: 'knowledge_retain_memory', arguments: { ...args, bankId: 'default' } });
+    expect(s.memoryIntake.retain).toHaveBeenCalledOnce();
   });
 
   it('recalls and reflects through their services, wrapped as memory text', async () => {

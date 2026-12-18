@@ -194,6 +194,8 @@ describe('native memory behaviour (e2e, #1762)', () => {
     process.env.MEMORY_RERANKER_MODEL = 'reranker-fixture';
     process.env.MEMORY_RERANKER_API_KEY = 'reranker-fixture';
 
+    // Load Nest before parallel imports let nestjs-i18n require its half-loaded ESM module.
+    await import('@nestjs/core');
     const [
       { createE2eApp },
       { PrismaService },
@@ -1085,6 +1087,70 @@ describe('native memory behaviour (e2e, #1762)', () => {
       as(key, http().put(path)).send(body);
     const get = (key: string, path: string) => as(key, http().get(path));
     const del = (key: string, path: string) => as(key, http().delete(path));
+
+    it('resolves fresh sessions by owner and workspace, sharing only reviewed project decisions (#1830)', async () => {
+      const { bob, carol } = people;
+      // The earlier restricted-project test gives people.alice a wider audience.
+      const alice = await person('session-writer', WS_A, 'editor');
+      const project = await prisma.project.create({ data: { workspaceId: WS_A, name: `Shared ${nonce}` } });
+      const second = await prisma.project.create({ data: { workspaceId: WS_A, name: `Other ${nonce}` } });
+      const session = { workspaceId: WS_A, projectId: project.id, agentKey: 'codex' };
+      const resolve = (key: string, input = session) => get(key, '/v1/memory/session').query(input);
+      const save = (key: string, data: object) => post(key, '/v1/memory/session/retain', { ...session, ...data });
+      const item = { content: 'Alice prefers retries in a private draft', documentId: 'session:codex:abc' };
+      await post(alice.key, `/v1/memory/banks/${bankRowId}/retain`, { items: [item] }).expect(400);
+      const initial = await resolve(alice.key).expect(200);
+      expect(initial.body.personal.id).toBeNull();
+      expect(initial.body.project.id).toBeNull();
+      for (let i = 0; i < 2; i++) await save(alice.key, { items: [item] }).expect(200);
+      const { personal, project: empty } = (await resolve(alice.key).expect(200)).body;
+      expect(empty.id).toBeNull();
+      expect(personal.bankId).toBe(`agent:codex:user:${alice.id}`);
+      expect(await unitsOf(personal.bankId)).toHaveLength(1);
+      const recallPath = `/v1/memory/banks/${personal.id}/recall`;
+      const recalled = await post(alice.key, recallPath, { query: 'retries' }).expect(200);
+      expect(recalled.body.results[0].text).toContain('private draft');
+      await post(bob.key, recallPath, { query: 'retries' }).expect(404);
+      await post(carol.key, recallPath, { query: 'retries' }).expect(403);
+      await resolve(carol.key).expect(403);
+      expect((await resolve(alice.key, { ...session, agentKey: 'other' })).body.personal.id).toBeNull();
+      for (const unsafe of [item, { content: 'decision', context: 'personal' }, { content: 'decision', metadata: { attachment: 'private' } }])
+        await save(alice.key, { items: [unsafe], shareWithProject: true }).expect(400);
+      const decision = { content: 'Use three retries for billing', documentId: 'billing-retries' };
+      await save(alice.key, { items: [decision], shareWithProject: true }).expect(200);
+      const shared = (await resolve(bob.key, { ...session, agentKey: 'other' })).body;
+      expect(shared.personal.id).toBeNull();
+      expect(shared.project.bankId).toBe(`project:${project.id}`);
+      expect((await resolve(bob.key, { ...session, projectId: second.id })).body.project.id).toBeNull();
+      const path = `/v1/memory/banks/${shared.project.id}`;
+      const result = await post(bob.key, path + '/recall', { query: 'retries' }).expect(200);
+      expect(result.body.results.map((r: { text: string }) => r.text)).toEqual([decision.content]);
+      await post(alice.key, path + '/retain', { items: [item] }).expect(400);
+      await patch(people.admin.key, path, { projectId: null }).expect(400);
+      await del(alice.key, `/v1/memory/banks/${personal.id}/memories/${recalled.body.results[0].id}`).expect(204);
+      expect(await unitsOf(personal.bankId)).toHaveLength(0);
+      const key = await mintKey(alice.id, { workspaceId: WS_A, scope: 'capture' });
+      await resolve(key.key).expect(200);
+      await prisma.apiKey.update({ where: { id: key.id }, data: { revokedAt: new Date() } });
+      await resolve(key.key).expect(401);
+      await save(key.key, { items: [item] }).expect(401);
+
+      // A new restriction changes both who can recall and what the writer can share elsewhere.
+      await put(people.admin.key, `/v1/projects/${project.id}/access`, {
+        restricted: true, grants: [{ subjectType: 'user', subjectId: alice.id, level: 'view' }],
+      }).expect(200);
+      expect((await resolve(bob.key)).body.project).toBeNull();
+      await post(bob.key, path + '/recall', { query: 'retries' }).expect(404);
+      await save(bob.key, { items: [decision], shareWithProject: true }).expect(404);
+      await save(alice.key, { projectId: second.id, items: [decision], shareWithProject: true }).expect(403);
+
+      // A legacy row rebound to a different project cannot receive or supply personal memory.
+      await prisma.memoryBank.update({ where: { id: personal.id }, data: { projectId: second.id } });
+      await resolve(alice.key).expect(409);
+      await post(alice.key, recallPath, { query: 'retries' }).expect(404);
+      await save(alice.key, { items: [item] }).expect(409);
+      expect(await unitsOf(personal.bankId)).toHaveLength(0);
+    }, 30_000);
 
     it('creates a bank, refuses an id the workspace already holds, and keeps its profile and settings', async () => {
       const made = `made-${nonce}`;

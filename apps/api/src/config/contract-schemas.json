@@ -7072,6 +7072,10 @@
   "AssistantMessageInfo": {
     "type": "object",
     "properties": {
+      "authorId": {
+        "type": "string",
+        "nullable": true
+      },
       "id": {
         "type": "string"
       },
@@ -7358,6 +7362,13 @@
       "summary"
     ]
   },
+  "AssistantShareMode": {
+    "type": "string",
+    "enum": [
+      "read-only",
+      "cowork"
+    ]
+  },
   "AssistantSource": {
     "anyOf": [
       {
@@ -7419,6 +7430,31 @@
   "AssistantThreadSummary": {
     "type": "object",
     "properties": {
+      "sharedMode": {
+        "$ref": "#/components/schemas/AssistantShareMode"
+      },
+      "shares": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "userId": {
+              "type": "string"
+            },
+            "mode": {
+              "$ref": "#/components/schemas/AssistantShareMode"
+            }
+          },
+          "required": [
+            "userId",
+            "mode"
+          ]
+        }
+      },
+      "archivedAt": {
+        "type": "string",
+        "nullable": true
+      },
       "id": {
         "type": "string"
       },
@@ -16085,6 +16121,10 @@
   "GetAssistantThreadResponse": {
     "type": "object",
     "properties": {
+      "nextCursor": {
+        "type": "string",
+        "nullable": true
+      },
       "thread": {
         "$ref": "#/components/schemas/AssistantThreadSummary"
       },
@@ -16104,6 +16144,7 @@
       }
     },
     "required": [
+      "nextCursor",
       "thread",
       "messages",
       "context"
@@ -31902,6 +31943,10 @@
   "TruncateAssistantThreadResponse": {
     "type": "object",
     "properties": {
+      "nextCursor": {
+        "type": "string",
+        "nullable": true
+      },
       "removed": {
         "type": "number"
       },
@@ -31924,6 +31969,7 @@
       }
     },
     "required": [
+      "nextCursor",
       "removed",
       "thread",
       "messages",

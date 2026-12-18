@@ -15,7 +15,7 @@ async function open(page: Page, language = 'en', agents = [{ key: 'auditor', nam
   const thread = { id, title: 'Commands', modelId: null, documentId: doc, level: null, updatedAt: new Date().toISOString() }
   await page.route('**/v1/assistant/threads**', (route) => {
     if (route.request().method() === 'POST') return route.fulfill({ contentType: 'text/event-stream', body: '' })
-    const detail = route.request().url().endsWith('/' + id)
+    const detail = new URL(route.request().url()).pathname.endsWith('/' + id)
     return route.fulfill({ json: detail ? { thread, messages: [] } : { threads: [thread], nextCursor: null } })
   })
   await page.route('**/v1/ai/skills?*', (route) => route.fulfill({ json: { skills } }))

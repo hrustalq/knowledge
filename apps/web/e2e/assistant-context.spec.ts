@@ -8,7 +8,7 @@ const measured: AssistantThreadContext = {
   limitTokens: 100_000,
   estimated: false,
   breakdown: {
-    documents: 20_000, tools: 10_000, web: 7_000, chat: 6_000, system: 3_000,
+    documents: 20_000, tools: 10_099, web: 6_901, chat: 6_000, system: 3_000,
     output: 2_000, attachments: 1_000, skills: 800, memory: 200,
   },
 }
@@ -17,13 +17,13 @@ async function open(page: Page, context: AssistantThreadContext, language = 'en'
   await page.context().addCookies([{ name: 'kn_lang', value: language, url: test.info().project.use.baseURL! }])
   const thread = { id, title: 'Usage', modelId: null, documentId: null, level: null, updatedAt: new Date().toISOString() }
   await page.route('**/v1/assistant/threads**', (route) => {
-    const detail = route.request().url().endsWith('/' + id)
+    const detail = new URL(route.request().url()).pathname.endsWith('/' + id)
     return route.fulfill({ json: detail ? { thread, messages: [], context } : { threads: [thread], nextCursor: null } })
   })
   await page.goto('/assistant?thread=' + id)
 }
 
-test('the context control reveals ranked sources and exact counts by keyboard and hover', async ({ page }) => {
+test('the context control reveals ranked sources and whole counts by keyboard and hover', async ({ page }) => {
   await open(page, measured)
   const trigger = page.getByRole('button', { name: /Context window, 50k of 100k tokens, 50%/ })
   await expect(trigger).toHaveText('50k', { useInnerText: true })
@@ -36,7 +36,8 @@ test('the context control reveals ranked sources and exact counts by keyboard an
   ])
   await expect(panel.locator('dd').first()).toContainText('20k')
   await expect(panel.locator('dd').first()).toContainText('40%')
-  await expect(panel.locator('dd').last()).toContainText('0.2k')
+  await expect(panel.locator('dd').nth(1)).toContainText('11k')
+  await expect(panel.locator('dd').last()).toContainText('200')
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await expect(trigger).toBeFocused()
@@ -46,7 +47,7 @@ test('the context control reveals ranked sources and exact counts by keyboard an
 
 test('an older reply with an unknown window still has a useful total', async ({ page }) => {
   await open(page, { model: 'local', usedTokens: 839, limitTokens: null, estimated: true })
-  await page.getByRole('button', { name: /0.839k tokens used/ }).click()
+  await page.getByRole('button', { name: /839 tokens used/ }).click()
   const panel = page.getByRole('dialog', { name: 'Context window' })
   await expect(panel).toContainText('Window size unknown')
   await expect(panel).toContainText('no breakdown')
@@ -69,7 +70,7 @@ test.describe('narrow touch screen', () => {
     await trigger.tap()
     const panel = page.getByRole('dialog', { name: 'Окно контекста' })
     await expect(panel).toBeVisible()
-    await expect(panel.locator('dd').last()).toContainText('0,2k')
+    await expect(panel.locator('dd').last()).toContainText('200')
     const hint = panel.getByText(/Окно контекста заполнено/)
     await hint.scrollIntoViewIfNeeded()
     await expect(hint).toBeInViewport()

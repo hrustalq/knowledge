@@ -70,14 +70,14 @@ const offered = computed(() =>
       case 'agent':
         return props.canEdit
       case 'model':
-        return models.value.length > 0 && !!assistant.activeThread && !props.sending
+        return assistant.ownsThread && models.value.length > 0 && !!assistant.activeThread && !props.sending
       case 'agent-key':
         return customAgents.value.length > 0
       case 'skill':
         return props.skills.length > 0
       case 'capture': {
         const reply = latestReply.value
-        return props.canEdit && !!reply && reply.sources.some(isPageSource) && !assistant.capturedReplies[reply.id]
+        return assistant.ownsThread && props.canEdit && !!reply && reply.sources.some(isPageSource) && !assistant.capturedReplies[reply.id]
       }
       default:
         return true

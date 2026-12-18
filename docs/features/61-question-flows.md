@@ -102,6 +102,17 @@ is what *Change* re-answers. An older form submitted late is refused with 409
 a tool only through `ctx.flow`, never from the model's arguments: a
 `projectId` the model restates inside a flow is ignored.
 
+When a decision needs a question, the assistant saves the normalized
+proposal once in the opening form's `assistant_messages.prompt` JSON.
+The server removes that field from public messages and keeps it out of
+the streamed form. On a structured answer in the same run, the model can
+call `capture_decision` with `{}`. The server uses the saved proposal,
+applies the person's answers and checks current permissions and options
+again. This avoids regenerating the proposal after its source documents
+leave the model's context. A typed message ends the run. Older forms
+without a saved proposal still use the original tool arguments supplied
+by the model.
+
 The transcript's step state (answered, changeable, dropped) is derived
 client-side by `apps/web/src/entities/assistant/model/flow-steps.ts` from the same messages, so the
 prompt frame carries no `dropped` list. An answered step collapses to one line

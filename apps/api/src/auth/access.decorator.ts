@@ -47,19 +47,22 @@ export interface AccessSpec {
    * from the closed MEMBER_CAPABILITIES catalogue. Absent unless set.
    */
   capability?: MemberCapability;
+  /** Owner only unless the route explicitly accepts a shared chat. */
+  threadAccess?: 'read' | 'send';
 }
 
 /** Declare a route's ACL: minimum workspace role + where the workspace id comes from. */
 export const Access = (
   role: WorkspaceRole,
   source: WorkspaceSource,
-  opts?: { operator?: boolean; guests?: boolean; capture?: boolean; capability?: MemberCapability },
+  opts?: { operator?: boolean; guests?: boolean; capture?: boolean; capability?: MemberCapability; threadAccess?: AccessSpec['threadAccess'] },
 ) =>
   SetMetadata(ACCESS_META, {
     role,
     source,
     operator: opts?.operator ?? false,
     ...(opts?.guests ? { guests: true as const } : {}),
+    threadAccess: opts?.threadAccess,
     ...(opts?.capture ? { capture: true as const } : {}),
     ...(opts?.capability ? { capability: opts.capability } : {}),
   } satisfies AccessSpec);

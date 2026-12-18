@@ -10,19 +10,14 @@
 import { useI18n } from 'vue-i18n'
 import { computed, ref, watch } from 'vue'
 import { refDebounced, useInfiniteScroll, useVirtualList } from '@vueuse/core'
-import { MoreHorizontal, Pencil, Plus, Search, Trash2, X } from 'lucide-vue-next'
+import { Archive, MessagesSquare, MoreHorizontal, Plus, Search, X } from 'lucide-vue-next'
 import type { AssistantThreadSummary } from '@knowledge/contracts'
 import { relativeTime } from '@/shared/api/api'
 import { useAssistantStore } from '@/entities/assistant/model/assistant.store'
 import { Button } from '@knowledge/ui/button'
 import { Input } from '@knowledge/ui/input'
 import { Skeleton } from '@knowledge/ui/skeleton'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@knowledge/ui/dropdown-menu'
+import ThreadMenu from './ThreadMenu.vue'
 import { threadLabel } from '../model/thread-label'
 
 const { t } = useI18n()
@@ -105,12 +100,28 @@ function open(threadId: string) {
       </button>
     </div>
 
-    <div v-if="!assistant.threadsLoaded" class="space-y-1.5 p-2">
+    <Button
+      variant="ghost"
+      size="sm"
+      class="mx-2 my-1 shrink-0 justify-start"
+      @click="assistant.showArchived(!assistant.archived)"
+    >
+      <MessagesSquare v-if="assistant.archived" class="size-3.5" />
+      <Archive v-else class="size-3.5" />
+      {{ assistant.archived ? t('chat.activeChats') : t('chat.archivedChats') }}
+    </Button>
+
+    <div v-if="assistant.rosterError" class="p-3 text-xs">
+      <p role="alert">{{ assistant.rosterError }}</p>
+      <Button variant="ghost" size="sm" @click="assistant.fetchThreads()">{{ t('common.retry') }}</Button>
+    </div>
+    <div v-else-if="!assistant.threadsLoaded" class="space-y-1.5 p-2">
       <Skeleton v-for="i in 6" :key="i" class="h-11 w-full" />
     </div>
 
     <p v-else-if="threads.length === 0" class="p-3 text-xs leading-relaxed text-muted-foreground">
-      {{ query ? t('chat.noChatsMatch', { query }) : t('chat.noChatsYet') }}
+      <template v-if="query">{{ t('chat.noChatsMatch', { query }) }}</template>
+      <template v-else>{{ assistant.archived ? t('chat.archiveEmpty') : t('chat.noChatsYet') }}</template>
     </p>
 
     <!-- Virtualized roster: the only part of the rail that scrolls. x is clipped
@@ -144,33 +155,25 @@ function open(threadId: string) {
               >
                 {{ threadLabel(thread, t('chat.untitled')) }}
               </span>
-              <span class="truncate text-caption text-muted-foreground">{{ relativeTime(thread.updatedAt) }}</span>
+              <span class="truncate text-caption text-muted-foreground">
+                <template v-if="thread.sharedMode">{{ t(`chat.share.${thread.sharedMode}`) }} · </template>
+                <template v-else-if="thread.shares?.length">{{ t('chat.share.shared') }} · </template>
+                {{ relativeTime(thread.updatedAt) }}
+              </span>
             </button>
 
             <!-- Row actions stay hidden until the row is hovered or the menu
                  has focus, so a list of chats reads as a list of chats. -->
-            <DropdownMenu>
-              <DropdownMenuTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  class="mr-1 shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
-                  :aria-label="t('chat.actionsFor', { name: threadLabel(thread, t('chat.untitled')) })"
-                >
-                  <MoreHorizontal class="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" class="w-40">
-                <DropdownMenuItem @select="emit('rename', thread)">
-                  <Pencil class="size-3.5" />
-                  {{ t('chat.rename') }}
-                </DropdownMenuItem>
-                <DropdownMenuItem variant="destructive" @select="emit('delete', thread)">
-                  <Trash2 class="size-3.5" />
-                  {{ t('chat.delete') }}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <ThreadMenu :thread="thread" @rename="emit('rename', $event)" @delete="emit('delete', $event)" @opened="emit('opened')">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                class="mr-1 shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
+                :aria-label="t('chat.actionsFor', { name: threadLabel(thread, t('chat.untitled')) })"
+              >
+                <MoreHorizontal class="size-4" />
+              </Button>
+            </ThreadMenu>
           </div>
         </li>
       </ul>

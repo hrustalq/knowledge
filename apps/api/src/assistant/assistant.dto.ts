@@ -1,9 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf, ValidateNested,
+  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
-import { ASSISTANT_DRAFT_MAX_CHARS, ASSISTANT_MESSAGE_MAX_CHARS, FLOW_KEYS, FLOW_TEXT_MAX_CHARS } from '@knowledge/contracts';
+import { ASSISTANT_SHARE_MODES, type AssistantShareMode, ASSISTANT_DRAFT_MAX_CHARS, ASSISTANT_MESSAGE_MAX_CHARS, FLOW_KEYS, FLOW_TEXT_MAX_CHARS } from '@knowledge/contracts';
 import type { FlowAnswer, FlowKey } from '@knowledge/contracts';
 import type { A2uiActionMessage } from '@knowledge/a2ui';
 import { vmsg } from '../common/validation.js';
@@ -93,7 +93,40 @@ export class CreateAssistantThreadDto {
   title?: string;
 }
 
+export class ForkAssistantThreadDto {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Copy through this message, inclusive. Omit for the entire thread.' })
+  @IsOptional()
+  @IsUUID()
+  messageId?: string;
+}
+
+export class AssistantMessagesQueryDto {
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, description: 'Newest messages to return, default 12.' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Read messages before this message in the same thread.' })
+  @IsOptional()
+  @IsUUID()
+  cursor?: string;
+}
+
+export class AssistantThreadShareDto {
+  @ApiProperty({ type: String, enum: ASSISTANT_SHARE_MODES, nullable: true, description: 'Set to null to revoke access.' })
+  @IsIn([...ASSISTANT_SHARE_MODES, null])
+  mode!: AssistantShareMode | null;
+}
+
 export class UpdateAssistantThreadDto {
+  @ApiPropertyOptional()
+  @ValidateIf((o: UpdateAssistantThreadDto) => o.archived !== undefined)
+  @IsBoolean()
+  archived?: boolean;
+
   @ApiPropertyOptional({
     type: String,
     nullable: true,
@@ -118,6 +151,11 @@ export class UpdateAssistantThreadDto {
 }
 
 export class ListAssistantThreadsQueryDto {
+  @ApiPropertyOptional({ enum: ['true', 'false'], description: 'Show only archived threads. Omitted shows active threads.' })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  archived?: 'true' | 'false';
+
   @ApiProperty({ format: 'uuid' })
   @IsUUID()
   workspaceId!: string;

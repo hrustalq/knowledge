@@ -10,8 +10,9 @@
 // deserve to look like the knowledge base.
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { toast } from 'vue-sonner'
 import { useRouter } from 'vue-router'
-import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, Pencil, RotateCcw, Sparkles, X } from 'lucide-vue-next'
+import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, GitFork, Pencil, RotateCcw, Sparkles, X } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantMessageInfo, AssistantToolCall, AssistantUiBlock } from '@knowledge/contracts'
 import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui'
 import { mergeRequestReferences, assistantSourceHref, assistantSourceKey, isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
@@ -37,6 +38,7 @@ import {
   unsupportedMarkers,
 } from '@/entities/assistant/model/citations'
 import { useAssistantStore } from '../model/assistant.store'
+import { useMembers } from '@/entities/person'
 import { useCaptureReply } from '../model/capture-reply'
 import { answerText, type AnswerTurn, type FlowStep } from '@/entities/assistant/model/flow-steps'
 import { usePermission } from '@/stores/permissions'
@@ -436,6 +438,13 @@ async function copy() {
 const canContribute = usePermission('workspace:contribute')
 const canSave = computed(() => canContribute.value && props.message.sources.some(isPageSource))
 const assistant = useAssistantStore()
+const authorId = computed(() => {
+  if (!isUser.value || props.message.id.startsWith('pending-')) return null
+  const owner = assistant.activeThread?.createdBy
+  const id = props.message.authorId ?? owner
+  return assistant.shared || id !== owner ? id : null
+})
+const { nameOf } = useMembers(() => authorId.value ? assistant.activeThread?.workspaceId : null)
 
 /**
  * A2UI surfaces (docs/features/92): a turn carries only what it added, so one
@@ -521,12 +530,13 @@ function saveEdit() {
       <CornerDownRight class="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
       <span class="min-w-0 break-words" :class="answerTurn?.superseded ? 'line-through' : ''">
         <span v-if="answerTurn?.prompt" class="sr-only">{{ answerTurn.prompt.question }}</span>
-        {{ answerWords }}
+        <strong v-if="authorId">{{ nameOf(authorId) }} · </strong>{{ answerWords }}
       </span>
     </p>
   </article>
 
   <article v-else-if="isUser" class="kn-msg flex flex-col items-end pl-10">
+    <span v-if="authorId" class="mb-1 max-w-full truncate text-caption text-muted-foreground">{{ nameOf(authorId) }}</span>
     <!-- Editing in place: the bubble is replaced by a box the same width, so
          the turn does not move while it is being rewritten. -->
     <div v-if="editing" class="w-full max-w-[42rem] space-y-2">
@@ -557,15 +567,16 @@ function saveEdit() {
         </template>
       </div>
 
-      <div v-if="canAct" class="kn-msg-actions mt-1 flex items-center gap-0.5">
+      <div :class="{ invisible: !canAct }" :inert="!canAct" class="kn-msg-actions mt-1 flex items-center gap-0.5">
         <button type="button" class="kn-msg-action" :aria-label="copied ? t('common.copied') : t('chat.copyMessage')" @click="copy">
           <Check v-if="copied" class="size-3.5 text-panel-tip" />
           <Copy v-else class="size-3.5" />
         </button>
-        <button type="button" class="kn-msg-action" :aria-label="t('chat.editMessage')" :title="t('chat.edit')" @click="startEdit">
+        <button v-if="assistant.ownsThread" type="button" class="kn-msg-action" :aria-label="t('chat.editMessage')" :title="t('chat.edit')" @click="startEdit">
           <Pencil class="size-3.5" />
         </button>
         <button
+          v-if="assistant.ownsThread"
           type="button"
           class="kn-msg-action"
           :aria-label="t('chat.resetConversationTo')"
@@ -597,7 +608,9 @@ function saveEdit() {
         @rendered="onRendered"
       />
 
-      <GenerativeUiBlock v-for="(block, i) in blocks" :key="block.component === 'a2ui' ? block.surfaceId : i" :block="block" @action="onSurfaceAction" />
+      <div v-if="blocks.length" :inert="assistant.readOnly" class="space-y-3">
+        <GenerativeUiBlock v-for="(block, i) in blocks" :key="block.component === 'a2ui' ? block.surfaceId : i" :block="block" @action="onSurfaceAction" />
+      </div>
 
       <AssistantPrompt
         v-if="message.prompt"
@@ -802,8 +815,9 @@ function saveEdit() {
            copy and reset do. No edit here: rewriting a reply would leave the
            transcript claiming the model said something it did not. Reset asks
            the question again. -->
-      <div v-if="canAct && !qa" class="flex items-center gap-2">
+      <div v-if="!qa" :class="{ invisible: !canAct }" :inert="!canAct" class="flex items-center gap-2">
         <AnswerFeedback
+          v-if="assistant.ownsThread"
           :target="{ kind: 'message', messageId: message.id }"
           :initial="message.feedback"
           :sources="message.sources"
@@ -815,7 +829,7 @@ function saveEdit() {
             <Copy v-else class="size-3.5" />
           </button>
           <button
-            v-if="canSave"
+            v-if="assistant.ownsThread && canSave"
             type="button"
             class="kn-msg-action"
             :aria-label="saved ? t('assistant.saveToKb.done') : t('assistant.saveToKb.label')"
@@ -828,6 +842,17 @@ function saveEdit() {
             <BookmarkPlus v-else class="size-3.5" :class="saving && 'animate-pulse'" />
           </button>
           <button
+            v-if="assistant.ownsThread"
+            type="button"
+            class="kn-msg-action"
+            :aria-label="t('chat.forkHere')"
+            :title="t('chat.forkHere')"
+            @click="assistant.forkThread(message.threadId, message.id).catch(e => toast.error(e.message))"
+          >
+            <GitFork class="size-3.5" />
+          </button>
+          <button
+            v-if="assistant.ownsThread"
             type="button"
             class="kn-msg-action"
             :aria-label="t('chat.discardReply')"

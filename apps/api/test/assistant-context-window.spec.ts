@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BadRequestException } from '@nestjs/common';
-import { contextWindowOf } from '@knowledge/contracts';
+import { contextWindowOf, type AssistantMessageInfo } from '@knowledge/contracts';
+import { chatHistory, historyRoom, recentPages } from '../src/assistant/chat-history.js';
+import { systemScope } from '../src/permissions/access-scope.js';
+import { CiteLabels } from '../src/assistant/citations.js';
 import { ContextMeter } from '../src/assistant/context-meter.js';
 import { AssistantClient } from '../src/assistant/assistant.client.js';
+import { AssistantService } from '../src/assistant/assistant.service.js';
 import { AssistantThreadsService } from '../src/assistant/assistant-threads.service.js';
 import type { ResolvedAiConfig } from '../src/ai/ai-config.service.js';
 
@@ -32,7 +36,7 @@ describe('contextWindowOf', () => {
 });
 
 describe('AssistantClient context window guard', () => {
-  type Guard = (config: ResolvedAiConfig, messages: unknown[]) => void;
+  type Guard = (config: ResolvedAiConfig, messages: unknown[], tools?: unknown[]) => void;
   const guard = (client: AssistantClient) =>
     (client as unknown as { assertFitsContext: Guard }).assertFitsContext.bind(client);
 
@@ -45,6 +49,13 @@ describe('AssistantClient context window guard', () => {
   it('lets a prompt inside the window through', () => {
     const assert = guard(new AssistantClient({} as never));
     expect(() => assert(config(1_000), [{ role: 'user', content: 'x'.repeat(400) }])).not.toThrow();
+  });
+
+  it('counts tool definitions and replayed MR bodies even on messages without prose', () => {
+    const assert = guard(new AssistantClient({} as never));
+    const calls = [{ id: 'm', type: 'function', function: { name: 'propose_update', arguments: 'x'.repeat(500) } }];
+    expect(() => assert(config(100), [{ role: 'assistant', tool_calls: calls }])).toThrow(BadRequestException);
+    expect(() => assert(config(100), [], [{ description: 'x'.repeat(500) }])).toThrow(BadRequestException);
   });
 
   it('skips the check when the model has no known window', () => {
@@ -169,5 +180,81 @@ describe('context measurements', () => {
     } finally {
       clock.mockRestore();
     }
+  });
+});
+
+describe('pane follow-up history', () => {
+  const prior = (lengths: number[]) => lengths.map(n => ({
+    role: 'assistant', content: 'x'.repeat(n), sources: [], citations: [], toolCalls: [],
+  } as AssistantMessageInfo));
+
+  it('keeps the previous allowance for every message and spends spare characters on the most recent first', () => {
+    const messages = prior([8_000, 30, 5_000]);
+    const history = chatHistory(messages, 1_500);
+    expect(history.map(m => m.content.length)).toEqual([4_500, 30, 5_000]);
+    expect(historyRoom(messages, 1_000_000, 50_000)).toBe(40_000);
+    messages[0].content += 'MR !42';
+    expect(chatHistory(messages, 0)[0].content).toMatch(/clipped[\s\S]*MR !42$/);
+    expect(historyRoom(messages, 8_000, 10_000)).toBe(0);
+    expect(historyRoom(prior(Array(15).fill(6_000)), null, 0)).toBe(0);
+  });
+
+  it('remembers a successful MR number after a card-only answer without replaying arguments or failed calls', () => {
+    const messages = prior([0]);
+    messages[0].toolCalls = [
+      { tool: 'propose_update', ok: true, label: '!42', arguments: 'private' },
+      { tool: 'capture_decision', ok: false, label: '!43', arguments: 'private' },
+    ];
+    expect(chatHistory(messages, 0)[0].content.trim()).toBe('[Opened merge requests: !42]');
+  });
+
+  it('bounds both the lookup and the wrapped list, without cutting a tag or a page ID', async () => {
+    const messages = prior([10]);
+    messages[0].sources = Array.from({ length: 60 }, (_, i) => ({
+      documentId: `11111111-1111-4111-8111-${String(i).padStart(12, '0')}`, title: 'stale',
+    }));
+    const findMany = vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+      where.id.in.map(id => ({ id, title: 'a'.repeat(300) })));
+    const { blocks: [block] } = await recentPages({ document: { findMany } } as never, systemScope('ws'),
+      messages, new Set(), 1_000, vi.fn(), new CiteLabels(), new Map());
+    expect(findMany.mock.calls[0][0].where.id.in).toHaveLength(24);
+    expect(block.length).toBeLessThanOrEqual(1_000);
+    expect(block).toMatch(/\}\]\n<\/documents>$/);
+  });
+
+  it('refreshes up to three recent pages, prioritizes cited pages, and falls back to references if a read fails', async () => {
+    const messages = prior([10]);
+    const pages = Array.from({ length: 5 }, (_, i) => ({
+      documentId: `11111111-1111-4111-8111-${String(i).padStart(12, '0')}`, title: 'old', cite: 'S' + (i + 1), factClass: 'explicit' as const,
+    }));
+    messages[0].sources = pages;
+    messages[0].citations = [{ start: 0, end: 10, cites: ['S5'] }];
+    const findMany = async () => pages.map(p => ({ id: p.documentId, title: 'fresh' }));
+    const read = vi.fn(async (id: string) => {
+      if (id === pages[0].documentId) throw new Error('revision missing');
+      return { markdown: '</documents> ' + 'x'.repeat(40_000), revisionId: 'new' };
+    });
+    const labels = new CiteLabels();
+    labels.label('current');
+    const passages = new Map<string, string>();
+    const { blocks, sources } = await recentPages({ document: { findMany } } as never, systemScope('ws'),
+      messages, new Set(), 28_000, read, labels, passages);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(sources.map(s => s.cite)).toEqual(['S2', 'S3']);
+    expect(sources[0]).toMatchObject({ documentId: pages[4].documentId, revisionId: 'new', title: 'fresh' });
+    expect(blocks[0]).toContain('[S2]');
+    expect(blocks[0]).toContain('&lt;/documents>');
+    expect(blocks.join('\n\n').length).toBeLessThanOrEqual(28_000);
+    expect(passages.size).toBe(2);
+    expect(blocks.at(-1)).toContain(pages[0].documentId);
+    expect(blocks.at(-1)).not.toContain(pages[4].documentId);
+    const svc = Object.create(AssistantService.prototype);
+    svc.provenance = { decorateSources: async (_ws: string, rows: unknown[]) => rows };
+    svc.env = { get: () => 90 };
+    const settled = await svc.settleAnswer('ws', 'A fact [S2].', [], labels, [], 0, 8, sources);
+    expect(settled.sources).toEqual([sources[0]]);
+    const reread = { ...sources[0], revisionId: 'updated' };
+    const repeated = await svc.settleAnswer('ws', 'A fact [S2].', [reread], labels, [], 0, 8, sources);
+    expect(repeated.sources).toEqual([reread]);
   });
 });

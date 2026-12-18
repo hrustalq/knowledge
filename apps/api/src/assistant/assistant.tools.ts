@@ -169,6 +169,7 @@ export class AssistantToolsService {
       code?: boolean;
       tasks?: boolean;
       draft?: boolean;
+      resumeDecision?: boolean;
       chat?: boolean;
       handoff?: boolean;
     } = {},
@@ -427,14 +428,17 @@ export class AssistantToolsService {
       },
       {
         type: 'function',
-        function: {
+        function: opts.resumeDecision ? {
+          name: 'capture_decision',
+          description: 'Continue the pending decision with its saved text and the user’s form answers. Call with {}.',
+          parameters: { type: 'object', properties: {}, additionalProperties: false },
+        } : {
           name: 'capture_decision',
           description:
             'Record a decision reached in this conversation — what was chosen, why, and what was ruled out — as a ' +
             'page proposed in a merge request a person reviews. Unless the user named the project, leave projectId ' +
             'out: the user is then asked, one question per turn, for the project, the related page and a reviewer. ' +
-            'When this returns a question, END YOUR TURN. When the user has answered, call this again with the ' +
-            'same arguments — their answers are applied by the server, never pass them yourself.',
+            'When this returns a question, END YOUR TURN. The server saves the proposal and applies the user’s answers.',
           parameters: {
             type: 'object',
             properties: {
@@ -910,6 +914,7 @@ export class AssistantToolsService {
       ? { documentId: sources[0].documentId, documentTitle: sources[0].title }
       : { pages: sources };
     return {
+      openedMergeRequest: number,
       content: JSON.stringify({
         ...proposed,
         number,
@@ -963,12 +968,16 @@ export class AssistantToolsService {
 
   /** A decision, proposed as a captured page. The flow asks what the model left out. */
   private async captureDecision(args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult> {
-    const title = clip(args.title, CAPTURE_TITLE_MAX_CHARS);
-    const context = clip(args.context, 20_000);
-    const decision = clip(args.decision, 20_000);
-    if (!title || !context || !decision) return this.fail('title, context and decision are required');
-    const consequences = clip(args.consequences, 20_000);
-    const alternatives = strings(args.alternatives, CAPTURE_ITEM_MAX_CHARS);
+    const saved = ctx.flow?.flow === 'capture-decision' ? ctx.flow.decisionDraft : undefined;
+    const draft = saved ?? {
+      title: clip(args.title, CAPTURE_TITLE_MAX_CHARS),
+      context: clip(args.context, 20_000),
+      decision: clip(args.decision, 20_000),
+      consequences: clip(args.consequences, 20_000),
+      alternatives: strings(args.alternatives, CAPTURE_ITEM_MAX_CHARS),
+      relatedDocumentIds: strings(args.relatedDocumentIds, 60),
+    };
+    if (!draft.title || !draft.context || !draft.decision) return this.fail('title, context and decision are required');
     const answers = this.flowAnswers('capture-decision', ctx);
     // Inside a flow the person's answer is the project, whatever the model restates.
     const projectId = answers ? '' : clip(args.projectId, 60);
@@ -976,21 +985,30 @@ export class AssistantToolsService {
       ctx.principal,
       ctx.workspaceId, // pinned — never from args
       {
-        title,
-        context,
-        decision,
-        ...(consequences ? { consequences } : {}),
-        ...(alternatives.length ? { alternatives } : {}),
-        ...(projectId ? { projectId } : {}),
-        relatedDocumentIds: strings(args.relatedDocumentIds, 60),
+        ...draft,
+        projectId,
         session: { client: 'assistant' },
       },
       answers ?? {},
     );
-    if (run.status === 'needs_input') return flowQuestion(run);
+    if (run.status === 'needs_input') {
+      const question = flowQuestion(run);
+      if (!saved) question.decisionDraft = draft;
+      return question;
+    }
     const r = run.result;
+    // The capture URL carries a UUID. The review tools need the assigned number.
+    // A lookup failure after a successful write must never invite a second write.
+    const opened = r.state === 'proposed' && r.mergeRequestId
+      ? await this.prisma.mergeRequest.findFirst({
+          where: { id: r.mergeRequestId, authorId: ctx.principal.userId, document: { workspaceId: ctx.workspaceId } },
+          select: { number: true },
+        }).catch(() => null)
+      : null;
     return {
+      openedMergeRequest: opened?.number,
       content: JSON.stringify({
+        number: opened?.number,
         captureId: r.captureId,
         state: r.state,
         outcome: r.outcome,
@@ -1142,6 +1160,10 @@ export class AssistantToolsService {
     });
     if (!doc || doc.workspaceId !== ctx.workspaceId) return notFound;
     const scope = await this.permissions.scopeFor(ctx.principal, ctx.workspaceId);
+    if (ctx.audience) {
+      const audience = await this.permissions.audienceScope(scope, ctx.audience);
+      if (!(await this.permissions.visibleDocumentIds(audience, [documentId])).has(documentId)) return notFound;
+    }
     const level = await this.permissions.levelFor(scope, { type: 'document', id: documentId });
     if (level === 'none') return notFound;
     if (accessRank(level) < accessRank(needed)) return `You can read "${doc.title}" but not edit it`;

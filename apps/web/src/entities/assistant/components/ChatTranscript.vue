@@ -20,11 +20,12 @@
 // below — a tail key that survives the end of a turn, and one observer that
 // re-aims on any size change — are what let that hold.
 import { useI18n } from 'vue-i18n'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type ComponentPublicInstance } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { ArrowDown, Sparkles } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantMessageInfo } from '@knowledge/contracts'
-import type { LiveTurn } from '@/entities/assistant/model/assistant.store'
+import { useIntersectionObserver } from '@vueuse/core'
+import { useAssistantStore, type LiveTurn } from '@/entities/assistant/model/assistant.store'
 import { Button } from '@knowledge/ui/button'
 import { Skeleton } from '@knowledge/ui/skeleton'
 import { MarkdownView } from '@/entities/document'
@@ -95,6 +96,12 @@ const scrollEl = ref<HTMLElement | null>(null)
 const contentEl = ref<HTMLElement | null>(null)
 /** Distance from the bottom still counted as "following along". */
 const PIN_THRESHOLD = 96
+const ROW_ESTIMATE = 132
+const assistant = useAssistantStore()
+const historyStart = ref<HTMLElement | null>(null)
+useIntersectionObserver(historyStart, ([entry]) => {
+  if (entry?.isIntersecting && !assistant.view.olderError) void assistant.loadOlder()
+}, { root: scrollEl })
 const pinned = ref(true)
 
 /**
@@ -104,64 +111,55 @@ const pinned = ref(true)
  */
 type Row = { kind: 'message'; message: AssistantMessageInfo } | { kind: 'live'; live: LiveTurn }
 
-const rows = computed<Row[]>(() => [
-  ...props.messages.map((message) => ({ kind: 'message' as const, message })),
-  ...(props.live ? [{ kind: 'live' as const, live: props.live }] : []),
-])
-
-/**
- * The tail row keeps one virtualizer key for the whole turn — while it streams,
- * and after it lands as a persisted message.
- *
- * This is what stops the lurch at the end of a stream. Measurements are cached
- * per key, and the `done` frame swaps the live row for a message row in a
- * single tick without changing the row count. Keying that message by its id
- * makes the swap a cache miss: a measured 1200px answer becomes the 132px
- * estimate for one frame, the content collapses by the difference, the browser
- * clamps scrollTop to the now-shorter page, and the reader is thrown up to
- * wherever the clamp landed — the top of the reply for a long answer, just
- * above it for a short one. Holding the key steady instead lets Vue patch the
- * same row element in place, so its height moves continuously and there is
- * nothing to clamp.
- *
- * The key rotates per turn rather than being the literal string 'live', so the
- * message that inherits it keeps it for good without colliding with the next
- * turn's live row.
- */
+// Keep the same measured row through the live → persisted handoff. Previous
+// replies retain their keys when another turn starts.
 let turnSeq = 0
-const liveKey = ref<string | null>(null)
-const liveProse = useStreamProse(() => props.live)
-/** The message that inherited the live row's key when its turn landed. */
-const tailOwner = ref<{ id: string; key: string } | null>(null)
+const liveKey = ref('')
+const turnKeys = new Map<string, string>()
+const displayed = shallowRef(props.live)
+const liveProse = useStreamProse(() => displayed.value)
 
 watch(
-  () => props.live !== null,
-  (streaming) => {
-    if (streaming) {
-      turnSeq += 1
-      liveKey.value = `turn-${turnSeq}`
+  () => props.live,
+  (live, previous) => {
+    displayed.value = live
+    if (live) {
+      liveKey.value = `turn-${++turnSeq}`
       return
     }
-    // The turn ended, so whatever is last now is the message that row became.
-    // Both endings arrive here — `done` pushing the reply, and a stopped turn
-    // re-read from the server — so neither needs its own case.
     const last = props.messages.at(-1)
-    if (last && liveKey.value) tailOwner.value = { id: last.id, key: liveKey.value }
-    liveKey.value = null
+    if (!previous || last?.role !== 'assistant' || last.threadId !== props.threadId) return
+    turnKeys.set(last.id, liveKey.value)
+    // A fast stream can deliver its last burst and done in the same paint.
+    // Finish the bounded reveal only for the matching, uninterrupted reply.
+    if (!previous.stopped && previous.text === last.content && liveProse.value !== last.content) {
+      displayed.value = previous
+    }
   },
-  // Synchronous: the key has to be settled before the render that drops the
-  // live row, or the swap is a cache miss after all.
-  { flush: 'sync', immediate: true },
+  { immediate: true },
 )
 
-// Keyed so measurements survive a list that grows at the end, and so the
-// tail keeps its measured height across the live → persisted handoff.
+watch(liveProse, (text) => {
+  if (!props.live && displayed.value?.text === text) displayed.value = null
+})
+
+const showTrail = computed(() => {
+  const turn = displayed.value
+  return turn && (!liveProse.value || turn.stopped || turn.steps.length || turn.running.length || turn.finished.length)
+})
+
+const rows = computed<Row[]>(() => {
+  const messages = !props.live && displayed.value ? props.messages.slice(0, -1) : props.messages
+  const result: Row[] = messages.map((message) => ({ kind: 'message', message }))
+  if (displayed.value) result.push({ kind: 'live', live: displayed.value })
+  return result
+})
+
 function rowKey(index: number): string | number {
   const row = rows.value[index]
   if (!row) return index
-  if (row.kind === 'live') return liveKey.value ?? 'live'
-  const owner = tailOwner.value
-  return owner?.id === row.message.id ? owner.key : row.message.id
+  if (row.kind === 'live') return liveKey.value
+  return turnKeys.get(row.message.id) ?? row.message.id
 }
 
 const virtualizer = useVirtualizer(
@@ -170,10 +168,24 @@ const virtualizer = useVirtualizer(
     getScrollElement: () => scrollEl.value,
     // Roughly a three-line answer: overshooting makes the scrollbar jump
     // inward as rows measure, undershooting makes it jump outward.
-    estimateSize: () => 132,
+    estimateSize: () => ROW_ESTIMATE,
+    // Preserve the visible message and its offset when earlier pages arrive.
+    anchorTo: 'end' as const,
+    useAnimationFrameWithResizeObserver: true,
     overscan: 6,
     getItemKey: rowKey,
   })),
+)
+
+// Vue applies the larger spacer after the virtualizer moves the anchor.
+// Reapply its offset once the browser can scroll past the old height.
+watch(
+  () => props.messages[0]?.id,
+  (_, previous) => {
+    if (!previous || pinned.value || !scrollEl.value) return
+    if (props.messages.some(m => m.id === previous)) scrollEl.value.scrollTop = virtualizer.value.scrollOffset ?? 0
+  },
+  { flush: 'post' },
 )
 
 /**
@@ -231,7 +243,7 @@ function flowStepAt(index: number) {
   const message = messageAt(index)
   const step = message ? steps.value.get(message.id) : undefined
   // "Change" is a new answer, so it waits for the turn in flight like any other.
-  return step && props.live ? { ...step, changeable: false } : step
+  return step && (props.live || assistant.readOnly) ? { ...step, changeable: false } : step
 }
 
 /** The reply to a flow's last answer: the flow's outcome, still part of the Q/A rather than an answer to rate. */
@@ -242,7 +254,7 @@ function concludesFlow(index: number): boolean {
 
 /** A prompt is answerable only on the last message, and only between turns. */
 function isNewest(index: number): boolean {
-  return !props.live && index === props.messages.length - 1
+  return !assistant.readOnly && !props.live && index === props.messages.length - 1
 }
 
 /** Vue hands template refs `Element | ComponentPublicInstance`; the virtualizer wants an Element. */
@@ -251,7 +263,10 @@ function measure(el: Element | ComponentPublicInstance | null): void {
 }
 
 function atBottom(el: HTMLElement): boolean {
-  return el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_THRESHOLD
+  // A short first page can overflow by less than the usual threshold.
+  // Its top still means the reader wants history.
+  const range = el.scrollHeight - el.clientHeight
+  return range - el.scrollTop <= Math.min(PIN_THRESHOLD, range / 2)
 }
 
 /**
@@ -302,8 +317,7 @@ function onScroll() {
   if (!el) return
   const resized = el.scrollHeight !== lastScrollHeight
   lastScrollHeight = el.scrollHeight
-  if (atBottom(el)) pinned.value = true
-  else if (!resized) pinned.value = false
+  if (!resized) pinned.value = atBottom(el)
 }
 
 /** Glue the viewport to the tail. Never animated — a stream has to keep up with tokens. */
@@ -343,10 +357,15 @@ let resizeObserver: ResizeObserver | null = null
 onMounted(() => {
   virtual.value = true
   pinned.value = true
-  resizeObserver = new ResizeObserver(() => stickToBottom())
+  function measurePage() {
+    const height = scrollEl.value?.clientHeight
+    if (height) assistant.messageLimit = Math.max(1, Math.min(100, Math.floor(2 * height / ROW_ESTIMATE)))
+    stickToBottom()
+  }
+  measurePage()
+  resizeObserver = new ResizeObserver(measurePage)
   if (scrollEl.value) resizeObserver.observe(scrollEl.value)
   if (contentEl.value) resizeObserver.observe(contentEl.value)
-  stickToBottom()
   // Again once the flow rows have become virtual ones and the scrollport runs top-down.
   void nextTick(stickToBottom)
 })
@@ -356,16 +375,6 @@ onBeforeUnmount(() => {
   resizeObserver = null
 })
 
-watch(
-  () => props.threadId,
-  () => {
-    pinned.value = true
-    // A different thread's messages never streamed here, so nothing owns the tail key.
-    tailOwner.value = null
-    void nextTick(stickToBottom)
-  },
-)
-
 defineExpose({ scrollToEnd })
 </script>
 
@@ -373,6 +382,7 @@ defineExpose({ scrollToEnd })
   <div class="relative min-h-0 flex-1">
     <div
       ref="scrollEl"
+      :aria-busy="loading || assistant.view.olderLoading"
       class="quiet-scroll h-full overflow-y-auto overscroll-contain"
       :class="{ 'flex flex-col-reverse': !virtual && rows.length > 0 }"
       @scroll.passive="onScroll"
@@ -381,6 +391,17 @@ defineExpose({ scrollToEnd })
       @touchmove.passive="onTouchMove"
     >
       <div ref="contentEl" class="mx-auto w-full max-w-4xl shrink-0 grow px-4 py-6 @3xl:px-8">
+        <div v-if="assistant.view.cursor" :key="assistant.view.cursor" ref="historyStart" class="relative h-px">
+          <button
+            type="button"
+            class="absolute inset-x-0 bottom-0 mx-auto w-fit text-xs text-muted-foreground hover:underline"
+            :disabled="assistant.view.olderLoading"
+            :title="assistant.view.olderError ?? undefined"
+            @click="assistant.loadOlder()"
+          >
+            {{ assistant.view.olderError ? t('common.retry') : assistant.view.olderLoading ? t('chat.loadingMore') : t('chat.loadEarlier') }}
+          </button>
+        </div>
         <!-- Loading a thread: shaped placeholders, not a spinner over nothing. -->
         <div v-if="loading" class="space-y-6" aria-hidden="true">
           <div class="flex justify-end"><Skeleton class="h-10 w-64 rounded-2xl" /></div>
@@ -394,7 +415,13 @@ defineExpose({ scrollToEnd })
           </div>
         </div>
 
+        <div v-else-if="error && threadId && !rows.length" class="space-y-2" role="alert">
+          <p class="text-sm text-destructive">{{ error }}</p>
+          <Button size="sm" variant="outline" @click="assistant.openThread(threadId)">{{ t('common.retry') }}</Button>
+        </div>
+
         <!-- Empty state that teaches the two modes rather than saying "no messages". -->
+        <p v-else-if="!rows.length && assistant.readOnly" class="text-sm text-muted-foreground">{{ t('chat.share.noMessages') }}</p>
         <slot v-else-if="rows.length === 0 && $slots.empty" name="empty" />
         <div v-else-if="rows.length === 0" class="flex min-h-[24rem] flex-col justify-center py-10">
           <span
@@ -454,7 +481,7 @@ defineExpose({ scrollToEnd })
                 @surface-action="(text, action) => emit('surfaceAction', text, action)"
               />
             </template>
-            <template v-else-if="live">
+            <template v-else-if="displayed">
               <div class="flex gap-3">
                 <span
                   class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15"
@@ -463,7 +490,6 @@ defineExpose({ scrollToEnd })
                   <Sparkles class="size-3.5" />
                 </span>
                 <div class="min-w-0 flex-1 space-y-3">
-                  <ThinkingTrail :live="live!" />
                   <!-- Markers the model has written so far become neutral
                        chips; the done frame's message replaces them with ones
                        that resolve (docs/features/38). -->
@@ -471,17 +497,20 @@ defineExpose({ scrollToEnd })
                     v-if="liveProse"
                     :markdown="liveProse"
                     untrusted
-                    :streaming="!live!.stopped"
+                    :streaming="!displayed.stopped"
                     class="max-w-[72ch]"
                     @rendered="decorateCitations($event, new Set())"
                   />
-                  <GenerativeUiBlock v-for="(block, i) in live!.uiBlocks" :key="i" :block="block" />
+                  <!-- Keep progress below the prose, in the space used by reply actions after completion. -->
+                  <ThinkingTrail v-if="showTrail" :live="displayed" />
+                  <div v-else class="h-6" aria-hidden="true" />
+                  <GenerativeUiBlock v-for="(block, i) in displayed.uiBlocks" :key="i" :block="block" />
                   <!-- Shown as soon as it is built, but inert until the turn
                        ends: answering a question the assistant is still
                        finishing would race its own last sentence. -->
                   <AssistantPrompt
-                    v-if="live!.prompt"
-                    :prompt="live!.prompt"
+                    v-if="displayed.prompt"
+                    :prompt="displayed.prompt"
                     :active="false"
                     class="max-w-[42rem]"
                   />
@@ -491,7 +520,7 @@ defineExpose({ scrollToEnd })
           </div>
         </div>
 
-        <p v-if="error" class="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <p v-if="error && (!threadId || rows.length)" role="alert" class="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {{ error }}
         </p>
       </div>

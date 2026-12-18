@@ -39,6 +39,15 @@ function measure(messages: ChatCompletionMessageParam[], tools: unknown, parts: 
   return sizes;
 }
 
+function tokensFor(sizes: Prompt): number {
+  return Math.ceil(Object.values(sizes).reduce((sum, size) => sum + size, 0) / 4);
+}
+
+/** Same message, schema and replayed tool-call accounting as the context ring. */
+export function estimatePrompt(messages: ChatCompletionMessageParam[], tools?: unknown): number {
+  return tokensFor(measure(messages, tools, { documents: 0, attachments: 0, memory: 0, skills: 0 }));
+}
+
 // Round cumulative boundaries so every token belongs to exactly one category,
 // even when the provider's tokenizer differs from the local chars/4 estimate.
 function allocate(sizes: Prompt, total: number): Prompt {
@@ -73,8 +82,7 @@ export class ContextMeter {
   begin(messages: ChatCompletionMessageParam[], tools: unknown): void {
     this.sizes = measure(messages, tools, this.parts);
     this.generated = 0;
-    const chars = Object.values(this.sizes).reduce((sum, size) => sum + size, 0);
-    this.promptEstimate = Math.ceil(chars / 4);
+    this.promptEstimate = tokensFor(this.sizes);
     this.set(this.promptEstimate, 0, true);
     this.lastUpdate = Date.now();
     if (this.current) this.onUpdate?.(this.current);

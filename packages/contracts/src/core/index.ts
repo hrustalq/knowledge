@@ -619,6 +619,7 @@ export const KNOWN_EVENT_TYPES = [
   // (docs/features/09). High-frequency: a tool-heavy turn emits several pairs.
   'assistant.turn.started',
   'assistant.turn.finished',
+  'assistant.thread.changed',
   'assistant.tool-call.started',
   'assistant.tool-call.finished',
   // Carries a `userId` and reaches only that person (docs/features/22).

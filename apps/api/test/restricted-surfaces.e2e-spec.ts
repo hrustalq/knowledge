@@ -163,6 +163,48 @@ describe('restricted surfaces (e2e)', () => {
     expect(asAlice.body.localHead).toContain('First text.');
   });
 
+  it('shares one thread by membership, with separate read and send rights and owner-only management', async () => {
+    const { alice, bob, admin, gus } = people;
+    const base = '/v1/assistant/threads';
+    const { body } = await http().post(base).set(as(alice)).send({ workspaceId: WORKSPACE, title: nonce }).expect(ok(201));
+    const path = base + '/' + body.thread.id;
+    const grant = (userId: string, mode: string | null, by = alice) =>
+      http().put(path + '/shares/' + userId).set(as(by)).send({ mode });
+    const search = (who: Person) => http().get(base).set(as(who)).query({ workspaceId: WORKSPACE, search: nonce }).expect(ok(200));
+    const send = (stream = false) => http().post(path + '/messages' + (stream ? '/stream' : '')).set(as(bob)).send({ content: nonce });
+    try {
+      for (const id of [alice.id, gus.id, randomUUID()]) await grant(id, 'cowork').expect(ok(400));
+      await grant(bob.id, 'owner').expect(ok(400));
+      await grant(bob.id, 'read-only').expect(ok(200));
+      await grant(admin.id, 'cowork').expect(ok(200));
+      expect((await search(bob)).body.threads).toMatchObject([{ sharedMode: 'read-only' }]);
+      const read = await http().get(path).set(as(bob)).expect(ok(200));
+      expect(read.body.thread.shares).toBeUndefined();
+      await send().expect(ok(404));
+      await send(true).expect(ok(404));
+      await grant(bob.id, 'cowork').expect(ok(200));
+      await grant(admin.id, null, bob).expect(ok(404));
+      await http().patch(path).set(as(bob)).send({ archived: true }).expect(ok(404));
+      await http().delete(path).set(as(bob)).expect(ok(404));
+      await http().post(path + '/fork').set(as(bob)).send({}).expect(ok(404));
+      const posted = await send().expect(ok(201));
+      expect(posted.body.userMessage.authorId).toBe(bob.id);
+      await http().delete(path + '/messages/' + posted.body.userMessage.id).set(as(bob)).expect(ok(404));
+      await send(true).expect(ok(200));
+      const owner = await http().get(path).set(as(alice)).expect(ok(200));
+      expect(owner.body.messages.filter((m: { authorId: string }) => m.authorId === bob.id)).toHaveLength(2);
+      expect(owner.body.thread.shares).toHaveLength(2);
+      await grant(bob.id, 'read-only').expect(ok(200));
+      await send(true).expect(ok(404));
+      await grant(bob.id, null).expect(ok(200));
+      expect((await search(bob)).body.threads).toEqual([]);
+      await http().get(path).set(as(bob)).expect(ok(404));
+      await http().get(path).set(as(admin)).expect(ok(200));
+    } finally {
+      await http().delete(path).set(as(alice)).expect(ok(200));
+    }
+  });
+
   it('keeps a chat thread to the person who asked (#772)', async () => {
     const created = await http().post('/v1/assistant/threads').set(as(people.alice)).send({ workspaceId: WORKSPACE }).expect(ok(201));
     const thread = created.body.thread.id as string;
@@ -171,6 +213,7 @@ describe('restricted surfaces (e2e)', () => {
     expect((await list(people.bob)).body.threads).toEqual([]);
     expect((await list(people.alice)).body.threads.map((t: { id: string }) => t.id)).toEqual([thread]);
     await http().get(`/v1/assistant/threads/${thread}`).set(as(people.bob)).expect(ok(404));
+    await http().post(`/v1/assistant/threads/${thread}/fork`).set(as(people.bob)).send({}).expect(ok(404));
     await http().patch(`/v1/assistant/threads/${thread}`).set(as(people.bob)).send({ title: 'Mine now' }).expect(ok(404));
     await http().delete(`/v1/assistant/threads/${thread}/messages/${randomUUID()}`).set(as(people.bob)).expect(ok(404));
     await http().delete(`/v1/assistant/threads/${thread}`).set(as(people.bob)).expect(ok(404));

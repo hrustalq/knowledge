@@ -24,9 +24,9 @@ export const formatDateTime = (iso: string | Date, locale?: Locale) => shared.fo
 /** Day and month, dropping the year when it is the current one. */
 export const formatDayMonth = (iso: string | Date, locale?: Locale) => shared.formatDayMonth(iso, locale ?? getLocale())
 export const formatNumber = (value: number, locale?: Locale) => shared.formatNumber(value, locale ?? getLocale())
-// Keep one unit across locales and window sizes, including sub-thousand counts.
+// Keep small contributions exact and larger counts compact.
 export function formatTokens(tokens: number, locale?: Locale): string {
-  return `${formatNumber(tokens / 1000, locale)}k`
+  return tokens < 1000 ? formatNumber(Math.ceil(tokens), locale) : `${formatNumber(Math.ceil(tokens / 1000), locale)}k`
 }
 /** Relative time ("2 минуты назад"), a date past a month. */
 export const formatRelative = (iso: string | Date, locale?: Locale) => shared.formatRelative(iso, locale ?? getLocale())

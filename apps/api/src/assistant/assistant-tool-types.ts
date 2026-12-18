@@ -1,5 +1,6 @@
 import { ASSISTANT_CODE_TOOL_NAMES, ASSISTANT_TASK_READ_TOOL_NAMES, ASSISTANT_TASK_TOOL_NAMES } from '@knowledge/contracts';
-import type { AnalyticsChannel, AssistantChatMode, AssistantPrompt, AssistantSource, AssistantViewBlock, FlowAnswers, FlowKey } from '@knowledge/contracts';
+import type { AnalyticsChannel, AssistantChatMode, AssistantPrompt, AssistantSource, AssistantViewBlock } from '@knowledge/contracts';
+import type { ActiveFlow, DecisionDraft } from './flow-chain.js';
 import type { Principal } from '../auth/principal.js';
 import type { Audience } from '../permissions/access-scope.js';
 
@@ -72,7 +73,7 @@ export interface AssistantToolContext {
    * harness from the thread's stored answers. A flow tool takes its answers
    * from here and nowhere else — the model never relays them.
    */
-  flow?: { flow: FlowKey; answers: FlowAnswers };
+  flow?: ActiveFlow;
   /**
    * The turn's mode. A write tool runs only in `agent` (GHSA-q976-7233-2h43):
    * Ask mode leaves them off the offered list, and this is the same rule
@@ -115,6 +116,10 @@ export interface AssistantToolResult {
   uiBlock?: AssistantViewBlock;
   /** Set by ask_user / request_agent_mode — a question for the user that ends the turn. */
   prompt?: AssistantPrompt;
+  /** Kept with the opening form on the server, outside the tool trace and stream. */
+  decisionDraft?: DecisionDraft;
+  /** Assigned by the server, including when the final answer has no prose. */
+  openedMergeRequest?: number;
 }
 
 /**

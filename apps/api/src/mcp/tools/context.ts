@@ -3,7 +3,7 @@ import { pageText } from '../../common/page-text.js';
 import type { UntrustedOrigin } from '../../common/untrusted.js';
 import type { AnalyticsCaller } from '../../analytics/analytics.recorder.js';
 import type { Principal } from '../../auth/principal.js';
-import type { McpSkillStamp, McpToolset } from '@knowledge/contracts';
+import type { McpMemoryAccess, McpSkillStamp, McpToolset } from '@knowledge/contracts';
 import type { McpWhoami, StackSkill } from '../skill.js';
 import type { McpServices } from '../mcp-services.js';
 
@@ -21,22 +21,13 @@ export interface McpToolContext {
   guard: McpGuard;
   svc: McpServices;
   /** The caller's identity and reach, as knowledge_whoami returns it. */
-  whoami(): Promise<McpWhoami>;
+  whoami(): Promise<McpWhoami & { memory?: McpMemoryAccess; toolsets: McpToolset[]; skill: McpSkillStamp }>;
   /** The caller's SKILL.md, for the skill resource and the guide prompt. */
   skill(): Promise<string>;
-  /** The stamp that SKILL.md would carry now (#1349), for knowledge_whoami. */
-  skillStamp(): Promise<McpSkillStamp>;
   /** The same playbooks as a stack of skills (#945), for the per-skill resources. */
   stack(): Promise<StackSkill[]>;
   /** Whether this caller is offered the tool: what decides which stack resources are listed. */
   offered(tool: string): boolean;
-  /**
-   * The toolsets this caller is offered, in catalogue order (#1410). Async where
-   * `offered` is not: a `tools/call` request carries no `offToolsets` (only
-   * `initialize` / `tools/list` compute it), so a personal switch is read here
-   * rather than inheriting an offer rule that never saw it.
-   */
-  offeredToolsets(): Promise<McpToolset[]>;
 }
 
 export type McpGuard = ReturnType<McpServices['guardFor']>;

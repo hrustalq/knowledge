@@ -12,7 +12,7 @@ import { harnessOf, HARNESS_IDS, type HarnessDescriptor, type HarnessScope, type
 import { planFiles, resolveScopeTarget, scopeTarget, type PlannedFile } from '@knowledge/setup/plan';
 import type { LedgerPart, MemoryHookMode } from './config.js';
 import { CliError } from './errors.js';
-import { planMemoryHooks, type MemoryHookKey } from './hook-install.js';
+import { planMemoryHooks } from './hook-install.js';
 import type { PlannedChange, Refusal } from './plan-types.js';
 
 export type { PlannedChange, Refusal } from './plan-types.js';
@@ -49,7 +49,6 @@ export interface HarnessPlanOptions {
   kit?: boolean;
   /** Memory hooks (#1783): `off` installs none. */
   memory?: MemoryHookMode | null;
-  key?: MemoryHookKey | null;
   profileWorkspaceId?: string | null;
   repoRoot: string | null;
   env?: NodeJS.ProcessEnv;
@@ -168,10 +167,8 @@ function planMemory(harness: HarnessDescriptor, opts: HarnessPlanOptions, result
     scope: opts.hooks ?? 'project',
     repoRoot: opts.repoRoot,
     ...(opts.env ? { env: opts.env } : {}),
-    key: opts.key ?? null,
+    access: opts.connection.memory,
     profileWorkspaceId: opts.profileWorkspaceId ?? null,
-    memoryOffered: opts.connection.tools.some((t) => t.toolset === 'memory'),
-    memoryNotOfferedReason: opts.connection.notOffered.find((n) => n.toolset === 'memory')?.reason ?? null,
   });
   result.changes.push(...plan.changes);
   result.refused.push(...plan.refused);

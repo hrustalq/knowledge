@@ -59,19 +59,17 @@ export class McpController {
   async handle(@CurrentPrincipal() principal: Principal, @Req() req: Request, @Res() res: Response): Promise<void> {
     const asks = (method: string) => [req.body as unknown].flat().some((m) => (m as { method?: unknown } | null)?.method === method);
     const initialize = asks('initialize');
-    // Only a listing is cut by section (#945): a call to a switched-off section's tool meets the per-call gate either way.
-    const offSections = initialize || asks('tools/list') ? await this.offSections(principal) : undefined;
-    // The personal switches ride with the sections (#1410): the same two messages need them.
-    const offToolsets = initialize || asks('tools/list') ? await this.offToolsets(principal) : undefined;
+    const listing = initialize || asks('tools/list') || asks('resources/list');
+    const discovery = listing ? await this.mcp.discoveryFor(principal) : undefined;
     // Only `initialize` carries the instructions, so only it pays for the learnings read (#305). Guidance is
     // advisory: a failed read falls back to this caller's instructions without it rather than refusing the client.
     const instructions = initialize
-      ? await this.mcp.instructionsFor(principal, offSections, offToolsets).catch((err: unknown) => {
+      ? await this.mcp.instructionsFor(principal, discovery?.offSections, discovery?.offToolsets, discovery?.memory).catch((err: unknown) => {
           this.logger.warn({ err }, 'MCP learnings unavailable; instructions sent without team guidance');
           return undefined;
         })
       : undefined;
-    const { server } = this.mcp.buildServer(principal, { ...this.extras, noTrack: noTrackOf(req.headers), instructions, offSections, offToolsets });
+    const { server } = this.mcp.buildServer(principal, { ...this.extras, noTrack: noTrackOf(req.headers), instructions, ...discovery });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
       void transport.close();
@@ -94,9 +92,8 @@ export class McpController {
   @Returns('McpConnectionInfo')
   @ApiOperation({ summary: 'What an MCP client needs to connect: endpoint URL, auth mode, and the tools it would get' })
   async connection(@CurrentPrincipal() principal: Principal): Promise<McpConnectionInfo> {
-    const offSections = await this.offSections(principal);
-    const offToolsets = await this.offToolsets(principal);
-    const extras = { ...this.extras, offSections, offToolsets };
+    const { offSections, memory, offToolsets } = await this.mcp.discoveryFor(principal);
+    const extras = { ...this.extras, offSections, offToolsets, memory };
     return {
       url: this.mcp.publicUrl(),
       serverName: MCP_SERVER_NAME,
@@ -104,25 +101,10 @@ export class McpController {
       oauth: oauthEnabled(this.config),
       version: PRODUCT_VERSION,
       tools: this.mcp.toolsFor(principal, extras),
-      notOffered: toolsetsNotOffered(principal, offSections, offToolsets),
+      memory,
+      notOffered: toolsetsNotOffered(principal, offSections, offToolsets, memory),
       skill: await this.mcp.skillStampFor(principal, extras),
     };
-  }
-
-  /** A failed read offers every section's tools, which the per-call gate still refuses where they are off. */
-  private offSections(principal: Principal) {
-    return this.mcp.sectionsOffFor(principal).catch((err: unknown) => {
-      this.logger.warn({ err }, 'MCP sections unavailable; every toolset offered');
-      return undefined;
-    });
-  }
-
-  /** A failed read withholds notes (a personal archive is not offered on an uncertain answer); the per-call guard still refuses. */
-  private offToolsets(principal: Principal) {
-    return this.mcp.offToolsetsFor(principal).catch((err: unknown) => {
-      this.logger.warn({ err }, 'MCP note settings unavailable; the notes toolset is withheld');
-      return ['notes'] as const;
-    });
   }
 
   @Get('skill')

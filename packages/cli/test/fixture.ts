@@ -134,17 +134,24 @@ export async function startFixture(): Promise<Fixture> {
       });
     }
     if (path === '/v1/mcp/connection') {
+      const current = state.keys.find((k) => bearer === k.apiKey);
+      const access = current?.workspaceId ? current.scope : null;
+      const mcpOnly = !!current?.toolsets;
       return json(200, {
         url: `${url}/v1/mcp`,
         serverName: 'knowledge',
         authMode: 'api-key',
         oauth: true,
         version: state.serverVersion,
+        memory: current && {
+          workspaceId: current.workspaceId, scope: current.scope, mcpOnly, access,
+          reason: access ? null : 'workspace-required', auto: !!access && access !== 'read' && !mcpOnly,
+        },
         tools: [
           { name: 'knowledge_whoami', description: 'Who am I', toolset: 'core', readOnly: true },
           { name: 'knowledge_search', description: 'Search', toolset: 'core', readOnly: true },
-          { name: 'knowledge_retain_memory', description: 'Retain', toolset: 'memory', readOnly: false },
-          { name: 'knowledge_recall_memory', description: 'Recall', toolset: 'memory', readOnly: true },
+          ...(access && access !== 'read' ? [{ name: 'knowledge_retain_memory', description: 'Retain', toolset: 'memory', readOnly: false }] : []),
+          ...(access ? [{ name: 'knowledge_recall_memory', description: 'Recall', toolset: 'memory', readOnly: true }] : []),
         ],
         notOffered: [],
         skill: { stamp: state.stamp, kitVersion: state.kitVersion },
@@ -178,9 +185,14 @@ export async function startFixture(): Promise<Fixture> {
       const client = new URL(req.url ?? '/', 'http://127.0.0.1').searchParams.get('client');
       return json(200, { ...kitOf(client ?? '', state.kitVersion), version: state.kitVersion });
     }
+    const rowId = '55555555-5555-4555-8555-555555555555';
+    if (path === '/v1/memory/banks' && req.method === 'GET') {
+      return json(200, { banks: [{ id: rowId, bankId: 'default' }] });
+    }
     const memoryRoute = /^\/v1\/memory\/banks\/([^/]+)\/(retain|recall)$/.exec(path);
     if (memoryRoute && req.method === 'POST') {
-      const bankId = decodeURIComponent(memoryRoute[1]!);
+      if (memoryRoute[1] !== rowId) return json(400, { message: 'expected bank row UUID' });
+      const bankId = 'default';
       const action = memoryRoute[2]!;
       let body = '';
       req.setEncoding('utf8');

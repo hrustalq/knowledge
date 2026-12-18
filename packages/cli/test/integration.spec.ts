@@ -185,6 +185,38 @@ describe('cli install, doctor, uninstall', () => {
     expect(home).toBeTruthy();
   });
 
+  it('checks the effective key with GETs only and reports lost automatic access without revealing the credential', async () => {
+    const { repo, env } = throwaway();
+    const ctx = { cwd: repo, env };
+    const apiKey = KEY + '_same_prefix';
+    const current = { apiKey, prefix: KEY.slice(0, 11), scope: 'read', workspaceId: fixture.state.workspaceId };
+    fixture.state.keys.push(current);
+    const start = fixture.state.requests.length;
+    const args = ['init', '--url', fixture.url, '--harness', 'codex', '--workspace', current.workspaceId,
+      '--kit', 'no', '--memory', 'auto', '--api-key', apiKey, '--yes', '--json'];
+    const denied = await run(args, ctx);
+    expect(denied.code).toBe(1);
+    expect(denied.err).toContain('memory-key-scope');
+    expect(fs.existsSync(configPath(env))).toBe(false);
+    expect(denied.out).not.toContain('memory hooks (auto) installed');
+    expect(fs.existsSync(path.join(repo, '.codex/knowledge-memory.sh'))).toBe(false);
+    current.scope = 'capture';
+    const missing = await run([...args, '--bank', 'missing'], ctx);
+    expect(missing.err).toContain('memory-bank-unavailable');
+    expect(fs.existsSync(configPath(env))).toBe(false);
+    expect((await run(args, ctx)).code).toBe(0);
+    current.scope = 'read';
+    const doctor = await run(['doctor', '--json'], ctx);
+    expect(doctor.code).toBe(1);
+    expect(driftedChecks(doctor.json!, 'fail')).toContain('memory-hooks:codex:project');
+    expect(doctor.out).toContain('memory-key-scope');
+    expect((doctor.out + denied.out + doctor.err + denied.err)).not.toContain(current.prefix);
+    const requests = fixture.state.requests.slice(start);
+    expect(requests.every((r) => r.startsWith('GET '))).toBe(true);
+    expect(requests).not.toContain('GET /v1/me/api-keys');
+    expect(requests.some((r) => r.includes('/v1/memory/banks?workspaceId='))).toBe(true);
+  });
+
   it('installs memory hooks, doctor passes, session-start injects and stop retains against the server', async () => {
     const { home, repo, env } = throwaway();
     fixture.state.memories.length = 0;

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { MCP_TOOLSET_KEYS, SKILL_NAME } from '@knowledge/contracts';
-import type { ApiKeyScope, McpToolset, McpToolSummary, PublishMode, WorkspaceRole } from '@knowledge/contracts';
-import { CAPTURE_TOOLS, authoringOf } from './mcp-tools.js';
+import type { ApiKeyScope, McpMemoryAccess, McpToolset, McpToolSummary, PublishMode, WorkspaceRole } from '@knowledge/contracts';
+import { CAPTURE_TOOLS, authoringOf, memoryGuidance } from './mcp-tools.js';
 import { TOOLSET_SKILLS, cell, joinSections, skillSections, type SkillSection } from './skill-sections.js';
 import { SKILL_STACK_VERSION, STACK_MARKER, renderSkillStackInstaller } from '@knowledge/setup/skill-installer';
 
@@ -35,6 +35,7 @@ export interface SkillInput {
   /** Where a person reads a page or a merge request — links in answers. */
   webUrl: string;
   whoami: McpWhoami;
+  memory?: McpMemoryAccess;
   tools: McpToolSummary[];
   /** Active `mcp` learnings this caller is given (#305). Absent or empty renders nothing. */
   learnings?: McpLearningGroup[];
@@ -137,6 +138,7 @@ function sectionsOf(input: SkillInput, stamp: string, form: 'single' | 'stack'):
     url: input.url,
     webUrl: input.webUrl,
     authMode: input.authMode,
+    memory: input.memory,
     canWrite: canWriteWith(input.tools),
     canCapture: canCaptureWith(input.tools),
     git: input.git === true,
@@ -189,6 +191,7 @@ function compose(
       ? 'This server runs without authentication (development mode): every call has full access.'
       : 'Connected with a sign-in session.';
 
+  const guidance = input.memory && memoryGuidance(input.memory);
   const toolTable = toolTableOf(part.tools);
 
   return `---
@@ -214,7 +217,7 @@ relations between them. Containment is **Workspace > Project > Document**; the w
 - If your client loads tools on demand (a tool search, deferred tools), search it for \`knowledge\` first. If none of
   these tools are available after that, the server is not connected. Do not improvise with web requests; tell the user
   to connect it from \`${webUrl}/settings/ai/connect\`.
-- ${keyLine}
+- ${keyLine}${guidance ? `\n- ${guidance}` : ''}
 
 ## Your access
 

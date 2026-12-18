@@ -5507,11 +5507,11 @@
           "modes": {
             "nudge": {
               "label": "Nudge",
-              "hint": "At session start the agent is reminded to recall and retain; nothing is sent until it asks."
+              "hint": "Remind the agent to check available memory tools at session start. Nothing is saved automatically."
             },
             "auto": {
               "label": "Auto",
-              "hint": "Session start injects recalled memories and session end retains a short digest."
+              "hint": "Recall at session start and save recent conversation text to the selected bank on Stop. Check who can read it first."
             },
             "off": {
               "label": "Off",
@@ -5520,10 +5520,13 @@
           },
           "reasons": {
             "no-harness": "Memory hooks install for Claude Code, Antigravity and Codex only.",
-            "unpinned": "Memory hooks need a key pinned to one workspace: pick one workspace above.",
-            "not-offered": "This account is not offered the memory tools.",
-            "key-scope": "Memory hooks need a read & write key: pick Read & write in the key step.",
-            "key-limited": "Memory hooks call the REST API, so the key cannot be limited to MCP toolsets."
+            "unpinned": "Use a key pinned to one workspace. Choose Workspace or Project before creating the key.",
+            "not-offered": "Check that memory is enabled in this workspace and included in the key’s MCP toolsets.",
+            "key-scope": "Auto needs editor access and a capture or write key. Read-only keys can use Nudge.",
+            "key-limited": "This key only allows MCP. Auto uses REST and needs a key without toolset limits.",
+            "unknown": "Key access is unknown. Run knowledge doctor with the CLI key, then knowledge install to refresh the skill.",
+            "no-bank": "Choose an existing bank below or create one in Memory settings first.",
+            "loading": "Checking memory access…"
           },
           "bankLegend": "Memory bank",
           "bankDefault": "default"
@@ -5618,7 +5621,7 @@
           },
           {
             "q": "Why are memory hooks off?",
-            "a": "They need one workspace pinned to the key, a read & write key, and a tool that supports hooks. The reason is shown beside the choice."
+            "a": "Nudge uses MCP. Auto also needs REST access to an existing bank. After changing keys, run knowledge doctor and knowledge install, then restart the session."
           }
         ],
         "configure": [
@@ -6098,6 +6101,9 @@
       "offReason": {
         "section-off": "Not offered: this section is switched off.",
         "key-toolsets": "Not offered: outside this key's toolsets.",
+        "workspace-required": "For direct bank access, choose one workspace in Connect and create a key pinned to it. Run knowledge install to refresh the skill.",
+        "workspace-access": "Ask a workspace admin for viewer access.",
+        "unknown": "Could not check access. Retry with knowledge doctor.",
         "person-off": "Not offered: this is turned off for you."
       },
       "offHereHint": "Switched off in this workspace; offered because another workspace you reach has it on. Calls here are refused.",

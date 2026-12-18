@@ -71,7 +71,8 @@ version 1:
       "url": "https://knowledge.hrustalq.dev",
       "workspaceId": "…",          // the key is pinned to it, or absent for all workspaces
       "projectId": "…",            // default project for capture/memory filing
-      "bankId": "…",               // memory bank (#1783)
+      "bankId": "…",               // selected memory bank (#1783)
+      "hookBankId": "…",           // verified REST row UUID for automatic hooks (#1829)
       "apiKey": "kn_…",            // never written when it came from the environment
       "harnesses": ["claude-code", "codex"],
       "defaults": { "os": "macos", "knowledge": "workspace", "mcp": "global", "skills": "global", "hooks": "project", "skill": "stack", "kit": true, "memory": "nudge" }
@@ -157,11 +158,11 @@ render. The CLI adds the filesystem side:
   `startup`, `resume` and `compact`. To upgrade a Stop-only install, rerun
   `knowledge install` in the project, trust both memory hooks in `/hooks` and
   run `knowledge doctor`. Reinstalling keeps one entry per event alongside
-  the capture kit. Refused with the reason when the key is not workspace-pinned
-  (`memory-key-unpinned`), is limited to MCP toolsets
-  (`memory-key-toolset-limited`), the server offers no memory toolset
-  (`memory-not-offered`), or the harness has no memory hooks
-  (`memory-hooks-unsupported`). Ledger part `memory-hooks`.
+  the capture kit. A pinned key that can recall via MCP can use `nudge`.
+  Automatic hooks also require editor access, an unrestricted capture or write
+  key and a visible bank. Setup checks the authenticated connection and resolves
+  `--bank` with a read-only bank list. If verification fails, automatic setup
+  stops before writing the profile or hooks. Ledger part `memory-hooks`.
 - **Project-scope per-user files** (the skill stack, future hooks) also get a
   line in `.git/info/exclude` under a `# knowledge CLI — per-user generated files
   (not for commit)` header, so they stay out of `git status` without touching
@@ -180,14 +181,14 @@ Checks (`--json` carries the same list as `{ id, status, message, details }`):
 | `config` | exists (fail when absent), mode must not be group/world readable (fail with the `chmod 600` fix) |
 | `profile` | the active profile has a url |
 | `server` | `GET /healthz` answers |
-| `auth` | `GET /v1/me` answers — 401 names the next step |
+| `auth` | MCP-only credentials authenticate through the connection response. Other keys use `GET /v1/me` |
 | `connection` | `GET /v1/mcp/connection`: server name, MCP URL, auth mode, server version, skill stamp, kit version |
-| `key` | the key in use, matched by prefix in `GET /v1/me/api-keys`: scope, workspace pin, toolsets (`warn` when unpinned) |
-| `memory` | memory tools offered (`MEMORY_ENABLED`, key toolsets, person switch) and whether the key is workspace-pinned the way memory hooks need (`warn`) |
+| `key` | scope, pin and MCP-only status from the authenticated connection (warn when unpinned or unknown) |
+| `memory` | effective MCP access and eligibility for automatic REST hooks, including selected bank verification for an automatic profile |
 | `mcp:<harness>:<scope>` | the installed config has our entry and it points at the server's MCP URL (fail on missing/other URL) |
 | `skills:<harness>:<scope>` | every installed skill file exists and carries the server's current stamp (fail on drift) |
 | `kit:<harness>:<scope>` | the installed hook script's kit version equals `connection.skill.kitVersion` (fail on drift) |
-| `memory-hooks:<harness>:<scope>` | the installed memory hook scripts exist and the harness settings carry our entries for every event the harness supports, matching the profile's memory mode (fail on a missing entry, warn when mode is `off` and hooks are still installed) |
+| `memory-hooks:<harness>:<scope>` | the installed memory hook scripts exist and the harness settings carry our entries for every event the harness supports, matching the profile's memory mode (fail on a missing entry or lost access, warn when mode is `off` and hooks are still installed) |
 
 Exit code 1 when any check is `fail`; warnings never fail. A harness named with
 `--harness` that has no ledger entries reports `warn: not installed`.

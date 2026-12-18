@@ -131,8 +131,7 @@ A learning-only change preserves both retention scopes.
 - `off` is the default, including for previously configured agents. No history is backfilled.
 - `propose` permits review for a proposed change.
 - `auto` allows personal review to carry that preference. A project review
-  always uses `propose`. This phase verifies evidence and records references.
-  It makes no model calls and changes no skills. Candidate drafting follows in #1832.
+  always uses `propose`. Both modes stop at a draft. Neither changes a live skill.
 
 ### What gets reviewed
 
@@ -180,8 +179,50 @@ audience before using the references. Revoking the key, sharing the chat or
 forgetting a referenced unit invalidates pending work. Inspect status and
 verified references with `GET` on the same operation path.
 
-The PostgreSQL fixture in `apps/api/test/skill-review.e2e-spec.ts` follows a
-digest through replacement, reconnect, sweep and competing worker claims.
+### Skill draft contract (#1832)
+
+A claimed review can spend one JSON call through the workspace’s `reflector`
+route. Usage appears as `skill-review` for the originating user. The worker
+checks workspace and user token budgets and shares the key’s or person’s
+`MEMORY_REFLECT_RATE_PER_MIN` limit. The provider timeout applies with no SDK
+retry. A recovered worker claim must pass these checks again. A timeout,
+exhausted budget or unavailable limiter fails the operation with a generic
+error. Retention and ordinary recall continue independently.
+
+The reviewer has no tools. It sees only untrusted material from the queued
+document in the authorized bank and at most one current skill. In durable mode
+it reads up to 1,000 characters per retained fact. Otherwise it reads the first
+8,000 characters of the masked source once, citing its first unit. The worker
+rechecks authority and evidence before returning a candidate.
+
+Read `resultMetadata.decision` on a completed operation. The surrounding
+metadata supplies `agentKey`, `kind`, `sourceId`, `unitIds`, `signals`,
+`outcome`, `mode` and the server-selected `audience` (owner or project).
+
+| `action` | Meaning and fields |
+| --- | --- |
+| `none` | No draft. This includes facts, preferences, insufficient evidence, a disabled provider, malformed replies, unsafe text and duplicates. |
+| `create` | A new `name`, `applicability`, two to eight distinct `steps`, `pitfalls` and `verification`. Each step and the check must occur in the cited material. |
+| `patch` | One `targetId`, the current skill’s `updatedAt` as `baseRevision`, one uniquely matching instruction line in `before` and its evidence-backed replacement in `after`. |
+
+Both draft actions include a `rationale`, distinct `evidenceIds` drawn from
+the supplied units and a server-generated `fingerprint`. A named or quoted
+applied skill takes priority. Otherwise the worker looks for a uniquely named
+enabled manual skill visible in the project, methodology or workspace.
+It declines ambiguous matches and excludes styleguides and repository imports.
+Within a workspace and audience, the same normalized step sequence or target
+and edit can yield only one draft while the operation is retained. Deleting
+the operation or letting it expire removes that record.
+
+The review workflow (#1833) can consume a draft by operation ID. A target is
+a reference for comparison. A private correction stays owner-only even if
+the reference is shared. Recheck evidence, audience, policy and the base
+revision before any approval or activation. The operation itself grants no
+permission to edit a skill. No candidate enters an agent prompt, repository
+sync state or Agent Learnings.
+
+The PostgreSQL fixture in `apps/api/test/skill-review.e2e-spec.ts` covers
+replacement, reconnect, competing claims, concurrent duplicates and replay.
 
 ## Switching it on
 

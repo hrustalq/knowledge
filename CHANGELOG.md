@@ -32,6 +32,10 @@ in the pull request that introduces them — see
   `memoryPolicy.skillLearning`. Reviews track applied skills, corrections
   and observed outcomes. External sessions require separate CLI consent.
   Review is off by default and leaves active skills unchanged. (#1831)
+- Opted-in reviews can now draft a reusable procedure or a correction to a
+  specific skill. The memory operation shows the evidence and the base
+  revision for a correction. Reviews use the reflector route and share its
+  rate limit. AI usage lists these calls as `skill-review`. (#1832)
 
 ### Fixed
 

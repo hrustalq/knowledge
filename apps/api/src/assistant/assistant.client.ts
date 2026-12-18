@@ -882,13 +882,15 @@ export class AssistantClient {
     ctx.contextMeter?.begin(messages, params.tools);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
+    // A skill review spends one rate-limited call. An upstream error may echo private evidence.
+    const review = ctx.operation === 'skill-review';
     try {
       const completion = await client.chat.completions.create({
         model: ctx.config.model,
         temperature: ctx.config.temperature,
         ...params,
         messages,
-      });
+      }, review ? { maxRetries: 0 } : undefined);
       this.bill(
         ctx,
         completion.usage
@@ -908,11 +910,12 @@ export class AssistantClient {
       );
       return completion;
     } catch (err) {
+      const failure = review ? new Error('Skill review unavailable') : err;
       this.bill(ctx, estimateFor(messages, '', params.tools), startedAt, {
         ok: false,
-        error: errorText(err),
+        error: errorText(failure),
       });
-      throw this.upstreamError(err);
+      throw this.upstreamError(failure);
     }
   }
 

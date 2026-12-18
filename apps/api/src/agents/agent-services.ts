@@ -173,6 +173,7 @@ export const MAX_FINDINGS = 20;
  */
 interface RunLedger {
   guidance: Promise<string> | null;
+  project?: { projectId: string; principal: Principal };
   skills?: ReturnType<typeof appliedSkills>;
   trusted: Set<string>;
   learningIds: string[];
@@ -205,7 +206,7 @@ export function promptHashOf(
 @Injectable()
 export class AgentServices {
   readonly logger = new Logger('AgentExecutor');
-  /** In-flight runs' ledgers, by run id. A run's entry lives from its first prompt to its stamp. */
+  /** In-flight runs' ledgers, by run id. A run's entry lives until its stamp. */
   protected readonly ledgers = new Map<string, RunLedger>();
   /** In-flight runs' memory recall, by run id: asked on a run's first model call, so a runner that never calls one never recalls. */
   private readonly memoryGroundings = new Map<string, () => Promise<string>>();
@@ -325,9 +326,9 @@ export class AgentServices {
    * dismissed on its earlier runs (#70). One helper, so every executor renders
    * the same blocks in the same order and none can forget one.
    *
-   * There is no trigger message in a background run, so only the skills the
-   * agent explicitly names apply. Project-scoped learnings apply when the run
-   * is about pages, or a connector, in that project.
+   * Only a person’s or trigger author’s note may select skills. The rest of
+   * runBrief can include an untrusted webhook payload. Project skills need a
+   * single attributed project visible to the workspace, even for an admin.
    */
   guidance(run: AgentRun, agent: ResolvedAgent): Promise<string> {
     // Rendered once per run, however many stages ask: the learnings stamped on
@@ -342,8 +343,13 @@ export class AgentServices {
     agent: ResolvedAgent,
     ledger: RunLedger,
   ): Promise<string> {
+    const { note } = (run.input ?? {}) as AgentRunInput;
+    const context = ledger.project && {
+      scope: await this.runScope(run, ledger.project.principal),
+      projectId: ledger.project.projectId,
+    };
     const [skills, projectIds] = await Promise.all([
-      this.skills.forTurn(run.workspaceId, '', agent.skillIds),
+      this.skills.forTurn(run.workspaceId, typeof note === 'string' ? note : '', agent.skillIds, context),
       this.runProjects(run),
     ]);
     const [learnings, dismissed] = await Promise.all([
@@ -366,7 +372,7 @@ export class AgentServices {
   }
 
   /** The ledger of one run, created on first use. */
-  private ledgerOf(run: AgentRun): RunLedger {
+  protected ledgerOf(run: AgentRun): RunLedger {
     let ledger = this.ledgers.get(run.id);
     if (!ledger) {
       ledger = { guidance: null, trusted: new Set(), learningIds: [] };
@@ -387,11 +393,7 @@ export class AgentServices {
    * it must not fail a run that did its work.
    */
   protected async stamp(run: AgentRun, agent: ResolvedAgent): Promise<void> {
-    const ledger = this.ledgers.get(run.id) ?? {
-      guidance: null,
-      trusted: new Set<string>(),
-      learningIds: [],
-    };
+    const ledger = this.ledgerOf(run);
     this.ledgers.delete(run.id);
     try {
       await this.prisma.agentRun.updateMany({

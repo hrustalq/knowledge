@@ -201,7 +201,7 @@ function opening() {
     prepareTurn,
   });
   const call = svc as unknown as {
-    openTurn: (threadId: string, dto: unknown, principal: unknown, project?: unknown, memory?: boolean, paneUi?: boolean) => Promise<unknown>;
+    openTurn: (threadId: string, dto: unknown, principal: unknown, project?: unknown, audience?: unknown, paneUi?: boolean) => Promise<unknown>;
   };
   return { call, prepareTurn };
 }
@@ -217,7 +217,7 @@ describe('the catalog instructions', () => {
 
   it('stay out of a team-chat turn, which has no pane to draw them in', async () => {
     const { call, prepareTurn } = opening();
-    await call.openTurn(THREAD, { content: 'hi' }, DEV_PRINCIPAL, null, false, false);
+    await call.openTurn(THREAD, { content: 'hi' }, DEV_PRINCIPAL, null, undefined, false);
     const turn = (await prepareTurn.mock.results[0]!.value) as { messages: Array<{ content: string }>; paneUi: boolean };
     expect(turn.messages[0]!.content).toBe('ROLE');
     expect(turn.paneUi).toBe(false);

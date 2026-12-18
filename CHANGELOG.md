@@ -43,6 +43,9 @@ in the pull request that introduces them — see
 - In Settings → AI → Skills, review proposed instructions and their audience,
   see automatic updates and restore earlier versions. Admins can set learning
   per agent without changing memory capture. (#1834)
+- Background agents can use approved project skills and match triggers in
+  the run note. Assistant turns and runs pick up skill changes immediately.
+  Personal skills stay in the owner’s private chats. (#1835)
 
 ### Fixed
 

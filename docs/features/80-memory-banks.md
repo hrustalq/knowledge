@@ -270,10 +270,28 @@ Reject a stale patch and obtain a fresh proposal against the new base.
 A failed automatic check leaves the proposal for review. The first accepted
 patch also snapshots any unversioned manual base. Review and rollback write
 an audit decision without instructions or evidence. Personal audit events
-omit the target ID. Shared roster changes invalidate the publishing API’s
-cache on commit. Other processes refresh within the existing 30-second TTL.
-Personal skills bypass that cache and mark the chat as private input for
-memory retention.
+omit the target ID.
+
+#### Applying skills (#1835)
+
+The assistant and background workers read active instructions from PostgreSQL
+when they build guidance. Approval, disablement and rollback take effect on
+the next eligible turn or run. Each stage of a run gets the same guidance.
+Outcome review records the skill IDs, project IDs and revision timestamps
+from those rows, without copying instructions into the trace.
+
+The assistant gives your selections priority over the agent’s pinned skills,
+then matches triggers in your message. Each skill counts once toward the
+limit of three skills and 8,000 instruction characters. Personal skills apply
+only in the owner’s private conversation. Using one keeps that turn and
+later replies in the thread out of project memory. Group chats and shared
+threads use workspace visibility even when the owner asks the question.
+
+Background agents match triggers in the run note. Webhook payloads, page
+titles and document content cannot select instructions. A project skill
+requires a single attributed project that the owner and the whole workspace
+can access. Background runs never load personal skills. Workflow steps keep
+their existing workspace selection and match only the author’s prompt.
 
 **Retention.** Proposals and their original diffs follow the operation.
 Deleting its bank or operation, or the terminal-operation retention sweep

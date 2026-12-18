@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { stringArray } from '@knowledge/utils/string-array';
-import { projectScope, scopeWhere } from '../projects/methodology-scope.js';
+import { projectScope, scopeWhere, shadowByScope } from '../projects/methodology-scope.js';
 import { ConfigService } from '@nestjs/config';
 import type { AiSkill, PersonalSkill } from '@prisma/client';
 import {
@@ -15,7 +15,6 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { readStyleRules } from '../agents/lint.js';
 import type { Env } from '../config/env.js';
 import { t } from '../i18n/t.js';
-import { ttlCache } from '../common/ttl-cache.js';
 
 type TurnSkill = Pick<AiSkill, 'id' | 'projectId' | 'updatedAt' | 'name' | 'description' | 'instructions' | 'triggers'> & { ownerId?: string };
 
@@ -31,9 +30,6 @@ function personalSummary(row: PersonalSkill): AiSkillSummary {
 /** Skills merged into one turn, and the total instruction budget they share. */
 const MAX_SKILLS_PER_TURN = 3;
 const MAX_SKILL_CHARS = AI_SKILL_INSTRUCTIONS_MAX;
-
-/** How long the enabled-skill roster is reused before PG is consulted again. */
-const CACHE_TTL_MS = 30_000;
 
 export interface UpsertStyleguideInput {
   /** Null = the workspace's styleguide. */
@@ -63,12 +59,10 @@ export interface UpsertSkillInput {
 /**
  * Skills join a turn by explicit pick or trigger. Shared instructions require
  * admin approval. Personal instructions load only for a private owner turn,
- * outside the shared roster cache. Proposals never enter either roster.
+ * never for a shared audience. Proposals never enter either roster.
  */
 @Injectable()
 export class AiSkillsService {
-  private readonly cache = ttlCache<AiSkill[]>(CACHE_TTL_MS);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly env: ConfigService<Env, true>,
@@ -137,13 +131,7 @@ export class AiSkillsService {
       data: { instructions: pending, pendingInstructions: null },
     });
     if (count === 0) throw new ConflictException(t('error.ai.skillNoUpstream', { id }));
-    this.cache.delete(skill.workspaceId);
     return this.get(id);
-  }
-
-  /** Forget a workspace's cached roster — for writers outside this service (the repo import). */
-  invalidate(workspaceId: string): void {
-    this.cache.delete(workspaceId);
   }
 
   async create(workspaceId: string, input: UpsertSkillInput & { projectId?: string }, actorId?: string): Promise<AiSkillSummary> {
@@ -168,7 +156,6 @@ export class AiSkillsService {
         createdBy: actorId ?? null,
       },
     });
-    this.cache.delete(workspaceId);
     return toSummary(skill, new Map());
   }
 
@@ -194,14 +181,12 @@ export class AiSkillsService {
         ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
       },
     });
-    this.cache.delete(current.workspaceId);
     return toSummary(skill, await this.connectorNames([skill]));
   }
 
   async remove(id: string): Promise<void> {
-    const skill = await this.findSkill(id);
+    await this.findSkill(id);
     await this.prisma.aiSkill.delete({ where: { id } });
-    this.cache.delete(skill.workspaceId);
   }
 
   // ---- Styleguides (#74) ---------------------------------------------------
@@ -309,21 +294,26 @@ export class AiSkillsService {
     skillIds?: string[],
     context?: { scope: AccessScope; projectId?: string | null; privateTurn?: boolean },
   ): Promise<TurnSkill[]> {
-    // Scope after the workspace cache, before either explicit ids or trigger words.
-    const roster = await this.enabledSkills(workspaceId);
+    // A worker cannot observe invalidation in the API process. Read only the
+    // live columns for this audience once per turn (once per run in the ledger).
+    if (context && context.scope.workspaceId !== workspaceId) return [];
     const projectId = context?.projectId;
-    let includeProject = false;
-    if (context && projectId && roster.some((s) => s.projectId === projectId)) {
-      includeProject = (await this.visibleProjects(context.scope, [projectId])).has(projectId);
-    }
-    const enabled: TurnSkill[] = roster.filter((s) => !s.projectId || (includeProject && s.projectId === projectId));
-    if (context?.privateTurn && context.scope.workspaceId === workspaceId) {
+    const project = context && projectId && (await this.visibleProjects(context.scope, [projectId])).has(projectId)
+      ? await projectScope(this.prisma, projectId) : null;
+    const enabled: TurnSkill[] = shadowByScope(await this.prisma.aiSkill.findMany({
+      where: { workspaceId, kind: 'skill', enabled: true, ...scopeWhere(project), ...(!project && { projectId: null }) },
+      select: { id: true, projectId: true, blueprintId: true, updatedAt: true, name: true, description: true, instructions: true, triggers: true },
+      orderBy: { name: 'asc' },
+    }));
+    if (context?.privateTurn) {
       for (const row of await this.personalSkills(context.scope)) enabled.push({ ...row, projectId: null, description: '', triggers: [row.name] });
     }
     if (enabled.length === 0) return [];
 
     const picked = new Set(skillIds ?? []);
     const explicit = enabled.filter((s) => picked.has(s.id));
+    // Composer picks precede agent pins. Unscoped workflow steps retain roster order.
+    if (context && skillIds) explicit.sort((a, b) => skillIds.indexOf(a.id) - skillIds.indexOf(b.id));
     const haystack = message.toLowerCase();
     const triggered = enabled.filter((s) => !picked.has(s.id) && matchesTrigger(s, haystack));
 
@@ -364,13 +354,6 @@ export class AiSkillsService {
     if (ids.length === 0) return new Map();
     const rows = await this.prisma.connector.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
     return new Map(rows.map((r) => [r.id, r.name]));
-  }
-
-  private async enabledSkills(workspaceId: string): Promise<AiSkill[]> {
-    return this.cache.get(workspaceId, () => this.prisma.aiSkill.findMany({
-      where: { workspaceId, kind: 'skill', enabled: true },
-      orderBy: { name: 'asc' },
-    }));
   }
 }
 

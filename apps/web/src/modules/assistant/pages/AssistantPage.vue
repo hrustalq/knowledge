@@ -68,7 +68,7 @@ onMounted(async () => {
   // The authorized thread determines which workspace supplies live events,
   // models and page pickers when a shared link opens in another workspace.
   const thread = assistant.activeThread
-  if (thread && thread.id === linked) workspaces.switchWorkspace(thread.workspaceId, route.fullPath)
+  if (thread?.workspaceId && thread.id === linked) workspaces.switchWorkspace(thread.workspaceId, route.fullPath)
 })
 </script>
 

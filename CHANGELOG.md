@@ -40,6 +40,9 @@ in the pull request that introduces them — see
   can opt into automatic personal updates. Shared changes require admin
   approval. Stale proposals cannot overwrite newer instructions, and rollback
   restores an earlier version as a new revision. (#1833)
+- In Settings → AI → Skills, review proposed instructions and their audience,
+  see automatic updates and restore earlier versions. Admins can set learning
+  per agent without changing memory capture. (#1834)
 
 ### Fixed
 

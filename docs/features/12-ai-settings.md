@@ -17,8 +17,9 @@ from the UI instead of from `.env` and a restart. Five tabs:
 | **Logs**          | One row per upstream LLM call: user, operation, model, tokens, duration, outcome.                                        |
 
 Everything is scoped to the **workspace** — the tenant/ACL boundary — and
-managed by workspace admins. The skill roster is the one exception: any member
-can read it, because the chat composer offers skills to whoever is typing.
+workspace admins manage shared settings. Members can read the skills and
+proposals visible to them. Owners with edit access can review and restore
+their own personal skills.
 
 ## Why
 
@@ -254,9 +255,11 @@ A turn without a project skips project skills. An owner’s private assistant
 turn can also use their personal skills. Shared chats, workflows and
 background agents have no access to that roster.
 
-**Instruction authority.** Shared skills require a workspace admin. An owner
-can accept a personal skill or opt into automatic personal learning. See
-[skill review and history](80-memory-banks.md#review-and-history-1833).
+**Instruction authority.** In **Skills → Skill learning**, admins choose
+whether each agent can propose changes or apply eligible personal updates.
+Owners review personal drafts in **Proposals**. Admins decide shared changes.
+Open **All skills → History** to inspect and restore earlier instructions.
+See the [review workflow](80-memory-banks.md#review-in-the-web-app-1834).
 Only active instructions enter the system prompt. They can shape how the
 assistant answers and never widen what it may access. An MCP server is a third
 party, so its results are wrapped in `<plugin-result>` with the same

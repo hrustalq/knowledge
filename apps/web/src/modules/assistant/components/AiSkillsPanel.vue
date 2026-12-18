@@ -8,12 +8,14 @@ import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { GitBranch, GitCompareArrows, Plus, Sparkles, Trash2 } from 'lucide-vue-next'
-import type { AiSkillSummary, CompareResponse, ListAiSkillsResponse } from '@knowledge/contracts'
+import type { AiSkillSummary, CompareResponse } from '@knowledge/contracts'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { useProjectsStore } from '@/stores/projects'
 import { getWorkspaceId } from '@/shared/api/api'
 import { lineDiff } from '@/core/line-diff'
 import { DiffView } from '@/entities/document'
+import SkillHistoryDialog from './SkillHistoryDialog.vue'
+import SkillAudience from './SkillAudience.vue'
 import { Badge } from '@knowledge/ui/badge'
 import { Button } from '@knowledge/ui/button'
 import { Checkbox } from '@knowledge/ui/checkbox'
@@ -43,13 +45,20 @@ import { AiEmptyState } from '@knowledge/ui/empty-state'
 
 const { t } = useI18n()
 
-const props = defineProps<{ canManage: boolean }>()
+defineProps<{ canManage: boolean }>()
 
 const projects = useProjectsStore()
 const projectOnly = ref(false)
 const workspaceId = getWorkspaceId()
-const query = useQuery(apiQueryOptions('/v1/ai/skills', { query: { workspaceId } }))
-const skills = computed(() => (query.data.value as ListAiSkillsResponse | undefined)?.skills ?? [])
+const historyId = ref<string>()
+const query = useQuery({
+  ...apiQueryOptions('/v1/ai/skills', { query: { workspaceId } }),
+  staleTime: 0,
+  gcTime: 0,
+})
+const skills = computed(() => query.data.value?.skills ?? [])
+
+const historySkill = computed(() => skills.value.find(skill => skill.id === historyId.value))
 
 const invalidates = () => [['/v1/ai/skills']]
 const createSkill = useApiMutation('post', '/v1/ai/skills', { invalidates })
@@ -185,6 +194,10 @@ async function remove(skill: AiSkillSummary) {
       <Skeleton v-for="i in 3" :key="i" class="h-10 w-full" />
     </div>
 
+    <p v-else-if="query.isError.value" role="alert">
+      {{ t('common.unknownError') }}
+      <Button variant="outline" size="sm" @click="query.refetch()">{{ t('common.retry') }}</Button>
+    </p>
     <AiEmptyState
       v-else-if="skills.length === 0"
       :icon="Sparkles"
@@ -220,14 +233,23 @@ async function remove(skill: AiSkillSummary) {
           <!-- Wraps: an imported skill's description and provenance line are long,
                and the table's nowrap default would push Enabled off the page. -->
           <TableCell class="whitespace-normal">
-            <button class="text-left" :disabled="!canManage" @click="openEdit(skill)">
-              <span class="font-medium" :class="canManage && 'hover:text-primary'">{{ skill.name }}</span>
-              <Badge v-if="skill.projectId" variant="outline" class="ml-2">
+            <button class="text-left wrap-anywhere" :disabled="!canManage || !!skill.ownerId" @click="openEdit(skill)">
+              <span class="font-medium" :class="canManage && !skill.ownerId && 'hover:text-primary'">{{ skill.name }}</span>
+              <Badge v-if="skill.projectId && skill.source !== 'generated'" variant="outline" class="ml-2">
                 {{ projects.items.find((p) => p.projectId === skill.projectId)?.name ?? t('chat.slash.project') }}
               </Badge>
               <span class="text-muted-foreground block text-xs">{{ skill.description }}</span>
             </button>
-            <div v-if="skill.source === 'repo'" class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+            <div v-if="skill.source !== 'repo'" class="mt-1 flex flex-wrap items-center gap-2 text-xs">
+              <template v-if="skill.source === 'generated'">
+                <Badge variant="secondary">{{ t('ai.learning.generated') }}</Badge>
+                <SkillAudience :item="skill" />
+              </template>
+              <Button variant="outline" size="sm" :aria-label="t('ai.learning.historyOf', { name: skill.name })" @click="historyId = skill.id">
+                {{ t('ai.learning.history') }}
+              </Button>
+            </div>
+            <div v-else class="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
               <RouterLink
                 v-if="skill.sourceConnectorId && skill.sourceConnectorName"
                 :to="`/settings/connectors/${skill.sourceConnectorId}`"
@@ -263,14 +285,14 @@ async function remove(skill: AiSkillSummary) {
           <TableCell>
             <Checkbox
               :model-value="skill.enabled"
-              :disabled="!canManage"
+              :disabled="!canManage || !!skill.ownerId"
               :aria-label="t('common.enableNamed', { name: skill.name })"
               @update:model-value="toggle(skill, $event === true)"
             />
           </TableCell>
           <TableCell class="text-right">
             <Button
-              v-if="canManage"
+              v-if="canManage && !skill.ownerId"
               variant="ghost"
               size="sm"
               :aria-label="t('ai.skills.deleteNamed', { name: skill.name })"
@@ -283,6 +305,8 @@ async function remove(skill: AiSkillSummary) {
         </TableRow>
       </TableBody>
     </Table>
+
+    <SkillHistoryDialog v-if="historySkill" :skill="historySkill" @close="historyId = undefined" />
 
     <Dialog v-model:open="open">
       <DialogContent class="sm:max-w-2xl">

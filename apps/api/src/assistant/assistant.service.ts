@@ -2053,10 +2053,19 @@ export class AssistantService {
         })
       : undefined;
     if (agentMemory?.text) grounding.push(agentMemory.text);
+    // A client-selected project only scopes skills. It cannot change memory,
+    // tool access, or override the page or chat binding that grounds this turn.
+    const skillProjectId = projectId ?? (groundingDocumentId ? null : dto.skillProjectId);
+    const skills = await this.skills.forTurn(
+      thread.workspaceId,
+      dto.content,
+      [...(dto.skillIds ?? []), ...agent.skillIds],
+      { scope, projectId: skillProjectId, privateTurn: !shared && thread.createdBy === principal.userId },
+    );
     // Private input taints the thread, not only the turn (#1169): a later
     // answer can repeat what this one was told, from the history it is sent.
     const privateInput =
-      !!agentMemory?.personal || !!draft || attachments.length > 0 || numbers.length > 0;
+      skills.some(s => s.ownerId) || !!agentMemory?.personal || !!draft || attachments.length > 0 || numbers.length > 0;
     if (privateInput && !thread.privateContextAt) {
       await this.prisma.assistantThread.updateMany({
         where: { id: threadId, privateContextAt: null },
@@ -2075,15 +2084,6 @@ export class AssistantService {
     // And whether any group's chat is searchable (#339): one indexed query.
     const chat = await this.tools.chatAvailable(thread.workspaceId);
 
-    // A client-selected project only scopes skills. It cannot change memory,
-    // tool access, or override the page or chat binding that grounds this turn.
-    const skillProjectId = projectId ?? (groundingDocumentId ? null : dto.skillProjectId);
-    const skills = await this.skills.forTurn(
-      thread.workspaceId,
-      dto.content,
-      [...(dto.skillIds ?? []), ...agent.skillIds],
-      { scope, projectId: skillProjectId },
-    );
     const skillPrompt = this.skills.renderPrompt(skills);
     // The turn's static instructions come from the agent the mode selected
     // (docs/features/20) — Ask mode is the researcher, Agent mode the author.

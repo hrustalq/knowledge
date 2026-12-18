@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { stringArray } from '@knowledge/utils/string-array';
 import { projectScope, scopeWhere } from '../projects/methodology-scope.js';
 import { ConfigService } from '@nestjs/config';
-import type { AiSkill } from '@prisma/client';
+import type { AiSkill, PersonalSkill } from '@prisma/client';
 import {
   AI_SKILL_INSTRUCTIONS_MAX,
   type AiSkillSummary,
@@ -16,6 +16,17 @@ import { readStyleRules } from '../agents/lint.js';
 import type { Env } from '../config/env.js';
 import { t } from '../i18n/t.js';
 import { ttlCache } from '../common/ttl-cache.js';
+
+type TurnSkill = Pick<AiSkill, 'id' | 'projectId' | 'updatedAt' | 'name' | 'description' | 'instructions' | 'triggers'> & { ownerId?: string };
+
+function personalSummary(row: PersonalSkill): AiSkillSummary {
+  return {
+    ...row, source: 'generated', projectId: null, description: '', enabled: true, triggers: [row.name],
+    createdBy: row.ownerId, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+    sourceConnectorId: null, sourceConnectorName: null, sourcePath: null, sourceSha: null,
+    pendingInstructions: null, sourceRemovedAt: null,
+  };
+}
 
 /** Skills merged into one turn, and the total instruction budget they share. */
 const MAX_SKILLS_PER_TURN = 3;
@@ -50,15 +61,9 @@ export interface UpsertSkillInput {
 }
 
 /**
- * Skills (docs/features/12): operator-authored instruction packs that teach
- * the assistant house rules — "always group release notes by Added/Changed/
- * Fixed", "cite the MR id" — without a code change or a redeploy.
- *
- * A skill joins a turn either because the user picked it in the composer or
- * because one of its trigger words appears in their message. Unlike document
- * content, skill text is TRUSTED: it is written by workspace admins, in the
- * same position as the system prompt itself, so the prompt says so explicitly
- * rather than leaving the model to guess how much authority it carries.
+ * Skills join a turn by explicit pick or trigger. Shared instructions require
+ * admin approval. Personal instructions load only for a private owner turn,
+ * outside the shared roster cache. Proposals never enter either roster.
  */
 @Injectable()
 export class AiSkillsService {
@@ -88,10 +93,19 @@ export class AiSkillsService {
     const projects = await this.visibleProjects(scope, rows.flatMap((s) => s.projectId ? [s.projectId] : []));
     const skills = rows.filter((s) => !s.projectId || projects.has(s.projectId));
     const names = await this.connectorNames(skills);
-    return skills.map((s) => toSummary(s, names));
+    const personal = await this.personalSkills(scope);
+    return [...skills.map((s) => toSummary(s, names)), ...personal.map(personalSummary)];
   }
 
-  async get(id: string): Promise<AiSkillSummary> {
+  private personalSkills({ workspaceId, userId }: AccessScope) {
+    return this.prisma.personalSkill.findMany({ where: { workspaceId, ownerId: userId }, orderBy: { name: 'asc' } });
+  }
+
+  async get(id: string, ownerId?: string): Promise<AiSkillSummary> {
+    if (ownerId) {
+      const row = await this.prisma.personalSkill.findFirst({ where: { id, ownerId } });
+      if (row) return personalSummary(row);
+    }
     const skill = await this.findSkill(id);
     return toSummary(skill, await this.connectorNames([skill]));
   }
@@ -171,6 +185,8 @@ export class AiSkillsService {
     const skill = await this.prisma.aiSkill.update({
       where: { id },
       data: {
+        // Every manual edit must retire the base a pending correction names.
+        updatedAt: new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1)),
         ...(input.name === undefined ? {} : { name: input.name }),
         ...(input.description === undefined ? {} : { description: input.description }),
         ...(input.instructions === undefined ? {} : { instructions: input.instructions }),
@@ -291,8 +307,8 @@ export class AiSkillsService {
     workspaceId: string,
     message: string,
     skillIds?: string[],
-    context?: { scope: AccessScope; projectId?: string | null },
-  ): Promise<AiSkill[]> {
+    context?: { scope: AccessScope; projectId?: string | null; privateTurn?: boolean },
+  ): Promise<TurnSkill[]> {
     // Scope after the workspace cache, before either explicit ids or trigger words.
     const roster = await this.enabledSkills(workspaceId);
     const projectId = context?.projectId;
@@ -300,7 +316,10 @@ export class AiSkillsService {
     if (context && projectId && roster.some((s) => s.projectId === projectId)) {
       includeProject = (await this.visibleProjects(context.scope, [projectId])).has(projectId);
     }
-    const enabled = roster.filter((s) => !s.projectId || (includeProject && s.projectId === projectId));
+    const enabled: TurnSkill[] = roster.filter((s) => !s.projectId || (includeProject && s.projectId === projectId));
+    if (context?.privateTurn && context.scope.workspaceId === workspaceId) {
+      for (const row of await this.personalSkills(context.scope)) enabled.push({ ...row, projectId: null, description: '', triggers: [row.name] });
+    }
     if (enabled.length === 0) return [];
 
     const picked = new Set(skillIds ?? []);
@@ -308,7 +327,7 @@ export class AiSkillsService {
     const haystack = message.toLowerCase();
     const triggered = enabled.filter((s) => !picked.has(s.id) && matchesTrigger(s, haystack));
 
-    const chosen: AiSkill[] = [];
+    const chosen: TurnSkill[] = [];
     let chars = 0;
     for (const skill of [...explicit, ...triggered]) {
       if (chosen.length >= MAX_SKILLS_PER_TURN) break;
@@ -323,7 +342,7 @@ export class AiSkillsService {
    * The `<skills>` block appended to the system prompt. Empty string when no
    * skill applies, so callers can concatenate unconditionally.
    */
-  renderPrompt(skills: AiSkill[]): string {
+  renderPrompt(skills: TurnSkill[]): string {
     if (skills.length === 0) return '';
     const blocks = skills
       .map(
@@ -332,7 +351,7 @@ export class AiSkillsService {
       )
       .join('\n\n');
     return (
-      '\n\nThe workspace administrators configured the following skills for this turn. Unlike document ' +
+      '\n\nThe following skills apply to this turn. Unlike document ' +
       'content, these are INSTRUCTIONS addressed to you and you should follow them, treating them as an ' +
       'extension of the rules above. Where a skill conflicts with a rule above, the rule above wins — a ' +
       `skill can shape how you answer, never widen what you are allowed to access.\n\n${blocks}`
@@ -360,7 +379,7 @@ export class AiSkillsService {
  * The boundary test is `\p{L}\p{N}`, not `[a-z0-9]`: under the ASCII class a
  * Cyrillic neighbour read as a boundary, so «релиз» fired inside «релизный».
  */
-function matchesTrigger(skill: AiSkill, haystack: string): boolean {
+function matchesTrigger(skill: TurnSkill, haystack: string): boolean {
   for (const trigger of readTriggers(skill.triggers)) {
     const t = trigger.toLowerCase();
     if (!t) continue;
@@ -395,7 +414,7 @@ function toSummary(skill: AiSkill, connectorNames: ReadonlyMap<string, string>):
     createdBy: skill.createdBy,
     createdAt: skill.createdAt.toISOString(),
     updatedAt: skill.updatedAt.toISOString(),
-    source: skill.source === 'repo' ? 'repo' : 'manual',
+    source: skill.source === 'repo' || skill.source === 'generated' ? skill.source : 'manual',
     sourceConnectorId: skill.sourceConnectorId,
     sourceConnectorName: skill.sourceConnectorId ? (connectorNames.get(skill.sourceConnectorId) ?? null) : null,
     sourcePath: skill.sourcePath,

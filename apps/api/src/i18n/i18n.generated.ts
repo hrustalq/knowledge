@@ -1099,6 +1099,8 @@ export type I18nTranslations = {
         };
         "ai": {
             "disabled": string;
+            "skillConflict": string;
+            "skillInvalid": string;
             "skillNotFound": string;
             "skillNameTaken": string;
             "pluginNotFound": string;

@@ -17,7 +17,7 @@ import { MemoryRateService } from './memory-rate.service.js';
 import type { SessionSignals } from './session-evidence.js';
 
 type Evidence = { id: string; text: string };
-type Skill = Pick<AiSkill, 'id' | 'name' | 'instructions' | 'updatedAt' | 'projectId' | 'blueprintId'>;
+type Skill = Pick<AiSkill, 'id' | 'name' | 'instructions' | 'updatedAt' | 'projectId' | 'blueprintId'> & { ownerId?: string };
 type Review = {
   projectId: string | null;
   signals: SessionSignals;
@@ -100,7 +100,8 @@ function readDecision(raw: string, review: Review, evidence: Evidence[], skills:
     const matches = target.instructions.split(/\r?\n/).filter(line => line.trim() === before);
     if (matches.length !== 1 || contains(target.instructions, after) ||
         target.instructions.length - before.length + after.length > AI_SKILL_INSTRUCTIONS_MAX) return none;
-    return { ...draft, baseRevision: target.updatedAt.toISOString(), fingerprint: fingerprint([target.id, before, after]) };
+    return { ...draft, name: target.name, personal: !!target.ownerId, targetProjectId: target.projectId,
+      baseRevision: target.updatedAt.toISOString(), fingerprint: fingerprint([target.id, before, after]) };
   }
   const { name, steps, verification } = draft;
   if (new Set([...steps, verification].map(normalize)).size !== steps.length + 1 || !steps.every(grounded) || !grounded(verification)) return none;
@@ -124,10 +125,14 @@ export class SkillDraftService {
     const { projectId, signals, outcome } = review;
     const scope = projectId ? await projectScope(this.prisma, projectId) : null;
     // Read live instructions, never the turn cache or a pending upstream version.
-    const skills = shadowByScope(await this.prisma.aiSkill.findMany({
-      where: { workspaceId, kind: 'skill', enabled: true, source: 'manual', ...scopeWhere(scope), ...(!scope && { projectId: null }) },
+    const skills: Skill[] = shadowByScope(await this.prisma.aiSkill.findMany({
+      where: { workspaceId, kind: 'skill', enabled: true, source: { in: ['manual', 'generated'] }, ...scopeWhere(scope), ...(!scope && { projectId: null }) },
       select: { id: true, name: true, instructions: true, updatedAt: true, projectId: true, blueprintId: true },
     }));
+    if ('ownerId' in review.audience && review.audience.ownerId === principal.userId) {
+      const own = await this.prisma.personalSkill.findMany({ where: { workspaceId, ownerId: principal.userId } });
+      for (const row of own) skills.push({ ...row, projectId: null, blueprintId: null });
+    }
     const target = targetFor(skills, signals, evidence);
     const input = {
       evidence, outcome, steps: signals.steps, failures: signals.failures, correction: !!signals.correctionOf,

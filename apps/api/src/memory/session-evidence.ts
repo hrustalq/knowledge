@@ -3,7 +3,7 @@ import type { AiSkill } from '@prisma/client';
 import type { Principal } from '../auth/principal.js';
 
 /** forTurn already bounded and filtered these. The upstream SHA may name a pending import. */
-export function appliedSkills(skills: AiSkill[]) {
+export function appliedSkills(skills: Pick<AiSkill, 'id' | 'updatedAt' | 'projectId'>[]) {
   return skills.map(({ id, updatedAt, projectId }) => ({ id, version: updatedAt.toISOString(), projectId }));
 }
 

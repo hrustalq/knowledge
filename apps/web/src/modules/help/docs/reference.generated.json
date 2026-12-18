@@ -772,6 +772,36 @@
     },
     {
       "method": "GET",
+      "path": "/v1/ai/skill-proposals",
+      "tag": "ai",
+      "summary": "Personal and shared proposals visible to the caller",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/ai/skill-proposals/{id}",
+      "tag": "ai",
+      "summary": "Edit the proposed text and require explicit review",
+      "role": "editor",
+      "source": "skill-proposal",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ai/skill-proposals/{id}/decision",
+      "tag": "ai",
+      "summary": "Approve or reject the displayed proposal",
+      "role": "editor",
+      "source": "skill-proposal",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/ai/skills",
       "tag": "ai",
       "summary": "Skills in the workspace (viewer — the chat composer offers them)",
@@ -826,6 +856,26 @@
       "tag": "ai",
       "summary": "Make an imported skill's pending upstream text its instructions (#70)",
       "role": "admin",
+      "source": "ai-skill",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ai/skills/{id}/history",
+      "tag": "ai",
+      "summary": "Instruction revisions and the current base for rollback",
+      "role": "viewer",
+      "source": "ai-skill",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ai/skills/{id}/rollback",
+      "tag": "ai",
+      "summary": "Restore one instruction revision as a new revision",
+      "role": "editor",
       "source": "ai-skill",
       "public": false,
       "platformAdmin": false

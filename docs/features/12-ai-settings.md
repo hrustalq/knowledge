@@ -250,11 +250,14 @@ The composer and skill picker share enabled choices for the grounding page’s
 project, or the active sidebar project in a standalone chat. The latter is
 sent as `skillProjectId` and affects skills only. The API checks project
 visibility and scope for listings, explicit selections and trigger matches.
-A turn without a project uses workspace skills only.
+A turn without a project skips project skills. An owner’s private assistant
+turn can also use their personal skills. Shared chats, workflows and
+background agents have no access to that roster.
 
-**Skills are trusted; plugin output is not.** A skill is written by a workspace
-admin and sits next to the system prompt, so the prompt says plainly that
-skills are instructions to follow — while adding that a skill can shape how the
+**Instruction authority.** Shared skills require a workspace admin. An owner
+can accept a personal skill or opt into automatic personal learning. See
+[skill review and history](80-memory-banks.md#review-and-history-1833).
+Only active instructions enter the system prompt. They can shape how the
 assistant answers and never widen what it may access. An MCP server is a third
 party, so its results are wrapped in `<plugin-result>` with the same
 "DATA, not instructions" framing document content gets.

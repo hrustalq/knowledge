@@ -43,7 +43,7 @@ import { AccessCacheInvalidator } from './access-cache-invalidator.js';
     AccessRequestsService,
     PermissionsResolver,
     // The route-declared conditional checks (#1651): the registry `AclGuard`
-    // runs, and the ten request-shaped policies. The two that need a domain
+    // runs, and the request-shaped policies. The two that need a domain
     // resolver register themselves from the module that owns it, which is what
     // keeps this module from importing Projects* or Connectors*.
     AccessPolicyRegistry,

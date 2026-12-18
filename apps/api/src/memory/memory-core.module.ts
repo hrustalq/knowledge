@@ -72,6 +72,7 @@ import { MemoryUnitsService } from './memory-units.service.js';
     SkillReviewService,
   ],
   exports: [
+    SkillReviewService,
     MemoryAccessService,
     MemoryBanksService,
     MemoryConsolidationService,

@@ -18,6 +18,8 @@ export const POLICY_NAMES = [
   'project-scaffold-admin',
   'knowledge-health-admin-bulk',
   'ai-learning-activation-admin',
+  'skill-reviewer',
+  'skill-rollback',
   'project-manage',
   'document-create-under',
   'document-publish-manage',
@@ -64,7 +66,7 @@ export type AccessPolicy = (ctx: PolicyContext) => Promise<void>;
 
 /**
  * The name → rule map `AclGuard` runs (#1651). Registration is per module
- * instance: the ten request-shaped policies land here in `onModuleInit` from
+ * instance: the request-shaped policies land here in `onModuleInit` from
  * `AccessPoliciesService`, and the two policies that need a domain resolver are
  * registered by the module that owns it. `run` refuses an unregistered name
  * instead of skipping it — a route whose check silently disappeared is the

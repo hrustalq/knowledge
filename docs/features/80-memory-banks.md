@@ -130,8 +130,8 @@ A learning-only change preserves both retention scopes.
 
 - `off` is the default, including for previously configured agents. No history is backfilled.
 - `propose` permits review for a proposed change.
-- `auto` allows personal review to carry that preference. A project review
-  always uses `propose`. Both modes stop at a draft. Neither changes a live skill.
+- `auto` allows the API to activate a new personal skill or an update to
+  the same owner’s generated skill. Shared changes always require admin review.
 
 ### What gets reviewed
 
@@ -208,21 +208,64 @@ metadata supplies `agentKey`, `kind`, `sourceId`, `unitIds`, `signals`,
 Both draft actions include a `rationale`, distinct `evidenceIds` drawn from
 the supplied units and a server-generated `fingerprint`. A named or quoted
 applied skill takes priority. Otherwise the worker looks for a uniquely named
-enabled manual skill visible in the project, methodology or workspace.
+enabled manual or generated skill in scope. Only a personal review can
+consider that owner’s personal skills.
 It declines ambiguous matches and excludes styleguides and repository imports.
 Within a workspace and audience, the same normalized step sequence or target
 and edit can yield only one draft while the operation is retained. Deleting
 the operation or letting it expire removes that record.
 
-The review workflow (#1833) can consume a draft by operation ID. A target is
-a reference for comparison. A private correction stays owner-only even if
-the reference is shared. Recheck evidence, audience, policy and the base
-revision before any approval or activation. The operation itself grants no
-permission to edit a skill. No candidate enters an agent prompt, repository
-sync state or Agent Learnings.
+### Review and history (#1833)
 
-The PostgreSQL fixture in `apps/api/test/skill-review.e2e-spec.ts` covers
-replacement, reconnect, competing claims, concurrent duplicates and replay.
+The worker stages one proposal with the completed operation, in the same
+transaction. It cannot publish. The API checks eligible automatic proposals
+once per minute. A draft created under `propose` stays manual even if the
+agent later switches to `auto`. An edit also cancels automatic publication.
+
+**Audience** comes from the source bank and the server-selected target.
+A private session can never change a shared skill. If it corrects a shared
+instruction, the owner can explicitly accept the correction as a separate
+personal skill. Only the replacement text goes into that skill. The shared
+target remains a reference. A successful shared run can propose a new
+project skill or a patch to an existing project or workspace skill.
+Only a workspace admin can decide shared changes. Neither repository imports
+nor styleguides are eligible targets.
+
+**Review API** under `/v1/ai`
+
+| Request | Behaviour |
+| --- | --- |
+| `GET /skill-proposals?workspaceId=…` | Lists visible proposals, their source operation, cited unit IDs, rationale, proposed instructions, any original line and base, decision, and permission flags. An owner ID means personal, a project ID means project, and both null mean workspace. |
+| `PATCH /skill-proposals/:id` | Send `edit` and `instructions` to replace the draft text. For a patch this is the replacement for `before`. The response increments `edit`. |
+| `POST /skill-proposals/:id/decision` | Send the displayed `edit` and `decision` of `approve` or `reject`. Only one decision can win. |
+| `GET /skills/:id/history` | Returns `currentRevision`, `canRollback` and immutable instruction snapshots, newest first. |
+| `POST /skills/:id/rollback` | Send a prior `revisionId` and the displayed `currentRevision` as `baseRevision`. Appends a revision restoring that text, preserving the skill’s name, triggers, audience and enabled state. |
+
+The API checks the original user, credential, policy, source, bank and
+evidence again at activation. A changed target, missing evidence, disabled
+learning or a competing decision returns HTTP 409. Refresh before deciding.
+Reject a stale patch and obtain a fresh proposal against the new base.
+A failed automatic check leaves the proposal for review. The first accepted
+patch also snapshots any unversioned manual base. Review and rollback write
+an audit decision without instructions or evidence. Personal audit events
+omit the target ID. Shared roster changes invalidate the publishing API’s
+cache on commit. Other processes refresh within the existing 30-second TTL.
+Personal skills bypass that cache and mark the chat as private input for
+memory retention.
+
+**Retention.** Proposals and their original diffs follow the operation.
+Deleting its bank or operation, or the terminal-operation retention sweep
+(default seven days), removes the proposal. Forgetting or replacing a cited
+unit blocks activation and clears evidence links on review. The draft can
+still contain excerpts until the operation is deleted. Turning learning off
+stops new activation. Accepted instructions and revision history survive
+source expiry or deletion, so the owner or admin can roll back without the
+original evidence. History requires access to the live skill. Workspace
+teardown removes proposals, personal skills and all revisions.
+
+The PostgreSQL fixtures in `apps/api/test/skill-review.e2e-spec.ts` and
+`skill-proposals.e2e-spec.ts` cover queue recovery, deduplication, competing
+reviewers, source withdrawal, authorization, prompt visibility and rollback.
 
 ## Switching it on
 

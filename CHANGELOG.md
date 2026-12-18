@@ -31,11 +31,15 @@ in the pull request that introduces them — see
 - Workspace admins can opt agents into background skill review with
   `memoryPolicy.skillLearning`. Reviews track applied skills, corrections
   and observed outcomes. External sessions require separate CLI consent.
-  Review is off by default and leaves active skills unchanged. (#1831)
+  Review is off by default. (#1831)
 - Opted-in reviews can now draft a reusable procedure or a correction to a
   specific skill. The memory operation shows the evidence and the base
   revision for a correction. Reviews use the reflector route and share its
   rate limit. AI usage lists these calls as `skill-review`. (#1832)
+- Review, edit and decide generated skill proposals through the API. Owners
+  can opt into automatic personal updates. Shared changes require admin
+  approval. Stale proposals cannot overwrite newer instructions, and rollback
+  restores an earlier version as a new revision. (#1833)
 
 ### Fixed
 
@@ -48,6 +52,11 @@ in the pull request that introduces them — see
 
 ### Operations
 
+- Apply the skill proposal migration before updating the API and worker.
+  It adds three tables and allows generated skills alongside manual and
+  repository skills. Older images can run against the expanded schema.
+  They ignore personal skills and proposals. Previously approved shared
+  instructions remain active after an image rollback. (#1833)
 - After updating the CLI, rerun `knowledge install` in each Codex project.
   Trust the `SessionStart` and `Stop` memory hooks in `/hooks`, then run
   `knowledge doctor`.

@@ -15,7 +15,21 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Breaking
+
+- Agent run responses omit raw inputs, summaries, model names, exceptions,
+  warning text and step arguments, output and sources. Only visible page and
+  merge request subjects can be linked. (#1880)
+  **Migration:** Regenerate API clients. Read `status`, `warningCount` and the
+  timed steps. Request `findings=true` to read findings and use each finding’s
+  `runIndex` for actions. Only model and tool outcomes have a non-null `ok`.
+
 ### Added
+
+- Open a run from its launch confirmation or the Runs list. Follow attempts,
+  recoveries and incomplete calls, and choose **Show latest** for long histories.
+  Backtest reports count failed tools even when the run succeeds. Operators can
+  check reviewed search cases offline with `--agent-case`. (#1880)
 
 - The Documents graph groups connected pages and shows arrows for direct links.
   Turn on shared entities to see how each page relates to the same subject.
@@ -42,6 +56,12 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Apply the additive agent step migration before starting new workers. Old
+  images can still write rows without attempt and call IDs. Rollback needs
+  no database changes. Keep `LOG_DIR` private and shared with the worker
+  for the 30-day agent diagnostics sweep. See the [replay procedure](docs/features/20-agents.md#offline-search-cases)
+  for separate fixture permissions, approval and expiry. (#1880)
 
 - The additive chat title migration is compatible with the previous image.
   Existing chats keep their names. Each eligible new chat can use one

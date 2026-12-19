@@ -83,3 +83,50 @@ describe('run frames (#1140)', () => {
     expect(runFrameAddress({ subjectKey: 'note:n1', createdBy: 'alice' })).toEqual({ userId: 'alice' });
   });
 });
+
+describe('viewer activity (#1880)', async () => {
+  const { AgentRunsService } = await import('../src/ai/ai-agents.service.js');
+  const secret = 'SENTINEL https://private.example';
+  const date = new Date();
+  const raw = {
+    id: 'run', createdBy: 'alice', workspaceId: 'ws', agentKey: 'curator', status: 'succeeded', createdAt: date,
+    trigger: 'manual', subjectKey: 'note:private', input: { note: secret, payload: secret }, error: secret, stage: secret,
+    warnings: [secret], summary: secret, model: secret, attempt: 1,
+    findings: [{ title: secret, documentIds: ['hidden'] }, { title: 'OK', documentIds: ['visible'] }],
+  };
+  const evidence = {
+    id: 201n, kind: 'tool', attempt: 1, callId: 'local', name: secret, args: secret, output: secret,
+    sources: [{ documentId: 'hidden', title: secret }], ok: false, createdAt: date, durationMs: 42,
+  };
+  const prisma = {
+    agentRun: { findUnique: async () => raw, findMany: async ({ where }) => matches(where, raw) ? [raw] : [],
+      groupBy: async ({ where }) => matches(where, raw) ? [{ status: 'succeeded', _count: { _all: 1 } }] : [] },
+    document: { findMany: async () => [{ id: 'visible' }] },
+    agentRunStep: { findMany: async () => [evidence] },
+    aiUsage: { groupBy: async () => [] },
+  };
+  const svc = new AgentRunsService(prisma as never, { resolve: async () => null, list: async () => [] } as never,
+    {} as never, {} as never, {} as never, { scopeFor: async () => ({ denied: new Set(['hidden']) }) } as never);
+
+  it('omits sensitive text on list, detail and later steps while preserving stored evidence and original indexes', async () => {
+    const owner = person('alice');
+    const list = await svc.list('ws', {}, owner);
+    const detail = await svc.get('ws', 'run', owner);
+    const findings = await svc.get('ws', 'run', owner, true);
+    const steps = await svc.steps('ws', 'run', owner, '200');
+    expect(JSON.stringify({ list, detail, findings, steps })).not.toContain('SENTINEL');
+    expect(detail).toMatchObject({ attempt: 1, warningCount: 1, subjectKey: null, stage: null, findings: [] });
+    expect(findings.findings).toEqual([{ runIndex: 1, title: 'OK', documentIds: ['visible'] }]);
+    expect(steps.steps[0]).toMatchObject({ id: '201', name: null, ok: false, durationMs: 42, callId: 'local' });
+    expect(evidence.output).toBe(secret);
+    expect(raw.input.note).toBe(secret);
+  });
+
+  it('withholds note runs from other admins even with findings requested and a steps cursor', async () => {
+    const admin = person('root', { isAdmin: true });
+    expect(await svc.list('ws', { findings: true }, admin)).toMatchObject({ runs: [], counts: { succeeded: 0 } });
+    await expect(svc.get('ws', 'run', admin, true)).rejects.toMatchObject({ status: 404 });
+    await expect(svc.steps('ws', 'run', admin, '200')).rejects.toMatchObject({ status: 404 });
+    await expect(svc.get('different', 'run', person('alice'))).rejects.toMatchObject({ status: 404 });
+  });
+});

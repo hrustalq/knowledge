@@ -52,10 +52,9 @@ export class AgentExecutor extends AgentServices {
     // stamped with what produced it whether it succeeds or fails.
     const projectId = await this.attribute(run);
     return withAgentRun(
-      { agentKey: agent.key, agentRunId: run.id, projectId },
+      { agentKey: agent.key, agentRunId: run.id, projectId, log },
       async () => {
         try {
-          if (log) this.setRunLog(run.id, log);
           if (projectId) this.ledgerOf(run).project = { projectId, principal };
           const brief = runBrief(run.input);
           const memory = this.memory;
@@ -115,7 +114,6 @@ export class AgentExecutor extends AgentServices {
           return result;
         } finally {
           this.clearMemoryGrounding(run.id);
-          this.clearRunLog(run.id);
           await this.stamp(run, agent);
         }
       },

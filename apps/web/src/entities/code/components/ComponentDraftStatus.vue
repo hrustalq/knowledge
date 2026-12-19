@@ -22,7 +22,7 @@ const query = useQuery(
   computed(() => ({
     ...apiQueryOptions('/v1/ai/agents/runs/{id}', {
       path: { id: props.runId },
-      query: { workspaceId: getWorkspaceId() },
+      query: { workspaceId: getWorkspaceId(), findings: true },
     }),
     refetchInterval: (q: { state: { data: unknown } }) => (settled(q.state.data as AgentRunSummary | undefined) ? false : POLL_MS),
   })),
@@ -34,7 +34,7 @@ const mergeRequestId = computed(() => run.value?.findings.find((f) => f.mergeReq
 function settled(r: AgentRunSummary | undefined): boolean {
   if (!r) return false
   if (r.status === 'failed' || r.status === 'cancelled') return true
-  return r.status === 'succeeded' && (!!r.input?.publishedAt || r.findings.some((f) => f.mergeRequestId))
+  return r.status === 'succeeded' && (r.published || r.findings.some((f) => f.mergeRequestId))
 }
 </script>
 
@@ -46,7 +46,7 @@ function settled(r: AgentRunSummary | undefined): boolean {
     </RouterLink>
   </p>
   <p v-else-if="run && (run.status === 'failed' || run.status === 'cancelled')" class="text-xs text-destructive">
-    {{ run.error || t('component.draft.failed') }}
+    {{ t('component.draft.failed') }}
   </p>
   <p v-else-if="run && settled(run)" class="text-xs text-destructive">{{ t('component.draft.notOpened') }}</p>
   <p v-else class="flex items-center gap-1 text-xs text-muted-foreground" role="status">

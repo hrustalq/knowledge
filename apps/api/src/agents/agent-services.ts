@@ -1,4 +1,6 @@
-import { createHash } from 'node:crypto';
+import { currentTrace, withTrace } from '@knowledge/observability';
+import type { AgentActivityEvent } from '@knowledge/contracts/observability';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   HttpException,
   HttpStatus,
@@ -19,7 +21,6 @@ import {
   type AgentFinding,
   type AgentRunDetails,
   type AgentRunInput,
-  type AgentRunStep,
   type BuiltInAgentKey,
 } from '@knowledge/contracts';
 import { errorText } from '@knowledge/utils/error-text';
@@ -70,6 +71,7 @@ import { TrackerRegistry } from '../connectors/tracker-registry.service.js';
 import type { Principal } from '../auth/principal.js';
 import { appliedSkills } from '../memory/session-evidence.js';
 import { currentAgentRun } from '../ai/agent-run-context.js';
+export type { AgentRunLog, AgentRunStepInput } from '../ai/agent-run-context.js';
 // A value import, not `import type`: DI reads the constructor's emitted type, and a type-only
 // import emits `Object`, which `@Optional()` silently resolves to undefined (#1167).
 import { MemoryRuntimeService } from '../memory/memory-runtime.service.js';
@@ -102,26 +104,17 @@ export type AgentReporter = (update: {
   warning?: string;
 }) => Promise<void>;
 
-/** One step of a run's log (#1247), as a call reports it; the processor truncates, stamps and writes it. */
-export type AgentRunStepInput = Pick<AgentRunStep, 'kind'> &
-  Partial<Pick<AgentRunStep, 'name' | 'args' | 'output' | 'sources' | 'ok' | 'tokens' | 'durationMs'>>;
+function duringCall<T>(callId: string, fn: () => T): T {
+  const trace = currentTrace();
+  return trace ? withTrace({ ...trace, callId }, fn) : fn();
+}
 
-/**
- * A run's step log and its stop line (#1247), owned by the processor for the
- * same reason the reporter is: only it knows whether this execution still owns
- * the row. Every model and tool call of a run goes through `AgentServices.client`,
- * which asks `live` before the call and appends a step after it.
- */
-export interface AgentRunLog {
-  /** Appends one step. Never throws; one that cannot land means the run is no longer ours. */
-  step(step: AgentRunStepInput): Promise<void>;
-  /** Whether the run is still this execution's — false once a person cancelled it or the sweeper re-queued it. */
-  live(): Promise<boolean>;
-  /** Aborted once `live` has said no: a tool loop in flight stops at its next round. */
-  signal: AbortSignal;
-  /** Called only after this execution wins the guarded success write. */
-  remember?: () => void;
-  counts?: { steps: number; failures: number };
+function toolError(name: string, args: Record<string, unknown>): AgentActivityEvent['errorCode'] {
+  if (name === 'search_knowledge') {
+    if (args?.query == null) return 'missing_query';
+    if (typeof args.query !== 'string' || !args.query.trim()) return 'invalid_query';
+  }
+  return 'tool_failed';
 }
 
 /**
@@ -211,8 +204,6 @@ export class AgentServices {
   protected readonly ledgers = new Map<string, RunLedger>();
   /** In-flight runs' memory recall, by run id: asked on a run's first model call, so a runner that never calls one never recalls. */
   private readonly memoryGroundings = new Map<string, () => Promise<string>>();
-  /** In-flight runs' step logs (#1247), by run id; found through the run context, so no runner passes one. */
-  private readonly runLogs = new Map<string, AgentRunLog>();
   /**
    * The model client every runner calls (#1167): inside a run, each call's last user turn
    * carries the run's memory recall. One wrapper, so a runner — or a helper it hands this
@@ -257,34 +248,49 @@ export class AgentServices {
     this.client = {
       chat: async (call, messages, opts) => {
         const grounded = await this.withMemoryGrounding(messages);
-        const log = this.runLog();
+        const log = currentAgentRun()?.log;
         if (!log) return assistant.chat(call, grounded, opts);
         if (!(await log.live())) throw new RunStoppedError();
+        const model = { name: call.operation, callId: randomUUID(), round: 1 };
+        await log.step({ ...model, kind: 'model-start' });
+        if (log.signal.aborted) throw new RunStoppedError();
         const started = Date.now();
         try {
-          const { content, tokens } = await assistant.chatWithUsage(call, grounded, opts);
-          await log.step({ kind: 'model', name: call.operation, tokens: tokens.totalTokens, durationMs: Date.now() - started });
+          const { content, tokens } = await duringCall(model.callId, () => assistant.chatWithUsage(call, grounded, opts));
+          await log.step({ ...model, kind: 'model', tokens: tokens.totalTokens, durationMs: Date.now() - started });
           return content;
         } catch (error) {
-          await log.step({ kind: 'model', name: call.operation, ok: false, output: reasonOf(error), durationMs: Date.now() - started });
+          await log.step({ ...model, kind: 'model', ok: false, errorCode: 'model_failed', output: reasonOf(error), durationMs: Date.now() - started });
           throw error;
         }
       },
       runWithTools: async (call, messages, tools, execute, opts) => {
         const grounded = await this.withMemoryGrounding(messages);
-        const log = this.runLog();
+        const log = currentAgentRun()?.log;
         if (!log) return assistant.runWithTools(call, grounded, tools, execute, opts);
         if (!(await log.live())) throw new RunStoppedError();
-        const logged: ToolExecutor = async (name, args, callId) => {
-          if (!(await log.live())) return { content: JSON.stringify({ error: 'The run was cancelled' }), ok: false };
+        let round = 0;
+        let modelId: string | undefined;
+        let modelStart = 0;
+        const beginTool = async (name: string) => {
+          const step = { name, round, callId: randomUUID() };
+          await log.step({ ...step, kind: 'tool-start' });
+          return step;
+        };
+        const logged: ToolExecutor = async (name, args, providerId) => {
+          if (!(await log.live())) throw new RunStoppedError();
+          const step = { ...await beginTool(name), kind: 'tool' as const, args: JSON.stringify(args) };
+          if (log.signal.aborted) throw new RunStoppedError();
           const started = Date.now();
-          const step = { kind: 'tool' as const, name, args: JSON.stringify(args) };
           try {
-            const result = await execute(name, args, callId);
-            await log.step({ ...step, output: result.content, ok: result.ok ?? true, sources: pagesOf(result), durationMs: Date.now() - started });
+            const result = await duringCall(step.callId, () => execute(name, args, providerId));
+            await log.step({
+              ...step, output: result.content, ok: result.ok ?? true, sources: pagesOf(result),
+              durationMs: Date.now() - started, errorCode: result.ok === false ? toolError(name, args) : undefined,
+            });
             return result;
           } catch (error) {
-            await log.step({ ...step, output: reasonOf(error), ok: false, durationMs: Date.now() - started });
+            await log.step({ ...step, output: reasonOf(error), ok: false, errorCode: toolError(name, args), durationMs: Date.now() - started });
             throw error;
           }
         };
@@ -293,32 +299,35 @@ export class AgentServices {
           result = await assistant.runWithTools(call, grounded, tools, logged, {
             ...opts,
             signal: log.signal,
-            onRound: ({ tokens, durationMs }) =>
-              log.step({ kind: 'model', name: call.operation, tokens: tokens.totalTokens, durationMs }),
+            onRefused: async (name, args) => {
+              await log.step({ ...await beginTool(name), kind: 'tool', args, ok: false, errorCode: 'refused', durationMs: 0 });
+            },
+            onRoundStart: async (offered) => {
+              modelId = randomUUID();
+              const schemaHash = createHash('sha256').update(JSON.stringify(offered)).digest('hex');
+              await log.step({ kind: 'model-start', name: call.operation, round: ++round, callId: modelId, schemaHash });
+              if (log.signal.aborted) throw new RunStoppedError();
+              modelStart = Date.now();
+              return modelId;
+            },
+            onRound: async ({ tokens, durationMs }) => {
+              await log.step({ kind: 'model', name: call.operation, round, callId: modelId, tokens: tokens.totalTokens, durationMs });
+              modelId = undefined;
+            },
           });
         } catch (error) {
-          await log.step({ kind: 'model', name: call.operation, ok: false, output: reasonOf(error) });
+          if (modelId && !log.signal.aborted) {
+            await log.step({
+              kind: 'model', name: call.operation, round, callId: modelId, ok: false,
+              output: reasonOf(error), errorCode: 'model_failed', durationMs: Date.now() - modelStart,
+            });
+          }
           throw error;
         }
         if (result.cancelled) throw new RunStoppedError();
         return result;
       },
     };
-  }
-
-  /** Registered by the executor for a run's lifetime (#1247). */
-  setRunLog(runId: string, log: AgentRunLog): void {
-    this.runLogs.set(runId, log);
-  }
-
-  clearRunLog(runId: string): void {
-    this.runLogs.delete(runId);
-  }
-
-  /** The step log of the run this call is made in, if any. */
-  private runLog(): AgentRunLog | undefined {
-    const runId = currentAgentRun()?.agentRunId;
-    return runId ? this.runLogs.get(runId) : undefined;
   }
 
   /**
@@ -397,6 +406,9 @@ export class AgentServices {
     const ledger = this.ledgerOf(run);
     this.ledgers.delete(run.id);
     try {
+      const promptHash = promptHashOf(agent.instructions, ledger.trusted);
+      const log = currentAgentRun()?.log;
+      if (log) log.promptHash = promptHash;
       const policy = agent.memoryPolicy;
       const measure = ledger.skills?.length && policy && policy.project !== 'off' && policy.skillLearning !== 'off' &&
         !isPrivateRun(run) && await this.memory?.learningEnabled(run.workspaceId).catch(() => false);
@@ -405,7 +417,7 @@ export class AgentServices {
         data: {
           providerId: agent.config.enabled ? agent.config.providerId : null,
           model: agent.config.enabled ? agent.config.model || null : null,
-          promptHash: promptHashOf(agent.instructions, ledger.trusted),
+          promptHash,
           learningIds: ledger.learningIds,
           appliedSkills: measure ? ledger.skills : Prisma.DbNull,
         },

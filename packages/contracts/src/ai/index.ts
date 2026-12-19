@@ -3396,6 +3396,8 @@ export type AgentFindingKind = (typeof AGENT_FINDING_KINDS)[number];
  * dropped by the executor rather than shown.
  */
 export interface AgentFinding {
+  /** Original position for actions after filtering inaccessible citations. */
+  runIndex?: number;
   kind: AgentFindingKind;
   severity: 'info' | 'warning' | 'error';
   title: string;
@@ -3709,9 +3711,11 @@ export interface AgentRunSummary {
   subjectKey: string | null;
   status: AgentRunStatus;
   createdBy: string;
-  /** What the run was asked to do; null for a run that took no parameters. */
-  input: AgentRunInput | null;
-  summary: string | null;
+  /** Zero-based. Earlier attempts retain their own steps. */
+  attempt: number;
+  componentDraft: boolean;
+  published: boolean;
+  /** Populated only on explicit findings reads. */
   findings: AgentFinding[];
   findingCount: number;
   /**
@@ -3720,23 +3724,11 @@ export interface AgentRunSummary {
    * Null for any other run, and when the reader may not see the blocker.
    */
   queuedBehind: { runId: string; agentName: string } | null;
-  error: string | null;
-  /**
-   * What the run is doing now, free text from the executor (docs/features/29).
-   *
-   * Not a closed union: the stages a curator passes through are not the ones a
-   * research run passes through, and freezing them here would mean widening a
-   * contract every time an executor learns a step. The web renders it through
-   * `labelFor`, which falls back to the raw value — the `documents.category`
-   * rule.
-   */
+  /** Only recognized executor stages are public. */
   stage: string | null;
   /** 0–1 where the executor can honestly say how far in it is; null where it cannot. */
   progress: number | null;
-  /** What degraded without failing the run. Capped at MAX_RUN_WARNINGS. */
-  warnings: string[];
-  /** The model that served the run, stamped when it ends (#305); null before then and for a run with no model. */
-  model: string | null;
+  warningCount: number;
   startedAt: string | null;
   finishedAt: string | null;
   createdAt: string;
@@ -3750,26 +3742,28 @@ export interface ListAgentRunsResponse {
 }
 
 /** What one step of a run's log is (#1247). */
-export const AGENT_RUN_STEP_KINDS = ['model', 'tool', 'warning'] as const;
+export const AGENT_RUN_STEP_KINDS = [
+  'model', 'tool', 'warning', 'model-start', 'tool-start', 'claimed', 'requeued',
+  'exhausted', 'succeeded', 'failed', 'cancelled', 'truncated',
+] as const;
 export type AgentRunStepKind = (typeof AGENT_RUN_STEP_KINDS)[number];
 
-/**
- * One step of a background run (#1247), appended by the worker as it happens.
- * Text fields are truncated; `output` is a prefix of what the tool handed the
- * model, its untrusted wrapper included — render it as text, never as markup.
- */
+export const AGENT_RUN_STAGES = [
+  'candidates', 'clustering', 'comparing', 'diff', 'docs', 'facts', 'graph', 'judging',
+  'linting', 'reading', 'related', 'report', 'reviewing', 'routes', 'scanning', 'scoring',
+  'screening', 'searching', 'signals', 'snapshot', 'summarising', 'terms', 'thinking', 'topics', 'writing',
+] as const;
+
+/** Viewer activity. Raw evidence stays in storage. */
 export interface AgentRunStep {
   id: string;
   kind: AgentRunStepKind;
-  /** A model call's operation, a tool's name; null for a warning. */
+  attempt: number | null;
+  callId: string | null;
+  /** Approved built-in operation, or null for a generic label. */
   name: string | null;
-  /** A tool call's arguments as the model wrote them. */
-  args: string | null;
-  /** What the tool returned, a failed call's error, or the warning. */
-  output: string | null;
-  /** The pages a tool returned. */
-  sources: Array<{ documentId: string; title: string }>;
-  ok: boolean;
+  /** Only call outcomes have a success flag. */
+  ok: boolean | null;
   tokens: number | null;
   durationMs: number | null;
   createdAt: string;

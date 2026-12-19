@@ -1854,17 +1854,17 @@ model AgentRun {
   @@map("agent_runs")
 }
 
-/// One step of a background agent run (#1247): a model call, a tool call or a
-/// warning, appended by the worker as the run goes and read on the run page.
-/// Inserted only while the run is `running`, in one guarded statement — which
-/// is also how the worker learns the run was cancelled or handed to a retry.
-/// Readable by whoever may read the run (`mayReadRun`), never by anyone else.
+/// Internal call evidence, warnings and attempt boundaries. The API returns
+/// only allowlisted activity metadata after the run privacy check.
 model AgentRunStep {
   /// Write order, and the steps cursor.
   id          BigInt   @id @default(autoincrement())
   workspaceId String   @map("workspace_id") @db.Uuid
   runId       String   @map("run_id") @db.Uuid
-  /// 'model' | 'tool' | 'warning' — AGENT_RUN_STEP_KINDS.
+  /// Zero-based execution and locally assigned invocation. Unknown on legacy steps.
+  attempt     Int?
+  callId      String?  @map("call_id") @db.Uuid
+  /// AGENT_RUN_STEP_KINDS.
   kind        String
   /// A model call's operation, a tool's name; null for a warning.
   name        String?

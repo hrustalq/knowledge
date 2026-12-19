@@ -25,7 +25,7 @@ import {
 import { FREE_TOOLS, MAX_TOOL_RESULT_CHARS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
 import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
-import { currentTrace, emitBacktest } from '@knowledge/observability';
+import { currentTrace, emitBacktest, withTrace } from '@knowledge/observability';
 import { providerFetch } from '../ai/provider-endpoint.js';
 import { providerHeaders } from '../ai/provider-headers.js';
 
@@ -409,6 +409,8 @@ export class AssistantClient {
       jsonFinalRound?: boolean;
       /** Stops the loop before its next round or side effect — a background run that was cancelled (#1247). */
       signal?: AbortSignal;
+      onRoundStart?: (offered: ChatCompletionFunctionTool[]) => Promise<string>;
+      onRefused?: (name: string, args: string) => Promise<void>;
       /** After each model round, with what it cost — a background run's step log (#1247). */
       onRound?: (round: { tokens: AiUsageTokens; durationMs: number }) => Promise<void>;
     },
@@ -433,9 +435,14 @@ export class AssistantClient {
       {
         jsonFinalRound: opts?.jsonFinalRound,
         signal: opts?.signal,
+        onRefused: opts?.onRefused,
         complete: async (params) => {
+          const callId = await opts?.onRoundStart?.(params.tools ?? []);
+          const trace = currentTrace();
           const started = Date.now();
-          const completion = await this.create(ctx, params);
+          const completion = callId && trace
+            ? await withTrace({ ...trace, callId }, () => this.create(ctx, params))
+            : await this.create(ctx, params);
           const message = completion.choices[0]?.message;
           // No choices at all is an upstream failure, not an empty answer.
           if (!message)
@@ -552,6 +559,7 @@ export class AssistantClient {
       }>;
       jsonFinalRound?: boolean;
       signal?: AbortSignal;
+      onRefused?: (name: string, args: string) => Promise<void>;
       toolStart?: (tool: string, args: string) => Promise<void> | void;
       toolEnd?: (tool: string, ok: boolean) => Promise<void> | void;
       roundEnd?: (text: string) => void;
@@ -720,6 +728,7 @@ export class AssistantClient {
       // on which fetch happened to return first.
       for (const [at, { call, allowed, isOffered }] of planned.entries()) {
         if (signal?.aborted && !results[at]) continue;
+        if (!allowed) await loop.onRefused?.(call.name, call.arguments);
         if (!isOffered) {
           this.logger.warn(`Refused tool ${call.name}: not offered this round`);
           trace.push({

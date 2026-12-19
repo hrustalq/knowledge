@@ -1402,6 +1402,9 @@
   "AgentFinding": {
     "type": "object",
     "properties": {
+      "runIndex": {
+        "type": "number"
+      },
       "kind": {
         "$ref": "#/components/schemas/AgentFindingKind"
       },
@@ -2131,283 +2134,6 @@
       "rejected"
     ]
   },
-  "AgentRunComponent": {
-    "type": "object",
-    "properties": {
-      "name": {
-        "type": "string"
-      },
-      "paths": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      },
-      "symbols": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      },
-      "projectId": {
-        "type": "string"
-      },
-      "parentId": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "name",
-      "paths"
-    ]
-  },
-  "AgentRunEvent": {
-    "type": "object",
-    "properties": {
-      "type": {
-        "$ref": "#/components/schemas/AgentTriggerEvent"
-      },
-      "source": {
-        "type": "string"
-      },
-      "subjectId": {
-        "type": "string"
-      },
-      "documentId": {
-        "type": "string"
-      },
-      "revisionId": {
-        "type": "string"
-      },
-      "deliveryId": {
-        "type": "string"
-      },
-      "signed": {
-        "type": "string"
-      },
-      "threadId": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "type",
-      "source"
-    ]
-  },
-  "AgentRunInput": {
-    "type": "object",
-    "properties": {
-      "note": {
-        "type": "string"
-      },
-      "connectorId": {
-        "type": "string"
-      },
-      "documentIds": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      },
-      "pullRequest": {
-        "$ref": "#/components/schemas/AgentRunPullRequest"
-      },
-      "issueId": {
-        "type": "string"
-      },
-      "apiSpecDocumentId": {
-        "type": "string"
-      },
-      "apiTestSuite": {
-        "type": "object",
-        "properties": {
-          "documentId": {
-            "type": "string"
-          },
-          "entityKey": {
-            "type": "string"
-          },
-          "revisionId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "documentId",
-          "entityKey",
-          "revisionId"
-        ]
-      },
-      "apiFixtureRanking": {
-        "type": "object",
-        "properties": {
-          "documentId": {
-            "type": "string"
-          },
-          "entityKey": {
-            "type": "string"
-          },
-          "candidatesHash": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "documentId",
-          "entityKey",
-          "candidatesHash"
-        ]
-      },
-      "memo": {
-        "type": "object",
-        "properties": {
-          "memoId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "memoId"
-        ]
-      },
-      "noteAudit": {
-        "type": "object",
-        "properties": {
-          "noteId": {
-            "type": "string"
-          },
-          "projectIds": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            ],
-            "nullable": true
-          }
-        },
-        "required": [
-          "noteId"
-        ]
-      },
-      "coverage": {
-        "type": "object",
-        "properties": {
-          "windowDays": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "windowDays"
-        ]
-      },
-      "publishedAt": {
-        "type": "string"
-      },
-      "mergedAt": {
-        "type": "string"
-      },
-      "outdatedAt": {
-        "type": "string"
-      },
-      "event": {
-        "$ref": "#/components/schemas/AgentRunEvent"
-      },
-      "payload": {
-        "type": "string"
-      },
-      "component": {
-        "$ref": "#/components/schemas/AgentRunComponent"
-      },
-      "lint": {
-        "$ref": "#/components/schemas/AgentRunLint"
-      },
-      "sourceChange": {
-        "$ref": "#/components/schemas/AgentRunSourceChange"
-      }
-    }
-  },
-  "AgentRunLint": {
-    "type": "object",
-    "properties": {
-      "mergeRequestId": {
-        "type": "string"
-      },
-      "headRevisionId": {
-        "type": "string"
-      },
-      "checkId": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "mergeRequestId",
-      "headRevisionId",
-      "checkId"
-    ]
-  },
-  "AgentRunPullRequest": {
-    "type": "object",
-    "properties": {
-      "number": {
-        "type": "number"
-      },
-      "title": {
-        "type": "string"
-      },
-      "url": {
-        "type": "string"
-      },
-      "headSha": {
-        "type": "string"
-      },
-      "headRef": {
-        "type": "string",
-        "nullable": true
-      },
-      "baseRef": {
-        "type": "string",
-        "nullable": true
-      },
-      "author": {
-        "type": "string",
-        "nullable": true
-      }
-    },
-    "required": [
-      "number",
-      "title",
-      "url",
-      "headSha",
-      "headRef",
-      "baseRef",
-      "author"
-    ]
-  },
-  "AgentRunSourceChange": {
-    "type": "object",
-    "properties": {
-      "documentId": {
-        "type": "string"
-      },
-      "fromRevisionId": {
-        "type": "string"
-      },
-      "toRevisionId": {
-        "type": "string"
-      },
-      "flagged": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      }
-    },
-    "required": [
-      "documentId",
-      "fromRevisionId",
-      "toRevisionId"
-    ]
-  },
   "AgentRunStatus": {
     "type": "string",
     "enum": [
@@ -2427,38 +2153,21 @@
       "kind": {
         "$ref": "#/components/schemas/AgentRunStepKind"
       },
+      "attempt": {
+        "type": "number",
+        "nullable": true
+      },
+      "callId": {
+        "type": "string",
+        "nullable": true
+      },
       "name": {
         "type": "string",
         "nullable": true
       },
-      "args": {
-        "type": "string",
-        "nullable": true
-      },
-      "output": {
-        "type": "string",
-        "nullable": true
-      },
-      "sources": {
-        "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "documentId": {
-              "type": "string"
-            },
-            "title": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "documentId",
-            "title"
-          ]
-        }
-      },
       "ok": {
-        "type": "boolean"
+        "type": "boolean",
+        "nullable": true
       },
       "tokens": {
         "type": "number",
@@ -2475,10 +2184,9 @@
     "required": [
       "id",
       "kind",
+      "attempt",
+      "callId",
       "name",
-      "args",
-      "output",
-      "sources",
       "ok",
       "tokens",
       "durationMs",
@@ -2490,7 +2198,16 @@
     "enum": [
       "model",
       "tool",
-      "warning"
+      "warning",
+      "model-start",
+      "tool-start",
+      "claimed",
+      "requeued",
+      "exhausted",
+      "succeeded",
+      "failed",
+      "cancelled",
+      "truncated"
     ]
   },
   "AgentRunSummary": {
@@ -2525,17 +2242,14 @@
       "createdBy": {
         "type": "string"
       },
-      "input": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/AgentRunInput"
-          }
-        ],
-        "nullable": true
+      "attempt": {
+        "type": "number"
       },
-      "summary": {
-        "type": "string",
-        "nullable": true
+      "componentDraft": {
+        "type": "boolean"
+      },
+      "published": {
+        "type": "boolean"
       },
       "findings": {
         "type": "array",
@@ -2566,10 +2280,6 @@
         ],
         "nullable": true
       },
-      "error": {
-        "type": "string",
-        "nullable": true
-      },
       "stage": {
         "type": "string",
         "nullable": true
@@ -2578,15 +2288,8 @@
         "type": "number",
         "nullable": true
       },
-      "warnings": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        }
-      },
-      "model": {
-        "type": "string",
-        "nullable": true
+      "warningCount": {
+        "type": "number"
       },
       "startedAt": {
         "type": "string",
@@ -2610,16 +2313,15 @@
       "subjectKey",
       "status",
       "createdBy",
-      "input",
-      "summary",
+      "attempt",
+      "componentDraft",
+      "published",
       "findings",
       "findingCount",
       "queuedBehind",
-      "error",
       "stage",
       "progress",
-      "warnings",
-      "model",
+      "warningCount",
       "startedAt",
       "finishedAt",
       "createdAt"

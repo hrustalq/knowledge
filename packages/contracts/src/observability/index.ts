@@ -48,6 +48,8 @@ export interface TraceContext {
   jobId?: string;
   /** Set on a job whose parent request is known, so worker work joins back to the request that queued it. */
   parentTraceId?: string;
+  /** Local invocation, including nested retrievals. */
+  callId?: string;
 }
 
 // --- log record -----------------------------------------------------------
@@ -110,7 +112,7 @@ export type OpsCode = (typeof OPS_CODES)[number];
  * stdout and to Postgres: a full corpus re-index emits tens of thousands of step
  * events, which belongs in a file a harness reads, not in the transactional DB.
  */
-export const BACKTEST_EVENT_KINDS = ['http.request', 'search.executed', 'ai.call', 'ingest.step', 'collab.store'] as const;
+export const BACKTEST_EVENT_KINDS = ['http.request', 'search.executed', 'ai.call', 'agent.activity', 'ingest.step', 'collab.store'] as const;
 export type BacktestEventKind = (typeof BACKTEST_EVENT_KINDS)[number];
 
 interface BacktestEventBase extends TraceContext {
@@ -219,7 +221,28 @@ export interface CollabStoreEvent extends BacktestEventBase {
   peers: number;
 }
 
-export type BacktestEvent = HttpRequestEvent | SearchExecutedEvent | AiCallEvent | IngestStepEvent | CollabStoreEvent;
+/** Bounded operational evidence. No request, model, tool or exception text. */
+export interface AgentActivityEvent extends BacktestEventBase {
+  kind: 'agent.activity';
+  workspaceId: string;
+  runId: string;
+  attempt: number;
+  build: string;
+  phase: 'claimed' | 'requeued' | 'exhausted' | 'succeeded' | 'failed' | 'cancelled' |
+    'model-start' | 'tool-start' | 'model' | 'tool' | 'truncated';
+  operation?: string | null;
+  round?: number;
+  schemaHash?: string;
+  promptHash?: string;
+  ok?: boolean;
+  errorCode?: 'missing_query' | 'invalid_query' | 'refused' | 'tool_failed' | 'model_failed';
+  resultCount?: number;
+  calls?: number;
+  failures?: number;
+  dropped?: number;
+}
+
+export type BacktestEvent = AgentActivityEvent | HttpRequestEvent | SearchExecutedEvent | AiCallEvent | IngestStepEvent | CollabStoreEvent;
 
 // --- feedback as a backtest dataset -----------------------------------------
 //

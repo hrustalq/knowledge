@@ -557,7 +557,7 @@ function saveEdit() {
 
     <template v-else>
       <div
-        class="max-w-[42rem] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-sm whitespace-pre-wrap text-primary-foreground shadow-sm shadow-primary/20"
+        class="max-w-[min(100%,42rem)] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-sm whitespace-pre-wrap text-primary-foreground shadow-sm shadow-primary/20"
       >
         <template v-for="(part, index) in userText" :key="index">
           <RouterLink v-if="part.to" :to="part.to" class="font-medium underline underline-offset-2">{{ part.text }}</RouterLink>

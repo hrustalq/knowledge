@@ -189,6 +189,20 @@ test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([{ name: 'kn_lang', value: 'en', url: baseURL! }])
 })
 
+test('long document links wrap inside the answer even on a desktop viewport', async ({ page }) => {
+  const title = 'ADR-0024 — ' + 'Регламент согласования изменений в архитектуре платформы '.repeat(4).trim()
+  await openThread(page, RAIL_SOURCES, `[${title}](/documents/11111111-1111-4111-8111-111111110011)\n\n${'X'.repeat(180)}`)
+  const transcript = page.locator('.chat-transcript')
+  const link = transcript.getByRole('link', { name: title })
+  await expect(link).toBeVisible()
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(transcript).toHaveCSS('overflow-x', 'hidden')
+    expect(await link.evaluate(el => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight) * 1.5)).toBe(true)
+    expect(await transcript.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  }
+})
+
 test('three chips in one row, and a +2 control for the rest', async ({ page }) => {
   await openThread(page)
 

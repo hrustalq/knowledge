@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Long document titles and pasted text now wrap in assistant conversations.
+  The composer keeps Send beside the mode controls as the pane narrows.
+  Arrow keys switch modes, and oversized messages explain how to enable Send.
+  The context meter shows token counts without an approximation prefix. (#1881)
+
 - The assistant’s **Sources** panel now explains why a source can stay
   listed even when the model no longer sees its text. (#1872)
 

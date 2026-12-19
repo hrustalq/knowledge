@@ -2574,7 +2574,7 @@
     "askPlaceholderWorkspace": "Ask about anything in this workspace…",
     "modeAsk": "Ask",
     "modeAgent": "Agent",
-    "sourcesHint": "Sources and pages from this chat.",
+    "sourcesHint": "Links stay in this chat even when the model no longer sees the excerpts.",
     "noSourcesYet": "Nothing yet. Sources appear here as soon as the assistant reaches for a page.",
     "agent": {
       "search": "Search agents",

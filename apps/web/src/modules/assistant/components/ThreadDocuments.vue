@@ -28,9 +28,6 @@ const chat = computed(() => assistant.documentsTouched.filter(isChatSource))
     <!-- h-14 to land on the same divider line as the rail and the chat header. -->
     <header class="flex h-14 shrink-0 flex-col justify-center border-b px-4">
       <h2 class="text-sm font-semibold">{{ t('chat.sourcesTitle') }}</h2>
-      <p class="truncate text-caption text-muted-foreground">
-        {{ t('chat.sourcesHint') }}
-      </p>
     </header>
 
     <!-- `overflow-x-hidden` is the safety net, not the fix: every row must fit
@@ -45,6 +42,9 @@ const chat = computed(() => assistant.documentsTouched.filter(isChatSource))
       </p>
 
       <template v-else>
+        <p class="px-2 pt-1 pb-2 text-caption leading-relaxed text-muted-foreground">
+          {{ t('chat.sourcesHint') }}
+        </p>
         <!-- Group headings appear only once both groups can exist, so a thread
              that never left the workspace looks exactly as it did before. -->
         <section v-if="pages.length" class="mb-1">

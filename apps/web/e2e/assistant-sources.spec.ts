@@ -350,12 +350,16 @@ test.describe('the Источники rail', () => {
   for (const width of [1280, 1440]) {
     test(`a long title and host stay inside the rail, and the card opens beside it at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 })
+      if (width === 1440) await page.context().addCookies([{ name: 'kn_lang', value: 'ru', url: test.info().project.use.baseURL! }])
       await openThread(page, RAIL_SOURCES)
 
       const rail = page.locator('[data-rail=sources]')
       const scroller = rail.locator('.quiet-scroll')
       const rows = rail.locator('.kn-source-row')
       await expect(rows).toHaveCount(2)
+      const hint = rail.getByText(width === 1440 ? /модель уже не видит отрывки/ : /model no longer sees the excerpts/)
+      await expect(hint).toBeVisible()
+      expect(await hint.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
 
       // No horizontal scrollbar and nothing to pan: neither the scroller nor a
       // row has content wider than its own box, and the page does not grow.

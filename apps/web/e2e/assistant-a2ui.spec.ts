@@ -374,6 +374,65 @@ const review = {
   ] } }],
 }
 
+test('a card-only reply keeps its source and follow-up across chat switches and reloads', async ({ page }) => {
+  const other = { ...thread, id: '11111111-1111-4111-8111-111111110002', title: 'Other chat' }
+  const source = { documentId: '11111111-1111-4111-8111-111111110001', title: 'Launch checklist', factClass: 'explicit' }
+  const opening = { ...messages[0], content: 'Our code is Iris-731. Read the checklist and propose an update.' }
+  const card = {
+    ...messages[1], content: '', sources: [source], uiBlocks: [review],
+    toolCalls: [{ tool: 'read_document', ok: true }, { tool: 'propose_update', label: '!42', ok: true }],
+  }
+  const question = { ...actionUserMessage, content: 'What were the code, gate and request number?' }
+  const answer = { ...reply, content: 'Iris-731 !42 Cedar-58', uiBlocks: [] }
+  const requests: unknown[] = []
+  const saved: unknown[] = []
+  await page.route('**/v1/merge-requests**', route => route.fulfill({ json: { mergeRequest: mr, mergeRequests: [mr] } }))
+  await page.route('**/v1/assistant/threads**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/messages/stream')) {
+      const first = request.postDataJSON().content === opening.content
+      if (first) saved.push(opening, card)
+      else requests.push({ path, body: request.postDataJSON() })
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: `data: ${JSON.stringify({ type: 'user-message', message: first ? opening : question })}\n\n` +
+          `data: ${JSON.stringify({ type: 'done', message: first ? card : answer })}\n\n`,
+      })
+    }
+    // Every restore starts at the same saved turn, before the follow-up.
+    if (path.endsWith(THREAD_ID)) return route.fulfill({ json: { thread, messages: saved } })
+    if (path.endsWith(other.id)) return route.fulfill({ json: { thread: other, messages: [] } })
+    return route.fulfill({ json: { threads: [thread, other], nextCursor: null } })
+  })
+  await page.goto(`/assistant?thread=${THREAD_ID}`)
+  const input = page.locator('#chat-input')
+  await expect(page.getByRole('heading', { name: thread.title })).toBeVisible()
+  await page.getByRole('radio', { name: 'Agent' }).click()
+  await input.fill(opening.content)
+  await input.press('Enter')
+  for (const path of ['in place', 'switch', 'reload']) {
+    if (path === 'switch') {
+      // Fetch both chats in the browser, outside the server-rendered roster.
+      await page.getByRole('textbox', { name: /Search chats/ }).fill('a')
+      await page.getByRole('button', { name: /^Other chat/ }).click()
+      await expect(page.getByRole('heading', { name: other.title })).toBeVisible()
+      await page.getByRole('button', { name: /^Who is asking/ }).click()
+    }
+    if (path === 'reload') await page.reload()
+    await expect(page.locator('.kn-msg').filter({ hasText: opening.content })).toBeVisible()
+    await expect(page.locator('[data-rail=sources]')).toContainText(source.title)
+    await expect(page.getByRole('button', { name: /!42 Update/ })).toBeVisible()
+    await input.fill(question.content)
+    await input.press('Enter')
+    await expect(page.getByText(answer.content, { exact: true })).toBeVisible()
+  }
+  expect(requests).toEqual(Array(3).fill(requests[0]))
+  expect(requests[0]).toMatchObject({
+    path: expect.stringContaining(`/threads/${THREAD_ID}/messages/stream`), body: { content: question.content, mode: 'agent' },
+  })
+})
+
 test('a saved automatic MR lookup leaves only its normal tool receipt', async ({ page }) => {
   const turn = {
     ...messages[1],

@@ -362,7 +362,9 @@ export class AssistantClient {
         ? { response_format: { type: 'json_object' as const } }
         : {}),
     });
-    return completion.choices[0]?.message?.content ?? '';
+    const choice = completion.choices[0];
+    if (ctx.operation === 'chat-title' && choice?.finish_reason !== 'stop') return '';
+    return choice?.message?.content ?? '';
   }
 
   /** `chat`, with the tokens the call was billed for — for a caller whose own response reports them (#986). */
@@ -892,15 +894,18 @@ export class AssistantClient {
     ctx.contextMeter?.begin(messages, params.tools);
     const client = this.clientFor(ctx.config);
     const startedAt = Date.now();
-    // A skill review spends one rate-limited call. An upstream error may echo private evidence.
-    const review = ctx.operation === 'skill-review';
+    // Neither background call may retry or log an upstream echo of private input.
+    const title = ctx.operation === 'chat-title';
+    const singleAttempt = title || ctx.operation === 'skill-review';
+    const options = singleAttempt ? { maxRetries: 0 } : undefined;
+    if (title) params.max_tokens = 48;
     try {
       const completion = await client.chat.completions.create({
         model: ctx.config.model,
         temperature: ctx.config.temperature,
         ...params,
         messages,
-      }, review ? { maxRetries: 0 } : undefined);
+      }, title ? { ...options, timeout: Math.min(ctx.config.timeoutMs, 5000) } : options);
       this.bill(
         ctx,
         completion.usage
@@ -920,7 +925,8 @@ export class AssistantClient {
       );
       return completion;
     } catch (err) {
-      const failure = review ? new Error('Skill review unavailable') : err;
+      const message = title ? 'Chat title unavailable' : 'Skill review unavailable';
+      const failure = singleAttempt ? new Error(message) : err;
       this.bill(ctx, estimateFor(messages, '', params.tools), startedAt, {
         ok: false,
         error: errorText(failure),

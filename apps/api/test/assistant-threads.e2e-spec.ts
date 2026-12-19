@@ -4,7 +4,8 @@ import { AssistantThreadsService } from '../src/assistant/assistant-threads.serv
 
 describe('assistant conversation history', () => {
   const prisma = new PrismaClient();
-  const threads = new AssistantThreadsService(prisma as never, {} as never, {} as never, {} as never);
+  const publish = vi.fn();
+  const threads = new AssistantThreadsService(prisma as never, {} as never, {} as never, { publish } as never);
   const workspaceId = randomUUID();
   const owner = randomUUID();
   const list = (archived?: string) => threads.listThreads(workspaceId, owner, { archived });
@@ -13,6 +14,89 @@ describe('assistant conversation history', () => {
     await prisma.assistantMessage.deleteMany({ where: { thread: { workspaceId } } });
     await prisma.assistantThread.deleteMany({ where: { workspaceId } });
     await prisma.$disconnect();
+  });
+
+  it('keeps a rename ahead of a late opening write and restores the sanitized first request on clear', async () => {
+    const { thread } = await threads.createThread(workspaceId, owner);
+    const opening = await threads.getThreadOrThrow(thread.id);
+    await threads.appendMessage(thread.id, 'user', 'Review billing for a@example.org');
+    await threads.updateThread(thread.id, { title: 'Pinned' });
+    await threads.autoTitle(opening);
+    expect((await threads.getThreadOrThrow(thread.id)).title).toBe('Pinned');
+    await threads.appendMessage(thread.id, 'user', 'Unrelated follow-up');
+    const cleared = await threads.updateThread(thread.id, { title: null });
+    expect(cleared.thread.title).toBe('Review billing for');
+    expect(publish).toHaveBeenCalledWith({ type: 'assistant.thread.changed', workspaceId, subjectId: thread.id, userId: owner });
+    expect(JSON.stringify(publish.mock.calls)).not.toContain('example.org');
+    await threads.deleteThread(thread.id);
+  });
+
+  async function opened(question: string) {
+    const { thread } = await threads.createThread(workspaceId, owner);
+    const snapshot = await threads.getThreadOrThrow(thread.id);
+    await threads.appendMessage(thread.id, 'user', question);
+    await threads.autoTitle(snapshot);
+    return snapshot;
+  }
+
+  it('spends once across concurrent completions, past a greeting and before a change of topic', async () => {
+    const thread = await opened('Привет!');
+    const question = 'Почему произошёл сбой индексации?';
+    const suggest = vi.fn(async () => 'Причины сбоя индексации');
+    await threads.refineTitle(thread, 'Привет!', 'Здравствуйте!', suggest);
+    await threads.refineTitle(thread, question, '  ', suggest);
+    expect(suggest).not.toHaveBeenCalled();
+    await Promise.all([1, 2].map(() => threads.refineTitle(thread, question, 'Ответ', suggest)));
+    await threads.refineTitle(thread, 'Review billing changes', 'Reply', suggest);
+    expect(suggest).toHaveBeenCalledExactlyOnceWith(question);
+    expect(await threads.getThreadOrThrow(thread.id)).toMatchObject({
+      title: 'Причины сбоя индексации', titleVersion: 2, titleOrigin: 'generated',
+    });
+    const renamed = await threads.updateThread(thread.id, { title: 'Pinned' });
+    expect(renamed.thread).toMatchObject({ title: 'Pinned', titleVersion: 3 });
+    await threads.deleteThread(thread.id);
+  });
+
+  it.each(['same', 'clear', 'delete', 'failure', 'invalid'])('discards late results after %s and never retries', async action => {
+    const question = 'Check the billing API';
+    const thread = await opened(question);
+    const suggest = vi.fn(async () => {
+      if (action === 'failure') throw new Error('timeout');
+      if (action === 'invalid') return null;
+      if (action === 'delete') await threads.deleteThread(thread.id);
+      else await threads.updateThread(thread.id, { title: action === 'same' ? question : null });
+      return 'Review billing API changes';
+    });
+    const pending = threads.refineTitle(thread, question, 'Reply', suggest);
+    if (action === 'failure') await expect(pending).rejects.toThrow('timeout');
+    else await pending;
+    await threads.refineTitle(thread, 'Change the topic', 'Reply', suggest);
+    expect(suggest).toHaveBeenCalledTimes(1);
+    const saved = await prisma.assistantThread.findUnique({ where: { id: thread.id } });
+    if (action === 'delete') return expect(saved).toBeNull();
+    expect(saved?.title).toBe(question);
+    if (action === 'same' || action === 'clear') expect(saved?.titleVersion).toBe(2);
+    await threads.deleteThread(thread.id);
+  });
+
+  it('skips manual, forked and legacy chats, including a rename before completion', async () => {
+    const question = 'Review the billing API';
+    const thread = await opened(question);
+    await threads.updateThread(thread.id, { title: question });
+    const fork = await threads.forkThread(thread.id);
+    const explicit = await threads.createThread(workspaceId, owner, { title: 'My title' });
+    const legacy = await prisma.assistantThread.create({ data: { workspaceId, createdBy: owner } });
+    const suggest = vi.fn();
+    await threads.refineTitle(thread, question, 'Reply', suggest);
+    for (const id of [thread.id, fork.thread.id, explicit.thread.id, legacy.id]) {
+      const current = await threads.getThreadOrThrow(id);
+      const before = current.title;
+      await threads.autoTitle(current);
+      await threads.refineTitle(current, question, 'Reply', suggest);
+      expect((await threads.getThreadOrThrow(id)).title).toBe(before);
+      await threads.deleteThread(id);
+    }
+    expect(suggest).not.toHaveBeenCalled();
   });
 
   it('restores sources from outside the newest page and removes them on rewind', async () => {

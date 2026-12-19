@@ -15,6 +15,13 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Changed
+
+- New assistant chats start with a short, sanitized opening line and can
+  get a suggested name after the first meaningful exchange. Follow-ups keep
+  that name. Rename during a reply or clear the name to restore the opening
+  line. Other open tabs update too. (#1871)
+
 ### Fixed
 
 - Assistant chat now distinguishes the current call’s estimate from the last
@@ -25,6 +32,10 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- The additive chat title migration is compatible with the previous image.
+  Existing chats keep their names. Each eligible new chat can use one
+  additional budgeted provider call, reported as `chat-title`. (#1871)
 
 - After rollout, verify ArcadeDB’s 3,584 MiB JVM maximum, `/api/v1/ready`
   and a read-only SQL query from the API. During indexing and vector graph

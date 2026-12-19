@@ -46,6 +46,8 @@ export interface AssistantThreadSummary {
   workspaceId: string;
   documentId: string | null;
   title: string | null;
+  /** Increases even when a rename keeps the same text. */
+  titleVersion?: number;
   /** The model pinned to this thread, when the member picked one. */
   modelId: string | null;
   /** The methodology level the thread works at (#1121), a key from GET /v1/projects/{id}/levels. */
@@ -683,7 +685,7 @@ export type AssistantStreamFrame =
   /** Current round's estimate, superseded by the saved reply on completion. */
   | { type: 'context'; context: AssistantThreadContext }
   /** The user's turn, persisted, with its real id — replaces the client's optimistic copy. */
-  | { type: 'user-message'; message: AssistantMessageInfo; agentKey?: string }
+  | { type: 'user-message'; message: AssistantMessageInfo; agentKey?: string; title?: string; titleVersion?: number }
   /** Coarse phase for the status line, ahead of any token. */
   | { type: 'status'; phase: 'thinking' | 'responding' }
   /** A chunk of the current round's prose. Append verbatim; never re-order. */
@@ -1603,6 +1605,7 @@ export type AiUsageOperation =
   | 'ask'
   | 'chat'
   | 'chat-stream'
+  | 'chat-title'
   | 'review'
   | 'suggest'
   | 'glossary'

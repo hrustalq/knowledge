@@ -68180,6 +68180,7 @@
           "ask",
           "chat",
           "chat-stream",
+          "chat-title",
           "review",
           "suggest",
           "glossary",
@@ -71586,6 +71587,9 @@
           "title": {
             "type": "string",
             "nullable": true
+          },
+          "titleVersion": {
+            "type": "number"
           },
           "modelId": {
             "type": "string",

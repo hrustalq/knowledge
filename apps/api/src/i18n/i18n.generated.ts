@@ -380,6 +380,7 @@ export type I18nTranslations = {
         };
     };
     "assistant": {
+        "newChat": string;
         "disabled": string;
         "forkTitle": string;
         "note": {

@@ -32,7 +32,7 @@ function rename(thread: AssistantThreadSummary) {
   renaming.value = thread
   // Seeded with what the row currently reads, so renaming an auto-named chat
   // starts from that name instead of an empty field.
-  renameDraft.value = thread.title ?? threadLabel(thread, '')
+  renameDraft.value = thread.title ?? ''
 }
 
 function remove(thread: AssistantThreadSummary) {
@@ -80,7 +80,7 @@ defineExpose({ rename, remove })
           {{ t('chat.renameHint') }}
         </DialogDescription>
       </DialogHeader>
-      <Input v-model="renameDraft" :placeholder="t('chat.chatName')" autofocus @keyup.enter="confirmRename" />
+      <Input v-model="renameDraft" :aria-label="t('chat.chatName')" :placeholder="t('chat.chatName')" maxlength="300" autofocus @keyup.enter="confirmRename" />
       <DialogFooter>
         <Button variant="ghost" @click="renaming = null">{{ t('common.cancel') }}</Button>
         <Button :disabled="busy" @click="confirmRename">{{ busy ? t('common.saving') : t('common.save') }}</Button>

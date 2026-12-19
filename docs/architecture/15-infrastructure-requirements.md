@@ -149,10 +149,11 @@ this document, and none of the compose files declares a memory limit in dev.
 | Default + `gotenberg` | +1–2 GiB (estimate) | Chromium peaks per conversion; `EXPORT_CONCURRENCY` defaults to 2. |
 | `mailpit`, `keycloak`, `searxng` | +0.5–1 GiB (estimate) | Mailpit is tiny; Keycloak's JVM is the largest of the three. |
 
-Production caps ArcadeDB's heap at 3 GiB (`JAVA_OPTS -Xms512m -Xmx3g` in
-`docker-compose.prod.yml`, after a 2 GiB heap OOM-killed the process when the
-Chunk graph grew); **dev does not**, which is the single most likely cause of a
-laptop feeling short of memory under `make dev`.
+Production Compose caps ArcadeDB's heap at 3.5 GiB (`-Xms512m -Xmx3584m`).
+ArcadeDB exhausted a 3 GiB heap during rollout. The extra 512 MiB leaves
+more room for vector graph rebuilds. Check available memory and swap in the
+shared Docker VM under indexing load. Development Compose leaves the heap
+uncapped, which can put pressure on laptop memory under `make dev`.
 
 ### 3.4 Ports
 
@@ -648,7 +649,7 @@ those are the five things to put in a backup today.
 
 | File | Facts taken from it |
 | --- | --- |
-| [`docker-compose.prod.yml`](../../docker-compose.prod.yml) | The production service list, image pins and digests, `COMPOSE_PROFILES` behaviour, JVM flags (`-Xmx3g` ArcadeDB with the 256 MB HTTP body cap, `-Xms512m -Xmx512m` OpenSearch, 1,536m container cap), Gotenberg's ~2.5 GB image and Chromium allow-list, the worker's BullMQ healthcheck, `init: true`, no host bindings for datastores, the Worker → Funnel → Caddy `127.0.0.1:8088` edge, and the nine named volumes. |
+| [`docker-compose.prod.yml`](../../docker-compose.prod.yml) | The production service list, image pins and digests, `COMPOSE_PROFILES` behaviour, JVM flags (`-Xmx3584m` ArcadeDB with the 256 MB HTTP body cap, `-Xms512m -Xmx512m` OpenSearch, 1,536m container cap), Gotenberg's ~2.5 GB image and Chromium allow-list, the worker's BullMQ healthcheck, `init: true`, no host bindings for datastores, the Worker → Funnel → Caddy `127.0.0.1:8088` edge, and the nine named volumes. |
 | [`docker-compose.yml`](../../docker-compose.yml) | The shared service definitions: images, volumes, healthchecks, the optional profiles (opensearch, searxng, mailpit, keycloak, gotenberg, learner); no datastore host bindings since #1705 (mailpit, keycloak and gotenberg still publish their own). |
 | [`docker-compose.dev.yml`](../../docker-compose.dev.yml) | The dev-only overlay: the host bindings it adds, on loopback (postgres 5432, redis 6379, minio 9000/9001, arcadedb 2480/2424, opensearch 9200, searxng 8888→8080). |
 | [`Caddyfile`](../../Caddyfile) | Routes (`/api/*` strip, `/.well-known/oauth-*`, `/<bucket>/*` → MinIO with the signed Host, `/git/*`, `/admin/*`, SSR fallback), `auto_https off`, plain HTTP `:80`, and the `EDGE_SECRET` header-trust block. |

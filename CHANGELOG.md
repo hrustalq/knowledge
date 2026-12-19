@@ -21,6 +21,16 @@ in the pull request that introduces them — see
   completed call. The meter keeps the estimate label when the provider omits
   usage and shows the saved count again as soon as you press Stop. (#1873)
 
+- Production rollouts now preserve ArcadeDB’s 3.5 GiB heap limit. At 3 GiB,
+  ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
+
+### Operations
+
+- After rollout, verify ArcadeDB’s 3,584 MiB JVM maximum, `/api/v1/ready`
+  and a read-only SQL query from the API. During indexing and vector graph
+  rebuilds, record peak heap, available VM memory and swap. Watch for heap
+  errors, restarts and pressure on other services.
+
 ## [0.75.0] — 2026-12-19
 
 ### Added

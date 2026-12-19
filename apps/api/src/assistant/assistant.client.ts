@@ -12,6 +12,7 @@ import type {
 } from 'openai/resources/chat/completions';
 import type { AssistantToolCall, AiDiscoveredModel, AiUsageOperation } from '@knowledge/contracts';
 import { estimatePrompt, type ContextMeter } from './context-meter.js';
+import { ReasoningStream } from './reasoning-stream.js';
 import { parseModelList } from './model-list.js';
 import { errorText } from '@knowledge/utils/error-text';
 import type { ResolvedAiConfig } from '../ai/ai-config.service.js';
@@ -21,7 +22,7 @@ import {
   type AiUsageRecordInput,
   type AiUsageTokens,
 } from '../ai/ai-usage.service.js';
-import { FREE_TOOLS, MAX_TOOL_RESULT_CHARS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS } from './assistant-tool-types.js';
+import { FREE_TOOLS, MAX_TOOL_RESULT_CHARS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
 import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { currentTrace, emitBacktest } from '@knowledge/observability';
@@ -73,6 +74,12 @@ export function withLocaleDirective(
       ? { ...m, content: `${system.content as string}\n\n${directive}` }
       : m,
   );
+}
+
+// The model and executor need the original arguments. The live and saved
+// tool traces do not need a copy of a web query or an outbound URL.
+function traceArguments(call: { name: string; arguments: string }): string {
+  return WEB_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
 }
 
 /** How many distinct provider configurations keep a live SDK instance. */
@@ -486,6 +493,7 @@ export class AssistantClient {
     tools: ChatCompletionFunctionTool[],
     execute: ToolExecutor,
     on: {
+      summary?: (text: string) => void;
       delta: (text: string) => void;
       toolStart: (tool: string, args: string) => Promise<void> | void;
       toolEnd: (tool: string, ok: boolean) => Promise<void> | void;
@@ -509,11 +517,12 @@ export class AssistantClient {
     trace: AssistantToolCall[];
     cancelled: boolean;
   }> {
+    const reasoning = on.summary ? new ReasoningStream(on.summary) : undefined;
     return this.toolLoop(ctx, messages, tools, execute, {
       ...on,
       signal,
       complete: (params) =>
-        this.createStream(ctx, params, on.delta, signal, on.toolArgs),
+        this.createStream(ctx, params, on.delta, signal, on.toolArgs, reasoning),
     });
   }
 
@@ -650,7 +659,7 @@ export class AssistantClient {
         call: { id: string; name: string; arguments: string },
         at: number,
       ): Promise<void> => {
-        await loop.toolStart?.(call.name, call.arguments.slice(0, 500));
+        await loop.toolStart?.(call.name, traceArguments(call));
         let args: Record<string, unknown> = {};
         try {
           args = JSON.parse(call.arguments || '{}') as Record<string, unknown>;
@@ -713,7 +722,7 @@ export class AssistantClient {
           this.logger.warn(`Refused tool ${call.name}: not offered this round`);
           trace.push({
             tool: call.name,
-            arguments: call.arguments.slice(0, 500),
+            arguments: traceArguments(call),
             ok: false,
           });
           convo.push({
@@ -739,7 +748,7 @@ export class AssistantClient {
         }
         trace.push({
           tool: call.name,
-          arguments: call.arguments.slice(0, 500),
+          arguments: traceArguments(call),
           ok: result.ok ?? true,
           // The target, when the executor could name one (#1598). Omitted
           // rather than set to `undefined`: a persisted row then simply has
@@ -763,10 +772,7 @@ export class AssistantClient {
    */
   private async createStream(
     ctx: AiCallContext,
-    params: Omit<
-      OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
-      'model' | 'temperature' | 'stream'
-    >,
+    params: { messages: ChatCompletionMessageParam[]; tools?: ChatCompletionFunctionTool[] },
     onDelta: (text: string) => void,
     signal?: AbortSignal,
     onToolArgs?: (call: {
@@ -774,6 +780,7 @@ export class AssistantClient {
       name: string;
       arguments: string;
     }) => void,
+    reasoning?: ReasoningStream,
   ): Promise<{
     content: string;
     toolCalls: Array<{ id: string; name: string; arguments: string }>;
@@ -791,19 +798,21 @@ export class AssistantClient {
       { id: string; name: string; arguments: string }
     >();
     try {
-      const stream = await client.chat.completions.create(
-        {
-          model: ctx.config.model,
-          temperature: ctx.config.temperature,
-          stream: true,
-          // Feature 12: without this the stream carries no usage block at all
-          // and every streamed turn would be invisible to token accounting.
-          stream_options: { include_usage: true },
-          ...params,
-          messages,
-        },
-        signal ? { signal } : undefined,
-      );
+      const stream = reasoning
+        ? reasoning.read(client, ctx.config.model, messages, params.tools, signal)
+        : await client.chat.completions.create(
+            {
+              model: ctx.config.model,
+              temperature: ctx.config.temperature,
+              stream: true,
+              // Feature 12: without this the stream carries no usage block at all
+              // and every streamed turn would be invisible to token accounting.
+              stream_options: { include_usage: true },
+              ...params,
+              messages,
+            },
+            signal ? { signal } : undefined,
+          );
       for await (const chunk of stream) {
         // The usage-bearing chunk arrives last and has no choices.
         if (chunk.usage) reported = fromUsage(chunk.usage);
@@ -839,19 +848,20 @@ export class AssistantClient {
       // that point is still real, and the caller decides what to keep. Either
       // way the tokens were spent upstream, so the call is still recorded.
       const cancelled = signal?.aborted === true;
+      // Provider exceptions can quote the original request or private continuation state.
+      const failure = reasoning ? new ServiceUnavailableException(t('error.assistant.upstreamError')) : err;
       this.bill(
         ctx,
         reported ?? estimateFor(messages, content, params.tools, [...partial.values()]),
         startedAt,
         {
           ok: cancelled,
-          error: cancelled
-            ? 'cancelled by client'
-            : errorText(err),
+          error: cancelled ? 'cancelled by client' : errorText(failure),
           toolCallCount: partial.size,
         },
       );
       if (cancelled) return { content, toolCalls: [], cancelled: true };
+      if (reasoning) throw failure;
       throw this.upstreamError(err);
     }
     // Same id fallback the argument stream used, so a preview and its execution agree.

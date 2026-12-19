@@ -13,6 +13,53 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [0.75.0] — 2026-12-19
+
+### Added
+
+- Built-in agents have distinct icons in settings, runs and assistant chat.
+  Each new reply identifies the agent that answered, including after a handoff.
+  The picker and `#` menu only offer agents that can chat in the selected mode.
+  The built-in methodology agents now have English and Russian labels.
+
+- In private assistant chat, choose **Reason more for this reply** on direct
+  OpenAI GPT-5.4 and GPT-5.4 mini connections. Expand the provider’s summary
+  separately from tool activity when one is available. The option resets
+  after sending and the summary stays out of saved history. Extra reasoning
+  can increase response time and token costs. (#1884)
+
+### Fixed
+
+- Assistant chat now shows waiting, writing and tool progress in the selected
+  language, including screen reader announcements and saved tool labels. (#1868)
+
+- Long document titles and pasted text now wrap in assistant conversations.
+  The composer keeps Send beside the mode controls as the pane narrows.
+  Arrow keys switch modes, and oversized messages explain how to enable Send.
+  The context meter shows token counts without an approximation prefix. (#1881)
+
+- The assistant’s **Sources** panel now explains why a source can stay
+  listed even when the model no longer sees its text. (#1872)
+
+- **Apply documents** finds symbol-only titles such as `🔭` and `---`.
+  The `$` shortcut accepts titles like `2026 Roadmap` and leaves prices like
+  `$42` as text. Chat pickers and search tools show the project and readable
+  parent path for duplicate titles. Assistant and MCP search limits now count
+  pages, so repeated passages cannot crowd out another exact match. (#1858)
+
+- Assistant web search filters known adult sites and off-topic results before
+  showing them in chat. **Found in search** now distinguishes a search hit
+  from a page the assistant read. **Cited** marks sources used in the answer.
+  A failed fetch or blocked redirect no longer counts as a read. (#1854)
+
+- Assistant replies now hide the writing indicator and last tool chip as soon
+  as answer text appears. You can still expand the steps while reading. (#1852)
+
+### Operations
+
+- After deployment, [verify the running search image](docs/features/25-web-research.md#verify-the-search-image-after-deployment)
+  against the pinned SearXNG digest. (#1854)
+
 ## [0.74.0] — 2026-12-18
 
 ### Breaking
@@ -9654,7 +9701,8 @@ it.
   Caddy, `prisma migrate deploy` on rollout, health gating on loopback and on the
   public endpoint.
 
-[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.74.0...HEAD
+[unreleased]: https://github.com/hrustalq/knowledge/compare/v0.75.0...HEAD
+[0.75.0]: https://github.com/hrustalq/knowledge/compare/v0.74.0...v0.75.0
 [0.74.0]: https://github.com/hrustalq/knowledge/compare/v0.73.0...v0.74.0
 [0.73.0]: https://github.com/hrustalq/knowledge/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/hrustalq/knowledge/compare/v0.71.0...v0.72.0

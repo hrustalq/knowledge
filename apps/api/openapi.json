@@ -20629,11 +20629,13 @@
             "name": "scope",
             "required": false,
             "in": "query",
-            "description": "offered (the default): the agents the composer offers. all: every agent, to name one wherever its key appears.",
+            "description": "Use ask or agent for chat, offered (default) for interactive mentions, or all for display names.",
             "schema": {
               "enum": [
                 "offered",
-                "all"
+                "all",
+                "ask",
+                "agent"
               ],
               "type": "string"
             }
@@ -53718,7 +53720,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.73.0",
+    "version": "0.74.0",
     "contact": {}
   },
   "tags": [],
@@ -56973,6 +56975,10 @@
       "PostAssistantMessageDto": {
         "type": "object",
         "properties": {
+          "reasoning": {
+            "type": "boolean",
+            "description": "Request extra reasoning for this streamed private reply on supported models."
+          },
           "content": {
             "type": "string",
             "example": "Draft a short onboarding page for new hires",
@@ -67269,6 +67275,9 @@
       "AiModelChoice": {
         "type": "object",
         "properties": {
+          "reasoning": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -71172,6 +71181,9 @@
       "AssistantMessageInfo": {
         "type": "object",
         "properties": {
+          "agentKey": {
+            "type": "string"
+          },
           "authorId": {
             "type": "string",
             "nullable": true
@@ -71678,6 +71690,16 @@
           },
           "snippet": {
             "type": "string"
+          },
+          "retrieval": {
+            "type": "string",
+            "enum": [
+              "search",
+              "read"
+            ]
+          },
+          "cited": {
+            "type": "boolean"
           },
           "fetchedAt": {
             "type": "string"
@@ -82935,6 +82957,9 @@
       "ListAiModelChoicesResponse": {
         "type": "object",
         "properties": {
+          "defaultReasoning": {
+            "type": "boolean"
+          },
           "models": {
             "type": "array",
             "items": {

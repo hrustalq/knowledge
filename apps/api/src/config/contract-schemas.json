@@ -3181,6 +3181,9 @@
   "AiModelChoice": {
     "type": "object",
     "properties": {
+      "reasoning": {
+        "type": "boolean"
+      },
       "id": {
         "type": "string"
       },
@@ -7084,6 +7087,9 @@
   "AssistantMessageInfo": {
     "type": "object",
     "properties": {
+      "agentKey": {
+        "type": "string"
+      },
       "authorId": {
         "type": "string",
         "nullable": true
@@ -7590,6 +7596,16 @@
       },
       "snippet": {
         "type": "string"
+      },
+      "retrieval": {
+        "type": "string",
+        "enum": [
+          "search",
+          "read"
+        ]
+      },
+      "cited": {
+        "type": "boolean"
       },
       "fetchedAt": {
         "type": "string"
@@ -18847,6 +18863,9 @@
   "ListAiModelChoicesResponse": {
     "type": "object",
     "properties": {
+      "defaultReasoning": {
+        "type": "boolean"
+      },
       "models": {
         "type": "array",
         "items": {

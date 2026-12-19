@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { CONTEXT_BUDGET, ANSWER_FEEDBACK_REASONS, ANSWER_RATINGS, KNOWLEDGE_ISSUE_DETAIL_MAX_CHARS, KNOWLEDGE_ISSUE_EVIDENCE_ITEM_MAX_CHARS, KNOWLEDGE_ISSUE_EVIDENCE_MAX, KNOWLEDGE_ISSUE_KINDS, KNOWLEDGE_ISSUE_SUGGESTION_MAX_CHARS, ANALYTICS_MAX_DAYS } from '@knowledge/contracts';
-import { firstPerPage } from '../../search/ranking.js';
 import { currentTrace, newTraceId } from '@knowledge/observability';
 import { MCP_AS_OF, MCP_KNOWN_AT } from '../mcp-tools.js';
 import { SEARCH_QUERY_RULE } from '../../assistant/assistant-tool-types.js';
@@ -26,7 +25,7 @@ export function registerSearchTools(ctx: McpToolContext): void {
       inputSchema: {
         workspaceId: z.string().uuid(),
         query: z.string().min(1).describe(SEARCH_QUERY_RULE),
-        limit: z.number().int().min(1).max(100).optional().describe('Max hits before one-per-page (default 8)'),
+        limit: z.number().int().min(1).max(100).optional().describe('Max distinct pages, one best passage per page (default 8)'),
         projectIds: z
           .array(z.string().uuid())
           .max(20)
@@ -57,6 +56,7 @@ export function registerSearchTools(ctx: McpToolContext): void {
           workspaceId,
           query,
           preferExactTitle: true,
+          groupBy: 'page',
           limit: limit ?? 8,
           ...(asOf ? { asOf } : {}),
           ...(knownAt ? { knownAt } : {}),
@@ -65,13 +65,15 @@ export function registerSearchTools(ctx: McpToolContext): void {
         scope,
         caller,
       );
-      // One batched read for the whole hit list (docs/features/38), and the
-      // trace id of this call so an agent can quote it back to
-      // knowledge_feedback.
+      // Never describe a historical hit with today's project or parent path.
+      const [hits, trails] = await Promise.all([
+        svc.provenance.decorateResults(workspaceId, res.results),
+        res.resolvedAsOf ? undefined : svc.documents.breadcrumbsFor(scope, res.results.map(r => r.documentId), { includeProject: true }),
+      ]);
       return pageJson('knowledge_search', {
         ...res,
-        // One entry per page (#416): an agent pays for every repeated chunk.
-        results: await svc.provenance.decorateResults(workspaceId, firstPerPage(res.results)),
+        // The highlighted snippet is for the web search widget only.
+        results: hits.map(({ snippetParts: _parts, ...hit }) => ({ ...hit, breadcrumb: trails?.get(hit.documentId) })),
         traceId: currentTrace()?.traceId ?? newTraceId(),
       });
     },

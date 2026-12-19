@@ -77,6 +77,36 @@ instruction }` → `{ enabled, suggestion }` (outline, continuation,
   Suggest appends the model's text below the cursor. Disabled-provider state
   shows a hint about `ASSISTANT_PROVIDER`.
 
+## Extra reasoning for one reply
+
+In a private chat, choose **Reason more for this reply** beside the model
+picker before sending. The option resets on send, model change or leaving
+the conversation. It can take longer and use more billable output tokens.
+Open **Reasoning summary** to follow the provider’s progress separately
+from search and other tools. If the provider sends only an answer, the
+section stays hidden.
+
+The first supported connection is `openai-compatible` at
+`https://api.openai.com/v1` with `gpt-5.4` or `gpt-5.4-mini`. The model
+choices endpoint advertises `reasoning` on each choice and
+`defaultReasoning` for the workspace chat route. The server checks the
+actual agent, provider and thread again. A stale selection or shared
+thread gets ordinary chat and a `reasoning-unavailable` frame.
+
+Only an opted-in `POST /v1/assistant/threads/:id/messages/stream` with
+`reasoning: true` uses OpenAI Responses. It requests medium effort, automatic
+summaries and up to 16,384 output tokens per call with `store: false`.
+[Provider summary parts](../architecture/18-reasoning-summaries.md) arrive
+as separate `reasoning-summary` frames after screening, up to 8,000 characters
+per reply. Encrypted tool continuation stays in memory for that turn. The
+answer, sources, tools, Stop and usage accounting follow the normal paths.
+
+Switching back to a running chat restores its live summary in this tab.
+Stop discards it. After completion, leaving the view or reloading drops it.
+Other tabs and readers of a shared chat see only the saved conversation.
+If a request fails, check for completed actions before retrying with the
+option off.
+
 ## Proposing changes in Assistant Chat
 
 In Agent mode, an editor can ask for one merge request covering related edits
@@ -120,6 +150,16 @@ checks or discussion. Both actions require a person's click.
 
 ## Slash commands in the composer
 
+The agent picker, level defaults and `#` menu use the same chat roster.
+Ask offers Researcher and enabled read-only workspace agents. Agent mode
+also offers Author and agents that use write tools. A workspace that disables
+Agent mode gets the Ask roster. Specialists for reviews, wizards, workflows
+and background runs stay on their own surfaces.
+
+The composer shows the selected agent’s icon. Each live and saved reply
+shows the agent the server actually resolved, including after Auto routing
+or a handoff. Older replies without an agent key use the generic bot icon.
+
 The agent picker searches names, keys and descriptions. Results scroll
 below the search field. In a narrow pane the agent picker and Ask/Agent
 switch show icons only. Voice input sits beside Send. The browser remembers
@@ -156,8 +196,8 @@ action as the reply’s bookmark button.
   (`ComposerCommandMenu.vue`) only reads the draft and emits; `ChatComposer`
   applies through the same refs and store actions as the pickers.
 - **A command is offered exactly when its control is**: `/agent` to editors,
-  `/model` when the model picker shows, `/agent-key` when the workspace has its
-  own agents, `/skill` when it has enabled skills, `/capture` to editors when the
+  `/model` when the model picker shows, `/agent-key` when the mode has
+  chat agents, `/skill` when it has enabled skills, `/capture` to editors when the
   latest reply cites a page and is not saved yet.
 - **Plain text stays editable.** `composerState` in `model/slash-commands.ts`
   leaves prices, Markdown headings, issue numbers and multiline drafts alone.
@@ -290,6 +330,32 @@ Chat history, excerpts and references share a 60,000-character ceiling.
 The extra allowance shrinks for small windows and large current prompts.
 Handoffs carry their own references. Structured answers and external chat
 bots skip the extra history and page lookup.
+
+### Investigating a missing fact
+
+The **Sources** panel lists references saved across the chat. A link can
+remain there after its excerpt drops out of the next request. The token
+meter measures usage and cannot tell you whether a specific fact was sent.
+
+Reproduce with invented facts in a test workspace. Keep the model, agent,
+project and permissions fixed. Ask the same follow-up from the same saved
+turn in place, after switching chats and back, and after a reload. Find
+the first point where the fact goes missing.
+
+1. **Save.** Check the stored user text, page reference and successful
+   write’s MR number. A review card can have empty reply text.
+2. **Restore.** Compare the thread response and the visible conversation.
+   Load older pages before calling a message missing. Check `earlierSources`
+   for references outside the first page.
+3. **Request.** Inspect the test provider’s input. Check history limits,
+   clipping, excerpt age and current page access. A title alone carries
+   no page text. Raw tool results and proposal arguments expire each turn.
+4. **Answer.** If the request contains the fact, check the provider’s
+   answer separately, then compare it with the displayed reply.
+
+In public reports, give the navigation steps, synthetic expectations and
+first failing check. Keep private conversations, prompts, tool data and
+screenshots of real chats out of the report.
 
 ## Future work
 

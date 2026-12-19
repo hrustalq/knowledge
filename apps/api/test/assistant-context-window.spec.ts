@@ -103,12 +103,14 @@ describe('AssistantThreadsService.threadContext', () => {
     const snapshot = { model: 'agent', limitTokens: 200, usedTokens: 100, estimated: false };
     const active = { id: 't1', workspaceId: 'w1', modelId: null as string | null, createdAt: new Date(), updatedAt: new Date() };
     const messages = [
-      { id: 'reply', role: 'assistant', contextUsage: { ...snapshot, pin: null }, createdAt: new Date() },
+      { id: 'reply', role: 'assistant', contextUsage: { ...snapshot, pin: null, agentKey: 'researcher' }, createdAt: new Date() },
       { id: 'user', role: 'user', createdAt: new Date() },
     ];
     Object.assign(svc, { getThreadOrThrow: async () => active });
     Object.assign(prisma, { assistantMessage: { findMany: async () => messages } });
-    expect((await svc.getThread('t1')).context).toEqual(snapshot);
+    const detail = await svc.getThread('t1');
+    expect(detail.messages.find(m => m.id === 'reply')?.agentKey).toBe('researcher');
+    expect(detail.context).toEqual(snapshot);
     active.modelId = 'new-id';
     expect((await svc.getThread('t1')).context).toEqual({
       ...snapshot, model: 'new', measuredModel: 'agent', limitTokens: 80,

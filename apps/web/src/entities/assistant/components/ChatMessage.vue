@@ -8,11 +8,12 @@
 // page with a marker in the left gutter instead. Wrapping that in a tinted
 // bubble would fight every block inside it, and a knowledge base's answers
 // deserve to look like the knowledge base.
+import ReplyAvatar from './ReplyAvatar.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { useRouter } from 'vue-router'
-import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, GitFork, Pencil, RotateCcw, Sparkles, X } from 'lucide-vue-next'
+import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, GitFork, Pencil, RotateCcw, X } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantMessageInfo, AssistantToolCall, AssistantUiBlock } from '@knowledge/contracts'
 import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui'
 import { mergeRequestReferences, assistantSourceHref, assistantSourceKey, isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
@@ -25,7 +26,7 @@ import AssistantPrompt from './AssistantPrompt.vue'
 import AnswerConfidence from './AnswerConfidence.vue'
 import AnswerFeedback from './AnswerFeedback.vue'
 import SourceChip from './SourceChip.vue'
-import { toolVocabulary } from '../model/tool-vocabulary'
+import { finishedToolKey, toolVocabulary } from '../model/tool-vocabulary'
 import { sourceOverflow } from '../model/source-overflow'
 import { toolOverflow } from '../model/tool-overflow'
 import {
@@ -396,9 +397,9 @@ const answerWords = computed(() => {
  * rather than did, and a failed one says so instead of claiming it did.
  */
 function toolDone(tool: string, ok: boolean): string {
-  const v = toolVocabulary(tool)
-  if (!ok && v.failed) return t(v.failed)
-  return t(asks.value && v.asked ? v.asked : v.done)
+  const verb = t(finishedToolKey(tool, ok, asks.value))
+  const identifier = toolVocabulary(tool).identifier
+  return identifier ? `${verb} · ${identifier}` : verb
 }
 
 /**
@@ -559,7 +560,7 @@ function saveEdit() {
 
     <template v-else>
       <div
-        class="max-w-[42rem] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-sm whitespace-pre-wrap text-primary-foreground shadow-sm shadow-primary/20"
+        class="max-w-[min(100%,42rem)] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-sm whitespace-pre-wrap text-primary-foreground shadow-sm shadow-primary/20"
       >
         <template v-for="(part, index) in userText" :key="index">
           <RouterLink v-if="part.to" :to="part.to" class="font-medium underline underline-offset-2">{{ part.text }}</RouterLink>
@@ -590,12 +591,7 @@ function saveEdit() {
   </article>
 
   <article v-else class="kn-msg flex gap-3">
-    <span
-      class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15"
-      aria-hidden="true"
-    >
-      <Sparkles class="size-3.5" />
-    </span>
+    <ReplyAvatar :agent-key="message.agentKey" />
 
     <div class="min-w-0 flex-1 space-y-3">
       <MarkdownView

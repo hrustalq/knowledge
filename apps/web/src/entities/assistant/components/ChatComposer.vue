@@ -24,7 +24,7 @@ import { useAuthStore } from '@/stores/auth'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { CircleHelp, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
-import type { AssistantChatAttachment } from '@knowledge/contracts'
+import type { AiAgentChoice, AssistantChatAttachment, ListAiAgentChoicesResponse } from '@knowledge/contracts'
 import { ASSISTANT_MESSAGE_MAX_CHARS } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
 import { Button } from '@knowledge/ui/button'
@@ -70,6 +70,7 @@ const emit = defineEmits<{
 }>()
 
 defineExpose({
+  selectedAgent: computed(() => agentKey.value || defaultAgent.value?.key),
   // preventScroll: the composer is already in view, and letting focus scroll
   // the page would move the transcript at the exact moment a turn ends.
   focus: () => inputEl.value?.focus({ preventScroll: true }),
@@ -121,6 +122,34 @@ watch(skills, (available) => {
 const contextUsage = computed(() => assistant.live?.context ?? assistant.context)
 const level = ref<string | null>(null)
 const levelPicker = ref<InstanceType<typeof LevelPicker> | null>(null)
+
+// One mode-specific roster for the toolbar, level defaults and # commands.
+const agentsQuery = useQuery(computed(() =>
+  apiQueryOptions('/v1/ai/agents/choices', { query: { workspaceId: getWorkspaceId(), scope: mode.value } }),
+))
+const agents = computed(() => (agentsQuery.data.value as ListAiAgentChoicesResponse | undefined)?.agents ?? [])
+const defaultAgent = computed(() => {
+  if (levelPicker.value?.levelAgent) return levelPicker.value.levelAgent
+  const author = mode.value === 'agent' && agents.value.find(a => a.key === 'author')
+  return author || agents.value.find(a => a.key === 'researcher')
+})
+const agentOptions = computed<AiAgentChoice[]>(() => {
+  if (!agents.value.length) return []
+  const level = levelPicker.value?.levelAgent
+  return [
+    {
+      key: '',
+      name: t('chat.agent.default'),
+      description: level ? t('chat.agent.levelHint', { name: level.name }) : t('chat.agent.defaultHint'),
+    },
+    { key: 'auto', name: t('chat.agent.auto'), description: t('chat.agent.autoHint') },
+    ...agents.value,
+  ]
+})
+// Drop stale pins after a successful load, never during a mode change's pending request.
+watch([agentKey, agentsQuery.data], ([key, data]) => {
+  if (data && key && !agentOptions.value.some(option => option.key === key)) agentKey.value = ''
+}, { immediate: true })
 watch(
   () => assistant.activeThread?.id,
   () => {
@@ -329,6 +358,15 @@ async function runCommand({ command, value, label }: CommandRun) {
   }
 }
 
+function onModeKeydown(event: KeyboardEvent) {
+  if (!props.canEdit || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+  event.preventDefault()
+  const group = event.currentTarget as HTMLElement
+  const next = group.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="false"]')
+  next?.focus()
+  next?.click()
+}
+
 function onKeydown(e: KeyboardEvent) {
   if (e.isComposing || menuEl.value?.handleKey(e)) return
   if (e.key === 'Escape') {
@@ -438,6 +476,10 @@ function send() {
           <ComposerCommandMenu
             ref="menuEl"
             :draft="draft"
+            :agents="agentOptions"
+            :default-agent-key="defaultAgent?.key"
+            :agents-loading="agentsQuery.isPending.value"
+            :agents-error="agentsQuery.isError.value"
             :skills="skills"
             :skills-loading="skillQuery.isPending.value || (!!documentId && page.isPending.value)"
             :skills-error="skillQuery.isError.value || (!!documentId && page.isError.value)"
@@ -455,15 +497,30 @@ function send() {
             :aria-controls="menuEl?.open ? 'chat-slash-menu' : undefined"
             :aria-activedescendant="menuEl?.activeId"
             aria-autocomplete="list"
+            :aria-invalid="tooLong || undefined"
+            :aria-describedby="showCount ? 'chat-input-count' : undefined"
             rows="1"
             class="max-h-56 min-h-0 w-full resize-none rounded-none border-0 bg-transparent px-3.5 py-3 text-sm leading-relaxed shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
             @keydown="onKeydown"
           />
 
-          <!-- In a narrow pane, keep attachments together above the model and send controls. -->
-          <div class="flex flex-wrap items-center gap-1 px-2 pb-2">
+          <div
+            v-if="showCount"
+            id="chat-input-count"
+            class="px-3.5 pb-1 text-right text-caption tabular-nums"
+            :class="tooLong ? 'text-destructive' : 'text-muted-foreground'"
+          >
+            <span v-if="tooLong" role="alert">{{ t('chat.messageTooLong') }}</span>
+            {{ formatNumber(draft.length) }} / {{ formatNumber(ASSISTANT_MESSAGE_MAX_CHARS) }}
+          </div>
+
+          <p v-if="assistant.view.reasoning || assistant.view.reasoningUnavailable" role="status" class="px-3.5 pb-2 text-caption text-muted-foreground">
+            {{ assistant.view.reasoning ? t('chat.reasonCost') : t('chat.reasonUnavailable') }}
+          </p>
+          <!-- Keep the mode, microphone and send controls together as the pane narrows. -->
+          <div class="flex flex-col gap-1 px-2 pb-2 @xl:flex-row @xl:items-center">
             <TooltipProvider :delay-duration="400">
-              <div class="flex flex-wrap items-center gap-1 @max-xl:basis-full">
+              <div class="flex flex-wrap items-center gap-1 @xl:shrink-0">
                 <Tooltip>
                   <TooltipTrigger as-child>
                     <Button
@@ -504,10 +561,12 @@ function send() {
                 <DocumentPickerWidget v-model="appliedDocs" />
 
                 <SkillPicker v-model="skillIds" :skills="skills" />
-                <LevelPicker v-if="assistant.ownsThread" ref="levelPicker" v-model="level" :project-id="pageProject" />
-                <AgentPicker v-model="agentKey" :level-agent="levelPicker?.levelAgent ?? null" />
+                <LevelPicker v-if="assistant.ownsThread" ref="levelPicker" v-model="level" :agents="agents" :project-id="pageProject" />
+                <AgentPicker v-model="agentKey" :options="agentOptions" :default-agent="defaultAgent" :from-level="!!levelPicker?.levelAgent" />
               </div>
+            </TooltipProvider>
 
+            <div class="flex min-w-0 items-center gap-1 @xl:flex-1">
               <ModelPicker v-if="assistant.ownsThread" />
               <ContextDonut
                 v-if="contextUsage"
@@ -515,69 +574,58 @@ function send() {
                 :live="!!assistant.live?.context && !assistant.live.stopped"
               />
 
-              <!-- Ask / Agent: the one control that changes what the assistant
-                   is allowed to do, so it names the consequence, not itself. -->
-              <div
-                class="inline-flex shrink-0 rounded-md border bg-muted/60 p-0.5 text-caption"
-                role="radiogroup"
-                :aria-label="t('chat.assistantMode')"
-              >
-                <Tooltip>
-                  <TooltipTrigger as-child>
-                    <button
-                      type="button"
-                      role="radio"
-                      :aria-checked="mode === 'ask'"
-                      :aria-label="t('chat.modeAsk')"
-                      class="grid h-7 min-w-8 place-items-center rounded-sm px-2 @xl:px-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-                      :class="mode === 'ask' ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
-                      @click="mode = 'ask'"
-                    >
-                      <MessageCircleQuestion class="size-4 @xl:hidden" aria-hidden="true" />
-                      <span class="hidden @xl:inline">{{ t('chat.modeAsk') }}</span>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>{{ t('chat.askModeHint') }}</TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger as-child>
-                    <button
-                      type="button"
-                      role="radio"
-                      :aria-checked="mode === 'agent'"
-                      :disabled="!canEdit"
-                      :aria-label="t('chat.modeAgent')"
-                      class="grid h-7 min-w-8 place-items-center rounded-sm px-2 @xl:px-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-50"
-                      :class="mode === 'agent' ? 'bg-primary font-medium text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
-                      @click="mode = 'agent'"
-                    >
-                      <WandSparkles class="size-4 @xl:hidden" aria-hidden="true" />
-                      <span class="hidden @xl:inline">{{ t('chat.modeAgent') }}</span>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {{
-                      canEdit
-                        ? t('chat.canAlsoWrite')
-                        : t('chat.needsEditorRole')
-                    }}
-                  </TooltipContent>
-                </Tooltip>
-              </div>
-            </TooltipProvider>
-
-            <!-- Appears only near the cap, and turns destructive past it, so the
-                 limit is visible while there is still time to act on it. -->
-            <span
-              v-if="showCount"
-              class="pr-1 text-caption tabular-nums"
-              :class="tooLong ? 'text-destructive' : 'text-muted-foreground'"
-            >
-              {{ formatNumber(draft.length) }} / {{ formatNumber(ASSISTANT_MESSAGE_MAX_CHARS) }}
-            </span>
-
-            <div class="ml-auto inline-flex shrink-0 items-center gap-1">
               <TooltipProvider :delay-duration="400">
+                <div
+                  class="ml-auto inline-flex shrink-0 rounded-md border bg-muted/60 p-0.5 text-caption"
+                  @keydown="onModeKeydown"
+                  role="radiogroup"
+                  :aria-label="t('chat.assistantMode')"
+                >
+                  <Tooltip>
+                    <TooltipTrigger as-child>
+                      <button
+                        type="button"
+                        role="radio"
+                        :aria-checked="mode === 'ask'"
+                        :tabindex="mode === 'ask' ? 0 : -1"
+                        :aria-label="t('chat.modeAsk')"
+                        class="grid h-7 min-w-8 place-items-center rounded-sm px-2 @xl:px-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                        :class="mode === 'ask' ? 'bg-background font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
+                        @click="mode = 'ask'"
+                      >
+                        <MessageCircleQuestion class="size-4 @sm:hidden" aria-hidden="true" />
+                        <span class="hidden @sm:inline">{{ t('chat.modeAsk') }}</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>{{ t('chat.askModeHint') }}</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger as-child>
+                      <button
+                        type="button"
+                        role="radio"
+                        :aria-checked="mode === 'agent'"
+                        :tabindex="mode === 'agent' ? 0 : -1"
+                        :disabled="!canEdit"
+                        :aria-label="t('chat.modeAgent')"
+                        class="grid h-7 min-w-8 place-items-center rounded-sm px-2 @xl:px-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-50"
+                        :class="mode === 'agent' ? 'bg-primary font-medium text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
+                        @click="mode = 'agent'"
+                      >
+                        <WandSparkles class="size-4 @sm:hidden" aria-hidden="true" />
+                        <span class="hidden @sm:inline">{{ t('chat.modeAgent') }}</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {{
+                        canEdit
+                          ? t('chat.canAlsoWrite')
+                          : t('chat.needsEditorRole')
+                      }}
+                    </TooltipContent>
+                  </Tooltip>
+                </div>
+
                 <Tooltip v-if="voiceSupported">
                   <TooltipTrigger as-child>
                     <Button

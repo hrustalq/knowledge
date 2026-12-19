@@ -1,4 +1,26 @@
 {
+  "methodology": {
+    "modeller": {
+      "name": "Modeller",
+      "description": "Intent, ontology and rules: what must be true and in which words."
+    },
+    "system-designer": {
+      "name": "System designer",
+      "description": "Behavior and architecture: how the rules play out and what is built to keep them."
+    },
+    "contract-writer": {
+      "name": "Contract writer",
+      "description": "Contracts: the interfaces between components, exactly."
+    },
+    "unit-writer": {
+      "name": "Unit writer",
+      "description": "Units of work: one buildable piece each, with checks someone can run."
+    },
+    "investigator": {
+      "name": "Discovery researcher",
+      "description": "Frames questions, weighs options and keeps findings separate from beliefs."
+    }
+  },
   "router": "Router",
   "routerDesc": "Picks which agent and which model should answer a request.",
   "researcher": "Researcher",

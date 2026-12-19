@@ -19,10 +19,12 @@
 // scrollbar moves constantly with no input from anyone. The two mechanisms
 // below — a tail key that survives the end of a turn, and one observer that
 // re-aims on any size change — are what let that hold.
+import ReplyAvatar from './ReplyAvatar.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { ArrowDown, Sparkles } from 'lucide-vue-next'
+import { AgentIcon } from '@/entities/person'
+import { ArrowDown } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantMessageInfo } from '@knowledge/contracts'
 import { useIntersectionObserver } from '@vueuse/core'
 import { useAssistantStore, type LiveTurn } from '@/entities/assistant/model/assistant.store'
@@ -44,6 +46,7 @@ const { t } = useI18n()
 
 const props = defineProps<{
   messages: AssistantMessageInfo[]
+  selectedAgent?: string
   live: LiveTurn | null
   loading: boolean
   error: string | null
@@ -143,10 +146,10 @@ watch(liveProse, (text) => {
   if (!props.live && displayed.value?.text === text) displayed.value = null
 })
 
-const showTrail = computed(() => {
-  const turn = displayed.value
-  return turn && (!liveProse.value || turn.stopped || turn.steps.length || turn.running.length || turn.finished.length)
-})
+// A responding frame can precede the first paint, and the reveal can outlast the stream.
+const showProgress = computed(() =>
+  !!props.live && !props.live.stopped && (!liveProse.value || props.live.running.length > 0),
+)
 
 const rows = computed<Row[]>(() => {
   const messages = !props.live && displayed.value ? props.messages.slice(0, -1) : props.messages
@@ -154,6 +157,12 @@ const rows = computed<Row[]>(() => {
   if (displayed.value) result.push({ kind: 'live', live: displayed.value })
   return result
 })
+
+function summaryFor(index: number) {
+  const row = rows.value[index]
+  if (!row || assistant.shared) return
+  return row.kind === 'live' ? row.live.summary : assistant.view.summaries[row.message.id]
+}
 
 function rowKey(index: number): string | number {
   const row = rows.value[index]
@@ -371,6 +380,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  assistant.view.summaries = {}
+  assistant.view.reasoning = false
   resizeObserver?.disconnect()
   resizeObserver = null
 })
@@ -383,7 +394,7 @@ defineExpose({ scrollToEnd })
     <div
       ref="scrollEl"
       :aria-busy="loading || assistant.view.olderLoading"
-      class="quiet-scroll h-full overflow-y-auto overscroll-contain"
+      class="chat-transcript quiet-scroll h-full overflow-x-hidden overflow-y-auto overscroll-contain wrap-anywhere"
       :class="{ 'flex flex-col-reverse': !virtual && rows.length > 0 }"
       @scroll.passive="onScroll"
       @wheel.passive="onWheel"
@@ -428,7 +439,7 @@ defineExpose({ scrollToEnd })
             class="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15"
             aria-hidden="true"
           >
-            <Sparkles class="size-4.5" />
+            <AgentIcon :agent-key="selectedAgent" class="size-6" />
           </span>
           <h2 class="mt-4 font-display text-xl font-semibold tracking-tight">{{ t('chat.askKnowledgeBase') }}</h2>
           <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted-foreground">
@@ -464,6 +475,12 @@ defineExpose({ scrollToEnd })
             :class="{ 'absolute top-0 left-0': virtual }"
             :style="virtual ? { transform: `translateY(${item.start}px)` } : undefined"
           >
+            <details v-if="summaryFor(item.index)" class="ms-9 mb-2 max-w-[72ch] text-ui text-muted-foreground">
+              <summary class="w-fit cursor-pointer rounded-sm py-1 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                {{ t('chat.reasonSummary') }}
+              </summary>
+              <p class="py-1 leading-relaxed whitespace-pre-wrap wrap-anywhere" dir="auto">{{ summaryFor(item.index) }}</p>
+            </details>
             <template v-if="messageAt(item.index)">
               <ChatMessage
                 :message="messageAt(item.index)!"
@@ -483,12 +500,7 @@ defineExpose({ scrollToEnd })
             </template>
             <template v-else-if="displayed">
               <div class="flex gap-3">
-                <span
-                  class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15"
-                  aria-hidden="true"
-                >
-                  <Sparkles class="size-3.5" />
-                </span>
+                <ReplyAvatar :agent-key="displayed.agentKey" />
                 <div class="min-w-0 flex-1 space-y-3">
                   <!-- Markers the model has written so far become neutral
                        chips; the done frame's message replaces them with ones
@@ -502,8 +514,7 @@ defineExpose({ scrollToEnd })
                     @rendered="decorateCitations($event, new Set())"
                   />
                   <!-- Keep progress below the prose, in the space used by reply actions after completion. -->
-                  <ThinkingTrail v-if="showTrail" :live="displayed" />
-                  <div v-else class="h-6" aria-hidden="true" />
+                  <ThinkingTrail :live="displayed" :show-progress="showProgress" />
                   <GenerativeUiBlock v-for="(block, i) in displayed.uiBlocks" :key="i" :block="block" />
                   <!-- Shown as soon as it is built, but inert until the turn
                        ends: answering a question the assistant is still
@@ -546,3 +557,22 @@ defineExpose({ scrollToEnd })
     </Transition>
   </div>
 </template>
+
+<style scoped>
+/* Wide tables keep their own horizontal scroller and natural column widths. */
+.chat-transcript :deep(.kn-table-scroll) {
+  overflow-wrap: normal;
+}
+
+/* Both live and saved answers can be narrower than the desktop viewport. */
+.chat-transcript :deep(.markdown-body a[data-kn-mention]) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  align-items: flex-start;
+}
+
+.chat-transcript :deep(.markdown-body a[data-kn-mention])::before {
+  margin-top: 0.325em;
+}
+</style>

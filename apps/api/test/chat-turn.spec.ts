@@ -192,10 +192,11 @@ describe('search_knowledge with a pinned project', () => {
 
   it('walks no graph without one either, and lists each page once (#416)', async () => {
     const hit = (documentId: string, chunkId: string) => ({ documentId, chunkId, revisionId: 'r', title: documentId, snippet: chunkId, score: 1 });
-    const search = vi.fn(async () => ({ results: [hit('a', 'a1'), hit('b', 'b1'), hit('a', 'a2')] }));
+    const search = vi.fn(async () => ({ results: [hit('a', 'a1'), hit('b', 'b1')] }));
     const res = await readTools({ search } as never).execute('search_knowledge', { query: 'deploy' }, { principal: DEV_PRINCIPAL, workspaceId: WS });
     const [dto] = search.mock.calls[0] as unknown as [Record<string, unknown>];
     expect(dto).not.toHaveProperty('expandGraph');
+    expect(dto).toMatchObject({ groupBy: 'page', limit: 5 });
     expect(dto).not.toHaveProperty('filters');
     // #1102: the row facts first, then the page text inside the one wrapper.
     const [factsLine] = res.content.split('\n');

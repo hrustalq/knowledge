@@ -6,6 +6,28 @@ import type { Path } from "nestjs-i18n";
 /* prettier-ignore */
 export type I18nTranslations = {
     "agent": {
+        "methodology": {
+            "modeller": {
+                "name": string;
+                "description": string;
+            };
+            "system-designer": {
+                "name": string;
+                "description": string;
+            };
+            "contract-writer": {
+                "name": string;
+                "description": string;
+            };
+            "unit-writer": {
+                "name": string;
+                "description": string;
+            };
+            "investigator": {
+                "name": string;
+                "description": string;
+            };
+        };
         "router": string;
         "routerDesc": string;
         "researcher": string;
@@ -1425,6 +1447,7 @@ export type I18nTranslations = {
             "fetchStatus": string;
             "fetchRedirects": string;
             "fetchType": string;
+            "adult": string;
             "fetchFailed": string;
             "fetchEmpty": string;
             "fetchPdf": string;

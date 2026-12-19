@@ -29,7 +29,7 @@ import { mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { AgentRegistryService, type ResolvedAgent } from '../agents/agent-registry.service.js';
+import { AgentRegistryService, type AgentChoiceScope, type ResolvedAgent } from '../agents/agent-registry.service.js';
 import { AiPluginsService } from './ai-plugins.service.js';
 import { AiModelsService } from './ai-models.service.js';
 import { AiUsageService } from './ai-usage.service.js';
@@ -99,7 +99,7 @@ export class AiAgentsService {
    * answering a mention (#70), a learning taught to the curator — and a key
    * nobody can name renders as itself.
    */
-  async choices(workspaceId: string, scope: 'offered' | 'all' = 'offered'): Promise<AiAgentChoice[]> {
+  async choices(workspaceId: string, scope: AgentChoiceScope = 'offered'): Promise<AiAgentChoice[]> {
     return this.registry.choices(workspaceId, scope);
   }
 

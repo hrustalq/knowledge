@@ -591,8 +591,9 @@ alert on queue depth) before treating the namespace as observable.
   error-level records to `ops_events` in Postgres, which the admin console's
   Errors view reads. There is **no Loki** in the cluster — pod logs are lost when
   a pod is deleted; the PVC only holds the measurement stream.
-- **Tracing:** a trace id links browser → API request → worker job, but it is a
-  log field, not an exporter. There is no OpenTelemetry collector.
+- **Tracing:** a trace ID links HTTP logs and measurements. Ingestion jobs can
+  carry a parent trace ID. [Agent jobs](16-assistant-diagnostics.md) have a
+  separate run context. There is no OpenTelemetry collector.
 - **In-app health:** `GET /v1/admin/health` reads queues and probes fresh (≤ 2 s
   each) for the console; `GET /healthz` is a public liveness route that touches
   no store. Neither is a substitute for a real readiness check on the API.

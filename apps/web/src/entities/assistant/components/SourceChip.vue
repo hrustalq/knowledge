@@ -66,7 +66,10 @@ const page = computed(() => (isPageSource(props.source) ? props.source : null))
 const external = computed(() => web.value?.url ?? chat.value?.url ?? null)
 const row = computed(() => props.variant === 'row')
 const href = computed(() => (page.value ? sourceHref(page.value) : assistantSourceHref(props.source, '')))
-const number = computed(() => (props.source.cite ? citeNumber(props.source.cite) : null))
+const number = computed(() => {
+  if (web.value?.cited === false) return null
+  return props.source.cite ? citeNumber(props.source.cite) : null
+})
 const tone = computed(() => verificationTone(page.value?.verification))
 
 /**
@@ -75,14 +78,23 @@ const tone = computed(() => verificationTone(page.value?.verification))
  */
 const hasCard = computed(() => {
   const s = props.source
-  if (isWebSource(s)) return !!(s.snippet || s.fetchedAt)
+  if (isWebSource(s)) return !!(s.retrieval || s.snippet || s.fetchedAt)
   if (isChatSource(s)) return true
   return !!(s.revisionNumber || s.authorId || s.changedAt || s.verification || s.factClass || s.headingPath?.length || s.snippet)
 })
 
 const section = computed(() => page.value?.headingPath?.join(' › ') ?? '')
 const changed = computed(() => (page.value?.changedAt ? formatRelative(page.value.changedAt) : ''))
-const fetched = computed(() => (web.value?.fetchedAt ? formatRelative(web.value.fetchedAt) : ''))
+// A timestamp alone is ambiguous on messages saved before #1854.
+const webStatus = computed(() => {
+  const source = web.value
+  if (!source?.retrieval) return ''
+  if (source.retrieval === 'read' && !source.fetchedAt) return ''
+  const status = source.retrieval === 'read' && source.fetchedAt
+    ? t('assistant.provenance.fetched', { when: formatRelative(source.fetchedAt) })
+    : t('assistant.provenance.found')
+  return source.cited ? `${status} · ${t('assistant.provenance.cited')}` : status
+})
 const said = computed(() => (chat.value ? formatRelative(chat.value.lastAt) : ''))
 
 const open = ref(false)
@@ -144,6 +156,7 @@ function onTap(event: MouseEvent) {
              trails the title, dimmed, where it reads as an attribution. -->
         <span v-if="web" class="kn-site-host">{{ web.site }}<span v-if="row" class="kn-site-path">{{ displayPath(web.url) }}</span></span>
         <span v-else-if="chat" class="kn-site-host">{{ said }}</span>
+        <span v-if="webStatus" :class="row ? 'kn-site-host' : 'sr-only'">{{ webStatus }}</span>
       </component>
     </component>
 
@@ -156,7 +169,7 @@ function onTap(event: MouseEvent) {
     <component
       v-if="hasCard"
       :is="canHover ? HoverCardContent : PopoverContent"
-      class="w-80 p-3 text-sm"
+      class="w-80 max-w-[calc(100vw-1rem)] p-3 text-sm wrap-anywhere"
       :side-offset="cardSide ? 9 : 8"
       v-bind="cardSide ? { side: cardSide } : {}"
     >
@@ -234,7 +247,7 @@ function onTap(event: MouseEvent) {
         <a :href="web.url" target="_blank" rel="noopener noreferrer" class="mt-1 block truncate text-xs text-muted-foreground hover:underline">
           {{ web.url }}
         </a>
-        <p v-if="fetched" class="mt-2 text-xs text-muted-foreground">{{ t('assistant.provenance.fetched', { when: fetched }) }}</p>
+        <p v-if="webStatus" class="mt-2 text-xs text-muted-foreground">{{ webStatus }}</p>
         <p v-if="web.snippet" class="mt-2 line-clamp-3 text-xs text-muted-foreground">{{ web.snippet }}</p>
         <a :href="web.url" target="_blank" rel="noopener noreferrer" class="mt-2.5 inline-flex items-center gap-1 text-xs text-primary hover:underline">
           <ExternalLink class="size-3" />

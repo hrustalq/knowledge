@@ -2304,6 +2304,8 @@
       "changed": "Changed",
       "openPage": "Open the page →",
       "openSite": "Open the site",
+      "found": "Found in search",
+      "cited": "Cited",
       "fetched": "Read {when}",
       "factTitle": "How this fact reached the answer",
       "verification": {
@@ -2505,6 +2507,7 @@
     "needsAgentMode": "This needs Agent mode",
     "somethingElse": "Something else",
     "answerInOwnWords": "Answer in your own words instead",
+    "messageTooLong": "Shorten the message to fit the limit.",
     "messageAssistant": "Message the assistant",
     "attachTextFile": "Attach a text file",
     "assistantMode": "Assistant mode",
@@ -2550,11 +2553,16 @@
     "searchChats": "Search chats…",
     "clearSearch": "Clear search",
     "askKnowledgeBase": "Ask the knowledge base",
+    "reasonMore": "Reason more for this reply",
+    "reasonCost": "Extra reasoning is on for this reply. It may take longer and cost more.",
+    "reasonUnavailable": "Extra reasoning is unavailable here. This reply uses the usual settings.",
+    "reasonSummary": "Reasoning summary",
     "modelForConversation": "Model for this conversation",
     "searchModels": "Search models or providers",
     "noMatchingModels": "No matching models",
     "applySkills": "Apply skills",
     "applySkillsToMessage": "Apply skills to this message",
+    "writingAnswer": "Writing the answer…",
     "stopped": "Stopped",
     "pagesInChat": "Pages in this chat",
     "chats": "Chats",
@@ -2572,7 +2580,7 @@
     "askPlaceholderWorkspace": "Ask about anything in this workspace…",
     "modeAsk": "Ask",
     "modeAgent": "Agent",
-    "sourcesHint": "Read, created, or drafted an update for.",
+    "sourcesHint": "Links stay in this chat even when the model no longer sees the excerpts.",
     "noSourcesYet": "Nothing yet. Sources appear here as soon as the assistant reaches for a page.",
     "agent": {
       "search": "Search agents",
@@ -2583,6 +2591,9 @@
       "auto": "Auto",
       "autoHint": "Let the router choose.",
       "label": "Agent: {name}",
+      "fromMode": "{name} · default",
+      "reply": "Reply from {name}",
+      "assistant": "Assistant",
       "fromLevel": "{name} · from the level",
       "levelHint": "The level's agent: {name}."
     },
@@ -2630,7 +2641,7 @@
     "deleteChatBody": "“{name}” and its whole message history will be removed, and this cannot be undone. Pages the assistant created and merge requests it opened are not affected.",
     "sourcesTitle": "Sources",
     "fromTheWeb": "From the web",
-    "webNotSaved": "Web pages were read for this answer only. Nothing here was added to the workspace.",
+    "webNotSaved": "Web results are not saved to the workspace.",
     "attachLimit": "{n} files is the limit for one message",
     "attachTextFileToMessage": "Attach a text file to this message",
     "needsEditorRole": "Needs the editor role in this workspace.",
@@ -2652,18 +2663,16 @@
     "modelDefault": "Default",
     "fromChat": "From chat",
     "context": {
-      "approximate": "≈{value}",
       "title": "Context window",
       "usage": "{used} of {limit} tokens",
       "count": "{used} tokens used",
       "left": "{n} tokens left",
       "unknown": "Window size unknown",
-      "estimated": "Estimated",
-      "live": "Live estimate",
+      "live": "Live",
       "measured": "Last call used {model}.",
       "latest": "Tokens by source · Last call",
       "current": "Tokens by source · Current call",
-      "explanation": "Input counts are estimated from the size of each source. Tools include definitions, calls and other results.",
+      "explanation": "Tools include definitions, calls and other results.",
       "legacy": "This reply has no breakdown. Send a message to see counts by source.",
       "nearHint": "This call is close to the context limit.",
       "fullHint": "The context window is full. Try a new chat or fewer attachments.",
@@ -2696,7 +2705,7 @@
       "mergeRequest": "Reference a merge request anywhere in your message",
       "browse": "Find skills and commands",
       "navigation": "Use ← and → to switch tabs before typing, or Shift+Tab to focus the tabs. Use ↑ and ↓ to select, Home and End to jump, and Page Up and Page Down to scroll. Enter or Tab applies the selection. Esc closes the menu and keeps your text.",
-      "noAgents": "No custom agents in this workspace.",
+      "noAgents": "No agents available in this mode.",
       "agentsFailed": "Couldn’t load agents. Reload to try again.",
       "failed": "Couldn’t load pages. Reopen the menu to try again.",
       "skillsFailed": "Couldn’t load skills. Reload to try again."
@@ -4852,6 +4861,26 @@
       "running": "Following the graph",
       "done": "Followed the graph"
     },
+    "global_overview": {
+      "running": "Reviewing knowledge base topics",
+      "done": "Reviewed knowledge base topics",
+      "failed": "Couldn’t review knowledge base topics"
+    },
+    "list_relations": {
+      "running": "Checking page relations",
+      "done": "Checked page relations",
+      "failed": "Couldn’t check page relations"
+    },
+    "edit_relations": {
+      "running": "Reviewing relation and tag changes",
+      "done": "Reviewed relation and tag changes",
+      "failed": "Couldn’t review relation and tag changes"
+    },
+    "unknown": {
+      "running": "Running a tool",
+      "done": "Tool finished",
+      "failed": "Tool failed"
+    },
     "render_component": {
       "running": "Building a view",
       "done": "Built a view"
@@ -4898,7 +4927,8 @@
     },
     "web_fetch": {
       "running": "Reading a web page",
-      "done": "Read a web page"
+      "done": "Read a web page",
+      "failed": "Couldn’t read the page"
     },
     "code_tree": {
       "running": "Listing repository files",

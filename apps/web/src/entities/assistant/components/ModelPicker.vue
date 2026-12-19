@@ -1,11 +1,13 @@
 <script setup lang="ts">
 // Which model runs this thread (docs/features/12). Only the "In chat" models
 // of enabled providers are offered. An empty roster hides the picker.
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useQuery } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
-import { Check, ChevronDown } from 'lucide-vue-next'
+import { Button } from '@knowledge/ui/button'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@knowledge/ui/tooltip'
+import { Brain, Check, ChevronDown } from 'lucide-vue-next'
 import { ComboboxGroup, ComboboxItem, ComboboxItemIndicator, ComboboxLabel } from 'reka-ui'
 import ChatChoicePicker from './ChatChoicePicker.vue'
 import type { AiModelChoice, ListAiModelChoicesResponse } from '@knowledge/contracts'
@@ -38,6 +40,8 @@ const groups = computed(() => {
 const pinned = computed(() => choices.value.find((c) => c.id === assistant.activeThread?.modelId))
 const label = computed(() => pinned.value?.code ?? data.value?.defaultModel ?? t('chat.modelDefault'))
 const DEFAULT = 'default'
+const canReason = computed(() => !assistant.shared && (pinned.value ? pinned.value.reasoning : data.value?.defaultReasoning))
+watch([canReason, () => assistant.activeThread?.modelId], () => { assistant.view.reasoning = false })
 
 async function pick(value: string) {
   const thread = assistant.activeThread
@@ -96,4 +100,23 @@ async function pick(value: string) {
       </ComboboxItem>
     </ComboboxGroup>
   </ChatChoicePicker>
+  <TooltipProvider v-if="canReason">
+    <Tooltip>
+      <TooltipTrigger as-child>
+        <Button
+          type="button"
+          size="icon-sm"
+          :variant="assistant.view.reasoning ? 'default' : 'ghost'"
+          :aria-label="t('chat.reasonMore')"
+          :aria-description="t('chat.reasonCost')"
+          :aria-pressed="assistant.view.reasoning"
+          :disabled="assistant.sending"
+          @click="assistant.view.reasoning = !assistant.view.reasoning"
+        >
+          <Brain class="size-4" aria-hidden="true" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{{ t('chat.reasonMore') }}</TooltipContent>
+    </Tooltip>
+  </TooltipProvider>
 </template>

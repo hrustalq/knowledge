@@ -3183,7 +3183,7 @@ exports[`the offered tool set (#822) > a capture key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_search",
-      "schema": "4af710db1c03be6a",
+      "schema": "6d6fe3eb2fe434f0",
     },
     {
       "annotations": {
@@ -3673,7 +3673,7 @@ exports[`the offered tool set (#822) > a read key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_search",
-      "schema": "4af710db1c03be6a",
+      "schema": "6d6fe3eb2fe434f0",
     },
     {
       "annotations": {
@@ -4398,7 +4398,7 @@ exports[`the offered tool set (#822) > a write key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_search",
-      "schema": "4af710db1c03be6a",
+      "schema": "6d6fe3eb2fe434f0",
     },
     {
       "annotations": {
@@ -5172,7 +5172,7 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_search",
-      "schema": "4af710db1c03be6a",
+      "schema": "6d6fe3eb2fe434f0",
     },
     {
       "annotations": {

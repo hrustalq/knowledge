@@ -18,9 +18,6 @@ function share(tokens: number, total: number) {
   return formatPercent(ratio < 1 ? Math.min(0.999, ratio) : 1)
 }
 const percent = computed(() => view.value ? share(props.context.usedTokens, props.context.limitTokens!) : '')
-function countLabel(value: string) {
-  return props.context.estimated ? t('chat.context.approximate', { value }) : value
-}
 const used = computed(() => formatTokens(props.context.usedTokens))
 const summary = computed(() => {
   if (!view.value) return t('chat.context.count', { used: used.value })
@@ -43,7 +40,7 @@ const { open, enter, leave, toggle, keepFocus } = usePreviewPopover()
         variant="ghost"
         size="sm"
         class="size-8 gap-1 px-0 has-[>svg]:px-0 @md:w-auto @md:has-[>svg]:px-1.5 text-ui tabular-nums data-[state=open]:bg-muted"
-        :aria-label="[t('chat.context.title'), summary, percent, context.estimated && t('chat.context.estimated')].filter(Boolean).join(', ')"
+        :aria-label="[t('chat.context.title'), summary, percent].filter(Boolean).join(', ')"
         @pointerenter="enter"
         @pointerleave="leave"
       >
@@ -63,7 +60,7 @@ const { open, enter, leave, toggle, keepFocus } = usePreviewPopover()
             :class="tone"
           />
         </svg>
-        <span class="hidden @md:inline" :class="tone">{{ countLabel(used) }}</span>
+        <span class="hidden @md:inline" :class="tone">{{ used }}</span>
       </Button>
     </PopoverTrigger>
     <PopoverContent
@@ -86,10 +83,9 @@ const { open, enter, leave, toggle, keepFocus } = usePreviewPopover()
         <p class="break-all text-ui text-muted-foreground">{{ context.model }}</p>
       </div>
       <div>
-        <p class="font-medium">{{ countLabel(summary) }}</p>
+        <p class="font-medium">{{ summary }}</p>
         <p class="text-muted-foreground">
           <template v-if="live">{{ t('chat.context.live') }} · </template>
-          <template v-else-if="context.estimated">{{ t('chat.context.estimated') }} · </template>
           {{ view ? t('chat.context.left', { n: formatTokens(view.remaining) }) : t('chat.context.unknown') }}
         </p>
         <p v-if="context.measuredModel" class="mt-1 break-words text-muted-foreground">

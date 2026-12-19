@@ -63,6 +63,7 @@ import { ActivityService } from '../activity/activity.service.js';
 import { AiPluginsService } from './ai-plugins.service.js';
 import { AiProvidersService } from './ai-providers.service.js';
 import { AiModelsService, toModelSummary } from './ai-models.service.js';
+import { supportsReasoning } from './provider-endpoint.js';
 import { AiConfigService } from './ai-config.service.js';
 import { AiSettingsService } from './ai-settings.service.js';
 import { AiSkillsService } from './ai-skills.service.js';
@@ -282,9 +283,17 @@ export class AiController {
   @ApiQuery({ name: 'workspaceId', required: true })
   @ApiOperation({ summary: 'The models a member may pick for their chat thread: code and provider name, no endpoints or credentials' })
   async listModelChoices(@Query('workspaceId', ParseUUIDPipe) workspaceId: string): Promise<ListAiModelChoicesResponse> {
-    const [rows, chat] = await Promise.all([this.aiConfig.availableModels(workspaceId), this.aiConfig.resolveFor(workspaceId, 'chat')]);
+    const [rows, chat, base] = await Promise.all([
+      this.aiConfig.availableModels(workspaceId),
+      this.aiConfig.resolveFor(workspaceId, 'chat'),
+      this.aiConfig.resolve(workspaceId),
+    ]);
     return {
-      models: rows.filter((row) => row.inChat).map((row) => ({ id: row.id, code: row.code, providerName: row.provider?.name ?? null })),
+      models: rows.filter((row) => row.inChat).map((row) => ({
+        id: row.id, code: row.code, providerName: row.provider?.name ?? null,
+        reasoning: supportsReasoning(row.provider ?? base, row.code),
+      })),
+      defaultReasoning: chat.enabled && supportsReasoning(chat, chat.model),
       defaultModel: chat.enabled ? chat.model : null,
     };
   }
@@ -540,15 +549,15 @@ export class AiController {
   @ApiQuery({
     name: 'scope',
     required: false,
-    enum: ['offered', 'all'],
-    description: 'offered (the default): the agents the composer offers. all: every agent, to name one wherever its key appears.',
+    enum: ['offered', 'all', 'ask', 'agent'],
+    description: 'Use ask or agent for chat, offered (default) for interactive mentions, or all for display names.',
   })
   @ApiOperation({ summary: 'Agents offerable in the composer (viewer — names only, no prompts)' })
   async listAgentChoices(
     @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
     @Query('scope') scope?: string,
   ): Promise<ListAiAgentChoicesResponse> {
-    return { agents: await this.agents.choices(workspaceId, scope === 'all' ? 'all' : 'offered') };
+    return { agents: await this.agents.choices(workspaceId, scope === 'all' || scope === 'ask' || scope === 'agent' ? scope : 'offered') };
   }
 
   // Runs (background execution). Declared before ':key' so "runs" is not read

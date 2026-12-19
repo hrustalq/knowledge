@@ -178,7 +178,7 @@ export class SourcePolicyService {
     effective: WebAccessMode,
     // The try-it proxy (#78) reuses these rows under its own private-address
     // switch, API_TRY_ALLOW_PRIVATE_URLS, rather than web research's.
-    opts: { allowPrivate?: boolean } = {},
+    opts: { allowPrivate?: boolean; onDns?: () => void } = {},
   ): Promise<WebAccessDecision> {
     if (effective === 'off') return { ok: false, reason: 'mode-off', matchedPattern: null };
     const allowPrivate = opts.allowPrivate ?? this.allowPrivate;
@@ -193,7 +193,7 @@ export class SourcePolicyService {
       return { ok: false, reason: 'unsafe', detail: url.protocol.replace(':', ''), matchedPattern: null };
     }
 
-    const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    const host = url.hostname.replace(/\.+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
     const match = matchPolicy(await this.list(workspaceId), host);
 
     // Longest pattern wins — the glossary's longest-term-first, and
@@ -207,7 +207,7 @@ export class SourcePolicyService {
 
     // SSRF last, because it is the most expensive check and the cheapest ones
     // have already refused most of what they were going to refuse.
-    if (!allowPrivate && (await this.resolvesPrivate(host))) {
+    if (!allowPrivate && (await this.resolvesPrivate(host, opts.onDns))) {
       return { ok: false, reason: 'unsafe', detail: host, matchedPattern: match?.pattern ?? null };
     }
     return { ok: true, matchedPattern: match?.pattern ?? null };
@@ -256,13 +256,15 @@ export class SourcePolicyService {
    * *policy* refusal, reported to the model with a reason, rather than a
    * connection failure.
    */
-  private async resolvesPrivate(host: string): Promise<boolean> {
-    const addresses = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
+  private async resolvesPrivate(host: string, onDns?: () => void): Promise<boolean> {
+    if (isIP(host)) return isPrivateAddress(host);
+    onDns?.();
+    const addresses = await lookup(host, { all: true }).catch(() => []);
     // An unresolvable host is refused rather than allowed through to `fetch`:
     // deny by default, as the graph query wrapper does with rows carrying no
     // workspace.
     if (addresses.length === 0) return true;
-    return addresses.some(isPrivateAddress);
+    return addresses.some(({ address }) => isPrivateAddress(address));
   }
 }
 

@@ -12,7 +12,7 @@ import {
   isPageSource,
   type AiSkillSummary,
   type ChatCommandName,
-  type ListAiAgentChoicesResponse,
+  type AiAgentChoice,
   type ListAiModelChoicesResponse,
 } from '@knowledge/contracts'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@knowledge/ui/dialog'
@@ -21,7 +21,7 @@ import { getWorkspaceId } from '@/shared/api/api'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspacePages } from '../model/use-workspace-pages'
 import { useAssistantStore } from '../model/assistant.store'
-import { MODE_AGENT_KEYS } from '../model/use-mode'
+import { AgentIcon } from '@/entities/person'
 import {
   ARG_COMMANDS, commandCandidates, COMPOSER_COMMANDS, composerState, createArgRanking, createCommandRanking, recentFirst,
 } from '../model/slash-commands'
@@ -44,6 +44,10 @@ const props = defineProps<{
   draft: string
   canEdit: boolean
   sending: boolean
+  agents: AiAgentChoice[]
+  defaultAgentKey?: string
+  agentsLoading: boolean
+  agentsError: boolean
   skills: AiSkillSummary[]
   skillsLoading: boolean
   skillsError: boolean
@@ -54,12 +58,8 @@ const assistant = useAssistantStore()
 const workspaceId = getWorkspaceId()
 const recent = useStorage<string[]>(`kn_composer_recent:${workspaceId}:${useAuthStore().me?.userId}`, [])
 const modelsQuery = useQuery(apiQueryOptions('/v1/ai/models/choices', { query: { workspaceId } }))
-const agentsQuery = useQuery(apiQueryOptions('/v1/ai/agents/choices', { query: { workspaceId } }))
 const modelData = computed(() => modelsQuery.data.value as ListAiModelChoicesResponse | undefined)
 const models = computed(() => modelData.value?.models ?? [])
-const customAgents = computed(() =>
-  ((agentsQuery.data.value as ListAiAgentChoicesResponse | undefined)?.agents ?? []).filter((a) => !MODE_AGENT_KEYS.has(a.key)),
-)
 const latestReply = computed(() => assistant.messages.filter((m) => m.role === 'assistant').at(-1) ?? null)
 const offered = computed(() =>
   COMPOSER_COMMANDS.filter((command) => {
@@ -71,7 +71,7 @@ const offered = computed(() =>
       case 'model':
         return assistant.ownsThread && models.value.length > 0 && !!assistant.activeThread && !props.sending
       case 'agent-key':
-        return customAgents.value.length > 0
+        return props.agents.length > 0
       case 'skill':
         return props.skills.length > 0
       case 'capture': {
@@ -130,7 +130,7 @@ function switchTab(index: number) {
   emit('complete', target.prefix)
 }
 
-const { pages, projectNames, loading: pagesLoading, failed: pagesError } = useWorkspacePages(() => argCommand.value === 'page')
+const { pages, loading: pagesLoading, failed: pagesError } = useWorkspacePages(() => argCommand.value === 'page')
 
 // Each search index depends only on the current dataset, never the draft.
 const argRanking = computed(() => {
@@ -140,16 +140,12 @@ const argRanking = computed(() => {
     rows.push({ key: 'model:default', label: t('chat.workspaceDefault'), hint: modelData.value?.defaultModel, run: { command, value: null } })
     for (const m of models.value) rows.push({ key: 'model:' + m.id, label: m.code, hint: m.providerName, run: { command, value: m.id } })
   }
-  if (command === 'agent-key' && customAgents.value.length) {
-    rows.push(
-      { key: 'agent:default', label: t('chat.agent.default'), hint: t('chat.agent.defaultHint'), run: { command, value: '' } },
-      { key: 'agent:auto', label: t('chat.agent.auto'), hint: t('chat.agent.autoHint'), run: { command, value: 'auto' } },
-    )
-    for (const a of customAgents.value) rows.push({ key: 'agent:' + a.key, label: a.name, hint: a.description, run: { command, value: a.key } })
+  if (command === 'agent-key') {
+    for (const a of props.agents) rows.push({ key: 'agent:' + (a.key || 'default'), label: a.name, hint: a.description, run: { command, value: a.key } })
   }
   if (command === 'page') {
     for (const d of pages.value) rows.push({
-      key: 'page:' + d.documentId, label: d.title, hint: projectNames.value.get(d.projectId ?? ''),
+      key: 'page:' + d.documentId, label: d.title, hint: d.hint,
       run: { command, value: d.documentId, label: d.title },
     })
   }
@@ -184,9 +180,9 @@ const options = computed(() => {
 // Unknown slash text is still a normal message.
 const open = computed(() => !!state.value && (state.value.step === 'arg' || commandsOnly.value || !!options.value.length))
 const status = computed(() => {
-  if (tab.value === 'agent-key' && !customAgents.value.length) {
-    if (agentsQuery.isPending.value) return t('chat.slash.loading')
-    if (agentsQuery.isError.value) return t('chat.slash.agentsFailed')
+  if (tab.value === 'agent-key' && !props.agents.length) {
+    if (props.agentsLoading) return t('chat.slash.loading')
+    if (props.agentsError) return t('chat.slash.agentsFailed')
     return t('chat.slash.noAgents')
   }
   if (tab.value === 'page') {
@@ -340,7 +336,8 @@ defineExpose({ open, activeId, handleKey, toggleHelp })
           @mousemove="active = i"
           @click="choose(i)"
         >
-          <Sparkles v-if="o.scope" aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground" />
+          <AgentIcon v-if="o.run.command === 'agent-key' && o.run.value !== undefined" :agent-key="o.run.value || defaultAgentKey" class="size-4" />
+          <Sparkles v-else-if="o.scope" aria-hidden="true" class="size-3.5 shrink-0 text-muted-foreground" />
           <span
             class="min-w-0 shrink-0 truncate"
             :class="{
@@ -351,7 +348,11 @@ defineExpose({ open, activeId, handleKey, toggleHelp })
           >
             {{ o.label }}
           </span>
-          <span v-if="o.hint" class="min-w-0 truncate text-caption text-muted-foreground">{{ o.hint }}</span>
+          <span
+            v-if="o.hint"
+            class="min-w-0 text-caption text-muted-foreground"
+            :class="o.run.command === 'page' ? 'wrap-anywhere' : 'truncate'"
+          >{{ o.hint }}</span>
           <span v-if="o.scope" class="ml-auto shrink-0 text-caption text-muted-foreground">{{ o.scope }}</span>
         </li>
       </ul>

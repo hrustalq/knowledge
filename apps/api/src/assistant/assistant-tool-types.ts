@@ -86,6 +86,8 @@ export interface AssistantToolContext {
    * `web_fetch` sends any other URL without its query. Absent = none was.
    */
   seenUrl?: (url: string) => boolean;
+  /** Turn-local URL to opaque search candidate id. Never serialized. */
+  webCandidates?: Map<string, string>;
   /**
    * The agent this turn runs as (docs/features/20), pinned by the harness.
    * `request_agent_mode` reads it to refuse a handoff to the agent itself; it
@@ -104,7 +106,7 @@ export interface AssistantToolResult {
   /** JSON string fed back to the model as the tool message. */
   content: string;
   ok: boolean;
-  /** What this call cited — workspace pages, or web pages it retrieved. */
+  /** Sources discovered or read by the tool. Citation is settled with the answer. */
   sources: AssistantSource[];
   /**
    * The text a source was handed out with, by `assistantSourceKey`, where it

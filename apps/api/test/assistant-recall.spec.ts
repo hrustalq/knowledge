@@ -1,0 +1,162 @@
+import type { AssistantMessage } from '@prisma/client';
+import type { AssistantStreamFrame } from '@knowledge/contracts';
+import { describe, expect, it, vi } from 'vitest';
+import { AssistantThreadsService } from '../src/assistant/assistant-threads.service.js';
+import { AssistantClient } from '../src/assistant/assistant.client.js';
+import { AssistantService } from '../src/assistant/assistant.service.js';
+import { DEV_PRINCIPAL } from '../src/auth/principal.js';
+
+const threadId = '6a1f8e63-7c2b-4b9e-8d3f-1c7a2d4e5f60';
+const documentId = '11111111-1111-4111-8111-111111110001';
+const title = 'Launch checklist';
+const opening = 'Our code is Iris-731. Read the checklist and propose an update.';
+const followUp = 'What were the code, gate and request number?';
+const tools = ['read_document', 'propose_update'];
+
+// Exercise the real stream, tool loop, persistence mapping and history queries.
+// Only the provider, tool effects and backing services are simulated.
+function chat(rows: AssistantMessage[] = []) {
+  const thread = { id: threadId, createdBy: DEV_PRINCIPAL.userId, workspaceId: 'ws', modelId: null,
+    createdAt: new Date(), updatedAt: new Date() };
+  const denied = new Set<string>();
+  const findMany = vi.fn(async () => denied.size ? [] : [{ id: documentId, title }]);
+  const getContent = vi.fn(async () => ({ markdown: 'Gate Cedar-58', revisionId: 'current' }));
+  const prisma = {
+    assistantThread: {
+      findUnique: ({ where }: { where: { id: string } }) => ({ ...thread, id: where.id }),
+      update: vi.fn(), updateMany: vi.fn(),
+    },
+    assistantMessage: {
+      create: ({ data }: { data: AssistantMessage }) => {
+        const row = { ...data, id: String(rows.length), createdAt: new Date(), prompt: null, answer: null };
+        rows.push(row);
+        return row;
+      },
+      findMany: ({ where, take }: { where: { threadId: string }; take: number }) =>
+        rows.filter(row => row.threadId === where.threadId).slice(-take).reverse(),
+    },
+    $transaction: (ops: unknown[]) => Promise.all(ops),
+    // The older-source query itself is covered against Postgres in assistant-threads.e2e-spec.
+    $queryRaw: (_sql: unknown, id: string, before: string) => rows.slice(0, rows.findIndex(row => row.id === before))
+      .filter(row => row.threadId === id).flatMap(row => (row.sources as object[]).map(source => ({ source }))),
+    document: { findMany },
+  };
+  const threads = new AssistantThreadsService(prisma as never, {} as never, {} as never, {} as never);
+  const requests: string[] = [];
+  const create = (request: { messages: { role: string; content: string }[] }) => {
+    requests.push(JSON.stringify(request));
+    const last = request.messages.at(-1)!;
+    if (last.content === opening) {
+      const tool_calls = tools.map((name, index) => ({
+        index, id: name, function: {
+          name, arguments: JSON.stringify(index ? { documentId, markdown: 'proposal-only' } : { documentId }),
+        },
+      }));
+      return [{ choices: [{ delta: { tool_calls } }] }];
+    }
+    let content = 'OK';
+    if (last.role === 'tool') content = '<a2ui>{"components":[{"id":"root","component":"MergeRequest","number":42}]}</a2ui>';
+    if (last.content.endsWith(followUp)) {
+      const text = request.messages.map(m => m.content).join('\n');
+      content = text.match(/Iris-731|Cedar-58|!42/g)?.join(' ') ?? 'Unknown';
+    }
+    return [{ choices: [{ delta: { content } }] }];
+  };
+  const client = new AssistantClient({ record: vi.fn() } as never);
+  Object.assign(client, { clientFor: () => ({ chat: { completions: { create } } }) });
+  const config = { enabled: true, model: 'test', contextLimit: 100_000, maxToolCalls: 6, webAccess: { effective: 'off' } };
+  const service = Object.create(AssistantService.prototype) as AssistantService;
+  Object.assign(service, {
+    prisma, threads, client,
+    aiConfig: { resolve: () => ({ agentModeEnabled: true }), chatPin: () => null },
+    agents: { resolve: async () => ({ key: 'author', instructions: 'Assist.', config, skillIds: [], tools, surfaces: ['interactive'] }) },
+    permissions: { scopeFor: () => ({ workspaceId: 'ws', denied }), auditBypassRead: vi.fn() },
+    documents: { getContent },
+    tools: {
+      definitions: () => tools.map(name => ({ type: 'function', function: { name } })),
+      chatAvailable: () => false,
+      execute: (name: string) => name === 'read_document'
+        ? { ok: true, sources: [{ documentId, title, factClass: 'explicit' }], content: 'Gate Cedar-58 raw-only' }
+        : { ok: true, sources: [], openedMergeRequest: 42, content: 'Created !42' },
+    },
+    plugins: { toolsFor: () => [], isPluginTool: () => false },
+    skills: { forTurn: () => [], renderPrompt: () => '' },
+    learnings: { promptFor: () => ({ prompt: '' }) },
+    tasks: { repositories: () => [] }, code: { repositories: () => [] },
+    events: { publish: vi.fn() }, aiUsage: { assertWithinBudget: vi.fn() },
+    feedback: { recordSignal: vi.fn() }, env: { get: () => 90 },
+    provenance: { decorateSources: (_ws: string, sources: unknown[]) => sources },
+  });
+  async function send(content: string) {
+    const frames: AssistantStreamFrame[] = [];
+    await service.streamMessage(threadId, { content, mode: 'agent', skillProjectId: 'project' }, DEV_PRINCIPAL, frame => frames.push(frame));
+    return frames.find(frame => frame.type === 'done')?.message;
+  }
+  return { send, threads, rows, requests, denied, findMany, getContent };
+}
+
+describe('chat recall (#1872)', () => {
+  it('sends the same facts in place, after switching chats and after a fresh load', async () => {
+    let baseline: string | undefined;
+    for (const path of ['in place', 'switch', 'reload']) {
+      const first = chat();
+      const reply = await first.send(opening);
+      expect(first.requests[1]).toContain('raw-only');
+      expect(first.requests[1]).toContain('proposal-only');
+      expect(first.rows).toMatchObject([
+        { role: 'user', content: opening },
+        { role: 'assistant', content: '', sources: [{ documentId }], uiBlocks: [{ component: 'a2ui' }],
+          toolCalls: [{ tool: 'read_document' }, { tool: 'propose_update', ok: true, label: '!42' }] },
+      ]);
+      const active = path === 'reload' ? chat(structuredClone(first.rows)) : first;
+      if (path === 'switch') expect((await active.threads.getThread('other')).messages).toEqual([]);
+      expect(reply).toMatchObject({ content: '', sources: [{ documentId }], toolCalls: [{ ok: true }, { label: '!42' }] });
+      if (path !== 'in place') {
+        const restored = await active.threads.getThread(threadId);
+        expect(restored.messages).toMatchObject([{ content: opening }, reply!]);
+      }
+
+      const answer = await active.send(followUp);
+      const request = active.requests.at(-1)!;
+      expect(request).toContain('Iris-731');
+      expect(request).toContain('Cedar-58');
+      expect(request).toContain('!42');
+      expect(request).not.toMatch(/raw-only|proposal-only/);
+      baseline ??= request;
+      expect(request, path).toEqual(baseline);
+      expect(answer?.content).toBe('Iris-731 !42 Cedar-58');
+    }
+  });
+
+  it('keeps older text beyond the first page but expires the excerpt after three newer replies', async () => {
+    const { send, threads, requests, getContent } = chat();
+    await send(opening);
+    for (let i = 0; i < 8; i++) await send('Continue');
+    const page = await threads.getThread(threadId);
+    expect(page.messages.some(m => m.content === opening)).toBe(false);
+    expect(page.earlierSources).toMatchObject([{ documentId }]);
+    await send(followUp);
+    const request = requests.at(-1)!;
+    expect(request).toContain(opening);
+    expect(request).toContain(title);
+    expect(request).not.toContain('Cedar-58');
+    expect(getContent).toHaveBeenCalledTimes(3);
+  });
+
+  it('clips only the request and never refreshes a revoked page', async () => {
+    const { send, threads, requests, denied, findMany, getContent } = chat();
+    await send(opening);
+    denied.add(documentId);
+    const long = 'start' + 'x'.repeat(16_000) + 'middle-only' + 'y'.repeat(5_000) + 'end';
+    await threads.appendMessage(threadId, 'user', long);
+    expect((await threads.getThread(threadId)).messages.at(-1)?.content).toBe(long);
+    await send(followUp);
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ AND: [{ AND: [{ NOT: { restrictedBy: { hasSome: [documentId] } } }] }] }),
+    }));
+    expect(getContent).not.toHaveBeenCalled();
+    const request = requests.at(-1)!;
+    expect(request).toMatch(/startx+.*clipped.*y+end/);
+    for (const text of ['middle-only', documentId, title, 'Cedar-58']) expect(request).not.toContain(text);
+  });
+});

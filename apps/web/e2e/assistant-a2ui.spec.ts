@@ -197,10 +197,11 @@ async function controlStream(page: Page) {
       if (!String(input).endsWith('/messages/stream')) return fetch(input, init)
       const body = new ReadableStream({
         start(controller) {
+          init?.signal?.addEventListener('abort', () => controller.close())
           window.addEventListener('assistant-frame', (event) => {
             const frame = (event as CustomEvent).detail
             controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`))
-            if (frame.type === 'done') controller.close()
+            if (frame.type === 'done' || frame.type === 'error') controller.close()
           })
         },
       })
@@ -211,6 +212,128 @@ async function controlStream(page: Page) {
     window.dispatchEvent(new CustomEvent('assistant-frame', { detail }))
   }, detail)
   return send
+}
+
+async function startTurn(page: Page) {
+  await openThread(page)
+  const send = await controlStream(page)
+  await surfaceButton(page, 'Send').click()
+  await send({ type: 'user-message', message: actionUserMessage })
+  return send
+}
+
+async function startReply(page: Page, withTool: boolean) {
+  const send = await startTurn(page)
+  if (withTool) {
+    await send({ type: 'tool-call', phase: 'started', tool: 'search_knowledge' })
+    await send({ type: 'tool-call', phase: 'finished', tool: 'search_knowledge', ok: true })
+  }
+  await send({ type: 'status', phase: 'responding' })
+  await expect(page.locator('.thinking-dots')).toBeVisible()
+  return send
+}
+
+test('progress follows the language when returning to the same running reply', async ({ page }) => {
+  await page.route('**/v1/me', (route) =>
+    route.request().method() === 'PATCH' ? route.fulfill({ json: {} }) : route.continue(),
+  )
+  const send = await startTurn(page)
+  const status = page.locator('[data-index] [aria-live="polite"]')
+  await expect(status).toHaveText('Thinking…')
+
+  // Change language without sending another frame or starting a new turn.
+  async function switchTo(language: 'Русский' | 'English') {
+    await page.getByRole('button', { name: /Account menu|Меню аккаунта/ }).click()
+    await page.locator('a[href="/settings/profile"]').click()
+    await surfaceButton(page, language).click()
+    await expect(page.locator('html')).toHaveAttribute('lang', language === 'Русский' ? 'ru' : 'en')
+    await page.goBack()
+  }
+  await switchTo('Русский')
+  await expect(status).toHaveText('Думаю…')
+  await send({ type: 'tool-call', phase: 'started', tool: 'list_relations' })
+  await expect(status).toHaveText('Проверяю связи страницы…')
+  await send({ type: 'tool-call', phase: 'finished', tool: 'list_relations', ok: true })
+  await send({ type: 'status', phase: 'responding' })
+  await expect(status).toHaveText('Пишу ответ…')
+  await expect(page.getByText('Связи страницы проверены', { exact: true })).toBeVisible()
+  await switchTo('English')
+  await expect(status).toHaveText('Writing the answer…')
+  await expect(page.getByText('Checked page relations', { exact: true })).toBeVisible()
+  await send({ type: 'delta', text: 'Visible answer' })
+  await expect(status).toHaveCount(0)
+})
+
+test('an unmapped tool has a localized status and keeps its identity in the receipt', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
+  const send = await startTurn(page)
+  const tool = 'mcp__demo__find_issue'
+  await send({ type: 'tool-call', phase: 'started', tool })
+  await expect(page.locator('[data-index] [aria-live="polite"]')).toHaveText('Вызываю инструмент…')
+  await send({ type: 'tool-call', phase: 'finished', tool, ok: false })
+  await expect(page.getByText('Ошибка вызова инструмента', { exact: true })).toHaveAttribute('title', tool)
+  const toolCalls = [{ tool, ok: false, arguments: '' }]
+  await send({ type: 'done', message: { ...reply, toolCalls, uiBlocks: [] } })
+  await expect(page.locator('.kn-tool-chip')).toHaveText(`Ошибка вызова инструмента · ${tool}`)
+})
+
+test('progress follows visible prose while step history stays open across tool calls', async ({ page }) => {
+  const send = await startReply(page, true)
+  const status = page.locator('[data-index] [aria-live="polite"]')
+  const search = page.getByText('Searched the workspace', { exact: true })
+  await send({ type: 'delta', text: '  \n<a2ui>{}' })
+  await expect(search).toBeVisible()
+  await expect(status).toBeVisible()
+  await send({ type: 'delta', text: '</a2ui>First answer' })
+  await expect(page.locator('.markdown-body.is-streaming')).toHaveText('First answer')
+  await expect(status).toHaveCount(0)
+  await expect(search).toHaveCount(0)
+  await surfaceButton(page, 'Show steps (1)').click()
+  await expect(search).toBeVisible()
+  await expect(status).toHaveCount(0)
+
+  await send({ type: 'tool-call', phase: 'started', tool: 'read_document' })
+  await expect(status).toContainText('Reading a page')
+  await expect(page.getByRole('list').filter({ hasText: 'First answer' })).toBeVisible()
+  await send({ type: 'tool-call', phase: 'finished', tool: 'read_document', ok: true })
+  await send({ type: 'delta', text: 'Next answer' })
+  await expect(page.locator('.markdown-body.is-streaming')).toHaveText('Next answer')
+  await expect(status).toHaveCount(0)
+  await expect(search).toBeVisible()
+  await surfaceButton(page, 'Hide steps').click()
+  await expect(surfaceButton(page, 'Show steps (2)')).toBeVisible()
+  await expect(status).toHaveCount(0)
+  await expect(page.getByText('Read a page', { exact: true })).toHaveCount(0)
+})
+
+for (const withTool of [false, true]) {
+  for (const end of ['stop', 'error', 'done']) {
+    test(`${withTool ? 'tool-assisted' : 'plain'} reply hides progress during prose and on ${end}`, async ({ page }) => {
+      const send = await startReply(page, withTool)
+      const content = 'Visible answer'
+      await send({ type: 'delta', text: content })
+      await expect(page.locator('.markdown-body.is-streaming')).toHaveText(content)
+      const progress = page.locator('.thinking-dots, .tool-pulse')
+      await expect(progress).toHaveCount(0)
+      if (end === 'stop') {
+        await surfaceButton(page, 'Stop generating').click()
+        await expect(page.getByText('Stopped', { exact: true })).toBeVisible()
+        await expect(page.getByText(content)).toBeVisible()
+        await expect(page.getByText('Searched the workspace', { exact: true })).toHaveCount(0)
+      } else if (end === 'error') {
+        await send({ type: 'error', error: { statusCode: 500, message: 'Stream failed' } })
+        await expect(page.getByRole('alert').filter({ hasText: 'Stream failed' })).toBeVisible()
+        await expect(page.getByText(content)).toHaveCount(0)
+      } else {
+        const toolCalls = withTool ? [{ tool: 'search_knowledge', ok: true, arguments: '' }] : []
+        await send({ type: 'done', message: { ...reply, content, toolCalls, uiBlocks: [] } })
+        await expect(page.getByText(content)).toBeVisible()
+        if (withTool) await expect(page.locator('.kn-tool-chip')).toHaveText('Searched the workspace')
+      }
+      await expect(page.locator('.markdown-body.is-streaming')).toHaveCount(0)
+      await expect(progress).toHaveCount(0)
+    })
+  }
 }
 
 test('streamed lists keep the caret inline and the previous rows stable', async ({ page }) => {
@@ -299,6 +422,65 @@ const review = {
     { id: 'root', component: 'MergeRequest', number: 42 },
   ] } }],
 }
+
+test('a card-only reply keeps its source and follow-up across chat switches and reloads', async ({ page }) => {
+  const other = { ...thread, id: '11111111-1111-4111-8111-111111110002', title: 'Other chat' }
+  const source = { documentId: '11111111-1111-4111-8111-111111110001', title: 'Launch checklist', factClass: 'explicit' }
+  const opening = { ...messages[0], content: 'Our code is Iris-731. Read the checklist and propose an update.' }
+  const card = {
+    ...messages[1], content: '', sources: [source], uiBlocks: [review],
+    toolCalls: [{ tool: 'read_document', ok: true }, { tool: 'propose_update', label: '!42', ok: true }],
+  }
+  const question = { ...actionUserMessage, content: 'What were the code, gate and request number?' }
+  const answer = { ...reply, content: 'Iris-731 !42 Cedar-58', uiBlocks: [] }
+  const requests: unknown[] = []
+  const saved: unknown[] = []
+  await page.route('**/v1/merge-requests**', route => route.fulfill({ json: { mergeRequest: mr, mergeRequests: [mr] } }))
+  await page.route('**/v1/assistant/threads**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/messages/stream')) {
+      const first = request.postDataJSON().content === opening.content
+      if (first) saved.push(opening, card)
+      else requests.push({ path, body: request.postDataJSON() })
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: `data: ${JSON.stringify({ type: 'user-message', message: first ? opening : question })}\n\n` +
+          `data: ${JSON.stringify({ type: 'done', message: first ? card : answer })}\n\n`,
+      })
+    }
+    // Every restore starts at the same saved turn, before the follow-up.
+    if (path.endsWith(THREAD_ID)) return route.fulfill({ json: { thread, messages: saved } })
+    if (path.endsWith(other.id)) return route.fulfill({ json: { thread: other, messages: [] } })
+    return route.fulfill({ json: { threads: [thread, other], nextCursor: null } })
+  })
+  await page.goto(`/assistant?thread=${THREAD_ID}`)
+  const input = page.locator('#chat-input')
+  await expect(page.getByRole('heading', { name: thread.title })).toBeVisible()
+  await page.getByRole('radio', { name: 'Agent' }).click()
+  await input.fill(opening.content)
+  await input.press('Enter')
+  for (const path of ['in place', 'switch', 'reload']) {
+    if (path === 'switch') {
+      // Fetch both chats in the browser, outside the server-rendered roster.
+      await page.getByRole('textbox', { name: /Search chats/ }).fill('a')
+      await page.getByRole('button', { name: /^Other chat/ }).click()
+      await expect(page.getByRole('heading', { name: other.title })).toBeVisible()
+      await page.getByRole('button', { name: /^Who is asking/ }).click()
+    }
+    if (path === 'reload') await page.reload()
+    await expect(page.locator('.kn-msg').filter({ hasText: opening.content })).toBeVisible()
+    await expect(page.locator('[data-rail=sources]')).toContainText(source.title)
+    await expect(page.getByRole('button', { name: /!42 Update/ })).toBeVisible()
+    await input.fill(question.content)
+    await input.press('Enter')
+    await expect(page.getByText(answer.content, { exact: true })).toBeVisible()
+  }
+  expect(requests).toEqual(Array(3).fill(requests[0]))
+  expect(requests[0]).toMatchObject({
+    path: expect.stringContaining(`/threads/${THREAD_ID}/messages/stream`), body: { content: question.content, mode: 'agent' },
+  })
+})
 
 test('a saved automatic MR lookup leaves only its normal tool receipt', async ({ page }) => {
   const turn = {

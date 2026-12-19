@@ -11063,6 +11063,8 @@ export interface components {
             action: components["schemas"]["A2uiActionBodyDto"];
         };
         PostAssistantMessageDto: {
+            /** @description Request extra reasoning for this streamed private reply on supported models. */
+            reasoning?: boolean;
             /** @example Draft a short onboarding page for new hires */
             content: string;
             /**
@@ -14604,6 +14606,7 @@ export interface components {
             priceCachedPerMTok?: number;
         };
         AiModelChoice: {
+            reasoning?: boolean;
             id: string;
             code: string;
             providerName: string | null;
@@ -15494,6 +15497,7 @@ export interface components {
             dropped: number;
         };
         AssistantMessageInfo: {
+            agentKey?: string;
             authorId?: string | null;
             id: string;
             threadId: string;
@@ -15611,6 +15615,9 @@ export interface components {
             site: string;
             title: string;
             snippet?: string;
+            /** @enum {string} */
+            retrieval?: "search" | "read";
+            cited?: boolean;
             fetchedAt?: string;
             cite?: string;
         };
@@ -18181,6 +18188,7 @@ export interface components {
             users: components["schemas"]["AiBudgetInfo"][];
         };
         ListAiModelChoicesResponse: {
+            defaultReasoning?: boolean;
             models: components["schemas"]["AiModelChoice"][];
             defaultModel: string | null;
         };
@@ -34170,8 +34178,8 @@ export interface operations {
         parameters: {
             query: {
                 workspaceId: string;
-                /** @description offered (the default): the agents the composer offers. all: every agent, to name one wherever its key appears. */
-                scope?: "offered" | "all";
+                /** @description Use ask or agent for chat, offered (default) for interactive mentions, or all for display names. */
+                scope?: "offered" | "all" | "ask" | "agent";
             };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */

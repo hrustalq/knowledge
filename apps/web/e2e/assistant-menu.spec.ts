@@ -10,7 +10,7 @@ const skills = [
   { id: 'other', name: 'Foreign skill', enabled: true, projectId: id },
 ]
 
-async function open(page: Page, language = 'en', agents = [{ key: 'auditor', name: 'Auditor' }]) {
+async function open(page: Page, language = 'en', agents = [{ key: 'proofreader', name: 'Proofreader' }], defaultReasoning = false) {
   await page.context().addCookies([{ name: 'kn_lang', value: language, url: test.info().project.use.baseURL! }])
   const thread = { id, title: 'Commands', modelId: null, documentId: doc, level: null, updatedAt: new Date().toISOString() }
   await page.route('**/v1/assistant/threads**', (route) => {
@@ -20,7 +20,7 @@ async function open(page: Page, language = 'en', agents = [{ key: 'auditor', nam
   })
   await page.route('**/v1/ai/skills?*', (route) => route.fulfill({ json: { skills } }))
   await page.route('**/v1/ai/agents/choices?*', (route) => route.fulfill({ json: { agents } }))
-  await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }] } }))
+  await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }], defaultReasoning } }))
   await page.route('**/v1/documents/' + doc + '*', (route) => route.fulfill({ json: { document: { documentId: doc, projectId } } }))
   await page.route('**/v1/documents/nav?*', (route) => route.fulfill({ json: { pages: [{ documentId: doc, title: 'Run book', projectId }] } }))
   await page.goto('/assistant?thread=' + id)
@@ -85,16 +85,48 @@ test('combined search, tabs, active row, recency and help keep the draft under k
   await expect(input).toHaveValue('Keep this question')
 })
 
+test('reasoning is a one-reply choice and the disclosure is local to this view', async ({ page }) => {
+  const input = await open(page, 'en', undefined, true)
+  await input.press('Escape')
+  const toggle = page.getByRole('button', { name: 'Reason more for this reply' })
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await page.route('**/messages/stream', route => {
+    const reply = {
+      id: crypto.randomUUID(), threadId: id, role: 'assistant', content: 'Open until five',
+      sources: [], toolCalls: [], uiBlocks: [], citations: [], prompt: null, confidence: null, createdAt: new Date().toISOString(),
+    }
+    const frames = [
+      { type: 'reasoning-summary', text: 'Checking support hours' },
+      { type: 'done', message: reply },
+    ]
+    return route.fulfill({ contentType: 'text/event-stream', body: frames.map(f => `data: ${JSON.stringify(f)}\n\n`).join('') })
+  })
+  await input.fill('When do you close?')
+  const request = page.waitForRequest('**/messages/stream')
+  await input.press('Enter')
+  expect((await request).postDataJSON().reasoning).toBe(true)
+  await expect(page.getByText('Open until five')).toBeVisible()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  const summary = page.getByText('Reasoning summary', { exact: true })
+  await expect(page.getByText('Checking support hours')).toBeHidden()
+  await summary.press('Enter')
+  await expect(page.getByText('Checking support hours')).toBeVisible()
+  await page.reload()
+  await expect(input).toBeVisible()
+  await expect(summary).toHaveCount(0)
+})
+
 test('shortcuts attach deduplicated values to the next turn', async ({ page }) => {
   const input = await open(page)
-  for (const [prefix, label] of [['/style', 'Style checker'], ['$Run', 'Run book'], ['@Run', 'Run book'], ['#Auditor', 'Auditor']] as const) {
+  for (const [prefix, label] of [['/style', 'Style checker'], ['$Run', 'Run book'], ['@Run', 'Run book'], ['#Proofreader', 'Proofreader']] as const) {
     await input.fill(prefix)
     await expect(page.locator('#chat-slash-menu').getByRole('option', { selected: true })).toContainText(label)
     await input.press('Enter')
     await expect(input).toHaveValue('')
   }
   await input.fill('#')
-  await expect(page.locator('#chat-slash-menu').getByRole('option', { selected: true })).toContainText('Auditor')
+  await expect(page.locator('#chat-slash-menu').getByRole('option', { selected: true })).toContainText('Proofreader')
   await input.fill('@unmatched-zzz')
   await expect(page.getByRole('status').filter({ hasText: 'Nothing matches' })).toBeVisible()
   await input.press('Enter')
@@ -104,9 +136,88 @@ test('shortcuts attach deduplicated values to the next turn', async ({ page }) =
   const request = page.waitForRequest('**/messages/stream')
   await input.press('Enter')
   expect((await request).postDataJSON()).toMatchObject({
-    content: 'Review this', skillIds: ['local'], documentRefs: [doc], agentKey: 'auditor',
+    content: 'Review this', skillIds: ['local'], documentRefs: [doc], agentKey: 'proofreader',
   })
 })
+
+for (const width of [1280, 360]) {
+  test(`page pickers resolve exact titles and show only readable paths at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 })
+    const other = crypto.randomUUID()
+    const hidden = crypto.randomUUID()
+    const projects = [{ projectId, name: 'Alpha' }, { projectId: other, name: 'Beta' }]
+    // The roster is hydrated from SSR. A stale recent entry must never
+    // supply a missing ancestor or become a selectable page.
+    await page.addInitScript(({ projects, hidden }) => {
+      localStorage.setItem('kn_assistant_recent_docs', JSON.stringify([{ documentId: hidden, title: 'Private ancestor' }]))
+      let state: unknown
+      Object.defineProperty(window, '__PINIA__', {
+        configurable: true,
+        get: () => state,
+        set: value => {
+          Object.assign(value.projects, { items: projects, activeId: projects[0].projectId })
+          state = value
+        },
+      })
+      let queries: unknown
+      Object.defineProperty(window, '__QUERIES__', {
+        configurable: true,
+        get: () => queries,
+        set: value => {
+          for (const q of value.queries) {
+            if (q.queryKey[0] === '/v1/projects') q.state.data = { projects }
+          }
+          queries = value
+        },
+      })
+    }, { projects, hidden })
+    await page.route('**/v1/projects?*', route => route.fulfill({ json: { projects } }))
+    const input = await open(page)
+    const entry = (title: string, parentId: string | null = null) => ({ documentId: crypto.randomUUID(), title, projectId, parentId })
+    const billing = entry('Billing', hidden)
+    const sales = entry('Sales')
+    const pages = [
+      billing, sales, entry('Overview', billing.documentId), entry('Overview', sales.documentId),
+      { ...entry('Overview'), projectId: other }, entry('🔭'), entry('---'), entry('2026 Roadmap'),
+    ]
+    await page.route('**/v1/documents/nav?*', route => route.fulfill({ json: { pages } }))
+    const list = page.locator('#chat-slash-menu')
+    await input.fill('$42')
+    await expect(list).toBeHidden()
+    await input.fill('$2026 Roadmap')
+    await expect(list.getByRole('option', { selected: true })).toContainText('2026 Roadmap')
+    const labels = ['Alpha · Billing', 'Alpha · Sales', 'Beta']
+    for (const prefix of ['/page ', '@', '$']) {
+      await input.fill(prefix + 'Overview')
+      const options = list.getByRole('option')
+      await expect(options).toHaveCount(3)
+      for (const label of labels) await expect(options.filter({ hasText: label })).toHaveCount(1)
+      await expect(list).not.toContainText('Private ancestor')
+      await expect(list).not.toContainText(hidden)
+      expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await input.fill(prefix + 'Private ancestor')
+      await expect(options).toHaveCount(0)
+    }
+    await input.fill('')
+    await page.getByRole('button', { name: 'Apply documents' }).click()
+    const picker = page.getByRole('dialog', { name: 'Apply documents' })
+    const filter = picker.getByPlaceholder('Search pages by title…')
+    await filter.fill('Overview')
+    const rows = picker.getByRole('button', { name: /Overview/ })
+    await expect(rows).toHaveCount(3)
+    for (const label of labels) await expect(rows.filter({ hasText: label })).toBeVisible()
+    await expect(picker).not.toContainText('Private ancestor')
+    await expect(picker).not.toContainText(hidden)
+    await filter.fill('Private ancestor')
+    await expect(page.getByRole('button', { name: /Private ancestor/ })).toHaveCount(0)
+    for (const title of ['🔭', '---']) {
+      await filter.fill(title)
+      const row = picker.getByRole('button', { name: title })
+      await row.click()
+      await expect(row).toHaveAttribute('aria-pressed', 'true')
+    }
+  })
+}
 
 test('Russian menu and help fit a narrow pane', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 })
@@ -172,7 +283,7 @@ test('a new chat keeps its agent after creation and when reopened, with workspac
   })
   await page.getByRole('button', { name: 'New chat', exact: true }).last().click()
   await page.getByRole('radio', { name: 'Agent' }).click()
-  await input.fill('#Auditor')
+  await input.fill('#Proofreader')
   await input.press('Enter')
   await page.getByRole('button', { name: 'Apply documents' }).click()
   await page.getByPlaceholder('Search pages by title…').fill('Run book')
@@ -184,18 +295,44 @@ test('a new chat keeps its agent after creation and when reopened, with workspac
     await input.press('Enter')
     return (await request).postDataJSON()
   }
-  expect(await send('First question')).toMatchObject({ mode: 'agent', agentKey: 'auditor', documentRefs: [doc] })
+  expect(await send('First question')).toMatchObject({ mode: 'agent', agentKey: 'proofreader', documentRefs: [doc] })
   await expect(page.getByText('Finished review')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Agent: Auditor' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Agent: Proofreader' })).toBeVisible()
   await input.fill('My follow-up')
   await page.getByRole('button', { name: /^Commands/ }).first().click()
   await expect(page.getByRole('button', { name: 'Agent: Default' })).toBeVisible()
   await page.getByRole('radio', { name: 'Ask' }).click()
   await page.getByRole('button', { name: /^Pinned chat/ }).click()
   await expect(input).toHaveValue('My follow-up')
-  expect(await send('Second question')).toMatchObject({ mode: 'agent', agentKey: 'auditor' })
+  expect(await send('Second question')).toMatchObject({ mode: 'agent', agentKey: 'proofreader' })
   await expect(page).toHaveURL(new RegExp('thread=' + created.id))
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Agent: Auditor' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Agent: Proofreader' })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Agent' })).toHaveAttribute('aria-checked', 'true')
+})
+
+test('the picker and # menu follow the chat mode and discard an incompatible pin', async ({ page }) => {
+  const researcher = { key: 'researcher', name: 'Исследователь' }
+  const author = { key: 'author', name: 'Автор' }
+  const input = await open(page, 'ru', [researcher])
+  await page.route('**/v1/ai/agents/choices?*', route => {
+    const scope = new URL(route.request().url()).searchParams.get('scope')
+    return route.fulfill({ json: { agents: scope === 'agent' ? [researcher, author] : [researcher] } })
+  })
+  await input.press('Escape')
+  const ask = page.getByRole('radio', { name: 'Вопрос' })
+  await ask.click()
+  const trigger = page.getByRole('button', { name: /Агент: Исследователь · по умолчанию/ })
+  await expect(trigger.locator('img')).toHaveAttribute('src', '/agents/researcher.webp')
+  await page.getByRole('radio', { name: 'Агент' }).click()
+  await page.getByRole('button', { name: /Агент: Автор · по умолчанию/ }).click()
+  await page.locator('[data-choice="author"]').click()
+  await expect(page.getByRole('button', { name: 'Агент: Автор', exact: true })).toBeVisible()
+  await ask.click()
+  await expect(trigger).toBeVisible()
+  await input.fill('#')
+  const list = page.locator('#chat-slash-menu')
+  await expect(list).toContainText('Исследователь')
+  await expect(list).not.toContainText('Автор')
+  await expect(list.locator('img[src="/agents/researcher.webp"]').last()).toBeVisible()
 })

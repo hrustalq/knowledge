@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AgentIcon } from '@/entities/person'
 // Background agent runs (docs/features/20). A run proposes; it never writes.
 // Each row expands to its findings and their verbs (AgentRunFindings) and
 // links to the run's own page (#1247), where its step log lives.
@@ -95,6 +96,7 @@ function toggle(id: string) {
           />
           <span class="min-w-0 flex-1">
             <span class="flex flex-wrap items-center gap-2">
+              <AgentIcon :agent-key="run.agentKey" class="size-5" />
               <span class="font-medium">{{ run.agentName }}</span>
               <!-- What started it. An event run names its event (#70) in place
                    of the generic "on event", which said the same thing twice. -->

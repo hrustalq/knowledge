@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import type { AssistantThreadContext } from '@knowledge/contracts'
+import { ASSISTANT_MESSAGE_MAX_CHARS, type AssistantThreadContext } from '@knowledge/contracts'
 
 const id = 'dc5f79ad-0b41-4b56-a470-48f5743571c9'
 const measured: AssistantThreadContext = {
@@ -22,6 +22,47 @@ async function open(page: Page, context: AssistantThreadContext, language = 'en'
   })
   await page.goto('/assistant?thread=' + id)
 }
+
+test('the Russian composer keeps Send on the toolbar at medium widths', async ({ page }) => {
+  await page.setViewportSize({ width: 696, height: 800 })
+  await page.route('**/v1/ai/agents/choices**', route => route.fulfill({ json: { agents: [{ key: 'proofreader', name: 'Proofreader' }] } }))
+  const model = 'deepseek-v4.1-flash'
+  await page.route('**/v1/ai/models/choices**', route => route.fulfill({ json: { models: [{ id, code: model }], defaultModel: model } }))
+  await open(page, measured, 'ru')
+  const form = page.locator('form:has(#chat-input)')
+  await expect(form.getByText(model, { exact: true })).toBeVisible()
+  await expect(form.getByRole('button', { name: 'Агент: По умолчанию' })).toHaveText('', { useInnerText: true })
+  await expect(form.getByRole('button', { name: /Окно контекста/ })).toBeVisible()
+  await expect(form.getByRole('radio', { name: 'Агент' })).toHaveText('Агент', { useInnerText: true })
+  const centers = await form.locator('button:visible').evaluateAll(buttons => buttons.map(button => {
+    const box = button.getBoundingClientRect()
+    return box.top + box.height / 2
+  }))
+  expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1)
+  expect(await form.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+})
+
+test('mode selection follows arrow keys and an oversized draft explains why Send is disabled', async ({ page }) => {
+  await open(page, measured)
+  const ask = page.getByRole('radio', { name: 'Ask' })
+  const agent = page.getByRole('radio', { name: 'Agent' })
+  await ask.click()
+  await ask.press('ArrowRight')
+  await expect(agent).toBeFocused()
+  await expect(agent).toBeChecked()
+  await expect(ask).toHaveAttribute('tabindex', '-1')
+  await agent.press('ArrowLeft')
+  await expect(ask).toBeChecked()
+  const input = page.locator('#chat-input')
+  const send = page.getByRole('button', { name: 'Send message' })
+  await input.fill('x'.repeat(ASSISTANT_MESSAGE_MAX_CHARS + 1))
+  await expect(input).toHaveAttribute('aria-invalid', 'true')
+  await expect(input).toHaveAccessibleDescription(/Shorten the message/)
+  await expect(send).toBeDisabled()
+  await input.fill('A shorter question')
+  await expect(input).not.toHaveAttribute('aria-invalid')
+  await expect(send).toBeEnabled()
+})
 
 test('the context control reveals ranked sources and whole counts by keyboard and hover', async ({ page }) => {
   await open(page, measured)
@@ -47,8 +88,12 @@ test('the context control reveals ranked sources and whole counts by keyboard an
 
 test('an older reply with an unknown window still has a useful total', async ({ page }) => {
   await open(page, { model: 'local', usedTokens: 839, limitTokens: null, estimated: true })
-  await page.getByRole('button', { name: /839 tokens used/ }).click()
+  const trigger = page.getByRole('button', { name: 'Context window, 839 tokens used', exact: true })
+  await expect(trigger).toHaveText('839')
+  await trigger.click()
   const panel = page.getByRole('dialog', { name: 'Context window' })
+  await expect(panel.getByText('839 tokens used', { exact: true })).toBeVisible()
+  await expect(panel).not.toContainText('Estimated')
   await expect(panel).toContainText('Window size unknown')
   await expect(panel).toContainText('no breakdown')
   await expect(panel.locator('dt')).toHaveCount(0)

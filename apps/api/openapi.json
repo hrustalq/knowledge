@@ -20629,11 +20629,13 @@
             "name": "scope",
             "required": false,
             "in": "query",
-            "description": "offered (the default): the agents the composer offers. all: every agent, to name one wherever its key appears.",
+            "description": "Use ask or agent for chat, offered (default) for interactive mentions, or all for display names.",
             "schema": {
               "enum": [
                 "offered",
-                "all"
+                "all",
+                "ask",
+                "agent"
               ],
               "type": "string"
             }
@@ -71179,6 +71181,9 @@
       "AssistantMessageInfo": {
         "type": "object",
         "properties": {
+          "agentKey": {
+            "type": "string"
+          },
           "authorId": {
             "type": "string",
             "nullable": true

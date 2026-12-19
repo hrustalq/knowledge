@@ -25,7 +25,7 @@ async function open(page: Page, context: AssistantThreadContext, language = 'en'
 
 test('the Russian composer keeps Send on the toolbar at medium widths', async ({ page }) => {
   await page.setViewportSize({ width: 696, height: 800 })
-  await page.route('**/v1/ai/agents/choices**', route => route.fulfill({ json: { agents: [{ key: 'auditor', name: 'Auditor' }] } }))
+  await page.route('**/v1/ai/agents/choices**', route => route.fulfill({ json: { agents: [{ key: 'proofreader', name: 'Proofreader' }] } }))
   const model = 'deepseek-v4.1-flash'
   await page.route('**/v1/ai/models/choices**', route => route.fulfill({ json: { models: [{ id, code: model }], defaultModel: model } }))
   await open(page, measured, 'ru')

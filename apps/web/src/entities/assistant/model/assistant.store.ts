@@ -83,6 +83,7 @@ export interface LiveStep {
 
 /** Everything that exists only while a turn is in flight. */
 export interface LiveTurn {
+  agentKey?: string
   /** Plain text for this tab, never message content. */
   summary?: string
   /** Current round only. A failed stream leaves the saved reply's numbers intact. */
@@ -722,6 +723,7 @@ export const useAssistantStore = defineStore('assistant', {
                 view.reasoningUnavailable = true
                 break
               case 'user-message': {
+                if (live) live.agentKey = frame.agentKey
                 const i = view.messages.findIndex((m) => m.id === placeholder.id)
                 if (i >= 0) view.messages.splice(i, 1, frame.message)
                 break

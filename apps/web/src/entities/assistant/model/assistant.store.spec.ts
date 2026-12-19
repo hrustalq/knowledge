@@ -243,7 +243,7 @@ describe('thread navigation', () => {
     store.view.reasoning = true
     const sendB = store.sendMessage('second')
     const second = stream.mock.calls[1]![0]
-    first.onFrame({ type: 'user-message', message: question })
+    first.onFrame({ type: 'user-message', message: question, agentKey: 'author' })
     first.onFrame({ type: 'reasoning-summary', text: 'Private A' })
     second.onFrame({ type: 'reasoning-summary', text: 'Private B' })
     first.onFrame({ type: 'delta', text: 'background' })
@@ -251,6 +251,7 @@ describe('thread navigation', () => {
     expect(store.live?.text).toBe('foreground')
     await store.openThread(old.id)
     expect(store.live?.text).toBe('background')
+    expect(store.live?.agentKey).toBe('author')
     expect(store.live?.summary).toBe('Private A')
     const reply = { ...question, id: 'reply', role: 'assistant' as const }
     first.onFrame({ type: 'done', message: reply })

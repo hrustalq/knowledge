@@ -10,7 +10,7 @@ const skills = [
   { id: 'other', name: 'Foreign skill', enabled: true, projectId: id },
 ]
 
-async function open(page: Page, language = 'en', agents = [{ key: 'auditor', name: 'Auditor' }], defaultReasoning = false) {
+async function open(page: Page, language = 'en', agents = [{ key: 'proofreader', name: 'Proofreader' }], defaultReasoning = false) {
   await page.context().addCookies([{ name: 'kn_lang', value: language, url: test.info().project.use.baseURL! }])
   const thread = { id, title: 'Commands', modelId: null, documentId: doc, level: null, updatedAt: new Date().toISOString() }
   await page.route('**/v1/assistant/threads**', (route) => {
@@ -119,14 +119,14 @@ test('reasoning is a one-reply choice and the disclosure is local to this view',
 
 test('shortcuts attach deduplicated values to the next turn', async ({ page }) => {
   const input = await open(page)
-  for (const [prefix, label] of [['/style', 'Style checker'], ['$Run', 'Run book'], ['@Run', 'Run book'], ['#Auditor', 'Auditor']] as const) {
+  for (const [prefix, label] of [['/style', 'Style checker'], ['$Run', 'Run book'], ['@Run', 'Run book'], ['#Proofreader', 'Proofreader']] as const) {
     await input.fill(prefix)
     await expect(page.locator('#chat-slash-menu').getByRole('option', { selected: true })).toContainText(label)
     await input.press('Enter')
     await expect(input).toHaveValue('')
   }
   await input.fill('#')
-  await expect(page.locator('#chat-slash-menu').getByRole('option', { selected: true })).toContainText('Auditor')
+  await expect(page.locator('#chat-slash-menu').getByRole('option', { selected: true })).toContainText('Proofreader')
   await input.fill('@unmatched-zzz')
   await expect(page.getByRole('status').filter({ hasText: 'Nothing matches' })).toBeVisible()
   await input.press('Enter')
@@ -136,7 +136,7 @@ test('shortcuts attach deduplicated values to the next turn', async ({ page }) =
   const request = page.waitForRequest('**/messages/stream')
   await input.press('Enter')
   expect((await request).postDataJSON()).toMatchObject({
-    content: 'Review this', skillIds: ['local'], documentRefs: [doc], agentKey: 'auditor',
+    content: 'Review this', skillIds: ['local'], documentRefs: [doc], agentKey: 'proofreader',
   })
 })
 
@@ -283,7 +283,7 @@ test('a new chat keeps its agent after creation and when reopened, with workspac
   })
   await page.getByRole('button', { name: 'New chat', exact: true }).last().click()
   await page.getByRole('radio', { name: 'Agent' }).click()
-  await input.fill('#Auditor')
+  await input.fill('#Proofreader')
   await input.press('Enter')
   await page.getByRole('button', { name: 'Apply documents' }).click()
   await page.getByPlaceholder('Search pages by title…').fill('Run book')
@@ -295,18 +295,44 @@ test('a new chat keeps its agent after creation and when reopened, with workspac
     await input.press('Enter')
     return (await request).postDataJSON()
   }
-  expect(await send('First question')).toMatchObject({ mode: 'agent', agentKey: 'auditor', documentRefs: [doc] })
+  expect(await send('First question')).toMatchObject({ mode: 'agent', agentKey: 'proofreader', documentRefs: [doc] })
   await expect(page.getByText('Finished review')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Agent: Auditor' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Agent: Proofreader' })).toBeVisible()
   await input.fill('My follow-up')
   await page.getByRole('button', { name: /^Commands/ }).first().click()
   await expect(page.getByRole('button', { name: 'Agent: Default' })).toBeVisible()
   await page.getByRole('radio', { name: 'Ask' }).click()
   await page.getByRole('button', { name: /^Pinned chat/ }).click()
   await expect(input).toHaveValue('My follow-up')
-  expect(await send('Second question')).toMatchObject({ mode: 'agent', agentKey: 'auditor' })
+  expect(await send('Second question')).toMatchObject({ mode: 'agent', agentKey: 'proofreader' })
   await expect(page).toHaveURL(new RegExp('thread=' + created.id))
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Agent: Auditor' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Agent: Proofreader' })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Agent' })).toHaveAttribute('aria-checked', 'true')
+})
+
+test('the picker and # menu follow the chat mode and discard an incompatible pin', async ({ page }) => {
+  const researcher = { key: 'researcher', name: 'Исследователь' }
+  const author = { key: 'author', name: 'Автор' }
+  const input = await open(page, 'ru', [researcher])
+  await page.route('**/v1/ai/agents/choices?*', route => {
+    const scope = new URL(route.request().url()).searchParams.get('scope')
+    return route.fulfill({ json: { agents: scope === 'agent' ? [researcher, author] : [researcher] } })
+  })
+  await input.press('Escape')
+  const ask = page.getByRole('radio', { name: 'Вопрос' })
+  await ask.click()
+  const trigger = page.getByRole('button', { name: /Агент: Исследователь · по умолчанию/ })
+  await expect(trigger.locator('img')).toHaveAttribute('src', '/agents/researcher.webp')
+  await page.getByRole('radio', { name: 'Агент' }).click()
+  await page.getByRole('button', { name: /Агент: Автор · по умолчанию/ }).click()
+  await page.locator('[data-choice="author"]').click()
+  await expect(page.getByRole('button', { name: 'Агент: Автор', exact: true })).toBeVisible()
+  await ask.click()
+  await expect(trigger).toBeVisible()
+  await input.fill('#')
+  const list = page.locator('#chat-slash-menu')
+  await expect(list).toContainText('Исследователь')
+  await expect(list).not.toContainText('Автор')
+  await expect(list.locator('img[src="/agents/researcher.webp"]').last()).toBeVisible()
 })

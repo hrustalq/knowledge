@@ -76,6 +76,7 @@ import { chatHistory, paneHistory, recentPages } from './chat-history.js';
 import { AssistantThreadsService } from './assistant-threads.service.js';
 import {
   AgentRegistryService,
+  conversational,
   type ResolvedAgent,
 } from '../agents/agent-registry.service.js';
 import { AgentRouterService } from '../agents/agent-router.service.js';
@@ -183,39 +184,7 @@ const CHAT_PROJECT_CLAUSE =
   '\n\nThis conversation is bound to one project of the workspace: search_knowledge only returns its pages. If ' +
   'they do not cover the question, say so rather than answering from elsewhere.';
 
-/**
- * Everything one chat turn needs, built once and shared by the whole-response
- * and streamed paths. `collected` and `uiBlocks` are accumulators the tool
- * executor writes into as the harness runs; `emittedUiBlocks` is how far the
- * streamed path has already forwarded them to the client.
- */
-/** The two built-ins that hold a conversation; every other built-in answers in JSON. */
-const CHAT_BUILT_INS = new Set(['researcher', 'author']);
 const WRITE_TOOL_NAMES = new Set<string>(ASSISTANT_WRITE_TOOL_NAMES);
-
-/**
- * Can this agent take a chat turn in this mode?
- *
- * A custom agent qualifies — a workspace writing its own conversational agent
- * is the case the picker exists for. A built-in specialist does not. And an
- * agent whose prompt promises write tools is refused in Ask mode, where the
- * harness strips them: it would spend the turn describing tools it does not
- * have.
- */
-function conversational(
-  agent: ResolvedAgent,
-  mode: AssistantChatMode,
-): boolean {
-  if (!agent.enabled || agent.key === 'router') return false;
-  if (!agent.surfaces.includes('interactive')) return false;
-  if (agent.builtIn && !CHAT_BUILT_INS.has(agent.key)) return false;
-  if (
-    mode !== 'agent' &&
-    agent.tools.some((tool) => WRITE_TOOL_NAMES.has(tool))
-  )
-    return false;
-  return true;
-}
 
 /** Who a `draft-edit` is credited to in a shared draft (#80): the agent the turn runs as. */
 function agentOf(turn: PreparedTurn): AssistantDraftEdit['agent'] {
@@ -1038,7 +1007,7 @@ export class AssistantService {
     signal?: AbortSignal,
   ): Promise<void> {
     const opened = await this.openTurn(threadId, dto, principal);
-    emit({ type: 'user-message', message: opened.userMessage });
+    emit({ type: 'user-message', message: opened.userMessage, agentKey: opened.enabled ? opened.turn.agent.key : undefined });
     if (!opened.enabled) {
       // No model ran. Leave the last successful call’s context in place.
       emit({ type: 'done', message: opened.response.assistantMessage });
@@ -1330,7 +1299,9 @@ export class AssistantService {
         toolCalls: trace,
         sources: settled.sources,
         uiBlocks: [...turn.uiBlocks, ...compiled.blocks],
-        contextUsage: turn.contextMeter.current ? { ...turn.contextMeter.current, pin: thread.modelId } : undefined,
+        contextUsage: turn.contextMeter.current
+          ? { ...turn.contextMeter.current, pin: thread.modelId, agentKey: turn.agent.key }
+          : { pin: thread.modelId, agentKey: turn.agent.key },
         prompt: turn.prompt,
         decisionDraft: turn.decisionDraft,
         citations: settled.citations,
@@ -1839,9 +1810,7 @@ export class AssistantService {
    * Routing deliberately never reaches a built-in specialist. The reviewer, the
    * glossarist and the rest answer in JSON against a fixed schema, and a chat
    * window is the wrong place for that. Candidates are the conversational
-   * agents only: the mode's default plus whatever the workspace authored — so a
-   * workspace with no custom agents has one candidate and the router
-   * short-circuits without spending a call.
+   * agents only, constrained by the effective mode before the tiebreak.
    */
   private async resolveTurnAgent(
     thread: AssistantThread,
@@ -1876,6 +1845,7 @@ export class AssistantService {
           workspaceId: thread.workspaceId,
           request: dto.content,
           surface: 'interactive',
+          chatMode: mode,
           locale: currentLocale(),
         },
         this.tiebreak,

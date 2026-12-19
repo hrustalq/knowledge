@@ -2591,6 +2591,9 @@
       "auto": "Auto",
       "autoHint": "Let the router choose.",
       "label": "Agent: {name}",
+      "fromMode": "{name} · default",
+      "reply": "Reply from {name}",
+      "assistant": "Assistant",
       "fromLevel": "{name} · from the level",
       "levelHint": "The level's agent: {name}."
     },
@@ -2702,7 +2705,7 @@
       "mergeRequest": "Reference a merge request anywhere in your message",
       "browse": "Find skills and commands",
       "navigation": "Use ← and → to switch tabs before typing, or Shift+Tab to focus the tabs. Use ↑ and ↓ to select, Home and End to jump, and Page Up and Page Down to scroll. Enter or Tab applies the selection. Esc closes the menu and keeps your text.",
-      "noAgents": "No custom agents in this workspace.",
+      "noAgents": "No agents available in this mode.",
       "agentsFailed": "Couldn’t load agents. Reload to try again.",
       "failed": "Couldn’t load pages. Reopen the menu to try again.",
       "skillsFailed": "Couldn’t load skills. Reload to try again."

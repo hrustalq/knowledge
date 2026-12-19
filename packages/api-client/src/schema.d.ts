@@ -15497,6 +15497,7 @@ export interface components {
             dropped: number;
         };
         AssistantMessageInfo: {
+            agentKey?: string;
             authorId?: string | null;
             id: string;
             threadId: string;
@@ -34177,8 +34178,8 @@ export interface operations {
         parameters: {
             query: {
                 workspaceId: string;
-                /** @description offered (the default): the agents the composer offers. all: every agent, to name one wherever its key appears. */
-                scope?: "offered" | "all";
+                /** @description Use ask or agent for chat, offered (default) for interactive mentions, or all for display names. */
+                scope?: "offered" | "all" | "ask" | "agent";
             };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */

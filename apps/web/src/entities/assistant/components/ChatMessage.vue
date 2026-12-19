@@ -8,11 +8,12 @@
 // page with a marker in the left gutter instead. Wrapping that in a tinted
 // bubble would fight every block inside it, and a knowledge base's answers
 // deserve to look like the knowledge base.
+import ReplyAvatar from './ReplyAvatar.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { toast } from 'vue-sonner'
 import { useRouter } from 'vue-router'
-import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, GitFork, Pencil, RotateCcw, Sparkles, X } from 'lucide-vue-next'
+import { BookmarkCheck, BookmarkPlus, Check, CircleHelp, Copy, CornerDownRight, GitFork, Pencil, RotateCcw, X } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantMessageInfo, AssistantToolCall, AssistantUiBlock } from '@knowledge/contracts'
 import type { A2uiActionMessage, A2uiMessage } from '@knowledge/a2ui'
 import { mergeRequestReferences, assistantSourceHref, assistantSourceKey, isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
@@ -590,12 +591,7 @@ function saveEdit() {
   </article>
 
   <article v-else class="kn-msg flex gap-3">
-    <span
-      class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15"
-      aria-hidden="true"
-    >
-      <Sparkles class="size-3.5" />
-    </span>
+    <ReplyAvatar :agent-key="message.agentKey" />
 
     <div class="min-w-0 flex-1 space-y-3">
       <MarkdownView

@@ -30,6 +30,10 @@ import { AnswerFeedbackService } from '../feedback/answer-feedback.service.js';
 import { AiConfigService } from '../ai/ai-config.service.js';
 import { openFlow, type ChainMessage, type DecisionDraft, type StoredPrompt } from './flow-chain.js';
 
+// The resolved agent belongs to the same call as the model pin. A reply
+// without metering still has an identity, but no token counts to display.
+type StoredTurnContext = { pin: string | null; agentKey?: string } & (AssistantThreadContext | { model?: never });
+
 const withShares = { shares: { select: { userId: true, mode: true } } } as const;
 type ThreadWithShares = Prisma.AssistantThreadGetPayload<{ include: typeof withShares }>;
 
@@ -332,8 +336,9 @@ export class AssistantThreadsService {
       });
     }
     if (!reply) return null;
-    if (!reply.contextUsage) return this.threadContext(thread, reply.createdAt);
-    const { pin, ...saved } = reply.contextUsage as unknown as AssistantThreadContext & { pin: string | null };
+    const usage = reply.contextUsage as unknown as StoredTurnContext | null;
+    if (!usage?.model) return this.threadContext(thread, reply.createdAt);
+    const { pin, agentKey: _agentKey, ...saved } = usage;
     // A selected agent may run on its own model. Keep that actual window
     // unless the reader has since switched the thread's model.
     if (pin === thread.modelId) return saved;
@@ -431,7 +436,7 @@ export class AssistantThreadsService {
       citations?: AnswerCitation[];
       confidence?: AnswerConfidence | null;
       answer?: AssistantFlowAnswer | null;
-      contextUsage?: AssistantThreadContext & { pin: string | null };
+      contextUsage?: StoredTurnContext;
     } = {},
   ): Promise<AssistantMessageInfo> {
     const [message] = await this.prisma.$transaction([
@@ -502,6 +507,7 @@ export class AssistantThreadsService {
       threadId: m.threadId,
       role: m.role as AssistantMessageRole,
       authorId: m.authorId,
+      agentKey: (m.contextUsage as StoredTurnContext | null)?.agentKey,
       content: m.content,
       toolCalls: (m.toolCalls ?? []) as unknown as AssistantToolCall[],
       sources: (m.sources ?? []) as unknown as AssistantSource[],

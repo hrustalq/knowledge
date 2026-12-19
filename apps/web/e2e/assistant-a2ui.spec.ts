@@ -197,10 +197,11 @@ async function controlStream(page: Page) {
       if (!String(input).endsWith('/messages/stream')) return fetch(input, init)
       const body = new ReadableStream({
         start(controller) {
+          init?.signal?.addEventListener('abort', () => controller.close())
           window.addEventListener('assistant-frame', (event) => {
             const frame = (event as CustomEvent).detail
             controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`))
-            if (frame.type === 'done') controller.close()
+            if (frame.type === 'done' || frame.type === 'error') controller.close()
           })
         },
       })
@@ -211,6 +212,79 @@ async function controlStream(page: Page) {
     window.dispatchEvent(new CustomEvent('assistant-frame', { detail }))
   }, detail)
   return send
+}
+
+async function startReply(page: Page, withTool: boolean) {
+  await openThread(page)
+  const send = await controlStream(page)
+  await surfaceButton(page, 'Send').click()
+  await send({ type: 'user-message', message: actionUserMessage })
+  if (withTool) {
+    await send({ type: 'tool-call', phase: 'started', tool: 'search_knowledge' })
+    await send({ type: 'tool-call', phase: 'finished', tool: 'search_knowledge', ok: true })
+  }
+  await send({ type: 'status', phase: 'responding' })
+  await expect(page.locator('.thinking-dots')).toBeVisible()
+  return send
+}
+
+test('progress follows visible prose while step history stays open across tool calls', async ({ page }) => {
+  const send = await startReply(page, true)
+  const status = page.locator('[data-index] [aria-live="polite"]')
+  const search = page.getByText('Searched the workspace', { exact: true })
+  await send({ type: 'delta', text: '  \n<a2ui>{}' })
+  await expect(search).toBeVisible()
+  await expect(status).toBeVisible()
+  await send({ type: 'delta', text: '</a2ui>First answer' })
+  await expect(page.locator('.markdown-body.is-streaming')).toHaveText('First answer')
+  await expect(status).toHaveCount(0)
+  await expect(search).toHaveCount(0)
+  await surfaceButton(page, 'Show steps (1)').click()
+  await expect(search).toBeVisible()
+  await expect(status).toHaveCount(0)
+
+  await send({ type: 'tool-call', phase: 'started', tool: 'read_document' })
+  await expect(status).toContainText('Reading a page')
+  await expect(page.getByRole('list').filter({ hasText: 'First answer' })).toBeVisible()
+  await send({ type: 'tool-call', phase: 'finished', tool: 'read_document', ok: true })
+  await send({ type: 'delta', text: 'Next answer' })
+  await expect(page.locator('.markdown-body.is-streaming')).toHaveText('Next answer')
+  await expect(status).toHaveCount(0)
+  await expect(search).toBeVisible()
+  await surfaceButton(page, 'Hide steps').click()
+  await expect(surfaceButton(page, 'Show steps (2)')).toBeVisible()
+  await expect(status).toHaveCount(0)
+  await expect(page.getByText('Read a page', { exact: true })).toHaveCount(0)
+})
+
+for (const withTool of [false, true]) {
+  for (const end of ['stop', 'error', 'done']) {
+    test(`${withTool ? 'tool-assisted' : 'plain'} reply hides progress during prose and on ${end}`, async ({ page }) => {
+      const send = await startReply(page, withTool)
+      const content = 'Visible answer'
+      await send({ type: 'delta', text: content })
+      await expect(page.locator('.markdown-body.is-streaming')).toHaveText(content)
+      const progress = page.locator('.thinking-dots, .tool-pulse')
+      await expect(progress).toHaveCount(0)
+      if (end === 'stop') {
+        await surfaceButton(page, 'Stop generating').click()
+        await expect(page.getByText('Stopped', { exact: true })).toBeVisible()
+        await expect(page.getByText(content)).toBeVisible()
+        await expect(page.getByText('Searched the workspace', { exact: true })).toHaveCount(0)
+      } else if (end === 'error') {
+        await send({ type: 'error', error: { statusCode: 500, message: 'Stream failed' } })
+        await expect(page.getByRole('alert').filter({ hasText: 'Stream failed' })).toBeVisible()
+        await expect(page.getByText(content)).toHaveCount(0)
+      } else {
+        const toolCalls = withTool ? [{ tool: 'search_knowledge', ok: true, arguments: '' }] : []
+        await send({ type: 'done', message: { ...reply, content, toolCalls, uiBlocks: [] } })
+        await expect(page.getByText(content)).toBeVisible()
+        if (withTool) await expect(page.locator('.kn-tool-chip')).toHaveText('Searched the workspace')
+      }
+      await expect(page.locator('.markdown-body.is-streaming')).toHaveCount(0)
+      await expect(progress).toHaveCount(0)
+    })
+  }
 }
 
 test('streamed lists keep the caret inline and the previous rows stable', async ({ page }) => {

@@ -5,14 +5,8 @@
 // legs — the model narrates, reaches for a tool, then narrates again — and
 // each leg is shown as it closes.
 //
-// Collapsed is the default, and collapsed means *one* chip: whatever the turn
-// is doing right now, or the last thing it finished. A turn that reaches for
-// nine tools would otherwise grow a nine-chip list mid-answer, pushing the
-// reply it belongs to off the screen — and the list is a record, only ever
-// read after the fact. So the trail reads as a status line that changes,
-// swapping the chip with a short animation so an update is noticed without
-// re-reading the whole thing. Expanding restores the full ordered legs, prose
-// and all.
+// While waiting, show at most one chip beside the status. During prose
+// the reader can still inspect the steps without bringing back progress.
 import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { Check, ChevronRight, Square, X } from 'lucide-vue-next'
@@ -21,13 +15,13 @@ import { toolVocabulary } from '../model/tool-vocabulary'
 
 const { t } = useI18n()
 
-const props = defineProps<{ live: LiveTurn }>()
+const props = defineProps<{ live: LiveTurn; showProgress: boolean }>()
 
 const expanded = ref(false)
 
 /** The leg currently in flight, shown open below the closed ones. */
 const current = computed(() => ({
-  running: props.live.running,
+  running: props.showProgress ? props.live.running : [],
   finished: props.live.finished,
   text: props.live.phase === 'responding' ? '' : props.live.text,
 }))
@@ -38,7 +32,7 @@ const doneCalls = computed(() => [
   ...props.live.finished,
 ])
 
-const stepCount = computed(() => doneCalls.value.length + props.live.running.length)
+const stepCount = computed(() => doneCalls.value.length + current.value.running.length)
 
 /**
  * The single chip the collapsed trail shows: the call in flight if there is
@@ -69,20 +63,19 @@ const hasTrail = computed(
 
 <template>
   <div class="space-y-2 text-ui">
-    <!-- Status line: always present, always specific about the current step. -->
-    <div class="flex items-center gap-2 text-muted-foreground">
+    <div class="flex min-h-6 items-center gap-2 text-muted-foreground">
       <template v-if="live.stopped">
         <Square class="size-3 fill-current" aria-hidden="true" />
         <span>{{ t('chat.stopped') }}</span>
       </template>
-      <template v-else>
+      <template v-else-if="showProgress">
         <span class="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
         <span aria-live="polite">{{ headline }}…</span>
       </template>
       <button
         v-if="hasTrail"
         type="button"
-        class="ml-auto inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-caption transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        class="ml-auto inline-flex min-h-6 items-center gap-0.5 rounded px-1 py-0.5 text-caption transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         :aria-expanded="expanded"
         @click="expanded = !expanded"
       >
@@ -92,7 +85,7 @@ const hasTrail = computed(
     </div>
 
     <!-- Collapsed: the newest chip only, swapped in place as the turn moves on. -->
-    <div v-if="!expanded && latest" class="ml-[3px] border-l border-border/70 pl-4">
+    <div v-if="showProgress && !expanded && latest" class="ml-[3px] border-l border-border/70 pl-4">
       <Transition name="tool-swap" mode="out-in">
         <span
           :key="latestKey"

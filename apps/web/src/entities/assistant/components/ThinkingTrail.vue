@@ -13,7 +13,7 @@ import { Check, ChevronRight, Square, X } from 'lucide-vue-next'
 import type { LiveTurn } from '@/entities/assistant/model/assistant.store'
 import { finishedToolKey, toolVocabulary } from '../model/tool-vocabulary'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const props = defineProps<{ live: LiveTurn; showProgress: boolean }>()
 
@@ -52,8 +52,8 @@ const latestKey = computed(() =>
 
 const headline = computed(() => {
   const running = props.live.running.at(-1)
-  if (running) return t(toolVocabulary(running).running)
-  return props.live.phase === 'responding' ? 'Writing the answer' : 'Thinking'
+  if (running) return `${t(toolVocabulary(running).running)}…`
+  return props.live.phase === 'responding' ? t('chat.writingAnswer') : t('assistant.thinking')
 })
 
 const hasTrail = computed(
@@ -70,7 +70,7 @@ const hasTrail = computed(
       </template>
       <template v-else-if="showProgress">
         <span class="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
-        <span aria-live="polite">{{ headline }}…</span>
+        <span aria-live="polite">{{ headline }}</span>
       </template>
       <button
         v-if="hasTrail"
@@ -84,11 +84,12 @@ const hasTrail = computed(
       </button>
     </div>
 
-    <!-- Collapsed: the newest chip only, swapped in place as the turn moves on. -->
-    <div v-if="showProgress && !expanded && latest" class="ml-[3px] border-l border-border/70 pl-4">
+    <!-- A leaving chip keeps its old text during the swap. Drop it on a language change. -->
+    <div v-if="showProgress && !expanded && latest" :key="locale" class="ml-[3px] border-l border-border/70 pl-4">
       <Transition name="tool-swap" mode="out-in">
         <span
           :key="latestKey"
+          :title="toolVocabulary(latest.tool).identifier"
           class="inline-flex items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-caption"
           :class="
             latest.running
@@ -115,6 +116,7 @@ const hasTrail = computed(
           <span
             v-for="(tc, j) in step.toolCalls"
             :key="j"
+            :title="toolVocabulary(tc.tool).identifier"
             class="inline-flex items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-caption"
             :class="tc.ok ? 'text-muted-foreground' : 'border-destructive/40 text-destructive'"
           >
@@ -132,6 +134,7 @@ const hasTrail = computed(
           <span
             v-for="(tc, j) in current.finished"
             :key="`done-${j}`"
+            :title="toolVocabulary(tc.tool).identifier"
             class="inline-flex items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-caption"
             :class="tc.ok ? 'text-muted-foreground' : 'border-destructive/40 text-destructive'"
           >
@@ -143,6 +146,7 @@ const hasTrail = computed(
           <span
             v-for="(tool, j) in current.running"
             :key="`run-${j}`"
+            :title="toolVocabulary(tool).identifier"
             class="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/5 px-2 py-0.5 text-caption text-primary"
           >
             <component :is="toolVocabulary(tool).icon" class="size-3" />

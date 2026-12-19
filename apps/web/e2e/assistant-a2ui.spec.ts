@@ -214,11 +214,16 @@ async function controlStream(page: Page) {
   return send
 }
 
-async function startReply(page: Page, withTool: boolean) {
+async function startTurn(page: Page) {
   await openThread(page)
   const send = await controlStream(page)
   await surfaceButton(page, 'Send').click()
   await send({ type: 'user-message', message: actionUserMessage })
+  return send
+}
+
+async function startReply(page: Page, withTool: boolean) {
+  const send = await startTurn(page)
   if (withTool) {
     await send({ type: 'tool-call', phase: 'started', tool: 'search_knowledge' })
     await send({ type: 'tool-call', phase: 'finished', tool: 'search_knowledge', ok: true })
@@ -227,6 +232,50 @@ async function startReply(page: Page, withTool: boolean) {
   await expect(page.locator('.thinking-dots')).toBeVisible()
   return send
 }
+
+test('progress follows the language when returning to the same running reply', async ({ page }) => {
+  await page.route('**/v1/me', (route) =>
+    route.request().method() === 'PATCH' ? route.fulfill({ json: {} }) : route.continue(),
+  )
+  const send = await startTurn(page)
+  const status = page.locator('[data-index] [aria-live="polite"]')
+  await expect(status).toHaveText('Thinking…')
+
+  // Change language without sending another frame or starting a new turn.
+  async function switchTo(language: 'Русский' | 'English') {
+    await page.getByRole('button', { name: /Account menu|Меню аккаунта/ }).click()
+    await page.locator('a[href="/settings/profile"]').click()
+    await surfaceButton(page, language).click()
+    await expect(page.locator('html')).toHaveAttribute('lang', language === 'Русский' ? 'ru' : 'en')
+    await page.goBack()
+  }
+  await switchTo('Русский')
+  await expect(status).toHaveText('Думаю…')
+  await send({ type: 'tool-call', phase: 'started', tool: 'list_relations' })
+  await expect(status).toHaveText('Проверяю связи страницы…')
+  await send({ type: 'tool-call', phase: 'finished', tool: 'list_relations', ok: true })
+  await send({ type: 'status', phase: 'responding' })
+  await expect(status).toHaveText('Пишу ответ…')
+  await expect(page.getByText('Связи страницы проверены', { exact: true })).toBeVisible()
+  await switchTo('English')
+  await expect(status).toHaveText('Writing the answer…')
+  await expect(page.getByText('Checked page relations', { exact: true })).toBeVisible()
+  await send({ type: 'delta', text: 'Visible answer' })
+  await expect(status).toHaveCount(0)
+})
+
+test('an unmapped tool has a localized status and keeps its identity in the receipt', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
+  const send = await startTurn(page)
+  const tool = 'mcp__demo__find_issue'
+  await send({ type: 'tool-call', phase: 'started', tool })
+  await expect(page.locator('[data-index] [aria-live="polite"]')).toHaveText('Вызываю инструмент…')
+  await send({ type: 'tool-call', phase: 'finished', tool, ok: false })
+  await expect(page.getByText('Ошибка вызова инструмента', { exact: true })).toHaveAttribute('title', tool)
+  const toolCalls = [{ tool, ok: false, arguments: '' }]
+  await send({ type: 'done', message: { ...reply, toolCalls, uiBlocks: [] } })
+  await expect(page.locator('.kn-tool-chip')).toHaveText(`Ошибка вызова инструмента · ${tool}`)
+})
 
 test('progress follows visible prose while step history stays open across tool calls', async ({ page }) => {
   const send = await startReply(page, true)

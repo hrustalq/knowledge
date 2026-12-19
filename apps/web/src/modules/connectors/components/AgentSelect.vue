@@ -19,10 +19,10 @@ const { t } = useI18n()
 
 /** reka-ui refuses an empty item value, so the inherited default needs a sentinel. */
 const DEFAULT = '__default'
-const query = useQuery(apiQueryOptions('/v1/ai/agents/choices', { query: { workspaceId: getWorkspaceId() } }))
+const query = useQuery(apiQueryOptions('/v1/ai/agents/choices', { query: { workspaceId: getWorkspaceId(), scope: 'ask' } }))
 const agents = computed(() =>
   ((query.data.value as ListAiAgentChoicesResponse | undefined)?.agents ?? []).filter(
-    (a) => a.key !== 'author' && a.key !== 'researcher',
+    (a) => a.key !== 'researcher',
   ),
 )
 const value = computed({

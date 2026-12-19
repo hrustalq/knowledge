@@ -150,6 +150,16 @@ checks or discussion. Both actions require a person's click.
 
 ## Slash commands in the composer
 
+The agent picker, level defaults and `#` menu use the same chat roster.
+Ask offers Researcher and enabled read-only workspace agents. Agent mode
+also offers Author and agents that use write tools. A workspace that disables
+Agent mode gets the Ask roster. Specialists for reviews, wizards, workflows
+and background runs stay on their own surfaces.
+
+The composer shows the selected agent’s icon. Each live and saved reply
+shows the agent the server actually resolved, including after Auto routing
+or a handoff. Older replies without an agent key use the generic bot icon.
+
 The agent picker searches names, keys and descriptions. Results scroll
 below the search field. In a narrow pane the agent picker and Ask/Agent
 switch show icons only. Voice input sits beside Send. The browser remembers
@@ -186,8 +196,8 @@ action as the reply’s bookmark button.
   (`ComposerCommandMenu.vue`) only reads the draft and emits; `ChatComposer`
   applies through the same refs and store actions as the pickers.
 - **A command is offered exactly when its control is**: `/agent` to editors,
-  `/model` when the model picker shows, `/agent-key` when the workspace has its
-  own agents, `/skill` when it has enabled skills, `/capture` to editors when the
+  `/model` when the model picker shows, `/agent-key` when the mode has
+  chat agents, `/skill` when it has enabled skills, `/capture` to editors when the
   latest reply cites a page and is not saved yet.
 - **Plain text stays editable.** `composerState` in `model/slash-commands.ts`
   leaves prices, Markdown headings, issue numbers and multiline drafts alone.

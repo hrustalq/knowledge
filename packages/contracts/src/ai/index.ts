@@ -443,6 +443,8 @@ export interface UpdateKnowledgeIssueResponse {
 }
 
 export interface AssistantMessageInfo {
+  /** The agent that answered, absent on user messages and older replies. */
+  agentKey?: string;
   /** Legacy user turns belong to the thread owner. */
   authorId?: string | null;
   id: string;
@@ -677,7 +679,7 @@ export type AssistantStreamFrame =
   /** Current round's estimate, superseded by the saved reply on completion. */
   | { type: 'context'; context: AssistantThreadContext }
   /** The user's turn, persisted, with its real id — replaces the client's optimistic copy. */
-  | { type: 'user-message'; message: AssistantMessageInfo }
+  | { type: 'user-message'; message: AssistantMessageInfo; agentKey?: string }
   /** Coarse phase for the status line, ahead of any token. */
   | { type: 'status'; phase: 'thinking' | 'responding' }
   /** A chunk of the current round's prose. Append verbatim; never re-order. */

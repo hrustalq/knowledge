@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AgentIcon } from '@/entities/person'
 // Agents (docs/features/20): the named actors behind every AI call site. The
 // built-in roster always exists, so this panel never has an empty state — what
 // it has instead is the distinction between a shipped default and an override.
@@ -409,6 +410,7 @@ async function remove(agent: AiAgentSummary) {
           <TableCell class="whitespace-normal">
             <button class="text-left" :disabled="!canManage" @click="openEdit(agent)">
               <span class="flex flex-wrap items-center gap-1.5">
+                <AgentIcon :agent-key="agent.key" class="size-5" />
                 <span class="font-medium" :class="canManage && 'hover:text-primary'">{{ agent.name }}</span>
                 <Badge v-if="agent.blueprintId" variant="secondary" class="font-normal">
                   {{ t('ai.agents.methodology') }}

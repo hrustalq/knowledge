@@ -1,22 +1,64 @@
 import { Injectable } from '@nestjs/common';
 import type { AiAgent } from '@prisma/client';
 import {
+  ASSISTANT_WRITE_TOOL_NAMES,
   isModelTier,
+  ownedAgentKey,
   resolveAgentMemoryPolicy,
   type AgentCapability,
   type AgentMemoryPolicy,
   type AgentSurface,
+  type AssistantChatMode,
   type AiAgentChoice,
   type AiPurpose,
   type ModelTier,
 } from '@knowledge/contracts';
 import { stringArray } from '@knowledge/utils/string-array';
 import { t } from '../i18n/t.js';
+import { BUILT_IN_BLUEPRINTS } from '../blueprints/built-in/index.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiConfigService, type ResolvedAiConfig } from '../ai/ai-config.service.js';
 import { BUILT_IN_AGENT_DEFAULTS, type BuiltInAgentDefault } from './built-in-agents.js';
 import { missingCapabilities } from './model-capabilities.js';
 import { ttlCache } from '../common/ttl-cache.js';
+
+export type AgentChoiceScope = 'offered' | 'all' | AssistantChatMode;
+
+const writeTools = new Set<string>(ASSISTANT_WRITE_TOOL_NAMES);
+
+/** Interactive includes panels and wizards. Only these two built-ins speak chat. */
+export function conversational(
+  agent: Pick<ResolvedAgent, 'key' | 'builtIn' | 'enabled' | 'surfaces' | 'tools'>,
+  mode: AssistantChatMode,
+): boolean {
+  if (!agent.enabled || !agent.surfaces.includes('interactive')) return false;
+  if (agent.builtIn && agent.key !== 'researcher' && agent.key !== 'author') return false;
+  if (mode === 'agent') return true;
+  return agent.key !== 'author' && !agent.tools.some((tool) => writeTools.has(tool));
+}
+
+// Methodologies materialize English defaults as ordinary rows. Translate
+// unchanged fields at read time so switching locale never rewrites a workspace.
+const methodologyAgents = Object.values(BUILT_IN_BLUEPRINTS).flatMap(b => b.agents ?? []);
+
+function agentChoice(key: string, base: BuiltInAgentDefault | null, row: AiAgent | null): AiAgentChoice {
+  const blueprintId = row?.blueprintId;
+  const shipped = methodologyAgents.find(a => blueprintId
+    ? ownedAgentKey(a.key, blueprintId) === key
+    : a.key === key && a.instructions === row?.instructions);
+  if (row && shipped) {
+    return {
+      key,
+      name: row.name === shipped.name ? t(`agent.methodology.${shipped.key}.name`) : row.name ?? key,
+      description: row.description === shipped.description ? t(`agent.methodology.${shipped.key}.description`) : row.description ?? '',
+    };
+  }
+  return {
+    key,
+    name: row?.name ?? (base ? t(base.name) : key),
+    description: row?.description ?? (base ? t(base.description) : ''),
+  };
+}
 
 /** One agent, fully resolved: code default ⊕ the workspace's override row ⊕ its model. */
 export interface ResolvedAgent {
@@ -122,8 +164,10 @@ export class AgentRegistryService {
   }
 
   /** Picker fields only: resolving a provider for every name costs one config resolution per agent. */
-  async choices(workspaceId: string, scope: 'offered' | 'all'): Promise<AiAgentChoice[]> {
+  async choices(workspaceId: string, scope: AgentChoiceScope): Promise<AiAgentChoice[]> {
     const rows = await this.rowsFor(workspaceId);
+    // The workspace switch downgrades Agent turns to Ask in openTurn.
+    if (scope === 'agent' && !(await this.aiConfig.resolve(workspaceId)).agentModeEnabled) scope = 'ask';
     const agents = [
       ...Object.values(BUILT_IN_AGENT_DEFAULTS).map((base) => ({ key: base.key, base, row: rows.get(base.key) ?? null })),
       ...[...rows.values()]
@@ -131,19 +175,15 @@ export class AgentRegistryService {
         .map((row) => ({ key: row.key, base: null, row })),
     ];
     return agents
-      .filter(
-        ({ key, base, row }) =>
-          scope === 'all' ||
-          ((row?.enabled ?? true) &&
-            (base?.surfaces ?? ['interactive']).includes('interactive') &&
-            // The router picks an agent; offering it as one to pick is a category error.
-            key !== 'router'),
-      )
-      .map(({ key, base, row }) => ({
-        key,
-        name: row?.name ?? (base ? t(base.name) : key),
-        description: row?.description ?? (base ? t(base.description) : ''),
-      }));
+      .filter(({ key, base, row }) => {
+        if (scope === 'all') return true;
+        const enabled = row?.enabled ?? true;
+        const surfaces: AgentSurface[] = base?.surfaces ?? ['interactive'];
+        if (scope === 'offered') return enabled && surfaces.includes('interactive') && key !== 'router';
+        const tools = readStrings(row?.tools) ?? base?.tools ?? [];
+        return conversational({ key, builtIn: !!base, enabled, surfaces, tools }, scope);
+      })
+      .map(({ key, base, row }) => agentChoice(key, base, row));
   }
 
   private async merge(
@@ -173,12 +213,8 @@ export class AgentRegistryService {
 
     const requires = base?.requires ?? [];
     return {
-      key,
+      ...agentChoice(key, base, row),
       builtIn: base !== null,
-      // A row's own text is what an admin typed, so it is used verbatim; the
-      // built-in default is a message key and answers in the request's language.
-      name: row?.name ?? (base ? t(base.name) : key),
-      description: row?.description ?? (base ? t(base.description) : ''),
       instructions: row?.instructions ?? base?.instructions ?? '',
       tools: readStrings(row?.tools) ?? base?.tools ?? [],
       skillIds: readStrings(row?.skillIds) ?? base?.skillIds ?? [],

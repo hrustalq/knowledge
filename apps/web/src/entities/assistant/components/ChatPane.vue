@@ -59,11 +59,7 @@ const opening = computed(() => !assistant.activeThread && (assistant.resuming ||
 const title = computed(() => (assistant.activeThread ? threadLabel(assistant.activeThread, t('chat.untitled')) : t('chat.newChat')))
 
 const placeholder = computed(() =>
-  props.embedded
-    ? t('editorAi.placeholder')
-    : props.documentId
-    ? 'Ask about this page, or ask for a change to it…'
-    : t('chat.askPlaceholderWorkspace'),
+  props.embedded || props.documentId ? t('editorAi.placeholder') : t('chat.askPlaceholderWorkspace'),
 )
 
 async function handleSend({ content, ...options }: ComposerMessage) {
@@ -246,6 +242,7 @@ function startNewThread() {
       ref="transcriptEl"
       :messages="assistant.messages"
       :live="assistant.live"
+      :selected-agent="composerEl?.selectedAgent"
       :loading="assistant.messagesLoading || assistant.resuming"
       :error="assistant.error"
       :thread-id="assistant.view.id ?? null"
@@ -296,7 +293,7 @@ function startNewThread() {
             {{ t('chat.resetBodyUser', { count: t('count.messages', { n: resetCount }, resetCount) }) }}
           </template>
           <template v-else>
-            {{ t('chat.resetBodyAssistant', { count: t('count.messages', { n: resetCount }, resetCount), mode: assistant.view.composer.mode }) }}
+            {{ t('chat.resetBodyAssistant', { count: t('count.messages', { n: resetCount }, resetCount), mode: t(assistant.view.composer.mode === 'ask' ? 'chat.modeAsk' : 'chat.modeAgent') }) }}
           </template>
         </DialogDescription>
       </DialogHeader>

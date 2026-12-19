@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AgentIcon } from '@/entities/person'
 /**
  * One background agent run (#1247): what it is about, what it cost, its
  * findings with the list's verbs, and its step log — every model call, tool
@@ -127,7 +128,7 @@ const stepMeta = (s: AgentRunStep) =>
     <template v-else>
       <header class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0 space-y-1">
-          <h1 class="font-display truncate text-2xl font-bold tracking-tight">{{ run.agentName }}</h1>
+          <h1 class="font-display truncate text-2xl font-bold tracking-tight"><AgentIcon :agent-key="run.agentKey" class="mr-2 inline-block size-6" />{{ run.agentName }}</h1>
           <!-- The status is said, not only drawn. -->
           <p class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
             <component :is="RUN_STATUS_ICON[run.status]" class="size-4 shrink-0" :class="runStatusClass(run.status)" aria-hidden="true" />

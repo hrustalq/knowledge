@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Built-in agents have distinct icons in settings, runs and assistant chat.
+  Each new reply identifies the agent that answered, including after a handoff.
+  The picker and `#` menu only offer agents that can chat in the selected mode.
+  The built-in methodology agents now have English and Russian labels.
+
 - In private assistant chat, choose **Reason more for this reply** on direct
   OpenAI GPT-5.4 and GPT-5.4 mini connections. Expand the provider’s summary
   separately from tool activity when one is available. The option resets

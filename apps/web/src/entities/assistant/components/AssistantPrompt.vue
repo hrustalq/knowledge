@@ -32,7 +32,7 @@ import { blankToNull } from '@knowledge/utils/blank-to-null'
 import type { FlowStep } from '@/entities/assistant/model/flow-steps'
 import { blankValues, submitOnEnter, type PromptValues } from '@/entities/assistant/model/prompt-values'
 import PromptFields from '@/entities/assistant/components/PromptFields.vue'
-import { useAgentNames } from '@/entities/person'
+import { AgentIcon, useAgentNames } from '@/entities/person'
 
 const { t } = useI18n()
 
@@ -350,7 +350,8 @@ function cancelChange() {
             {{ handoff ? t('chat.handoffDone', { agent: handoff.name }) : t('chat.switchedToAgent') }}
           </p>
           <Button v-else size="sm" :disabled="!active" @click="emit('switchMode', prompt.intent, handoff?.key)">
-            <Sparkles class="size-3.5" />
+            <AgentIcon v-if="handoff" :agent-key="handoff.key" class="size-4" />
+            <Sparkles v-else class="size-3.5" />
             {{ handoff ? t('chat.handoffContinue', { agent: handoff.name }) : t('chat.switchAndContinue') }}
           </Button>
         </div>

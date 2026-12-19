@@ -24,7 +24,7 @@ import { useAuthStore } from '@/stores/auth'
 import { apiQueryOptions } from '@/shared/api/queries'
 import { getWorkspaceId } from '@/shared/api/api'
 import { CircleHelp, FileText, MessageCircleQuestion, Mic, MicOff, Paperclip, SendHorizontal, Square, Upload, WandSparkles, X } from 'lucide-vue-next'
-import type { AssistantChatAttachment } from '@knowledge/contracts'
+import type { AiAgentChoice, AssistantChatAttachment, ListAiAgentChoicesResponse } from '@knowledge/contracts'
 import { ASSISTANT_MESSAGE_MAX_CHARS } from '@knowledge/contracts'
 import { formatNumber } from '@/shared/utils/format'
 import { Button } from '@knowledge/ui/button'
@@ -70,6 +70,7 @@ const emit = defineEmits<{
 }>()
 
 defineExpose({
+  selectedAgent: computed(() => agentKey.value || defaultAgent.value?.key),
   // preventScroll: the composer is already in view, and letting focus scroll
   // the page would move the transcript at the exact moment a turn ends.
   focus: () => inputEl.value?.focus({ preventScroll: true }),
@@ -121,6 +122,34 @@ watch(skills, (available) => {
 const contextUsage = computed(() => assistant.live?.context ?? assistant.context)
 const level = ref<string | null>(null)
 const levelPicker = ref<InstanceType<typeof LevelPicker> | null>(null)
+
+// One mode-specific roster for the toolbar, level defaults and # commands.
+const agentsQuery = useQuery(computed(() =>
+  apiQueryOptions('/v1/ai/agents/choices', { query: { workspaceId: getWorkspaceId(), scope: mode.value } }),
+))
+const agents = computed(() => (agentsQuery.data.value as ListAiAgentChoicesResponse | undefined)?.agents ?? [])
+const defaultAgent = computed(() => {
+  if (levelPicker.value?.levelAgent) return levelPicker.value.levelAgent
+  const author = mode.value === 'agent' && agents.value.find(a => a.key === 'author')
+  return author || agents.value.find(a => a.key === 'researcher')
+})
+const agentOptions = computed<AiAgentChoice[]>(() => {
+  if (!agents.value.length) return []
+  const level = levelPicker.value?.levelAgent
+  return [
+    {
+      key: '',
+      name: t('chat.agent.default'),
+      description: level ? t('chat.agent.levelHint', { name: level.name }) : t('chat.agent.defaultHint'),
+    },
+    { key: 'auto', name: t('chat.agent.auto'), description: t('chat.agent.autoHint') },
+    ...agents.value,
+  ]
+})
+// Drop stale pins after a successful load, never during a mode change's pending request.
+watch([agentKey, agentsQuery.data], ([key, data]) => {
+  if (data && key && !agentOptions.value.some(option => option.key === key)) agentKey.value = ''
+}, { immediate: true })
 watch(
   () => assistant.activeThread?.id,
   () => {
@@ -447,6 +476,10 @@ function send() {
           <ComposerCommandMenu
             ref="menuEl"
             :draft="draft"
+            :agents="agentOptions"
+            :default-agent-key="defaultAgent?.key"
+            :agents-loading="agentsQuery.isPending.value"
+            :agents-error="agentsQuery.isError.value"
             :skills="skills"
             :skills-loading="skillQuery.isPending.value || (!!documentId && page.isPending.value)"
             :skills-error="skillQuery.isError.value || (!!documentId && page.isError.value)"
@@ -528,8 +561,8 @@ function send() {
                 <DocumentPickerWidget v-model="appliedDocs" />
 
                 <SkillPicker v-model="skillIds" :skills="skills" />
-                <LevelPicker v-if="assistant.ownsThread" ref="levelPicker" v-model="level" :project-id="pageProject" />
-                <AgentPicker v-model="agentKey" :level-agent="levelPicker?.levelAgent ?? null" />
+                <LevelPicker v-if="assistant.ownsThread" ref="levelPicker" v-model="level" :agents="agents" :project-id="pageProject" />
+                <AgentPicker v-model="agentKey" :options="agentOptions" :default-agent="defaultAgent" :from-level="!!levelPicker?.levelAgent" />
               </div>
             </TooltipProvider>
 

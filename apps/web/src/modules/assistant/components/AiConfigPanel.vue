@@ -118,7 +118,7 @@ function override<K extends keyof Form>(key: K, source: keyof AiSettingsResponse
   return value
 }
 
-const save = useApiMutation('patch', '/v1/ai/settings', { invalidates: () => [['/v1/ai/settings']] })
+const save = useApiMutation('patch', '/v1/ai/settings', { invalidates: () => [['/v1/ai/settings'], ['/v1/ai/agents/choices']] })
 
 async function onSave() {
   const f = form.value

@@ -7087,6 +7087,9 @@
   "AssistantMessageInfo": {
     "type": "object",
     "properties": {
+      "agentKey": {
+        "type": "string"
+      },
       "authorId": {
         "type": "string",
         "nullable": true

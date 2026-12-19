@@ -549,15 +549,15 @@ export class AiController {
   @ApiQuery({
     name: 'scope',
     required: false,
-    enum: ['offered', 'all'],
-    description: 'offered (the default): the agents the composer offers. all: every agent, to name one wherever its key appears.',
+    enum: ['offered', 'all', 'ask', 'agent'],
+    description: 'Use ask or agent for chat, offered (default) for interactive mentions, or all for display names.',
   })
   @ApiOperation({ summary: 'Agents offerable in the composer (viewer — names only, no prompts)' })
   async listAgentChoices(
     @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
     @Query('scope') scope?: string,
   ): Promise<ListAiAgentChoicesResponse> {
-    return { agents: await this.agents.choices(workspaceId, scope === 'all' ? 'all' : 'offered') };
+    return { agents: await this.agents.choices(workspaceId, scope === 'all' || scope === 'ask' || scope === 'agent' ? scope : 'offered') };
   }
 
   // Runs (background execution). Declared before ':key' so "runs" is not read

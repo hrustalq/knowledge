@@ -455,7 +455,7 @@ instead of hiding it in module wiring.
 | Route                                  | Access | Notes                                      |
 | -------------------------------------- | ------ | ------------------------------------------ |
 | `GET /v1/ai/agents`                    | admin  | Effective roster: defaults ⊕ overrides     |
-| `GET /v1/ai/agents/choices`            | viewer | Names only — no prompts, no tools; `scope=all` names every agent, not just the offered ones |
+| `GET /v1/ai/agents/choices`            | viewer | Names and descriptions. `scope=ask` and `scope=agent` filter for chat, `offered` for interactive mentions and `all` for display names. |
 | `POST /v1/ai/agents`                   | admin  | A workspace's own agent                    |
 | `PATCH /v1/ai/agents/:key`             | admin  | `null` on a field restores its default     |
 | `DELETE /v1/ai/agents/:key/override`   | admin  | Reset a built-in                           |

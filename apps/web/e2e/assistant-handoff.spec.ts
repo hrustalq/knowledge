@@ -45,6 +45,7 @@ const messages = [
     id: OFFERING_ID,
     threadId: THREAD_ID,
     role: 'assistant',
+    agentKey: 'researcher',
     content: 'I can gather what we have, but writing the page is not something this agent can do.',
     toolCalls: [{ tool: 'search_knowledge', arguments: '{"query":"onboarding"}', ok: true }],
     sources: [],
@@ -75,6 +76,7 @@ const reply = {
   id: '9d4d1d96-af5e-4e2a-9a5c-4f1e5a6b7c8d',
   threadId: THREAD_ID,
   role: 'assistant',
+  agentKey: 'author',
   content: 'Started the page from what the conversation already gathered.',
   toolCalls: [{ tool: 'create_document', arguments: '{"title":"Onboarding"}', ok: true }],
   sources: [],
@@ -92,7 +94,7 @@ async function openThread(page: Page): Promise<void> {
   posted = []
   // Names, not prompts: the switch resolves the target through the cached roster.
   await page.route('**/v1/ai/agents/choices**', (route) =>
-    route.fulfill({ json: { agents: [{ key: 'author', name: 'Writer', description: 'Writes pages' }] } }),
+    route.fulfill({ json: { agents: [{ key: 'researcher', name: 'Researcher' }, { key: 'author', name: 'Writer', description: 'Writes pages' }] } }),
   )
   await page.route('**/v1/assistant/threads**', (route) => {
     const request = route.request()
@@ -103,7 +105,7 @@ async function openThread(page: Page): Promise<void> {
         status: 200,
         headers: { 'content-type': 'text/event-stream; charset=utf-8' },
         body:
-          `data: ${JSON.stringify({ type: 'user-message', message: acceptedUserMessage })}\n\n` +
+          `data: ${JSON.stringify({ type: 'user-message', agentKey: 'author', message: acceptedUserMessage })}\n\n` +
           `data: ${JSON.stringify({ type: 'done', message: reply })}\n\n`,
       })
     }
@@ -159,5 +161,10 @@ test('accepting posts the intent, the target and the offering message, then show
 
   // The reply landed and the offer is now the record of an accepted switch.
   await expect(page.getByText(reply.content)).toBeVisible()
+  for (const [name, key] of [['Researcher', 'researcher'], ['Writer', 'author']]) {
+    const avatar = page.getByRole('img', { name: 'Reply from ' + name })
+    await expect(avatar).toBeVisible()
+    await expect(avatar.locator('img')).toHaveAttribute('src', '/agents/' + key + '.webp')
+  }
   await expect(page.locator('.kn-msg section').filter({ hasText: 'Switched to Writer' })).toBeVisible()
 })

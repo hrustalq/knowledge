@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { AgentCapability, AgentSurface, Locale } from '@knowledge/contracts';
+import type { AgentCapability, AgentSurface, AssistantChatMode, Locale } from '@knowledge/contracts';
 import { AiConfigService } from '../ai/ai-config.service.js';
 import { t } from '../i18n/t.js';
-import { AgentRegistryService, type ResolvedAgent } from './agent-registry.service.js';
+import { AgentRegistryService, conversational, type ResolvedAgent } from './agent-registry.service.js';
 import { capabilitiesFor } from './model-capabilities.js';
 
 /**
@@ -30,6 +30,7 @@ export interface RouteRequest {
   request?: string;
   /** Restrict candidates to agents that can run here. */
   surface?: AgentSurface;
+  chatMode?: AssistantChatMode;
   /** An explicit choice, which short-circuits everything. */
   agentKey?: string;
   locale?: Locale;
@@ -102,6 +103,7 @@ export class AgentRouterService {
         rejected.push({ agentKey: agent.key, reason: t('agent.route.wrongSurface', { surface: input.surface }) });
         continue;
       }
+      if (input.chatMode && !conversational(agent, input.chatMode)) continue;
       if (!agent.config.enabled) {
         rejected.push({ agentKey: agent.key, reason: t('agent.route.noProvider') });
         continue;

@@ -19,10 +19,12 @@
 // scrollbar moves constantly with no input from anyone. The two mechanisms
 // below — a tail key that survives the end of a turn, and one observer that
 // re-aims on any size change — are what let that hold.
+import ReplyAvatar from './ReplyAvatar.vue'
 import { useI18n } from 'vue-i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { ArrowDown, Sparkles } from 'lucide-vue-next'
+import { AgentIcon } from '@/entities/person'
+import { ArrowDown } from 'lucide-vue-next'
 import type { AssistantFlowAnswer, AssistantMessageInfo } from '@knowledge/contracts'
 import { useIntersectionObserver } from '@vueuse/core'
 import { useAssistantStore, type LiveTurn } from '@/entities/assistant/model/assistant.store'
@@ -44,6 +46,7 @@ const { t } = useI18n()
 
 const props = defineProps<{
   messages: AssistantMessageInfo[]
+  selectedAgent?: string
   live: LiveTurn | null
   loading: boolean
   error: string | null
@@ -436,7 +439,7 @@ defineExpose({ scrollToEnd })
             class="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15"
             aria-hidden="true"
           >
-            <Sparkles class="size-4.5" />
+            <AgentIcon :agent-key="selectedAgent" class="size-6" />
           </span>
           <h2 class="mt-4 font-display text-xl font-semibold tracking-tight">{{ t('chat.askKnowledgeBase') }}</h2>
           <p class="mt-1.5 max-w-prose text-sm leading-relaxed text-muted-foreground">
@@ -497,12 +500,7 @@ defineExpose({ scrollToEnd })
             </template>
             <template v-else-if="displayed">
               <div class="flex gap-3">
-                <span
-                  class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary ring-1 ring-primary/15"
-                  aria-hidden="true"
-                >
-                  <Sparkles class="size-3.5" />
-                </span>
+                <ReplyAvatar :agent-key="displayed.agentKey" />
                 <div class="min-w-0 flex-1 space-y-3">
                   <!-- Markers the model has written so far become neutral
                        chips; the done frame's message replaces them with ones

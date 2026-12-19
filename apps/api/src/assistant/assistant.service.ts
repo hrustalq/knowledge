@@ -62,6 +62,7 @@ import {
   ProviderAccountError,
   type AiCallContext,
 } from './assistant.client.js';
+import { supportsReasoning } from '../ai/provider-endpoint.js';
 import { AiConfigService } from '../ai/ai-config.service.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
 import { AiSkillsService } from '../ai/ai-skills.service.js';
@@ -1050,9 +1051,13 @@ export class AssistantService {
     let announcedPrompt = false;
     turn.contextMeter.onUpdate = (context) => emit({ type: 'context', context });
     const previewDraftEdit = this.draftPreviewer(emit, agentOf(turn));
+    const { config } = turn.agent;
+    const reasoning = dto.reasoning && !turn.audience && thread.createdBy === principal.userId
+      && supportsReasoning(config, config.model);
+    if (dto.reasoning && !reasoning) emit({ type: 'reasoning-unavailable' });
 
     const { content, trace, cancelled } = await this.client.runWithToolsStream(
-      { ...call, config: turn.agent.config, operation: 'chat-stream' },
+      { ...call, config, operation: 'chat-stream' },
       turn.messages,
       this.scopeToAgent(
         [
@@ -1080,6 +1085,7 @@ export class AssistantService {
       (name, args, callId) =>
         this.runTool(name, args, { principal, thread, turn, callId, emit }),
       {
+        summary: reasoning ? text => emit({ type: 'reasoning-summary', text }) : undefined,
         delta: (text) => emit({ type: 'delta', text }),
         toolArgs: (call) => {
           if (call.name === 'edit_draft')

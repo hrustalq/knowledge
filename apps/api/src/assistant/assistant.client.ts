@@ -12,6 +12,7 @@ import type {
 } from 'openai/resources/chat/completions';
 import type { AssistantToolCall, AiDiscoveredModel, AiUsageOperation } from '@knowledge/contracts';
 import { estimatePrompt, type ContextMeter } from './context-meter.js';
+import { ReasoningStream } from './reasoning-stream.js';
 import { parseModelList } from './model-list.js';
 import { errorText } from '@knowledge/utils/error-text';
 import type { ResolvedAiConfig } from '../ai/ai-config.service.js';
@@ -492,6 +493,7 @@ export class AssistantClient {
     tools: ChatCompletionFunctionTool[],
     execute: ToolExecutor,
     on: {
+      summary?: (text: string) => void;
       delta: (text: string) => void;
       toolStart: (tool: string, args: string) => Promise<void> | void;
       toolEnd: (tool: string, ok: boolean) => Promise<void> | void;
@@ -515,11 +517,12 @@ export class AssistantClient {
     trace: AssistantToolCall[];
     cancelled: boolean;
   }> {
+    const reasoning = on.summary ? new ReasoningStream(on.summary) : undefined;
     return this.toolLoop(ctx, messages, tools, execute, {
       ...on,
       signal,
       complete: (params) =>
-        this.createStream(ctx, params, on.delta, signal, on.toolArgs),
+        this.createStream(ctx, params, on.delta, signal, on.toolArgs, reasoning),
     });
   }
 
@@ -769,10 +772,7 @@ export class AssistantClient {
    */
   private async createStream(
     ctx: AiCallContext,
-    params: Omit<
-      OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming,
-      'model' | 'temperature' | 'stream'
-    >,
+    params: { messages: ChatCompletionMessageParam[]; tools?: ChatCompletionFunctionTool[] },
     onDelta: (text: string) => void,
     signal?: AbortSignal,
     onToolArgs?: (call: {
@@ -780,6 +780,7 @@ export class AssistantClient {
       name: string;
       arguments: string;
     }) => void,
+    reasoning?: ReasoningStream,
   ): Promise<{
     content: string;
     toolCalls: Array<{ id: string; name: string; arguments: string }>;
@@ -797,19 +798,21 @@ export class AssistantClient {
       { id: string; name: string; arguments: string }
     >();
     try {
-      const stream = await client.chat.completions.create(
-        {
-          model: ctx.config.model,
-          temperature: ctx.config.temperature,
-          stream: true,
-          // Feature 12: without this the stream carries no usage block at all
-          // and every streamed turn would be invisible to token accounting.
-          stream_options: { include_usage: true },
-          ...params,
-          messages,
-        },
-        signal ? { signal } : undefined,
-      );
+      const stream = reasoning
+        ? reasoning.read(client, ctx.config.model, messages, params.tools, signal)
+        : await client.chat.completions.create(
+            {
+              model: ctx.config.model,
+              temperature: ctx.config.temperature,
+              stream: true,
+              // Feature 12: without this the stream carries no usage block at all
+              // and every streamed turn would be invisible to token accounting.
+              stream_options: { include_usage: true },
+              ...params,
+              messages,
+            },
+            signal ? { signal } : undefined,
+          );
       for await (const chunk of stream) {
         // The usage-bearing chunk arrives last and has no choices.
         if (chunk.usage) reported = fromUsage(chunk.usage);
@@ -845,19 +848,20 @@ export class AssistantClient {
       // that point is still real, and the caller decides what to keep. Either
       // way the tokens were spent upstream, so the call is still recorded.
       const cancelled = signal?.aborted === true;
+      // Provider exceptions can quote the original request or private continuation state.
+      const failure = reasoning ? new ServiceUnavailableException(t('error.assistant.upstreamError')) : err;
       this.bill(
         ctx,
         reported ?? estimateFor(messages, content, params.tools, [...partial.values()]),
         startedAt,
         {
           ok: cancelled,
-          error: cancelled
-            ? 'cancelled by client'
-            : errorText(err),
+          error: cancelled ? 'cancelled by client' : errorText(failure),
           toolCallCount: partial.size,
         },
       );
       if (cancelled) return { content, toolCalls: [], cancelled: true };
+      if (reasoning) throw failure;
       throw this.upstreamError(err);
     }
     // Same id fallback the argument stream used, so a preview and its execution agree.

@@ -77,6 +77,36 @@ instruction }` → `{ enabled, suggestion }` (outline, continuation,
   Suggest appends the model's text below the cursor. Disabled-provider state
   shows a hint about `ASSISTANT_PROVIDER`.
 
+## Extra reasoning for one reply
+
+In a private chat, choose **Reason more for this reply** beside the model
+picker before sending. The option resets on send, model change or leaving
+the conversation. It can take longer and use more billable output tokens.
+Open **Reasoning summary** to follow the provider’s progress separately
+from search and other tools. If the provider sends only an answer, the
+section stays hidden.
+
+The first supported connection is `openai-compatible` at
+`https://api.openai.com/v1` with `gpt-5.4` or `gpt-5.4-mini`. The model
+choices endpoint advertises `reasoning` on each choice and
+`defaultReasoning` for the workspace chat route. The server checks the
+actual agent, provider and thread again. A stale selection or shared
+thread gets ordinary chat and a `reasoning-unavailable` frame.
+
+Only an opted-in `POST /v1/assistant/threads/:id/messages/stream` with
+`reasoning: true` uses OpenAI Responses. It requests medium effort, automatic
+summaries and up to 16,384 output tokens per call with `store: false`.
+[Provider summary parts](../architecture/18-reasoning-summaries.md) arrive
+as separate `reasoning-summary` frames after screening, up to 8,000 characters
+per reply. Encrypted tool continuation stays in memory for that turn. The
+answer, sources, tools, Stop and usage accounting follow the normal paths.
+
+Switching back to a running chat restores its live summary in this tab.
+Stop discards it. After completion, leaving the view or reloading drops it.
+Other tabs and readers of a shared chat see only the saved conversation.
+If a request fails, check for completed actions before retrying with the
+option off.
+
 ## Proposing changes in Assistant Chat
 
 In Agent mode, an editor can ask for one merge request covering related edits

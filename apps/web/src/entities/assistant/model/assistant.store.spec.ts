@@ -195,6 +195,38 @@ describe('thread navigation', () => {
     expect(store.messagesLoading).toBe(false)
   })
 
+  it('keeps summaries only for an opted-in view across tool rounds, then drops them on departure', async () => {
+    const store = useAssistantStore()
+    fetchApi.mockResolvedValueOnce(page(old, 'one')).mockResolvedValueOnce(page(other, 'two')).mockResolvedValueOnce(page(old, 'reply'))
+    await store.openThread(old.id)
+    store.view.reasoning = true
+    stream.mockImplementationOnce(async ({ body, onFrame }) => {
+      expect(body.reasoning).toBe(true)
+      onFrame({ type: 'reasoning-summary', text: 'First' })
+      onFrame({ type: 'tool-call', phase: 'started', tool: 'search_knowledge' })
+      onFrame({ type: 'tool-call', phase: 'finished', tool: 'search_knowledge', ok: true })
+      onFrame({ type: 'reasoning-summary', text: 'Second' })
+      onFrame({ type: 'delta', text: 'Answer' })
+      expect(store.live?.text).toBe('Answer')
+      expect(store.live?.steps).toEqual([])
+      onFrame({ type: 'done', message: { ...store.messages[0]!, id: 'reply', content: 'Answer' } })
+    })
+    await store.sendMessage('test')
+    expect(store.view.reasoning).toBe(false)
+    expect(store.view.summaries.reply).toBe('First\n\nSecond')
+    expect(JSON.stringify(store.messages)).not.toContain('First')
+    await store.openThread(other.id)
+    await store.openThread(old.id)
+    expect(store.view.summaries).toEqual({})
+    stream.mockImplementationOnce(async ({ body, onFrame }) => {
+      expect(body).not.toHaveProperty('reasoning')
+      onFrame({ type: 'reasoning-summary', text: 'Ignored' })
+      expect(store.live?.summary).toBeUndefined()
+      onFrame({ type: 'done', message: store.messages[0]! })
+    })
+    await store.sendMessage('next')
+  })
+
   it('preserves independent frames, stop controls and completion when switching mid-stream', async () => {
     const store = useAssistantStore()
     const a = deferred<void>()
@@ -202,19 +234,24 @@ describe('thread navigation', () => {
     stream.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
     fetchApi.mockResolvedValueOnce(page(old, 'one')).mockResolvedValueOnce(page(other, 'two'))
     await store.openThread(old.id)
+    store.view.reasoning = true
     const sendA = store.sendMessage('first')
     const first = stream.mock.calls[0]![0]
     const question = { ...store.messages.at(-1)!, id: 'persisted' }
     await store.openThread(other.id)
     expect(store.sending).toBe(false)
+    store.view.reasoning = true
     const sendB = store.sendMessage('second')
     const second = stream.mock.calls[1]![0]
     first.onFrame({ type: 'user-message', message: question })
+    first.onFrame({ type: 'reasoning-summary', text: 'Private A' })
+    second.onFrame({ type: 'reasoning-summary', text: 'Private B' })
     first.onFrame({ type: 'delta', text: 'background' })
     second.onFrame({ type: 'delta', text: 'foreground' })
     expect(store.live?.text).toBe('foreground')
     await store.openThread(old.id)
     expect(store.live?.text).toBe('background')
+    expect(store.live?.summary).toBe('Private A')
     const reply = { ...question, id: 'reply', role: 'assistant' as const }
     first.onFrame({ type: 'done', message: reply })
     expect(store.messages.map(m => m.id)).toEqual(['one', 'persisted', 'reply'])
@@ -223,7 +260,10 @@ describe('thread navigation', () => {
     await sendA
     expect(store.sending).toBe(true)
     expect(store.live?.text).toBe('foreground')
+    expect(store.live?.summary).toBe('Private B')
     store.stopStreaming()
+    second.onFrame({ type: 'reasoning-summary', text: 'Too late' })
+    expect(store.live?.summary).toBeUndefined()
     expect(first.signal?.aborted).toBe(false)
     expect(second.signal?.aborted).toBe(true)
     store.startBlank()

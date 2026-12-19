@@ -3181,6 +3181,9 @@
   "AiModelChoice": {
     "type": "object",
     "properties": {
+      "reasoning": {
+        "type": "boolean"
+      },
       "id": {
         "type": "string"
       },
@@ -18857,6 +18860,9 @@
   "ListAiModelChoicesResponse": {
     "type": "object",
     "properties": {
+      "defaultReasoning": {
+        "type": "boolean"
+      },
       "models": {
         "type": "array",
         "items": {

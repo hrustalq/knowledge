@@ -56973,6 +56973,10 @@
       "PostAssistantMessageDto": {
         "type": "object",
         "properties": {
+          "reasoning": {
+            "type": "boolean",
+            "description": "Request extra reasoning for this streamed private reply on supported models."
+          },
           "content": {
             "type": "string",
             "example": "Draft a short onboarding page for new hires",
@@ -67269,6 +67273,9 @@
       "AiModelChoice": {
         "type": "object",
         "properties": {
+          "reasoning": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -82945,6 +82952,9 @@
       "ListAiModelChoicesResponse": {
         "type": "object",
         "properties": {
+          "defaultReasoning": {
+            "type": "boolean"
+          },
           "models": {
             "type": "array",
             "items": {

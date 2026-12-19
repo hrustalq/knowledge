@@ -155,6 +155,12 @@ const rows = computed<Row[]>(() => {
   return result
 })
 
+function summaryFor(index: number) {
+  const row = rows.value[index]
+  if (!row || assistant.shared) return
+  return row.kind === 'live' ? row.live.summary : assistant.view.summaries[row.message.id]
+}
+
 function rowKey(index: number): string | number {
   const row = rows.value[index]
   if (!row) return index
@@ -371,6 +377,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  assistant.view.summaries = {}
+  assistant.view.reasoning = false
   resizeObserver?.disconnect()
   resizeObserver = null
 })
@@ -464,6 +472,12 @@ defineExpose({ scrollToEnd })
             :class="{ 'absolute top-0 left-0': virtual }"
             :style="virtual ? { transform: `translateY(${item.start}px)` } : undefined"
           >
+            <details v-if="summaryFor(item.index)" class="ms-9 mb-2 max-w-[72ch] text-ui text-muted-foreground">
+              <summary class="w-fit cursor-pointer rounded-sm py-1 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                {{ t('chat.reasonSummary') }}
+              </summary>
+              <p class="py-1 leading-relaxed whitespace-pre-wrap wrap-anywhere" dir="auto">{{ summaryFor(item.index) }}</p>
+            </details>
             <template v-if="messageAt(item.index)">
               <ChatMessage
                 :message="messageAt(item.index)!"

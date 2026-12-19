@@ -2,6 +2,13 @@ import { PROVIDER_DEFAULTS } from '@knowledge/contracts';
 import { safeFetch } from '../common/safe-fetch.js';
 import { assertSafeExternalUrl, type SafeUrlMessageKeys } from '../common/safe-url.js';
 
+// A compatible gateway can use the same model name for a different stream protocol.
+export function supportsReasoning(connection: { provider: string; baseUrl: string | null }, model: string): boolean {
+  return connection.provider === 'openai-compatible'
+    && endpointOf(connection.provider, connection.baseUrl) === 'https://api.openai.com/v1'
+    && (model === 'gpt-5.4' || model === 'gpt-5.4-mini');
+}
+
 /**
  * A model credential belongs to the endpoint it was given for
  * (GHSA-7hf4-5chc-29gr). The rules live here so the resolver, both save paths

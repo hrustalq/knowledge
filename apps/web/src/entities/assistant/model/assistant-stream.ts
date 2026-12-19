@@ -16,7 +16,7 @@ const base = import.meta.env.VITE_API_URL ?? '/api'
 export interface StreamTurnOptions {
   threadId: string
   body: PostAssistantMessageRequest
-  /** Aborting mid-turn stops the reading, not the turn: the server finishes and persists it. */
+  /** Closing the stream cancels generation. The server may save a partial reply. */
   signal?: AbortSignal
   onFrame: (frame: AssistantStreamFrame) => void
 }

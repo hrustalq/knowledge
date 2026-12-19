@@ -10,7 +10,7 @@ const skills = [
   { id: 'other', name: 'Foreign skill', enabled: true, projectId: id },
 ]
 
-async function open(page: Page, language = 'en', agents = [{ key: 'auditor', name: 'Auditor' }]) {
+async function open(page: Page, language = 'en', agents = [{ key: 'auditor', name: 'Auditor' }], defaultReasoning = false) {
   await page.context().addCookies([{ name: 'kn_lang', value: language, url: test.info().project.use.baseURL! }])
   const thread = { id, title: 'Commands', modelId: null, documentId: doc, level: null, updatedAt: new Date().toISOString() }
   await page.route('**/v1/assistant/threads**', (route) => {
@@ -20,7 +20,7 @@ async function open(page: Page, language = 'en', agents = [{ key: 'auditor', nam
   })
   await page.route('**/v1/ai/skills?*', (route) => route.fulfill({ json: { skills } }))
   await page.route('**/v1/ai/agents/choices?*', (route) => route.fulfill({ json: { agents } }))
-  await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }] } }))
+  await page.route('**/v1/ai/models/choices?*', (route) => route.fulfill({ json: { models: [{ id, code: 'Test model' }], defaultReasoning } }))
   await page.route('**/v1/documents/' + doc + '*', (route) => route.fulfill({ json: { document: { documentId: doc, projectId } } }))
   await page.route('**/v1/documents/nav?*', (route) => route.fulfill({ json: { pages: [{ documentId: doc, title: 'Run book', projectId }] } }))
   await page.goto('/assistant?thread=' + id)
@@ -83,6 +83,38 @@ test('combined search, tabs, active row, recency and help keep the draft under k
   await page.keyboard.press('Escape')
   await expect(input).toBeFocused()
   await expect(input).toHaveValue('Keep this question')
+})
+
+test('reasoning is a one-reply choice and the disclosure is local to this view', async ({ page }) => {
+  const input = await open(page, 'en', undefined, true)
+  await input.press('Escape')
+  const toggle = page.getByRole('button', { name: 'Reason more for this reply' })
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await page.route('**/messages/stream', route => {
+    const reply = {
+      id: crypto.randomUUID(), threadId: id, role: 'assistant', content: 'Open until five',
+      sources: [], toolCalls: [], uiBlocks: [], citations: [], prompt: null, confidence: null, createdAt: new Date().toISOString(),
+    }
+    const frames = [
+      { type: 'reasoning-summary', text: 'Checking support hours' },
+      { type: 'done', message: reply },
+    ]
+    return route.fulfill({ contentType: 'text/event-stream', body: frames.map(f => `data: ${JSON.stringify(f)}\n\n`).join('') })
+  })
+  await input.fill('When do you close?')
+  const request = page.waitForRequest('**/messages/stream')
+  await input.press('Enter')
+  expect((await request).postDataJSON().reasoning).toBe(true)
+  await expect(page.getByText('Open until five')).toBeVisible()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  const summary = page.getByText('Reasoning summary', { exact: true })
+  await expect(page.getByText('Checking support hours')).toBeHidden()
+  await summary.press('Enter')
+  await expect(page.getByText('Checking support hours')).toBeVisible()
+  await page.reload()
+  await expect(input).toBeVisible()
+  await expect(summary).toHaveCount(0)
 })
 
 test('shortcuts attach deduplicated values to the next turn', async ({ page }) => {

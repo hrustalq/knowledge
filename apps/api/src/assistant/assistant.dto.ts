@@ -306,6 +306,11 @@ export class A2uiActionDto implements A2uiActionMessage {
 }
 
 export class PostAssistantMessageDto {
+  @ApiPropertyOptional({ description: 'Request extra reasoning for this streamed private reply on supported models.' })
+  @IsOptional()
+  @IsBoolean()
+  reasoning?: boolean;
+
   @ApiProperty({
     example: 'Draft a short onboarding page for new hires',
     maxLength: ASSISTANT_MESSAGE_MAX_CHARS,

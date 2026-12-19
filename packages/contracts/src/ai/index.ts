@@ -558,6 +558,8 @@ export interface TruncateAssistantThreadResponse {
 
 // POST /v1/assistant/threads/:id/messages
 export interface PostAssistantMessageRequest {
+  /** Opt into extra reasoning for this streamed private reply only. */
+  reasoning?: boolean;
   /** Active project for skills when no page grounds the turn. */
   skillProjectId?: string;
   skillIds?: string[];
@@ -680,6 +682,10 @@ export type AssistantStreamFrame =
   | { type: 'status'; phase: 'thinking' | 'responding' }
   /** A chunk of the current round's prose. Append verbatim; never re-order. */
   | { type: 'delta'; text: string }
+  /** One complete displayable provider summary part. Never part of the message. */
+  | { type: 'reasoning-summary'; text: string }
+  /** The resolved model or thread no longer supports the requested option. */
+  | { type: 'reasoning-unavailable' }
   /** Tool lifecycle. 'started' also means "close the current round". */
   | { type: 'tool-call'; phase: 'started'; tool: string; arguments?: string }
   | { type: 'tool-call'; phase: 'finished'; tool: string; ok: boolean }
@@ -1223,6 +1229,8 @@ export interface ListAiModelsResponse {
 
 /** What a member sees for a thread: a code and whose it is, never endpoints or credentials. */
 export interface AiModelChoice {
+  /** Supports one-turn reasoning summaries on this connection. */
+  reasoning?: boolean;
   id: string;
   code: string;
   /** Null for a model of the default config. */
@@ -1230,6 +1238,7 @@ export interface AiModelChoice {
 }
 // GET /v1/ai/models/choices?workspaceId=
 export interface ListAiModelChoicesResponse {
+  defaultReasoning?: boolean;
   /** "In chat" models of every enabled provider. Empty hides the picker. */
   models: AiModelChoice[];
   /** The code an unpinned thread runs on; null when nothing can run. */

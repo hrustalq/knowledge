@@ -19,6 +19,7 @@ import type {
   AssistantMessageInfo,
   AssistantPrompt,
   AssistantSource,
+  AssistantStreamFrame,
   AssistantThreadContext,
   AssistantThreadSummary,
   AssistantToolCall,
@@ -32,6 +33,7 @@ import { assistantSourceKey } from '@knowledge/contracts'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
 import { api, fetchApi, isApiRequestError } from '@/shared/api/queries'
 import { getProjectId, getWorkspaceId } from '@/shared/api/api'
+import { onForgetSignedIn } from '@/shared/utils/signed-in-storage'
 import { assistantMode } from './use-mode'
 import { streamAssistantTurn } from '@/entities/assistant/model/assistant-stream'
 import { useFeedbackStore } from '@/entities/assistant/model/feedback.store'
@@ -81,6 +83,8 @@ export interface LiveStep {
 
 /** Everything that exists only while a turn is in flight. */
 export interface LiveTurn {
+  /** Plain text for this tab, never message content. */
+  summary?: string
   /** Current round only. A failed stream leaves the saved reply's numbers intact. */
   context?: AssistantThreadContext
   /** 'thinking' before the first token of the final answer, 'responding' after. */
@@ -152,8 +156,50 @@ function closeThinkingStep(live: LiveTurn, rawText: string) {
   live.finished = []
 }
 
-function emptyTurn(): LiveTurn {
+function updateLive(live: LiveTurn, frame: AssistantStreamFrame, rawText: string) {
+  switch (frame.type) {
+    case 'context':
+      live.context = frame.context
+      break
+    case 'status':
+      live.phase = frame.phase
+      break
+    case 'reasoning-summary':
+      if (live.summary !== undefined) live.summary = live.summary ? live.summary + '\n\n' + frame.text : frame.text
+      break
+    case 'delta':
+      rawText += frame.text
+      live.text = stripA2uiBlocks(rawText, { streaming: true })
+      live.phase = 'responding'
+      break
+    case 'tool-call':
+      if (frame.phase === 'started') {
+        closeThinkingStep(live, rawText)
+        rawText = ''
+        live.running.push(frame.tool)
+        live.phase = 'thinking'
+      } else {
+        const at = live.running.indexOf(frame.tool)
+        if (at >= 0) live.running.splice(at, 1)
+        live.finished.push({ tool: frame.tool, arguments: '', ok: frame.ok })
+      }
+      break
+    case 'ui-block':
+      live.uiBlocks.push(frame.block)
+      break
+    case 'prompt':
+      live.prompt = frame.prompt
+      break
+    case 'sources':
+      live.sources = frame.sources
+      break
+  }
+  return rawText
+}
+
+function emptyTurn(reasoning = false): LiveTurn {
   return {
+    summary: reasoning ? '' : undefined,
     phase: 'thinking',
     text: '',
     steps: [],
@@ -196,6 +242,9 @@ function conversation(id?: string, thread?: AssistantThreadSummary, composer = c
     read: null as AbortController | null,
     context: null as AssistantThreadContext | null,
     live: null as LiveTurn | null,
+    reasoning: false,
+    reasoningUnavailable: false,
+    summaries: {} as Record<string, string>,
     abort: null as AbortController | null,
     creating: false,
     error: null as string | null,
@@ -358,6 +407,8 @@ export const useAssistantStore = defineStore('assistant', {
     // after hydration (JSON serialization does not preserve shared references).
     leaveView() {
       this.view.read?.abort()
+      this.view.reasoning = false
+      this.view.summaries = {}
       if (this.view.thread) this.composers[this.view.thread.id] = this.view.composer
     },
 
@@ -511,6 +562,7 @@ export const useAssistantStore = defineStore('assistant', {
       if (view !== this.view) return
       view.read?.abort()
       view.messages = res.messages
+      view.summaries = {}
       view.cursor = res.nextCursor
       useFeedbackStore().hydrate(res.messages)
       view.earlierSources = res.earlierSources ?? []
@@ -574,6 +626,12 @@ export const useAssistantStore = defineStore('assistant', {
       if (this.view.id === thread.id) this.view.thread = thread
       const running = this.running[thread.id]
       if (running) running.thread = thread
+      const view = running || (this.view.id === thread.id && this.view)
+      if (view && (thread.sharedMode || thread.shares?.length)) {
+        view.reasoning = false
+        view.summaries = {}
+        if (view.live) view.live.summary = undefined
+      }
       const index = this.threads.findIndex((t) => t.id === thread.id)
       if (!!thread.archivedAt !== this.archived) {
         if (index >= 0) this.threads.splice(index, 1)
@@ -602,6 +660,9 @@ export const useAssistantStore = defineStore('assistant', {
       view.error = null
       const bridge = this.shared ? null : draftBridge
       const body = composerTurn(view, content, documentId, opts, bridge)
+      if (view.reasoning && !this.shared) body.reasoning = true
+      view.reasoning = false
+      view.reasoningUnavailable = false
       if (!view.thread) {
         view.creating = true
         try {
@@ -621,7 +682,7 @@ export const useAssistantStore = defineStore('assistant', {
       }
       const thread = view.thread
       this.running[thread.id] = view
-      view.live = emptyTurn()
+      view.live = emptyTurn(body.reasoning)
       const placeholder: AssistantMessageInfo = {
         id: `pending-${Date.now()}`,
         threadId: thread.id,
@@ -654,54 +715,23 @@ export const useAssistantStore = defineStore('assistant', {
           body,
           signal: abort.signal,
           onFrame: (frame) => {
-            if (view.abort !== abort || settled) return
+            if (view.abort !== abort || abort.signal.aborted || settled) return
             const live = view.live
             switch (frame.type) {
-              case 'context':
-                if (live) live.context = frame.context
+              case 'reasoning-unavailable':
+                view.reasoningUnavailable = true
                 break
               case 'user-message': {
                 const i = view.messages.findIndex((m) => m.id === placeholder.id)
                 if (i >= 0) view.messages.splice(i, 1, frame.message)
                 break
               }
-              case 'status':
-                if (live) live.phase = frame.phase
-                break
-              case 'delta':
-                if (live) {
-                  rawText += frame.text
-                  live.text = stripA2uiBlocks(rawText, { streaming: true })
-                  live.phase = 'responding'
-                }
-                break
-              case 'tool-call':
-                if (!live) break
-                if (frame.phase === 'started') {
-                  closeThinkingStep(live, rawText)
-                  rawText = ''
-                  live.running.push(frame.tool)
-                  live.phase = 'thinking'
-                } else {
-                  const at = live.running.indexOf(frame.tool)
-                  if (at >= 0) live.running.splice(at, 1)
-                  live.finished.push({ tool: frame.tool, arguments: '', ok: frame.ok })
-                }
-                break
-              case 'ui-block':
-                live?.uiBlocks.push(frame.block)
-                break
-              case 'prompt':
-                if (live) live.prompt = frame.prompt
-                break
-              case 'sources':
-                if (live) live.sources = frame.sources
-                break
               case 'draft-edit':
                 if (draftBridge === bridge && this.view === view) bridge?.edit(frame.edit)
                 break
               case 'done':
                 settled = true
+                if (live?.summary && view === this.view) view.summaries[frame.message.id] = live.summary
                 view.messages.push(frame.message)
                 if (frame.context !== undefined) view.context = frame.context
                 view.live = null
@@ -715,6 +745,9 @@ export const useAssistantStore = defineStore('assistant', {
                 // An older form answered late (another tab moved the flow on):
                 // the thread on disk shows which question is actually open.
                 refresh = [0, 403, 404].includes(frame.error.statusCode) || frame.error.details?.reason === 'flow-answer-stale'
+                break
+              default:
+                if (live) rawText = updateLive(live, frame, rawText)
                 break
             }
           },
@@ -744,6 +777,7 @@ export const useAssistantStore = defineStore('assistant', {
      * publish a page.
      */
     stopStreaming() {
+      if (this.view.live) this.view.live.summary = undefined
       this.view.abort?.abort()
     },
 
@@ -811,6 +845,12 @@ export const useAssistantStore = defineStore('assistant', {
       }
     },
   },
+})
+
+onForgetSignedIn(() => {
+  const assistant = useAssistantStore()
+  for (const view of Object.values(assistant.running)) view.abort?.abort()
+  assistant.$reset()
 })
 
 // Reconciles a chat this tab stopped watching (Stop, or a dropped connection)

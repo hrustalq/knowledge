@@ -9,9 +9,9 @@ import { ttlCache } from '../common/ttl-cache.js';
 /** How long the model roster is reused before PG is consulted again. */
 const CACHE_TTL_MS = 30_000;
 
-const WITH_PROVIDER = { provider: { select: { name: true, provider: true, enabled: true } } } as const;
+const WITH_PROVIDER = { provider: { select: { name: true, provider: true, enabled: true, baseUrl: true } } } as const;
 
-export type AiModelRow = AiModel & { provider: { name: string; provider: string; enabled: boolean } | null };
+export type AiModelRow = Prisma.AiModelGetPayload<{ include: typeof WITH_PROVIDER }>;
 
 /** One model to add: its code and, from discovery, the list price and window it published (#1789, #1790). */
 export interface AddModelItem {

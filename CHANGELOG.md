@@ -15,6 +15,14 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- In private assistant chat, choose **Reason more for this reply** on direct
+  OpenAI GPT-5.4 and GPT-5.4 mini connections. Expand the provider’s summary
+  separately from tool activity when one is available. The option resets
+  after sending and the summary stays out of saved history. Extra reasoning
+  can increase response time and token costs. (#1884)
+
 ### Fixed
 
 - Long document titles and pasted text now wrap in assistant conversations.

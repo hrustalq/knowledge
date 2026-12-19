@@ -11063,6 +11063,8 @@ export interface components {
             action: components["schemas"]["A2uiActionBodyDto"];
         };
         PostAssistantMessageDto: {
+            /** @description Request extra reasoning for this streamed private reply on supported models. */
+            reasoning?: boolean;
             /** @example Draft a short onboarding page for new hires */
             content: string;
             /**
@@ -14604,6 +14606,7 @@ export interface components {
             priceCachedPerMTok?: number;
         };
         AiModelChoice: {
+            reasoning?: boolean;
             id: string;
             code: string;
             providerName: string | null;
@@ -18184,6 +18187,7 @@ export interface components {
             users: components["schemas"]["AiBudgetInfo"][];
         };
         ListAiModelChoicesResponse: {
+            defaultReasoning?: boolean;
             models: components["schemas"]["AiModelChoice"][];
             defaultModel: string | null;
         };

@@ -159,11 +159,11 @@ export class NotificationsController {
   @ApiOperation({
     summary: "The caller's inbox, newest first. Coalesced rows carry metadata.count (docs/features/22)",
   })
-  list(
+  async list(
     @Query() query: ListNotificationsQueryDto,
     @CurrentPrincipal() principal: Principal,
   ): Promise<ListNotificationsResponse> {
-    return this.notifications.list(query.workspaceId, principal.userId, {
+    return this.notifications.list(await this.permissions.scopeFor(principal, query.workspaceId), principal, {
       unread: query.unread,
       category: query.category,
       limit: query.limit,

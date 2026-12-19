@@ -5348,6 +5348,15 @@
     "empty": "Nothing yet. Watch a page or a project and changes to it will land here.",
     "emptyUnread": "Nothing unread.",
     "untitled": "Untitled",
+    "run": {
+      "agent": "Agent",
+      "unavailable": "Agent run unavailable",
+      "none": "Completed with no findings",
+      "warnings": "Warnings",
+      "review": "Review findings",
+      "activity": "View activity",
+      "view": "View run"
+    },
     "unreadMarker": "Unread",
     "unreadCount": "{n} unread",
     "markAllRead": "Mark all read",

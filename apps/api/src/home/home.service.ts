@@ -78,7 +78,7 @@ export class HomeService {
 
     const [metrics, needsYou, recent, activity, agents] = await Promise.all([
       has('metrics') ? this.metrics(scope, listed, member, on) : undefined,
-      has('needs-you') ? this.needsYou(scope, member) : undefined,
+      has('needs-you') ? this.needsYou(scope, principal) : undefined,
       has('recent') ? recentPages(this.prisma, listed) : undefined,
       has('activity') ? this.activity.list(workspaceId, { limit: ACTIVITY_LIMIT }, scope).then((r) => r.entries) : undefined,
       has('agents') ? this.agents(workspaceId, principal) : undefined,
@@ -114,15 +114,15 @@ export class HomeService {
     };
   }
 
-  private async needsYou(scope: AccessScope, member: boolean): Promise<HomeNeedsYou> {
+  private async needsYou(scope: AccessScope, principal: Principal): Promise<HomeNeedsYou> {
     const [reviews, inbox] = await Promise.all([
-      member
+      !scope.guest
         ? this.mergeRequests.listWorkspace(
             { workspaceId: scope.workspaceId, reviewerId: scope.userId, status: 'open', limit: LIST_LIMIT },
             scope,
           )
         : null,
-      this.notifications.list(scope.workspaceId, scope.userId, { unread: true, limit: LIST_LIMIT }),
+      this.notifications.list(scope, principal, { unread: true, limit: LIST_LIMIT }),
     ]);
     return {
       reviews: reviews?.mergeRequests.map((mr) => ({ id: mr.mergeRequestId, title: mr.title, authorId: mr.authorId, createdAt: mr.createdAt })) ?? null,

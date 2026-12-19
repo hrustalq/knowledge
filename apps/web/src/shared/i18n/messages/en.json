@@ -2633,7 +2633,7 @@
     "recent": "Recent",
     "allPages": "All pages",
     "actionsFor": "Actions for {name}",
-    "renameHint": "Changes the label in the chat list. Clear it to go back to the name taken from the first message.",
+    "renameHint": "Save a name to keep it. Leave the field blank to use the first message again.",
     "deleted": "Chat deleted",
     "stopDictation": "Stop dictation",
     "dictate": "Dictate",

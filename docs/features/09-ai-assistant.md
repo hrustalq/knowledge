@@ -29,6 +29,25 @@ switch, `none` by default, zero new hard dependencies:
   existing answers for private material before sharing. Only the owner can
   change access, rename, archive, fork, rewind, delete or pin a model.
   **Copy link** uses `/assistant?thread=<id>` and grants no access itself.
+- **Chat names** (#1871). The opening line supplies a short fallback. The
+  server masks recognizable credentials and contact details before clipping
+  it. If nothing usable remains, the chat shows **New chat** in the request
+  language. After a substantive question gets a nonempty reply, a new chat
+  can receive one suggested name. Greetings, stopped turns, errors and
+  tool-only output leave that opportunity open. Explicit names, forks and
+  chats from before this change never enter generation.
+  - The workspace chat provider receives up to 240 characters of the
+    redacted request as untrusted text. The answer can quote private sources,
+    so it stays out of the prompt along with attachments and tool data.
+    The tool-free call is billed as `chat-title`, with a 48-token output cap
+    and a timeout of at most five seconds. The reply never waits for it.
+  - The database claims the attempt before the call. A refusal, timeout or
+    invalid suggestion leaves the fallback in place without retrying. The
+    owner can rename during a reply or clear the field to restore the opening
+    name. Both advance `titleVersion`, even if the text stays the same.
+    A late suggestion needs the same version, origin and fallback to apply.
+    Other tabs refetch on `assistant.thread.changed`, which carries no title
+    or message text.
 - **Access and authorship.** `PUT /v1/assistant/threads/:id/shares/:userId`
   accepts `{ "mode": "read-only" }`, `{ "mode": "cowork" }` or
   `{ "mode": null }` to revoke. The owner's summary includes `shares` and

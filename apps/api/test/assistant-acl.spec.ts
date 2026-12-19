@@ -149,6 +149,16 @@ describe('a chat thread belongs to its asker', () => {
     }
   });
 
+  it('a coworker can send but cannot rename through the owner-only thread guard', async () => {
+    const prisma = {
+      assistantThread: { findUnique: async () => ({ createdBy: ALICE }) },
+      assistantThreadShare: { findUnique: async () => ({ mode: 'cowork' }) },
+    };
+    const service = new AccessService(prisma as never, {} as never, noAccessCache());
+    await expect(service.requireThreadAccess(session('bob'), { threadId: THREAD }, 'send')).resolves.toBeUndefined();
+    await expect(service.requireThreadAccess(session('bob'), { threadId: THREAD })).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('keeps working as the dev principal', async () => {
     await expect(access().requireThreadAccess(DEV_PRINCIPAL, { threadId: THREAD })).resolves.toBeUndefined();
   });

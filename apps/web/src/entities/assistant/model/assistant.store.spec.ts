@@ -154,6 +154,24 @@ describe('thread navigation', () => {
     thread, messages: [{ id, threadId: thread.id, role: 'assistant', content: id }], nextCursor: null,
   })
 
+  it('keeps the newest title across a second client, a late frame and a stale history read', async () => {
+    const store = useAssistantStore()
+    const first = { ...old, title: 'Opening', titleVersion: 1 }
+    fetchApi.mockResolvedValueOnce(page(first, 'one'))
+    await store.openThread(first.id)
+    stream.mockImplementationOnce(async ({ onFrame }) => {
+      fetchApi.mockResolvedValueOnce({ threads: [{ ...first, title: 'Saved', titleVersion: 2 }] })
+      await store.fetchThreads()
+      onFrame({ type: 'user-message', message: store.messages.at(-1)!, title: 'Opening', titleVersion: 1 })
+      onFrame({ type: 'done', message: { ...store.messages.at(-1)!, role: 'assistant' } })
+    })
+    await store.sendMessage('test')
+    fetchApi.mockResolvedValueOnce({ threads: [{ ...old, title: 'Opening', titleVersion: 1 }] })
+    await store.fetchThreads()
+    expect(store.activeThread?.title).toBe('Saved')
+    expect(store.threads[0]?.title).toBe('Saved')
+  })
+
   it('keeps the original skill project and agent on follow-ups across project and thread switches', async () => {
     const store = useAssistantStore()
     fetchApi.mockResolvedValueOnce(page(old, 'one')).mockResolvedValueOnce(page(other, 'two')).mockResolvedValueOnce(page(old, 'one'))

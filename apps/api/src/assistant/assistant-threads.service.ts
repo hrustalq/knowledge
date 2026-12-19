@@ -26,6 +26,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { Prisma } from '@prisma/client';
 import type { AssistantMessage, AssistantThread } from '@prisma/client';
 import { t } from '../i18n/t.js';
+import { openingTitle, substantive, titleExcerpt } from './thread-title.js';
 import { AnswerFeedbackService } from '../feedback/answer-feedback.service.js';
 import { AiConfigService } from '../ai/ai-config.service.js';
 import { openFlow, type ChainMessage, type DecisionDraft, type StoredPrompt } from './flow-chain.js';
@@ -39,8 +40,6 @@ type ThreadWithShares = Prisma.AssistantThreadGetPayload<{ include: typeof withS
 
 const DEFAULT_THREAD_PAGE = 50;
 const MAX_THREAD_PAGE = 100;
-/** Long enough to tell two chats apart in a 16rem rail, short enough not to wrap. */
-const AUTO_TITLE_CHARS = 60;
 
 /**
  * Persistence and sharing for multi-turn threads. AssistantService runs the
@@ -65,6 +64,7 @@ export class AssistantThreadsService {
         workspaceId,
         documentId: opts.documentId ?? null,
         title: opts.title ?? null,
+        titleOrigin: opts.title == null ? 'new' : 'manual',
         createdBy,
       },
     });
@@ -174,11 +174,17 @@ export class AssistantThreadsService {
     }
     // Metadata changes preserve the time of the last turn.
     const data: Prisma.AssistantThreadUpdateInput = { updatedAt: current.updatedAt };
-    if (patch.title !== undefined) data.title = blankToNull(patch.title);
+    if (patch.title !== undefined) {
+      const title = blankToNull(patch.title);
+      data.title = title ?? await this.firstTitle(threadId);
+      data.titleOrigin = title ? 'manual' : 'cleared';
+      data.titleVersion = { increment: 1 };
+    }
     if (patch.modelId !== undefined) data.modelId = patch.modelId;
     if (patch.archived !== undefined) data.archivedAt = patch.archived ? new Date() : null;
     const thread = await this.prisma.assistantThread.update({ where: { id: threadId }, data, include: withShares });
-    await this.notifyParticipants(thread);
+    if (patch.title !== undefined) await this.notifyTitle(thread);
+    else await this.notifyParticipants(thread);
     return { thread: this.toSummary(thread) };
   }
 
@@ -202,6 +208,7 @@ export class AssistantThreadsService {
       const thread = await tx.assistantThread.create({
         data: {
           workspaceId, createdBy, documentId, modelId, level, privateContextAt,
+          titleOrigin: 'fork',
           title: source.title ? t('assistant.forkTitle', { title: source.title }).slice(0, 300) : null,
         },
       });
@@ -239,23 +246,56 @@ export class AssistantThreadsService {
     return { ...page, removed };
   }
 
-  /**
-   * Names an untitled thread after its opening message. Threads are created
-   * before anything is said, so without this every row in the rail reads "New
-   * chat" — and a list you cannot scan is not a history. A manual rename wins
-   * forever: this only ever fills a null.
-   */
-  async autoTitle(threadId: string, firstMessage: string): Promise<void> {
-    const condensed = firstMessage.replace(/\s+/g, ' ').trim();
-    if (!condensed) return;
-    const title =
-      condensed.length <= AUTO_TITLE_CHARS
-        ? condensed
-        : `${condensed.slice(0, AUTO_TITLE_CHARS).replace(/\s+\S*$/, '')}…`;
-    await this.prisma.assistantThread.updateMany({
-      where: { id: threadId, title: null },
-      data: { title },
+  private async firstTitle(threadId: string): Promise<string> {
+    const first = await this.prisma.assistantMessage.findFirst({
+      where: { threadId, role: 'user' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: { content: true },
     });
+    return openingTitle(first?.content ?? '');
+  }
+
+  private notifyTitle(thread: ThreadWithShares) {
+    return this.notifyParticipants(thread, [thread.createdBy, ...thread.shares.map(share => share.userId)]);
+  }
+
+  async autoTitle(thread: ThreadWithShares): Promise<void> {
+    if (thread.titleOrigin !== 'new') return;
+    const title = await this.firstTitle(thread.id);
+    const [saved] = await this.prisma.assistantThread.updateManyAndReturn({
+      where: { id: thread.id, title: null, titleOrigin: 'new', titleVersion: thread.titleVersion },
+      data: { title, titleOrigin: 'fallback', titleVersion: { increment: 1 } },
+      select: { title: true, titleOrigin: true, titleVersion: true },
+    });
+    if (!saved) return;
+    Object.assign(thread, saved);
+    void this.notifyTitle(thread);
+  }
+
+  /** Claim before spending. A failed call consumes the attempt, without bumping the chat's activity time. */
+  async refineTitle(
+    thread: AssistantThread,
+    question: string,
+    reply: string,
+    suggest: (excerpt: string) => Promise<string | null>,
+  ): Promise<void> {
+    if (thread.titleOrigin !== 'fallback' || !reply.trim() || reply === t('error.assistant.roundsExhausted')) return;
+    const excerpt = titleExcerpt(question);
+    if (!substantive(excerpt)) return;
+
+    const unchanged = Prisma.sql`id = ${thread.id}::uuid AND title_version = ${thread.titleVersion} AND title = ${thread.title}`;
+    const claimed = await this.prisma.$executeRaw`
+      UPDATE assistant_threads SET title_origin = 'attempted'
+      WHERE ${unchanged} AND title_origin = 'fallback'
+    `;
+    if (!claimed) return;
+    const title = await suggest(excerpt);
+    if (!title) return;
+    const applied = await this.prisma.$executeRaw`
+      UPDATE assistant_threads SET title = ${title}, title_origin = 'generated', title_version = title_version + 1
+      WHERE ${unchanged} AND title_origin = 'attempted'
+    `;
+    if (applied) await this.notifyTitle(await this.getThreadOrThrow(thread.id));
   }
 
   /**
@@ -487,6 +527,7 @@ export class AssistantThreadsService {
       workspaceId: thread.workspaceId,
       documentId: thread.documentId,
       title: thread.title,
+      titleVersion: thread.titleVersion,
       modelId: thread.modelId,
       level: thread.level,
       createdBy: thread.createdBy,

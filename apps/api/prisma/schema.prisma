@@ -1185,6 +1185,9 @@ model AssistantThread {
   // Document the pane was opened from, if any — the default chat grounding.
   documentId  String?  @map("document_id") @db.Uuid
   title       String?
+  /// Only new → fallback → attempted can reach generated. A rename or clear ends eligibility.
+  titleOrigin String   @default("legacy") @map("title_origin")
+  titleVersion Int     @default(0) @map("title_version")
   /// ai_models row pinned to this thread by whoever is chatting. Null = whatever
   /// the workspace routes 'chat' at. No FK, like the routing columns.
   modelId     String?  @map("model_id") @db.Uuid

@@ -25,6 +25,9 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Assistant chat now shows waiting, writing and tool progress in the selected
+  language, including screen reader announcements and saved tool labels. (#1868)
+
 - Long document titles and pasted text now wrap in assistant conversations.
   The composer keeps Send beside the mode controls as the pane narrows.
   Arrow keys switch modes, and oversized messages explain how to enable Send.

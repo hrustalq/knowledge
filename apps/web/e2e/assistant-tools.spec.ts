@@ -7,8 +7,7 @@ import { expect, test, type Page } from '@playwright/test'
 // Each row names what the call touched instead of printing the model's raw
 // arguments (#1598): a page's title, the query, a fetched URL's host and path,
 // a repository path. Arguments are still reachable behind the Arguments
-// disclosure, and a call the API could not name — an unknown tool, or a thread
-// persisted before labels existed — reads as its verb alone.
+// disclosure. An unknown tool keeps its identifier beside a translated status.
 //
 // The conversation is served from here — the thread read is route-mocked — so
 // the cases need no model, no provider and no seeded chat.
@@ -179,7 +178,7 @@ test('the pointer opens the panel with every call in order, and leaving it close
     'Read a page',
     'Read a web page',
     'Read a source file',
-    'mystery tool',
+    'Tool finished · mystery_tool',
     "Couldn't mark pages outdated",
   ])
 
@@ -194,7 +193,6 @@ test('the pointer opens the panel with every call in order, and leaving it close
   await expect(rows(page).nth(5).locator('.kn-tool-label')).toHaveText(PAGE_TITLE)
   // Visible, not merely in the DOM: the second line a reader sees is the name.
   await expect(rows(page).nth(1).locator('.kn-tool-label')).toBeVisible()
-  await expect(rows(page).nth(4)).toContainText('mystery tool')
 
   // Raw JSON is never the default second line; it waits behind the Arguments
   // disclosure, complete for every call.
@@ -247,6 +245,7 @@ test('the summary is translated alongside the verb', async ({ context, page, bas
 
   await moreControl(page).hover()
   await expect(rows(page).nth(3)).toContainText('Прочитал исходный файл')
+  await expect(rows(page).nth(4)).toContainText('Вызов завершён · mystery_tool')
   await expect(rows(page).nth(3).locator('.kn-tool-label')).toHaveText(CODE_PATH)
   await expect(rows(page).nth(3).locator('summary')).toHaveText('Аргументы')
 })

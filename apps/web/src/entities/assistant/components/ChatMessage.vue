@@ -396,7 +396,9 @@ const answerWords = computed(() => {
  * rather than did, and a failed one says so instead of claiming it did.
  */
 function toolDone(tool: string, ok: boolean): string {
-  return t(finishedToolKey(tool, ok, asks.value))
+  const verb = t(finishedToolKey(tool, ok, asks.value))
+  const identifier = toolVocabulary(tool).identifier
+  return identifier ? `${verb} · ${identifier}` : verb
 }
 
 /**

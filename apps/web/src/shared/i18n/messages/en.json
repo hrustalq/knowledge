@@ -2562,6 +2562,7 @@
     "noMatchingModels": "No matching models",
     "applySkills": "Apply skills",
     "applySkillsToMessage": "Apply skills to this message",
+    "writingAnswer": "Writing the answer…",
     "stopped": "Stopped",
     "pagesInChat": "Pages in this chat",
     "chats": "Chats",
@@ -4856,6 +4857,26 @@
     "explore_document_graph": {
       "running": "Following the graph",
       "done": "Followed the graph"
+    },
+    "global_overview": {
+      "running": "Reviewing knowledge base topics",
+      "done": "Reviewed knowledge base topics",
+      "failed": "Couldn’t review knowledge base topics"
+    },
+    "list_relations": {
+      "running": "Checking page relations",
+      "done": "Checked page relations",
+      "failed": "Couldn’t check page relations"
+    },
+    "edit_relations": {
+      "running": "Reviewing relation and tag changes",
+      "done": "Reviewed relation and tag changes",
+      "failed": "Couldn’t review relation and tag changes"
+    },
+    "unknown": {
+      "running": "Running a tool",
+      "done": "Tool finished",
+      "failed": "Tool failed"
     },
     "render_component": {
       "running": "Building a view",

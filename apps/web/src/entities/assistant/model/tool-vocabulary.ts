@@ -8,6 +8,8 @@ import type { Component } from 'vue'
 
 interface ToolVocabulary {
   icon: Component
+  /** Unmapped tools keep their identity as detail, never as a translation key. */
+  identifier?: string
   /** Message key: present continuous, for a call running right now. */
   running: string
   /** Message key: past tense, for a call in the finished record. */
@@ -22,6 +24,24 @@ const TOOLS: Record<string, ToolVocabulary> = {
   search_knowledge: { icon: Search, running: 'tool.search_knowledge.running', done: 'tool.search_knowledge.done' },
   read_document: { icon: FileText, running: 'tool.read_document.running', done: 'tool.read_document.done' },
   explore_document_graph: { icon: Network, running: 'tool.explore_document_graph.running', done: 'tool.explore_document_graph.done' },
+  global_overview: {
+    icon: Network,
+    running: 'tool.global_overview.running',
+    done: 'tool.global_overview.done',
+    failed: 'tool.global_overview.failed',
+  },
+  list_relations: {
+    icon: Link,
+    running: 'tool.list_relations.running',
+    done: 'tool.list_relations.done',
+    failed: 'tool.list_relations.failed',
+  },
+  edit_relations: {
+    icon: SquarePen,
+    running: 'tool.edit_relations.running',
+    done: 'tool.edit_relations.done',
+    failed: 'tool.edit_relations.failed',
+  },
   // docs/features/08. Distinct from explore_document_graph on purpose: one
   // followed what pages mean to each other, this one only looked at where they
   // sit, and a reader deciding how much to trust an answer wants to know which.
@@ -81,16 +101,15 @@ const TOOLS: Record<string, ToolVocabulary> = {
   task_comment: { icon: MessageSquarePlus, running: 'tool.task_comment.running', done: 'tool.task_comment.done' },
 }
 
-/**
- * `running`/`done` are message keys — resolve them with t() at the call site
- * (docs/features/18). A tool added on the API and not yet in this map falls
- * back to its own spoken name, which t() passes through unchanged.
- */
 export function toolVocabulary(tool: string): ToolVocabulary {
-  const known = TOOLS[tool]
-  if (known) return known
-  const spoken = tool.replace(/_/g, ' ')
-  return { icon: Wrench, running: spoken, done: spoken }
+  if (Object.hasOwn(TOOLS, tool)) return TOOLS[tool]!
+  return {
+    icon: Wrench,
+    identifier: tool,
+    running: 'tool.unknown.running',
+    done: 'tool.unknown.done',
+    failed: 'tool.unknown.failed',
+  }
 }
 
 export function finishedToolKey(tool: string, ok: boolean, asked = false): string {

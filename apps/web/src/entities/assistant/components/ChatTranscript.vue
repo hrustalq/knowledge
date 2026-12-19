@@ -143,10 +143,10 @@ watch(liveProse, (text) => {
   if (!props.live && displayed.value?.text === text) displayed.value = null
 })
 
-const showTrail = computed(() => {
-  const turn = displayed.value
-  return turn && (!liveProse.value || turn.stopped || turn.steps.length || turn.running.length || turn.finished.length)
-})
+// A responding frame can precede the first paint, and the reveal can outlast the stream.
+const showProgress = computed(() =>
+  !!props.live && !props.live.stopped && (!liveProse.value || props.live.running.length > 0),
+)
 
 const rows = computed<Row[]>(() => {
   const messages = !props.live && displayed.value ? props.messages.slice(0, -1) : props.messages
@@ -502,8 +502,7 @@ defineExpose({ scrollToEnd })
                     @rendered="decorateCitations($event, new Set())"
                   />
                   <!-- Keep progress below the prose, in the space used by reply actions after completion. -->
-                  <ThinkingTrail v-if="showTrail" :live="displayed" />
-                  <div v-else class="h-6" aria-hidden="true" />
+                  <ThinkingTrail :live="displayed" :show-progress="showProgress" />
                   <GenerativeUiBlock v-for="(block, i) in displayed.uiBlocks" :key="i" :block="block" />
                   <!-- Shown as soon as it is built, but inert until the turn
                        ends: answering a question the assistant is still

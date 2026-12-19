@@ -13,6 +13,13 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Assistant replies now hide the writing indicator and last tool chip as soon
+  as answer text appears. You can still expand the steps while reading. (#1852)
+
 ## [0.74.0] — 2026-12-18
 
 ### Breaking

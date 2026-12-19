@@ -2379,23 +2379,24 @@ export class DocumentsService {
    * tree is rendered per project, so a cross-project parent would be invisible.
    */
   /**
-   * "Platform / Billing / Invoices" for each id, ancestors only.
+   * "Platform / Billing / Invoices" for each id, ancestors only by default.
+   * Search tools include the project so even root pages have a location.
    *
-   * Two queries whatever the input size: the ancestor ids are already sitting
+   * Batched reads whatever the input size: the ancestor ids are already sitting
    * in each row's `path`, so finding them costs no walk at all — which is what
    * makes it cheap enough to attach to every search result.
    *
    * A page whose ancestor left the workspace is named by the ancestors that
    * remain rather than dropped; the trail is a reading aid, not an ACL.
    */
-  async breadcrumbsFor(scope: AccessScope, ids: string[]): Promise<Map<string, string>> {
+  async breadcrumbsFor(scope: AccessScope, ids: string[], { includeProject = false } = {}): Promise<Map<string, string>> {
     const { workspaceId } = scope;
     const out = new Map<string, string>();
     if (ids.length === 0) return out;
 
     const rows = await this.prisma.document.findMany({
-      where: { workspaceId, id: { in: [...new Set(ids)] } },
-      select: { id: true, path: true },
+      where: { workspaceId, id: { in: [...new Set(ids)] }, AND: [visibilityWhere(scope)] },
+      select: { id: true, path: true, project: includeProject && { select: { name: true } } },
     });
     const ancestorIds = new Set<string>();
     for (const r of rows) {
@@ -2403,27 +2404,21 @@ export class DocumentsService {
         if (id && id !== r.id) ancestorIds.add(id);
       }
     }
-    if (ancestorIds.size === 0) {
-      for (const r of rows) out.set(r.id, '');
-      return out;
-    }
-
-    // An ancestor the caller may not open — only ever a guest's — leaves the
-    // trail rather than naming itself in it (#76).
-    const titles = new Map(
-      (
-        await this.prisma.document.findMany({
+    // A guest can have a grant below an ancestor they may not open (#76).
+    const ancestors = ancestorIds.size
+      ? await this.prisma.document.findMany({
           where: { workspaceId, id: { in: [...ancestorIds] }, AND: [visibilityWhere(scope)] },
           select: { id: true, title: true },
         })
-      ).map((a) => [a.id, a.title]),
-    );
+      : [];
+    const titles = new Map(ancestors.map(a => [a.id, a.title]));
     for (const r of rows) {
       const trail = r.path
         .split('/')
         .filter((id) => id && id !== r.id)
         .map((id) => titles.get(id))
         .filter((title): title is string => Boolean(title));
+      if (includeProject) trail.unshift(r.project.name);
       out.set(r.id, trail.join(' / '));
     }
     return out;

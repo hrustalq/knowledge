@@ -30,6 +30,10 @@ API can already do, plus metadata filters.
   and only then cuts to `limit`, so the limit counts pages. The chunk pool is
   over-fetched 3× and refilled once (as for page restrictions) when it still
   names fewer than `limit` pages.
+- `search_knowledge` and `knowledge_search` also group before the limit (#1858).
+  Their defaults are five and eight distinct pages respectively. For live
+  results the breadcrumb includes the project and readable ancestors. Historical
+  MCP searches skip current-title matching and current breadcrumbs.
 - **Highlighted snippets** (#443): with `groupBy: 'page'` each result carries
   `snippetParts`, built by `search/snippet.ts`: a 300-character window opening
   near the first query match, every match a `hit` run that `SearchResults.vue`

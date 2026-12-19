@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '@prisma/client';
+import { AssistantReadToolsService } from '../src/assistant/assistant-read-tools.service.js';
+import { DEV_PRINCIPAL } from '../src/auth/principal.js';
+import { readPageText } from '../src/common/page-text.js';
+import { DocumentsService } from '../src/documents/documents.service.js';
+import { registerSearchTools } from '../src/mcp/tools/search.js';
 import { PermissionService } from '../src/permissions/permission.service.js';
+import { TemporalResolverService } from '../src/temporal/temporal-resolver.service.js';
 import { SearchService } from '../src/search/search.service.js';
 import { systemScope, type AccessScope } from '../src/permissions/access-scope.js';
 import type { DocumentAclFilter } from '../src/common/document-acl.js';
@@ -46,10 +52,12 @@ const MEMBER: AccessScope = { ...base, denied: new Set([SECRET]), granted: new S
 const GRANTEE: AccessScope = { ...base, denied: new Set(), granted: new Set([SECRET]) };
 const GUEST: AccessScope = { ...base, role: 'guest', guest: true, denied: new Set([SECRET]), granted: new Set([OPEN]) };
 
+type Fixture = WhereRow & { title?: string; project?: { name: string } };
+
 /** The full PG row the search join selects, for a fixture row. */
-const pgRow = (r: WhereRow) => ({
+const pgRow = (r: Fixture) => ({
   ...r,
-  title: `title ${r.id.slice(0, 4)}`,
+  title: r.title ?? `title ${r.id.slice(0, 4)}`,
   category: 'other',
   defaultBranch: 'main',
   verifiedAt: null,
@@ -63,7 +71,7 @@ const pgRow = (r: WhereRow) => ({
   revisions: [],
 });
 
-function prismaOver(fixtures: WhereRow[]) {
+function prismaOver(fixtures: Fixture[]) {
   return {
     connectorLink: { findMany: vi.fn(async () => []) }, // no source-backed pages (#674)
     project: { findMany: async () => [] }, // no methodology: no levels (#1126)
@@ -87,18 +95,20 @@ const hit = (documentId: string, score: number): ChunkHit => ({
 
 function build(opts: {
   hits: ChunkHit[];
+  fixtures?: Fixture[];
   denyListMax?: number;
   maxFetch?: number;
   relations?: { edges: Array<{ type: string; documentId: string; targetKey: string; extractor: string; confidence: number }> };
 }) {
-  const prisma = prismaOver(rows);
+  const prisma = prismaOver(opts.fixtures ?? rows);
   const env: Record<string, number> = {
     ACL_DENY_LIST_MAX: opts.denyListMax ?? 5000,
     SEARCH_ACL_OVERFETCH: 5,
     SEARCH_ACL_MAX_FETCH: opts.maxFetch ?? 500,
   };
   const config = { get: vi.fn((key: string) => env[key]) };
-  const permissions = new PermissionService(prisma as never, {} as never, {} as never, config as never, {} as never, noAccessCache());
+  const editing = { policy: async () => ({ historyAudience: { effective: 'everyone' } }) };
+  const permissions = new PermissionService(prisma as never, {} as never, {} as never, config as never, editing as never, noAccessCache());
   // A store that ignores the filter outright: whatever PG says is the answer.
   const graph = {
     entityKeysOf: vi.fn(async () => new Map<string, string[]>()),
@@ -121,8 +131,7 @@ function build(opts: {
     } as never,
     permissions,
     config as never,
-    // No asOf: every search here reads the live projection (#81).
-    { resolve: async () => undefined } as never,
+    new TemporalResolverService(prisma as never),
     // No analytics, no communities built (#475): no prior, no communityPath.
     { search: () => undefined } as never,
     { scored: async () => [] } as never,
@@ -132,6 +141,68 @@ function build(opts: {
 
 describe('tool searches by exact title', () => {
   const dto = { workspaceId: WS, query: ' TITLE BBBB ', preferExactTitle: true, limit: 1 };
+
+  it.each([5, 8])('keeps distinct exact titles under passage crowding at the tool limit of %i', async limit => {
+    const query = 'What is billing?';
+    const fixtures = rows.map(r => ({
+      ...r,
+      path: r.id === SECRET_CHILD ? `/${SECRET}/${EMPTY_NODE}/${SECRET_CHILD}/` : r.path,
+      title: r.id === SECRET ? 'Private parent' : query,
+      projectId: r.id === OPEN2 ? 'other' : PROJECT,
+      project: { name: r.id === OPEN2 ? 'Beta' : 'Alpha' },
+    }));
+    fixtures.push({
+      id: EMPTY_NODE, workspaceId: WS, projectId: PROJECT, project: { name: 'Alpha' },
+      path: `/${SECRET}/${EMPTY_NODE}/`, title: 'Billing', restrictedBy: [SECRET],
+    });
+    // A guest may open Billing and its child but not the root. The vector leg ignores
+    // the ACL and ranks that private page above every readable passage.
+    const scope = { ...GUEST, denied: new Set<string>(), granted: new Set([OPEN, OPEN2, EMPTY_NODE]) };
+    const passages = Array.from({ length: limit }, (_, i) => hit(OPEN, 0.9 - i * 0.01));
+    passages[1]!.headingPath = ['Billing']; // definition wins, strongest cosine stays with the page
+    const { svc, graph, prisma } = build({
+      fixtures, hits: [hit(SECRET, 1), ...passages, hit(OPEN2, 0.7)],
+    });
+    const openingChunks = vi.fn(async (_ws: string, ids: string[]) => ids.map(id => hit(id, 0)));
+    Object.assign(graph, { openingChunks });
+    const documents = Object.assign(Object.create(DocumentsService.prototype), { prisma });
+    let content: string;
+    if (limit === 5) {
+      const tools = new AssistantReadToolsService(
+        { requireRole: vi.fn() } as never, prisma as never, svc, documents, {} as never,
+        { scopeFor: async () => scope } as never, {} as never, {} as never, {} as never,
+      );
+      const result = await tools.execute('search_knowledge', { query }, { principal: DEV_PRINCIPAL, workspaceId: WS });
+      expect(result.sources?.map(s => s.documentId)).toEqual([OPEN, OPEN2, SECRET_CHILD]);
+      expect(result.sources?.[0]).toMatchObject({ chunkId: passages[1]!.chunkId, vectorScore: 0.9 });
+      content = result.content;
+    } else {
+      const registerTool = vi.fn();
+      registerSearchTools({
+        server: { registerTool }, guard: { pages: async () => scope },
+        svc: { search: svc, documents, provenance: { decorateResults: (_ws: string, hits: unknown[]) => hits } },
+      } as never);
+      const handler = registerTool.mock.calls.find(([name]) => name === 'knowledge_search')![2];
+      content = (await handler({ workspaceId: WS, query })).content[0].text;
+    }
+    expect(openingChunks).toHaveBeenCalledWith(WS, [OPEN, OPEN2, SECRET_CHILD]);
+    expect(content).not.toContain(SECRET);
+    expect(content).not.toContain('Private parent');
+    expect(content.split('\n')[0]).not.toContain('Alpha');
+    const { results } = readPageText(content) as { results: { documentId: string; breadcrumb: string }[] };
+    expect(results.map(r => [r.documentId, r.breadcrumb])).toEqual([
+      [OPEN, 'Alpha'], [OPEN2, 'Beta'], [SECRET_CHILD, 'Alpha / Billing'],
+    ]);
+  });
+
+  it('skips the live title lookup for historical searches', async () => {
+    const { svc, graph } = build({ hits: [] });
+    const openingChunks = vi.fn();
+    Object.assign(graph, { openingChunks });
+    const result = await svc.search({ ...dto, groupBy: 'page', asOf: '2026-01-01' }, MEMBER);
+    expect(result.results).toEqual([]);
+    expect(openingChunks).not.toHaveBeenCalled();
+  });
 
   it('finds a real opening chunk without a body match, ahead of unrelated hits and without a fake cosine', async () => {
     const { svc, graph, prisma } = build({ hits: [hit(OPEN2, 0.99)] });

@@ -130,7 +130,7 @@ function switchTab(index: number) {
   emit('complete', target.prefix)
 }
 
-const { pages, projectNames, loading: pagesLoading, failed: pagesError } = useWorkspacePages(() => argCommand.value === 'page')
+const { pages, loading: pagesLoading, failed: pagesError } = useWorkspacePages(() => argCommand.value === 'page')
 
 // Each search index depends only on the current dataset, never the draft.
 const argRanking = computed(() => {
@@ -149,7 +149,7 @@ const argRanking = computed(() => {
   }
   if (command === 'page') {
     for (const d of pages.value) rows.push({
-      key: 'page:' + d.documentId, label: d.title, hint: projectNames.value.get(d.projectId ?? ''),
+      key: 'page:' + d.documentId, label: d.title, hint: d.hint,
       run: { command, value: d.documentId, label: d.title },
     })
   }
@@ -351,7 +351,11 @@ defineExpose({ open, activeId, handleKey, toggleHelp })
           >
             {{ o.label }}
           </span>
-          <span v-if="o.hint" class="min-w-0 truncate text-caption text-muted-foreground">{{ o.hint }}</span>
+          <span
+            v-if="o.hint"
+            class="min-w-0 text-caption text-muted-foreground"
+            :class="o.run.command === 'page' ? 'wrap-anywhere' : 'truncate'"
+          >{{ o.hint }}</span>
           <span v-if="o.scope" class="ml-auto shrink-0 text-caption text-muted-foreground">{{ o.scope }}</span>
         </li>
       </ul>

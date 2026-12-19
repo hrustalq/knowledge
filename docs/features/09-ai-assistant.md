@@ -291,6 +291,32 @@ The extra allowance shrinks for small windows and large current prompts.
 Handoffs carry their own references. Structured answers and external chat
 bots skip the extra history and page lookup.
 
+### Investigating a missing fact
+
+The **Sources** panel lists references saved across the chat. A link can
+remain there after its excerpt drops out of the next request. The token
+meter measures usage and cannot tell you whether a specific fact was sent.
+
+Reproduce with invented facts in a test workspace. Keep the model, agent,
+project and permissions fixed. Ask the same follow-up from the same saved
+turn in place, after switching chats and back, and after a reload. Find
+the first point where the fact goes missing.
+
+1. **Save.** Check the stored user text, page reference and successful
+   write’s MR number. A review card can have empty reply text.
+2. **Restore.** Compare the thread response and the visible conversation.
+   Load older pages before calling a message missing. Check `earlierSources`
+   for references outside the first page.
+3. **Request.** Inspect the test provider’s input. Check history limits,
+   clipping, excerpt age and current page access. A title alone carries
+   no page text. Raw tool results and proposal arguments expire each turn.
+4. **Answer.** If the request contains the fact, check the provider’s
+   answer separately, then compare it with the displayed reply.
+
+In public reports, give the navigation steps, synthetic expectations and
+first failing check. Keep private conversations, prompts, tool data and
+screenshots of real chats out of the report.
+
 ## Future work
 
 - ~~Autogeneration of documents from templates + graph context.~~ Shipped as

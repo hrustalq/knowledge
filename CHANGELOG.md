@@ -17,6 +17,9 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- The assistant’s **Sources** panel now explains why a source can stay
+  listed even when the model no longer sees its text. (#1872)
+
 - **Apply documents** finds symbol-only titles such as `🔭` and `---`.
   The `$` shortcut accepts titles like `2026 Roadmap` and leaves prices like
   `$42` as text. Chat pickers and search tools show the project and readable

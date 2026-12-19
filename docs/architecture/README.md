@@ -41,6 +41,7 @@ applies everywhere, the manual states it and this directory holds the full versi
 | 14  | [What "ontology" means](14-ontology-decision.md)             | Entity and relation types vs an ontology; why the word stays out of the product, and the vocabulary |
 | 15  | [Infrastructure requirements](15-infrastructure-requirements.md) | Workload inventory, scaffold vs serve, sizing from the manifests, external dependencies, operations |
 | 16  | [Assistant and agent diagnostics](16-assistant-diagnostics.md) | Replaying a failed tool and a resumed chat, gaps in traces and usage, proposed outcome record |
+| 17  | [Following one agent run](17-agent-run-activity.md) | Finding a run, reading live and saved steps, retry gaps and what viewers may see |
 
 Two reference documents sit beside the layer docs, outside their numbering:
 

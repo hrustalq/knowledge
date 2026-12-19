@@ -634,6 +634,8 @@ export const useDocumentsStore = defineStore('documents', {
         { query: { workspaceId, ...(projectId ? { projectId } : {}) } },
         { fresh: true },
       )
+      // A slower request from the previous project can finish after rescope.
+      if (workspaceId !== getWorkspaceId() || (projectId ?? null) !== getProjectId()) return
       this.graph = res
       this.graphLoaded = true
     },

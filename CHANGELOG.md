@@ -15,6 +15,12 @@ in the pull request that introduces them — see
 
 ## [Unreleased]
 
+### Added
+
+- The Documents graph groups connected pages and shows arrows for direct links.
+  Turn on shared entities to see how each page relates to the same subject.
+  Hover or tap a line, or choose a page from Connections, to inspect it. (#1867)
+
 ### Changed
 
 - Agent notifications now show the current subject, outcome and any warning

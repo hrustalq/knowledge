@@ -27,6 +27,30 @@ them.
   navigation. Real off-screen links remain the keyboard and screen-reader
   route to every page.
 
+## Document islands on the index (#1867)
+
+The Documents view on `/documents` starts with direct links. Saved choices
+take precedence. The Entities view and per-page neighbourhoods still use
+the force layout. The workspace response separates `pageLinks` from entity
+facts in `edges`. Only links from a current default-branch head qualify.
+The API limits both ends to the same listed, unarchived, visible pages in
+scope and collapses anchors by direction before counting. Historical reads
+and comparisons omit current links.
+
+The API spends its 4,000-edge budget on direct links first, then facts.
+API degree counts returned incident edges. The Documents view counts one
+line per visible pair, including reciprocal links and shared entities.
+It skips entities with more than 12 visible pages, keeps the tags on each
+source, and limits the expanded projection to 4,000 lines. Either limit
+on edges triggers a partial-graph notice. A page without a line may still
+have links missing from these results.
+
+Both renderers pack weakly connected components and singletons in rows
+before fitting the camera. Arrowheads show link direction. A dashed line
+alone means the pages share an entity. Hover or tap a line, or select a
+page in Connections for the same details. Escape or tapping away dismisses
+the details without moving the camera.
+
 ## Dense rendering and the activation rule
 
 At mount, **500 or more projected nodes** select one dedicated module worker

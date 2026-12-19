@@ -2931,7 +2931,7 @@ exports[`the offered tool set (#822) > a capture key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_get_workspace_graph",
-      "schema": "83207ead4e476dd9",
+      "schema": "e7e5b6c34808fb42",
     },
     {
       "annotations": {
@@ -3449,7 +3449,7 @@ exports[`the offered tool set (#822) > a read key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_get_workspace_graph",
-      "schema": "83207ead4e476dd9",
+      "schema": "e7e5b6c34808fb42",
     },
     {
       "annotations": {
@@ -4062,7 +4062,7 @@ exports[`the offered tool set (#822) > a write key 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_get_workspace_graph",
-      "schema": "83207ead4e476dd9",
+      "schema": "e7e5b6c34808fb42",
     },
     {
       "annotations": {
@@ -4836,7 +4836,7 @@ exports[`the offered tool set (#822) > the stdio principal 1`] = `
         "readOnlyHint": true,
       },
       "name": "knowledge_get_workspace_graph",
-      "schema": "83207ead4e476dd9",
+      "schema": "e7e5b6c34808fb42",
     },
     {
       "annotations": {

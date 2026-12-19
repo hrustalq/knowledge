@@ -7,6 +7,7 @@ import {
   forceY,
   type Simulation,
 } from 'd3-force'
+import { packIslands } from './document-layout'
 import { radiusOf, type EdgeChange, type GraphEdgeInput, type GraphNodeInput, type GraphOptions } from './graph-model'
 import { communityColor, entityColor, isOperationType, mix, rgba, type GraphPalette, type Rgb } from './graph-theme'
 
@@ -27,15 +28,15 @@ type NodeLabel = { n: SimNode; x: number; y: number; a: number; rank: number }
 type SimEdge = {
   source: SimNode
   target: SimNode
-  type: string
-  extractor: string
+  forward?: boolean
+  reverse?: boolean
   inferred: boolean
   change?: EdgeChange
 }
 
 export interface GraphBuildState {
   nodes: GraphNodeInput[]
-  edges: GraphEdgeInput[]
+  edges: (Pick<GraphEdgeInput, 'from' | 'to' | 'change' | 'extractor'> & { forward?: boolean; reverse?: boolean })[]
   rootId: string | null
   options: GraphOptions
   query: string
@@ -50,6 +51,7 @@ export interface GraphVisualState {
 }
 
 export interface GraphFocus {
+  edge?: number
   hovered: GraphNodeInput | null
   pinned: GraphNodeInput | null
   point: { x: number; y: number } | null
@@ -57,6 +59,7 @@ export interface GraphFocus {
 
 export type GraphAction =
   | { type: 'preview' | 'operation' | 'new-tab'; node: GraphNodeInput }
+  | { type: 'connection'; index: number }
   | { type: 'select'; node: GraphNodeInput | null }
   | { type: 'clear' | 'cancel-navigation' }
 
@@ -128,6 +131,7 @@ export class GraphRenderer {
   private dpr = 1
   private readonly view = { k: 1, x: 0, y: 0 }
 
+  private hoveredEdge = -1
   private hovered: SimNode | null = null
   private pinned: SimNode | null = null
   private drag: {
@@ -182,7 +186,12 @@ export class GraphRenderer {
     this.wake()
   }
 
+  private get documents() {
+    return this.options && !this.options.showEntities && !this.rootId
+  }
+
   build(state: GraphBuildState) {
+    const changedMode = this.options?.showEntities !== state.options.showEntities
     this.options = state.options
     this.query = state.query
     this.compact = state.compact
@@ -196,6 +205,7 @@ export class GraphRenderer {
     this.lastStructure = structure
 
     for (const n of this.nodes) this.remembered.set(n.id, { x: n.x, y: n.y })
+    this.hoveredEdge = -1
     this.hovered = null
     this.pinned = null
     this.drag = null
@@ -222,7 +232,7 @@ export class GraphRenderer {
       const source = byId.get(e.from)
       const target = byId.get(e.to)
       if (!source || !target) continue
-      this.edges.push({ source, target, type: e.type, extractor: e.extractor, inferred: e.extractor === 'inferred', change: e.change })
+      this.edges.push({ source, target, forward: e.forward, reverse: e.reverse, inferred: e.extractor === 'inferred', change: e.change })
       if (!this.adjacency.has(e.from)) this.adjacency.set(e.from, new Set())
       if (!this.adjacency.has(e.to)) this.adjacency.set(e.to, new Set())
       this.adjacency.get(e.from)!.add(e.to)
@@ -235,6 +245,16 @@ export class GraphRenderer {
     this.sim?.stop()
     this.presettle = 0
     this.afterPresettle = null
+    this.readyPending = true
+    this.settledPending = true
+    this.refitOnSettle = false
+    if (this.documents) {
+      this.sim = null
+      packIslands(this.nodes, this.adjacency, Math.max(this.width - this.insetLeft, 1) / Math.max(this.height - 100, 1))
+      if (changedMode || !this.userFramed) this.fit()
+      this.wake()
+      return
+    }
     const s = forceSimulation<SimNode>(this.nodes)
       .force(
         'link',
@@ -252,10 +272,8 @@ export class GraphRenderer {
       .velocityDecay(0.42)
     s.stop()
     this.sim = s
-    this.readyPending = true
-    this.settledPending = true
 
-    const reframe = !this.fitted || (!sameNodes && Math.abs(nodes.length - previousCount) > previousCount * 0.25)
+    const reframe = changedMode || !this.fitted || (!sameNodes && Math.abs(nodes.length - previousCount) > previousCount * 0.25)
     if (this.reduced) {
       this.settleFirst(320, () => {
         if (reframe) { this.fit(); this.fitted = true }
@@ -302,13 +320,14 @@ export class GraphRenderer {
       minY = Math.min(minY, n.y - n.r); maxY = Math.max(maxY, n.y + n.r)
     }
     const left = padding + this.insetLeft
+    const top = this.documents ? Math.max(64, padding) : padding
     const availW = Math.max(this.width - left - padding, 80)
-    const availH = Math.max(this.height - padding * 2, 80)
+    const availH = Math.max(this.height - top - (this.documents ? 136 : padding), 80)
     const w = Math.max(maxX - minX, 1)
     const h = Math.max(maxY - minY, 1)
     this.view.k = Math.min(Math.min(availW / w, availH / h), 1.6)
     this.view.x = left + availW / 2 - ((minX + maxX) / 2) * this.view.k
-    this.view.y = padding + availH / 2 - ((minY + maxY) / 2) * this.view.k
+    this.view.y = top + availH / 2 - ((minY + maxY) / 2) * this.view.k
     this.userFramed = false
     this.wake()
   }
@@ -331,6 +350,8 @@ export class GraphRenderer {
   }
 
   clearFocus() {
+    this.hoveredEdge = -1
+    this.hovered = null
     this.pinned = null
     this.notifyFocus()
     this.wake()
@@ -380,7 +401,7 @@ export class GraphRenderer {
     }
 
     const settling = this.advanceSimulation(now, s)
-    const target = this.focusId || this.query ? 1 : 0
+    const target = this.focusId || this.hoveredEdge >= 0 || this.query ? 1 : 0
     const delta = target - this.focusMix
     this.focusMix += delta * (this.reduced ? 0.5 : 0.22)
     if (Math.abs(delta) < 0.004) this.focusMix = target
@@ -479,6 +500,11 @@ export class GraphRenderer {
     const { ctx, palette: p } = this
     const k = this.view.k
     ctx.globalAlpha = 1
+    if (this.documents) {
+      ctx.lineWidth = isLit ? 2 : 1.5
+      this.drawConnection(e, isLit ? 1 : a * 3.75)
+      return
+    }
     const ended = e.change === 'ended'
     const added = e.change === 'added'
     ctx.strokeStyle = added ? rgba(p.added, Math.max(a, 0.6)) : isLit ? rgba(p.primary, ended ? a * 0.6 : a) : rgba(p.foreground, ended ? Math.max(a, 0.32) : a)
@@ -489,6 +515,38 @@ export class GraphRenderer {
     ctx.moveTo(this.toScreenX(e.source.x), this.toScreenY(e.source.y))
     ctx.lineTo(this.toScreenX(e.target.x), this.toScreenY(e.target.y))
     ctx.stroke()
+  }
+
+  private drawConnection(e: SimEdge, alpha: number) {
+    const { ctx, view, palette } = this
+    const x = this.toScreenX(e.source.x)
+    const y = this.toScreenY(e.source.y)
+    const dx = this.toScreenX(e.target.x) - x
+    const dy = this.toScreenY(e.target.y) - y
+    const length = Math.hypot(dx, dy)
+    if (!length) return
+    const direct = e.forward || e.reverse
+    ctx.strokeStyle = ctx.fillStyle = rgba(direct ? palette.primary : palette.foreground, alpha)
+    ctx.setLineDash(direct ? [] : [4, 4])
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    ctx.lineTo(x + dx, y + dy)
+    ctx.stroke()
+
+    const arrow = (node: SimNode, sign: number) => {
+      const ux = sign * dx / length, uy = sign * dy / length
+      const r = (node.r + 2) * view.k
+      const tipX = this.toScreenX(node.x) - ux * r
+      const tipY = this.toScreenY(node.y) - uy * r
+      const size = Math.min(10, view.k * 9)
+      ctx.beginPath()
+      ctx.moveTo(tipX, tipY)
+      ctx.lineTo(tipX - size * (ux + uy / 2), tipY - size * (uy - ux / 2))
+      ctx.lineTo(tipX - size * (ux - uy / 2), tipY - size * (uy + ux / 2))
+      ctx.fill()
+    }
+    if (e.forward) arrow(e.target, 1)
+    if (e.reverse) arrow(e.source, -1)
   }
 
   private drawEdges(lit: Set<string>, strength: (id: string) => number) {
@@ -596,6 +654,8 @@ export class GraphRenderer {
     const q = this.query.trim().toLowerCase()
     const lit = new Set<string>()
     const focusId = this.focusId
+    const edge = this.edges[this.hoveredEdge]
+    if (edge) return new Set([edge.source.id, edge.target.id])
     if (focusId) {
       lit.add(focusId)
       for (const id of this.adjacency.get(focusId) ?? []) lit.add(id)
@@ -638,8 +698,24 @@ export class GraphRenderer {
     return best
   }
 
+  private pickEdge(x: number, y: number) {
+    if (!this.documents) return -1
+    let best = -1, distance = 12 ** 2
+    for (const [i, { source, target }] of this.edges.entries()) {
+      const dx = (target.x - source.x) * this.view.k
+      const dy = (target.y - source.y) * this.view.k
+      const px = x - this.toScreenX(source.x), py = y - this.toScreenY(source.y)
+      const t = (px * dx + py * dy) / (dx * dx + dy * dy)
+      if (t <= 0 || t >= 1) continue
+      const d = (px - t * dx) ** 2 + (py - t * dy) ** 2
+      if (d < distance) { distance = d; best = i }
+    }
+    return best
+  }
+
   private notifyFocus() {
     this.hooks.focus({
+      edge: this.hoveredEdge,
       hovered: snapshot(this.hovered),
       pinned: snapshot(this.pinned),
       point: this.hovered ? { x: this.toScreenX(this.hovered.x), y: this.toScreenY(this.hovered.y) } : null,
@@ -662,8 +738,9 @@ export class GraphRenderer {
     const drag = this.drag
     if (!drag) {
       this.hovered = this.pick(x, y)
+      this.hoveredEdge = this.hovered ? -1 : this.pickEdge(x, y)
       this.notifyFocus()
-      this.hooks.cursor(this.hovered ? 'pointer' : 'grab')
+      this.hooks.cursor(this.hovered || this.hoveredEdge >= 0 ? 'pointer' : 'grab')
       this.wake()
       return
     }
@@ -671,7 +748,7 @@ export class GraphRenderer {
     if (drag.node) {
       drag.node.fx = (x - this.view.x) / this.view.k
       drag.node.fy = (y - this.view.y) / this.view.k
-      if (this.reduced) { drag.node.x = drag.node.fx; drag.node.y = drag.node.fy }
+      if (this.reduced || !this.sim) { drag.node.x = drag.node.fx; drag.node.y = drag.node.fy }
     } else {
       this.userFramed = true
       this.view.x = drag.ox + (x - drag.startX)
@@ -696,10 +773,9 @@ export class GraphRenderer {
 
     const node = drag.node
     if (!node) {
-      this.pinned = null
-      this.notifyFocus()
-      this.hooks.action({ type: 'clear' })
-      this.wake()
+      const index = this.pickEdge(drag.startX, drag.startY)
+      this.clearFocus()
+      this.hooks.action(index < 0 ? { type: 'clear' } : { type: 'connection', index })
       return
     }
     if (node.kind === 'document' && (modifiers.metaKey || modifiers.ctrlKey)) {
@@ -730,6 +806,7 @@ export class GraphRenderer {
   }
 
   leave() {
+    this.hoveredEdge = -1
     this.hovered = null
     this.notifyFocus()
     this.wake()

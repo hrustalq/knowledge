@@ -21711,6 +21711,10 @@ export interface components {
             projectId: string | null;
             nodes: components["schemas"]["WorkspaceGraphNode"][];
             edges: components["schemas"]["DocumentGraphEdge"][];
+            pageLinks: {
+                from: string;
+                to: string;
+            }[];
             truncated: boolean;
             resolvedAsOf?: components["schemas"]["ResolvedAsOf"];
         };

@@ -62,6 +62,7 @@ import type {
 import { Prisma, type Document, type DocumentBranch, type DocumentRevision } from '@prisma/client';
 import {
   DRAFT_BRANCH_PREFIX,
+  WORKSPACE_GRAPH_MAX_EDGES,
   entityLayerFor,
   isInactive,
   verificationStateFor,
@@ -93,16 +94,6 @@ import { LISTED_PAGE } from '../common/listed-page.js';
 import { ReadCache, READ_CACHE_FAMILIES } from '../cache/read-cache.service.js';
 import { ProjectCommitsService } from '../git/project-commits.service.js';
 import { AUTHOR_ID_STUB } from '../activity/actor.js';
-
-/** Fallback author when no principal is supplied (AUTH_MODE=none, MCP stdio). */
-
-/**
- * Edge cap for the workspace-wide graph. Chosen for legibility, not for speed:
- * a canvas past a few thousand links is a grey haze whatever the frame rate.
- * The response says when it bit so the UI can tell the reader to narrow scope
- * rather than quietly showing them a partial graph.
- */
-const WORKSPACE_GRAPH_MAX_EDGES = 4000;
 
 /**
  * The placeholder `documents.path` carries when an older image wrote the row.
@@ -2235,7 +2226,7 @@ export class DocumentsService {
     // `inScope`) and with them every entity only they mention (#76). A capture
     // still behind its merge request is not a node until it merges (#642).
     const docs = await this.prisma.document.findMany({
-      where: { workspaceId, ...(projectId ? { projectId } : {}), ...LISTED_PAGE, AND: [visibilityWhere(scope)] },
+      where: { workspaceId, archivedAt: null, ...(projectId ? { projectId } : {}), ...LISTED_PAGE, AND: [visibilityWhere(scope)] },
       include: { branches: true },
       orderBy: { title: 'asc' },
     });
@@ -2258,8 +2249,23 @@ export class DocumentsService {
     // being readable long before it stops being fast, so the cap is a
     // legibility decision reported to the client rather than a silent slice.
     const kept = g.edges.filter((e) => inScope.has(e.documentId));
-    const truncated = kept.length > WORKSPACE_GRAPH_MAX_EDGES;
-    const edges: DocumentGraphEdge[] = kept.slice(0, WORKSPACE_GRAPH_MAX_EDGES).map((e) => ({
+    // Only the current head has a link index. Collapse anchors before the
+    // limit, so a table of contents cannot crowd other page pairs out.
+    const ids = [...inScope];
+    const links = at || !headIds.length ? [] : await this.prisma.$queryRaw<WorkspaceGraphResponse['pageLinks']>`
+      SELECT DISTINCT l.source_document_id AS "from", l.target_document_id AS "to"
+      FROM page_links l
+      JOIN documents d ON d.id = l.source_document_id
+      JOIN document_branches b ON b.document_id = d.id AND b.name = d.default_branch
+        AND b.head_revision_id = l.source_revision_id
+      WHERE l.workspace_id = ${workspaceId}::uuid
+        AND l.source_document_id = ANY(${ids}::uuid[])
+        AND l.target_document_id = ANY(${ids}::uuid[])
+        AND l.source_document_id <> l.target_document_id
+      ORDER BY 1, 2 LIMIT ${WORKSPACE_GRAPH_MAX_EDGES + 1}`;
+    const pageLinks = links.slice(0, WORKSPACE_GRAPH_MAX_EDGES);
+    const truncated = links.length + kept.length > WORKSPACE_GRAPH_MAX_EDGES;
+    const edges: DocumentGraphEdge[] = kept.slice(0, WORKSPACE_GRAPH_MAX_EDGES - pageLinks.length).map((e) => ({
       from: e.documentId,
       to: e.targetKey,
       type: e.type,
@@ -2269,7 +2275,7 @@ export class DocumentsService {
 
     const degree = new Map<string, number>();
     const bump = (id: string) => degree.set(id, (degree.get(id) ?? 0) + 1);
-    for (const e of edges) {
+    for (const e of [...pageLinks, ...edges]) {
       bump(e.from);
       bump(e.to);
     }
@@ -2296,7 +2302,7 @@ export class DocumentsService {
       });
     }
 
-    return { workspaceId, projectId: projectId ?? null, nodes, edges, truncated };
+    return { workspaceId, projectId: projectId ?? null, nodes, edges, pageLinks, truncated };
   }
 
   /**

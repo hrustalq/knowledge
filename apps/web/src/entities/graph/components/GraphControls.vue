@@ -14,7 +14,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronRight, Search, SlidersHorizontal, X } from 'lucide-vue-next'
+import { ArrowRight, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-vue-next'
 import { formatDayMonth } from '@/shared/utils/format'
 import { Checkbox } from '@knowledge/ui/checkbox'
 import { labelFor } from '@/shared/i18n/labels'
@@ -27,8 +27,8 @@ const props = defineProps<{
   query: string
   counts: Record<string, number>
   orphans: number
-  /** Hidden when the source graph has no entities to speak of. */
-  showEntityControls?: boolean
+  workspace: boolean
+  partial: boolean
   /** #81: the surface's time state; absent where the graph has no time strip. */
   time?: GraphTime | null
   /** #81: some page carries a community, so colouring by one means something. */
@@ -44,7 +44,7 @@ defineOptions({ inheritAttrs: false })
 
 const { t } = useI18n()
 
-const open = ref<Record<string, boolean>>({ filters: true, groups: true, time: false, forces: false })
+const open = ref<Record<string, boolean>>({ filters: true, groups: !props.workspace || props.options.showEntities, time: false, forces: false })
 const toggle = (k: string) => (open.value[k] = !open.value[k])
 
 /**
@@ -69,7 +69,7 @@ function set<K extends keyof GraphOptions>(key: K, value: GraphOptions[K]) {
 
 /** Only the groups actually present, in a structural order, pages first. */
 const groups = computed(() => {
-  const keys = Object.keys(props.counts)
+  const keys = showFacts.value ? Object.keys(props.counts) : []
   const entityKeys = ENTITY_TYPE_ORDER.filter((k) => keys.includes(k))
   const rest = keys.filter((k) => k !== PAGES_GROUP && !entityKeys.includes(k)).sort()
   return [
@@ -85,12 +85,14 @@ function toggleGroup(key: string) {
   set('hidden', hidden)
 }
 
+const documents = computed(() => props.workspace && !props.options.showEntities)
+const showFacts = computed(() => !documents.value || props.options.showShared)
 const activeFilters = computed(() => {
-  const n = [props.options.showEntities, props.options.showOrphans, props.options.showInferred].filter((x) => !x).length
-  return n + props.options.hidden.length
+  const n = [!documents.value || props.options.showLinks, props.options.showOrphans, !showFacts.value || props.options.showInferred].filter((x) => !x).length
+  return n + hiddenGroups.value
 })
 
-const hiddenGroups = computed(() => props.options.hidden.length)
+const hiddenGroups = computed(() => groups.value.filter((g) => props.options.hidden.includes(g.key)).length)
 
 /** The Time row's one fact: which point the graph shows. */
 const timeFact = computed(() => {
@@ -119,6 +121,15 @@ const inPast = computed(() => !!props.time?.point.value)
     class="pointer-events-auto w-62 overflow-hidden rounded-xl border bg-card/90 shadow-[0_16px_48px_-12px] shadow-foreground/15 backdrop-blur-md dark:shadow-black/50"
     :class="expanded ? '' : 'max-sm:hidden'"
   >
+    <div v-if="workspace" class="flex border-b p-1" role="group" :aria-label="t('graph.layout')">
+      <button
+        v-for="mode in [false, true]" :key="String(mode)"
+        class="min-h-9 max-sm:min-h-11 flex-1 rounded-md text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+        :aria-pressed="options.showEntities === mode"
+        @click="set('showEntities', mode)"
+      >{{ t(mode ? 'graph.showEntities' : 'graph.documents') }}</button>
+    </div>
+
     <!-- Filters ------------------------------------------------------------->
     <button
       class="flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-muted/50"
@@ -151,20 +162,33 @@ const inPast = computed(() => !!props.time?.point.value)
         </button>
       </div>
 
-      <label v-if="showEntityControls" class="flex cursor-pointer items-center gap-2 text-xs">
+      <label v-if="!workspace" class="flex cursor-pointer items-center gap-2 text-xs">
         <Checkbox :model-value="options.showEntities" @update:model-value="set('showEntities', !!$event)" />
         <span class="flex-1">{{ t('graph.showEntities') }}</span>
       </label>
+      <template v-if="documents">
+        <p v-if="time?.param.value" class="text-xs text-muted-foreground">{{ t('graph.currentOnly') }}</p>
+        <label v-else class="flex min-h-7 max-sm:min-h-11 cursor-pointer items-center gap-2 text-xs">
+          <Checkbox :model-value="options.showLinks" @update:model-value="set('showLinks', !!$event)" />
+          <span class="flex-1">{{ t('graph.directLinks') }}</span>
+          <ArrowRight class="size-4 text-primary" aria-hidden="true" />
+        </label>
+        <label class="flex min-h-7 max-sm:min-h-11 cursor-pointer items-center gap-2 text-xs">
+          <Checkbox :model-value="options.showShared" @update:model-value="set('showShared', !!$event)" />
+          <span class="flex-1">{{ t('graph.sharedEntities') }}</span>
+          <span class="w-4 border-t border-dashed border-foreground" aria-hidden="true" />
+        </label>
+      </template>
       <label class="flex cursor-pointer items-center gap-2 text-xs">
         <Checkbox :model-value="options.showOrphans" @update:model-value="set('showOrphans', !!$event)" />
-        <span class="flex-1">{{ t('graph.showOrphans') }}</span>
-        <span v-if="orphans" class="tabular-nums text-muted-foreground">{{ orphans }}</span>
+        <span class="flex-1">{{ t(partial ? 'graph.noVisibleLinks' : 'graph.showOrphans') }}</span>
+        <span v-if="orphans && !partial" class="tabular-nums text-muted-foreground">{{ orphans }}</span>
       </label>
-      <label class="flex cursor-pointer items-center gap-2 text-xs">
+      <label v-if="showFacts" class="flex cursor-pointer items-center gap-2 text-xs">
         <Checkbox :model-value="options.showInferred" @update:model-value="set('showInferred', !!$event)" />
         <span class="flex-1">{{ t('graph.showInferred') }}</span>
         <!-- The dash is the legend: it is exactly how an inferred edge draws. -->
-        <svg width="18" height="4" class="shrink-0 text-muted-foreground" aria-hidden="true">
+        <svg v-if="!documents" width="18" height="4" class="shrink-0 text-muted-foreground" aria-hidden="true">
           <line x1="0" y1="2" x2="18" y2="2" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2.5 3" />
         </svg>
       </label>
@@ -172,7 +196,7 @@ const inPast = computed(() => !!props.time?.point.value)
         <Checkbox :model-value="options.colorByCommunity" @update:model-value="set('colorByCommunity', !!$event)" />
         <span class="flex-1">{{ t('graph.colorByCommunity') }}</span>
       </label>
-      <p v-if="!options.showEntities" class="pt-0.5 text-caption leading-snug text-muted-foreground">
+      <p v-if="!workspace && !options.showEntities" class="pt-0.5 text-caption leading-snug text-muted-foreground">
         {{ t('graph.derivedLinksNote') }}
       </p>
     </div>
@@ -261,7 +285,7 @@ const inPast = computed(() => !!props.time?.point.value)
     </button>
 
     <div v-if="open.forces" class="space-y-3 border-t px-3 py-3">
-      <label class="block">
+      <label v-if="!documents" class="block">
         <span class="mb-1 flex items-center justify-between text-xs">
           <span>{{ t('graph.repel') }}</span>
           <span class="tabular-nums text-muted-foreground">{{ options.repel.toFixed(1) }}</span>
@@ -272,7 +296,7 @@ const inPast = computed(() => !!props.time?.point.value)
           @input="set('repel', Number(($event.target as HTMLInputElement).value))"
         />
       </label>
-      <label class="block">
+      <label v-if="!documents" class="block">
         <span class="mb-1 flex items-center justify-between text-xs">
           <span>{{ t('graph.linkDistance') }}</span>
           <span class="tabular-nums text-muted-foreground">{{ options.linkDistance.toFixed(1) }}</span>

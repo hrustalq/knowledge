@@ -109,6 +109,7 @@ export function useGraphTime(opts: {
 
   /** Re-read the graph at the current point — after the scope or depth changed. */
   function refresh() {
+    past.value = null
     if (param.value) void load(param.value)
   }
 

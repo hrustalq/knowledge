@@ -55,6 +55,8 @@ function fixture(count: number) {
 }
 
 async function serveGraph(page: Page, count: number) {
+  // Existing entity-mode users retain their preference.
+  await page.addInitScript(() => localStorage.setItem('kn_graph_opts_workspace', JSON.stringify({ showEntities: true })))
   await page.route('**/api/v1/documents/graph?**', (route) => route.fulfill({ json: fixture(count) }))
 }
 
@@ -132,17 +134,16 @@ test('dense worker handles hover, modified click, filters during settling, resiz
   await expect(page.locator('canvas')).toHaveAttribute('data-renderer', 'worker')
 
   // Replace the projected graph before the opening settle has finished.
-  await page.getByRole('checkbox', { name: 'Entities' }).uncheck()
+  await page.evaluate(() => performance.clearMarks('knowledge:graph-ready'))
+  await page.getByRole('button', { name: 'Documents', exact: true }).click()
   await page.locator('input[type=search]').fill('Knowledge page 1')
   await expect(page.locator('input[type=search]')).toHaveValue('Knowledge page 1')
   await page.locator('input[type=search]').clear()
-  await page.evaluate(() => {
-    performance.clearMarks('knowledge:graph-ready')
-    performance.clearMarks('knowledge:graph-settled')
-  })
+
   await ready(page)
   await expect(page.locator('canvas')).toHaveAttribute('data-renderer', 'worker')
-  await page.getByRole('checkbox', { name: 'Entities' }).check()
+  await page.evaluate(() => performance.clearMarks('knowledge:graph-settled'))
+  await page.getByRole('button', { name: 'Entities', exact: true }).click()
   await page.waitForFunction(() => performance.getEntriesByName('knowledge:graph-settled').length > 0)
 
   const lightCanvas = await page.locator('canvas').screenshot()
@@ -300,3 +301,110 @@ test('compact document graph grows from its collapse and follows theme', async (
   await toggle.click()
   await expect(canvas).toHaveCount(0)
 })
+
+async function openPair(page: Page, mobile = false) {
+  const data = fixture(2)
+  const nodes = [...data.nodes, { id: 'billing', label: 'Billing', kind: 'entity', entityType: 'service' }]
+  const edges = [rootId, targetId].map((from, i) => ({
+    from, to: 'billing', type: i ? 'DEPENDS_ON' : 'DESCRIBES', extractor: 'explicit', confidence: 1,
+  }))
+  const pageLinks = [{ from: rootId, to: targetId }, { from: targetId, to: rootId }]
+  await page.route('**/api/v1/documents/graph?**', (route) => route.fulfill({ json: { ...data, nodes, edges, pageLinks } }))
+  await page.goto('/documents')
+  await ready(page)
+  const box = (await page.locator('canvas[role=application]').boundingBox())!
+  // The only pair is centred in the unobscured canvas, between the controls and timeline.
+  return { x: box.x + (box.width + (mobile ? 0 : 264)) / 2, y: box.y + (box.height - 72) / 2 }
+}
+
+test('document edge hover, keyboard connections and independent layers', async ({ page }) => {
+  const { x, y } = await openPair(page)
+  const details = page.getByRole('region', { name: 'Connections' })
+  await page.mouse.move(x, y)
+  await expect(details).toContainText('Graph canvas root Links to Graph canvas target')
+  await expect(details).toContainText('Graph canvas target Links to Graph canvas root')
+  await expect(details).not.toContainText('Billing')
+  await page.keyboard.press('Escape')
+  await expect(details).toHaveCount(0)
+  const canvas = page.locator('canvas[role=application]')
+  await canvas.press('ArrowDown')
+  await page.mouse.click(x, y - 60)
+  await expect(details).toContainText('Links to')
+  await canvas.press('Escape')
+  await canvas.press('0')
+  await page.getByRole('checkbox', { name: 'Shared entities' }).check()
+  const select = page.getByRole('combobox', { name: 'Connections' })
+  await select.focus()
+  await select.press('g')
+  await expect(details).toContainText('Graph canvas root describes Billing')
+  await expect(details).toContainText('Graph canvas target depends on Billing')
+  await expect(details).toContainText('Links to')
+  await select.press('Tab')
+  await expect(details).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(select).toBeFocused()
+  await expect(details).toHaveCount(0)
+  await page.getByRole('checkbox', { name: 'Page links' }).uncheck()
+  await page.mouse.move(x, y)
+  await expect(details).toContainText('Billing')
+  await expect(details).not.toContainText('Links to')
+  await page.getByRole('tab', { name: 'List' }).click()
+  await expect(page.locator('canvas[role=application]')).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Tree' }).click()
+  await expect(page.locator('[data-tree-scroll]')).toBeVisible()
+})
+
+test('historical views and comparisons never reuse current page links', async ({ page }) => {
+  await openPair(page)
+  const timeline = page.getByRole('slider', { name: 'Point in time' })
+  await expect(timeline).toHaveAttribute('aria-valuemin', /.+/)
+  await timeline.press('Home')
+  await expect(page.getByText('Page links are available only in the current view.')).toBeVisible()
+  const select = page.getByRole('combobox', { name: 'Connections' })
+  await expect(select.locator('option')).toHaveCount(3)
+  await select.selectOption(rootId)
+  await expect(page.getByRole('region', { name: 'Connections' })).toContainText('No connections match these filters.')
+  await page.getByRole('button', { name: /^Time / }).click()
+  await page.getByRole('checkbox', { name: 'Show changes since' }).check()
+  await expect(page.locator('canvas[role=application]')).toHaveAttribute('aria-label', /2 nodes, 0 links/)
+})
+
+test.describe('document graph on touch screens', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+  test('tap to inspect and tap away in Russian', async ({ page, context, baseURL }) => {
+    await context.addCookies([{ name: 'kn_lang', value: 'ru', url: baseURL! }])
+    const { x, y } = await openPair(page, true)
+    await page.touchscreen.tap(x, y)
+    const details = page.getByRole('region', { name: 'Связи страницы' })
+    await expect(details).toContainText('Ссылается на')
+    await page.touchscreen.tap(x, y + 100)
+    await expect(details).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: 'Связи страницы' })).toBeVisible()
+  })
+})
+
+for (const backend of ['worker', 'main']) {
+  test(`dense document graph uses one request on ${backend}`, async ({ page }) => {
+    if (backend === 'main') await page.addInitScript(() => {
+      Object.defineProperty(HTMLCanvasElement.prototype, 'transferControlToOffscreen', { value: undefined })
+    })
+    const data = fixture(800)
+    const nodes = data.nodes.map((n) => ({ ...n, kind: 'document' }))
+    const pageLinks = nodes.flatMap(({ id }, i) => Array.from({ length: 5 }, (_, j) => ({
+      from: id, to: nodes[(i + j + 1) % nodes.length]!.id,
+    })))
+    let reads = 0
+    await page.route('**/api/v1/documents/graph?**', (route) => {
+      reads++
+      return route.fulfill({ json: { ...data, nodes, edges: [], pageLinks, truncated: true } })
+    })
+    await page.goto('/documents')
+    await ready(page)
+    await expect(page.locator('canvas[role=application]')).toHaveAttribute('data-renderer', backend)
+    await expect(page.getByText(/Partial graph/)).toBeVisible()
+    await expect(page.getByText('Unlinked pages')).toHaveCount(0)
+    await page.getByRole('combobox', { name: 'Connections' }).selectOption(rootId)
+    await expect(page.getByRole('region', { name: 'Connections' }).getByRole('listitem')).toHaveCount(10)
+    expect(reads).toBe(1)
+  })
+}

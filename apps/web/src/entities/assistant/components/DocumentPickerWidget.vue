@@ -35,7 +35,7 @@ const MAX_RECENT = 8
 
 const isOpen = ref(false)
 const query = ref('')
-const { pages, projectNames, loading, failed } = useWorkspacePages(() => isOpen.value)
+const { pages, loading, failed } = useWorkspacePages(() => isOpen.value)
 
 const recent = ref<AppliedDocRef[]>(loadRecent())
 
@@ -88,8 +88,16 @@ const recentKnown = computed(() => {
   const known = new Map(pages.value.map((d) => [d.documentId, d]))
   return recent.value.flatMap((d) => known.get(d.documentId) ?? [])
 })
-const recentSearch = computed(() => createLocalSearch(recentKnown.value, { keys: [{ name: 'title' }], allWords: true }))
-const allSearch = computed(() => createLocalSearch(pages.value, { keys: [{ name: 'title' }], allWords: true }))
+
+function titleSearch(rows: typeof pages.value) {
+  const search = createLocalSearch(rows, { keys: [{ name: 'title' }], allWords: true })
+  // Fuse's word index has no tokens for titles like "🔭" or "---".
+  return (q: string) => /[\p{L}\p{N}_]/u.test(q)
+    ? search(q)
+    : rows.filter(d => d.title === q).map(item => ({ item, score: 0 }))
+}
+const recentSearch = computed(() => titleSearch(recentKnown.value))
+const allSearch = computed(() => titleSearch(pages.value))
 
 const filteredRecent = computed(() => {
   const q = query.value.trim()
@@ -106,6 +114,10 @@ const filteredAll = computed(() => {
     .sort((a, b) => a.score - b.score || a.doc.title.localeCompare(b.doc.title))
     .map(({ doc }) => doc)
 })
+const groups = computed(() => [
+  { label: t('chat.recent'), rows: filteredRecent.value },
+  { label: t('chat.allPages'), rows: filteredAll.value },
+])
 </script>
 
 <template>
@@ -143,37 +155,26 @@ const filteredAll = computed(() => {
         <p v-if="loading" class="text-muted-foreground px-2 py-1.5 text-xs">{{ t('picker.loadingPages') }}</p>
         <p v-else-if="failed" class="px-2 py-1.5 text-xs text-muted-foreground">{{ t('chat.slash.failed') }}</p>
         <template v-else>
-          <p v-if="filteredRecent.length > 0" class="text-muted-foreground px-2 pt-1 pb-0.5 text-caption font-medium">
-            {{ t('chat.recent') }}
-          </p>
-          <button
-            v-for="d in filteredRecent"
-            :key="d.documentId"
-            type="button"
-            class="hover:bg-accent flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors sm:py-1.5"
-            @click="toggleDoc({ documentId: d.documentId, title: d.title })"
-          >
-            <FileText class="text-muted-foreground size-3.5 shrink-0" />
-            <span class="min-w-0 flex-1 truncate">{{ d.title }}</span>
-            <span class="max-w-24 truncate text-caption text-muted-foreground">{{ projectNames.get(d.projectId ?? '') }}</span>
-            <Check v-if="isSelected(d.documentId)" class="text-primary size-3.5 shrink-0" />
-          </button>
-
-          <p v-if="filteredAll.length > 0" class="text-muted-foreground px-2 pt-2 pb-0.5 text-caption font-medium">
-            {{ t('chat.allPages') }}
-          </p>
-          <button
-            v-for="d in filteredAll"
-            :key="d.documentId"
-            type="button"
-            class="hover:bg-accent flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors sm:py-1.5"
-            @click="toggleDoc({ documentId: d.documentId, title: d.title })"
-          >
-            <FileText class="text-muted-foreground size-3.5 shrink-0" />
-            <span class="min-w-0 flex-1 truncate">{{ d.title }}</span>
-            <span class="max-w-24 truncate text-caption text-muted-foreground">{{ projectNames.get(d.projectId ?? '') }}</span>
-            <Check v-if="isSelected(d.documentId)" class="text-primary size-3.5 shrink-0" />
-          </button>
+          <template v-for="group in groups" :key="group.label">
+            <p v-if="group.rows.length" class="text-muted-foreground px-2 pt-2 pb-0.5 text-caption font-medium">
+              {{ group.label }}
+            </p>
+            <button
+              v-for="d in group.rows"
+              :key="d.documentId"
+              type="button"
+              :aria-pressed="isSelected(d.documentId)"
+              class="hover:bg-accent flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm transition-colors sm:py-1.5 pointer-coarse:min-h-11"
+              @click="toggleDoc({ documentId: d.documentId, title: d.title })"
+            >
+              <FileText class="text-muted-foreground size-3.5 shrink-0" />
+              <span class="min-w-0 flex-1">
+                <span class="block truncate">{{ d.title }}</span>
+                <span v-if="d.hint" class="block wrap-anywhere text-caption text-muted-foreground">{{ d.hint }}</span>
+              </span>
+              <Check v-if="isSelected(d.documentId)" class="text-primary size-3.5 shrink-0" />
+            </button>
+          </template>
 
           <p
             v-if="filteredRecent.length === 0 && filteredAll.length === 0"

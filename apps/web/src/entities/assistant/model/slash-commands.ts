@@ -113,7 +113,8 @@ export function composerState(draft: string, offered: readonly ChatCommandName[]
   const symbol = /^([@$#])([^\s].*)?$/.exec(draft)
   if (symbol) {
     const query = symbol[2] ?? ''
-    if (symbol[1] !== '@' && /^\d/.test(query)) return null
+    if (symbol[1] === '#' && /^\d/.test(query)) return null
+    if (symbol[1] === '$' && /^\d[\d.,\s]*$/.test(query)) return null
     const command = symbol[1] === '#' ? 'agent-key' : 'page'
     if (offered.includes(command) || draft === '#') return { step: 'arg', command, query }
     return null

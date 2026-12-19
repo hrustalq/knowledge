@@ -11,7 +11,6 @@ import { DocumentsService } from '../documents/documents.service.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import type { AccessScope } from '../permissions/access-scope.js';
 import { SearchService } from '../search/search.service.js';
-import { firstPerPage } from '../search/ranking.js';
 import { readFrontmatterRelations, readFrontmatterTags } from '../common/relations.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { pageText, withPageText } from '../common/page-text.js';
@@ -398,12 +397,15 @@ export class AssistantReadToolsService {
     // No graph expansion (#416): its related list named every page sharing any
     // entity with any hit, most of the workspace, none of it citable. The
     // model walks the graph with explore_document_graph / list_relations.
+    const pageCosines = new Map<string, number>();
     const res = await this.search.search(
       {
         workspaceId: ctx.workspaceId, // pinned — never from args
         query,
         mode: 'hybrid',
         preferExactTitle: true,
+        groupBy: 'page',
+        pageCosines,
         limit,
         ...(ctx.projectId ? { filters: { projectIds: [ctx.projectId] } } : {}),
         ...(ctx.level ? { level: ctx.level } : {}),
@@ -411,46 +413,26 @@ export class AssistantReadToolsService {
       scope,
       this.callerOf(ctx),
     );
-    // Where each hit lives, not just what it is called. Two pages both called
-    // "Overview" in different sections were indistinguishable to the model,
-    // which is how it ended up citing the wrong one and nesting new pages
-    // beside it.
-    const trails = await this.documents.breadcrumbsFor(
-      scope,
-      res.results.map((r) => r.documentId),
-    );
-    // One source per page, carrying the best chunk: the label is per page
-    // (that is what a chip is), and the first hit for a page is its top-ranked
-    // chunk, whose heading trail is where a citation link should land.
-    const sources: AssistantAskSource[] = [];
-    const seen = new Map<string, AssistantAskSource>();
-    for (const r of res.results) {
-      let source = seen.get(r.documentId);
-      if (!source) {
-        source = {
-          documentId: r.documentId,
-          title: r.title,
-          snippet: r.snippet,
-          revisionId: r.revisionId,
-          chunkId: r.chunkId,
-          headingPath: r.headingPath ?? [],
-          score: r.score,
-          factClass: 'explicit',
-        };
-        seen.set(r.documentId, source);
-        sources.push(source);
-      }
-      // The page's best cosine, which a lower-ranked chunk may hold (#403).
-      if (r.vectorScore !== undefined && r.vectorScore > (source.vectorScore ?? -Infinity)) source.vectorScore = r.vectorScore;
-    }
+    const hits = res.results;
+    const trails = await this.documents.breadcrumbsFor(scope, hits.map(r => r.documentId), { includeProject: true });
+    const sources: AssistantAskSource[] = hits.map(r => ({
+      documentId: r.documentId,
+      title: r.title,
+      snippet: r.snippet,
+      revisionId: r.revisionId,
+      chunkId: r.chunkId,
+      headingPath: r.headingPath ?? [],
+      score: r.score,
+      vectorScore: pageCosines.get(r.documentId) ?? r.vectorScore,
+      factClass: 'explicit',
+    }));
     // Owner display names for the hits, one lookup. The dev principal and
     // deleted accounts have no row, and are simply not named.
-    const ownerIds = [...new Set(res.results.map((r) => r.trust?.ownerId).filter((id): id is string => !!id))];
+    const ownerIds = [...new Set(hits.map((r) => r.trust?.ownerId).filter((id): id is string => !!id))];
     const owners = ownerIds.length
       ? await this.prisma.user.findMany({ where: { id: { in: ownerIds } }, select: { id: true, displayName: true } })
       : [];
     const ownerName = new Map(owners.map((u) => [u.id, u.displayName]));
-    const hits = firstPerPage(res.results);
     // Page text — titles, trails, headings, snippets — is DATA (#1102), in the
     // wrapper below; the rows here are what this database says about each hit.
     const text = hits.map((r) => ({
@@ -460,7 +442,7 @@ export class AssistantReadToolsService {
       section: r.headingPath?.length ? r.headingPath.join(' › ') : undefined,
       snippet: r.snippet,
     }));
-    const results = hits.map((r) => ({
+    const results = hits.map((r, i) => ({
       documentId: r.documentId,
       // Where the page sits (#475): derived from its keys and the atlas's tree.
       ...(r.layer ? { layer: r.layer } : {}),
@@ -475,7 +457,7 @@ export class AssistantReadToolsService {
             ...(r.trust.ownerId && ownerName.get(r.trust.ownerId) ? { owner: ownerName.get(r.trust.ownerId) } : {}),
           }
         : {}),
-      ...this.citeOf(ctx, seen.get(r.documentId)!),
+      ...this.citeOf(ctx, sources[i]!),
     }));
     return {
       content: withPageText({ results }, { results: text }, 'search_knowledge'),

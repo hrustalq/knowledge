@@ -10,15 +10,11 @@
  * absent from those lists, never disabled here).
  */
 import type { Component } from 'vue'
+import type { DocumentNavItem as NavPage } from '@knowledge/contracts'
+import { pageTrail } from '@/shared/utils/page-trail'
 import { createLocalSearch, type LocalSearchHit } from '@/shared/utils/local-search'
 
-/** One row of `GET /v1/documents/nav`. */
-export interface NavPage {
-  documentId: string
-  title: string
-  projectId: string | null
-  parentId: string | null
-}
+export type { NavPage }
 
 /** Something worth jumping to that is not a page: a rail section or a project. */
 export interface QuickNavDestination {
@@ -149,24 +145,9 @@ interface RankedAction extends Ranked {
   byLabel: boolean
 }
 
-/** The page's ancestors' titles, root first; below a hidden or missing parent it stops. */
-function trailOf(page: NavPage, byId: ReadonlyMap<string, NavPage>): string | null {
-  const titles: string[] = []
-  const seen = new Set<string>([page.documentId])
-  let parentId = page.parentId
-  while (parentId && !seen.has(parentId)) {
-    const parent = byId.get(parentId)
-    if (!parent) break
-    seen.add(parentId)
-    titles.unshift(parent.title)
-    parentId = parent.parentId
-  }
-  return titles.length ? titles.join(' / ') : null
-}
-
 function pageRow(page: NavPage, byId: ReadonlyMap<string, NavPage>, projects: ReadonlyMap<string, string>, ranges: [number, number][]): QuickNavRow {
   const project = page.projectId ? projects.get(page.projectId) : undefined
-  const trail = trailOf(page, byId)
+  const trail = pageTrail(page, byId)
   const meta = [project, trail].filter(Boolean).join(' · ')
   return {
     key: `page:${page.documentId}`,

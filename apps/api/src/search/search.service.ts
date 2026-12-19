@@ -73,7 +73,7 @@ export class SearchService {
    */
   @TimingScope()
   async search(
-    dto: SearchDto & { preferExactTitle?: boolean },
+    dto: SearchDto & { preferExactTitle?: boolean; pageCosines?: Map<string, number> },
     scope: AccessScope,
     caller?: AnalyticsCaller,
     observe?: (pool: SearchPool) => void,
@@ -302,6 +302,15 @@ export class SearchService {
     const { weighted, levelOfPage } = await this.rerank(dto, hits, docById, trustOf, readable, settings, trustOn, priorOn);
 
     if (exact.size) weighted.sort((a, b) => Number(exact.has(b.documentId)) - Number(exact.has(a.documentId)));
+    // Assistant confidence (#403) uses the strongest surviving cosine on
+    // each page, even when a different passage wins after reranking.
+    if (dto.pageCosines) {
+      for (const { documentId, vectorScore } of hits) {
+        if (vectorScore !== undefined && vectorScore > (dto.pageCosines.get(documentId) ?? -Infinity)) {
+          dto.pageCosines.set(documentId, Number(vectorScore.toFixed(4)));
+        }
+      }
+    }
     const results = this.buildResults(weighted, docById, levelOfPage, dto, byPage, k);
     await this.attachResultMetadata(dto.workspaceId, results, readable, acl, at);
 

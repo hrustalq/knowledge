@@ -17,6 +17,12 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- **Apply documents** finds symbol-only titles such as `🔭` and `---`.
+  The `$` shortcut accepts titles like `2026 Roadmap` and leaves prices like
+  `$42` as text. Chat pickers and search tools show the project and readable
+  parent path for duplicate titles. Assistant and MCP search limits now count
+  pages, so repeated passages cannot crowd out another exact match. (#1858)
+
 - Assistant web search filters known adult sites and off-topic results before
   showing them in chat. **Found in search** now distinguishes a search hit
   from a page the assistant read. **Cited** marks sources used in the answer.

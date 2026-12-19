@@ -108,6 +108,85 @@ test('shortcuts attach deduplicated values to the next turn', async ({ page }) =
   })
 })
 
+for (const width of [1280, 360]) {
+  test(`page pickers resolve exact titles and show only readable paths at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 })
+    const other = crypto.randomUUID()
+    const hidden = crypto.randomUUID()
+    const projects = [{ projectId, name: 'Alpha' }, { projectId: other, name: 'Beta' }]
+    // The roster is hydrated from SSR. A stale recent entry must never
+    // supply a missing ancestor or become a selectable page.
+    await page.addInitScript(({ projects, hidden }) => {
+      localStorage.setItem('kn_assistant_recent_docs', JSON.stringify([{ documentId: hidden, title: 'Private ancestor' }]))
+      let state: unknown
+      Object.defineProperty(window, '__PINIA__', {
+        configurable: true,
+        get: () => state,
+        set: value => {
+          Object.assign(value.projects, { items: projects, activeId: projects[0].projectId })
+          state = value
+        },
+      })
+      let queries: unknown
+      Object.defineProperty(window, '__QUERIES__', {
+        configurable: true,
+        get: () => queries,
+        set: value => {
+          for (const q of value.queries) {
+            if (q.queryKey[0] === '/v1/projects') q.state.data = { projects }
+          }
+          queries = value
+        },
+      })
+    }, { projects, hidden })
+    await page.route('**/v1/projects?*', route => route.fulfill({ json: { projects } }))
+    const input = await open(page)
+    const entry = (title: string, parentId: string | null = null) => ({ documentId: crypto.randomUUID(), title, projectId, parentId })
+    const billing = entry('Billing', hidden)
+    const sales = entry('Sales')
+    const pages = [
+      billing, sales, entry('Overview', billing.documentId), entry('Overview', sales.documentId),
+      { ...entry('Overview'), projectId: other }, entry('🔭'), entry('---'), entry('2026 Roadmap'),
+    ]
+    await page.route('**/v1/documents/nav?*', route => route.fulfill({ json: { pages } }))
+    const list = page.locator('#chat-slash-menu')
+    await input.fill('$42')
+    await expect(list).toBeHidden()
+    await input.fill('$2026 Roadmap')
+    await expect(list.getByRole('option', { selected: true })).toContainText('2026 Roadmap')
+    const labels = ['Alpha · Billing', 'Alpha · Sales', 'Beta']
+    for (const prefix of ['/page ', '@', '$']) {
+      await input.fill(prefix + 'Overview')
+      const options = list.getByRole('option')
+      await expect(options).toHaveCount(3)
+      for (const label of labels) await expect(options.filter({ hasText: label })).toHaveCount(1)
+      await expect(list).not.toContainText('Private ancestor')
+      await expect(list).not.toContainText(hidden)
+      expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await input.fill(prefix + 'Private ancestor')
+      await expect(options).toHaveCount(0)
+    }
+    await input.fill('')
+    await page.getByRole('button', { name: 'Apply documents' }).click()
+    const picker = page.getByRole('dialog', { name: 'Apply documents' })
+    const filter = picker.getByPlaceholder('Search pages by title…')
+    await filter.fill('Overview')
+    const rows = picker.getByRole('button', { name: /Overview/ })
+    await expect(rows).toHaveCount(3)
+    for (const label of labels) await expect(rows.filter({ hasText: label })).toBeVisible()
+    await expect(picker).not.toContainText('Private ancestor')
+    await expect(picker).not.toContainText(hidden)
+    await filter.fill('Private ancestor')
+    await expect(page.getByRole('button', { name: /Private ancestor/ })).toHaveCount(0)
+    for (const title of ['🔭', '---']) {
+      await filter.fill(title)
+      const row = picker.getByRole('button', { name: title })
+      await row.click()
+      await expect(row).toHaveAttribute('aria-pressed', 'true')
+    }
+  })
+}
+
 test('Russian menu and help fit a narrow pane', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 })
   const input = await open(page, 'ru')

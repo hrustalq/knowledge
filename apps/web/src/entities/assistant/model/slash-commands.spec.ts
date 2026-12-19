@@ -27,9 +27,10 @@ describe('composer shortcuts', () => {
     for (const prefix of ['@', '$']) {
       expect(composerState(prefix + 'Run book', all)).toEqual({ step: 'arg', command: 'page', query: 'Run book' })
     }
+    expect(composerState('$2026 Roadmap', all)).toEqual({ step: 'arg', command: 'page', query: '2026 Roadmap' })
     expect(composerState('#editor', all)).toEqual({ step: 'arg', command: 'agent-key', query: 'editor' })
     expect(composerState('/Проверка 2', all)).toEqual({ step: 'command', query: 'Проверка 2' })
-    for (const text of ['# Heading', '#123', '$42', 'mail@example.com', '/etc/hosts', '/ask why', '@hello\nthere']) {
+    for (const text of ['# Heading', '#123', '$42', '$42.50', '$1,234.56', '$1 234,50', 'mail@example.com', '/etc/hosts', '/ask why', '@hello\nthere']) {
       expect(composerState(text, all), text).toBeNull()
     }
   })

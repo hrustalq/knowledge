@@ -7418,6 +7418,12 @@
   "AssistantThreadContext": {
     "type": "object",
     "properties": {
+      "meterId": {
+        "type": "string"
+      },
+      "callSequence": {
+        "type": "number"
+      },
       "usedTokens": {
         "type": "number"
       },

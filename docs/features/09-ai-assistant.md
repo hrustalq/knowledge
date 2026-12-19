@@ -270,11 +270,18 @@ is [61 — question flows](61-question-flows.md), shared with MCP.
 ## Context window use and the over-limit refusal (#1790)
 
 The composer shows a context ring beside the model picker. Wider panes also
-show the latest model call's token count. The composer and popover show exact counts
-below 1,000 and round larger counts up to whole thousands.
-Open the context control by hover, click, tap or keyboard to see the model,
-the remaining window and sources ranked by token count. The ring turns amber
-at 80% and red at 100%. An unknown window still shows usage and the breakdown.
+show the latest model call's token count. The composer and source rows round
+counts of 1,000 or more up to whole thousands. Open the ring by hover, click,
+tap or keyboard for the exact counts of tokens used, tokens left and the model
+limit. The ring turns amber at 80% and red at 100%. An unknown window still
+shows usage and the breakdown.
+
+**Current call · estimated** tracks the live prompt and output. **Last completed
+call** keeps the estimate label when the provider omitted usage. Each call
+builds its own prompt. The count can fall on a follow-up because the previous
+turn's raw tool results stay out of that prompt. Returning to an idle chat under
+the same pin keeps the saved count. Stop immediately restores it while the
+client waits for the server to reconcile any partial reply. (#1873)
 
 `ContextMeter` measures each round separately after prompt assembly. It counts
 chat, documents (including the draft and knowledge reads), attachments, web
@@ -287,11 +294,23 @@ same text, so adding their billing rows would overstate the context size.
 
 The stream sends a `context` frame at the start of each model call and updates
 the estimate during generation. The final `done` frame and the assistant reply's
-nullable `context_usage` JSON use the same measurement. It stores counts and
-model metadata only. Reload and rewind use the newest surviving measurement.
+nullable `context_usage` JSON use the same measurement. New measurements
+include an opaque random `meterId` per turn and a one-based `callSequence`.
+Both travel with the counts and model metadata under existing thread access.
+Reload and rewind use the newest surviving measurement.
 Changing the thread's model compares that usage with the new window and names
 the original model. Older replies fall back to the last successful chat usage
 row through the surviving reply's timestamp, without a resource breakdown.
+
+For a chat they can already open, platform admins and the dev principal can
+inspect the ring button's `data-context-diagnostic` in browser developer tools.
+It shows the current source (`live-estimate`, `final-frame`, `cached-view` or
+`thread-response`), meter key and call number when available, model, original
+model if different, estimate flag, used tokens and limit. Compare the same
+key and call before sending again. The browser keeps only the current reading,
+without a log or an upload. It excludes timestamps, account, thread and message
+IDs, prompts, tool arguments and page content. See the
+[diagnostic access rules](../architecture/16-assistant-diagnostics.md).
 
 The next call can have different history, grounding and tools. The pre-call
 guard in `AssistantClient.create` and `createStream` counts message text,

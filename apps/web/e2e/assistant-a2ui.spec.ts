@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import type { AssistantThreadContext } from '@knowledge/contracts'
 
 // An A2UI surface in the transcript (docs/features/92): the model describes a
 // view as declarative JSON, the pane draws it with the catalog's own
@@ -115,7 +116,7 @@ const reply = message({
 /** What the pane posted, so the action body can be asserted. */
 let posted: Record<string, unknown>[] = []
 
-async function openThread(page: Page, turns: Record<string, unknown>[] = messages): Promise<void> {
+async function openThread(page: Page, turns: Record<string, unknown>[] = messages, context?: AssistantThreadContext): Promise<void> {
   posted = []
   await page.route('**/v1/assistant/threads**', (route) => {
     const request = route.request()
@@ -131,7 +132,7 @@ async function openThread(page: Page, turns: Record<string, unknown>[] = message
       })
     }
     if (request.method() !== 'GET') return route.continue()
-    if (/\/threads\/[^/]+$/.test(url.pathname)) return route.fulfill({ json: { thread, messages: turns } })
+    if (/\/threads\/[^/]+$/.test(url.pathname)) return route.fulfill({ json: { thread, messages: turns, context } })
     return route.fulfill({ json: { threads: [thread], nextCursor: null } })
   })
   // `?thread=` is how a chat opens by id; the server render cannot see the mock,
@@ -212,6 +213,42 @@ async function controlStream(page: Page) {
     window.dispatchEvent(new CustomEvent('assistant-frame', { detail }))
   }, detail)
   return send
+}
+
+const savedMeter = {
+  meterId: '4ff1b7bb-2eee-40f3-bfaf-d7585e8051db', callSequence: 2, model: 'test',
+  usedTokens: 40_910, limitTokens: 1_000_000, estimated: false,
+}
+
+async function checkMeterReturn(page: Page) {
+  const meter = page.getByRole('button', { name: /Last completed call, 40,910 tokens used/ })
+  const reading = async () => JSON.parse(await meter.getAttribute('data-context-diagnostic') ?? 'null')
+  await expect.poll(reading).toEqual({ ...savedMeter, source: 'thread-response' })
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.locator('a[href="/settings/profile"]').click()
+  await expect(page).toHaveURL(/settings\/profile/)
+  await page.goBack()
+  await expect.poll(reading).toEqual({ ...savedMeter, source: 'cached-view' })
+  await page.reload()
+  await expect.poll(reading).toEqual({ ...savedMeter, source: 'thread-response' })
+}
+
+for (const navigate of [false, true]) {
+  test('a smaller live estimate settles independently of the previous call, navigation=' + navigate, async ({ page }) => {
+    await openThread(page, messages, savedMeter)
+    if (navigate) await checkMeterReturn(page)
+    const send = await controlStream(page)
+    await surfaceButton(page, 'Send').click()
+    await send({ type: 'user-message', message: actionUserMessage })
+    const context = { ...savedMeter, meterId: crypto.randomUUID(), callSequence: 1, estimated: true, usedTokens: 19_861 }
+    await send({ type: 'context', context: { ...context, content: 'private', arguments: 'private' } })
+    const meter = page.getByRole('button', { name: /Context window/ })
+    await expect(meter).toHaveAccessibleName(/Current call · estimated, 19,861 tokens used, 980,139 tokens left, Model limit — 1,000,000 tokens/)
+    expect(JSON.parse((await meter.getAttribute('data-context-diagnostic'))!)).toEqual({ ...context, source: 'live-estimate' })
+    await send({ type: 'done', message: reply, context: { ...context, usedTokens: 20_005 } })
+    await expect(meter).toHaveAccessibleName(/Last completed call · estimated, 20,005 tokens used/)
+    expect(JSON.parse((await meter.getAttribute('data-context-diagnostic'))!)).toEqual({ ...context, source: 'final-frame', usedTokens: 20_005 })
+  })
 }
 
 async function startTurn(page: Page) {
@@ -529,7 +566,7 @@ for (const width of [1280, 390]) {
     await openThread(page, [
       { ...messages[0], content: 'Review !42' },
       { ...messages[1], uiBlocks: [review] },
-    ])
+    ], savedMeter)
     await expect(page.getByRole('link', { name: '!42', exact: true })).toHaveAttribute('href', '/merge-requests/42')
     const row = page.getByRole('button', { name: /!42 Update/ })
     await expect(row).toBeVisible()
@@ -562,6 +599,7 @@ for (const width of [1280, 390]) {
     await expect(row).toBeFocused()
     await expect(row).toContainText('Merged')
     expect(writes).toEqual(['approve', 'merge'])
+    if (width === 1280) await checkMeterReturn(page)
     request.status = 'open'
     await page.goto('/merge-requests')
     await expect(page.getByText('Conflicts', { exact: true })).toBeVisible()

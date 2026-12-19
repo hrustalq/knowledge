@@ -61,10 +61,9 @@ const TOOLS: Record<string, ToolVocabulary> = {
   },
   request_agent_mode: { icon: Wand2, running: 'tool.request_agent_mode.running', done: 'tool.request_agent_mode.done' },
   // docs/features/25. Two verbs, not one: "searched the web" and "read a page"
-  // are different amounts of trust to have spent, and the trail is the only
-  // place a reader sees which happened.
+  // are different amounts of trust to have spent.
   web_search: { icon: Globe, running: 'tool.web_search.running', done: 'tool.web_search.done' },
-  web_fetch: { icon: Link, running: 'tool.web_fetch.running', done: 'tool.web_fetch.done' },
+  web_fetch: { icon: Link, running: 'tool.web_fetch.running', done: 'tool.web_fetch.done', failed: 'tool.web_fetch.failed' },
   // docs/features/31. Four verbs again, for the same reason: listing a tree,
   // searching, reading an outline and reading a file are different amounts of
   // a repository looked at, and the trail is where a reader sees which.
@@ -92,4 +91,10 @@ export function toolVocabulary(tool: string): ToolVocabulary {
   if (known) return known
   const spoken = tool.replace(/_/g, ' ')
   return { icon: Wrench, running: spoken, done: spoken }
+}
+
+export function finishedToolKey(tool: string, ok: boolean, asked = false): string {
+  const v = toolVocabulary(tool)
+  if (!ok && v.failed) return v.failed
+  return asked && v.asked ? v.asked : v.done
 }

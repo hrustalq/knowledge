@@ -15611,6 +15611,9 @@ export interface components {
             site: string;
             title: string;
             snippet?: string;
+            /** @enum {string} */
+            retrieval?: "search" | "read";
+            cited?: boolean;
             fetchedAt?: string;
             cite?: string;
         };

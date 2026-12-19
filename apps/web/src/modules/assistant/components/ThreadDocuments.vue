@@ -1,17 +1,6 @@
 <script setup lang="ts">
-// The right pane: everything this thread cited, materialized from each
-// message's structured `sources` — never parsed out of the chat text. Read,
-// created, or drafted-as-a-merge-request all land here.
-//
-// It fills in mid-turn as well as after it, so the moment the assistant is
-// finding things is the moment you can see what it found.
-//
-// Since feature 25 a citation can also be a page on the open web, and the two
-// are kept apart rather than interleaved. They are different promises: a page
-// is in the workspace and will still be there tomorrow, a web source was read
-// once to settle this question and nothing about it was saved. Sorting them
-// into one list by recency would make that difference something you have to
-// notice per row.
+// A thread's structured sources include search results even if no page was
+// retrieved. Keep them separate from reads and older links with unknown status.
 import { useI18n } from 'vue-i18n'
 import { computed } from 'vue'
 import { isChatSource, isPageSource, isWebSource } from '@knowledge/contracts'
@@ -25,6 +14,10 @@ const assistant = useAssistantStore()
 
 const pages = computed(() => assistant.documentsTouched.filter(isPageSource))
 const web = computed(() => assistant.documentsTouched.filter(isWebSource))
+const webGroups = computed(() => [
+  { title: t('chat.fromTheWeb'), sources: web.value.filter(s => s.retrieval !== 'search') },
+  { title: t('assistant.provenance.found'), sources: web.value.filter(s => s.retrieval === 'search') },
+].filter(group => group.sources.length))
 // Chat (#339) is a third promise again: said by people, kept masked and only
 // for the group's retention, never reviewed as a page is.
 const chat = computed(() => assistant.documentsTouched.filter(isChatSource))
@@ -72,20 +65,17 @@ const chat = computed(() => assistant.documentsTouched.filter(isChatSource))
           </ul>
         </section>
 
-        <section v-if="web.length">
-          <h3 class="kn-src-heading">{{ t('chat.fromTheWeb') }}</h3>
+        <section v-for="group in webGroups" :key="group.title">
+          <h3 class="kn-src-heading">{{ group.title }}</h3>
           <ul class="space-y-0.5">
-            <li v-for="source in web" :key="assistantSourceKey(source)">
+            <li v-for="source in group.sources" :key="assistantSourceKey(source)">
               <SourceChip :source="source" variant="row" card-side="left" />
             </li>
           </ul>
-          <!-- Said once, at the foot of the group it applies to. The single
-               most likely wrong assumption about this pane is that reading a
-               page here added it to the workspace. -->
-          <p class="mt-2 px-2 text-caption leading-relaxed text-muted-foreground">
-            {{ t('chat.webNotSaved') }}
-          </p>
         </section>
+        <p v-if="web.length" class="mt-2 px-2 text-caption leading-relaxed text-muted-foreground">
+          {{ t('chat.webNotSaved') }}
+        </p>
       </template>
     </div>
   </aside>

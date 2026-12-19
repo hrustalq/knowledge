@@ -135,7 +135,7 @@ const messages = [
 ]
 
 /** Serve the conversation and open it: the roster read so the rail is honest, the detail read for the messages. */
-async function openThread(page: Page, sources: unknown[] = SOURCES): Promise<void> {
+async function openThread(page: Page, sources: unknown[] = SOURCES, content?: string): Promise<void> {
   // The answer's text cites the sources it is served with, so a fixture with a
   // different set (the rail's long-title case) still settles every marker.
   const served =
@@ -145,7 +145,7 @@ async function openThread(page: Page, sources: unknown[] = SOURCES): Promise<voi
           messages[0],
           {
             ...messages[1],
-            content: sources.map((_, i) => `A point from source ${i + 1}. [S${i + 1}]`).join(' '),
+            content: content ?? sources.map((_, i) => `A point from source ${i + 1}. [S${i + 1}]`).join(' '),
             sources,
           },
         ]
@@ -453,5 +453,40 @@ test.describe('the Источники rail', () => {
     expect(boxes.card.right).toBeLessThanOrEqual(boxes.viewport.width)
     expect(boxes.card.top).toBeGreaterThanOrEqual(0)
     expect(boxes.card.bottom).toBeLessThanOrEqual(boxes.viewport.height)
+  })
+})
+
+const discovery = {
+  kind: 'web', site: 'docs.example', url: 'https://docs.example/manual',
+  title: 'Настройка PostgreSQL', retrieval: 'search', cite: 'S1', cited: true,
+}
+
+test('reopening a search result or a legacy timestamp never claims a read', async ({ page }) => {
+  await openThread(page, [discovery, SOURCES[1]])
+  const rail = page.locator('[data-rail=sources]')
+  await expect(rail.getByRole('heading', { name: 'Found in search' })).toBeVisible()
+  await page.reload()
+  const chips = page.locator('.kn-msg footer .kn-source-chip')
+  await expect(chips).toHaveCount(2)
+  await expect(rail).not.toContainText('Read ')
+  await chips.first().hover()
+  const card = page.locator('[data-slot=hover-card-content]')
+  await expect(card).toContainText('Found in search · Cited')
+  await chips.last().hover()
+  await expect(card).toContainText('A session cookie outlives')
+  await expect(card).not.toContainText('Read ')
+})
+
+test.describe('web provenance on touch screens', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('a retrieved page can be uncited', async ({ page }) => {
+    await openThread(page, [{ ...discovery, retrieval: 'read', cited: false, fetchedAt: '2026-11-28T10:00:00.000Z' }], 'No sources cited.')
+    const chip = page.locator('.kn-msg footer .kn-source-chip')
+    await expect(chip.locator('.kn-cite-no')).toHaveCount(0)
+    await chip.tap()
+    await expect(panel(page)).toContainText('Read ')
+    await expect(panel(page)).not.toContainText(/Cited|Found in search/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
   })
 })

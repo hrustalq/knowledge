@@ -25,7 +25,7 @@ import AssistantPrompt from './AssistantPrompt.vue'
 import AnswerConfidence from './AnswerConfidence.vue'
 import AnswerFeedback from './AnswerFeedback.vue'
 import SourceChip from './SourceChip.vue'
-import { toolVocabulary } from '../model/tool-vocabulary'
+import { finishedToolKey, toolVocabulary } from '../model/tool-vocabulary'
 import { sourceOverflow } from '../model/source-overflow'
 import { toolOverflow } from '../model/tool-overflow'
 import {
@@ -396,9 +396,7 @@ const answerWords = computed(() => {
  * rather than did, and a failed one says so instead of claiming it did.
  */
 function toolDone(tool: string, ok: boolean): string {
-  const v = toolVocabulary(tool)
-  if (!ok && v.failed) return t(v.failed)
-  return t(asks.value && v.asked ? v.asked : v.done)
+  return t(finishedToolKey(tool, ok, asks.value))
 }
 
 /**

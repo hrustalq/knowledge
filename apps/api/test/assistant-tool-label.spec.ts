@@ -79,8 +79,9 @@ describe('toolCallLabel', () => {
     ).toBeUndefined();
   });
 
-  it('names a search by the query the model wrote', () => {
-    for (const tool of ['search_knowledge', 'search_chat', 'web_search']) {
+  it('names internal searches but keeps web queries out of the trace', () => {
+    expect(toolCallLabel('web_search', args({ query: 'private' }), {})).toBeUndefined();
+    for (const tool of ['search_knowledge', 'search_chat']) {
       expect(
         toolCallLabel(tool, args({ query: 'срок жизни сессии', limit: 5 }), { sources: [] }),
       ).toBe('срок жизни сессии');
@@ -205,6 +206,22 @@ describe('the trace the harness records', () => {
     };
     return client;
   }
+
+  it('passes web arguments to the executor but omits them from the saved trace', async () => {
+    const client = clientAsking(['web_search', 'web_fetch']);
+    const execute = vi.fn(async () => ({ content: '{}', ok: true }));
+    const { trace } = await client.runWithTools(
+      { config: { maxToolCalls: 6, model: 'fake' }, userId: 'u', operation: 'ask' } as never,
+      [{ role: 'user', content: 'q' }],
+      [{ type: 'function', function: { name: 'web_search', parameters: { type: 'object' } } }],
+      execute,
+    );
+    expect(execute).toHaveBeenCalledWith('web_search', { query: 'деплой' }, 'c0');
+    expect(trace).toEqual([
+      { tool: 'web_search', arguments: '', ok: true },
+      { tool: 'web_fetch', arguments: '', ok: false },
+    ]);
+  });
 
   it('keeps the label of a failed call and leaves the refused one label-less', async () => {
     const client = clientAsking(['search_knowledge', 'not_offered']);

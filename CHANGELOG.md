@@ -17,8 +17,18 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Assistant web search filters known adult sites and off-topic results before
+  showing them in chat. **Found in search** now distinguishes a search hit
+  from a page the assistant read. **Cited** marks sources used in the answer.
+  A failed fetch or blocked redirect no longer counts as a read. (#1854)
+
 - Assistant replies now hide the writing indicator and last tool chip as soon
   as answer text appears. You can still expand the steps while reading. (#1852)
+
+### Operations
+
+- After deployment, [verify the running search image](docs/features/25-web-research.md#verify-the-search-image-after-deployment)
+  against the pinned SearXNG digest. (#1854)
 
 ## [0.74.0] — 2026-12-18
 

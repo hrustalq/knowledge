@@ -7591,6 +7591,16 @@
       "snippet": {
         "type": "string"
       },
+      "retrieval": {
+        "type": "string",
+        "enum": [
+          "search",
+          "read"
+        ]
+      },
+      "cited": {
+        "type": "boolean"
+      },
       "fetchedAt": {
         "type": "string"
       },

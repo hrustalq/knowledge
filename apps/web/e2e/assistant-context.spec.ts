@@ -66,12 +66,15 @@ test('mode selection follows arrow keys and an oversized draft explains why Send
 
 test('the context control reveals ranked sources and whole counts by keyboard and hover', async ({ page }) => {
   await open(page, measured)
-  const trigger = page.getByRole('button', { name: /Context window, 50k of 100k tokens, 50%/ })
+  const trigger = page.getByRole('button', { name: /Context window, Last completed call, 50,000 tokens used, 50,000 tokens left, Model limit — 100,000 tokens, 50%/ })
   await expect(trigger).toHaveText('50k', { useInnerText: true })
   await trigger.focus()
   await page.keyboard.press('Enter')
   const panel = page.getByRole('dialog', { name: 'Context window' })
-  await expect(panel.getByText('50k tokens left')).toBeVisible()
+  for (const text of ['Last completed call', '50,000 tokens used', '50,000 tokens left', 'Model limit — 100,000 tokens']) {
+    await expect(panel.getByText(text, { exact: true })).toBeVisible()
+  }
+  await expect(panel).toContainText('The count can drop')
   await expect(panel.locator('dt')).toHaveText([
     'Documents', 'Tools', 'Web search', 'Chat', 'Instructions', 'Model output', 'Attachments', 'Skills', 'Memory',
   ])
@@ -87,13 +90,14 @@ test('the context control reveals ranked sources and whole counts by keyboard an
 })
 
 test('an older reply with an unknown window still has a useful total', async ({ page }) => {
-  await open(page, { model: 'local', usedTokens: 839, limitTokens: null, estimated: true })
-  const trigger = page.getByRole('button', { name: 'Context window, 839 tokens used', exact: true })
+  await open(page, { model: 'local', measuredModel: 'previous', usedTokens: 839, limitTokens: null, estimated: true })
+  const trigger = page.getByRole('button', { name: /Last completed call · estimated, 839 tokens used, Window size unknown, local, Last call used previous/ })
   await expect(trigger).toHaveText('839')
   await trigger.click()
   const panel = page.getByRole('dialog', { name: 'Context window' })
   await expect(panel.getByText('839 tokens used', { exact: true })).toBeVisible()
-  await expect(panel).not.toContainText('Estimated')
+  await expect(panel).toContainText('Last completed call · estimated')
+  await expect(panel).toContainText('Last call used previous.')
   await expect(panel).toContainText('Window size unknown')
   await expect(panel).toContainText('no breakdown')
   await expect(panel.locator('dt')).toHaveCount(0)
@@ -102,7 +106,7 @@ test('an older reply with an unknown window still has a useful total', async ({ 
 test.describe('narrow touch screen', () => {
   test.use({ hasTouch: true, viewport: { width: 360, height: 640 } })
   test('the Russian panel fits and scrolls to the warning', async ({ page }) => {
-    await open(page, { ...measured, limitTokens: 50_000 }, 'ru')
+    await open(page, { ...measured, limitTokens: 50_000, estimated: true, measuredModel: 'long-model-name'.repeat(8) }, 'ru')
     const trigger = page.getByRole('button', { name: /Окно контекста/ })
     await expect(trigger).toHaveText('', { useInnerText: true })
     const send = page.locator('form:has(#chat-input) button[type=submit]')
@@ -115,6 +119,8 @@ test.describe('narrow touch screen', () => {
     await trigger.tap()
     const panel = page.getByRole('dialog', { name: 'Окно контекста' })
     await expect(panel).toBeVisible()
+    await expect(trigger).toHaveAccessibleName(/Последний завершённый запрос · оценка/)
+    await expect(panel).toContainText('Последний завершённый запрос · оценка')
     await expect(panel.locator('dd').last()).toContainText('200')
     const hint = panel.getByText(/Окно контекста заполнено/)
     await hint.scrollIntoViewIfNeeded()

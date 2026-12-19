@@ -15568,6 +15568,8 @@ export interface components {
             suggestion: string;
         };
         AssistantThreadContext: {
+            meterId?: string;
+            callSequence?: number;
             usedTokens: number;
             limitTokens: number | null;
             model: string;

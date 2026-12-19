@@ -58,7 +58,9 @@ function open() {
   if (linked) {
     return Promise.all([assistant.openThread(linked), assistant.threadsLoaded ? null : assistant.fetchThreads()])
   }
-  return assistant.activeThread ? null : assistant.openLatest()
+  if (!assistant.activeThread) return assistant.openLatest()
+  assistant.reuseView()
+  return null
 }
 
 // The server makes the opening move (#1331), so the conversation is in the

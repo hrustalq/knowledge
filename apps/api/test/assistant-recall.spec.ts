@@ -60,7 +60,11 @@ function chat(rows: AssistantMessage[] = []) {
       const text = request.messages.map(m => m.content).join('\n');
       content = text.match(/Iris-731|Cedar-58|!42/g)?.join(' ') ?? 'Unknown';
     }
-    return [{ choices: [{ delta: { content } }] }];
+    const chunk = { choices: [{ delta: { content } }] };
+    if (last.role === 'tool') {
+      return [chunk, { choices: [], usage: { prompt_tokens: 40_000, completion_tokens: 910, total_tokens: 40_910 } }];
+    }
+    return [chunk];
   };
   const client = new AssistantClient({ record: vi.fn() } as never);
   Object.assign(client, { clientFor: () => ({ chat: { completions: { create } } }) });
@@ -87,13 +91,35 @@ function chat(rows: AssistantMessage[] = []) {
     feedback: { recordSignal: vi.fn() }, env: { get: () => 90 },
     provenance: { decorateSources: (_ws: string, sources: unknown[]) => sources },
   });
-  async function send(content: string) {
-    const frames: AssistantStreamFrame[] = [];
+  async function send(content: string, frames: AssistantStreamFrame[] = []) {
     await service.streamMessage(threadId, { content, mode: 'agent', skillProjectId: 'project' }, DEV_PRINCIPAL, frame => frames.push(frame));
     return frames.find(frame => frame.type === 'done')?.message;
   }
   return { send, threads, rows, requests, denied, findMany, getContent };
 }
+
+it('restores the final model call after tools and starts a fresh estimate on the next turn (#1873)', async () => {
+  const { send, threads, rows } = chat();
+  const frames: AssistantStreamFrame[] = [];
+  await send(opening, frames);
+  const final = frames.find(frame => frame.type === 'done')?.context;
+  expect(final).toMatchObject({ meterId: expect.any(String), callSequence: 2, usedTokens: 40_910, limitTokens: 100_000, estimated: false });
+  expect(frames.filter(frame => frame.type === 'context').map(frame => frame.context)).toContainEqual(
+    expect.objectContaining({ meterId: final!.meterId, callSequence: 1, estimated: true }),
+  );
+  expect(rows.at(-1)?.contextUsage).toEqual({ ...final, pin: null, agentKey: 'author' });
+  expect((await threads.getThread(threadId)).context).toEqual(final);
+
+  const next: AssistantStreamFrame[] = [];
+  await send(followUp, next);
+  const live = next.find(frame => frame.type === 'context')!.context;
+  expect(live.meterId).not.toBe(final!.meterId);
+  expect(live).toMatchObject({ callSequence: 1, estimated: true, limitTokens: final!.limitTokens });
+  expect(live.usedTokens).toBeLessThan(final!.usedTokens);
+  const fallback = next.find(frame => frame.type === 'done')?.context;
+  expect(fallback).toMatchObject({ meterId: live.meterId, callSequence: 1, estimated: true });
+  expect((await threads.getThread(threadId)).context).toEqual(fallback);
+});
 
 describe('chat recall (#1872)', () => {
   it('sends the same facts in place, after switching chats and after a fresh load', async () => {

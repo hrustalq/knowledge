@@ -53720,7 +53720,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.74.0",
+    "version": "0.75.0",
     "contact": {}
   },
   "tags": [],
@@ -71512,6 +71512,12 @@
       "AssistantThreadContext": {
         "type": "object",
         "properties": {
+          "meterId": {
+            "type": "string"
+          },
+          "callSequence": {
+            "type": "number"
+          },
           "usedTokens": {
             "type": "number"
           },

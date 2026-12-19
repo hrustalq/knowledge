@@ -13,6 +13,14 @@ tag is pushed. Entries are written
 in the pull request that introduces them — see
 [docs/templates/changelog-entry.md](docs/templates/changelog-entry.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Assistant chat now distinguishes the current call’s estimate from the last
+  completed call. The meter keeps the estimate label when the provider omits
+  usage and shows the saved count again as soon as you press Stop. (#1873)
+
 ## [0.75.0] — 2026-12-19
 
 ### Added

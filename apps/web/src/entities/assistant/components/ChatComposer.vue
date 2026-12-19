@@ -119,7 +119,6 @@ watch(skills, (available) => {
   skillIds.value = skillIds.value.filter((id) => available.some((s) => s.id === id))
 })
 // The methodology level (#1128): remembered by the thread, so it opens on the thread's.
-const contextUsage = computed(() => assistant.live?.context ?? assistant.context)
 const level = ref<string | null>(null)
 const levelPicker = ref<InstanceType<typeof LevelPicker> | null>(null)
 
@@ -569,9 +568,9 @@ function send() {
             <div class="flex min-w-0 items-center gap-1 @xl:flex-1">
               <ModelPicker v-if="assistant.ownsThread" />
               <ContextDonut
-                v-if="contextUsage"
-                :context="contextUsage"
-                :live="!!assistant.live?.context && !assistant.live.stopped"
+                v-if="assistant.contextMeter"
+                v-bind="assistant.contextMeter"
+                :diagnostic="mounted ? assistant.contextDiagnostic : undefined"
               />
 
               <TooltipProvider :delay-duration="400">

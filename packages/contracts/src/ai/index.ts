@@ -503,6 +503,10 @@ export interface GetAssistantThreadResponse {
  * the window of the model the thread would run on now.
  */
 export interface AssistantThreadContext {
+  /** Opaque meter key shared by the calls of one turn. Absent on older replies. */
+  meterId?: string;
+  /** One-based model call within this turn, unchanged by streaming updates. */
+  callSequence?: number;
   /** Prompt + completion tokens of the latest call; 0 before any. */
   usedTokens: number;
   /** The model's context window; null when neither its row nor the code table knows one. */

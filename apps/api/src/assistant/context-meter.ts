@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { AssistantContextBreakdown, AssistantThreadContext } from '@knowledge/contracts';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
 import type { ResolvedAiConfig } from '../ai/ai-config.service.js';
@@ -69,6 +70,8 @@ function allocate(sizes: Prompt, total: number): Prompt {
 export class ContextMeter {
   current?: AssistantThreadContext;
   onUpdate?: (context: AssistantThreadContext) => void;
+  private readonly meterId = randomUUID();
+  private callSequence = 0;
   private sizes?: Prompt;
   private promptEstimate = 0;
   private generated = 0;
@@ -80,6 +83,7 @@ export class ContextMeter {
   ) {}
 
   begin(messages: ChatCompletionMessageParam[], tools: unknown): void {
+    this.callSequence++;
     this.sizes = measure(messages, tools, this.parts);
     this.generated = 0;
     this.promptEstimate = tokensFor(this.sizes);
@@ -109,6 +113,8 @@ export class ContextMeter {
   private set(prompt: number, output: number, estimated: boolean): void {
     if (!this.sizes) return;
     this.current = {
+      meterId: this.meterId,
+      callSequence: this.callSequence,
       model: this.config.model,
       limitTokens: this.config.contextLimit,
       estimated,

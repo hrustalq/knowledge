@@ -218,6 +218,17 @@ const DIRECTED_REASON_CATEGORY: Record<string, NotificationCategory | undefined>
   alert: 'source',
 };
 
+/** Safe to render only on an authorized inbox read. Never stored or broadcast. */
+export interface NotificationAgentRun {
+  agentName: string | null;
+  subjectTitle: string | null;
+  /** Start time, or creation time if the run never started. */
+  startedAt: string;
+  status: 'succeeded' | 'failed' | 'cancelled';
+  findingCount: number;
+  hasWarnings: boolean;
+}
+
 /** One inbox row. */
 export interface NotificationEntry {
   id: string;
@@ -238,6 +249,8 @@ export interface NotificationEntry {
    * answering a different question than "what happened while I was away".
    */
   title: string | null;
+  /** Absent on unavailable runs, including legacy rows without a run id. */
+  agentRun?: NotificationAgentRun;
   /** Render extras — `count` for a coalesced row, branch names, error text. */
   metadata: Record<string, unknown>;
   /** ISO timestamp, or null while unread. */

@@ -88752,6 +88752,44 @@
           "expiresAt"
         ]
       },
+      "NotificationAgentRun": {
+        "type": "object",
+        "properties": {
+          "agentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "subjectTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "findingCount": {
+            "type": "number"
+          },
+          "hasWarnings": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "agentName",
+          "subjectTitle",
+          "startedAt",
+          "status",
+          "findingCount",
+          "hasWarnings"
+        ]
+      },
       "NotificationCategory": {
         "type": "string",
         "enum": [
@@ -88818,6 +88856,9 @@
           "title": {
             "type": "string",
             "nullable": true
+          },
+          "agentRun": {
+            "$ref": "#/components/schemas/NotificationAgentRun"
           },
           "metadata": {
             "type": "object",

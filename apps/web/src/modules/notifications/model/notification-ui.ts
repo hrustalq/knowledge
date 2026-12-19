@@ -73,6 +73,9 @@ export type NotificationTab = (typeof NOTIFICATION_TABS)[number]['key']
  * on the discussion that prompted it, everything else opens the page.
  */
 export function notificationLink(entry: NotificationEntry): string | null {
+  if (entry.type.startsWith('agent.run.')) {
+    return entry.agentRun && entry.subjectId ? `/agents/runs/${entry.subjectId}` : null
+  }
   if (entry.subjectType === 'merge-request' && entry.subjectId) {
     const thread = typeof entry.metadata.threadId === 'string' ? entry.metadata.threadId : null
     return `/merge-requests/${entry.subjectId}${thread ? `?thread=${thread}` : ''}`
@@ -80,7 +83,6 @@ export function notificationLink(entry: NotificationEntry): string | null {
   if (entry.type.startsWith('workflow-')) {
     return entry.subjectId ? `/workflows/${entry.subjectId}` : '/workflows'
   }
-  if (entry.type.startsWith('agent.run.')) return entry.subjectId ? `/agents/runs/${entry.subjectId}` : '/settings/ai/runs'
   if (entry.type.startsWith('connector.run.')) return '/settings/connectors?tab=runs'
   if (entry.type.startsWith('import.')) return entry.documentId ? `/documents/${entry.documentId}` : '/upload'
   if (entry.type.startsWith('export.')) return '/settings/exports'

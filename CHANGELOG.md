@@ -17,6 +17,10 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- Agent notifications now show the current subject, outcome and any warning
+  indicator. Open the exact run from the inbox or bell. If access is lost,
+  the row stays in the inbox without details or a link. (#1864)
+
 - New assistant chats start with a short, sanitized opening line and can
   get a suggested name after the first meaningful exchange. Follow-ups keep
   that name. Rename during a reply or clear the name to restore the opening

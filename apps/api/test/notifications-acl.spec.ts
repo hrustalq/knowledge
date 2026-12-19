@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { AgentRun } from '@prisma/client';
+import type { Principal } from '../src/auth/principal.js';
+import { EventsPublisher } from '../src/events/events.publisher.js';
 import { ACCESS_META } from '../src/auth/access.decorator.js';
 import { NotificationsController } from '../src/notifications/notifications.controller.js';
 import { NotificationsService } from '../src/notifications/notifications.service.js';
@@ -222,5 +225,127 @@ describe('the inbox routes (#777)', () => {
     for (const route of ['listSubscriptions', 'setSubscription', 'preferences', 'updatePreferences'] as const) {
       expect(spec(route).guests).toBeUndefined();
     }
+  });
+});
+
+describe('agent run inbox (#1864)', () => {
+  const createdAt = new Date('2026-01-15T10:00:00Z');
+  const startedAt = new Date('2026-01-15T10:03:00Z');
+  const principal = { userId: ALICE, mode: 'session', isAdmin: false } as Principal;
+  const scope = {
+    workspaceId: WS, userId: ALICE, role: 'viewer', bypass: false, guest: false, readOnly: false,
+    groupIds: new Set<string>(), denied: new Set<string>(), granted: new Set<string>(),
+  } as const;
+  const run = {
+    agentKey: 'custom', createdBy: ALICE, status: 'succeeded', subjectKey: 'doc:' + PAGE,
+    createdAt, startedAt, input: { note: 'SECRET prompt' }, findings: [{ title: 'SECRET' }, { detail: 'SECRET' }],
+    warnings: ['SECRET warning'], summary: 'SECRET summary', error: 'SECRET error',
+  };
+  function inbox(runs: (Partial<AgentRun> & { id: string })[], ids: (string | null)[] = runs.map(r => r.id)) {
+    const rows = ids.map((subjectId, i) => ({
+      id: 'notice-' + i, subjectId, workspaceId: WS, type: 'agent.run.succeeded', reason: 'participant',
+      actor: 'SECRET', documentId: PAGE, title: 'SECRET old title', metadata: { count: 3, error: 'SECRET' }, createdAt, readAt: null,
+    }));
+    const db = {
+      notification: {
+        findMany: vi.fn(async () => rows),
+        groupBy: vi.fn(async () => [{ type: 'agent.run.succeeded', reason: 'participant', _count: { _all: rows.length } }]),
+      },
+      agentRun: { findMany: vi.fn(async () => runs.map(r => ({ ...run, ...r }))) },
+      aiAgent: { findMany: vi.fn(async () => [{ key: 'custom', name: 'Arbiter' }]) },
+      document: { findMany: vi.fn(async () => [{ id: PAGE, title: 'Billing guide' }, { id: PROJECT, title: 'Returns policy' }]) },
+      note: { findMany: vi.fn(async () => [{ id: PAGE, title: 'Personal note' }]) },
+      memo: { findMany: vi.fn(async () => []) },
+      project: { findMany: vi.fn(async () => [{ id: PROJECT, restricted: true, name: 'SECRET project' }]) },
+    };
+    return { db, svc: new NotificationsService(db as never) };
+  }
+
+  it('batches current titles, keeps ids distinct and exposes only the allowed outcome fields', async () => {
+    const { svc, db } = inbox([
+      { id: 'a' }, { id: 'b', subjectKey: 'doc:' + PROJECT, findings: [], warnings: [] },
+      { id: 'c', status: 'failed' }, { id: 'd', status: 'cancelled', agentKey: 'removed', subjectKey: null, startedAt: null },
+    ]);
+    const result = await svc.list(scope, principal);
+    expect(db.agentRun.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { workspaceId: WS, id: { in: ['a', 'b', 'c', 'd'] } } }));
+    expect(db.document.findMany).toHaveBeenCalledTimes(1);
+    expect(db.aiAgent.findMany).toHaveBeenCalledTimes(1);
+    expect(result.entries.map(e => e.subjectId)).toEqual(['a', 'b', 'c', 'd']);
+    expect(result.entries[0]).toMatchObject({ metadata: { count: 3 }, agentRun: {
+      agentName: 'Arbiter', subjectTitle: 'Billing guide', status: 'succeeded', findingCount: 2,
+      hasWarnings: true, startedAt: startedAt.toISOString(),
+    } });
+    expect(result.entries[1].agentRun).toMatchObject({ subjectTitle: 'Returns policy', findingCount: 0, hasWarnings: false });
+    expect(result.entries[2].agentRun).toMatchObject({ status: 'failed', findingCount: 0 });
+    expect(result.entries[3].agentRun).toMatchObject({ status: 'cancelled', agentName: null, subjectTitle: null, startedAt: createdAt.toISOString() });
+    expect(JSON.stringify(result)).not.toContain('SECRET');
+  });
+
+  it('rechecks page visibility on every read, including deleted, private, missing and id-less rows', async () => {
+    const { svc, db } = inbox([
+      { id: 'current' }, { id: 'private', subjectKey: 'memo:' + PAGE, createdBy: BOB },
+      { id: 'restricted', subjectKey: 'restricted:' + PROJECT }, { id: 'bad', subjectKey: 'doc:invalid' },
+    ], ['current', 'private', 'restricted', 'bad', 'deleted', null]);
+    expect((await svc.list(scope, principal)).entries[0].agentRun?.subjectTitle).toBe('Billing guide');
+    db.document.findMany.mockResolvedValue([]);
+    const denied = new Set([PAGE, PROJECT]);
+    const result = await svc.list({ ...scope, denied }, principal);
+    expect(db.document.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { workspaceId: WS, id: { in: [PAGE] }, AND: [{ NOT: { restrictedBy: { hasSome: [...denied] } } }] },
+    }));
+    expect(db.memo.findMany).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ unreadCount: 6, counts: { job: 6 } });
+    for (const entry of result.entries) {
+      expect(entry).toMatchObject({ subjectId: null, documentId: null, title: null, actor: null, metadata: {} });
+      expect(entry.agentRun).toBeUndefined();
+    }
+    expect(JSON.stringify(result)).not.toMatch(/SECRET|Arbiter|Billing guide|findingCount/);
+  });
+
+  it('checks every input page even when the multi-page run has no lock key', async () => {
+    const { svc, db } = inbox([{ id: 'multi', subjectKey: null, input: { documentIds: [PAGE, PROJECT] } }]);
+    expect((await svc.list(scope, principal)).entries[0].agentRun?.subjectTitle).toBeNull();
+    db.document.findMany.mockResolvedValue([{ id: PAGE, title: 'Billing guide' }]);
+    expect((await svc.list(scope, principal)).entries[0].subjectId).toBeNull();
+  });
+
+  it('keeps note audits owner-only even for an admin, and hides all runs from guests', async () => {
+    const { svc, db } = inbox([{ id: 'mine', subjectKey: 'note:' + PAGE }, { id: 'other', subjectKey: 'note:' + DAN, createdBy: DAN }]);
+    const result = await svc.list(scope, { ...principal, isAdmin: true });
+    expect(result.entries[0].agentRun?.subjectTitle).toBe('Personal note');
+    expect(result.entries[1].subjectId).toBeNull();
+    expect(db.note.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { ownerId: ALICE, id: { in: [PAGE] } } }));
+    const guest = await svc.list({ ...scope, guest: true }, principal);
+    expect(guest.entries.every(e => !e.subjectId && !e.agentRun)).toBe(true);
+    expect(db.agentRun.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps deliveries id-only, coalesces duplicates, respects muted jobs and never delivers cancellation', async () => {
+    const db = {
+      ...fakePrisma(),
+      agentRun: { findUnique: vi.fn(async () => ({ ...run, createdBy: ALICE })) },
+      notification: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn(async ({ data }) => ({ ...data, id: 'notice', createdAt })),
+        update: vi.fn(async ({ data }) => ({ ...data, type: 'agent.run.succeeded', id: 'notice', reason: 'participant', workspaceId: WS })),
+      },
+    };
+    const service = new NotificationsService(db as never);
+    const publish = vi.fn();
+    const events = new EventsPublisher({ client: { publish } } as never, service, {} as never);
+    const event = { type: 'agent.run.succeeded', workspaceId: WS, subjectId: PAGE };
+    await events.publish(event);
+    expect(db.notification.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: ALICE, subjectId: PAGE, metadata: {}, title: null }) });
+    db.notification.findFirst.mockResolvedValue({ id: 'notice', metadata: { error: 'SECRET' }, title: 'SECRET', reason: 'participant' });
+    await events.publish(event);
+    expect(db.notification.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ metadata: { count: 2 }, title: null }) }));
+    expect(JSON.stringify(publish.mock.calls)).not.toMatch(/SECRET|Arbiter|findingCount|warnings/);
+    expect(JSON.parse(publish.mock.calls[1][1])).toMatchObject({ type: 'notification.created', userId: ALICE, subjectId: 'notice' });
+    db.notificationPreference.findMany.mockResolvedValue([{ userId: ALICE, mutedCategories: ['job'] }]);
+    await events.publish({ ...event, type: 'agent.run.failed' });
+    await events.publish({ ...event, type: 'agent.run.cancelled' });
+    expect(db.agentRun.findUnique).toHaveBeenCalledTimes(3);
+    expect(db.notification.findFirst).toHaveBeenCalledTimes(2);
+    expect(publish).toHaveBeenCalledTimes(6);
   });
 });

@@ -19510,6 +19510,15 @@ export interface components {
             accountLabel: string | null;
             expiresAt: string | null;
         };
+        NotificationAgentRun: {
+            agentName: string | null;
+            subjectTitle: string | null;
+            startedAt: string;
+            /** @enum {string} */
+            status: "succeeded" | "failed" | "cancelled";
+            findingCount: number;
+            hasWarnings: boolean;
+        };
         /** @enum {string} */
         NotificationCategory: "mention" | "review" | "comment" | "document" | "verification" | "access" | "job" | "source";
         NotificationEntry: {
@@ -19523,6 +19532,7 @@ export interface components {
             subjectType: components["schemas"]["NotificationSubjectType"] | null;
             subjectId: string | null;
             title: string | null;
+            agentRun?: components["schemas"]["NotificationAgentRun"];
             metadata: {
                 [key: string]: unknown;
             };

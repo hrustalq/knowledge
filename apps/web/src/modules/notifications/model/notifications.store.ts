@@ -112,6 +112,8 @@ export const useNotificationsStore = defineStore('notifications', {
     },
 
     async refresh() {
+      // A reopened inbox must not flash run titles authorized on a previous read.
+      if (this.entries.some(entry => entry.agentRun)) this.entries = []
       this.loaded = false
       await this.ensureLoaded()
     },

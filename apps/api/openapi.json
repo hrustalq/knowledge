@@ -53718,7 +53718,7 @@
   "info": {
     "title": "Knowledge API",
     "description": "Dynamic Knowledge Platform — documents, revisions, ingestion, search",
-    "version": "0.73.0",
+    "version": "0.74.0",
     "contact": {}
   },
   "tags": [],
@@ -71678,6 +71678,16 @@
           },
           "snippet": {
             "type": "string"
+          },
+          "retrieval": {
+            "type": "string",
+            "enum": [
+              "search",
+              "read"
+            ]
+          },
+          "cited": {
+            "type": "boolean"
           },
           "fetchedAt": {
             "type": "string"

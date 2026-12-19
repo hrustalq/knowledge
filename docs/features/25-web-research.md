@@ -216,6 +216,55 @@ useful part; a mode-combination check guarding a backend that does not exist
 would be a branch nobody can test. If one is ever added, it inherits the fact
 above — it cannot enforce a policy — and that is the argument to have then.
 
+## Search results, reads and citations (#1854)
+
+The assistant requests strict SafeSearch and sends the current locale to
+SearXNG. Before filling the shortlist it drops duplicates, explicit adult
+phrases and hits with no meaningful query term in the title, snippet, host
+or path. A shared product name can keep a result in another language.
+This lexical check can miss translations with no shared terms. Strict search
+depends on upstream engine support. The local adult-host filter covers
+recognized labels and applies to direct URLs and each redirect as well as
+search results, before workspace policy, DNS and the guarded HTTP request.
+
+A search hit has `retrieval: 'search'`. Only a successful fetch with readable
+text sets `retrieval: 'read'` and `fetchedAt` on the final URL. A repeated URL
+keeps one source and label within the turn, with the read taking precedence.
+The final answer's validated markers determine `cited` independently. Legacy
+timestamps alone establish neither state. Reopening a thread uses the stored
+source records and makes no web requests.
+
+The API's structured `web.*` logs use fresh opaque ids. Join `web.search`
+to candidate outcomes by `searchId`. Each candidate carries its rank in the
+response, the reported engine and its first position when supplied. Engine
+names outside the configured roster become `unknown`. A fetch of a shortlisted
+URL carries its most recent `candidateId` for this turn. Follow `fetchId` and
+`hop` through policy decisions, redirects and the final outcome. A `web.dns`
+event records a policy lookup. Only `web.http.attempt` records a page request
+attempt. A failed connection may never reach the server. These diagnostics
+omit request identity, query, URL and page content. The live and saved tool
+arguments also omit web queries and URLs.
+
+### Verify the search image after deployment
+
+On the deployment host, use the same Docker context and environment as the
+release. Compare the running container's image id to the local image resolved
+from the approved Compose digest. A tag alone cannot establish that match.
+
+```sh
+set -eu
+pin=$(docker compose -f docker-compose.prod.yml config --images searxng)
+case "$pin" in *@sha256:*) ;; *) exit 1 ;; esac
+cid=$(docker compose -f docker-compose.prod.yml ps -q searxng)
+test -n "$cid"
+expected=$(docker image inspect --format '{{.Id}}' "$pin")
+actual=$(docker inspect --format '{{.Image}}' "$cid")
+test "$actual" = "$expected"
+```
+
+If they differ, reconcile the service with the approved Compose file during
+the deployment and rerun the comparison.
+
 ## Settings
 
 A section inside `AiPluginsPanel`, not an eighth tab. That panel is already the

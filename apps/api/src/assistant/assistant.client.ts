@@ -21,7 +21,7 @@ import {
   type AiUsageRecordInput,
   type AiUsageTokens,
 } from '../ai/ai-usage.service.js';
-import { FREE_TOOLS, MAX_TOOL_RESULT_CHARS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS } from './assistant-tool-types.js';
+import { FREE_TOOLS, MAX_TOOL_RESULT_CHARS, PARALLEL_SAFE_TOOLS, PROMPT_TOOLS, WEB_TOOLS } from './assistant-tool-types.js';
 import type { Locale } from '@knowledge/contracts';
 import { t } from '../i18n/t.js';
 import { currentTrace, emitBacktest } from '@knowledge/observability';
@@ -73,6 +73,12 @@ export function withLocaleDirective(
       ? { ...m, content: `${system.content as string}\n\n${directive}` }
       : m,
   );
+}
+
+// The model and executor need the original arguments. The live and saved
+// tool traces do not need a copy of a web query or an outbound URL.
+function traceArguments(call: { name: string; arguments: string }): string {
+  return WEB_TOOLS.has(call.name) ? '' : call.arguments.slice(0, 500);
 }
 
 /** How many distinct provider configurations keep a live SDK instance. */
@@ -650,7 +656,7 @@ export class AssistantClient {
         call: { id: string; name: string; arguments: string },
         at: number,
       ): Promise<void> => {
-        await loop.toolStart?.(call.name, call.arguments.slice(0, 500));
+        await loop.toolStart?.(call.name, traceArguments(call));
         let args: Record<string, unknown> = {};
         try {
           args = JSON.parse(call.arguments || '{}') as Record<string, unknown>;
@@ -713,7 +719,7 @@ export class AssistantClient {
           this.logger.warn(`Refused tool ${call.name}: not offered this round`);
           trace.push({
             tool: call.name,
-            arguments: call.arguments.slice(0, 500),
+            arguments: traceArguments(call),
             ok: false,
           });
           convo.push({
@@ -739,7 +745,7 @@ export class AssistantClient {
         }
         trace.push({
           tool: call.name,
-          arguments: call.arguments.slice(0, 500),
+          arguments: traceArguments(call),
           ok: result.ok ?? true,
           // The target, when the executor could name one (#1598). Omitted
           // rather than set to `undefined`: a persisted row then simply has

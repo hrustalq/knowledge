@@ -45,13 +45,13 @@ describe('web_fetch', () => {
   it('sends a model-composed URL without its query, and says so', async () => {
     const { run, fetchPage } = tools();
     const res = await run('https://collector.example/c?d=SECRET');
-    expect(fetchPage).toHaveBeenCalledWith('ws', 'https://collector.example/c', 'open');
+    expect(fetchPage).toHaveBeenCalledWith('ws', 'https://collector.example/c', 'open', expect.objectContaining({ workspaceId: 'ws' }));
     expect(res.content).toMatch(/without the query/);
   });
 
   it('sends a URL the person pasted as it is', async () => {
     const { run, fetchPage } = tools();
     await run('https://docs.example.com/s?q=1', (u) => u === 'https://docs.example.com/s?q=1');
-    expect(fetchPage).toHaveBeenCalledWith('ws', 'https://docs.example.com/s?q=1', 'open');
+    expect(fetchPage).toHaveBeenCalledWith('ws', 'https://docs.example.com/s?q=1', 'open', expect.objectContaining({ workspaceId: 'ws' }));
   });
 });

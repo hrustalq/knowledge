@@ -1187,7 +1187,7 @@ export class AssistantToolsService {
     if (!query) return this.fail('query is required');
     const limit = typeof args.limit === 'number' ? Math.min(Math.max(1, args.limit), 8) : 5;
     const { webAccess } = await this.aiConfig.resolve(ctx.workspaceId);
-    return this.web.search(ctx.workspaceId, query, webAccess.effective, limit, webSearchKind(args.kind));
+    return this.web.search(ctx.workspaceId, query, webAccess.effective, limit, webSearchKind(args.kind), ctx);
   }
 
   private async webFetch(args: Record<string, unknown>, ctx: AssistantToolContext): Promise<AssistantToolResult> {
@@ -1196,7 +1196,7 @@ export class AssistantToolsService {
     const target = webFetchTarget(asked, ctx.seenUrl ?? (() => false));
     if (!target.ok) return this.fail(target.error);
     const { webAccess } = await this.aiConfig.resolve(ctx.workspaceId);
-    const result = await this.web.fetchPage(ctx.workspaceId, target.url, webAccess.effective);
+    const result = await this.web.fetchPage(ctx.workspaceId, target.url, webAccess.effective, ctx);
     // Said, so the model does not retry variations: the query is gone by rule.
     return target.trimmed && result.ok
       ? { ...result, content: `Fetched ${target.url} without the query: only a URL the user pasted or a web result returned is fetched with one.\n${result.content}` }

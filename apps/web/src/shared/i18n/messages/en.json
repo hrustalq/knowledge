@@ -2304,6 +2304,8 @@
       "changed": "Changed",
       "openPage": "Open the page →",
       "openSite": "Open the site",
+      "found": "Found in search",
+      "cited": "Cited",
       "fetched": "Read {when}",
       "factTitle": "How this fact reached the answer",
       "verification": {
@@ -2572,7 +2574,7 @@
     "askPlaceholderWorkspace": "Ask about anything in this workspace…",
     "modeAsk": "Ask",
     "modeAgent": "Agent",
-    "sourcesHint": "Read, created, or drafted an update for.",
+    "sourcesHint": "Sources and pages from this chat.",
     "noSourcesYet": "Nothing yet. Sources appear here as soon as the assistant reaches for a page.",
     "agent": {
       "search": "Search agents",
@@ -2630,7 +2632,7 @@
     "deleteChatBody": "“{name}” and its whole message history will be removed, and this cannot be undone. Pages the assistant created and merge requests it opened are not affected.",
     "sourcesTitle": "Sources",
     "fromTheWeb": "From the web",
-    "webNotSaved": "Web pages were read for this answer only. Nothing here was added to the workspace.",
+    "webNotSaved": "Web results are not saved to the workspace.",
     "attachLimit": "{n} files is the limit for one message",
     "attachTextFileToMessage": "Attach a text file to this message",
     "needsEditorRole": "Needs the editor role in this workspace.",
@@ -4898,7 +4900,8 @@
     },
     "web_fetch": {
       "running": "Reading a web page",
-      "done": "Read a web page"
+      "done": "Read a web page",
+      "failed": "Couldn’t read the page"
     },
     "code_tree": {
       "running": "Listing repository files",

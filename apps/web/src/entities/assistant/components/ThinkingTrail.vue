@@ -11,7 +11,7 @@ import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { Check, ChevronRight, Square, X } from 'lucide-vue-next'
 import type { LiveTurn } from '@/entities/assistant/model/assistant.store'
-import { toolVocabulary } from '../model/tool-vocabulary'
+import { finishedToolKey, toolVocabulary } from '../model/tool-vocabulary'
 
 const { t } = useI18n()
 
@@ -99,7 +99,7 @@ const hasTrail = computed(
           "
         >
           <component :is="toolVocabulary(latest.tool).icon" class="size-3" />
-          {{ latest.running ? t(toolVocabulary(latest.tool).running) : t(toolVocabulary(latest.tool).done) }}
+          {{ latest.running ? t(toolVocabulary(latest.tool).running) : t(finishedToolKey(latest.tool, latest.ok)) }}
           <span v-if="latest.running" class="tool-pulse" aria-hidden="true" />
           <Check v-else-if="latest.ok" class="size-3 text-panel-tip" />
           <X v-else class="size-3" />
@@ -119,7 +119,7 @@ const hasTrail = computed(
             :class="tc.ok ? 'text-muted-foreground' : 'border-destructive/40 text-destructive'"
           >
             <component :is="toolVocabulary(tc.tool).icon" class="size-3" />
-            {{ t(toolVocabulary(tc.tool).done) }}
+            {{ t(finishedToolKey(tc.tool, tc.ok)) }}
             <Check v-if="tc.ok" class="size-3 text-panel-tip" />
             <X v-else class="size-3" />
           </span>
@@ -136,7 +136,7 @@ const hasTrail = computed(
             :class="tc.ok ? 'text-muted-foreground' : 'border-destructive/40 text-destructive'"
           >
             <component :is="toolVocabulary(tc.tool).icon" class="size-3" />
-            {{ t(toolVocabulary(tc.tool).done) }}
+            {{ t(finishedToolKey(tc.tool, tc.ok)) }}
             <Check v-if="tc.ok" class="size-3 text-panel-tip" />
             <X v-else class="size-3" />
           </span>

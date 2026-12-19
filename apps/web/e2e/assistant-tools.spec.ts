@@ -298,3 +298,8 @@ test.describe('on a touch screen', () => {
     await expect(panel(page)).toBeHidden()
   })
 })
+
+test('a failed web fetch never says the page was read', async ({ page }) => {
+  await openThread(page, [{ tool: 'web_fetch', arguments: '{}', ok: false }])
+  await expect(page.locator('.kn-msg footer .kn-tool-chip')).toHaveText('Couldn’t read the page')
+})

@@ -1,5 +1,5 @@
 import type { AssistantSource } from '@knowledge/contracts';
-import { isPageSource } from '@knowledge/contracts';
+import { isPageSource, isWebSource } from '@knowledge/contracts';
 
 /**
  * The longest label the transcript draws (#1598). A page title can be a
@@ -20,8 +20,8 @@ const PAGE_TOOLS = new Set([
   'list_relations',
 ]);
 
-/** Tools whose target is the query the model itself wrote. */
-const QUERY_TOOLS = new Set(['search_knowledge', 'search_chat', 'web_search']);
+/** Tools whose target is the internal query the model wrote. Web queries stay out of traces. */
+const QUERY_TOOLS = new Set(['search_knowledge', 'search_chat']);
 
 /** Repository tools whose target is the path they were given. */
 const CODE_PATH_TOOLS = new Set(['code_read', 'code_tree', 'code_outline']);
@@ -55,7 +55,7 @@ const CODE_PATH_TOOLS = new Set(['code_read', 'code_tree', 'code_outline']);
 export function toolCallLabel(
   tool: string,
   args: string,
-  result: { sources?: AssistantSource[] },
+  result: { sources?: AssistantSource[]; ok?: boolean },
 ): string | undefined {
   if (PAGE_TOOLS.has(tool)) {
     return clip(result.sources?.find(isPageSource)?.title);
@@ -66,7 +66,10 @@ export function toolCallLabel(
     return `!${parsed.number}`;
   }
   if (QUERY_TOOLS.has(tool)) return clip(text(parsed.query));
-  if (tool === 'web_fetch') return clip(hostAndPath(text(parsed.url)));
+  if (tool === 'web_fetch') {
+    if (result.ok === false) return undefined;
+    return clip(hostAndPath(result.sources?.find(isWebSource)?.url ?? text(parsed.url)));
+  }
   // No fallback between a tool's own arguments: a target the call did not name
   // is missing, not the next-best argument it happens to carry.
   if (tool === 'code_search') return clip(text(parsed.query));

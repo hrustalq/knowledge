@@ -1,7 +1,8 @@
+import { currentTrace, newTraceId, withTrace } from '@knowledge/observability/trace';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AssistantWebSource, WebAccessDenial, WebAccessMode } from '@knowledge/contracts';
-import { errorText } from '@knowledge/utils/error-text';
+import type { AssistantToolContext } from './assistant-tool-types.js';
 import type { Env } from '../config/env.js';
 import { SourcePolicyService } from '../ai/source-policy.service.js';
 import { readCapped } from '../common/read-capped.js';
@@ -10,10 +11,23 @@ import { wrapUntrusted as wrapUntrustedPayload } from '../common/untrusted.js';
 import { extractArticle, type ExtractedArticle } from '../import/parsers/html-to-markdown.js';
 import { inferTitle } from '../import/parsers/parser.types.js';
 import { pdfToMarkdown } from '../import/parsers/pdf-text.js';
-import { t } from '../i18n/t.js';
+import { currentLocale, t } from '../i18n/t.js';
 
-/** One SearXNG hit, after policy filtering. */
-export interface WebSearchHit {
+type WebTrace = { searchId: string } | { fetchId: string };
+type WebContext = Pick<AssistantToolContext, 'cite' | 'webCandidates'>;
+
+// Only engine names from searxng/settings.yml may enter diagnostics. A backend
+// response, including its attribution fields, is untrusted.
+const ENGINES = new Set([
+  'bing', 'yahoo', 'mwmbl', 'wikipedia', 'stackoverflow', 'github', 'mdn', 'hackernews',
+  'arxiv', 'crossref', 'openalex', 'semantic scholar', 'bing news', 'duckduckgo news', 'wikinews',
+]);
+const SAFE_SEARCH = '2';
+
+interface WebSearchHit {
+  engine: string;
+  rank: number;
+  position?: number;
   title: string;
   url: string;
   site: string;
@@ -87,6 +101,13 @@ export class WebResearchService {
     private readonly policies: SourcePolicyService,
   ) {}
 
+  // The root logger mixes in the request route and caller ids. Replace that
+  // context for the log call alone, keeping the real scope for policy and DB work.
+  private record<T extends WebTrace & { event: string }>(fields: T): void {
+    const traceId = 'searchId' in fields ? fields.searchId : fields.fetchId;
+    withTrace({ traceId, source: currentTrace()?.source ?? 'http' }, () => this.logger.log(fields));
+  }
+
   // ---- web_search -----------------------------------------------------------
 
   async search(
@@ -95,31 +116,47 @@ export class WebResearchService {
     mode: WebAccessMode,
     limit = 5,
     kind: WebSearchKind = 'general',
+    ctx: WebContext = {},
   ): Promise<WebToolResult> {
     if (mode === 'off') return deny('mode-off');
 
     const base = this.config.get('WEB_SEARCH_URL', { infer: true });
     if (!base) return fail(t('error.web.searchUnconfigured'));
 
+    const searchId = newTraceId();
+    const language = currentLocale();
+    this.record({ event: 'web.search', searchId, language, safeSearch: SAFE_SEARCH, kind });
     let hits: WebSearchHit[];
     try {
-      hits = await this.querySearx(base, query, kind);
-    } catch (err) {
+      hits = await this.querySearx(base, query, kind, language, searchId);
+    } catch {
       // SearXNG scrapes upstream engines and can be rate-limited or blocked by
       // them: free in money, not free in reliability. The model is told which
       // it is, so it can fall back to the workspace rather than retry blindly.
-      this.logger.warn(`web_search failed: ${errorText(err)}`);
+      this.record({ event: 'web.search.failed', searchId });
       return fail(t('error.web.searchFailed'));
     }
 
     // Policy first, fetch second. A result the workspace may not read is not a
     // result — showing it and refusing the follow-up fetch would spend a turn
     // teaching the model what it cannot have.
-    const allowed: WebSearchHit[] = [];
+    const terms = topicTerms(query);
+    const allowed: AssistantWebSource[] = [];
     for (const hit of hits) {
       if (allowed.length >= Math.min(limit, MAX_RESULTS)) break;
-      const decision = await this.policies.decide(workspaceId, hit.url, mode);
-      if (decision.ok) allowed.push(hit);
+      const { engine, rank, position, url, title, site, snippet } = hit;
+      const candidateId = newTraceId();
+      const trace = { searchId, candidateId, engine, rank, position };
+      const excluded = excludeCandidate(terms, hit, allowed);
+      if (excluded) {
+        this.record({ event: 'web.candidate', ...trace, outcome: excluded });
+        continue;
+      }
+      if (await this.refusal(workspaceId, url, mode, trace)) continue;
+      ctx.webCandidates?.set(url, candidateId);
+      const source: AssistantWebSource = { kind: 'web', retrieval: 'search', url, site, title, snippet: snippet || undefined };
+      source.cite = ctx.cite?.(source);
+      allowed.push(source);
     }
 
     if (allowed.length === 0) {
@@ -137,32 +174,46 @@ export class WebResearchService {
       };
     }
 
-    const fetchedAt = new Date().toISOString();
     return {
       ok: true,
-      sources: allowed.map((hit) => ({
-        kind: 'web',
-        url: hit.url,
-        site: hit.site,
-        title: hit.title,
-        snippet: hit.snippet || undefined,
-        fetchedAt,
-      })),
+      sources: allowed,
       content: wrapUntrusted(
         JSON.stringify({
-          results: allowed.map((hit) => ({ title: hit.title, url: hit.url, site: hit.site, snippet: hit.snippet })),
+          results: allowed.map(({ cite, title, url, site, snippet }) => ({ cite, title, url, site, snippet })),
         }),
         'web_search',
       ),
     };
   }
 
+  /** A policy lookup can resolve a name but never requests a page. */
+  private async refusal(workspaceId: string, url: string, mode: WebAccessMode, trace: WebTrace): Promise<WebToolResult | undefined> {
+    const host = URL.parse(url)?.hostname ?? '';
+    if (adultHost(host)) {
+      this.record({ event: 'web.policy', ...trace, outcome: 'adult' });
+      return fail(t('error.web.adult'));
+    }
+    const decision = await this.policies.decide(workspaceId, url, mode, {
+      onDns: () => this.record({ event: 'web.dns', ...trace }),
+    });
+    this.record({ event: 'web.policy', ...trace, outcome: decision.ok ? 'allowed' : decision.reason });
+    if (!decision.ok) return deny(decision.reason, decision.detail);
+  }
+
   // ---- web_fetch ------------------------------------------------------------
 
-  async fetchPage(workspaceId: string, rawUrl: string, mode: WebAccessMode): Promise<WebToolResult> {
-    const decision = await this.policies.decide(workspaceId, rawUrl, mode);
-    if (!decision.ok) return deny(decision.reason, decision.detail);
+  async fetchPage(workspaceId: string, rawUrl: string, mode: WebAccessMode, ctx: WebContext = {}): Promise<WebToolResult> {
+    const fetchId = newTraceId();
+    const candidateId = ctx.webCandidates?.get(URL.parse(rawUrl)?.href ?? rawUrl);
+    const trace = { fetchId, candidateId };
+    this.record({ event: 'web.fetch', ...trace });
+    const result = await this.retrieve(workspaceId, rawUrl, mode, ctx, trace)
+      .catch(() => fail(t('error.web.fetchFailed')));
+    this.record({ event: 'web.fetch.finished', ...trace, outcome: result.ok ? 'read' : 'failed' });
+    return result;
+  }
 
+  private async retrieve(workspaceId: string, rawUrl: string, mode: WebAccessMode, ctx: WebContext, trace: WebTrace): Promise<WebToolResult> {
     const timeoutMs = this.config.get('WEB_TIMEOUT_MS', { infer: true });
     const maxBytes = this.config.get('WEB_FETCH_MAX_BYTES', { infer: true });
 
@@ -184,6 +235,10 @@ export class WebResearchService {
       let target = rawUrl;
       let response: Response;
       for (let hop = 0; ; hop += 1) {
+        const step = { ...trace, hop, destinationId: ctx.webCandidates?.get(URL.parse(target)?.href ?? target) ?? newTraceId() };
+        const refused = await this.refusal(workspaceId, target, mode, step);
+        if (refused) return refused;
+        this.record({ event: 'web.http.attempt', ...step });
         // safeFetch, not fetch: the policy decision above resolved the host to
         // decide, and this resolves it again to dial. `safeFetch` refuses a
         // private address inside the connection's own lookup, which is the only
@@ -199,7 +254,9 @@ export class WebResearchService {
         );
 
         const location = response.headers.get('location');
-        if (response.status < 300 || response.status >= 400 || !location) break;
+        const redirect = response.status >= 300 && response.status < 400 && !!location;
+        this.record({ event: 'web.http.response', ...step, status: response.status, redirect });
+        if (!redirect) break;
 
         // An unread body holds its connection open until GC; we are about to
         // abandon this one for the next hop.
@@ -208,8 +265,6 @@ export class WebResearchService {
 
         // Relative Location headers are legal and common.
         target = new URL(location, target).href;
-        const next = await this.policies.decide(workspaceId, target, mode);
-        if (!next.ok) return deny(next.reason, next.detail);
       }
 
       // Both of these abandon the body, so both release it first — readCapped
@@ -233,8 +288,8 @@ export class WebResearchService {
       contentType = type;
       // Counted off the stream, in bytes; a cut mid-sequence leaves one replacement char the extractor never minds.
       bytes = (await readCapped(response, maxBytes)).bytes;
-    } catch (err) {
-      return fail(t('error.web.fetchFailed', { error: errorText(err) }));
+    } catch {
+      return fail(t('error.web.fetchFailed'));
     }
 
     // What arrived decides how it is read (docs/features/29), because the two
@@ -274,10 +329,8 @@ export class WebResearchService {
             'This PDF appears to be scanned images rather than text, so almost nothing could be read from it. Do not treat that emptiness as the document saying nothing.',
           );
         }
-      } catch (err) {
-        return fail(
-          t('error.web.fetchPdf', { error: errorText(err) }),
-        );
+      } catch {
+        return fail(t('error.web.fetchPdf'));
       }
     } else {
       article = await extractArticle(new TextDecoder().decode(bytes), finalUrl.href);
@@ -311,20 +364,22 @@ export class WebResearchService {
     }
 
     const fetchedAt = new Date().toISOString();
+    const source: AssistantWebSource = {
+      kind: 'web',
+      retrieval: 'read',
+      url: finalUrl.href,
+      site: displayHost(finalUrl),
+      title,
+      snippet: body.slice(0, 240).replace(/\s+/g, ' ').trim(),
+      fetchedAt,
+    };
+    source.cite = ctx.cite?.(source);
     return {
       ok: true,
-      sources: [
-        {
-          kind: 'web',
-          url: finalUrl.href,
-          site: displayHost(finalUrl),
-          title,
-          snippet: body.slice(0, 240).replace(/\s+/g, ' ').trim(),
-          fetchedAt,
-        },
-      ],
+      sources: [source],
       content: wrapUntrusted(
         JSON.stringify({
+          cite: source.cite,
           url: finalUrl.href,
           title,
           fetchedAt,
@@ -343,11 +398,12 @@ export class WebResearchService {
 
   // ---- SearXNG --------------------------------------------------------------
 
-  private async querySearx(base: string, query: string, kind: WebSearchKind): Promise<WebSearchHit[]> {
+  private async querySearx(base: string, query: string, kind: WebSearchKind, language: string, searchId: string): Promise<WebSearchHit[]> {
     const url = new URL('/search', base.replace(/\/$/, ''));
     url.searchParams.set('q', query);
     url.searchParams.set('format', 'json');
-    url.searchParams.set('safesearch', '1');
+    url.searchParams.set('safesearch', SAFE_SEARCH);
+    url.searchParams.set('language', language);
     url.searchParams.set('categories', WEB_SEARCH_KINDS[kind]);
 
     const response = await fetch(url, {
@@ -355,24 +411,24 @@ export class WebResearchService {
       headers: { accept: 'application/json', 'user-agent': USER_AGENT },
     });
     if (!response.ok) {
-      // The one failure worth naming: SearXNG's JSON API is off by default, and
-      // an instance without `formats: [json]` answers 403 to every query. A
-      // generic "search failed" would send an operator hunting the network.
-      throw new Error(response.status === 403 ? 'SearXNG refused the JSON API (set formats: [json])' : `HTTP ${response.status}`);
+      this.record({ event: 'web.search.response', searchId, status: response.status });
+      throw new Error('Search backend unavailable');
     }
     const payload = (await response.json()) as { results?: unknown };
     const rows = Array.isArray(payload.results) ? payload.results : [];
     const hits: WebSearchHit[] = [];
-    for (const row of rows.slice(0, MAX_RESULTS * 3)) {
-      const r = row as { url?: unknown; title?: unknown; content?: unknown };
+    for (const [index, row] of rows.slice(0, MAX_RESULTS * 3).entries()) {
+      if (!row || typeof row !== 'object') continue;
+      const r = row as Record<string, unknown>;
       if (typeof r.url !== 'string' || typeof r.title !== 'string') continue;
-      let parsed: URL;
-      try {
-        parsed = new URL(r.url);
-      } catch {
-        continue;
-      }
+      const parsed = URL.parse(r.url);
+      if (!parsed) continue;
+      const engine = r.engine ?? (Array.isArray(r.engines) ? r.engines[0] : undefined);
+      const position = Array.isArray(r.positions) ? r.positions[0] : undefined;
       hits.push({
+        engine: typeof engine === 'string' && ENGINES.has(engine) ? engine : 'unknown',
+        rank: index + 1,
+        position: Number.isSafeInteger(position) && position > 0 ? position : undefined,
         url: parsed.href,
         site: displayHost(parsed),
         title: r.title,
@@ -381,6 +437,30 @@ export class WebResearchService {
     }
     return hits;
   }
+}
+
+// Label boundaries cover subdomains and absolute DNS names without matching
+// innocent substrings such as "adulteducation". SafeSearch alone cannot guard
+// pasted URLs or redirect destinations.
+function adultHost(host: string): boolean {
+  return /(?:^|[.-])(?:adult|xxx|porn|porno|pornhub|xvideos|xnxx|xhamster|redtube|youporn|onlyfans|chaturbate|sexcam|rule34)(?:[.-]|$)/i.test(host);
+}
+
+// ponytail: lexical evidence misses full translations without shared terms,
+// revisit with multilingual ranking if those become a frequent false negative.
+const FILLER = new Set('a an the of to and or in for on with is are how what do does from by as guide tutorial best и в на с для по как что это из от к о'.split(' '));
+
+function topicTerms(text: string): Set<string> {
+  const words = text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return new Set(words.filter(word => !FILLER.has(word)));
+}
+
+function excludeCandidate(terms: Set<string>, hit: WebSearchHit, allowed: AssistantWebSource[]) {
+  if (allowed.some(source => source.url === hit.url)) return 'duplicate';
+  const text = `${hit.title} ${hit.snippet}`;
+  if (/\b(?:free porn|xxx videos?|porn videos?)\b|порно[ -]?видео/iu.test(text)) return 'adult';
+  const evidence = topicTerms(`${text} ${hit.site} ${new URL(hit.url).pathname}`);
+  if (terms.size && ![...terms].some(term => evidence.has(term))) return 'off-topic';
 }
 
 const USER_AGENT = 'knowledge-platform/1.0 (+web research; docs/features/25)';

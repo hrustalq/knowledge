@@ -1425,6 +1425,7 @@ export type I18nTranslations = {
             "fetchStatus": string;
             "fetchRedirects": string;
             "fetchType": string;
+            "adult": string;
             "fetchFailed": string;
             "fetchEmpty": string;
             "fetchPdf": string;

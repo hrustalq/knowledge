@@ -1383,10 +1383,8 @@ export function assessAnswer(s: AnswerSignals): AnswerConfidence {
  * the workspace, the other leaves the product. A union makes TypeScript point
  * at each of those sites instead of letting `documentId` be silently undefined.
  *
- * Nothing here is a document — the page was fetched to settle one question and
- * left nothing behind. `fetchedAt` is what lets a citation say how old the
- * reading is, which is the whole difference between a live tool call and an
- * indexed page.
+ * Older records stamped search hits and reads alike. Only explicit retrieval
+ * metadata establishes what the assistant actually received.
  */
 export interface AssistantWebSource {
   kind: 'web';
@@ -1395,7 +1393,11 @@ export interface AssistantWebSource {
   site: string;
   title: string;
   snippet?: string;
-  /** ISO timestamp of the fetch or search that produced this citation. */
+  /** Absent on legacy records and repository links. */
+  retrieval?: 'search' | 'read';
+  /** Whether a validated answer marker references this source. */
+  cited?: boolean;
+  /** Time of successful retrieval. Legacy timestamps alone do not prove a read. */
   fetchedAt?: string;
   /** Same per-turn label scheme as a page source, so one answer numbers all its sources in one series. */
   cite?: string;
@@ -1468,7 +1470,7 @@ export function assistantSourceHref(source: AssistantSource, base: string): stri
 export interface AssistantToolCall {
   /** search_knowledge | read_document | explore_document_graph */
   tool: string;
-  /** Raw JSON arguments the model supplied (truncated). */
+  /** Truncated JSON arguments, empty for web tools to omit queries and URLs. */
   arguments: string;
   /** False when the call was rejected (access control) or failed. */
   ok: boolean;

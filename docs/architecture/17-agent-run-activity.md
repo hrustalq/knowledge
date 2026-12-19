@@ -6,7 +6,9 @@
 from each collapsed run row. Put the run outcome and the last recorded activity
 together above findings. First restrict what the API sends to viewers. A more
 prominent link today would also make tool arguments and results easier to find.
-This record describes proposed changes only.
+Apply this filter when serving the viewer. Preserve the underlying evidence
+for diagnostics and collect separate, reproducible cases for backtesting.
+This decision changes no runtime behaviour.
 
 ## How to find a run today
 
@@ -105,6 +107,65 @@ Both take `workspaceId` at `GET /v1/ai/agents/runs/:id` and its `/steps` subreso
   would help operators correlate traces. It cannot reconstruct missing steps
   or supply viewer history. Keep raw diagnostics operator-only.
 
+## Detecting failures and backtesting fixes
+
+The viewer timeline loses information needed for replay. Keep the existing
+step records and measurements independent of the viewer response. In
+particular, applying the viewer filter at capture time would discard evidence
+of bad arguments, irrelevant results and wrong answers that look successful.
+
+**What the report misses today.** I ran `make backtest ARGS=--report` against
+an isolated JSONL file with the two successful `ai.call` events from the
+example above. It reported **0/2 failed**. In a separate local check of the
+[real search tool](../../apps/api/src/assistant/assistant-read-tools.service.ts)
+with stubbed permissions and retrieval, `search_knowledge({})` returned
+`ok=false` and “query is required” before any search. No `search.executed`
+event could describe that failure. The [report](../../apps/api/src/scripts/backtest.main.ts)
+counts failed model calls and empty searches but never reads agent steps.
+[Feedback replay](../features/38-answer-provenance.md#phase-5--feedback-as-a-backtest-dataset-and-the-feedback-tab)
+scores retrieval against labelled pages. Neither exercises the agent loop.
+
+**What to measure on every attempt.** Extend the operator diagnostics in
+[#1855](16-assistant-diagnostics.md) with one start and outcome per invocation,
+including validation failures before dispatch. Join by workspace, run, attempt,
+trace, model round and call ID. Record the build, prompt and tool schema
+versions, provider/model, tool, required fields missing or invalid, bounded
+error code, duration, result count, retries and final run status. Correlate
+retrieval events by invocation ID. Count failures independently of the step
+display cap. Report failed tools / calls, successful runs with failed tools,
+repeated attempts and incomplete traces separately. For A, expect **1/1 tool
+calls failed, 0/2 model calls failed, run succeeded**. Missing outcomes and
+dropped events must be visible as gaps in coverage.
+
+**What to keep for replay.** For a reported issue or a flagged trace, build
+a versioned case for [#1856](https://github.com/hrustalq/knowledge/issues/1856).
+Include a sample of apparently successful runs from opted-in workspaces.
+Compare their answers with labelled facts or human feedback to find silent
+errors that never triggered an exception. Use synthetic data
+or an explicitly authorized, sanitized snapshot of the relevant input,
+prior turns and retained facts, effective instructions, offered tool schemas,
+caller scope, model replies, ordered calls with actual argument values, tool
+results or errors, source revisions and final answer. Preserve missing fields,
+types and references across calls. For approved captures, take the snapshot
+before clipping. For past incidents with only a 2,000-character prefix,
+mark gaps and build a synthetic reproduction. Never claim an exact replay
+from partial evidence. Keep secrets out, restrict and audit access by
+workspace and run, and expire diagnostic copies within the 30-day window
+proposed in #1855. Keep reviewed synthetic regression cases separately.
+
+| Offline check | Expected evidence | Regression to flag |
+| --- | --- | --- |
+| Replay the invalid call | Empty arguments, validation failure, zero searches, failure visible even after a successful reply | A clean report or a fabricated result |
+| Replay the valid control | `{"query":"retention"}` reaches the search stub once and returns page D1 with “7 days” | Changed argument, missing or duplicate call, wrong source |
+| Score the answer against the labelled fact | The answer cites D1 and retains “7 days” on follow-up | “30 days” or an unsupported citation even if every call succeeded |
+
+The first two tool paths were checked locally. Answer scoring is proposed.
+Run the same cases before and after a change with fixed provider replies,
+stubbed external services and writes disabled. Diff the first divergent call,
+arguments, result, retained facts and final assertions. A fixed reply tests
+how the application handles a tool choice. To test whether a model chooses
+the right tool, evaluate fresh replies separately against the same expectations.
+
 ## Viewer boundary
 
 Keep the [workspace viewer checks](../../apps/api/src/ai/ai.controller.ts) and
@@ -119,7 +180,7 @@ The page shows arguments inline and in a tooltip, warnings as text and results
 or errors in expandable sections. The run can also carry free-text errors.
 Clipping to 2,000 characters or collapsing a section still sends the text.
 
-For viewer activity, **allowlist fields on the server** across list, detail
+For viewer activity, **allowlist response fields on the server** across list, detail
 and steps. Send identifiers needed for navigation and ordering, status,
 timestamps, safe stage and warning codes, step kind, approved built-in
 operation labels, success flag, duration and aggregate spend or token counts.

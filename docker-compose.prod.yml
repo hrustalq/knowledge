@@ -113,12 +113,9 @@ services:
     image: arcadedata/arcadedb:26.11.1@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
     restart: unless-stopped
     environment:
-      # Heap is capped on purpose: the Docker VM (8 GB total) runs the rest of
-      # the stack. Unbounded, the JVM sizes itself against total RAM and starves
-      # everything else.
-      # 2g was not enough once the Chunk vector graph grew to ~33k vectors: the
-      # async LSM graph rebuild needs ~550 MB on top of a heap that had crept to
-      # ~1.65 GB, and the OOM killed the XNIO accept thread (2026-12-17).
+      # The Docker VM shares 8 GB across the stack. A Chunk vector graph
+      # rebuild exhausted a 2 GiB heap, and ArcadeDB later ran out of heap
+      # at 3 GiB during rollout. Allow another 512 MiB of headroom (#1827).
       # defaultDatabases grammar is <db>[(<user>:<password>[:<group>])*] — the
       # THIRD element is the group, and omitting it is NOT harmless. `[root:<pw>]`
       # registers root against this database with a null group, which shadows
@@ -130,7 +127,7 @@ services:
       # These comments MUST stay outside the `>-` block below: inside a folded
       # scalar a `#` is literal text, not a comment, and would be handed to the JVM.
       JAVA_OPTS: >-
-        -Xms512m -Xmx3g
+        -Xms512m -Xmx3584m
         -Darcadedb.server.httpBodyContentMaxSize=268435456
         -Darcadedb.server.rootPassword=${ARCADE_PASSWORD:?set ARCADE_PASSWORD in .env}
         -Darcadedb.server.defaultDatabases=${ARCADE_DB:-knowledge}[${ARCADE_USER:-root}:${ARCADE_PASSWORD}:admin]

@@ -1,3 +1,6 @@
+import { readdir, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { backtestDir } from '@knowledge/observability';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.js';
@@ -35,6 +38,9 @@ export class OpsRetentionSweeper implements OnModuleInit, OnModuleDestroy {
 
   sweep(): Promise<void> {
     return this.ticker.exclusive(async () => {
+      await expireAgentDiagnostics(backtestDir()).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') this.logger.warn('Could not expire agent diagnostics');
+      });
       const days = this.config.get('OPS_EVENTS_RETENTION_DAYS', { infer: true });
       let removed = 0;
       for (let i = 0; i < MAX_BATCHES; i += 1) {
@@ -46,5 +52,14 @@ export class OpsRetentionSweeper implements OnModuleInit, OnModuleDestroy {
       }
       if (removed) this.logger.log(`Ops events retention: ${removed} rows deleted`);
     });
+  }
+}
+
+/** Drop the whole UTC bucket before its oldest sample exceeds 30 days. */
+export async function expireAgentDiagnostics(dir: string, now = Date.now()) {
+  const cutoff = new Date(now - 30 * 86_400_000).toISOString().slice(0, 10);
+  for (const file of await readdir(dir)) {
+    const day = /^ops-agent-(?:api|worker)-(\d{4}-\d{2}-\d{2})\.jsonl$/.exec(file)?.[1];
+    if (day && day <= cutoff) await unlink(join(dir, file));
   }
 }

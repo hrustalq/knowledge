@@ -28,8 +28,7 @@ function defaultDir(): string {
  * Until configureBacktest runs, and whenever it is configured off, every emit is
  * a no-op: a measurement stream must never be the reason a request fails.
  */
-let stream: WriteStream | undefined;
-let streamDay: string | undefined;
+const streams = new Map<string, { day: string; out: WriteStream }>();
 let dir: string | undefined;
 let service: ServiceName | undefined;
 let enabled = false;
@@ -45,28 +44,27 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function destination(): WriteStream | undefined {
+function destination(prefix: string): WriteStream | undefined {
   const day = today();
-  if (stream && streamDay === day) return stream;
+  const stream = streams.get(prefix);
+  if (stream?.day === day) return stream.out;
   try {
     const root = dir ?? defaultDir();
     mkdirSync(root, { recursive: true });
-    stream?.end();
+    stream?.out.end();
     // One file per service, not one shared file. Two processes appending to the
     // same file is only atomic for writes under PIPE_BUF, and a serialized stack
     // trace comfortably exceeds that — interleaved writes would corrupt exactly
     // the records worth keeping. One directory still means one glob and one grep.
-    const next = createWriteStream(join(root, `ops-${service ?? currentService()}-${day}.jsonl`), { flags: 'a' });
+    const next = createWriteStream(join(root, `${prefix}-${day}.jsonl`), { flags: 'a', mode: 0o600 });
     // An unhandled 'error' event on a stream takes the process down. Dropping
     // measurements is always preferable to that.
     next.on('error', () => {
-      stream = undefined;
-      streamDay = undefined;
+      streams.delete(prefix);
       dropped += 1;
     });
-    stream = next;
-    streamDay = day;
-    return stream;
+    streams.set(prefix, { day, out: next });
+    return next;
   } catch {
     dropped += 1;
     return undefined;
@@ -75,7 +73,9 @@ function destination(): WriteStream | undefined {
 
 export function emitBacktest(event: BacktestEvent): void {
   if (!enabled) return;
-  const out = destination();
+  // A separate daily file lets retention expire agent diagnostics without touching other measurements.
+  const role = service ?? currentService();
+  const out = destination(event.kind === 'agent.activity' ? `ops-agent-${role}` : `ops-${role}`);
   if (!out) return;
   try {
     out.write(`${JSON.stringify(event)}\n`);
@@ -100,7 +100,6 @@ export function backtestDir(): string {
 }
 
 export function closeBacktest(): void {
-  stream?.end();
-  stream = undefined;
-  streamDay = undefined;
+  for (const { out } of streams.values()) out.end();
+  streams.clear();
 }

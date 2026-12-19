@@ -294,14 +294,18 @@ describe('AgentScheduleSweeper — run recovery (#657)', async () => {
       where.status === 'running' ? (rows.stuck ?? []) : (rows.pending ?? []),
     );
     const prisma = {
+      withTransaction: async (fn: () => Promise<unknown>) => fn(),
+      onCommit: vi.fn(),
+      agentRunStep: { create: vi.fn() },
       agentRun: { findMany, updateMany: vi.fn(async () => ({ count: 1 })) },
       aiAgent: { findMany: vi.fn(async () => []) },
     };
     const producer = { enqueue: vi.fn(async () => undefined), enqueueRetry: vi.fn(async () => undefined) };
-    const sweeper = new AgentScheduleSweeper(prisma as never, producer as never, { get: () => schedulesEnabled } as never);
+    const events = { publish: vi.fn() };
+    const sweeper = new AgentScheduleSweeper(prisma as never, producer as never, { get: () => schedulesEnabled } as never, events as never);
     sweeper.onModuleInit();
     sweeper.onModuleDestroy();
-    return { sweeper, prisma, producer, findMany };
+    return { sweeper, prisma, producer, findMany, events };
   }
 
   it('re-enqueues a stale pending run under the jobId of its last enqueue, with schedules off', async () => {
@@ -323,11 +327,17 @@ describe('AgentScheduleSweeper — run recovery (#657)', async () => {
   });
 
   it('recovers a stuck running run with schedules off, and enqueues nothing when no row is stale', async () => {
-    const stuck = sweeperWith({ stuck: [{ id: 'dead-run', attempt: 0 }] });
+    const stuck = sweeperWith({ stuck: [{ id: 'dead-run', attempt: 0, workspaceId: 'ws', createdBy: 'owner', subjectKey: 'note:SECRET' }] });
     await stuck.sweeper.sweep();
     expect(stuck.prisma.agentRun.updateMany).toHaveBeenCalledWith({
-      where: { id: 'dead-run', status: 'running', updatedAt: { lt: expect.any(Date) } },
-      data: { status: 'pending', attempt: { increment: 1 } },
+      where: { id: 'dead-run', attempt: 0, status: 'running', updatedAt: { lt: expect.any(Date) } },
+      data: { status: 'pending', attempt: { increment: 1 }, startedAt: null, stage: null, progress: 0, warnings: [] },
+    });
+    expect(stuck.events.publish).toHaveBeenCalledExactlyOnceWith({
+      type: 'agent.run.requeued', workspaceId: 'ws', subjectId: 'dead-run', userId: 'owner',
+    });
+    expect(stuck.prisma.agentRunStep.create).toHaveBeenCalledWith({
+      data: { workspaceId: 'ws', runId: 'dead-run', attempt: 0, kind: 'requeued' },
     });
     expect(stuck.producer.enqueueRetry).toHaveBeenCalledExactlyOnceWith('dead-run', 1);
 
@@ -354,7 +364,7 @@ describe('AgentScheduleSweeper — stale runs are reset by a guarded statement (
     id?: string;
     status?: string | { in: string[] };
     updatedAt?: { lt: Date };
-    attempt?: { lt: number };
+    attempt?: number | { lt: number };
     agentKey?: string;
   };
   const longAgo = new Date(Date.now() - 60 * 60_000);
@@ -366,7 +376,7 @@ describe('AgentScheduleSweeper — stale runs are reset by a guarded statement (
       (w.agentKey === undefined || r.agentKey === w.agentKey) &&
       (w.status === undefined || (typeof w.status === 'string' ? r.status === w.status : w.status.in.includes(r.status))) &&
       (w.updatedAt === undefined || r.updatedAt < w.updatedAt.lt) &&
-      (w.attempt === undefined || r.attempt < w.attempt.lt);
+      (w.attempt === undefined || (typeof w.attempt === 'number' ? r.attempt === w.attempt : r.attempt < w.attempt.lt));
     const write = (hit: Run[], data: Record<string, unknown>) => {
       for (const r of hit) {
         const { attempt, ...rest } = data as { attempt?: { increment: number } };
@@ -375,6 +385,7 @@ describe('AgentScheduleSweeper — stale runs are reset by a guarded statement (
       return hit.length;
     };
     const prisma = {
+      agentRunStep: { create: vi.fn() },
       $executeRaw: async () => 1,
       agentRun: {
         findMany: vi.fn(async ({ where }: { where: Where }) => runs.filter((r) => matches(r, where)).map((r) => ({ ...r }))),
@@ -401,10 +412,11 @@ describe('AgentScheduleSweeper — stale runs are reset by a guarded statement (
       onCommit: vi.fn((fn: () => Promise<unknown>) => void fn()),
     };
     const producer = { enqueue: vi.fn(async () => undefined), enqueueRetry: vi.fn(async () => undefined) };
-    const sweeper = new AgentScheduleSweeper(prisma as never, producer as never, { get: () => true } as never);
+    const events = { publish: vi.fn() };
+    const sweeper = new AgentScheduleSweeper(prisma as never, producer as never, { get: () => true } as never, events as never);
     sweeper.onModuleInit();
     sweeper.onModuleDestroy();
-    return { sweeper, producer, runs };
+    return { sweeper, producer, runs, events, prisma };
   }
 
   it('leaves a run that finished between the stale read and the reset finished, and enqueues nothing', async () => {
@@ -444,10 +456,14 @@ describe('AgentScheduleSweeper — stale runs are reset by a guarded statement (
       scheduleOwner: '00000000-0000-4000-8000-000000000001',
       lastRunAt: new Date(Date.now() - 2 * 60 * 60_000),
     };
-    const { sweeper, producer, runs } = sweeperWith([run], { agents: [agent] });
+    const { sweeper, producer, runs, events, prisma } = sweeperWith([run], { agents: [agent] });
     await sweeper.sweep();
     expect(run).toMatchObject({ status: 'failed', stage: null, error: expect.stringContaining('attempts') });
     expect(producer.enqueueRetry).not.toHaveBeenCalled();
+    expect(prisma.agentRunStep.create).toHaveBeenCalledWith({
+      data: { workspaceId: 'ws', runId: 'dead', attempt: AGENT_MAX_ATTEMPTS, kind: 'exhausted' },
+    });
+    expect(events.publish).toHaveBeenCalledExactlyOnceWith({ type: 'agent.run.failed', workspaceId: 'ws', subjectId: 'dead' });
     const next = runs.find((r) => r.id !== 'dead');
     expect(next).toMatchObject({ agentKey: 'reviewer', status: 'pending', trigger: 'schedule' });
     expect(producer.enqueue).toHaveBeenCalledExactlyOnceWith(next!.id);

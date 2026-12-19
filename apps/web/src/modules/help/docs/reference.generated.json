@@ -354,7 +354,7 @@
       "method": "GET",
       "path": "/v1/ai/agents/runs/{id}",
       "tag": "ai",
-      "summary": "One run, with its findings",
+      "summary": "One run, optionally with visible findings",
       "role": "viewer",
       "source": "query",
       "public": false,

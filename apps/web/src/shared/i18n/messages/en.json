@@ -3088,7 +3088,6 @@
       "subtitle": "Background runs. An agent proposes; nothing it finds changes a page.",
       "emptyTitle": "No runs yet",
       "emptyBody": "Start one from the Agents tab, or give an agent a schedule.",
-      "noSummary": "No summary.",
       "queuedBehind": "Waiting for {agent} to finish working on the same item.",
       "findings": "no findings | {count} finding | {count} findings",
       "status": {
@@ -3162,7 +3161,6 @@
       "page": {
         "started": "Started {when}",
         "queued": "Queued {when}",
-        "took": "took {duration}",
         "tokens": "{n} tokens | {n} token | {n} tokens",
         "subjectPage": "The page",
         "subjectMergeRequest": "The merge request",
@@ -3175,14 +3173,31 @@
         "stepsEmptyLive": "No steps yet. They appear here as the run works.",
         "stepsEmpty": "This run logged no steps.",
         "loadMore": "Load more steps",
-        "output": "Output",
-        "error": "Error",
         "failed": "failed",
         "kind": {
           "model": "Model call",
           "tool": "Tool",
-          "warning": "Warning"
-        }
+          "warning": "Warning",
+          "claimed": "Attempt started",
+          "requeued": "Worker stopped responding. Run requeued",
+          "exhausted": "Retry limit reached",
+          "succeeded": "Run succeeded",
+          "failed": "Run failed",
+          "cancelled": "Run cancelled",
+          "truncated": "History limit reached. Some steps were not recorded."
+        },
+        "finished": "Finished {when}",
+        "refresh": "Refresh",
+        "attempt": "Attempt {n}",
+        "unavailable": "Could not load the full history.",
+        "partial": "Showing part of the history.",
+        "latest": "Show latest",
+        "last": "Last recorded activity",
+        "ok": "succeeded",
+        "began": "started",
+        "unknown": "outcome unknown",
+        "failures": "Recorded tool failures · {n}",
+        "warnings": "Warnings · {n}"
       }
     },
     "providerNone": "None — assistant disabled",

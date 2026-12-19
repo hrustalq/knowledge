@@ -486,6 +486,7 @@ export const KNOWN_EVENT_TYPES = [
   'workflow-node.materialized',
   'workflow-node.failed',
   'agent.run.started',
+  'agent.run.requeued',
   'agent.run.succeeded',
   'agent.run.failed',
   // A person cancelled the run (#1247). Not notifiable: they did it themselves.

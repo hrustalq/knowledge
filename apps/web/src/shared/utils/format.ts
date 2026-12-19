@@ -19,6 +19,7 @@ const dateFormat = shared.dateFormat
 
 // The formatters both web apps need live in @knowledge/contracts/format (#1239); here they default to the app's locale.
 export const formatDate = (iso: string | Date, locale?: Locale) => shared.formatDate(iso, locale ?? getLocale())
+export const formatTime = (iso: string | Date, locale?: Locale) => shared.formatTime(iso, locale ?? getLocale())
 /** Day + time, for hover titles and audit rows. */
 export const formatDateTime = (iso: string | Date, locale?: Locale) => shared.formatDateTime(iso, locale ?? getLocale())
 /** Day and month, dropping the year when it is the current one. */

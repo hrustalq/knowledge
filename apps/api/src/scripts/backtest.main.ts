@@ -1,3 +1,6 @@
+import type { AgentActivityEvent } from '@knowledge/contracts/observability';
+import { readAgentCase, replayAgentCase } from './agent-replay.js';
+import { agentReport } from './agent-report.js';
 import { parseArgs } from 'node:util';
 import { Module, type INestApplicationContext } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -97,6 +100,7 @@ const bool = { type: 'boolean' } as const;
 const { values } = parseArgs({
   // Strict: an unknown or misspelt flag fails the run instead of being ignored.
   options: {
+    'agent-case': str, compare: str,
     tune: bool, learner: bool, captures: bool, generate: bool, 'export-feedback': bool, report: bool, reembed: bool, verbose: bool,
     workspace: str, limit: str, k: str, as: str, out: str, from: str, to: str, feedback: str, with: str, 'capture-limit': str, 'min-size': str,
   },
@@ -315,6 +319,7 @@ function report(): void {
   const emptySearches: number[] = [];
   const aiCalls: number[] = [];
   let aiFailures = 0;
+  const activity: AgentActivityEvent[] = [];
   const ingestTotal: number[] = [];
   const ingestSteps = new Map<string, number[]>();
   let ingestFailures = 0;
@@ -364,6 +369,9 @@ function report(): void {
           if (Array.isArray(e.results) && e.results.length === 0) emptySearches.push(ms);
           break;
         }
+        case 'agent.activity':
+          activity.push(e as unknown as AgentActivityEvent);
+          break;
         case 'ai.call': {
           aiCalls.push(ms);
           if (e.ok === false) aiFailures += 1;
@@ -419,6 +427,7 @@ function report(): void {
     console.log(summarize('ai.call', aiCalls));
     console.log(`  failed               ${aiFailures}/${aiCalls.length}`);
   }
+  for (const line of agentReport(activity)) console.log(line);
   if (ingestTotal.length) {
     console.log(summarize('ingest total', ingestTotal));
     for (const [step, values] of ingestSteps) console.log(summarize(`  ${step}`, values));
@@ -918,7 +927,19 @@ async function calibrateLearner(): Promise<void> {
   process.exit(0);
 }
 
-if (flag('--tune')) {
+if (flag('--agent-case') || flag('--compare')) {
+  try {
+    const baseline = readAgentCase(option('--agent-case', ''));
+    const candidate = flag('--compare') ? readAgentCase(option('--compare', '')) : undefined;
+    const failure = await replayAgentCase(candidate ?? baseline, candidate ? baseline : undefined);
+    console.log(failure ?? 'Agent replay passed (offline, fixed replies)');
+    if (failure) process.exitCode = 1;
+  } catch {
+    // Parser errors can contain private text. Never print the exception.
+    console.error('Agent replay refused. Check the case, permissions, approval and expiry.');
+    process.exitCode = 1;
+  }
+} else if (flag('--tune')) {
   await tune();
 } else if (flag('--learner')) {
   await calibrateLearner();

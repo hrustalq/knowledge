@@ -375,6 +375,84 @@ in flight per subject, a cooldown, a per-workspace cap). Triggers, recipes,
 learnings and imported repository guidance are written up in
 [49](49-agent-triggers.md).
 
+## Run activity
+
+Choose **Open run** in the launch confirmation or on a collapsed row in
+**Settings → AI → Runs**. The header gives the final outcome. A successful
+run can still have failed tools. **Show latest** follows the step cursors
+without scrolling away from earlier work. A partial page, a failed read and
+an empty history have different states. Active detail refreshes every five
+seconds and on reconnect. **Refresh** also works after settlement.
+
+`GET /v1/ai/agents/runs/:id/steps` returns 200 records at a time in ascending
+ID order. Pass the last `nextCursor` as `cursor`. Usage totals cover all attempts.
+The API numbers attempts from zero. The UI starts at one. Each claim, recovery,
+cancellation and settlement commits with its boundary row. Earlier calls survive
+a retry. The worker assigns local UUIDs to pair starts with outcomes, even when
+reads overlap. A start without an outcome after settlement means unknown.
+Timestamps record writes, so they cannot establish dispatch order. Existing rows
+have null attempt and call IDs. Beyond 2,000 activity records per attempt the
+worker writes one truncation marker and continues counting calls.
+
+List, detail and steps use the same private-run rules on every page. The viewer
+receives only activity metadata. Request `findings=true` on list or detail to
+include findings. A missing or inaccessible cited document hides the entire
+finding. Use `runIndex` for actions since visible positions can shift. Private
+frames go to the creator and carry only invalidation identifiers. Step evidence
+remains in PostgreSQL under the existing run lifecycle.
+
+### Operator measurements
+
+Run `make backtest ARGS="--report"` over a private `LOG_DIR`. With
+`OPS_JSONL_ENABLED`, `ops-agent-<service>-YYYY-MM-DD.jsonl` contains attempt
+boundaries and bounded call measurements, including rejected calls. Join by
+workspace, run, attempt and call ID. The job trace joins model and retrieval
+events. The model start carries the offered schema hash for a tool loop, and
+settlement carries the trusted prompt hash when available. A report can show
+0/2 model failures, 1/1 tool failures and 1/1 successful runs with failed tools.
+Incomplete attempts include missing starts or outcomes, missing settlement,
+and gaps against the worker counters. A wholly missing trace cannot be counted.
+The worker removes agent files in the shared log directory after 30 days.
+Protect other streams separately. Search events can contain private text.
+
+### Offline search cases
+
+Run `make backtest ARGS="--agent-case retention"` for the synthetic control.
+The real search argument check runs against fixed hits. No model, network,
+application database or write tool is available. The only local write for
+a reviewed case is its audit entry. The case checks handling of a scripted
+choice. Conversation resume and model choice evaluation are separate work.
+
+For a reported incident, use an explicitly authorized sanitized snapshot
+or reproduce the problem synthetically. No conversation is exported
+automatically. Obtain the complete values before clipping, preserve argument
+types and missing keys, and replace identities and secrets consistently.
+Use the [version 1 example and schema](../../apps/api/src/scripts/agent-replay.ts)
+for the input, prior turns, instructions, scope, tool schemas, model replies,
+ordered search calls, actual arguments, results with revisions, errors, answer
+and labelled facts and citations. Mark a clipped case `truncated: true`.
+It will fail as incomplete. A null expected query means the validator must
+reject the call with `query is required` and perform zero lookups.
+
+1. Check authorization for this workspace and run, including private ownership.
+   Have a reviewer inspect the sanitized file. Use a dedicated operator account
+   and a private `~/.knowledge-agent-replay/` directory (0700). Keep the
+   following files owner-only (0600) outside the checkout.
+2. Place the snapshot in `<workspaceUUID>-<runUUID>.json` and create an empty
+   `access.jsonl` once. The reader appends the time, local UID, workspace, run
+   and action for requested and accepted access. Preserve the audit file.
+3. Beside the snapshot, place `<workspaceUUID>-<runUUID>.approval.json`
+   with `workspaceId`, `runId`, `reviewer` (UUIDs), `sanitized: true`,
+   `capturedAt` and `expiresAt` (UTC ISO timestamps), and `sha256` of the
+   exact reviewed bytes. Expiry is at most 30 days from capture. The operator
+   account is the trust boundary. The reader checks the local approval record
+   offline. Arrange deletion of the snapshot and approval at expiry.
+4. Run `make backtest ARGS="--agent-case <workspaceUUID>/<runUUID> --compare <workspaceUUID>/<candidateRunUUID>"`
+   with two independently approved snapshots from the builds. The first
+   mismatch exits nonzero without printing case text. For the retention
+   control, `{}` fails with `Call 1 query missing`, a D2 citation fails with
+   `Wrong citation` and “30 days” fails the expected “7 days” fact check.
+
 ## One run per page at a time
 
 Issue #1248. A run about one subject — `doc:<id>`, `mr:<id>`,
@@ -462,7 +540,7 @@ instead of hiding it in module wiring.
 | `DELETE /v1/ai/agents/:key`            | admin  | Custom only; built-ins reset or disable    |
 | `POST /v1/ai/agents/route`             | viewer | Dry-run the router, with rejection reasons |
 | `POST /v1/ai/agents/:key/run`          | editor | Runs as the caller, capped by their role   |
-| `GET /v1/ai/agents/runs` · `/runs/:id` | viewer | Runs and their findings                    |
+| `GET /v1/ai/agents/runs` · `/runs/:id` | viewer | Run activity and optional findings         |
 
 Triggers, recipes, learnings and finding dismissal add routes of their own;
 they are listed in [49 §Routes](49-agent-triggers.md#routes).

@@ -50,7 +50,7 @@ export function useTestSuite(workspaceId: () => string, documentId: () => string
   const failure = computed(() => {
     if (startError.value) return startError.value
     const r = run.value
-    return r && finished(r) && r.status !== 'succeeded' ? (r.error ?? '') : null
+    return r && finished(r) && r.status !== 'succeeded' ? '' : null
   })
 
   async function generate(regenerate = false) {

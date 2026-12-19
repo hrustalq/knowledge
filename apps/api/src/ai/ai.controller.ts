@@ -569,6 +569,7 @@ export class AiController {
   @ApiQuery({ name: 'agentKey', required: false })
   @ApiQuery({ name: 'status', required: false })
   @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'findings', required: false, type: Boolean })
   @ApiOperation({ summary: 'Background agent runs, newest first' })
   listAgentRuns(
     @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
@@ -576,21 +577,24 @@ export class AiController {
     @Query('status') status?: string,
     @Query('cursor') cursor?: string,
     @CurrentPrincipal() principal?: Principal,
+    @Query('findings') findings?: string,
   ): Promise<ListAgentRunsResponse> {
-    return this.runs.list(workspaceId, { agentKey, status, cursor }, principal!);
+    return this.runs.list(workspaceId, { agentKey, status, cursor, findings: findings === 'true' }, principal!);
   }
 
   @Get('agents/runs/:id')
   @Returns('AgentRunSummary')
   @Access('viewer', 'query')
   @ApiQuery({ name: 'workspaceId', required: true })
-  @ApiOperation({ summary: 'One run, with its findings' })
+  @ApiQuery({ name: 'findings', required: false, type: Boolean })
+  @ApiOperation({ summary: 'One run, optionally with visible findings' })
   getAgentRun(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
     @CurrentPrincipal() principal: Principal,
+    @Query('findings') findings?: string,
   ): Promise<AgentRunSummary> {
-    return this.runs.get(workspaceId, id, principal);
+    return this.runs.get(workspaceId, id, principal, findings === 'true');
   }
 
   // The run page's step log (#1247), live over `agent.run.step`.

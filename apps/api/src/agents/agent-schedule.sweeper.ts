@@ -6,6 +6,9 @@ import { withSubjectLock } from '../common/subject-lock.js';
 import type { Env } from '../config/env.js';
 import { asLocale } from '../i18n/locale.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { runFrameAddress } from '../ai/run-privacy.js';
+import { EventsPublisher } from '../events/events.publisher.js';
+import { transitionRun } from './run-activity.js';
 import { AgentProducer } from './agent.producer.js';
 import { AGENT_MAX_ATTEMPTS, agentRunLockKey } from './agent.constants.js';
 import { scheduleOf } from './agent-schedule.js';
@@ -49,6 +52,7 @@ export class AgentScheduleSweeper implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly producer: AgentProducer,
     private readonly config: ConfigService<Env, true>,
+    private readonly events: EventsPublisher,
   ) {}
 
   onModuleInit(): void {
@@ -75,21 +79,29 @@ export class AgentScheduleSweeper implements OnModuleInit, OnModuleDestroy {
    * in-flight guard and its `AGENT_TRIGGER_MAX_ACTIVE` slot (#809).
    */
   private async requeueStuck(): Promise<void> {
-    await requeueStale({
+    const { failed } = await requeueStale({
       staleField: 'updatedAt',
       staleMs: STALE_RUN_MS,
       maxAttempts: AGENT_MAX_ATTEMPTS,
-      find: (where) => this.prisma.agentRun.findMany({ where, select: { id: true, attempt: true }, take: BATCH }),
+      find: (where) => this.prisma.agentRun.findMany({ where, select: { id: true, attempt: true, workspaceId: true, subjectKey: true, createdBy: true }, take: BATCH }),
       attemptOf: (run) => run.attempt,
-      requeue: (where) => this.prisma.agentRun.updateMany({ where, data: { status: 'pending', attempt: { increment: 1 } } }),
-      fail: (where) =>
-        this.prisma.agentRun.updateMany({
+      requeue: (where, run) => transitionRun(this.prisma, run, 'requeued', {
+        where, data: { status: 'pending', attempt: { increment: 1 }, startedAt: null, stage: null, progress: 0, warnings: [] },
+      }),
+      fail: (where, run) =>
+        transitionRun(this.prisma, run, 'exhausted', {
           where,
           data: { status: 'failed', error: staleFailure(AGENT_MAX_ATTEMPTS + 1), stage: null, finishedAt: new Date() },
         }),
       // A retry needs a fresh jobId: the kept failed job blocks reuse.
-      enqueue: (run) => this.producer.enqueueRetry(run.id, run.attempt + 1),
+      enqueue: async (run) => {
+        await this.events.publish({ type: 'agent.run.requeued', workspaceId: run.workspaceId, subjectId: run.id, ...runFrameAddress(run) });
+        await this.producer.enqueueRetry(run.id, run.attempt + 1);
+      },
     });
+    for (const run of failed) {
+      await this.events.publish({ type: 'agent.run.failed', workspaceId: run.workspaceId, subjectId: run.id, ...runFrameAddress(run) });
+    }
   }
 
   /**

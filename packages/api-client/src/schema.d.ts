@@ -3709,7 +3709,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One run, with its findings */
+        /** One run, optionally with visible findings */
         get: operations["AiController_getAgentRun"];
         put?: never;
         post?: never;
@@ -14194,6 +14194,7 @@ export interface components {
         /** @enum {string} */
         AgentCapability: "tools" | "vision" | "json";
         AgentFinding: {
+            runIndex?: number;
             kind: components["schemas"]["AgentFindingKind"];
             /** @enum {string} */
             severity: "info" | "warning" | "error";
@@ -14364,98 +14365,21 @@ export interface components {
                 reason: string;
             }[];
         };
-        AgentRunComponent: {
-            name: string;
-            paths: string[];
-            symbols?: string[];
-            projectId?: string;
-            parentId?: string;
-        };
-        AgentRunEvent: {
-            type: components["schemas"]["AgentTriggerEvent"];
-            source: string;
-            subjectId?: string;
-            documentId?: string;
-            revisionId?: string;
-            deliveryId?: string;
-            signed?: string;
-            threadId?: string;
-        };
-        AgentRunInput: {
-            note?: string;
-            connectorId?: string;
-            documentIds?: string[];
-            pullRequest?: components["schemas"]["AgentRunPullRequest"];
-            issueId?: string;
-            apiSpecDocumentId?: string;
-            apiTestSuite?: {
-                documentId: string;
-                entityKey: string;
-                revisionId: string;
-            };
-            apiFixtureRanking?: {
-                documentId: string;
-                entityKey: string;
-                candidatesHash: string;
-            };
-            memo?: {
-                memoId: string;
-            };
-            noteAudit?: {
-                noteId: string;
-                projectIds?: string[] | null;
-            };
-            coverage?: {
-                windowDays: number;
-            };
-            publishedAt?: string;
-            mergedAt?: string;
-            outdatedAt?: string;
-            event?: components["schemas"]["AgentRunEvent"];
-            payload?: string;
-            component?: components["schemas"]["AgentRunComponent"];
-            lint?: components["schemas"]["AgentRunLint"];
-            sourceChange?: components["schemas"]["AgentRunSourceChange"];
-        };
-        AgentRunLint: {
-            mergeRequestId: string;
-            headRevisionId: string;
-            checkId: string;
-        };
-        AgentRunPullRequest: {
-            number: number;
-            title: string;
-            url: string;
-            headSha: string;
-            headRef: string | null;
-            baseRef: string | null;
-            author: string | null;
-        };
-        AgentRunSourceChange: {
-            documentId: string;
-            fromRevisionId: string;
-            toRevisionId: string;
-            flagged?: string[];
-        };
         /** @enum {string} */
         AgentRunStatus: "pending" | "running" | "succeeded" | "failed" | "cancelled";
         AgentRunStep: {
             id: string;
             kind: components["schemas"]["AgentRunStepKind"];
+            attempt: number | null;
+            callId: string | null;
             name: string | null;
-            args: string | null;
-            output: string | null;
-            sources: {
-                documentId: string;
-                title: string;
-            }[];
-            ok: boolean;
+            ok: boolean | null;
             tokens: number | null;
             durationMs: number | null;
             createdAt: string;
         };
         /** @enum {string} */
-        AgentRunStepKind: "model" | "tool" | "warning";
+        AgentRunStepKind: "model" | "tool" | "warning" | "model-start" | "tool-start" | "claimed" | "requeued" | "exhausted" | "succeeded" | "failed" | "cancelled" | "truncated";
         AgentRunSummary: {
             id: string;
             workspaceId: string;
@@ -14466,19 +14390,18 @@ export interface components {
             subjectKey: string | null;
             status: components["schemas"]["AgentRunStatus"];
             createdBy: string;
-            input: components["schemas"]["AgentRunInput"] | null;
-            summary: string | null;
+            attempt: number;
+            componentDraft: boolean;
+            published: boolean;
             findings: components["schemas"]["AgentFinding"][];
             findingCount: number;
             queuedBehind: {
                 runId: string;
                 agentName: string;
             } | null;
-            error: string | null;
             stage: string | null;
             progress: number | null;
-            warnings: string[];
-            model: string | null;
+            warningCount: number;
             startedAt: string | null;
             finishedAt: string | null;
             createdAt: string;
@@ -34242,6 +34165,7 @@ export interface operations {
                 agentKey?: string;
                 status?: string;
                 cursor?: string;
+                findings?: boolean;
             };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
@@ -34284,6 +34208,7 @@ export interface operations {
         parameters: {
             query: {
                 workspaceId: string;
+                findings?: boolean;
             };
             header?: {
                 /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */

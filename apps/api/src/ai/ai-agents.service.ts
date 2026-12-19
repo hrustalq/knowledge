@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, type AgentRun, type AiAgent } from '@prisma/client';
+import { Prisma, type AgentRun, type AgentRunStep as StoredStep, type AiAgent } from '@prisma/client';
 import {
+  AGENT_RUN_STAGES,
+  AGENT_RUN_STEP_KINDS,
   ASSISTANT_TOOL_NAMES,
   BUILT_IN_AGENT_KEYS,
   LEARNING_TARGETS,
@@ -12,7 +14,6 @@ import {
   type AgentRunInput,
   type AgentRunStatus,
   type AgentRunStep,
-  type AgentRunStepKind,
   type AgentRunSummary,
   type AgentRunTrigger,
   type CostCurrency,
@@ -24,7 +25,9 @@ import {
   RUNNABLE_AGENTS,
 } from '@knowledge/contracts';
 import { definedProperties } from '@knowledge/utils/defined-properties';
-import { stringArray } from '@knowledge/utils/string-array';
+import { PermissionService } from '../permissions/permission.service.js';
+import { visibilityWhere } from '../permissions/access-scope.js';
+import { publicOperation, transitionRun } from '../agents/run-activity.js';
 import { mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
@@ -381,6 +384,7 @@ export class AgentRunsService {
     private readonly usage: AiUsageService,
     private readonly producer: AgentProducer,
     private readonly events: EventsPublisher,
+    private readonly permissions: PermissionService,
   ) {}
 
   async start(
@@ -508,7 +512,7 @@ export class AgentRunsService {
   /** `principal`: a memo's analysis is listed for its uploader only (#1089, `privateRunWhere`). */
   async list(
     workspaceId: string,
-    opts: { agentKey?: string; status?: string; cursor?: string },
+    opts: { agentKey?: string; status?: string; cursor?: string; findings?: boolean },
     principal: Principal,
   ): Promise<ListAgentRunsResponse> {
     const where = {
@@ -519,7 +523,7 @@ export class AgentRunsService {
     };
     const rows = await this.prisma.agentRun.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: RUNS_PAGE + 1,
       ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
     });
@@ -544,17 +548,58 @@ export class AgentRunsService {
 
     const names = new Map((await this.registry.list(workspaceId)).map((a) => [a.key, a.name]));
     const behind = await this.blockers(workspaceId, page, principal, names);
+    const summaries = page.map((run) => toRunSummary(run, names.get(run.agentKey) ?? run.agentKey, behind));
+    await this.restrictCitations(workspaceId, principal, page, summaries, opts.findings);
     return {
-      runs: page.map((run) => toRunSummary(run, names.get(run.agentKey) ?? run.agentKey, behind)),
+      runs: summaries,
       nextCursor: rows.length > RUNS_PAGE ? page[page.length - 1].id : null,
       counts,
     };
   }
 
-  async get(workspaceId: string, id: string, principal: Principal): Promise<AgentRunSummary> {
+  async get(workspaceId: string, id: string, principal: Principal, findings = false): Promise<AgentRunSummary> {
     const run = await this.readable(workspaceId, id, principal);
     const agent = await this.registry.resolve(workspaceId, run.agentKey).catch(() => null);
-    return toRunSummary(run, agent?.name ?? run.agentKey, await this.blockers(workspaceId, [run], principal));
+    const summary = toRunSummary(run, agent?.name ?? run.agentKey, await this.blockers(workspaceId, [run], principal));
+    await this.restrictCitations(workspaceId, principal, [run], [summary], findings);
+    return summary;
+  }
+
+  /** A finding can paraphrase a page. Hide the whole finding if any citation is inaccessible.
+   * Keep the original index so an action never targets its newly adjacent neighbour. */
+  private async restrictCitations(
+    workspaceId: string, principal: Principal, runs: AgentRun[], summaries: AgentRunSummary[], include = false,
+  ) {
+    const findings = runs.map((r) => include && Array.isArray(r.findings) ? r.findings as unknown as AgentFinding[] : []);
+    const ids = new Set(findings.flat().flatMap((f) => f.documentIds));
+    const requests = summaries.flatMap(r => r.subjectKey?.startsWith('mr:') ? [r.subjectKey.slice(3)] : []);
+    for (const r of summaries) if (r.subjectKey?.startsWith('doc:')) ids.add(r.subjectKey.slice(4));
+    const visible = new Set<string>();
+    const visibleRequests = new Set<string>();
+    if (ids.size || requests.length) {
+      const scope = await this.permissions.scopeFor(principal, workspaceId);
+      const document = { workspaceId, AND: [visibilityWhere(scope)] };
+      if (ids.size) {
+        const pages = await this.prisma.document.findMany({
+          where: { ...document, id: { in: [...ids] } }, select: { id: true },
+        });
+        for (const page of pages) visible.add(page.id);
+      }
+      if (requests.length) {
+        const rows = await this.prisma.mergeRequest.findMany({
+          where: { id: { in: requests }, document }, select: { id: true },
+        });
+        for (const row of rows) visibleRequests.add(row.id);
+      }
+    }
+    for (const [i, summary] of summaries.entries()) {
+      if (summary.subjectKey?.startsWith('doc:') && !visible.has(summary.subjectKey.slice(4))) summary.subjectKey = null;
+      if (summary.subjectKey?.startsWith('mr:') && !visibleRequests.has(summary.subjectKey.slice(3))) summary.subjectKey = null;
+      if (!include) continue;
+      summary.findings = findings[i].flatMap((f, runIndex) =>
+        f.documentIds.every((id) => visible.has(id)) ? [{ ...f, runIndex }] : []);
+      summary.findingCount = summary.findings.length;
+    }
   }
 
   /**
@@ -604,7 +649,7 @@ export class AgentRunsService {
    */
   async cancel(workspaceId: string, id: string, principal: Principal): Promise<AgentRunSummary> {
     const run = await this.readable(workspaceId, id, principal);
-    const cancelled = await this.prisma.agentRun.updateMany({
+    const cancelled = await transitionRun(this.prisma, run, 'cancelled', {
       where: { id, status: { in: ['pending', 'running'] } },
       data: { status: 'cancelled', stage: null, finishedAt: new Date() },
     });
@@ -651,26 +696,15 @@ export class AgentRunsService {
   }
 }
 
-function toStep(row: {
-  id: bigint;
-  kind: string;
-  name: string | null;
-  args: string | null;
-  output: string | null;
-  sources: Prisma.JsonValue;
-  ok: boolean;
-  tokens: number | null;
-  durationMs: number | null;
-  createdAt: Date;
-}): AgentRunStep {
+function toStep(row: StoredStep): AgentRunStep {
+  const kind = AGENT_RUN_STEP_KINDS.find((k) => k === row.kind) ?? 'warning';
   return {
     id: row.id.toString(),
-    kind: row.kind as AgentRunStepKind,
-    name: row.name,
-    args: row.args,
-    output: row.output,
-    sources: Array.isArray(row.sources) ? (row.sources as AgentRunStep['sources']) : [],
-    ok: row.ok,
+    kind,
+    attempt: row.attempt,
+    callId: row.callId,
+    name: publicOperation(kind, row.name),
+    ok: kind === 'model' || kind === 'tool' ? row.ok : null,
     tokens: row.tokens,
     durationMs: row.durationMs,
     createdAt: row.createdAt.toISOString(),
@@ -682,7 +716,7 @@ function toRunSummary(
   agentName: string,
   behind: Map<string, AgentRunSummary['queuedBehind']> = new Map(),
 ): AgentRunSummary {
-  const findings = Array.isArray(run.findings) ? (run.findings as unknown as AgentFinding[]) : [];
+  const input = run.input as AgentRunInput | null;
   return {
     id: run.id,
     workspaceId: run.workspaceId,
@@ -690,24 +724,18 @@ function toRunSummary(
     agentName,
     trigger: run.trigger as AgentRunTrigger,
     triggerId: run.triggerId,
-    subjectKey: run.subjectKey,
+    subjectKey: run.subjectKey && /^(doc|mr):/.test(run.subjectKey) ? run.subjectKey : null,
     status: run.status as AgentRunStatus,
     createdBy: run.createdBy,
-    input: run.input && typeof run.input === 'object' ? (run.input as AgentRunInput) : null,
-    summary: run.summary,
-    findings,
-    findingCount: findings.length,
+    attempt: run.attempt,
+    componentDraft: !!input?.component,
+    published: !!input?.publishedAt,
+    findings: [],
+    findingCount: Array.isArray(run.findings) ? run.findings.length : 0,
     queuedBehind: (run.status === 'pending' && run.subjectKey && behind.get(run.subjectKey)) || null,
-    error: run.error,
-    // Progress as the run wrote it (docs/features/29). `stage` is free text from
-    // the executor rather than a closed enum, so the web renders it through
-    // `labelFor` and falls back to the raw value — the documents.category rule.
-    stage: run.stage,
+    stage: AGENT_RUN_STAGES.find((stage) => stage === run.stage) ?? null,
     progress: run.progress,
-    warnings: Array.isArray(run.warnings)
-      ? stringArray((run.warnings as unknown[]))
-      : [],
-    model: run.model,
+    warningCount: Array.isArray(run.warnings) ? run.warnings.length : 0,
     startedAt: run.startedAt?.toISOString() ?? null,
     finishedAt: run.finishedAt?.toISOString() ?? null,
     createdAt: run.createdAt.toISOString(),

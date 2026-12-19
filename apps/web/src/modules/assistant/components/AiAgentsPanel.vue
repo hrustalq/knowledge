@@ -3,6 +3,7 @@ import { AgentIcon } from '@/entities/person'
 // Agents (docs/features/20): the named actors behind every AI call site. The
 // built-in roster always exists, so this panel never has an empty state — what
 // it has instead is the distinction between a shipped default and an override.
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -58,6 +59,7 @@ import { modelOffKey } from '@/modules/assistant/model/provider-rows'
 import AgentRecipesDialog from './AgentRecipesDialog.vue'
 
 const { t } = useI18n()
+const router = useRouter()
 
 defineProps<{ canManage: boolean }>()
 
@@ -329,11 +331,13 @@ async function runNow(agent: AiAgentSummary) {
 
 async function start(agent: AiAgentSummary, connectorId?: string) {
   try {
-    await runAgent.mutateAsync({
+    const run = await runAgent.mutateAsync({
       path: { key: agent.key },
       body: { workspaceId, ...(connectorId ? { connectorId } : {}) },
     })
-    toast.success(t('ai.agents.runStarted', { name: agent.name }))
+    toast.success(t('ai.agents.runStarted', { name: agent.name }), {
+      action: { label: t('ai.runs.openRun'), onClick: () => router.push(`/agents/runs/${run.id}`) },
+    })
     runOpen.value = false
   } catch (e) {
     // The server owns the refusals a client cannot check for itself — a run

@@ -51,6 +51,7 @@ function movePage(direction: 1 | -1) {
 <template>
   <ComboboxRoot
     ref="combobox"
+    class="min-w-0 max-w-20 @sm:max-w-28 @xl:max-w-48"
     :model-value="modelValue"
     :disabled="disabled"
     :reset-search-term-on-select="false"
@@ -65,7 +66,7 @@ function movePage(direction: 1 | -1) {
           variant="ghost"
           size="sm"
           type="button"
-          class="max-w-20 gap-1 px-2 text-xs @sm:max-w-28 @xl:max-w-48"
+          class="max-w-full gap-1 px-2 text-xs"
           :disabled="disabled"
           @keydown.down.up.prevent="toggle"
         >

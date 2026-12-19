@@ -383,7 +383,7 @@ defineExpose({ scrollToEnd })
     <div
       ref="scrollEl"
       :aria-busy="loading || assistant.view.olderLoading"
-      class="quiet-scroll h-full overflow-y-auto overscroll-contain"
+      class="chat-transcript quiet-scroll h-full overflow-x-hidden overflow-y-auto overscroll-contain wrap-anywhere"
       :class="{ 'flex flex-col-reverse': !virtual && rows.length > 0 }"
       @scroll.passive="onScroll"
       @wheel.passive="onWheel"
@@ -545,3 +545,22 @@ defineExpose({ scrollToEnd })
     </Transition>
   </div>
 </template>
+
+<style scoped>
+/* Wide tables keep their own horizontal scroller and natural column widths. */
+.chat-transcript :deep(.kn-table-scroll) {
+  overflow-wrap: normal;
+}
+
+/* Both live and saved answers can be narrower than the desktop viewport. */
+.chat-transcript :deep(.markdown-body a[data-kn-mention]) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  align-items: flex-start;
+}
+
+.chat-transcript :deep(.markdown-body a[data-kn-mention])::before {
+  margin-top: 0.325em;
+}
+</style>

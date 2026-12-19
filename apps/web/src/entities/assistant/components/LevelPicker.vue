@@ -62,7 +62,7 @@ defineExpose({ turnLevel: () => (levels.value.length ? (current.value?.key ?? nu
         :aria-label="t('chat.level.label', { name: current?.name ?? t('chat.level.none') })"
       >
         <Layers class="size-3.5" aria-hidden="true" />
-        <span class="hidden max-w-28 truncate @xl:block">{{ current?.name ?? t('chat.level.none') }}</span>
+        <span class="hidden max-w-28 truncate @5xl:block">{{ current?.name ?? t('chat.level.none') }}</span>
       </Button>
     </template>
 

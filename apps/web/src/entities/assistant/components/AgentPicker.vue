@@ -70,7 +70,7 @@ function pick(key: string) {
   >
     <template #trigger>
       <Bot class="size-4" :class="{ 'text-primary': selected }" aria-hidden="true" />
-      <span class="hidden max-w-28 truncate @xl:block">{{ label }}</span>
+      <span class="hidden max-w-28 truncate @3xl:block">{{ label }}</span>
     </template>
     <ComboboxItem
       v-for="option in options"

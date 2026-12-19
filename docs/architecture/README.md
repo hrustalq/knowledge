@@ -42,6 +42,7 @@ applies everywhere, the manual states it and this directory holds the full versi
 | 15  | [Infrastructure requirements](15-infrastructure-requirements.md) | Workload inventory, scaffold vs serve, sizing from the manifests, external dependencies, operations |
 | 16  | [Assistant and agent diagnostics](16-assistant-diagnostics.md) | Replaying a failed tool and a resumed chat, gaps in traces and usage, proposed outcome record |
 | 17  | [Following one agent run](17-agent-run-activity.md) | Finding a run, reading live and saved steps, retry gaps and what viewers may see |
+| 18  | [Optional reasoning in chat](18-reasoning-summaries.md) | Provider capabilities, per-reply controls, streamed summaries and what survives a reconnect |
 
 Two reference documents sit beside the layer docs, outside their numbering:
 

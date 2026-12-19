@@ -12,7 +12,7 @@ export function registerGraphTools(ctx: McpToolContext): void {
     'knowledge_get_workspace_graph',
     {
       description:
-        'The whole workspace (or one project) as a single relation graph: every document as a node, every entity it references, and the typed edges between them with provenance. Use this for an overview of how a knowledge base hangs together — or to find orphan pages, which appear with degree 0. For one page\'s neighbourhood use knowledge_find_relations instead.',
+        'The whole workspace (or one project) as a single relation graph: every document as a node, every entity it references, and the typed edges between them with provenance. Current reads also include directed pageLinks. Degree counts returned edges only. When truncated, a zero degree may mean links were omitted. For one page\'s neighbourhood use knowledge_find_relations instead.',
       inputSchema: {
         workspaceId: z.string().uuid(),
         projectId: z.string().uuid().optional().describe('Restrict the graph to one project'),

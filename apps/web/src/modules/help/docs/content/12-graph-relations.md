@@ -17,6 +17,20 @@ addressed as `doc:<id>`. Entities are plain keys like `service:identity` or
 `queue:orders`. There is no direct document-to-document edge, which is why one "entity
 hop" is two hops in a traversal: page → entity → page.
 
+## Reading the Documents graph
+
+The Documents view groups pages by links in the current default branch.
+Arrows show which page links to which. Two arrowheads mean the pages link
+to each other. Switch on **Shared entities** to include pages that mention
+the same subject. A dashed line means only that the pages share an entity.
+For example, one page can describe Billing while another depends on Billing.
+
+Hover or tap a line to see all the reasons for it, or use **Connections** to
+select a page with the keyboard. Press Escape to dismiss the details. Switch
+to **Entities** to explore the semantic graph. Historical views omit current
+page links. If a partial graph warning appears, narrow the project scope
+before concluding a page has no links.
+
 ## Entity types and relation types
 
 An entity's **type** is the part of its key before the first colon: `service:identity` is

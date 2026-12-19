@@ -195,13 +195,13 @@ watch(
  * the event bus; a past point is its own read, never cached in the store.
  */
 const graphTime = useGraphTime({
-  now: () => (store.graph ? { nodes: toGraphNodes(store.graph.nodes), edges: store.graph.edges } : null),
+  now: () => (store.graph ? { nodes: toGraphNodes(store.graph.nodes), edges: store.graph.edges, pageLinks: store.graph.pageLinks, truncated: store.graph.truncated } : null),
   fetchAt: async (asOf) => {
     const projectId = getProjectId()
     const res = await fetchApi(queryClient, '/v1/documents/graph', {
       query: { workspaceId: getWorkspaceId(), ...definedProperties({ projectId: projectId || undefined }), asOf },
     })
-    return { pair: { nodes: toGraphNodes(res.nodes), edges: res.edges }, resolvedAsOf: res.resolvedAsOf }
+    return { pair: { nodes: toGraphNodes(res.nodes), edges: res.edges, truncated: res.truncated }, resolvedAsOf: res.resolvedAsOf }
   },
   scopeQuery: () => {
     const projectId = getProjectId()
@@ -212,15 +212,14 @@ const graphTime = useGraphTime({
 watch(
   [view, () => projects.activeId, () => scopeReady.value],
   ([v], [, prevProject]) => {
-    if (v !== 'graph' || !scopeReady.value) return
-    void graphTime.loadTimeline()
     if (prevProject !== undefined && prevProject !== projects.activeId) graphTime.refresh()
+    if (v === 'graph' && scopeReady.value) void graphTime.loadTimeline()
   },
 )
 
 const graphNodes = computed(() => graphTime.display.value?.nodes ?? [])
 const graphEdges = computed(() => graphTime.display.value?.edges ?? [])
-const hasEntities = computed(() => graphNodes.value.some((n) => n.kind === 'entity'))
+const pageLinks = computed(() => graphTime.display.value?.pageLinks ?? [])
 
 const isEmpty = computed(() => store.treeLoaded && store.tree.length === 0)
 
@@ -388,8 +387,8 @@ watch(virtualRows, (rows) => {
             :loading="!(store.graphLoaded && store.graph)"
             :nodes="graphNodes"
             :edges="graphEdges"
-            :truncated="store.graph?.truncated ?? false"
-            :show-entity-controls="hasEntities"
+            :page-links="pageLinks"
+            :truncated="graphTime.display.value?.truncated ?? false"
             :time="graphTime"
             storage-key="kn_graph_opts_workspace"
           />

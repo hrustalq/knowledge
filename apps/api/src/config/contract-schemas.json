@@ -34098,6 +34098,24 @@
           "$ref": "#/components/schemas/DocumentGraphEdge"
         }
       },
+      "pageLinks": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ]
+        }
+      },
       "truncated": {
         "type": "boolean"
       },
@@ -34110,6 +34128,7 @@
       "projectId",
       "nodes",
       "edges",
+      "pageLinks",
       "truncated"
     ]
   },

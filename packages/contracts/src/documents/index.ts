@@ -735,13 +735,17 @@ export interface WorkspaceGraphNode {
   /** Documents only: the community the page belongs to, when the atlas has built them (#81). */
   community?: string;
 }
+export const WORKSPACE_GRAPH_MAX_EDGES = 4000;
+
 export interface WorkspaceGraphResponse {
   workspaceId: string;
   /** null when the graph spans the whole workspace (no projectId filter). */
   projectId: string | null;
   nodes: WorkspaceGraphNode[];
   edges: DocumentGraphEdge[];
-  /** True when the workspace holds more edges than the render cap allows. */
+  /** Current default-branch links, one per direction regardless of anchors. Empty on historical reads. */
+  pageLinks: { from: string; to: string }[];
+  /** Page links and entity facts together exceeded the 4,000-edge budget. */
   truncated: boolean;
   /** Present when the graph was read as of a point in time (#81). */
   resolvedAsOf?: ResolvedAsOf;

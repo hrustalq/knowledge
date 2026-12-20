@@ -3741,6 +3741,28 @@ export interface ListAgentRunsResponse {
   counts: Record<AgentRunStatus, number>;
 }
 
+/** Workspace activity, with no raw run or step evidence. */
+export interface ActiveAgentRun {
+  id: string;
+  agentName: string | null;
+  subjectTitle: string | null;
+  /** Creation time until the attempt starts. */
+  startedAt: string;
+  status: 'pending' | 'running';
+  queuedBehind: { agentName: string } | null;
+  model: string | null;
+  stage: string | null;
+  action: { kind: AgentRunStepKind; name: string | null; ok: boolean | null } | null;
+}
+
+export const ACTIVE_RUNS_PAGE = 8;
+
+export interface ActiveAgentRunsResponse {
+  total: number;
+  offset: number;
+  runs: ActiveAgentRun[];
+}
+
 /** What one step of a run's log is (#1247). */
 export const AGENT_RUN_STEP_KINDS = [
   'model', 'tool', 'warning', 'model-start', 'tool-start', 'claimed', 'requeued',

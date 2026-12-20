@@ -20852,6 +20852,78 @@
         ]
       }
     },
+    "/v1/ai/agents/runs/active": {
+      "get": {
+        "operationId": "AiController_activeAgentRuns",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveAgentRunsResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Visible active runs across the workspace. Omit offset for just the count.",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/v1/ai/agents/runs/{id}": {
       "get": {
         "operationId": "AiController_getAgentRun",
@@ -64735,6 +64807,115 @@
         "enum": [
           "user",
           "group"
+        ]
+      },
+      "ActiveAgentRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "agentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "subjectTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running"
+            ]
+          },
+          "queuedBehind": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "agentName": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "agentName"
+                ]
+              }
+            ],
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "stage": {
+            "type": "string",
+            "nullable": true
+          },
+          "action": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "$ref": "#/components/schemas/AgentRunStepKind"
+                  },
+                  "name": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "ok": {
+                    "type": "boolean",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name",
+                  "ok"
+                ]
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "agentName",
+          "subjectTitle",
+          "startedAt",
+          "status",
+          "queuedBehind",
+          "model",
+          "stage",
+          "action"
+        ]
+      },
+      "ActiveAgentRunsResponse": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "offset": {
+            "type": "number"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActiveAgentRun"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "offset",
+          "runs"
         ]
       },
       "ActivityCalendarDay": {

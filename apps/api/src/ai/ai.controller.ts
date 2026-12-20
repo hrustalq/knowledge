@@ -16,6 +16,7 @@ import { ParseUuidPipe as ParseUUIDPipe } from '../common/validation.js';
 import { ApiOperation, ApiParam, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AGENT_LEARNING_STATUSES, AGENT_RECIPE_KEYS, UUID_RE } from '@knowledge/contracts';
 import type {
+  ActiveAgentRunsResponse,
   AgentLearningStatus,
   AgentLearningSummary,
   DismissAgentFindingResponse,
@@ -591,6 +592,20 @@ export class AiController {
     @Query('findings') findings?: string,
   ): Promise<ListAgentRunsResponse> {
     return this.runs.list(workspaceId, { agentKey, status, cursor, findings: findings === 'true' }, principal!);
+  }
+
+  @Get('agents/runs/active')
+  @Returns('ActiveAgentRunsResponse')
+  @Access('viewer', 'query')
+  @ApiQuery({ name: 'workspaceId', required: true })
+  @ApiQuery({ name: 'offset', required: false, type: Number })
+  @ApiOperation({ summary: 'Visible active runs across the workspace. Omit offset for just the count.' })
+  activeAgentRuns(
+    @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
+    @CurrentPrincipal() principal: Principal,
+    @Query('offset', new ParseIntPipe({ optional: true })) offset?: number,
+  ): Promise<ActiveAgentRunsResponse> {
+    return this.runs.active(workspaceId, principal, offset);
   }
 
   @Get('agents/runs/:id')

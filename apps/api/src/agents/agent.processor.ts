@@ -92,7 +92,7 @@ export class AgentProcessor extends WorkerHost {
     const take = async () => {
       const claimed = await transitionRun(this.prisma, row, 'claimed', {
         where: { status: 'pending' },
-        data: { status: 'running', startedAt: new Date(), stage: null, progress: 0, warnings: [] },
+        data: { status: 'running', startedAt: new Date(), model: null, promptHash: null, stage: null, progress: 0, warnings: [] },
       });
       return claimed.count === 1;
     };
@@ -127,15 +127,26 @@ export class AgentProcessor extends WorkerHost {
     const stop = new AbortController();
     const counts = { steps: 0, failures: 0, calls: 0, dropped: 0 };
     let written = 0;
+    let activeModel: string | undefined;
     return {
       counts,
       signal: stop.signal,
-      live: async () => {
+      live: async (callModel) => {
         if (stop.signal.aborted) return false;
-        // A failed read is not a cancel: carry on and let the next write decide.
-        const running = await this.prisma.agentRun
-          .count({ where: { id: row.id, status: 'running', attempt: row.attempt } })
-          .catch(() => 1);
+        // Record the actual call's model at the same guarded stop line.
+        // Never infer it from the roster or a previous attempt's final stamp.
+        const where = { id: row.id, status: 'running', attempt: row.attempt };
+        let running: number;
+        try {
+          if (callModel && callModel !== activeModel) {
+            running = (await this.prisma.agentRun.updateMany({ where, data: { model: callModel } })).count;
+            activeModel = callModel;
+          } else {
+            running = await this.prisma.agentRun.count({ where });
+          }
+        } catch {
+          return true; // A failed check is not a cancel. The next guarded step decides.
+        }
         if (running === 0) stop.abort();
         return running > 0;
       },

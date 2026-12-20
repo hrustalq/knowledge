@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, type AgentRun, type AgentRunStep as StoredStep, type AiAgent } from '@prisma/client';
 import {
+  ACTIVE_RUNS_PAGE,
   AGENT_RUN_STAGES,
   AGENT_RUN_STEP_KINDS,
   ASSISTANT_TOOL_NAMES,
@@ -10,6 +11,8 @@ import {
   isPageScopedAgent,
   isValidTimezone,
   resolveAgentMemoryPolicy,
+  type ActiveAgentRun,
+  type ActiveAgentRunsResponse,
   type AgentFinding,
   type AgentRunInput,
   type AgentRunStatus,
@@ -30,6 +33,7 @@ import { PermissionService } from '../permissions/permission.service.js';
 import { LISTED_PAGE } from '../common/listed-page.js';
 import { visibilityWhere, WORKSPACE_AUDIENCE } from '../permissions/access-scope.js';
 import { publicOperation, transitionRun } from '../agents/run-activity.js';
+import { runTitles } from './run-titles.js';
 import { mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
 import { t } from '../i18n/t.js';
@@ -554,6 +558,62 @@ export class AgentRunsService {
     );
   }
 
+  /** The closed topbar pays only for a count. Keep the open page and
+   * its total in the same snapshot as claims, retries and completions. */
+  async active(workspaceId: string, principal: Principal, offset?: number): Promise<ActiveAgentRunsResponse> {
+    const where = { workspaceId, status: { in: ['pending', 'running'] }, ...privateRunWhere(principal) };
+    const count = () => this.prisma.agentRun.count({ where });
+    if (offset === undefined) return { total: await count(), offset: 0, runs: [] };
+    return this.prisma.withTransaction(async () => {
+      const total = await count();
+      if (!total) return { total, offset: 0, runs: [] };
+      const last = Math.floor((total - 1) / ACTIVE_RUNS_PAGE) * ACTIVE_RUNS_PAGE;
+      const skip = Math.min(last, Math.max(0, offset));
+      const page = await this.prisma.agentRun.findMany({
+        where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip, take: ACTIVE_RUNS_PAGE,
+        select: {
+          id: true, subjectKey: true, input: true, agentKey: true, status: true, startedAt: true, createdAt: true,
+          stage: true, model: true, promptHash: true,
+        },
+      });
+      const scope = await this.permissions.scopeFor(principal, workspaceId);
+      const titles = await runTitles(this.prisma, scope, principal, page);
+      const behind = await this.blockers(workspaceId, page, principal);
+      const actions = await this.latestActions(workspaceId, page);
+      const runs = page.map<ActiveAgentRun>((row) => {
+        const status = row.status === 'running' ? 'running' : 'pending';
+        const blocker = status === 'pending' && row.subjectKey && behind.get(row.subjectKey);
+        return {
+          id: row.id, ...titles.get(row.id)!.title, status,
+          queuedBehind: blocker ? { agentName: blocker.agentName } : null,
+          // A final ledger stamp is attribution, not an active call.
+          model: status === 'running' && !row.promptHash ? row.model : null,
+          stage: status === 'running' ? publicStage(row.stage) : null,
+          action: actions.get(row.id) ?? null,
+        };
+      });
+      return { total, offset: skip, runs };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
+  /** One indexed reverse lookup per active attempt in a single round trip.
+   * Neither the first 200 steps nor unbounded evidence enter the API process. */
+  private async latestActions(workspaceId: string, page: Pick<AgentRun, 'id' | 'status'>[]): Promise<Map<string, ActiveAgentRun['action']>> {
+    const ids = page.filter((r) => r.status === 'running').map((r) => r.id);
+    if (!ids.length) return new Map();
+    const rows = await this.prisma.$queryRaw<Pick<StoredStep, 'runId' | 'kind' | 'name' | 'ok'>[]>`
+      SELECT r.id AS "runId", s.kind, s.name, s.ok
+      FROM agent_runs r
+      CROSS JOIN LATERAL (
+        SELECT kind, name, ok FROM agent_run_steps
+        WHERE run_id = r.id AND workspace_id = r.workspace_id AND attempt = r.attempt
+          AND kind IN ('tool-start', 'tool', 'model-start', 'model', 'warning', 'truncated')
+        ORDER BY id DESC LIMIT 1
+      ) s
+      WHERE r.workspace_id = ${workspaceId}::uuid AND r.id = ANY(${ids}::uuid[])`;
+    return new Map(rows.map(row => [row.runId, publicAction(row)]));
+  }
+
   /** `principal`: a memo's analysis is listed for its uploader only (#1089, `privateRunWhere`). */
   async list(
     workspaceId: string,
@@ -726,7 +786,7 @@ export class AgentRunsService {
    */
   private async blockers(
     workspaceId: string,
-    runs: AgentRun[],
+    runs: Pick<AgentRun, 'status' | 'subjectKey'>[],
     principal: Principal,
     names?: Map<string, string>,
   ): Promise<Map<string, AgentRunSummary['queuedBehind']>> {
@@ -736,20 +796,31 @@ export class AgentRunsService {
       where: { workspaceId, status: 'running', subjectKey: { in: subjects }, ...privateRunWhere(principal) },
       select: { id: true, agentKey: true, subjectKey: true },
     });
-    const named = names ?? new Map((await this.registry.list(workspaceId)).map((a) => [a.key, a.name]));
+    if (!running.length) return new Map();
+    const named = names ?? new Map((await this.registry.choices(workspaceId, 'all')).map((a) => [a.key, a.name]));
     return new Map(running.map((r) => [r.subjectKey!, { runId: r.id, agentName: named.get(r.agentKey) ?? r.agentKey }]));
   }
 }
 
-function toStep(row: StoredStep): AgentRunStep {
+function publicStage(value: string | null) {
+  return AGENT_RUN_STAGES.find((stage) => stage === value) ?? null;
+}
+
+function publicAction(row: Pick<StoredStep, 'kind' | 'name' | 'ok'>) {
   const kind = AGENT_RUN_STEP_KINDS.find((k) => k === row.kind) ?? 'warning';
   return {
-    id: row.id.toString(),
     kind,
-    attempt: row.attempt,
-    callId: row.callId,
     name: publicOperation(kind, row.name),
     ok: kind === 'model' || kind === 'tool' ? row.ok : null,
+  };
+}
+
+function toStep(row: StoredStep): AgentRunStep {
+  return {
+    id: row.id.toString(),
+    ...publicAction(row),
+    attempt: row.attempt,
+    callId: row.callId,
     tokens: row.tokens,
     durationMs: row.durationMs,
     createdAt: row.createdAt.toISOString(),
@@ -778,7 +849,7 @@ function toRunSummary(
     findings: [],
     findingCount: Array.isArray(run.findings) ? run.findings.length : 0,
     queuedBehind: (run.status === 'pending' && run.subjectKey && behind.get(run.subjectKey)) || null,
-    stage: AGENT_RUN_STAGES.find((stage) => stage === run.stage) ?? null,
+    stage: publicStage(run.stage),
     progress: run.progress,
     warningCount: Array.isArray(run.warnings) ? run.warnings.length : 0,
     startedAt: run.startedAt?.toISOString() ?? null,

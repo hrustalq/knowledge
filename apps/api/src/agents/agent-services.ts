@@ -250,7 +250,7 @@ export class AgentServices {
         const grounded = await this.withMemoryGrounding(messages);
         const log = currentAgentRun()?.log;
         if (!log) return assistant.chat(call, grounded, opts);
-        if (!(await log.live())) throw new RunStoppedError();
+        if (!(await log.live(call.config.model))) throw new RunStoppedError();
         const model = { name: call.operation, callId: randomUUID(), round: 1 };
         await log.step({ ...model, kind: 'model-start' });
         if (log.signal.aborted) throw new RunStoppedError();
@@ -268,7 +268,7 @@ export class AgentServices {
         const grounded = await this.withMemoryGrounding(messages);
         const log = currentAgentRun()?.log;
         if (!log) return assistant.runWithTools(call, grounded, tools, execute, opts);
-        if (!(await log.live())) throw new RunStoppedError();
+        if (!(await log.live(call.config.model))) throw new RunStoppedError();
         let round = 0;
         let modelId: string | undefined;
         let modelStart = 0;

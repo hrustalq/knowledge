@@ -393,6 +393,20 @@ blocks the request, the dialog keeps the selection and note for a later attempt.
 
 ## Run activity
 
+Open **Active runs across the workspace** beside the notification bell to see
+queued and running agents across projects. The badge counts all visible runs.
+Choose a row to follow that run or **Runs** to browse the full history. While
+open, the list checks for missed updates every 15 seconds.
+
+`GET /v1/ai/agents/runs/active?workspaceId=…` returns the count. Add `offset=0`
+for the first eight runs, newest first. The server applies the same privacy
+rule to the count, rows and blockers. A hidden blocker leaves the run queued.
+When the inbox title resolver cannot name a subject, the row uses the start
+or creation time. The worker clears the model on claim and records the model
+from the actual call context under the attempt guard. Until then the model is
+pending. Only a recognized stage or the current attempt’s latest safe action
+can describe ongoing work.
+
 Choose **Open run** in the launch confirmation or on a collapsed row in
 **Settings → AI → Runs**. The header gives the final outcome. A successful
 run can still have failed tools. **Show latest** follows the step cursors
@@ -611,6 +625,7 @@ instead of hiding it in module wiring.
 | `DELETE /v1/ai/agents/:key`            | admin  | Custom only; built-ins reset or disable    |
 | `POST /v1/ai/agents/route`             | viewer | Dry-run the router, with rejection reasons |
 | `POST /v1/ai/agents/:key/run`          | editor | Runs as the caller, capped by their role   |
+| `GET /v1/ai/agents/runs/active`        | viewer | Workspace count and optional activity page |
 | `GET /v1/ai/agents/runs` · `/runs/:id` | viewer | Run activity and optional findings         |
 
 Triggers, recipes, learnings and finding dismissal add routes of their own;

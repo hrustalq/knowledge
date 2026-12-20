@@ -47,6 +47,8 @@ class FakeObjectStore {
   versioned = true;
   /** Fail the Nth put attempt (1-based) once set, simulating an interrupted write. */
   failPutOnAttempt: number | null = null;
+  /** Every prefix this fake was asked to purge, in call order. */
+  readonly purgeCalls: string[] = [];
   private readonly objects = new Map<string, StoredObjectVersion[]>();
   private nextVersionId = 0;
   private putAttempt = 0;
@@ -81,6 +83,7 @@ class FakeObjectStore {
   }
 
   async purgePrefix(prefix: string): Promise<void> {
+    this.purgeCalls.push(prefix);
     for (const key of [...this.objects.keys()]) {
       if (key.startsWith(prefix)) this.objects.delete(key);
     }
@@ -1093,6 +1096,13 @@ describe('SkillStagingSweeper.runOnce', () => {
       status: 'pending-upload',
       expiresAt: new Date(now.getTime() - 60_000),
     });
+    const noExpiryId = await createJob({
+      targetKind: 'workspace',
+      workspaceId,
+      installationId,
+      status: 'pending-upload',
+      expiresAt: null,
+    });
 
     const stagedFiles = sortedFiles('v1').map((file) => ({
       path: file.path,
@@ -1102,10 +1112,22 @@ describe('SkillStagingSweeper.runOnce', () => {
     await service.stageFiles(workspaceId, installationId, overdueId, stagedFiles);
     await service.stageFiles(workspaceId, installationId, stagedOverdueId, stagedFiles);
     await service.stageFiles(workspaceId, installationId, freshId, stagedFiles);
+    await service.stageFiles(workspaceId, installationId, noExpiryId, stagedFiles);
+    store.purgeCalls.length = 0;
 
     const sweeper = new SkillStagingSweeper(db, store as unknown as StorageService, silentLogger);
     const cancelled = await sweeper.runOnce(now);
     expect(cancelled).toBe(4);
+
+    const purged = [...store.purgeCalls].sort();
+    expect(purged).toEqual(
+      [
+        skillStagingPrefix(workspaceId, installationId, overdueId),
+        skillStagingPrefix(workspaceId, installationId, stagedOverdueId),
+      ].sort(),
+    );
+    expect(store.purgeCalls.some((prefix) => prefix.includes(nullTargetId))).toBe(false);
+    expect(store.purgeCalls.some((prefix) => prefix.includes(noInstallationId))).toBe(false);
 
     const overdueRow = await db.skillImportJob.findUniqueOrThrow({ where: { id: overdueId } });
     expect(overdueRow.status).toBe('cancelled');
@@ -1126,10 +1148,14 @@ describe('SkillStagingSweeper.runOnce', () => {
     const confirmedRow = await db.skillImportJob.findUniqueOrThrow({ where: { id: confirmedId } });
     expect(confirmedRow.status).toBe('confirmed');
     expect(confirmedRow.errorCode).toBeNull();
+    const noExpiryRow = await db.skillImportJob.findUniqueOrThrow({ where: { id: noExpiryId } });
+    expect(noExpiryRow.status).toBe('pending-upload');
+    expect(noExpiryRow.errorCode).toBeNull();
 
     expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, installationId, overdueId)}/`))).toEqual([]);
     expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, installationId, stagedOverdueId)}/`))).toEqual([]);
     expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, installationId, freshId)}/`))).toHaveLength(7);
+    expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, installationId, noExpiryId)}/`))).toHaveLength(7);
     expect(store.keys().filter((key) => key.startsWith(`${versionPrefix}/`))).toHaveLength(7);
 
     expect(await db.skillInstallation.findUnique({ where: { id: installationId } })).not.toBeNull();

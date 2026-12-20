@@ -5832,7 +5832,8 @@ model SkillRevision {
 /// roles (skill_installations_task_roles_check). `active_version_id` must be a
 /// version of this installation (composite FK) and needs `activated_at`
 /// (skill_installations_active_version_check); `activated_at` never decreases
-/// or clears (skill_installations_activation_monotonic trigger).
+/// or clears (skill_installations_activation_monotonic trigger) and the target
+/// tuple itself is immutable (skill_installations_target_immutable trigger).
 model SkillInstallation {
   id              String    @id @default(uuid()) @db.Uuid
   /// SKILL_TARGET_KINDS: 'built-in' | 'workspace' | 'project' | 'personal'.
@@ -5855,6 +5856,15 @@ model SkillInstallation {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
+  /// Prisma relation for skill_installations_active_version_fk. Prisma cannot
+  /// express the column-specific ON DELETE SET NULL ("active_version_id") that
+  /// the migration owns: the spec pins confdeltype and confdelsetcols, and a
+  /// future `prisma migrate diff` must propose no FK change for this table.
+  activeVersion    SkillPackageVersion?    @relation("InstallationActiveVersion", fields: [activeVersionId, id], references: [id, installationId], onDelete: SetNull, onUpdate: Cascade, map: "skill_installations_active_version_fk")
+  versions         SkillPackageVersion[]   @relation("InstallationVersions")
+  importJobs       SkillImportJob[]        @relation("InstallationImportJobs")
+  activationEvents SkillActivationEvent[]  @relation("InstallationActivationEvents")
+
   @@index([workspaceId, targetKind])
   @@map("skill_installations")
 }
@@ -5865,8 +5875,11 @@ model SkillInstallation {
 /// object, and `object_pointers` the server-private map of manifest path →
 /// `{ key, versionId }` (never a client shape). UPDATE is rejected by the
 /// skill_package_versions_immutable trigger; DELETE is allowed so removing the
-/// installation cascades. `(id, installation_id)` is a raw unique index — the
-/// target of the composite FKs that keep cross-install pointers out.
+/// installation cascades. `(id, installation_id)` is the compound unique
+/// (`skill_package_versions_id_installation`) and the target of the composite
+/// FKs that keep cross-install pointers out; the @relation declarations map
+/// every SQL FK by its constraint name so `prisma migrate diff` proposes no
+/// drops (the migration remains the source of the SQL-only rules).
 model SkillPackageVersion {
   id             String   @id @default(uuid()) @db.Uuid
   /// skill_installations.id, ON DELETE CASCADE.
@@ -5881,6 +5894,13 @@ model SkillPackageVersion {
   objectPointers Json     @map("object_pointers")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
+  installation     SkillInstallation      @relation("InstallationVersions", fields: [installationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "skill_package_versions_installation_id_fkey")
+  activeInstallations SkillInstallation[] @relation("InstallationActiveVersion")
+  stagedJobs       SkillImportJob[]       @relation("StagedVersion")
+  activationEvents SkillActivationEvent[] @relation("ActivationVersion")
+  reviewAttempts   SkillReviewAttempt[]   @relation("ReviewVersion")
+
+  @@unique([id, installationId], map: "skill_package_versions_id_installation")
   @@index([installationId])
   @@map("skill_package_versions")
 }
@@ -5889,7 +5909,13 @@ model SkillPackageVersion {
 /// uploads. Same target scope shape and CHECK as skill_installations.
 /// `installation_id` points at the installation (ON DELETE SET NULL) and the
 /// composite FK `(staged_version_id, installation_id)` refuses a staged
-/// version from another installation (MATCH SIMPLE: nulls are fine).
+/// version from another installation. Extra SQL rules pin the scope and
+/// lifecycle: the target-check trigger keeps `target_kind`/`workspace_id`/
+/// `project_id`/`owner_id` equal to the linked installation's tuple (and the
+/// installation tuple itself is immutable), the
+/// skill_import_jobs_staged_version_check refuses a staged version without an
+/// installation, and skill_import_jobs_unlink_staged clears both references
+/// and cancels staged work when the link goes.
 model SkillImportJob {
   id              String    @id @default(uuid()) @db.Uuid
   /// SKILL_TARGET_KINDS; skill_import_jobs_scope_check mirrors installations.
@@ -5914,6 +5940,9 @@ model SkillImportJob {
   expiresAt       DateTime? @map("expires_at") @db.Timestamptz
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  installation  SkillInstallation?  @relation("InstallationImportJobs", fields: [installationId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "skill_import_jobs_installation_id_fkey")
+  stagedVersion SkillPackageVersion? @relation("StagedVersion", fields: [stagedVersionId, installationId], references: [id, installationId], onDelete: NoAction, onUpdate: Cascade, map: "skill_import_jobs_staged_version_fkey")
 
   @@index([installationId, status])
   @@index([status, expiresAt])
@@ -5940,6 +5969,9 @@ model SkillReviewAttempt {
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
+  version SkillPackageVersion @relation("ReviewVersion", fields: [versionId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "skill_review_attempts_version_id_fkey")
+
+  @@unique([versionId, digest, policyVersion], map: "skill_review_attempts_version_digest_policy")
   @@index([status])
   @@map("skill_review_attempts")
 }
@@ -5962,6 +5994,9 @@ model SkillActivationEvent {
   /// SkillTaskRole[] in force after the event (non-empty, role-subset CHECK).
   taskRoles      Json     @map("task_roles")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  installation SkillInstallation      @relation("InstallationActivationEvents", fields: [installationId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "skill_activation_events_installation_id_fkey")
+  version      SkillPackageVersion?   @relation("ActivationVersion", fields: [versionId, installationId], references: [id, installationId], onDelete: NoAction, onUpdate: Cascade, map: "skill_activation_events_version_fkey")
 
   @@index([installationId, createdAt])
   @@map("skill_activation_events")

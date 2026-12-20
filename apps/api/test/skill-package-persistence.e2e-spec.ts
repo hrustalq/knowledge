@@ -381,6 +381,109 @@ describe('skill package persistence', () => {
     expect(stagedJob.stagedVersionId).toBe(ownerVersion.id);
   });
 
+  it('binds an import job target to its installation target across ids and changes', async () => {
+    const workspaceA = randomUUID();
+    const workspaceB = randomUUID();
+    const installA = await install({ targetKind: 'workspace', workspaceId: workspaceA });
+    const installB = await install({ targetKind: 'workspace', workspaceId: workspaceB });
+    const versionB = await version(installB.id, 'e'.repeat(64));
+    const targetMessage = /skill_import_jobs target must match its installation/;
+
+    await rejection(
+      () =>
+        job({
+          targetKind: 'workspace',
+          workspaceId: workspaceA,
+          installationId: installB.id,
+          stagedVersionId: versionB.id,
+          sourceKind: 'manual',
+          status: 'staged',
+        }),
+      { text: targetMessage },
+    );
+
+    const projectA = randomUUID();
+    const projectB = randomUUID();
+    const projectInstallB = await install({
+      targetKind: 'project',
+      workspaceId: workspaceA,
+      projectId: projectB,
+    });
+    const projectVersionB = await version(projectInstallB.id, 'd'.repeat(64));
+    await rejection(
+      () =>
+        job({
+          targetKind: 'project',
+          workspaceId: workspaceA,
+          projectId: projectA,
+          installationId: projectInstallB.id,
+          stagedVersionId: projectVersionB.id,
+          sourceKind: 'manual',
+          status: 'staged',
+        }),
+      { text: targetMessage },
+    );
+
+    const ownerA = randomUUID();
+    const ownerB = randomUUID();
+    const personalB = await install({ targetKind: 'personal', workspaceId: workspaceA, ownerId: ownerB });
+    await rejection(
+      () =>
+        job({
+          targetKind: 'personal',
+          workspaceId: workspaceA,
+          ownerId: ownerA,
+          installationId: personalB.id,
+          sourceKind: 'manual',
+          status: 'pending-upload',
+        }),
+      { text: targetMessage },
+    );
+    await rejection(
+      () =>
+        job({
+          targetKind: 'workspace',
+          workspaceId: workspaceA,
+          installationId: personalB.id,
+          sourceKind: 'manual',
+          status: 'pending-upload',
+        }),
+      { text: targetMessage },
+    );
+
+    const linked = await job({
+      targetKind: 'workspace',
+      workspaceId: workspaceA,
+      installationId: installA.id,
+      sourceKind: 'manual',
+      status: 'pending-upload',
+    });
+    expect(linked.installationId).toBe(installA.id);
+
+    await rejection(
+      () => db.skillImportJob.update({ where: { id: linked.id }, data: { workspaceId: workspaceB } }),
+      { text: targetMessage },
+    );
+    await rejection(
+      () =>
+        db.skillImportJob.update({
+          where: { id: linked.id },
+          data: { targetKind: 'project', projectId: projectA },
+        }),
+      { text: targetMessage },
+    );
+    await rejection(
+      () => db.skillInstallation.update({ where: { id: installA.id }, data: { workspaceId: workspaceB } }),
+      { text: /installation target is immutable/ },
+    );
+
+    await db.skillImportJob.delete({ where: { id: linked.id } });
+    await rejection(
+      () => db.skillInstallation.update({ where: { id: installA.id }, data: { workspaceId: workspaceB } }),
+      { text: /installation target is immutable/ },
+    );
+  });
+
   it('keeps versions immutable, validates their metadata, and cascades on installation delete', async () => {
     const workspaceId = randomUUID();
     const owner = await install({ targetKind: 'workspace', workspaceId });
@@ -435,6 +538,14 @@ describe('skill package persistence', () => {
       sourceKind: 'manual',
       status: 'staged',
     });
+    const pendingJob = await job({
+      targetKind: 'workspace',
+      workspaceId,
+      installationId: owner.id,
+      stagedVersionId: null,
+      sourceKind: 'manual',
+      status: 'pending-upload',
+    });
 
     const immutable = /skill_package_versions rows are immutable/;
     await rejection(
@@ -468,6 +579,12 @@ describe('skill package persistence', () => {
     expect(await db.skillActivationEvent.findUnique({ where: { id: event.id } })).toBeNull();
     const unlinked = await db.skillImportJob.findUniqueOrThrow({ where: { id: stagedJob.id } });
     expect(unlinked.installationId).toBeNull();
+    expect(unlinked.stagedVersionId).toBeNull();
+    expect(unlinked.status).toBe('cancelled');
+    const stillPending = await db.skillImportJob.findUniqueOrThrow({ where: { id: pendingJob.id } });
+    expect(stillPending.installationId).toBeNull();
+    expect(stillPending.stagedVersionId).toBeNull();
+    expect(stillPending.status).toBe('pending-upload');
   });
 
   it('keys review attempts to version, digest and policy and tracks import jobs', async () => {
@@ -531,6 +648,53 @@ describe('skill package persistence', () => {
     });
     expect(staging.installationId).toBe(owner.id);
     expect(staging.stagedVersionId).toBeNull();
+
+    const stagedCheck = /skill_import_jobs_staged_version_check/;
+    await rejection(
+      () =>
+        job({
+          targetKind: 'workspace',
+          workspaceId,
+          installationId: null,
+          stagedVersionId: randomUUID(),
+          sourceKind: 'manual',
+          status: 'staged',
+        }),
+      { text: stagedCheck },
+    );
+    await rejection(
+      () =>
+        job({
+          targetKind: 'workspace',
+          workspaceId,
+          installationId: null,
+          stagedVersionId: row.id,
+          sourceKind: 'manual',
+          status: 'staged',
+        }),
+      { text: stagedCheck },
+    );
+  });
+
+  it('clears both staged references and cancels staged work when a job is unlinked', async () => {
+    const workspaceId = randomUUID();
+    const owner = await install({ targetKind: 'workspace', workspaceId });
+    const row = await version(owner.id);
+    const staged = await job({
+      targetKind: 'workspace',
+      workspaceId,
+      installationId: owner.id,
+      stagedVersionId: row.id,
+      sourceKind: 'manual',
+      status: 'staged',
+    });
+    const unlinked = await db.skillImportJob.update({
+      where: { id: staged.id },
+      data: { installationId: null },
+    });
+    expect(unlinked.installationId).toBeNull();
+    expect(unlinked.stagedVersionId).toBeNull();
+    expect(unlinked.status).toBe('cancelled');
   });
 
   it('keeps activation timestamps monotonic and never cleared', async () => {
@@ -632,8 +796,18 @@ describe('skill package persistence', () => {
   });
 
   it('has no foreign keys pointing outside the five skill package tables', async () => {
-    const fks = await db.$queryRaw<Array<{ name: string; referenced: string }>>`
-      SELECT c.conname AS name, c.confrelid::regclass::text AS referenced
+    const fks = await db.$queryRaw<
+      Array<{ name: string; referenced: string; on_update: string; on_delete: string; set_columns: string }>
+    >`
+      SELECT c.conname AS name,
+             c.confrelid::regclass::text AS referenced,
+             c.confupdtype::text AS on_update,
+             c.confdeltype::text AS on_delete,
+             COALESCE((
+               SELECT string_agg(a.attname, ',' ORDER BY a.attname)
+               FROM pg_attribute a
+               WHERE a.attrelid = c.conrelid AND a.attnum = ANY (c.confdelsetcols)
+             ), '') AS set_columns
       FROM pg_constraint c
       WHERE c.contype = 'f'
         AND c.conrelid IN (
@@ -653,14 +827,14 @@ describe('skill package persistence', () => {
       'skill_activation_events',
     ]);
     expect(fks.filter((fk) => !allowed.has(fk.referenced))).toEqual([]);
-    expect(fks.map((fk) => fk.name)).toEqual([
-      'skill_activation_events_installation_id_fkey',
-      'skill_activation_events_version_fkey',
-      'skill_import_jobs_installation_id_fkey',
-      'skill_import_jobs_staged_version_fkey',
-      'skill_installations_active_version_fk',
-      'skill_package_versions_installation_id_fkey',
-      'skill_review_attempts_version_id_fkey',
+    expect(fks.map(({ name, on_update, on_delete, set_columns }) => ({ name, on_update, on_delete, set_columns }))).toEqual([
+      { name: 'skill_activation_events_installation_id_fkey', on_update: 'c', on_delete: 'c', set_columns: '' },
+      { name: 'skill_activation_events_version_fkey', on_update: 'c', on_delete: 'a', set_columns: '' },
+      { name: 'skill_import_jobs_installation_id_fkey', on_update: 'c', on_delete: 'n', set_columns: '' },
+      { name: 'skill_import_jobs_staged_version_fkey', on_update: 'c', on_delete: 'a', set_columns: '' },
+      { name: 'skill_installations_active_version_fk', on_update: 'c', on_delete: 'n', set_columns: 'active_version_id' },
+      { name: 'skill_package_versions_installation_id_fkey', on_update: 'c', on_delete: 'c', set_columns: '' },
+      { name: 'skill_review_attempts_version_id_fkey', on_update: 'c', on_delete: 'c', set_columns: '' },
     ]);
   });
 });

@@ -205,6 +205,12 @@ ALTER TABLE "skill_import_jobs" ADD CONSTRAINT "skill_import_jobs_source_kind_ch
 ALTER TABLE "skill_import_jobs" ADD CONSTRAINT "skill_import_jobs_status_check"
   CHECK ("status" IN ('pending-upload', 'staged', 'confirmed', 'failed', 'cancelled'));
 
+-- A staged version is only meaningful inside an installation: MATCH SIMPLE on
+-- the composite FK would otherwise let (null installation_id, some
+-- staged_version_id) through. Pending uploads (no staged version) stay valid.
+ALTER TABLE "skill_import_jobs" ADD CONSTRAINT "skill_import_jobs_staged_version_check"
+  CHECK ("staged_version_id" IS NULL OR "installation_id" IS NOT NULL);
+
 ALTER TABLE "skill_review_attempts" ADD CONSTRAINT "skill_review_attempts_digest_check"
   CHECK ("digest" ~ '^[a-f0-9]{64}$');
 
@@ -249,3 +255,71 @@ END $$;
 CREATE TRIGGER "skill_installations_activation_monotonic"
 BEFORE UPDATE ON "skill_installations"
 FOR EACH ROW EXECUTE FUNCTION "skill_installations_activation_monotonic"();
+
+-- An import job's target and its installation's target are the same tuple,
+-- compared null-safely (IS DISTINCT FROM): the per-table scope CHECKs only
+-- validate each row on its own and the composite version FK only matches
+-- version/installation, so without this a workspace A job could point at
+-- workspace B's installation and version.
+CREATE FUNCTION "skill_import_jobs_target_matches_installation"() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE inst RECORD;
+BEGIN
+  IF NEW."installation_id" IS NULL THEN
+    RETURN NEW;
+  END IF;
+  SELECT "target_kind", "workspace_id", "project_id", "owner_id"
+    INTO inst
+    FROM "skill_installations"
+   WHERE "id" = NEW."installation_id";
+  IF NOT FOUND THEN
+    RETURN NEW; -- the installation_id FK reports the missing row
+  END IF;
+  IF inst."target_kind" IS DISTINCT FROM NEW."target_kind"
+     OR inst."workspace_id" IS DISTINCT FROM NEW."workspace_id"
+     OR inst."project_id" IS DISTINCT FROM NEW."project_id"
+     OR inst."owner_id" IS DISTINCT FROM NEW."owner_id" THEN
+    RAISE EXCEPTION 'skill_import_jobs target must match its installation';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER "skill_import_jobs_target_matches_installation"
+BEFORE INSERT OR UPDATE OF "target_kind", "workspace_id", "project_id", "owner_id", "installation_id"
+ON "skill_import_jobs"
+FOR EACH ROW EXECUTE FUNCTION "skill_import_jobs_target_matches_installation"();
+
+-- The same invariant from the installation side: a scope tuple is stable
+-- identity, so an installation's target never changes (no linked-row race).
+CREATE FUNCTION "skill_installations_target_immutable"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW."target_kind" IS DISTINCT FROM OLD."target_kind"
+     OR NEW."workspace_id" IS DISTINCT FROM OLD."workspace_id"
+     OR NEW."project_id" IS DISTINCT FROM OLD."project_id"
+     OR NEW."owner_id" IS DISTINCT FROM OLD."owner_id" THEN
+    RAISE EXCEPTION 'installation target is immutable';
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER "skill_installations_target_immutable"
+BEFORE UPDATE OF "target_kind", "workspace_id", "project_id", "owner_id"
+ON "skill_installations"
+FOR EACH ROW EXECUTE FUNCTION "skill_installations_target_immutable"();
+
+-- Unlinking a job (by hand or by the installation FK's ON DELETE SET NULL)
+-- clears staged_version_id together with installation_id, and a staged job
+-- that loses its link is cancelled rather than left claiming live staged work.
+CREATE FUNCTION "skill_import_jobs_unlink_staged"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD."installation_id" IS NOT NULL AND NEW."installation_id" IS NULL THEN
+    NEW."staged_version_id" := NULL;
+    IF OLD."staged_version_id" IS NOT NULL AND NEW."status" = 'staged' THEN
+      NEW."status" := 'cancelled';
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE TRIGGER "skill_import_jobs_unlink_staged"
+BEFORE UPDATE ON "skill_import_jobs"
+FOR EACH ROW EXECUTE FUNCTION "skill_import_jobs_unlink_staged"();

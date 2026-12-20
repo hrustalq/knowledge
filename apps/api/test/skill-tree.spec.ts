@@ -124,7 +124,8 @@ describe('classifySkillFilePath', () => {
     expect(classifySkillFilePath('scripts/format.py')).toBe('script');
     expect(classifySkillFilePath('agents/openai.yaml')).toBe('agent-config');
     // Everything else is `other`, including a nested LICENSE, a sibling
-    // agents/ file, a file named references, and a nested SKILL.md.
+    // agents/ file and a file named references; a nested SKILL.md takes its
+    // directory's kind (the validator refuses it as duplicate-skill-md).
     expect(classifySkillFilePath('sub/LICENSE')).toBe('other');
     expect(classifySkillFilePath('agents/other.yaml')).toBe('other');
     expect(classifySkillFilePath('references')).toBe('other');

@@ -88,6 +88,7 @@ interface ZipEntrySpec {
   localCompressedSize?: number;
   localUncompressedSize?: number;
   localExtra?: Uint8Array;
+  centralExtra?: Uint8Array;
   /** Pre-compressed payload override. */
   payload?: Uint8Array;
 }
@@ -115,6 +116,7 @@ function buildZip(specs: readonly ZipEntrySpec[], options: BuildZipOptions = {})
     uncompressedSize: number;
     localOffset: number;
     externalAttrs: number;
+    centralExtra: Uint8Array;
   }> = [];
   let offset = 0;
 
@@ -133,6 +135,7 @@ function buildZip(specs: readonly ZipEntrySpec[], options: BuildZipOptions = {})
     const localCompressedSize = spec.localCompressedSize ?? compressedSize;
     const localUncompressedSize = spec.localUncompressedSize ?? uncompressedSize;
     const localExtra = spec.localExtra ?? new Uint8Array(0);
+    const centralExtra = spec.centralExtra ?? new Uint8Array(0);
 
     let mode = spec.mode;
     if (mode === undefined) {
@@ -159,7 +162,7 @@ function buildZip(specs: readonly ZipEntrySpec[], options: BuildZipOptions = {})
     const localOffset = offset;
     locals.push(header, localNameBytes, localExtra, payload);
     offset += header.length + localNameBytes.length + localExtra.length + payload.length;
-    records.push({ nameBytes, flags, method, compressedSize, uncompressedSize, localOffset, externalAttrs });
+    records.push({ nameBytes, flags, method, compressedSize, uncompressedSize, localOffset, externalAttrs, centralExtra });
   }
 
   const centralOffset = offset;
@@ -178,14 +181,14 @@ function buildZip(specs: readonly ZipEntrySpec[], options: BuildZipOptions = {})
     cv.setUint32(20, record.compressedSize, true);
     cv.setUint32(24, record.uncompressedSize, true);
     cv.setUint16(28, record.nameBytes.length, true);
-    cv.setUint16(30, 0, true);
+    cv.setUint16(30, record.centralExtra.length, true);
     cv.setUint16(32, 0, true);
     cv.setUint16(34, 0, true);
     cv.setUint16(36, 0, true);
     cv.setUint32(38, record.externalAttrs, true);
     cv.setUint32(42, record.localOffset, true);
-    centrals.push(header, record.nameBytes);
-    offset += header.length + record.nameBytes.length;
+    centrals.push(header, record.nameBytes, record.centralExtra);
+    offset += header.length + record.nameBytes.length + record.centralExtra.length;
   }
 
   const centralSize = offset - centralOffset;
@@ -382,9 +385,11 @@ describe('executable bit and directory entries', () => {
     expect(pkg.entries.map((entry) => entry.path)).toEqual(['SKILL.md', 'references/guide.md']);
   });
 
-  it('refuses a regular file whose name ends with a slash', () => {
-    const result = decodeSkillZip(rootArchive([fileSpec('references/not-a-dir/', utf8('x'), { mode: 0o100644 })]));
-    expectRefusal(result, 'invalid-path', 'path-trailing-slash');
+  it('skips a trailing-slash entry as a directory even when its mode says regular file', () => {
+    const archive = rootArchive([fileSpec('references/not-a-dir/', utf8('x'), { mode: 0o100644 })]);
+    const pkg = expectOk(decodeSkillZip(archive));
+    expect(pkg.manifest.files.map((file) => file.path)).toEqual(['SKILL.md']);
+    expect(pkg.entries.map((entry) => entry.path)).toEqual(['SKILL.md']);
   });
 });
 
@@ -426,6 +431,15 @@ describe('archive structure refusals', () => {
 
     const sentinelCentralOffset = buildZip([fileSpec('SKILL.md', minimalSkillMd())], { centralOffset: 0xffffffff });
     expectRefusal(decodeSkillZip(sentinelCentralOffset), 'invalid-manifest', 'archive-zip64-unsupported');
+  });
+
+  it('refuses a ZIP64 extra field in the central directory or the local header as archive-zip64-unsupported', () => {
+    const zip64Extra = new Uint8Array([0x01, 0x00, 0x08, 0x00, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const centralExtra = rootArchive([fileSpec('references/a.md', utf8('x'), { centralExtra: zip64Extra })]);
+    expectRefusal(decodeSkillZip(centralExtra), 'invalid-manifest', 'archive-zip64-unsupported');
+
+    const localExtra = rootArchive([fileSpec('references/a.md', utf8('x'), { localExtra: zip64Extra })]);
+    expectRefusal(decodeSkillZip(localExtra), 'invalid-manifest', 'archive-zip64-unsupported');
   });
 
   it('refuses central-directory offsets or sizes outside the archive as archive-malformed', () => {

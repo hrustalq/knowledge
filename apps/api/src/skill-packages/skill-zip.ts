@@ -420,8 +420,8 @@ function validateLocalHeaders(
  *    deflate (8) — `invalid-manifest` / `archive-method-unsupported`; name
  *    decoding and path rules — `invalid-path` (`path-non-utf8`, `path-empty`,
  *    `path-absolute`, `path-backslash`, `path-control`, `path-too-long`,
- *    `path-empty-segment`, `path-traversal`, `path-too-deep`,
- *    `path-trailing-slash`); symlinks and special types —
+ *    `path-empty-segment`, `path-traversal`, `path-too-deep`); symlinks and
+ *    special types —
  *    `unsupported-entry` / `entry-symlink` / `entry-special`, while directory
  *    entries (trailing `/` or `S_IFDIR`) are skipped and never emitted;
  *    repeated names — `duplicate-path` / `duplicate-path:<path>`, and a file
@@ -548,9 +548,6 @@ export function decodeSkillZip(bytes: Uint8Array): SkillZipResult {
     if (typeBits === TYPE_SYMLINK) return refuse('unsupported-entry', 'entry-symlink');
     if (typeBits !== 0 && typeBits !== TYPE_DIRECTORY && typeBits !== TYPE_REGULAR) {
       return refuse('unsupported-entry', 'entry-special');
-    }
-    if (trailingSlash && typeBits === TYPE_REGULAR) {
-      return refuse('invalid-path', 'path-trailing-slash');
     }
     if (rawName.startsWith('/')) return refuse('invalid-path', 'path-absolute');
     const directory = trailingSlash || typeBits === TYPE_DIRECTORY;

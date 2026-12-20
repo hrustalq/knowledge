@@ -456,6 +456,10 @@ describe('skill package persistence', () => {
     const unchanged = await db.skillPackageVersion.findUniqueOrThrow({ where: { id: versionId } });
     expect(unchanged.digest).toBe(HEX);
     expect(unchanged.manifest).toEqual([]);
+    expect(unchanged.provenance).toEqual({
+      source: 'manual', locator: null, revision: null, root: null, fetchedAt: null,
+    });
+    expect(unchanged.objectPointers).toEqual({});
 
     await db.skillInstallation.delete({ where: { id: owner.id } });
     installationIds.splice(installationIds.indexOf(owner.id), 1);

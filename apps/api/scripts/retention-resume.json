@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "build": "synthetic",
+  "truncated": false,
+  "input": "How long do we keep backups?",
+  "instructions": "Answer from the cited page.",
+  "scope": "synthetic",
+  "priorTurns": [],
+  "retainedFacts": [],
+  "schemas": [{ "name": "search_knowledge", "required": ["query"] }],
+  "replies": ["Search for retention", "7 days [S1]"],
+  "calls": [{
+    "id": "1",
+    "tool": "search_knowledge",
+    "args": { "query": "retention" },
+    "results": [{ "documentId": "D1", "revisionId": "R1", "title": "Backups", "snippet": "7 days" }],
+    "error": null
+  }],
+  "answer": "7 days [S1]",
+  "citations": ["D1"],
+  "expected": { "queries": ["retention"], "facts": ["7 days"], "citations": ["D1"] },
+  "resume": {
+    "attempt": 0,
+    "input": "How long was that again?",
+    "reply": "7 days [S1]",
+    "visible": [{ "documentId": "D1", "revisionId": "R1", "title": "Backups", "snippet": "7 days" }]
+  }
+}

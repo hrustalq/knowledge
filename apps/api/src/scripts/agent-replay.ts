@@ -12,7 +12,10 @@ const call = z.strictObject({
   id: z.string().min(1), tool: z.literal('search_knowledge'), args: z.record(z.string(), z.json()),
   results: z.array(page), error: z.literal('query is required').nullable(),
 });
-const fixture = z.strictObject({
+export const fixture = z.strictObject({
+  resume: z.strictObject({
+    attempt: z.int().nonnegative(), input: z.string().min(1), reply: z.string(), visible: z.array(page),
+  }).optional(),
   version: z.literal(1), build: z.string().min(1), truncated: z.boolean(),
   input: z.string(), instructions: z.string(), priorTurns: z.array(z.string()), retainedFacts: z.array(z.string()),
   scope: z.string(), schemas: z.array(z.json()), replies: z.array(z.string()),
@@ -75,6 +78,37 @@ export function readAgentCase(key: string, root = join(homedir(), '.knowledge-ag
   return data;
 }
 
+export function offlineSearch(results: AgentFixture['calls'][number]['results']) {
+  const searches: string[] = [];
+  const tools = new AssistantReadToolsService(
+    { requireRole: async () => undefined } as never, {} as never,
+    { search: async (request: { query: string }) => {
+      searches.push(request.query);
+      return { results };
+    } } as never,
+    { breadcrumbsFor: async () => new Map() } as never, {} as never,
+    { scopeFor: async () => ({}) } as never, {} as never, {} as never, {} as never,
+  );
+  return { tools, searches };
+}
+
+export function searchMismatch(call: AgentFixture['calls'][number], expected: string | null,
+  searches: string[], ok: boolean, error: unknown) {
+  if (expected === null) {
+    if (ok || searches.length || call.results.length || !call.error || error !== call.error) return 'validation mismatch';
+  } else {
+    if (!Object.hasOwn(call.args, 'query')) return 'query missing';
+    if (call.args.query !== expected || !isDeepStrictEqual(searches, [expected]) || !ok || call.error) return 'query or retrieval mismatch';
+  }
+  return null;
+}
+
+export function factPattern(fact: string) {
+  // A reference value like "7 days" must not match "17 days".
+  const literal = fact.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(?<![\\p{L}\\p{N}])' + literal + '(?![\\p{L}\\p{N}])', 'u');
+}
+
 /** Fixed replies and saved search hits only. There is no provider, write dispatcher, DB or HTTP client here. */
 export async function replayAgentCase(data: AgentFixture, baseline?: AgentFixture): Promise<string | null> {
   if (data.truncated || baseline?.truncated) return 'Incomplete evidence';
@@ -89,26 +123,11 @@ export async function replayAgentCase(data: AgentFixture, baseline?: AgentFixtur
     if (!actual) return label + ' missing';
     const previous = baseline?.calls[i];
     if (baseline && !previous) return label + ' unexpected';
-    let lookups = 0;
-    let query: string | undefined;
-    const tools = new AssistantReadToolsService(
-      { requireRole: async () => undefined } as never, {} as never,
-      { search: async (request: { query: string }) => {
-        lookups++;
-        query = request.query;
-        return { results: actual.results };
-      } } as never,
-      { breadcrumbsFor: async () => new Map() } as never, {} as never,
-      { scopeFor: async () => ({}) } as never, {} as never, {} as never, {} as never,
-    );
+    const { tools, searches } = offlineSearch(actual.results);
     const result = await tools.execute('search_knowledge', actual.args, { principal: DEV_PRINCIPAL, workspaceId: 'offline' });
-    if (expected !== null && !Object.hasOwn(actual.args, 'query')) return label + ' query missing';
-    if (expected === null) {
-      if (result.ok || lookups || actual.results.length || !actual.error ||
-          JSON.parse(result.content).error !== actual.error) return label + ' validation mismatch';
-    } else if (actual.args.query !== expected || query !== expected || lookups !== 1 || !result.ok || actual.error) {
-      return label + ' query or retrieval mismatch';
-    }
+    const error = result.ok ? null : JSON.parse(result.content).error;
+    const problem = searchMismatch(actual, expected, searches, result.ok, error);
+    if (problem) return label + ' ' + problem;
     if (previous) {
       for (const key of ['tool', 'args', 'results', 'error'] as const) {
         if (!isDeepStrictEqual(actual[key], previous[key])) return label + ' different ' + key;
@@ -121,9 +140,7 @@ export async function replayAgentCase(data: AgentFixture, baseline?: AgentFixtur
   if (!isDeepStrictEqual(data.citations, data.expected.citations) ||
       data.citations.some(id => !pages.some(p => p.documentId === id))) return 'Wrong citation';
   for (const fact of data.expected.facts) {
-    // A reference value like "7 days" must not match "17 days".
-    const literal = fact.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const match = new RegExp('(?<![\\p{L}\\p{N}])' + literal + '(?![\\p{L}\\p{N}])', 'u');
+    const match = factPattern(fact);
     if (!match.test(data.answer) || !pages.some(p => data.citations.includes(p.documentId) && match.test(p.snippet))) {
       return 'Wrong answer or unsupported fact';
     }

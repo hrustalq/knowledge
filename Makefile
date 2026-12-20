@@ -176,7 +176,7 @@ bundle-budget: ## Fail if a web entry's initial, uncompressed JS exceeds its bud
 check: bun-check lint typecheck deps test build bundle-budget ## Lint + typecheck + dependency rules + tests + build + bundle budget (CI gate)
 
 .PHONY: backtest
-backtest: ## Retrieval/pipeline backtest. ARGS="--generate --limit 120" | "--report" | "--export-feedback --workspace <id> --out fb.ndjson" | "--feedback fb.ndjson --k 10" | "--captures --workspace <id>" | "--learner"
+backtest: ## Retrieval, pipeline and conversation backtests. ARGS="--conversation retention-resume.json" | "--generate --limit 120" | "--report" | "--export-feedback --workspace <id> --out fb.ndjson" | "--feedback fb.ndjson --k 10" | "--captures --workspace <id>" | "--learner"
 	@# Runs the built output rather than the source: Node's type stripping emits
 	@# no decorator metadata, and Nest's DI needs it to construct SearchService.
 	$(API) build

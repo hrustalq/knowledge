@@ -1,0 +1,125 @@
+{
+  "name": "release-notes",
+  "versions": {
+    "v1": {
+      "files": [
+        {
+          "path": "SKILL.md",
+          "kind": "skill-md",
+          "size": 1473,
+          "sha256": "b7bb2efb613938e9fe0ee7d99e298608fc7e8d5ba08c769ea84d6160dac100fb",
+          "mediaType": "text/markdown",
+          "executable": false
+        },
+        {
+          "path": "LICENSE",
+          "kind": "license",
+          "size": 1082,
+          "sha256": "19b112e39628c528decf2d000cf86a28e3504ebf2d28b8a271dfe33264e414e7",
+          "mediaType": "text/plain",
+          "executable": false
+        },
+        {
+          "path": "references/release-checklist.md",
+          "kind": "reference",
+          "size": 625,
+          "sha256": "43255136f15f5eee5e194e276b1bfbc75fd3eca1f23b583021cf43251e609b5d",
+          "mediaType": "text/markdown",
+          "executable": false
+        },
+        {
+          "path": "templates/release-note.md",
+          "kind": "template",
+          "size": 382,
+          "sha256": "73dceb9dd420b818569c397444fd0455abc4f637ac2a3015c2b7a961013957af",
+          "mediaType": "text/markdown",
+          "executable": false
+        },
+        {
+          "path": "assets/badge.png",
+          "kind": "asset",
+          "size": 78,
+          "sha256": "187dad85376bd11bd56bc9793c38e955b451573ded22210a333a8b21891d224d",
+          "mediaType": "image/png",
+          "executable": false
+        },
+        {
+          "path": "scripts/format.py",
+          "kind": "script",
+          "size": 801,
+          "sha256": "5e968430758ca26fd0164adb2905f958dbb79767ff7455952cb253fcbe40d905",
+          "mediaType": "text/x-python",
+          "executable": true
+        },
+        {
+          "path": "agents/openai.yaml",
+          "kind": "agent-config",
+          "size": 214,
+          "sha256": "5ed6b2c0209a3b67687219f525ba171488fea9999909d69888099a592251208c",
+          "mediaType": "application/yaml",
+          "executable": false
+        }
+      ]
+    },
+    "v2": {
+      "files": [
+        {
+          "path": "SKILL.md",
+          "kind": "skill-md",
+          "size": 1473,
+          "sha256": "b7bb2efb613938e9fe0ee7d99e298608fc7e8d5ba08c769ea84d6160dac100fb",
+          "mediaType": "text/markdown",
+          "executable": false
+        },
+        {
+          "path": "LICENSE",
+          "kind": "license",
+          "size": 1082,
+          "sha256": "19b112e39628c528decf2d000cf86a28e3504ebf2d28b8a271dfe33264e414e7",
+          "mediaType": "text/plain",
+          "executable": false
+        },
+        {
+          "path": "references/release-checklist.md",
+          "kind": "reference",
+          "size": 625,
+          "sha256": "43255136f15f5eee5e194e276b1bfbc75fd3eca1f23b583021cf43251e609b5d",
+          "mediaType": "text/markdown",
+          "executable": false
+        },
+        {
+          "path": "templates/release-note.md",
+          "kind": "template",
+          "size": 382,
+          "sha256": "73dceb9dd420b818569c397444fd0455abc4f637ac2a3015c2b7a961013957af",
+          "mediaType": "text/markdown",
+          "executable": false
+        },
+        {
+          "path": "assets/badge.png",
+          "kind": "asset",
+          "size": 78,
+          "sha256": "187dad85376bd11bd56bc9793c38e955b451573ded22210a333a8b21891d224d",
+          "mediaType": "image/png",
+          "executable": false
+        },
+        {
+          "path": "scripts/format.py",
+          "kind": "script",
+          "size": 1130,
+          "sha256": "1f7bd0af3159e25f59901e0e96f5d4e7ae8e63ea9c2a335be013150b55249958",
+          "mediaType": "text/x-python",
+          "executable": true
+        },
+        {
+          "path": "agents/openai.yaml",
+          "kind": "agent-config",
+          "size": 214,
+          "sha256": "5ed6b2c0209a3b67687219f525ba171488fea9999909d69888099a592251208c",
+          "mediaType": "application/yaml",
+          "executable": false
+        }
+      ]
+    }
+  }
+}

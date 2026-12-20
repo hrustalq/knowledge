@@ -1,0 +1,4 @@
+interface:
+  display_name: "Release notes"
+  short_description: "Draft a clear, grouped release note for one version"
+  default_prompt: "Use the release-notes skill to draft the release note for the next version."

@@ -723,6 +723,11 @@ describe('flags and compression methods', () => {
     const descriptorMismatch = rootArchive([fileSpec('references/a.md', utf8('x'), { flags: 0x0008, localFlags: 0 })]);
     expectRefusal(decodeSkillZip(descriptorMismatch), 'invalid-manifest', 'archive-inconsistent-headers');
 
+    const utf8FlagMismatch = rootArchive([
+      fileSpec('references/привет.md', utf8('x'), { flags: 0x0800, localFlags: 0 }),
+    ]);
+    expectRefusal(decodeSkillZip(utf8FlagMismatch), 'invalid-manifest', 'archive-inconsistent-headers');
+
     const methodMismatch = rootArchive([fileSpec('references/a.md', utf8('x'), { localMethod: 0 })]);
     expectRefusal(decodeSkillZip(methodMismatch), 'invalid-manifest', 'archive-inconsistent-headers');
   });
@@ -778,6 +783,23 @@ describe('size limits and bounded inflate', () => {
     expectRefusal(decodeSkillZip(buildZip(overCap)), 'limit-exceeded', 'too-many-entries');
   });
 
+  it('accepts exactly 1100 total entries (1000 files and 100 directories) and refuses 1101', () => {
+    const atCap: ZipEntrySpec[] = [fileSpec('SKILL.md', minimalSkillMd(), { method: 0 })];
+    for (let index = 1; index < SKILL_TREE_MAX_FILES; index += 1) {
+      atCap.push({ name: `references/file-${index}.md`, method: 0 });
+    }
+    for (let index = 0; index < 100; index += 1) {
+      atCap.push({ name: `dir-${index}/`, method: 0, mode: 0o040755 });
+    }
+    expect(atCap).toHaveLength(1100);
+    const accepted = expectOk(decodeSkillZip(buildZip(atCap)));
+    expect(accepted.manifest.files).toHaveLength(1000);
+
+    const overCap = [...atCap, { name: 'one-more-dir/', method: 0, mode: 0o040755 } as ZipEntrySpec];
+    expect(overCap).toHaveLength(1101);
+    expectRefusal(decodeSkillZip(buildZip(overCap)), 'limit-exceeded', 'too-many-entries');
+  });
+
   it('refuses more than 1100 total entries (directories included) as too-many-entries', () => {
     const specs: ZipEntrySpec[] = [fileSpec('SKILL.md', minimalSkillMd(), { method: 0 })];
     for (let index = 0; index < 1100; index += 1) {
@@ -809,6 +831,28 @@ describe('size limits and bounded inflate', () => {
     }
     expect(8 * SKILL_TREE_MAX_FILE_BYTES).toBe(SKILL_TREE_MAX_TOTAL_BYTES);
     expectRefusal(decodeSkillZip(buildZip(specs)), 'limit-exceeded', 'archive-too-large');
+  });
+
+  it('accepts actual bytes totalling exactly 16 MiB', () => {
+    const zeros = new Uint8Array(SKILL_TREE_MAX_FILE_BYTES);
+    const compressedZeros = deflateSync(zeros);
+    const skillMd = minimalSkillMd();
+    const remaining = SKILL_TREE_MAX_TOTAL_BYTES - skillMd.length - 7 * SKILL_TREE_MAX_FILE_BYTES;
+    expect(remaining).toBeGreaterThan(0);
+    expect(remaining).toBeLessThanOrEqual(SKILL_TREE_MAX_FILE_BYTES);
+
+    const specs: ZipEntrySpec[] = [fileSpec('SKILL.md', skillMd)];
+    for (let index = 0; index < 7; index += 1) {
+      specs.push({ name: `assets/blob-${index}.bin`, data: zeros, method: 8, payload: compressedZeros });
+    }
+    const tail = zeros.subarray(0, remaining);
+    specs.push({ name: 'assets/tail.bin', data: tail, method: 8, payload: deflateSync(tail) });
+
+    const pkg = expectOk(decodeSkillZip(buildZip(specs)));
+    const total = pkg.manifest.files.reduce((sum, file) => sum + file.size, 0);
+    expect(total).toBe(SKILL_TREE_MAX_TOTAL_BYTES);
+    expect(total).toBe(16_777_216);
+    expect(pkg.manifest.files).toHaveLength(9);
   });
 
   it('inflates a 2 MiB deflated all-zero entry (zip-bomb sized, exactly at the cap) and preserves its bytes', () => {

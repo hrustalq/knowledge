@@ -161,6 +161,11 @@ describe('decideSkillPolicy — the action × target matrix', () => {
     expectBypassMatrix(dev, devScope);
   });
 
+  it('bypass does not replace projectManage: platform admin and dev still need the project-manage fact', () => {
+    expect(decideAll(platformAdmin, projectTarget(), factsFor(platformScope, { projectManage: false }))).toEqual(PRJ_READ);
+    expect(decideAll(dev, projectTarget(), factsFor(devScope, { projectManage: false }))).toEqual(PRJ_READ);
+  });
+
   it('editor with an explicit project manage grant manages its project, not the workspace or built-ins', () => {
     const facts = factsFor(editorScope, { projectManage: true });
     expect(decideAll(editor, BUILT_IN, facts)).toEqual(BI_MEMBER);
@@ -315,6 +320,10 @@ describe('decideSkillPolicy — rule order and scope facts', () => {
   it('invalid-target wins over every later rule', () => {
     const invalid = { kind: 'org', workspaceId: OTHER_WS } as unknown as SkillTarget;
     expect(decideAll(editor, invalid, factsFor(null))).toEqual(all('invalid-target'));
+    const adminReadKey = person({ isAdmin: true, mode: 'api-key', apiKey: apiKey({ scope: 'read' }) });
+    expect(decideAll(adminReadKey, invalid, factsFor(platformScope, { projectManage: true }))).toEqual(
+      all('invalid-target'),
+    );
   });
 
   it('foreign-workspace beats admin bypass and key pins', () => {
@@ -325,6 +334,8 @@ describe('decideSkillPolicy — rule order and scope facts', () => {
 
     const pinnedElsewhere = person({ isAdmin: true, mode: 'api-key', apiKey: apiKey({ workspaceId: OTHER_WS }) });
     expect(decideAll(pinnedElsewhere, workspaceTarget(OTHER_WS), facts)).toEqual(all('foreign-workspace'));
+    const memberPinned = person({ mode: 'api-key', apiKey: apiKey({ workspaceId: OTHER_WS }) });
+    expect(decideAll(memberPinned, workspaceTarget(OTHER_WS), factsFor(editorScope))).toEqual(all('foreign-workspace'));
   });
 
   it('foreign-project covers a missing row, another project id and another workspace, even for an admin', () => {
@@ -464,6 +475,15 @@ describe('SkillPolicyService.decide', () => {
       allowed: false,
       reason: 'not-member',
     });
+    expect(forbidden.permissions.scopeFor).toHaveBeenCalledWith(editor, WS);
+
+    const forbiddenProject = serviceRig({ scope: new ForbiddenException('not a member'), project: visibleProject });
+    await expect(forbiddenProject.service.decide(editor, 'manage', projectTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: false,
+      reason: 'not-member',
+    });
+    expect(forbiddenProject.permissions.scopeFor).toHaveBeenCalledWith(editor, WS);
+    expect(forbiddenProject.permissions.requireProjectManage).not.toHaveBeenCalled();
 
     const outage = serviceRig({ scope: new Error('db down') });
     await expect(outage.service.decide(editor, 'discover', BUILT_IN, { workspaceId: WS })).rejects.toThrow('db down');
@@ -475,6 +495,7 @@ describe('SkillPolicyService.decide', () => {
       allowed: true,
       reason: 'allowed',
     });
+    expect(rig.permissions.scopeFor).toHaveBeenCalledWith(editor, WS);
     expect(rig.prisma.project.findUnique).toHaveBeenCalledWith({
       where: { id: PROJECT },
       select: { id: true, workspaceId: true, restricted: true },
@@ -486,7 +507,27 @@ describe('SkillPolicyService.decide', () => {
       allowed: true,
       reason: 'allowed',
     });
+    expect(readRig.prisma.project.findUnique).toHaveBeenCalledWith({
+      where: { id: PROJECT },
+      select: { id: true, workspaceId: true, restricted: true },
+    });
     expect(readRig.permissions.requireProjectManage).not.toHaveBeenCalled();
+  });
+
+  it('an admin bypass still asks requireProjectManage and needs its true answer for a project manage action', async () => {
+    const granted = serviceRig({ scope: platformScope, project: visibleProject, projectManage: true });
+    await expect(granted.service.decide(platformAdmin, 'manage', projectTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: true,
+      reason: 'allowed',
+    });
+    expect(granted.permissions.scopeFor).toHaveBeenCalledWith(platformAdmin, WS);
+    expect(granted.permissions.requireProjectManage).toHaveBeenCalledExactlyOnceWith(platformAdmin, PROJECT);
+
+    const refused = serviceRig({ scope: platformScope, project: visibleProject, projectManage: false });
+    await expect(refused.service.decide(platformAdmin, 'manage', projectTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: false,
+      reason: 'not-manager',
+    });
   });
 
   it('a ForbiddenException from requireProjectManage is not-manager; another error is rethrown', async () => {
@@ -575,12 +616,14 @@ describe('SkillPolicyService.requireInstallation', () => {
   });
 
   it('the stored row decides the target: a caller workspace option never widens it', async () => {
+    const missing = await errorOf(serviceRig().service.requireInstallation(viewer, 'discover', 'missing-id'));
     const personal = installationRow({ id: 'inst-personal', targetKind: 'personal', workspaceId: WS, ownerId: OWNER, projectId: null });
     const personalRig = serviceRig({ installations: [personal], scope: platformScope });
     const hidden = await errorOf(
       personalRig.service.requireInstallation(platformAdmin, 'discover', personal.id, { workspaceId: WS }),
     );
     expect(hidden).toBeInstanceOf(NotFoundException);
+    expect(responseOf(hidden)).toEqual(responseOf(missing));
 
     const workspaceRow = installationRow();
     const otherRig = serviceRig({ installations: [workspaceRow], scope: platformScope });
@@ -588,6 +631,7 @@ describe('SkillPolicyService.requireInstallation', () => {
       otherRig.service.requireInstallation(platformAdmin, 'discover', workspaceRow.id, { workspaceId: OTHER_WS }),
     );
     expect(mismatched).toBeInstanceOf(NotFoundException);
+    expect(responseOf(mismatched)).toEqual(responseOf(missing));
     expect(otherRig.permissions.scopeFor).not.toHaveBeenCalled();
 
     const sameRig = serviceRig({ installations: [workspaceRow], scope: viewerScope });
@@ -597,10 +641,12 @@ describe('SkillPolicyService.requireInstallation', () => {
   });
 
   it('a shared turn hides the owner personal installation like a missing id', async () => {
+    const missing = await errorOf(serviceRig().service.requireInstallation(viewer, 'discover', 'missing-id'));
     const row = installationRow({ id: 'inst-owner', targetKind: 'personal', workspaceId: WS, ownerId: OWNER, projectId: null });
     const rig = serviceRig({ installations: [row], scope: ownerScope });
     const error = await errorOf(rig.service.requireInstallation(owner, 'discover', row.id, { shared: true }));
     expect(error).toBeInstanceOf(NotFoundException);
+    expect(responseOf(error)).toEqual(responseOf(missing));
   });
 
   it('a built-in row without a workspace option refuses as invalid-target, without asking scopeFor', async () => {

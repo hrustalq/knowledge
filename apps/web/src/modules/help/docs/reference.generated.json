@@ -271,6 +271,16 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/ai/agents/{key}/targets",
+      "tag": "ai",
+      "summary": "Eligible pages or repositories for a manual agent run",
+      "role": "editor",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/ai/agents/{key}/triggers",
       "tag": "ai",
@@ -337,6 +347,16 @@
       "summary": "Ask the router which agent and model would handle a request, without running it",
       "role": "viewer",
       "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/ai/agents/runnable",
+      "tag": "ai",
+      "summary": "Names and keys of enabled agents available for manual runs",
+      "role": "editor",
+      "source": "query",
       "public": false,
       "platformAdmin": false
     },

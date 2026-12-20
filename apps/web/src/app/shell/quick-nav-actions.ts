@@ -3,14 +3,14 @@
  * the label and the search synonyms, the icon, and the permission gate the
  * command shares with the button it stands for.
  *
- * The catalogue is closed and client-side on purpose: the palette is a jump,
- * not a control panel, and every entry here already has a route or a store the
- * shell keeps loaded. A command whose surface this caller cannot reach is
+ * Static commands use routes or stores the shell already loads. Agent aliases
+ * apply only to the server’s editor roster (#1860). An unavailable command is
  * **absent**, never disabled — the same rule the rail and the settings rows
  * follow, which is why the availability check is a plain predicate with a spec
  * rather than something only a mounted dialog can answer.
  */
 import type { Component } from 'vue'
+import type { BuiltInAgentKey } from '@knowledge/contracts'
 import { FilePlus2, FolderPlus, GitPullRequestArrow, LayoutTemplate, Search, Upload } from 'lucide-vue-next'
 
 /** Who may run a command: an authoring act needs `workspace:contribute`, a jump does not. */
@@ -78,3 +78,17 @@ export const QUICK_NAV_ACTIONS: readonly QuickNavActionDef[] = [
 export function availableQuickNavActions({ canContribute }: { canContribute: boolean }): QuickNavActionDef[] {
   return QUICK_NAV_ACTIONS.filter((action) => action.gate === 'always' || canContribute)
 }
+
+/** Task phrases match in either language, even when the workspace renamed the agent. */
+export const AGENT_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  arbiter: ['find conflicts', 'find contradictions', 'найти конфликты', 'найти противоречия'],
+  archaeologist: ['document repository', 'explore codebase', 'описать репозиторий', 'изучить код'],
+  atlas: ['map topics', 'карта тем'],
+  auditor: ['check quality', 'audit pages', 'проверить качество', 'аудит страниц'],
+  cartographer: ['check links', 'проверить связи'],
+  curator: ['find stale pages', 'найти устаревшие страницы'],
+  digest: ['summarize changes', 'сводка изменений'],
+  glossarist: ['find terms', 'найти термины'],
+  reviewer: ['check quality', 'review pages', 'проверить качество', 'проверить страницы'],
+  surveyor: ['find gaps', 'найти пробелы'],
+} satisfies Partial<Record<BuiltInAgentKey, string[]>>

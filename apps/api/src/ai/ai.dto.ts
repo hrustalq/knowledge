@@ -1318,8 +1318,7 @@ export class StartAgentRunDto {
   @ApiPropertyOptional({
     type: [String],
     description:
-      'Restrict a page-reading agent (curator, reviewer, glossarist) to these pages instead of the most ' +
-      'recent ones. Pages the caller cannot open are skipped.',
+      'Choose one or more pages visible to the workspace for a page-scoped agent. Omit for a workspace run.',
   })
   @IsOptional()
   @IsArray()

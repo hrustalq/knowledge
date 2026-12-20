@@ -3685,6 +3685,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ai/agents/runnable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Names and keys of enabled agents available for manual runs */
+        get: operations["AiController_runnableAgents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ai/agents/runs": {
         parameters: {
             query?: never;
@@ -3868,6 +3885,23 @@ export interface paths {
         put?: never;
         /** Add a trigger to an agent. Off unless enabled is sent; enabling makes the caller its owner. */
         post: operations["AiController_createAgentTrigger"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ai/agents/{key}/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Eligible pages or repositories for a manual agent run */
+        get: operations["AiController_runTargets"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11502,7 +11536,7 @@ export interface components {
              * @description Narrow a connector-scoped agent to the repositories connected to this project. With no connectorId, the project's only repository is read; a project with none or several is refused, naming them.
              */
             projectId?: string;
-            /** @description Restrict a page-reading agent (curator, reviewer, glossarist) to these pages instead of the most recent ones. Pages the caller cannot open are skipped. */
+            /** @description Choose one or more pages visible to the workspace for a page-scoped agent. Omit for a workspace run. */
             documentIds?: string[];
         };
         AddFindingTermDto: {
@@ -14405,6 +14439,17 @@ export interface components {
             startedAt: string | null;
             finishedAt: string | null;
             createdAt: string;
+        };
+        AgentRunTargetsResponse: {
+            pages: {
+                id: string;
+                title: string;
+                projectId: string;
+            }[];
+            repositories: {
+                id: string;
+                name: string;
+            }[];
         };
         /** @enum {string} */
         AgentRunTrigger: "manual" | "schedule" | "event" | "webhook" | "report" | "merge-request" | "source";
@@ -18355,6 +18400,12 @@ export interface components {
         ListRevisionsResponse: {
             documentId: string;
             revisions: components["schemas"]["RevisionNode"][];
+        };
+        ListRunnableAgentsResponse: {
+            agents: {
+                key: string;
+                name: string;
+            }[];
         };
         ListSavedFiltersResponse: {
             workspaceId: string;
@@ -34158,6 +34209,48 @@ export interface operations {
             };
         };
     };
+    AiController_runnableAgents: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListRunnableAgentsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
     AiController_listAgentRuns: {
         parameters: {
             query: {
@@ -34713,6 +34806,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentTriggerSummary"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AiController_runTargets: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunTargetsResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

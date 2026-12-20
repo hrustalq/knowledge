@@ -12,6 +12,7 @@ import type {
   AgentOutcomesResponse,
   AgentRouteDecision,
   AgentRunSummary,
+  AgentRunTargetsResponse,
   AgentTriggerSummary,
   AiAgentSummary,
   AiBudgetInfo,
@@ -251,6 +252,7 @@ import type {
   ListReleaseTagsResponse,
   ListReleasesResponse,
   ListRevisionsResponse,
+  ListRunnableAgentsResponse,
   ListSavedFiltersResponse,
   ListSessionsResponse,
   ListSkillProposalsResponse,
@@ -463,6 +465,7 @@ export interface ContractResponses {
   AgentOutcomesResponse: AgentOutcomesResponse;
   AgentRouteDecision: AgentRouteDecision;
   AgentRunSummary: AgentRunSummary;
+  AgentRunTargetsResponse: AgentRunTargetsResponse;
   AgentTriggerSummary: AgentTriggerSummary;
   AiAgentSummary: AiAgentSummary;
   AiBudgetInfo: AiBudgetInfo;
@@ -702,6 +705,7 @@ export interface ContractResponses {
   ListReleaseTagsResponse: ListReleaseTagsResponse;
   ListReleasesResponse: ListReleasesResponse;
   ListRevisionsResponse: ListRevisionsResponse;
+  ListRunnableAgentsResponse: ListRunnableAgentsResponse;
   ListSavedFiltersResponse: ListSavedFiltersResponse;
   ListSessionsResponse: ListSessionsResponse;
   ListSkillProposalsResponse: ListSkillProposalsResponse;

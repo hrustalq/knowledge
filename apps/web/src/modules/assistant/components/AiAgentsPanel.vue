@@ -24,6 +24,7 @@ import {
   type ListConnectorsResponse,
 } from '@knowledge/contracts'
 import { blankToNull } from '@knowledge/utils/blank-to-null'
+import { useStartAgentRun } from '@/shared/api/agent-runs'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { getWorkspaceId, relativeTime } from '@/shared/api/api'
 import { formatCalendarPart, formatDateTime, formatList } from '@/shared/utils/format'
@@ -70,14 +71,12 @@ const agents = computed(() => (query.data.value as ListAiAgentsResponse | undefi
 const modelsQuery = useQuery(apiQueryOptions('/v1/ai/models', { query: { workspaceId } }))
 const models = computed<AiModelSummary[]>(() => (modelsQuery.data.value as ListAiModelsResponse | undefined)?.models ?? [])
 
-const invalidates = () => [['/v1/ai/agents'], ['/v1/ai/agents/choices']]
+const invalidates = () => [['/v1/ai/agents'], ['/v1/ai/agents/choices'], ['/v1/ai/agents/runnable']]
 const createAgent = useApiMutation('post', '/v1/ai/agents', { invalidates })
 const updateAgent = useApiMutation('patch', '/v1/ai/agents/{key}', { invalidates })
 const resetAgent = useApiMutation('delete', '/v1/ai/agents/{key}/override', { invalidates })
 const deleteAgent = useApiMutation('delete', '/v1/ai/agents/{key}', { invalidates })
-const runAgent = useApiMutation('post', '/v1/ai/agents/{key}/run', {
-  invalidates: () => [['/v1/ai/agents'], ['/v1/ai/agents/runs']],
-})
+const runAgent = useStartAgentRun()
 
 /**
  * The repositories a connector-scoped agent can read (docs/features/31). The

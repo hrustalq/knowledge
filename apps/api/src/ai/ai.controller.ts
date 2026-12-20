@@ -31,6 +31,8 @@ import type {
   ListAgentRunStepsResponse,
   ListAgentRunsResponse,
   ListAiAgentChoicesResponse,
+  ListRunnableAgentsResponse,
+  AgentRunTargetsResponse,
   ListAiAgentsResponse,
   AiConnectionTestResponse,
   AiPluginSummary,
@@ -109,8 +111,8 @@ import { Returns } from '../common/returns.decorator.js';
 
 /**
  * AI settings surface (docs/features/12): provider configuration, skills and
- * MCP plugins. Everything here is workspace-admin except reading the skill
- * roster, which the chat composer's skill picker needs for any member.
+ * MCP plugins. Admin configuration stays separate from member-safe pickers,
+ * editor launches and run activity.
  */
 @ApiTags('ai')
 @Controller('v1/ai')
@@ -560,6 +562,15 @@ export class AiController {
     return { agents: await this.agents.choices(workspaceId, scope === 'all' || scope === 'ask' || scope === 'agent' ? scope : 'offered') };
   }
 
+  @Get('agents/runnable')
+  @Returns('ListRunnableAgentsResponse')
+  @Access('editor', 'query')
+  @ApiQuery({ name: 'workspaceId', required: true })
+  @ApiOperation({ summary: 'Names and keys of enabled agents available for manual runs' })
+  async runnableAgents(@Query('workspaceId', ParseUUIDPipe) workspaceId: string): Promise<ListRunnableAgentsResponse> {
+    return { agents: await this.runs.runnable(workspaceId) };
+  }
+
   // Runs (background execution). Declared before ':key' so "runs" is not read
   // as an agent key.
   @Get('agents/runs')
@@ -825,6 +836,19 @@ export class AiController {
       metadata: { key: trigger.agentKey, event: trigger.event, enabled: trigger.enabled },
     });
     return trigger;
+  }
+
+  @Get('agents/:key/targets')
+  @Returns('AgentRunTargetsResponse')
+  @Access('editor', 'query')
+  @ApiQuery({ name: 'workspaceId', required: true })
+  @ApiOperation({ summary: 'Eligible pages or repositories for a manual agent run' })
+  runTargets(
+    @Param('key') key: string,
+    @Query('workspaceId', ParseUUIDPipe) workspaceId: string,
+    @CurrentPrincipal() principal: Principal,
+  ): Promise<AgentRunTargetsResponse> {
+    return this.runs.targets(workspaceId, key, principal);
   }
 
   @Post('agents/:key/run')

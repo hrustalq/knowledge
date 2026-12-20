@@ -158,6 +158,20 @@
     "searchPages": "Search pages",
     "searchPagesPlaceholder": "Search pages…",
     "quickNav": {
+      "launch": {
+        "title": "Run {name}",
+        "workspace": "Workspace · {name}",
+        "scope": "Run on",
+        "selected": "Selected pages",
+        "all": "Entire workspace",
+        "repository": "Repository",
+        "note": "Note (optional)",
+        "noPages": "No pages are available to the whole workspace.",
+        "unavailable": "This page is unavailable for a shared run. Choose another page or the entire workspace.",
+        "limit": "Choose up to {count} pages.",
+        "denied": "You no longer have permission to run agents here.",
+        "starting": "Starting…"
+      },
       "title": "Go to…",
       "description": "Search pages, commands and destinations with a few letters.",
       "placeholder": "Search pages, commands and destinations…",

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AiAgent } from '@prisma/client';
 import {
   ASSISTANT_WRITE_TOOL_NAMES,
+  RUNNABLE_AGENTS,
   isModelTier,
   ownedAgentKey,
   resolveAgentMemoryPolicy,
@@ -161,6 +162,14 @@ export class AgentRegistryService {
       ...builtIns.map((base) => this.merge(workspaceId, base.key, base, rows.get(base.key) ?? null)),
       ...custom.map((row) => this.merge(workspaceId, row.key, null, row)),
     ]);
+  }
+
+  /** A launch picker needs neither model resolution nor the admin roster. */
+  async runnable(workspaceId: string) {
+    const rows = await this.rowsFor(workspaceId);
+    return Object.values(BUILT_IN_AGENT_DEFAULTS)
+      .filter(({ key }) => RUNNABLE_AGENTS.has(key) && rows.get(key)?.enabled !== false)
+      .map(({ key, name }) => ({ key, name: rows.get(key)?.name ?? t(name) }));
   }
 
   /** Picker fields only: resolving a provider for every name costs one config resolution per agent. */

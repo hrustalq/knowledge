@@ -633,3 +633,136 @@ test.describe('reduced motion', () => {
     await expectInsideViewport(page)
   })
 })
+
+async function chooseAgent(page: Page, query: string, name: string) {
+  const palette = await openQuickNav(page)
+  const input = palette.getByRole('combobox')
+  await input.fill(query)
+  await expect(palette.getByRole('option', { name: `Run ${name}`, exact: true })).toBeVisible()
+  await input.press('Enter')
+  const dialog = page.getByRole('dialog', { name: `Run ${name}` })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText(`Quick nav ${RUN}`)
+  return dialog
+}
+
+test('agent aliases allow keyboard selection and cancellation, restoring focus without a launch', async ({ page }) => {
+  const launches: string[] = []
+  await page.route('**/ai/agents/*/run', (route) => {
+    launches.push(route.request().url())
+    return route.abort()
+  })
+  await page.goto('/merge-requests')
+  const palette = await openQuickNav(page)
+  await palette.getByRole('combobox').fill(`Operations ${RUN}`)
+  await palette.getByRole('option', { name: `Operations ${RUN}`, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/projects/${operationsProject}$`))
+  const trigger = page.locator('#global-quick-nav-trigger')
+  await trigger.focus()
+  await openQuickNav(page)
+  const input = palette.getByRole('combobox')
+  await input.fill('проверить качество')
+  await expect(palette.getByRole('option', { name: 'Run Quality auditor' })).toHaveAttribute('aria-selected', 'true')
+  await input.press('ArrowDown')
+  await expect(palette.getByRole('option', { name: 'Run Reviewer' })).toHaveAttribute('aria-selected', 'true')
+  await input.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Run Reviewer' })
+  await expect(dialog.getByText('Selected pages')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Run', exact: true })).toBeDisabled()
+  await dialog.getByLabel('Entire workspace').check()
+  await expect(dialog.getByRole('button', { name: 'Run', exact: true })).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(trigger).toBeFocused()
+  expect(launches).toEqual([])
+})
+
+for (const width of [1440, 390]) {
+  test(`agent confirmation at ${width} keeps the page and note, then opens exactly one run`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const requests: unknown[] = []
+    const id = '11111111-2222-4333-8444-555555555555'
+    await page.route('**/ai/agents/*/run', async (route) => {
+      expect(route.request().url()).toContain('/arbiter/run')
+      requests.push(route.request().postDataJSON())
+      const refusal = [
+        [429, 'RATE_LIMITED', 'Quota reached'],
+        [409, 'CONFLICT', 'Already running'],
+        [403, 'FORBIDDEN', 'Editor access required'],
+      ] as const
+      const response = refusal[requests.length - 1]
+      if (response) {
+        const [status, code, message] = response
+        return route.fulfill({
+          status,
+          json: {
+            statusCode: status,
+            code,
+            message,
+            path: route.request().url(),
+            requestId: 'confirmation',
+            timestamp: new Date().toISOString(),
+          },
+        })
+      }
+      return route.fulfill({ status: 201, json: { id } })
+    })
+    await page.goto(`/documents/${deployment}`)
+    const dialog = await chooseAgent(page, 'find conflicts', 'Arbiter')
+    const remove = dialog.getByRole('button', { name: /Deployment guide/ })
+    await expect(remove).toBeVisible()
+    const note = dialog.getByRole('textbox', { name: /Note/ })
+    await note.fill('Check release instructions')
+    const run = dialog.getByRole('button', { name: 'Run', exact: true })
+    await expect(run).toBeEnabled()
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    expect(requests).toHaveLength(0)
+    for (const [index, message] of ['Quota reached', 'Already running', 'Editor access required'].entries()) {
+      await run.click()
+      await expect(dialog.getByRole('alert')).toContainText(message)
+      await expect(remove).toBeVisible()
+      await expect(note).toHaveValue('Check release instructions')
+      expect(requests).toHaveLength(index + 1)
+    }
+    await run.evaluate((button: HTMLButtonElement) => {
+      button.click()
+      button.click()
+    })
+    await expect(page).toHaveURL(new RegExp(`/agents/runs/${id}$`))
+    expect(requests).toEqual(Array(4).fill({ workspaceId, documentIds: [deployment], note: 'Check release instructions' }))
+  })
+}
+
+test('agent repository selection requires an eligible target and never guesses between two', async ({ page }) => {
+  await page.goto('/')
+  const dialog = await chooseAgent(page, 'document repository', 'Archaeologist')
+  await expect(dialog.getByText(/Connect a codebase/)).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Run', exact: true })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await page.route('**/ai/agents/archaeologist/targets?*', (route) => route.fulfill({
+    json: { pages: [], repositories: [{ id: 'a', name: 'Docs' }, { id: 'b', name: 'Code' }] },
+  }))
+  await chooseAgent(page, 'archaeologist', 'Archaeologist')
+  const picker = dialog.getByRole('combobox', { name: 'Repository' })
+  await expect(picker).toBeVisible()
+  const run = dialog.getByRole('button', { name: 'Run', exact: true })
+  await expect(run).toBeDisabled()
+  await picker.click()
+  await page.getByRole('option', { name: 'Code', exact: true }).click()
+  await expect(run).toBeEnabled()
+})
+
+test('agent launch cannot widen a missing current page to the workspace', async ({ page }) => {
+  await page.route('**/ai/agents/arbiter/targets?*', (route) => route.fulfill({ json: { pages: [], repositories: [] } }))
+  await page.goto(`/documents/${deployment}`)
+  const dialog = await chooseAgent(page, 'найти конфликты', 'Arbiter')
+  await expect(dialog.getByText(/This page is unavailable/)).toBeVisible()
+  await expect(dialog.getByLabel('Selected pages')).toBeChecked()
+  const run = dialog.getByRole('button', { name: 'Run', exact: true })
+  await expect(run).toBeDisabled()
+  await dialog.getByLabel('Entire workspace').check()
+  await expect(run).toBeEnabled()
+  await dialog.getByLabel('Selected pages').check()
+  await expect(run).toBeDisabled()
+})

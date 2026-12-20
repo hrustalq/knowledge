@@ -15,6 +15,7 @@ import {
   type AgentRunStatus,
   type AgentRunStep,
   type AgentRunSummary,
+  type AgentRunTargetsResponse,
   type AgentRunTrigger,
   type CostCurrency,
   type AiAgentChoice,
@@ -26,7 +27,8 @@ import {
 } from '@knowledge/contracts';
 import { definedProperties } from '@knowledge/utils/defined-properties';
 import { PermissionService } from '../permissions/permission.service.js';
-import { visibilityWhere } from '../permissions/access-scope.js';
+import { LISTED_PAGE } from '../common/listed-page.js';
+import { visibilityWhere, WORKSPACE_AUDIENCE } from '../permissions/access-scope.js';
 import { publicOperation, transitionRun } from '../agents/run-activity.js';
 import { mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
@@ -387,6 +389,47 @@ export class AgentRunsService {
     private readonly permissions: PermissionService,
   ) {}
 
+  runnable(workspaceId: string) {
+    return this.registry.runnable(workspaceId);
+  }
+
+  private repositories(workspaceId: string, projectId?: string) {
+    return {
+      workspaceId,
+      enabled: true,
+      kind: { in: ['codebase', 'markdown-git'] },
+      project: { restricted: false },
+      ...(projectId ? { projectId } : {}),
+    };
+  }
+
+  /** Findings are shared with the workspace. Apply the worker's audience at both selection and submission. */
+  private async pageFilter(workspaceId: string, principal: Principal): Promise<Prisma.DocumentWhereInput> {
+    const scope = await this.permissions.toolScope({ workspaceId, principal, audience: WORKSPACE_AUDIENCE });
+    return { workspaceId, archivedAt: null, ...LISTED_PAGE, AND: [visibilityWhere(scope)] };
+  }
+
+  async targets(workspaceId: string, key: string, principal: Principal): Promise<AgentRunTargetsResponse> {
+    if (!(await this.runnable(workspaceId)).some((agent) => agent.key === key)) {
+      throw new BadRequestException(t('error.ai.agentNotBackground', { key }));
+    }
+    const result: AgentRunTargetsResponse = { pages: [], repositories: [] };
+    if (isPageScopedAgent(key)) {
+      result.pages = await this.prisma.document.findMany({
+        where: await this.pageFilter(workspaceId, principal),
+        select: { id: true, title: true, projectId: true },
+        orderBy: [{ title: 'asc' }, { id: 'asc' }],
+      });
+    } else if (isConnectorScopedAgent(key)) {
+      result.repositories = await this.prisma.connector.findMany({
+        where: this.repositories(workspaceId),
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      });
+    }
+    return result;
+  }
+
   async start(
     workspaceId: string,
     agentKey: string,
@@ -408,9 +451,16 @@ export class AgentRunsService {
     const connectorId = await this.resolveScope(workspaceId, agentKey, input.connectorId, input.projectId);
     // Pages only mean something to an executor that reads pages; anything else
     // would ignore them and run workspace-wide, which is not what was asked.
-    const documentIds = input.documentIds?.length ? [...new Set(input.documentIds)] : null;
+    const documentIds = input.documentIds === undefined ? null : [...new Set(input.documentIds)];
     if (documentIds && !isPageScopedAgent(agentKey)) {
       throw new BadRequestException(t('error.ai.agentNotPageScoped', { key: agentKey }));
+    }
+    if (documentIds) {
+      const where = await this.pageFilter(workspaceId, principal);
+      const eligible = await this.prisma.document.count({ where: { ...where, id: { in: documentIds } } });
+      if (!eligible || eligible !== documentIds.length) {
+        throw new BadRequestException(t('error.ai.agentPagesInvalid'));
+      }
     }
     // Checked at enqueue and again in the processor: a queued run can wait long
     // enough for the month's quota to be spent by something else.
@@ -440,6 +490,7 @@ export class AgentRunsService {
       }
 
       const row = await this.prisma.aiAgent.findUnique({ where: { workspaceId_key: { workspaceId, key: agentKey } } });
+      if (row?.enabled === false) throw new BadRequestException(t('error.ai.agentDisabled', { key: agentKey }));
       return this.prisma.agentRun.create({
         data: {
           workspaceId,
@@ -482,13 +533,7 @@ export class AgentRunsService {
     projectId?: string,
   ): Promise<string | null> {
     if (!isConnectorScopedAgent(agentKey)) return null;
-    const eligible = {
-      workspaceId,
-      enabled: true,
-      kind: { in: ['codebase', 'markdown-git'] },
-      project: { restricted: false },
-      ...(projectId ? { projectId } : {}),
-    };
+    const eligible = this.repositories(workspaceId, projectId);
     if (requested) {
       const row = await this.prisma.connector.findFirst({ where: { id: requested, ...eligible }, select: { id: true } });
       if (!row) throw new BadRequestException(t('error.ai.agentConnectorInvalid', { id: requested }));

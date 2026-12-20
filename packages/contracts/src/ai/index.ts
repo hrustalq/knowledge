@@ -1997,7 +1997,7 @@ export interface AgentRunInput {
   note?: string;
   connectorId?: string;
   /**
-   * Restrict a page-reading run (curator, reviewer, glossarist) to these pages
+   * Restrict a page-reading run (see PAGE_SCOPED_AGENT_KEYS) to these pages
    * instead of the workspace's most recent ones (#70). Still read under the
    * run's scope: a page the owner cannot open is dropped, never read. At most
    * {@link AGENT_RUN_MAX_DOCUMENTS}.
@@ -3804,6 +3804,16 @@ export interface AiAgentChoice {
   key: string;
   name: string;
   description: string;
+}
+
+/** Editor-only launch choices. No agent configuration or repository settings. */
+export interface ListRunnableAgentsResponse {
+  agents: Array<{ key: string; name: string }>;
+}
+
+export interface AgentRunTargetsResponse {
+  pages: Array<{ id: string; title: string; projectId: string }>;
+  repositories: Array<{ id: string; name: string }>;
 }
 
 // GET /v1/ai/agents/choices?workspaceId=

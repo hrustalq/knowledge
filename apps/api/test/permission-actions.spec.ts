@@ -13,6 +13,8 @@ import {
 import { ACCESS_META, PLATFORM_ADMIN_META, POLICY_META, type AccessSpec } from '../src/auth/access.decorator.js';
 import { CACHE_POLICY_META } from '../src/common/http-cache.js';
 import { AccessService } from '../src/auth/access.service.js';
+import { Reflector } from '@nestjs/core';
+import { AiController } from '../src/ai/ai.controller.js';
 import { AclGuard } from '../src/auth/acl.guard.js';
 import type { Principal } from '../src/auth/principal.js';
 import { workspaceCreationRefusal } from '../src/auth/workspace-creation.js';
@@ -174,6 +176,22 @@ function rig(member: Member | null, policy: { publishMode?: 'review' | 'direct';
 const only = (...held: WorkspaceAction[]) =>
   Object.fromEntries(WORKSPACE_ACTIONS.map((a) => [a, a === 'workspace:create' || held.includes(a)]));
 const ALL_BUT_PLATFORM = WORKSPACE_ACTIONS.filter((a) => a !== 'platform:admin');
+
+it('rechecks editor access on manual launch even when the caller already picked an agent and target', async () => {
+  const admits = (role: WorkspaceRole, handler: object) => {
+    const guard = new AclGuard(new Reflector(), rig({ role }).access, {} as never, {} as never, {} as never);
+    const req = { principal: person(), query: { workspaceId: WS }, body: { workspaceId: WS }, params: {} };
+    return guard.canActivate({
+      getHandler: () => handler, getClass: () => AiController, switchToHttp: () => ({ getRequest: () => req }),
+    } as never);
+  };
+  const ai = AiController.prototype;
+  for (const handler of [ai.runnableAgents, ai.runTargets, ai.startAgentRun]) {
+    await expect(admits('editor', handler)).resolves.toBe(true);
+    await expect(admits('viewer', handler)).rejects.toMatchObject({ status: 403 });
+  }
+  await expect(admits('editor', ai.listAgents)).rejects.toMatchObject({ status: 403 });
+});
 
 describe('PermissionsResolver', () => {
   it('a guest: history only while everyone may read it', async () => {

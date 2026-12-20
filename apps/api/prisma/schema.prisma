@@ -5805,3 +5805,164 @@ model SkillRevision {
   @@index([workspaceId])
   @@map("skill_revisions")
 }
+
+// ---------------------------------------------------------------------------
+// Portable Agent Skills installations (#1904, milestone 17 "Install and reuse
+// Agent Skills across Knowledge agents").
+//
+// The vocabulary these tables persist lives in @knowledge/contracts
+// (src/ai/skills.ts): SKILL_TARGET_KINDS / SkillTarget, SKILL_SOURCE_KINDS,
+// SkillProvenance, SkillFileDescriptor, SKILL_REVIEW_STATUSES, SKILL_TASK_ROLES
+// and SKILL_PACKAGE_ERROR_CODES. Nothing here is an AiSkill or PersonalSkill:
+// those keep their own text and uniqueness assumptions. Scope id columns carry
+// no foreign keys (house policy: the AUTH_MODE=none dev principal has no users
+// row); the only FKs are the five tables' own, and the raw CHECKs, partial
+// unique indexes, composite FKs and triggers live in
+// prisma/migrations/20271220140000_skill_packages/migration.sql.
+// ---------------------------------------------------------------------------
+
+/// A stable installation: one row per package at a scope, never one per role.
+/// `target_kind` is a SkillTargetKind and the scope ids are exactly the ones
+/// the matching SkillTarget carries (skill_installations_scope_check): built-in
+/// has no tenant data, workspace carries `workspaceId`, project carries
+/// `workspaceId`+`projectId`, personal carries `workspaceId`+`ownerId`.
+/// Uniqueness per target is four partial unique indexes in SQL, including the
+/// null cases. `task_roles` is the explicit SkillTaskRole[] assignment — never
+/// derived from package bytes — and must stay non-empty and inside the four
+/// roles (skill_installations_task_roles_check). `active_version_id` must be a
+/// version of this installation (composite FK) and needs `activated_at`
+/// (skill_installations_active_version_check); `activated_at` never decreases
+/// or clears (skill_installations_activation_monotonic trigger).
+model SkillInstallation {
+  id              String    @id @default(uuid()) @db.Uuid
+  /// SKILL_TARGET_KINDS: 'built-in' | 'workspace' | 'project' | 'personal'.
+  targetKind      String    @map("target_kind")
+  /// Scope ids per target kind; no FKs (house policy).
+  workspaceId     String?   @map("workspace_id") @db.Uuid
+  projectId       String?   @map("project_id") @db.Uuid
+  ownerId         String?   @map("owner_id") @db.Uuid
+  /// Canonical package name: 1–64 chars, `^[a-z0-9]+(-[a-z0-9]+)*$`.
+  name            String
+  enabled         Boolean   @default(false)
+  /// The live SkillPackageVersion of this installation; composite FK in SQL.
+  activeVersionId String?   @map("active_version_id") @db.Uuid
+  /// Monotonic activation stamp: set with the active version, never cleared.
+  activatedAt     DateTime? @map("activated_at") @db.Timestamptz
+  /// SkillTaskRole[] — JSON array (no Postgres arrays, the `triggers` precedent).
+  taskRoles       Json      @map("task_roles")
+  /// No FK (house policy).
+  createdBy       String?   @map("created_by") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([workspaceId, targetKind])
+  @@map("skill_installations")
+}
+
+/// Immutable bytes metadata of one SkillInstallation version. The bytes live in
+/// MinIO (#1906); `digest` is the lowercase hex tree digest (#1903),
+/// `manifest` a sorted SkillFileDescriptor[], `provenance` a SkillProvenance
+/// object, and `object_pointers` the server-private map of manifest path →
+/// `{ key, versionId }` (never a client shape). UPDATE is rejected by the
+/// skill_package_versions_immutable trigger; DELETE is allowed so removing the
+/// installation cascades. `(id, installation_id)` is a raw unique index — the
+/// target of the composite FKs that keep cross-install pointers out.
+model SkillPackageVersion {
+  id             String   @id @default(uuid()) @db.Uuid
+  /// skill_installations.id, ON DELETE CASCADE.
+  installationId String   @map("installation_id") @db.Uuid
+  /// Lowercase hex SHA-256 of the package tree (CHECK `^[a-f0-9]{64}$`).
+  digest         String
+  /// SkillFileDescriptor[] (sorted) — jsonb array.
+  manifest       Json
+  /// SkillProvenance — jsonb object.
+  provenance     Json
+  /// Manifest path → `{ key, versionId }`; jsonb object, server-private.
+  objectPointers Json     @map("object_pointers")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([installationId])
+  @@map("skill_package_versions")
+}
+
+/// Tracked import/stage work for a SkillInstallation, including pending
+/// uploads. Same target scope shape and CHECK as skill_installations.
+/// `installation_id` points at the installation (ON DELETE SET NULL) and the
+/// composite FK `(staged_version_id, installation_id)` refuses a staged
+/// version from another installation (MATCH SIMPLE: nulls are fine).
+model SkillImportJob {
+  id              String    @id @default(uuid()) @db.Uuid
+  /// SKILL_TARGET_KINDS; skill_import_jobs_scope_check mirrors installations.
+  targetKind      String    @map("target_kind")
+  workspaceId     String?   @map("workspace_id") @db.Uuid
+  projectId       String?   @map("project_id") @db.Uuid
+  ownerId         String?   @map("owner_id") @db.Uuid
+  /// skill_installations.id, ON DELETE SET NULL.
+  installationId  String?   @map("installation_id") @db.Uuid
+  /// Must belong to `installationId` (composite FK to skill_package_versions).
+  stagedVersionId String?   @map("staged_version_id") @db.Uuid
+  /// SKILL_SOURCE_KINDS: 'github' | 'skills-sh' | 'skills-hub' | 'manual' | 'bundled'.
+  sourceKind      String    @map("source_kind")
+  sourceLocator   String?   @map("source_locator")
+  sourceRevision  String?   @map("source_revision")
+  /// 'pending-upload' | 'staged' | 'confirmed' | 'failed' | 'cancelled'.
+  status          String
+  /// One of SKILL_PACKAGE_ERROR_CODES in practice (not checked in SQL).
+  errorCode       String?   @map("error_code")
+  /// No FK (house policy).
+  createdBy       String?   @map("created_by") @db.Uuid
+  expiresAt       DateTime? @map("expires_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([installationId, status])
+  @@index([status, expiresAt])
+  @@map("skill_import_jobs")
+}
+
+/// Review state of a version keyed to (version, digest, policy): one row per
+/// triple (raw unique index skill_review_attempts_version_digest_policy); a
+/// retry updates the row, a new digest or policy is a new row. `status` is a
+/// SkillReviewStatus: 'pending' | 'reviewing' | 'passed' | 'blocked' |
+/// 'inconclusive'; `findings` is a jsonb array.
+model SkillReviewAttempt {
+  id            String   @id @default(uuid()) @db.Uuid
+  /// skill_package_versions.id, ON DELETE CASCADE.
+  versionId     String   @map("version_id") @db.Uuid
+  /// Lowercase hex digest the attempt reviewed (CHECK `^[a-f0-9]{64}$`).
+  digest        String
+  /// Reviewer policy revision the attempt ran under.
+  policyVersion String   @map("policy_version")
+  /// SKILL_REVIEW_STATUSES: 'pending' | 'reviewing' | 'passed' | 'blocked' | 'inconclusive'.
+  status        String
+  /// jsonb array (default `[]`).
+  findings      Json     @default("[]")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([status])
+  @@map("skill_review_attempts")
+}
+
+/// Activation history: who changed what and when. `version_id` must belong to
+/// this installation (composite FK, nullable for a disable/role change);
+/// `action` is 'activated' | 'disabled' | 'rolled-back' | 'roles-changed';
+/// `actor_id` is null for a release-managed/system action (no FK); `task_roles`
+/// is the non-empty SkillTaskRole[] in force after the event.
+model SkillActivationEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  /// skill_installations.id, ON DELETE CASCADE.
+  installationId String   @map("installation_id") @db.Uuid
+  /// skill_package_versions.id of the same installation (composite FK).
+  versionId      String?  @map("version_id") @db.Uuid
+  /// 'activated' | 'disabled' | 'rolled-back' | 'roles-changed'.
+  action         String
+  /// Actor who made the change; null for a release-managed/system action. No FK.
+  actorId        String?  @map("actor_id") @db.Uuid
+  /// SkillTaskRole[] in force after the event (non-empty, role-subset CHECK).
+  taskRoles      Json     @map("task_roles")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([installationId, createdAt])
+  @@map("skill_activation_events")
+}

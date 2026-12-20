@@ -114,6 +114,12 @@ export const WORKSPACE_TEARDOWN = {
   SkillRevision: 'workspace',
   SkillProposal: 'workspace',
   AiSkill: 'workspace',
+  // Portable Agent Skills (#1904): an installation carries a nullable
+  // workspace_id (a built-in has none and stays); its versions, review
+  // attempts and activation events cascade from it. Import jobs go first so
+  // no job is left unlinked mid-sweep.
+  SkillImportJob: 'workspace',
+  SkillInstallation: 'workspace',
   AiUsage: 'workspace',
   AiUserBudget: 'workspace',
   AnswerFeedback: 'workspace',
@@ -221,6 +227,12 @@ export const WORKSPACE_TEARDOWN = {
   UserGroupMember: 'parent',
   PageTemplateVersion: 'parent',
   ProjectBlueprintVersion: 'parent',
+  // Portable Agent Skills children (#1904): no workspace_id; versions, review
+  // attempts and activation events leave through the skill_installations
+  // ON DELETE CASCADE.
+  SkillActivationEvent: 'parent',
+  SkillReviewAttempt: 'parent',
+  SkillPackageVersion: 'parent',
 
   Workspace: 'platform',
   User: 'platform',

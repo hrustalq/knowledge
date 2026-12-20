@@ -18,11 +18,23 @@ for (const lang of ['en', 'ru']) {
     const mobile = lang === 'ru'
     const title = mobile ? 'Активные запуски во всём пространстве' : 'Active runs across the workspace'
     const width = mobile ? 360 : 1280
+    await page.clock.install()
     await page.setViewportSize({ width, height: 800 })
     await context.addCookies([{ name: 'kn_lang', value: lang, url: baseURL! }])
     await page.addInitScript(({ workspaceId, lang }) => {
       localStorage.setItem('kn_ws', workspaceId)
       localStorage.setItem('kn_lang', lang)
+      // SSR can hydrate a different roster from the runner's database.
+      // Let the shell refresh it from the same fixture as project switches.
+      let queries: unknown
+      Object.defineProperty(window, '__QUERIES__', {
+        configurable: true,
+        get: () => queries,
+        set: state => {
+          state.queries = state.queries.filter((q: { queryKey: string[] }) => q.queryKey[0] !== '/v1/projects')
+          queries = state
+        },
+      })
       Object.defineProperty(window, 'EventSource', { value: class {
         onmessage?: (event: MessageEvent) => void
         onopen?: () => void
@@ -94,6 +106,8 @@ for (const lang of ['en', 'ru']) {
       await expect(a).toBeFocused()
       await page.keyboard.press('Escape')
       await expect(button).toBeFocused()
+      const back = page.getByRole('button', { name: /Back to projects/ })
+      if (await back.isVisible()) await back.click()
       const grants = permissionReads
       const count = reads
       await page.getByRole('button', { name: /Returns/ }).click()
@@ -114,7 +128,8 @@ for (const lang of ['en', 'ru']) {
 
     // Drop the start frame. The open panel must reconcile without interaction.
     runs = [{ ...runs[0]!, status: 'running' }]
-    await expect(b).toContainText(mobile ? 'Запуск' : 'Starting', { timeout: 18_000 })
+    await page.clock.fastForward(15_000)
+    await expect(b).toContainText(mobile ? 'Запуск' : 'Starting')
     runs = []
     await page.evaluate(() => window.dispatchEvent(new Event('fixture-reopen')))
     await expect(panel).toContainText(mobile ? 'Нет активных запусков' : 'No active runs')

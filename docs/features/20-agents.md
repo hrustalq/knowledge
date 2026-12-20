@@ -437,7 +437,7 @@ Run `make backtest ARGS="--agent-case retention"` for the synthetic control.
 The real search argument check runs against fixed hits. No model, network,
 application database or write tool is available. The only local write for
 a reviewed case is its audit entry. The case checks handling of a scripted
-choice. Conversation resume and model choice evaluation are separate work.
+choice. Use the conversation check below to exercise a second turn.
 
 For a reported incident, use an explicitly authorized sanitized snapshot
 or reproduce the problem synthetically. No conversation is exported
@@ -468,6 +468,59 @@ reject the call with `query is required` and perform zero lookups.
    mismatch exits nonzero without printing case text. For the retention
    control, `{}` fails with `Call 1 query missing`, a D2 citation fails with
    `Wrong citation` and “30 days” fails the expected “7 days” fact check.
+
+### Replaying a conversation
+
+Run `make backtest ARGS="--conversation retention-resume.json"` from the
+repository root. The [synthetic case](../../apps/api/scripts/retention-resume.json)
+runs offline. The provider requests a search for “retention” and answers
+“7 days [S1]”. Expect two provider calls, one lookup and a citation to D1.
+The runner saves the reply and source reference in memory, opens another
+session and compares the follow-up prompt and answer with the uninterrupted
+session. The follow-up must retain the fact and the refreshed source without
+carrying over the search response. The second control sends `{}`. Expect
+`failed tools 1/1`, `query is required` and zero lookups even though the
+turn succeeded. Both controls must pass for exit code zero.
+
+This exercises how the application handles a scripted choice. Evaluating a
+live model’s choice requires a separate run. No provider credentials,
+database or network access are needed for replay.
+
+**Fixture format.** Start with the version 1 search case above. This runner
+starts with empty `priorTurns` and `retainedFacts`. The two `replies` are the
+text accompanying one batch of ordered search calls and the final reply
+with inline labels. `answer` is the settled text and `citations` lists the
+corresponding page IDs. Both turns must satisfy `expected.facts` and
+`expected.citations`. A reply of “30 days [S1]” fails the fact check.
+A correct answer pointing to D2 fails the citation check.
+
+Add `resume` with the original attempt number, follow-up `input`, scripted
+`reply` and `visible`, an array of currently permitted pages in the same
+shape as search results. Supply fresh excerpts here. Removing D1 withholds
+the earlier source and reply and fails the context check. The runner uses
+the assistant’s tool loop, thread persistence mapping and history helpers.
+The page list simulates authorization and retrieval.
+
+For a reviewed incident, include `resume` **before** approval and use
+`--conversation <workspaceUUID>/<runUUID>` with the same private files and
+audit procedure as above. Use the activity call UUID for each search ID.
+Match the workspace, run, attempt and call to the operator measurements.
+Durations and counts describe the offline execution. Truncated or incomplete
+evidence fails. The runner prints no case text and refuses `--out` for
+reviewed cases. Only the built-in synthetic case accepts a result file.
+
+**Compare two builds.** Use new file names. Relative paths start in `apps/api`.
+Run the first command on the reference build and the second on the candidate.
+
+```sh
+make backtest ARGS="--conversation retention-resume.json --out /tmp/retention-before.json"
+make backtest ARGS="--conversation retention-resume.json --out /tmp/retention-after.json"
+make backtest ARGS="--compare-results /tmp/retention-before.json --compare /tmp/retention-after.json"
+```
+
+Matching runs print `Conversation results match`. Durations can vary. The
+first difference exits nonzero. For example, removing the first query
+produces `case 1, turn 1, call 1, expected retention, query missing`.
 
 ## One run per page at a time
 

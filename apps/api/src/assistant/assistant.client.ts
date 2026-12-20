@@ -428,7 +428,7 @@ export class AssistantClient {
       cachedPromptTokens: 0,
     };
     const { content, trace, cancelled } = await this.toolLoop(
-      ctx,
+      ctx.config.maxToolCalls,
       messages,
       tools,
       execute,
@@ -527,7 +527,7 @@ export class AssistantClient {
     cancelled: boolean;
   }> {
     const reasoning = on.summary ? new ReasoningStream(on.summary) : undefined;
-    return this.toolLoop(ctx, messages, tools, execute, {
+    return this.toolLoop(ctx.config.maxToolCalls, messages, tools, execute, {
       ...on,
       signal,
       complete: (params) =>
@@ -540,8 +540,8 @@ export class AssistantClient {
    * `complete` runs one round, buffered or streamed; the hooks and `signal`
    * are the stream's.
    */
-  private async toolLoop(
-    ctx: AiCallContext,
+  async toolLoop(
+    maxToolCalls: number,
     messages: ChatCompletionMessageParam[],
     tools: ChatCompletionFunctionTool[],
     execute: ToolExecutor,
@@ -574,7 +574,7 @@ export class AssistantClient {
     const convo: ChatCompletionMessageParam[] = [...messages];
 
     const free = tools.filter((t) => FREE_TOOLS.has(t.function.name));
-    const maxRounds = roundsFor(ctx.config.maxToolCalls);
+    const maxRounds = roundsFor(maxToolCalls);
     // Prose from the round that asked the user something (#1186): kept as part of
     // the answer, ahead of whatever the closing round says about the form.
     let asked = '';
@@ -595,7 +595,7 @@ export class AssistantClient {
           cancelled: false,
         };
 
-      const budgetLeft = this.budgetLeft(ctx, trace);
+      const budgetLeft = maxToolCalls - trace.filter((c) => !FREE_TOOLS.has(c.tool)).length;
       // Spending the budget is no longer the only way to reach the end: the
       // final round offers no tools at all, so a model that would otherwise keep
       // calling has to answer with what it has.
@@ -989,14 +989,6 @@ export class AssistantClient {
         limit,
         model: config.model,
       }),
-    );
-  }
-
-  /** Billable calls only — asking the user something is free, see FREE_TOOLS. */
-  private budgetLeft(ctx: AiCallContext, trace: AssistantToolCall[]): number {
-    return (
-      ctx.config.maxToolCalls -
-      trace.filter((c) => !FREE_TOOLS.has(c.tool)).length
     );
   }
 

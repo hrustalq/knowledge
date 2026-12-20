@@ -31,6 +31,11 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Operators can replay a scripted chat offline with
+  `make backtest ARGS="--conversation retention-resume.json"`. Compare saved
+  results to find the first changed call, lost context, wrong answer or
+  unsupported citation after a reload. (#1856)
+
 - Editors can search the command palette for “find conflicts”, «найти
   конфликты» or an agent name. Review the workspace and target, add an
   optional note and choose **Run** to follow the activity. (#1860)

@@ -39,11 +39,20 @@ export function skillHash(text: string): string {
 }
 
 /** Compare one planned change with the filesystem, without writing anything. */
-export function planChange(change: PlannedChange, force: boolean, previousHash?: string): ChangeResult {
+export function planChange(change: PlannedChange, force: boolean, previousHash?: string, locked = false): ChangeResult {
   const existing = readIfPresent(change.absPath);
   if (change.action === 'write') {
-    if (existing === null) return { ...change, kind: 'add', desired: change.content };
-    if (existing === change.content) return { ...change, kind: 'unchanged', desired: change.content };
+    if (existing === null) {
+      const folder = path.dirname(change.absPath);
+      if (locked && !previousHash && fs.existsSync(folder) && fs.readdirSync(folder).length) {
+        return { ...change, kind: 'skipped', reason: 'exists-not-ours' };
+      }
+      return { ...change, kind: 'add', desired: change.content };
+    }
+    // A matching download alone cannot give uninstall ownership of an existing skill.
+    if (existing === change.content && (!locked || previousHash === skillHash(existing))) {
+      return { ...change, kind: 'unchanged', desired: change.content };
+    }
     if (change.marker && !existing.includes(change.marker) && !force) {
       return { ...change, kind: 'skipped', reason: 'exists-not-ours' };
     }

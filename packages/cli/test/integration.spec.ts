@@ -719,3 +719,156 @@ describe('cli config, profile and version', () => {
     expect(out.out).toBe('');
   });
 });
+
+describe.each([['codex', 'agents'], ['claude-code', 'claude']])('skill locks for %s', (harness, dir) => {
+  const exportArgs = ['skills', 'lock', '--harness', harness];
+  const install = ['install', '--lock', 'skill-lock.json', '--skills', 'project', '--json'];
+
+  async function setup() {
+    const { repo, env, home } = throwaway();
+    const ctx = { cwd: repo, env: { ...env, KNOWLEDGE_API_KEY: KEY } };
+    await run(['config', 'set', 'url', fixture.url], ctx);
+    const stamp = fixture.state.stamp;
+    onTestFinished(() => {
+      fixture.state.stamp = stamp;
+      delete fixture.state.renderSkills;
+    });
+    const file = path.join(repo, 'skill-lock.json');
+    const config = configPath(env);
+    const folder = `.${dir}/skills`;
+    const core = path.join(repo, folder, 'knowledge-core/SKILL.md');
+    const search = path.join(repo, folder, 'knowledge-search/SKILL.md');
+    const exported = await run(exportArgs, ctx);
+    expect(exported.code, exported.err).toBe(0);
+    fs.writeFileSync(file, exported.out);
+    return { ctx, home, file, config, core, search, folder, exported };
+  }
+
+  it('exports stable metadata, previews and applies only reviewed skills, then checks and removes them', async () => {
+    const { ctx, file, config, core, search, exported } = await setup();
+    const original = readJson(config);
+    const exclude = path.join(ctx.cwd, '.git/info/exclude');
+    const digest = expect.stringMatching(/^[a-f0-9]{64}$/);
+    expect(exported.json).toEqual({
+      version: 1, source: fixture.url, harness, stamp: fixture.state.stamp,
+      skills: [{ name: 'knowledge-core', sha256: digest }, { name: 'knowledge-search', sha256: digest }],
+    });
+    fixture.state.renderSkills = files => files.reverse();
+    expect((await run(exportArgs, ctx)).out).toBe(exported.out);
+    const before = fixture.state.requests.length;
+    expect((await run([...install, '--dry-run'], ctx)).json?.counts).toMatchObject({ add: 2 });
+    expect(readJson(config)).toEqual(original);
+    for (const p of [core, search, exclude]) expect(fs.existsSync(p)).toBe(false);
+    const applied = await run(install, ctx);
+    expect(applied.code, applied.err).toBe(0);
+    expect(applied.json?.counts).toMatchObject({ add: 2 });
+    expect(fixture.state.requests.slice(before)).toEqual(
+      Array(2).fill(['GET /v1/mcp/connection', `GET /v1/mcp/skills?dir=${dir}`]).flat(),
+    );
+    const ledger = readJson(config);
+    expect(ledger.profiles).toEqual(original.profiles);
+    expect(ledger.installs).toEqual(Array(2).fill(expect.objectContaining({ part: 'skills', harness, scope: 'project', skillHash: digest })));
+    expect((await run(install, ctx)).json?.counts).toEqual({ add: 0, replace: 0, unchanged: 2, skipped: 0 });
+    expect(readJson(config)).toEqual(ledger);
+    expect((await run(['doctor'], ctx)).code).toBe(0);
+
+    fixture.state.stamp = '001122334455';
+    expect((await run(install, ctx)).err).toContain('stamp');
+    expect(readJson(config)).toEqual(ledger);
+    expect((await run(['doctor'], ctx)).code).toBe(1);
+    fs.writeFileSync(file, (await run(exportArgs, ctx)).out);
+    expect((await run([...install, '--dry-run'], ctx)).json?.counts).toMatchObject({ replace: 2 });
+    expect(fs.readFileSync(core, 'utf8')).not.toContain(fixture.state.stamp);
+    expect((await run(install, ctx)).json?.counts).toMatchObject({ replace: 2 });
+    expect(fs.readFileSync(core, 'utf8')).toContain(fixture.state.stamp);
+
+    fs.appendFileSync(core, 'local edit');
+    expect((await run([...install, '--dry-run'], ctx)).out).toContain('locally-edited');
+    expect((await run(install, ctx)).json?.counts).toMatchObject({ skipped: 1, unchanged: 1 });
+    const doctor = await run(['doctor', '--json'], ctx);
+    expect(driftedChecks(doctor.json!, 'fail')).toContain(`skills:${harness}:project`);
+    expect((await run(['uninstall', '--keep-config'], ctx)).out).toContain('locally-edited');
+    expect(fs.existsSync(search)).toBe(false);
+    expect(fs.readFileSync(core, 'utf8')).toContain('local edit');
+    expect(readJson(config).installs).toEqual([]);
+  });
+
+  it('never adopts unverified or user-owned files, and leaves unlisted skills alone', async () => {
+    const { ctx, file, config, home, folder, core, search, exported } = await setup();
+    const skills = exported.json!.skills as unknown[];
+    fs.writeFileSync(file, JSON.stringify({ ...exported.json, skills: skills.slice(0, 1) }));
+    expect((await run([...install.slice(0, 4), 'global'], ctx)).code).toBe(0);
+    const global = path.join(home, folder, 'knowledge-core/SKILL.md');
+    expect(fs.existsSync(path.join(home, folder, 'knowledge-search'))).toBe(false);
+    const ledger = readJson(config);
+    for (const p of [core, search]) fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.copyFileSync(global, core);
+    fs.writeFileSync(search, 'my skill');
+    fs.writeFileSync(file, exported.out);
+    const conflicts = await run(install, ctx);
+    expect(conflicts.out).toContain('unverified-skill');
+    expect(conflicts.out).toContain('exists-not-ours');
+    expect(readJson(config)).toEqual(ledger);
+    await run(['uninstall'], ctx);
+    expect(fs.existsSync(core)).toBe(true);
+    expect(fs.readFileSync(search, 'utf8')).toBe('my skill');
+  });
+
+  it('refuses invalid locks and source changes before sending credentials', async () => {
+    const { ctx, file, exported, core, config } = await setup();
+    const original = readJson(config);
+    const count = fixture.state.requests.length;
+    const first = (exported.json!.skills as object[])[0]!;
+    for (const patch of [
+      { version: undefined }, { version: 2 }, { harness: 'http' }, { stamp: '' }, { skills: [] },
+      { source: 'https://other.invalid' }, { script: 'sh' }, { skills: [first, first] },
+      { skills: [{ ...first, name: '../outside' }] }, { skills: [{ ...first, sha256: 'abc' }] },
+    ]) {
+      fs.writeFileSync(file, JSON.stringify({ ...exported.json, ...patch }));
+      expect((await run(install, ctx)).code).not.toBe(0);
+    }
+    fs.writeFileSync(file, exported.out);
+    for (const flags of [['--force'], ['--harness', 'codex,claude-code'], ['--url', 'https://other.invalid'], ['--mcp', 'global']]) {
+      expect((await run([...install, ...flags], ctx)).code).not.toBe(0);
+    }
+    expect(fixture.state.requests).toHaveLength(count);
+    expect(fs.existsSync(core)).toBe(false);
+    expect(readJson(config)).toEqual(original);
+  });
+
+  it('refuses an unavailable source without falling back to an unpinned install', async () => {
+    const { ctx, config, core } = await setup();
+    const original = readJson(config);
+    const offline = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    try {
+      expect((await run(install, ctx)).code).toBe(1);
+      expect(offline).toHaveBeenCalledExactlyOnceWith(`${fixture.url}/v1/mcp/connection`, expect.objectContaining({ redirect: 'error' }));
+      expect(fs.existsSync(core)).toBe(false);
+      expect(readJson(config)).toEqual(original);
+    } finally {
+      offline.mockRestore();
+    }
+  });
+
+  it('preflights the entire offer and all destinations before writing the first file', async () => {
+    const { ctx, core, search, config, home } = await setup();
+    const original = readJson(config);
+    for (const change of [
+      (files: { content: string }[]) => { files.pop(); },
+      (files: { content: string }[]) => { files[1]!.content = files[1]!.content.replace('# Search', '# Changed'); },
+      (files: { content: string }[]) => { files[1]!.content = files[1]!.content.replace('skill-stack', 'bad-marker'); },
+      (files: { path: string }[]) => { files[1]!.path = '../outside'; },
+    ]) {
+      fixture.state.renderSkills = change;
+      expect((await run(install, ctx)).code).toBe(1);
+      expect(fs.existsSync(core)).toBe(false);
+    }
+    delete fixture.state.renderSkills;
+    fs.mkdirSync(path.dirname(path.dirname(search)), { recursive: true });
+    fs.symlinkSync(home, path.dirname(search), 'dir');
+    expect((await run(install, ctx)).err).toContain('unsafe skill path');
+    expect(fs.existsSync(path.join(home, 'SKILL.md'))).toBe(false);
+    expect(fs.existsSync(core)).toBe(false);
+    expect(readJson(config)).toEqual(original);
+  });
+});

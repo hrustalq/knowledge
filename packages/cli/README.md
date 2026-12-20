@@ -18,6 +18,8 @@ opencode, Zed).
 | --- | --- |
 | `knowledge init` | Server, key, knowledge scope, harnesses and per-component scopes — then installs. Every answer is also a flag. |
 | `knowledge install` | Idempotent re-apply of the saved profile: prints `add` / `replace` / `unchanged` / `skipped` per harness. |
+| `knowledge skills lock --harness <id>` | Print a JSON lock for the generated skills offered to this connection. |
+| `knowledge install --lock <file> --skills project\|global` | Verify and install only the listed skills. |
 | `knowledge doctor [--json]` | Config permissions, server reachability, auth, connection, key scope, memory availability, and per harness the installed MCP entry, skill stamp and capture kit version. Exits non-zero for CI. |
 | `knowledge uninstall [--harness <id>] [--keep-config]` | Removes only what the CLI wrote. |
 | `knowledge config` (`profile`) | `list`, `use`, `get`, `set`, `path` — named server profiles. |
@@ -44,6 +46,37 @@ The key comes from `--api-key`, `$KNOWLEDGE_API_KEY`, the saved profile, a hidde
 prompt, or the browser: `--auth browser` opens the deployment's Connect page and
 the key it mints is handed back through a loopback callback on `127.0.0.1`
 (paste it into the terminal if the page cannot reach it).
+
+## Pin generated skills
+
+Use a profile configured for the same Knowledge server on both machines.
+Choose one harness per lock, such as `codex` or `claude-code`. Run the last
+two commands inside the target Git repository, or use `--skills global` for
+your home directory.
+
+```bash
+knowledge skills lock --harness codex > skill-lock.json
+knowledge install --lock skill-lock.json --skills project --dry-run
+knowledge install --lock skill-lock.json --skills project
+```
+
+The lock records the server origin, harness, stamp and sorted skill names
+with SHA-256 digests. Review it before sharing. You can remove entries to
+select a subset. The generated files themselves may contain workspace details
+and should stay local. Learned procedures remain available only through MCP.
+
+Both preview and apply require the live server and matching access. There is
+no offline cache or archive. If a stamp, offer or digest changes, export to
+a new file, review the diff, preview it and explicitly apply the new lock.
+Keep passing `--lock` on each run. Plain `knowledge install` uses current
+profile defaults and can update the whole setup.
+
+Locked installs leave MCP settings, hooks, approvals and unlisted files
+alone. A local conflict prints `skipped` and exits nonzero. Other verified
+files can still install. Back up and move conflicting files aside before
+retrying. Locked installs refuse `--force`. Use `knowledge doctor` to check
+installed files and `knowledge uninstall --harness codex --keep-config` to
+remove all CLI-managed parts for that harness.
 
 ## Learned skills
 

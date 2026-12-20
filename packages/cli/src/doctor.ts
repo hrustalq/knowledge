@@ -379,7 +379,7 @@ function checkSkillsCheck(harness: string, entries: LedgerEntry[], connection: M
     return {
       id,
       status: 'fail',
-      message: `skill stamp ${stale.join(', ')} differs from the server's ${want} (run knowledge install)`,
+      message: `skill stamp ${stale.join(', ')} differs from the server's ${want} (review a new skill lock if pinned, otherwise run knowledge install)`,
       details: { installed: [...stamps], server: want },
     };
   }

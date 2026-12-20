@@ -426,7 +426,12 @@ describe('SkillStorageService.storeVersion and readFile', () => {
       bytesByPath: v1.bytesByPath,
     };
 
-    const [first, second] = await Promise.all([service.storeVersion(input), service.storeVersion(input)]);
+    const cloneInput = {
+      ...input,
+      manifest: [...v1.manifest].reverse().map((file) => ({ ...file })),
+      bytesByPath: new Map(v1.bytesByPath),
+    };
+    const [first, second] = await Promise.all([service.storeVersion(input), service.storeVersion(cloneInput)]);
     expect(first.id).toBe(second.id);
     expect(first.digest).toBe(V1_DIGEST);
     expect(await db.skillPackageVersion.count({ where: { installationId, digest: V1_DIGEST } })).toBe(1);
@@ -454,6 +459,8 @@ describe('SkillStorageService.storeVersion and readFile', () => {
     });
     // The tree digest does not hash mediaType, so the altered manifest keeps V1_DIGEST.
     await createVersionRow(installationId, { digest: V1_DIGEST, manifest: altered, objectPointers: {} });
+    const sentinelKey = skillObjectKey(skillVersionPrefix(workspaceId, installationId, randomUUID()), 'SKILL.md');
+    await store.putObjectBytesVersioned(sentinelKey, Uint8Array.from([7]), 'text/markdown');
 
     await rejectsWith(
       () =>
@@ -466,7 +473,7 @@ describe('SkillStorageService.storeVersion and readFile', () => {
         }),
       SkillStorageCorruptError,
     );
-    expect(store.keys()).toEqual([]);
+    expect(store.keys()).toEqual([sentinelKey]);
     expect(await db.skillPackageVersion.count({ where: { installationId, digest: V1_DIGEST } })).toBe(1);
   });
 
@@ -520,6 +527,21 @@ describe('SkillStorageService.storeVersion and readFile', () => {
     });
     await rejectsWith(() => service.readFile(installationId, upperId, 'SKILL.md'), SkillStorageCorruptError);
 
+    // A descriptor size mismatch alone (sha256 still matches the bytes) is corruption.
+    const sizeId = randomUUID();
+    const sizeKey = skillObjectKey(skillVersionPrefix(workspaceId, installationId, sizeId), 'SKILL.md');
+    const sizeVersion = await store.putObjectBytesVersioned(sizeKey, original, 'text/markdown');
+    const sizeManifest = sortedFiles('v1').map((file) => {
+      if (file.path !== 'SKILL.md') return file;
+      return { ...file, size: file.size + 1 };
+    });
+    await createVersionRow(installationId, {
+      id: sizeId,
+      manifest: sizeManifest,
+      objectPointers: { 'SKILL.md': { key: sizeKey, versionId: sizeVersion } },
+    });
+    await rejectsWith(() => service.readFile(installationId, sizeId, 'SKILL.md'), SkillStorageCorruptError);
+
     const intact = await service.readFile(installationId, row.id, 'assets/badge.png');
     expect(intact.length).toBe(78);
   });
@@ -564,7 +586,26 @@ describe('SkillStorageService.storeVersion and readFile', () => {
       if (file.path !== 'SKILL.md') return file;
       return { ...file, path: '../SKILL.md' };
     });
-    await rejectsWith(() => service.storeVersion({ ...good, manifest: badPath }), SkillStorageCorruptError);
+    const badPathBytes = new Map(v1.bytesByPath);
+    const badPathSkill = badPathBytes.get('SKILL.md');
+    badPathBytes.delete('SKILL.md');
+    if (badPathSkill !== undefined) badPathBytes.set('../SKILL.md', badPathSkill);
+    await rejectsWith(() => service.storeVersion({ ...good, manifest: badPath, bytesByPath: badPathBytes }), SkillStorageCorruptError);
+
+    // Descriptor size mismatch with matching bytes sha256 and descriptor sha256 mismatch with matching bytes length.
+    const sizeManifest = v1.manifest.map((file) => {
+      if (file.path !== 'SKILL.md') return file;
+      return { ...file, size: file.size + 1 };
+    });
+    await rejectsWith(() => service.storeVersion({ ...good, manifest: sizeManifest }), SkillStorageCorruptError);
+    const wrongDigestManifest = v1.manifest.map((file) => {
+      if (file.path !== 'SKILL.md') return file;
+      return { ...file, sha256: '0'.repeat(64) };
+    });
+    await rejectsWith(
+      () => service.storeVersion({ ...good, manifest: wrongDigestManifest }),
+      SkillStorageCorruptError,
+    );
 
     const badShaDescriptor = v1.manifest.map((file) => {
       if (file.path !== 'SKILL.md') return file;
@@ -648,6 +689,7 @@ describe('SkillStorageService.readFile verification', () => {
     const service = serviceFor(store);
     const manifest = sortedFiles('v1');
 
+    const corrupt: Error[] = [];
     const otherVersionId = randomUUID();
     const otherVersionKey = skillObjectKey(
       skillVersionPrefix(workspaceId, installationId, randomUUID()),
@@ -659,7 +701,7 @@ describe('SkillStorageService.readFile verification', () => {
       manifest,
       objectPointers: { 'SKILL.md': { key: otherVersionKey, versionId: 'v1' } },
     });
-    await rejectsWith(() => service.readFile(installationId, otherVersionId, 'SKILL.md'), SkillStorageCorruptError);
+    corrupt.push(await rejectsWith(() => service.readFile(installationId, otherVersionId, 'SKILL.md'), SkillStorageCorruptError));
 
     const foreignWorkspaceId = randomUUID();
     const foreignId = randomUUID();
@@ -669,11 +711,11 @@ describe('SkillStorageService.readFile verification', () => {
       manifest,
       objectPointers: { 'SKILL.md': { key: foreignKey, versionId: 'v1' } },
     });
-    await rejectsWith(() => service.readFile(installationId, foreignId, 'SKILL.md'), SkillStorageCorruptError);
+    corrupt.push(await rejectsWith(() => service.readFile(installationId, foreignId, 'SKILL.md'), SkillStorageCorruptError));
 
     const absentId = randomUUID();
     await createVersionRow(installationId, { id: absentId, manifest, objectPointers: {} });
-    await rejectsWith(() => service.readFile(installationId, absentId, 'SKILL.md'), SkillStorageCorruptError);
+    corrupt.push(await rejectsWith(() => service.readFile(installationId, absentId, 'SKILL.md'), SkillStorageCorruptError));
 
     const malformedId = randomUUID();
     const malformedPrefix = skillVersionPrefix(workspaceId, installationId, malformedId);
@@ -682,7 +724,7 @@ describe('SkillStorageService.readFile verification', () => {
       manifest,
       objectPointers: { 'SKILL.md': { key: skillObjectKey(malformedPrefix, 'SKILL.md') } },
     });
-    await rejectsWith(() => service.readFile(installationId, malformedId, 'SKILL.md'), SkillStorageCorruptError);
+    corrupt.push(await rejectsWith(() => service.readFile(installationId, malformedId, 'SKILL.md'), SkillStorageCorruptError));
 
     const extraKeyId = randomUUID();
     const extraKeyPrefix = skillVersionPrefix(workspaceId, installationId, extraKeyId);
@@ -693,11 +735,26 @@ describe('SkillStorageService.readFile verification', () => {
         'SKILL.md': { key: skillObjectKey(extraKeyPrefix, 'SKILL.md'), versionId: 'v1', extra: true },
       },
     });
-    await rejectsWith(() => service.readFile(installationId, extraKeyId, 'SKILL.md'), SkillStorageCorruptError);
+    corrupt.push(await rejectsWith(() => service.readFile(installationId, extraKeyId, 'SKILL.md'), SkillStorageCorruptError));
 
+    // A malformed manifest is rejected as Corrupt even when the pointer for the path is well-formed and in prefix.
     const badManifestId = randomUUID();
-    await createVersionRow(installationId, { id: badManifestId, manifest: ['not-a-descriptor'], objectPointers: {} });
-    await rejectsWith(() => service.readFile(installationId, badManifestId, 'SKILL.md'), SkillStorageCorruptError);
+    const badManifestKey = skillObjectKey(skillVersionPrefix(workspaceId, installationId, badManifestId), 'SKILL.md');
+    await createVersionRow(installationId, {
+      id: badManifestId,
+      manifest: ['not-a-descriptor'],
+      objectPointers: { 'SKILL.md': { key: badManifestKey, versionId: 'v1' } },
+    });
+    corrupt.push(await rejectsWith(() => service.readFile(installationId, badManifestId, 'SKILL.md'), SkillStorageCorruptError));
+
+    for (const error of corrupt) {
+      expect(error.name).toBe('SkillStorageCorruptError');
+      expect(error.message).toBe('skill storage data is corrupt');
+      expect(error.message).not.toContain(workspaceId);
+      expect(error.message).not.toContain(installationId);
+      expect(error.message).not.toContain(foreignWorkspaceId);
+      expect(error.message).not.toContain(otherVersionKey);
+    }
   });
 
   it('keeps the recorded object version readable after a newer object is written at the same key', async () => {
@@ -895,32 +952,33 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
       mediaType: 'text/markdown',
     };
 
-    await rejectsWith(
+    const targetErrors: Error[] = [];
+    targetErrors.push(await rejectsWith(
       () => service.stageFiles(workspaceId, installationId, '../escape', [okFile]),
       SkillStorageTargetError,
-    );
-    await rejectsWith(
+    ));
+    targetErrors.push(await rejectsWith(
       () => service.stageFiles(workspaceId, installationId, randomUUID(), [{ ...okFile, path: '../escape.md' }]),
       SkillStorageTargetError,
-    );
-    await rejectsWith(
+    ));
+    targetErrors.push(await rejectsWith(
       () => service.stageFiles(workspaceId, installationId, randomUUID(), [okFile, { ...okFile }]),
       SkillStorageTargetError,
-    );
+    ));
     expect(store.keys()).toEqual([]);
     expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(0);
 
-    await rejectsWith(() => service.storeVersion({
+    targetErrors.push(await rejectsWith(() => service.storeVersion({
       workspaceId,
       installationId: builtInId,
       manifest: v1.manifest,
       provenance: PROVENANCE,
       bytesByPath: v1.bytesByPath,
-    }), SkillStorageTargetError);
-    await rejectsWith(
+    }), SkillStorageTargetError));
+    targetErrors.push(await rejectsWith(
       () => service.stageFiles(workspaceId, builtInId, randomUUID(), [okFile]),
       SkillStorageTargetError,
-    );
+    ));
     expect(store.keys()).toEqual([]);
     expect(await db.skillPackageVersion.count({ where: { installationId: builtInId } })).toBe(0);
 
@@ -930,10 +988,17 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
       manifest: sortedFiles('v1'),
       objectPointers: {},
     });
-    await rejectsWith(
+    targetErrors.push(await rejectsWith(
       () => service.readFile(builtInId, builtInVersionId, 'SKILL.md'),
       SkillStorageTargetError,
-    );
+    ));
+    for (const error of targetErrors) {
+      expect(error.name).toBe('SkillStorageTargetError');
+      expect(error.message).toBe('skill storage target is not eligible');
+      expect(error.message).not.toContain(workspaceId);
+      expect(error.message).not.toContain(installationId);
+      expect(error.message).not.toContain(builtInId);
+    }
   });
 });
 

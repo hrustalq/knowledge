@@ -330,6 +330,13 @@ describe('path refusals', () => {
     expect(late).toMatchObject({ ok: false, code: 'invalid-path', reason: 'path-empty-segment' });
   });
 
+  it('reports path-backslash for a drive path with backslashes, since backslash precedes colon', () => {
+    // The brief orders "any backslash" before "a drive prefix / `:`"; a colon
+    // with no backslash (C:/...) is the path-absolute case in the table above.
+    expectRefusal([...minimalTree(), entry('C:\\data\\notes.md', utf8('x'))], 'invalid-path', 'path-backslash');
+    expectRefusal([...minimalTree(), entry('C:/data/notes.md', utf8('x'))], 'invalid-path', 'path-absolute');
+  });
+
   it('refuses a directory entry with a trailing slash even when it carries no bytes', () => {
     expectRefusal([...minimalTree(), { path: 'references/' }], 'invalid-path', 'path-trailing-slash');
   });

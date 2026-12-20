@@ -92,5 +92,6 @@ test('members see contact guidance without health or repair links', async ({ pag
   await hydrated(page)
   await expect(page.getByText('Contact a workspace admin to check AI settings.')).toBeVisible()
   for (const section of ['health', 'config', 'agents', 'plugins']) await expect(page.locator(`a[href="/settings/ai/${section}"]`)).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Skills', exact: true })).toHaveAttribute('href', '/settings/ai/skills')
   expect(reads).toEqual([])
 })

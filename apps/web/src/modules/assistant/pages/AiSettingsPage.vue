@@ -73,19 +73,23 @@ watch(() => route.path, revealCurrent)
             {{ t(group.label) }}
           </p>
           <ul class="flex gap-1 xl:block" :aria-labelledby="`kn-ai-${group.label}`">
-            <li v-for="section in group.sections.filter(s => canManage || !adminInventory(s.key))" :key="section.key">
-              <RouterLink
-                :to="`/settings/ai/${section.key}`"
-                class="block truncate rounded-md px-3 py-1.5 text-sm transition-colors xl:rounded-none"
-                :class="
-                  isCurrent(section.key)
-                    ? 'bg-primary/10 font-medium text-primary'
-                    : 'text-foreground/80 hover:bg-accent hover:text-foreground'
-                "
-              >
-                {{ t(section.label) }}
-              </RouterLink>
-            </li>
+            <!-- Keep each slot stable if grants change between SSR and hydration.
+                 Filtering first can pair a member label with an old admin href. -->
+            <template v-for="section in group.sections" :key="section.key">
+              <li v-if="canManage || !adminInventory(section.key)">
+                <RouterLink
+                  :to="`/settings/ai/${section.key}`"
+                  class="block truncate rounded-md px-3 py-1.5 text-sm transition-colors xl:rounded-none"
+                  :class="
+                    isCurrent(section.key)
+                      ? 'bg-primary/10 font-medium text-primary'
+                      : 'text-foreground/80 hover:bg-accent hover:text-foreground'
+                  "
+                >
+                  {{ t(section.label) }}
+                </RouterLink>
+              </li>
+            </template>
           </ul>
         </div>
       </div>

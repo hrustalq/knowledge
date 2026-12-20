@@ -679,13 +679,22 @@ describe('parseSkillManifest — explicit-only invocation and unknown fields', (
         'different-folder',
       ),
     );
-    expect(manifest.warnings.map((w) => ({ code: w.code, field: w.field }))).toEqual([
-      { code: 'folder-name-mismatch', field: undefined },
-      { code: 'explicit-only-invocation', field: 'disable-model-invocation' },
-      { code: 'experimental-allowed-tools', field: 'allowed-tools' },
-      { code: 'unknown-frontmatter-key', field: 'alpha' },
-      { code: 'unknown-frontmatter-key', field: 'disable-model-invocation' },
-      { code: 'unknown-frontmatter-key', field: 'zeta' },
+    expect(manifest.warnings.map((w) => w.code)).toEqual([
+      'folder-name-mismatch',
+      'explicit-only-invocation',
+      'experimental-allowed-tools',
+      'unknown-frontmatter-key',
+      'unknown-frontmatter-key',
+      'unknown-frontmatter-key',
+    ]);
+    // The mismatch warning is about the folder, not a key: no `field` property at all.
+    expect('field' in manifest.warnings[0]).toBe(false);
+    expect(manifest.warnings.slice(1).map((w) => w.field)).toEqual([
+      'disable-model-invocation',
+      'allowed-tools',
+      'alpha',
+      'disable-model-invocation',
+      'zeta',
     ]);
     expect(manifest.unknownFields).toEqual({
       zeta: 1,

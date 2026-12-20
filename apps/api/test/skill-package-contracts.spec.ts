@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -213,6 +214,32 @@ interface ExpectedFixture {
   versions: Record<'v1' | 'v2', { files: SkillFileDescriptor[] }>;
 }
 
+/** Every file under a package root as sorted POSIX paths relative to that root; directories are walked, not listed. */
+function listPackageFiles(packageRoot: string, prefix = ''): string[] {
+  const paths: string[] = [];
+  for (const entry of readdirSync(join(packageRoot, prefix), { withFileTypes: true })) {
+    const relative = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) paths.push(...listPackageFiles(packageRoot, relative));
+    else paths.push(relative);
+  }
+  return paths.sort();
+}
+
+/**
+ * How a package tree differs from its manifest: every file on disk the
+ * manifest omits (`unexpected:<path>`) and every manifest path missing on disk
+ * (`missing:<path>`), sorted. An empty list means the complete tree matches.
+ */
+function treeMismatch(packageRoot: string, manifestPaths: readonly string[]): string[] {
+  const onDisk = listPackageFiles(packageRoot);
+  const listed = new Set(manifestPaths);
+  const present = new Set(onDisk);
+  return [
+    ...onDisk.filter((path) => !listed.has(path)).map((path) => `unexpected:${path}`),
+    ...manifestPaths.filter((path) => !present.has(path)).map((path) => `missing:${path}`),
+  ].sort();
+}
+
 describe('release-notes fixture', () => {
   it('matches expected.json for every version and file', () => {
     const expected = JSON.parse(readFileSync(join(FIXTURE_ROOT, 'expected.json'), 'utf8')) as ExpectedFixture;
@@ -222,6 +249,9 @@ describe('release-notes fixture', () => {
       const packageRoot = join(FIXTURE_ROOT, version, PACKAGE_NAME);
       const files = expected.versions[version].files;
       expect(files).toHaveLength(7);
+
+      // The complete tree, not only the listed files: an extra file is a mismatch before any descriptor check.
+      expect(listPackageFiles(packageRoot)).toEqual(files.map((file) => file.path).sort());
 
       const seen = new Set<string>();
       for (const file of files) {
@@ -254,14 +284,20 @@ describe('release-notes fixture', () => {
 
   it('keeps every path identical between v1 and v2 except scripts/format.py', () => {
     const expected = JSON.parse(readFileSync(join(FIXTURE_ROOT, 'expected.json'), 'utf8')) as ExpectedFixture;
+    const v1Root = join(FIXTURE_ROOT, 'v1', PACKAGE_NAME);
+    const v2Root = join(FIXTURE_ROOT, 'v2', PACKAGE_NAME);
     const v1Paths = expected.versions.v1.files.map((file) => file.path);
     const v2Paths = expected.versions.v2.files.map((file) => file.path);
     expect(v2Paths).toEqual(v1Paths);
 
+    // Compare the whole trees too, so a file absent from expected.json cannot hide a difference.
+    expect(listPackageFiles(v2Root)).toEqual(listPackageFiles(v1Root));
+    expect(listPackageFiles(v1Root)).toEqual([...v1Paths].sort());
+
     const differing: string[] = [];
-    for (const path of v1Paths) {
-      const first = readFileSync(join(FIXTURE_ROOT, 'v1', PACKAGE_NAME, path));
-      const second = readFileSync(join(FIXTURE_ROOT, 'v2', PACKAGE_NAME, path));
+    for (const path of listPackageFiles(v1Root)) {
+      const first = readFileSync(join(v1Root, path));
+      const second = readFileSync(join(v2Root, path));
       if (!first.equals(second)) differing.push(path);
     }
     expect(differing).toEqual(['scripts/format.py']);
@@ -270,6 +306,27 @@ describe('release-notes fixture', () => {
     const v1Script = expected.versions.v1.files.find((file) => file.path === 'scripts/format.py');
     const v2Script = expected.versions.v2.files.find((file) => file.path === 'scripts/format.py');
     expect(v1Script?.sha256).not.toBe(v2Script?.sha256);
+  });
+
+  it('catches a file on disk that expected.json does not list, and a listed file that is missing', () => {
+    const expected = JSON.parse(readFileSync(join(FIXTURE_ROOT, 'expected.json'), 'utf8')) as ExpectedFixture;
+    const manifestPaths = expected.versions.v1.files.map((file) => file.path).sort();
+    const scratch = mkdtempSync(join(tmpdir(), 'release-notes-fixture-'));
+    try {
+      const copy = join(scratch, PACKAGE_NAME);
+      cpSync(join(FIXTURE_ROOT, 'v1', PACKAGE_NAME), copy, { recursive: true });
+      expect(listPackageFiles(copy)).toEqual(manifestPaths);
+
+      writeFileSync(join(copy, 'extra.md'), '# Extra\n');
+      expect(treeMismatch(copy, manifestPaths)).toEqual(['unexpected:extra.md']);
+      expect(listPackageFiles(copy)).not.toEqual(manifestPaths);
+
+      rmSync(join(copy, 'extra.md'));
+      rmSync(join(copy, 'SKILL.md'));
+      expect(treeMismatch(copy, manifestPaths)).toEqual(['missing:SKILL.md']);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });
 

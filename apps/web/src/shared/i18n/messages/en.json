@@ -3102,6 +3102,17 @@
       "subtitle": "Background runs. An agent proposes; nothing it finds changes a page.",
       "emptyTitle": "No runs yet",
       "emptyBody": "Start one from the Agents tab, or give an agent a schedule.",
+      "active": {
+        "title": "Active runs across the workspace",
+        "empty": "No active runs",
+        "unavailable": "Could not load active runs.",
+        "queued": "Queued",
+        "waiting": "Waiting for {agent}",
+        "starting": "Starting",
+        "model": "Model pending",
+        "range": "{from}–{to} of {total}",
+        "previous": "Previous"
+      },
       "queuedBehind": "Waiting for {agent} to finish working on the same item.",
       "findings": "no findings | {count} finding | {count} findings",
       "status": {
@@ -3121,6 +3132,11 @@
         "source": "source changed"
       },
       "stage": {
+        "comparing": "Comparing pages",
+        "report": "Preparing the report",
+        "routes": "Checking routes",
+        "searching": "Searching",
+        "summarising": "Summarizing",
         "scanning": "Scanning pages",
         "graph": "Reading the graph",
         "thinking": "Asking the model",

@@ -3719,6 +3719,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ai/agents/runs/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Visible active runs across the workspace. Omit offset for just the count. */
+        get: operations["AiController_activeAgentRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ai/agents/runs/{id}": {
         parameters: {
             query?: never;
@@ -14017,6 +14034,29 @@ export interface components {
         AccessResourceType: "project" | "document";
         /** @enum {string} */
         AccessSubjectType: "user" | "group";
+        ActiveAgentRun: {
+            id: string;
+            agentName: string | null;
+            subjectTitle: string | null;
+            startedAt: string;
+            /** @enum {string} */
+            status: "pending" | "running";
+            queuedBehind: {
+                agentName: string;
+            } | null;
+            model: string | null;
+            stage: string | null;
+            action: {
+                kind: components["schemas"]["AgentRunStepKind"];
+                name: string | null;
+                ok: boolean | null;
+            } | null;
+        };
+        ActiveAgentRunsResponse: {
+            total: number;
+            offset: number;
+            runs: components["schemas"]["ActiveAgentRun"][];
+        };
         ActivityCalendarDay: {
             date: string;
             total: number;
@@ -34275,6 +34315,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListAgentRunsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AiController_activeAgentRuns: {
+        parameters: {
+            query: {
+                workspaceId: string;
+                offset?: number;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveAgentRunsResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

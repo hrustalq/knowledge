@@ -55,7 +55,7 @@ export interface AgentRunLog {
   /** Appends one step. Never throws; one that cannot land means the run is no longer ours. */
   step(step: AgentRunStepInput): Promise<void>;
   /** Whether the run is still this execution's — false once a person cancelled it or the sweeper re-queued it. */
-  live(): Promise<boolean>;
+  live(callModel?: string): Promise<boolean>;
   /** Aborted once `live` has said no: a tool loop in flight stops at its next round. */
   signal: AbortSignal;
   /** Called only after this execution wins the guarded success write. */

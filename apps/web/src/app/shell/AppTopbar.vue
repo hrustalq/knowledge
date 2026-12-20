@@ -9,6 +9,7 @@ import { useQuickNavStore } from '@/stores/quick-nav'
 import { isQuickNavShortcut, isSearchShortcut } from '@/shared/utils/search-shortcut'
 import { Button } from '@knowledge/ui/button'
 import { NotificationBell } from '@/modules/notifications'
+import ActiveAgentRuns from './ActiveAgentRuns.vue'
 import UserMenu from './UserMenu.vue'
 
 defineEmits<{ 'toggle-sidebar': [] }>()
@@ -82,6 +83,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <div class="ml-auto flex items-center gap-1.5">
       <!-- Language and theme are settings that follow the device (#1040), in
            Profile settings: the bar keeps room for its own controls at 200% text. -->
+      <ActiveAgentRuns />
       <NotificationBell />
       <UserMenu />
     </div>

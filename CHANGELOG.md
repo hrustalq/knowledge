@@ -31,6 +31,9 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Open active agent runs beside the notification bell to see what’s running
+  or waiting across the workspace. Select a run to follow its progress. (#1861)
+
 - Operators can replay a scripted chat offline with
   `make backtest ARGS="--conversation retention-resume.json"`. Compare saved
   results to find the first changed call, lost context, wrong answer or

@@ -491,6 +491,115 @@
       "group"
     ]
   },
+  "ActiveAgentRun": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "agentName": {
+        "type": "string",
+        "nullable": true
+      },
+      "subjectTitle": {
+        "type": "string",
+        "nullable": true
+      },
+      "startedAt": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "running"
+        ]
+      },
+      "queuedBehind": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "agentName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "agentName"
+            ]
+          }
+        ],
+        "nullable": true
+      },
+      "model": {
+        "type": "string",
+        "nullable": true
+      },
+      "stage": {
+        "type": "string",
+        "nullable": true
+      },
+      "action": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "$ref": "#/components/schemas/AgentRunStepKind"
+              },
+              "name": {
+                "type": "string",
+                "nullable": true
+              },
+              "ok": {
+                "type": "boolean",
+                "nullable": true
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "ok"
+            ]
+          }
+        ],
+        "nullable": true
+      }
+    },
+    "required": [
+      "id",
+      "agentName",
+      "subjectTitle",
+      "startedAt",
+      "status",
+      "queuedBehind",
+      "model",
+      "stage",
+      "action"
+    ]
+  },
+  "ActiveAgentRunsResponse": {
+    "type": "object",
+    "properties": {
+      "total": {
+        "type": "number"
+      },
+      "offset": {
+        "type": "number"
+      },
+      "runs": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/ActiveAgentRun"
+        }
+      }
+    },
+    "required": [
+      "total",
+      "offset",
+      "runs"
+    ]
+  },
   "ActivityCalendarDay": {
     "type": "object",
     "properties": {

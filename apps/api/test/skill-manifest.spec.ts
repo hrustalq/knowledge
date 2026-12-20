@@ -222,10 +222,33 @@ describe('parseSkillManifest — encoding, line endings and multilingual text', 
     const invalid = new Uint8Array([...prefix, 0xff, 0xfe]);
     expectRefusal(parseSkillManifest({ rootName: null, bytes: invalid }), 'invalid-encoding', 'utf8-invalid');
 
-    // A truncated multi-byte sequence is invalid wherever it sits, including the body.
+    // An invalid byte inside a frontmatter value (before the closing fence) is refused the same way.
+    const invalidFrontmatter = new Uint8Array([
+      ...utf8('---\nname: sample-skill\ndescription: bad '),
+      0xff,
+      ...utf8('\n---\nbody\n'),
+    ]);
+    expectRefusal(
+      parseSkillManifest({ rootName: null, bytes: invalidFrontmatter }),
+      'invalid-encoding',
+      'utf8-invalid',
+    );
+
+    // A truncated multi-byte sequence is invalid wherever it sits: in the body, mid-file, not only at EOF.
     const truncatedBody = new Uint8Array([...utf8(skillMd(VALID_FRONTMATTER, '\n')), 0xe2, 0x82]);
     expectRefusal(
       parseSkillManifest({ rootName: null, bytes: truncatedBody }),
+      'invalid-encoding',
+      'utf8-invalid',
+    );
+    const truncatedMidFile = new Uint8Array([
+      ...utf8(skillMd(VALID_FRONTMATTER, '\nfirst ')),
+      0xe2,
+      0x82,
+      ...utf8(' trailing text\n'),
+    ]);
+    expectRefusal(
+      parseSkillManifest({ rootName: null, bytes: truncatedMidFile }),
       'invalid-encoding',
       'utf8-invalid',
     );

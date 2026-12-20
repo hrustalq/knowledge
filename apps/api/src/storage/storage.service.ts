@@ -240,6 +240,19 @@ export class StorageService {
   }
 
   /**
+   * Store `body` at `objectKey` and return the version id the bucket recorded
+   * for it, or null when versioning is off. A skill snapshot (#1906) pins a
+   * reader to this id, so a later write at the same key can never substitute
+   * the bytes the row was verified against.
+   */
+  async putObjectBytesVersioned(objectKey: string, body: Uint8Array, contentType: string): Promise<string | null> {
+    const res = await this.s3.send(
+      new PutObjectCommand({ Bucket: this.bucket, Key: objectKey, Body: body, ContentType: contentType }),
+    );
+    return res.VersionId ?? null;
+  }
+
+  /**
    * Streams a file the worker has already capped and written to disk — a
    * fetched recording (#1427). Never a client's bytes: those go through a
    * presigned PUT, which is the only path that can be size-checked at HEAD.

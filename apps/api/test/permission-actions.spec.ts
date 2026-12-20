@@ -60,8 +60,18 @@ describe('the catalogue', () => {
   });
 });
 
-/** One route per role action: its `@Access` must say what the catalogue says. */
-const ROUTES: Record<Exclude<WorkspaceAction, 'platform:admin' | 'workspace:create'>, () => unknown> = {
+/**
+ * One route per role action: its `@Access` must say what the catalogue says.
+ * `skill:manage-workspace` and `skill:manage-personal` are answered by
+ * SkillPolicyService (#1905); no route until the skill API (#1932+).
+ */
+const ROUTES: Record<
+  Exclude<
+    WorkspaceAction,
+    'platform:admin' | 'workspace:create' | 'skill:manage-workspace' | 'skill:manage-personal'
+  >,
+  () => unknown
+> = {
   'workspace:view': () => GlossaryController.prototype.list,
   'workspace:contribute': () => ProjectsController.prototype.create,
   'workspace:admin': () => WorkspacesController.prototype.setFeatures,
@@ -96,7 +106,10 @@ describe('each action agrees with its route', () => {
  * handler or service asks `requireLevel` — named in the comment.
  */
 const SOURCE = { document: 'document', branch: 'document', project: 'project', 'merge-request': 'merge-request' } as const;
-const RESOURCE_ROUTES: Record<Exclude<ResourceAction, 'project:manage-settings'>, () => unknown> = {
+const RESOURCE_ROUTES: Record<
+  Exclude<ResourceAction, 'project:manage-settings' | 'project:manage-skills'>,
+  () => unknown
+> = {
   'document:view': () => DocumentsController.prototype.get,
   'document:comment': () => DocumentsController.prototype.createThread,
   'document:edit': () => DocumentsController.prototype.createRevision,
@@ -138,6 +151,10 @@ describe('each resource action agrees with its route', () => {
     // The rule moved from the handler onto the route (#1651): the policy asks
     // the same `requireProjectManage`, and this is where the route declares it.
     expect(Reflect.getMetadata(POLICY_META, ProjectsController.prototype.setMethodology)).toContain('project-manage');
+  });
+
+  it('project:manage-skills asks the same project-manage policy', () => {
+    expect(PERMISSION_ACTIONS['project:manage-skills']).toEqual({ special: 'project-manage' });
   });
 });
 
@@ -200,19 +217,21 @@ describe('PermissionsResolver', () => {
   });
 
   it('a viewer views and reads history; with editors-only history, it does not', async () => {
-    expect(await rig({ role: 'viewer' }).grants()).toEqual(only('workspace:view', 'workspace:history'));
-    expect(await rig({ role: 'viewer' }, { historyAudience: 'editors' }).grants()).toEqual(only('workspace:view'));
+    expect(await rig({ role: 'viewer' }).grants()).toEqual(only('workspace:view', 'workspace:history', 'skill:manage-personal'));
+    expect(await rig({ role: 'viewer' }, { historyAudience: 'editors' }).grants()).toEqual(
+      only('workspace:view', 'skill:manage-personal'),
+    );
   });
 
   it('an editor contributes; it publishes directly only in a direct workspace', async () => {
-    const base = ['workspace:view', 'workspace:contribute', 'workspace:history'] as const;
+    const base = ['workspace:view', 'workspace:contribute', 'workspace:history', 'skill:manage-personal'] as const;
     expect(await rig({ role: 'editor' }).grants()).toEqual(only(...base));
     expect(await rig({ role: 'editor' }, { publishMode: 'direct' }).grants()).toEqual(only(...base, 'workspace:publish-direct'));
   });
 
   it('a capability is its own grant, beside the role', async () => {
     expect(await rig({ role: 'viewer', capabilities: ['api-test-suites.run'] }).grants()).toEqual(
-      only('workspace:view', 'workspace:history', 'api-test-suites:run'),
+      only('workspace:view', 'workspace:history', 'api-test-suites:run', 'skill:manage-personal'),
     );
   });
 
@@ -224,8 +243,35 @@ describe('PermissionsResolver', () => {
 
   it('a read-only key on an admin writes nothing', async () => {
     expect(await rig({ role: 'admin' }).grants(readKey)).toEqual(
-      only('workspace:view', 'workspace:history', 'api-test-suites:generate', 'api-test-suites:run'),
+      only('workspace:view', 'workspace:history', 'api-test-suites:generate', 'api-test-suites:run', 'skill:manage-personal'),
     );
+  });
+
+  it('skill management mirrors the catalogue rules: personal for non-guests, workspace for admins', async () => {
+    expect(await rig({ role: 'guest' }).grants()).toMatchObject({
+      'skill:manage-personal': false,
+      'skill:manage-workspace': false,
+    });
+    expect(await rig({ role: 'viewer' }).grants()).toMatchObject({
+      'skill:manage-personal': true,
+      'skill:manage-workspace': false,
+    });
+    expect(await rig({ role: 'editor' }).grants()).toMatchObject({
+      'skill:manage-personal': true,
+      'skill:manage-workspace': false,
+    });
+    expect(await rig({ role: 'admin' }).grants()).toMatchObject({
+      'skill:manage-personal': true,
+      'skill:manage-workspace': true,
+    });
+    expect(await rig(null).grants(PLATFORM)).toMatchObject({
+      'skill:manage-personal': true,
+      'skill:manage-workspace': true,
+    });
+    expect(await rig({ role: 'admin' }).grants(readKey)).toMatchObject({
+      'skill:manage-personal': true,
+      'skill:manage-workspace': false,
+    });
   });
 
   it('a non-member is refused everything but what needs no membership', async () => {
@@ -381,6 +427,7 @@ describe('PermissionsResolver per resource', () => {
       'project:edit': true,
       'project:manage-access': true,
       'project:manage-settings': false,
+      'project:manage-skills': false,
       'project:manage-gates': false,
       'project:delete': false,
     });
@@ -389,6 +436,7 @@ describe('PermissionsResolver per resource', () => {
   it("an explicit manage grant makes an editor the project's maintainer, still not its gates", async () => {
     expect(await resourceRig({ role: 'editor' }, { grants: [grant(P, 'manage')] }).project()).toMatchObject({
       'project:manage-settings': true,
+      'project:manage-skills': true,
       'project:manage-gates': false,
     });
   });

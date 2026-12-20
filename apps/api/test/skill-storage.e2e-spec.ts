@@ -790,14 +790,14 @@ describe('SkillStorageService.readFile verification', () => {
     const tamperedId = randomUUID();
     const tamperedKey = skillObjectKey(skillVersionPrefix(workspaceId, installationId, tamperedId), 'SKILL.md');
     const pinnedVersion = await store.putObjectBytesVersioned(tamperedKey, original, 'text/markdown');
-    const tamperedManifest = sortedFiles('v1').map((file) => {
-      if (file.path !== 'SKILL.md') return file;
-      return {
-        ...file,
-        sha256: createHash('sha256').update(newer).digest('hex'),
-        size: newer.length,
-      };
-    });
+    const skillDescriptor = sortedFiles('v1').find((file) => file.path === 'SKILL.md');
+    expect(skillDescriptor).toBeDefined();
+    if (skillDescriptor === undefined) return;
+    // The manifest carries only this path (matching the single pointer) and keeps
+    // the original size, so only the substituted sha256 can make the read fail.
+    const tamperedManifest = [
+      { ...skillDescriptor, sha256: createHash('sha256').update(newer).digest('hex') },
+    ];
     await createVersionRow(installationId, {
       id: tamperedId,
       manifest: tamperedManifest,
@@ -931,11 +931,22 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
     expect(sameBytes(await service.readFile(installationId, row.id, 'SKILL.md'), v1.bytesByPath.get('SKILL.md'))).toBe(true);
     expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(1);
 
-    await rejectsWith(
+    const discardErrors: Error[] = [];
+    discardErrors.push(await rejectsWith(
       () => service.discardStaging(workspaceId, installationId, '../escape'),
       SkillStorageTargetError,
-    );
-    await rejectsWith(() => service.discardStaging('', installationId, uploadId), SkillStorageTargetError);
+    ));
+    discardErrors.push(await rejectsWith(() => service.discardStaging('', installationId, uploadId), SkillStorageTargetError));
+    discardErrors.push(await rejectsWith(
+      () => service.discardStaging(workspaceId, 'bad/id', uploadId),
+      SkillStorageTargetError,
+    ));
+    for (const error of discardErrors) {
+      expect(error.message).toBe('skill storage target is not eligible');
+      expect(error.message).not.toContain(workspaceId);
+      expect(error.message).not.toContain(installationId);
+      expect(error.message).not.toContain(uploadId);
+    }
     expect(store.keys().filter((key) => key.startsWith(`${versionPrefix}/`))).toHaveLength(7);
   });
 
@@ -953,6 +964,18 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
     };
 
     const targetErrors: Error[] = [];
+    targetErrors.push(await rejectsWith(
+      () => service.stageFiles('bad/id', installationId, randomUUID(), [okFile]),
+      SkillStorageTargetError,
+    ));
+    targetErrors.push(await rejectsWith(
+      () => service.stageFiles(workspaceId, 'bad/id', randomUUID(), [okFile]),
+      SkillStorageTargetError,
+    ));
+    targetErrors.push(await rejectsWith(
+      () => service.stageFiles(workspaceId, randomUUID(), randomUUID(), [okFile]),
+      SkillStorageTargetError,
+    ));
     targetErrors.push(await rejectsWith(
       () => service.stageFiles(workspaceId, installationId, '../escape', [okFile]),
       SkillStorageTargetError,

@@ -20,6 +20,7 @@ export * from '@knowledge/contracts/reviews';
 export * from '@knowledge/contracts/identity';
 export * from '@knowledge/contracts/notifications';
 export * from '@knowledge/contracts/ai';
+export * from '@knowledge/contracts/ai/skills';
 export * from '@knowledge/contracts/content';
 export * from '@knowledge/contracts/workflows';
 export * from '@knowledge/contracts/templates';

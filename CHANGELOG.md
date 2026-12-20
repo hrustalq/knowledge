@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Define the portable Agent Skills package contract — installation targets,
+  provenance, file descriptors, review statuses, task roles and error codes —
+  with a shared release-notes fixture. (#1901)
+
 - Pin generated platform skills with `knowledge skills lock --harness codex`.
   Preview and apply the reviewed files with `knowledge install --lock skill-lock.json --skills project`.
   The CLI checks the live server and leaves hooks and MCP settings alone. (#1865)

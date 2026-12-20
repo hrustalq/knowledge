@@ -1,0 +1,327 @@
+// ---------------------------------------------------------------------------
+// Portable Agent Skills packages (#1901, milestone 17 "Install and reuse
+// Agent Skills across Knowledge agents").
+//
+// A package is one folder in the Agent Skills format — a SKILL.md with YAML
+// frontmatter plus optional references/, templates/, assets/, scripts/ and
+// agents/ entries. An installation is its stable UUID at a scope; a version is
+// an immutable manifest plus a content digest. This module is the vocabulary
+// the rest of the milestone shares: the installation target and the client's
+// target input, provenance, the file descriptor, review status, task roles and
+// the closed list of error codes. Nothing here stores bytes, validates a
+// package manifest or computes the tree digest: #1903 owns validation and the
+// digest, #1939 owns role matching, and provider locator parsing belongs to
+// #1909–#1911.
+//
+// Nothing here may import Node built-ins or a runtime dependency: the package
+// is buildless and the web bundle imports it too (the rule
+// `connectors/pipeline.ts` states), so the two validators are hand-written
+// with stable reason strings, mirroring `validateConnectorPluginManifest` —
+// no zod. Everything is pure, allocation-only and safe at runtime in the
+// browser bundle.
+// ---------------------------------------------------------------------------
+
+/**
+ * The four scopes an installation can live at. `built-in` ships with Knowledge
+ * and is read-only across workspaces; the other three carry the scope ids the
+ * server resolves in {@link SkillTarget}.
+ */
+export const SKILL_TARGET_KINDS = ['built-in', 'workspace', 'project', 'personal'] as const;
+export type SkillTargetKind = (typeof SKILL_TARGET_KINDS)[number];
+
+/**
+ * Server-resolved scope of an installation. Exact field sets per kind:
+ * `built-in` carries no scope id at all (a built-in with `workspaceId` is
+ * refused), `workspace` needs a non-empty `workspaceId`, `project` needs
+ * `workspaceId` and `projectId`, and `personal` needs `workspaceId` and
+ * `ownerId`.
+ */
+export type SkillTarget =
+  | { kind: 'built-in' }
+  | { kind: 'workspace'; workspaceId: string }
+  | { kind: 'project'; workspaceId: string; projectId: string }
+  | { kind: 'personal'; workspaceId: string; ownerId: string };
+
+/**
+ * What a client may send to choose a scope: no `ownerId`, installation id or
+ * object key. The owner of a `personal` install is the request's principal and
+ * every other id is server-derived, so accepting one from a request would let
+ * a caller choose someone else's scope ({@link validateSkillTargetInput}).
+ */
+export type SkillTargetInput =
+  | { kind: 'workspace' }
+  | { kind: 'project'; projectId: string }
+  | { kind: 'personal' };
+
+/** An accepted installation scope, or the stable machine reason it was refused. */
+export type SkillTargetValidation =
+  | { ok: true; target: SkillTarget }
+  | { ok: false; reason: string };
+
+/** An accepted client target input, or the stable machine reason it was refused. */
+export type SkillTargetInputValidation =
+  | { ok: true; target: SkillTargetInput }
+  | { ok: false; reason: string };
+
+/** The keys each resolved target kind may carry — the whole contract, per kind. */
+const TARGET_KEYS: Record<SkillTargetKind, readonly string[]> = {
+  'built-in': ['kind'],
+  workspace: ['kind', 'workspaceId'],
+  project: ['kind', 'workspaceId', 'projectId'],
+  personal: ['kind', 'workspaceId', 'ownerId'],
+};
+
+/** The keys each client target input kind may carry: no server-derived id. */
+const TARGET_INPUT_KEYS: Record<Exclude<SkillTargetKind, 'built-in'>, readonly string[]> = {
+  workspace: ['kind'],
+  project: ['kind', 'projectId'],
+  personal: ['kind'],
+};
+
+/**
+ * A plain JSON object and nothing else — the rule `connectors/plugins.ts`
+ * holds: an array, a class instance, a `Date` or a prototype-carrying object
+ * is refused, because `Object.keys` sees only own keys and an inherited key
+ * would otherwise walk past the unknown-key refusals.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** The first key of `value` that `allowed` does not carry, or null. */
+function unknownKey(value: Record<string, unknown>, allowed: readonly string[]): string | null {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) return key;
+  }
+  return null;
+}
+
+/**
+ * Whether `value` is a scope id: a non-empty string, whitespace-only refused.
+ * The validator returns the id as sent — it never trims or rewrites it.
+ */
+function isScopeId(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/**
+ * The one validator for a server-resolved {@link SkillTarget}, strict on
+ * purpose: no partial acceptance and no silent fallback, mirroring
+ * `validateConnectorPluginManifest`. Refuses, with a stable reason string
+ * (what the route can surface verbatim, so a client can act on it):
+ *
+ * - `target-not-object` — not a plain object (an array, a string, `null`);
+ * - `target-kind` — `kind` is not one of {@link SKILL_TARGET_KINDS};
+ * - `target-unknown-key:<key>` — a key the kind's exact field set does not
+ *   carry (a `built-in` with `workspaceId`, a `workspace` with `projectId`, …);
+ * - `target-scope` — a missing, non-string, empty or whitespace-only
+ *   `workspaceId` (or `projectId` for `project`);
+ * - `target-owner` — a missing, non-string, empty or whitespace-only `ownerId`
+ *   for `personal`.
+ *
+ * The first refusal wins in key order: plain object, then `kind`, then
+ * unknown keys, then the scope ids. An accepted target is newly allocated and
+ * carries exactly the kind's fields as sent.
+ */
+export function validateSkillTarget(value: unknown): SkillTargetValidation {
+  if (!isRecord(value)) return { ok: false, reason: 'target-not-object' };
+  const kind = value.kind;
+  if (!(SKILL_TARGET_KINDS as readonly unknown[]).includes(kind)) return { ok: false, reason: 'target-kind' };
+  const targetKind = kind as SkillTargetKind;
+  const unknown = unknownKey(value, TARGET_KEYS[targetKind]);
+  if (unknown !== null) return { ok: false, reason: `target-unknown-key:${unknown}` };
+
+  if (targetKind === 'built-in') return { ok: true, target: { kind: 'built-in' } };
+  const workspaceId = value.workspaceId;
+  if (!isScopeId(workspaceId)) return { ok: false, reason: 'target-scope' };
+  if (targetKind === 'workspace') return { ok: true, target: { kind: 'workspace', workspaceId } };
+  if (targetKind === 'project') {
+    const projectId = value.projectId;
+    if (!isScopeId(projectId)) return { ok: false, reason: 'target-scope' };
+    return { ok: true, target: { kind: 'project', workspaceId, projectId } };
+  }
+  const ownerId = value.ownerId;
+  if (!isScopeId(ownerId)) return { ok: false, reason: 'target-owner' };
+  return { ok: true, target: { kind: 'personal', workspaceId, ownerId } };
+}
+
+/**
+ * The one validator for a client's {@link SkillTargetInput}: the same
+ * strictness over the three client-chosen scopes (`built-in` is not a client
+ * choice). Refuses, with a stable reason string:
+ *
+ * - `target-not-object` — not a plain object;
+ * - `target-kind` — `kind` is not `workspace`, `project` or `personal`;
+ * - `target-unknown-key:<key>` — a key the input kind does not carry. Every
+ *   server-derived id is an unknown key here: `ownerId`, `workspaceId`,
+ *   `installationId`, `objectKey`, `versionId`, `digest` — a client cannot
+ *   pick one;
+ * - `target-scope` — `project` without a non-empty string `projectId`.
+ *
+ * The first refusal wins in key order, and an accepted input is newly
+ * allocated carrying exactly `kind` (and `projectId` for `project`).
+ */
+export function validateSkillTargetInput(value: unknown): SkillTargetInputValidation {
+  if (!isRecord(value)) return { ok: false, reason: 'target-not-object' };
+  const kind = value.kind;
+  if (kind !== 'workspace' && kind !== 'project' && kind !== 'personal') {
+    return { ok: false, reason: 'target-kind' };
+  }
+  const unknown = unknownKey(value, TARGET_INPUT_KEYS[kind]);
+  if (unknown !== null) return { ok: false, reason: `target-unknown-key:${unknown}` };
+  if (kind === 'project') {
+    const projectId = value.projectId;
+    if (!isScopeId(projectId)) return { ok: false, reason: 'target-scope' };
+    return { ok: true, target: { kind: 'project', projectId } };
+  }
+  if (kind === 'personal') return { ok: true, target: { kind: 'personal' } };
+  return { ok: true, target: { kind: 'workspace' } };
+}
+
+// ---------------------------------------------------------------------------
+// Source vocabulary and provenance
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a package version can come from. `github`, `skills-sh` and
+ * `skills-hub` are the three upstream providers (#1909–#1911 own each
+ * provider's locator parsing); `manual` is a pasted SKILL.md; `bundled` ships
+ * with Knowledge.
+ */
+export const SKILL_SOURCE_KINDS = ['github', 'skills-sh', 'skills-hub', 'manual', 'bundled'] as const;
+export type SkillSourceKind = (typeof SKILL_SOURCE_KINDS)[number];
+
+/**
+ * Where one version was fetched from, as stored beside the immutable version.
+ * Every locator is kept as supplied and sanitized, never parsed here — what a
+ * GitHub URL or listing id means belongs to that provider's adapter. The
+ * nullable fields say when a detail does not apply rather than inventing one.
+ */
+export interface SkillProvenance {
+  source: SkillSourceKind;
+  /** Sanitized locator as supplied (URL, owner/repo/path or listing id); null for manual/bundled. */
+  locator: string | null;
+  /** Resolved immutable upstream revision (commit SHA, tag or listing revision); null when not applicable. */
+  revision: string | null;
+  /** Skill folder path inside the source; null for a single pasted SKILL.md or a bundled package. */
+  root: string | null;
+  /** ISO-8601 time the version was fetched/staged; null for bundled. */
+  fetchedAt: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// File descriptor vocabulary
+// ---------------------------------------------------------------------------
+
+/**
+ * What a file inside a package is for, derived from its path: `SKILL.md` is
+ * `skill-md`, `LICENSE` is `license`, `references/*` a `reference`,
+ * `templates/*` a `template`, `assets/*` an `asset`, `scripts/*` a `script`,
+ * `agents/openai.yaml` an `agent-config`, anything else safe is `other`. A
+ * file kind is not a {@link SkillTaskRole} and carries no permission.
+ */
+export const SKILL_FILE_KINDS = ['skill-md', 'license', 'reference', 'template', 'asset', 'script', 'agent-config', 'other'] as const;
+export type SkillFileKind = (typeof SKILL_FILE_KINDS)[number];
+
+/**
+ * One file of a package manifest: the descriptor the tree digest and the
+ * later specs read. `path` is a POSIX path relative to the package root — no
+ * leading `/`, no `..` segment, no backslash — and `sha256` is the lowercase
+ * hex digest of the file's bytes. The tree digest algorithm itself belongs to
+ * #1903.
+ */
+export interface SkillFileDescriptor {
+  /** POSIX path relative to the package root: no leading `/`, no `..` segment, no backslash. */
+  path: string;
+  kind: SkillFileKind;
+  /** UTF-8 byte length of the file. */
+  size: number;
+  /** Lowercase hex SHA-256 of the file bytes. */
+  sha256: string;
+  mediaType: string;
+  executable: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Review status vocabulary
+// ---------------------------------------------------------------------------
+
+/**
+ * The five states a user-supplied version moves through (#1915). A version is
+ * unavailable until `passed` and an explicit confirmation (#1916); this module
+ * names the states only — no transitions or state machine live here.
+ */
+export const SKILL_REVIEW_STATUSES = ['pending', 'reviewing', 'passed', 'blocked', 'inconclusive'] as const;
+export type SkillReviewStatus = (typeof SKILL_REVIEW_STATUSES)[number];
+
+// ---------------------------------------------------------------------------
+// Task roles
+// ---------------------------------------------------------------------------
+
+/**
+ * The kind of work a skill supports — distinct from file kind, agent identity
+ * and access scope (the milestone contract). Scope controls access; a role
+ * selects the kind of work. Matching and normalization semantics belong to
+ * #1939 — this is only the vocabulary.
+ */
+export const SKILL_TASK_ROLES = ['documentation', 'handoff-backend', 'handoff-frontend', 'handoff-ui'] as const;
+export type SkillTaskRole = (typeof SKILL_TASK_ROLES)[number];
+
+/** Whether `value` is one of the four task roles. */
+export function isSkillTaskRole(value: unknown): value is SkillTaskRole {
+  return (SKILL_TASK_ROLES as readonly unknown[]).includes(value);
+}
+
+/**
+ * Installation-level roles: non-empty, explicit, assigned by the installer —
+ * never read from package bytes. A package assigned several roles shares one
+ * installation.
+ */
+export interface SkillRoleAssignment {
+  taskRoles: SkillTaskRole[];
+}
+
+/**
+ * Per-request selection: one optional role. Absent means no role selected —
+ * never an implicit package load, whatever the agent or the query says.
+ */
+export interface SkillRoleRequest {
+  taskRole?: SkillTaskRole;
+}
+
+// ---------------------------------------------------------------------------
+// Package error codes
+// ---------------------------------------------------------------------------
+
+/**
+ * The closed list of stable kebab-case error codes the milestone's validators
+ * and routes share, so a client can act on a refusal without parsing prose.
+ * Later tasks extend this list in place; #1901 only names it.
+ *
+ * - `invalid-target` — a target or target input outside its field set;
+ * - `invalid-source` — an unknown source kind or provenance;
+ * - `invalid-manifest` — a package manifest that breaks the format;
+ * - `invalid-name` — a package name that breaks the naming rule;
+ * - `invalid-frontmatter` — a SKILL.md frontmatter block that does not parse;
+ * - `invalid-encoding` — bytes that are not valid UTF-8 where text is required;
+ * - `invalid-path` — a path with a leading `/`, a `..` segment or a backslash;
+ * - `duplicate-path` — the same path twice in one package;
+ * - `path-conflict` — two entries that cannot coexist (a file and a directory);
+ * - `missing-skill-md` — a package with no SKILL.md;
+ * - `duplicate-skill-md` — more than one SKILL.md in a package;
+ * - `limit-exceeded` — a size, count or depth cap exceeded;
+ * - `unsupported-entry` — an entry the format does not allow;
+ * - `unsupported-file-type` — a file type the package may not carry;
+ * - `digest-mismatch` — stored bytes do not match the recorded digest;
+ * - `review-not-passed` — a version used before its review passed;
+ * - `role-required` — a role was required and none was selected.
+ */
+export const SKILL_PACKAGE_ERROR_CODES = [
+  'invalid-target', 'invalid-source', 'invalid-manifest', 'invalid-name', 'invalid-frontmatter',
+  'invalid-encoding', 'invalid-path', 'duplicate-path', 'path-conflict', 'missing-skill-md',
+  'duplicate-skill-md', 'limit-exceeded', 'unsupported-entry', 'unsupported-file-type',
+  'digest-mismatch', 'review-not-passed', 'role-required',
+] as const;
+export type SkillPackageErrorCode = (typeof SKILL_PACKAGE_ERROR_CODES)[number];

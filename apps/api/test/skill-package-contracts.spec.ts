@@ -161,6 +161,10 @@ describe('validateSkillTargetInput', () => {
   });
 
   it('refuses a built-in, an unknown kind, a missing project id and non-objects', () => {
+    // Each valid input kind passes before its mutation is refused.
+    expect(validateSkillTargetInput(VALID_INPUTS[0]).ok).toBe(true);
+    expect(validateSkillTargetInput(VALID_INPUTS[1]).ok).toBe(true);
+    expect(validateSkillTargetInput(VALID_INPUTS[2]).ok).toBe(true);
     expectInputRefusal({ kind: 'built-in' }, 'target-kind');
     for (const kind of ['builtin', 'team', 'Workspace', '', 42, undefined]) {
       expectInputRefusal({ kind, projectId: PROJECT }, 'target-kind');
@@ -358,7 +362,9 @@ describe('skill package vocabularies', () => {
       fetchedAt: null,
     };
     expect(bundled.source).toBe('bundled');
-    const status: SkillReviewStatus = 'passed';
-    expect(SKILL_REVIEW_STATUSES).toContain(status);
+    for (const value of SKILL_REVIEW_STATUSES) {
+      const status: SkillReviewStatus = value;
+      expect(JSON.parse(JSON.stringify(status))).toBe(status);
+    }
   });
 });

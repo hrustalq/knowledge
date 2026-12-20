@@ -2637,6 +2637,27 @@ export interface ListAiAgentsResponse {
   agents: AiAgentSummary[];
 }
 
+/** Read-only configuration checks. Only the model call can be blocked. */
+export const AI_HEALTH_CHECKS = ['noProvider', 'fallback', 'missingTools'] as const;
+export type AiHealthCheck = (typeof AI_HEALTH_CHECKS)[number];
+
+export interface AiHealthFinding {
+  check: AiHealthCheck;
+  agentKey: string;
+  agentName: string;
+  /** Null for workspace agents. One methodology can serve several projects. */
+  methodology: string | null;
+  projects: string[];
+  /** The selected fallback model code, or the unavailable plugin tool names. */
+  evidence: string[];
+}
+
+export interface AiHealthResponse {
+  checkedAt: string;
+  checkedAgents: number;
+  findings: AiHealthFinding[];
+}
+
 /** Background agent runs (docs/features/20). */
 export const AGENT_RUN_STATUSES = ['pending', 'running', 'succeeded', 'failed', 'cancelled'] as const;
 export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];

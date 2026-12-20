@@ -41,6 +41,7 @@ import type {
   AiProviderSummary,
   AiPageActionsResponse,
   AiSettingsResponse,
+  AiHealthResponse,
   AiSkillSummary,
   GetStyleguideResponse,
   StyleguideSummary,
@@ -147,6 +148,15 @@ export class AiController {
   @ApiOperation({ summary: 'Effective assistant configuration (DB overrides ∪ env). Never returns the API key.' })
   getSettings(@Query('workspaceId', ParseUUIDPipe) workspaceId: string): Promise<AiSettingsResponse> {
     return this.settings.get(workspaceId);
+  }
+
+  @Get('health')
+  @Returns('AiHealthResponse')
+  @Access('admin', 'query')
+  @ApiQuery({ name: 'workspaceId', required: true })
+  @ApiOperation({ summary: 'Check enabled agents against effective model and plugin settings without contacting providers' })
+  health(@Query('workspaceId', ParseUUIDPipe) workspaceId: string): Promise<AiHealthResponse> {
+    return this.agents.health(workspaceId);
   }
 
   @Get('page-actions')

@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Workspace admins can open **Settings → AI → Health** to find blocked model
+  calls, fallback models and unavailable plugin tools. Follow the links to
+  repair the settings and return to check the result. (#1862)
+
 - Open active agent runs beside the notification bell to see what’s running
   or waiting across the workspace. Select a run to follow its progress. (#1861)
 

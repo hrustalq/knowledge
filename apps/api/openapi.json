@@ -19135,6 +19135,70 @@
         ]
       }
     },
+    "/v1/ai/health": {
+      "get": {
+        "operationId": "AiController_health",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiHealthResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Check enabled agents against effective model and plugin settings without contacting providers",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/v1/ai/page-actions": {
       "get": {
         "operationId": "AiController_getPageActions",
@@ -67354,6 +67418,74 @@
         },
         "required": [
           "code"
+        ]
+      },
+      "AiHealthCheck": {
+        "type": "string",
+        "enum": [
+          "noProvider",
+          "fallback",
+          "missingTools"
+        ]
+      },
+      "AiHealthFinding": {
+        "type": "object",
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/AiHealthCheck"
+          },
+          "agentKey": {
+            "type": "string"
+          },
+          "agentName": {
+            "type": "string"
+          },
+          "methodology": {
+            "type": "string",
+            "nullable": true
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "check",
+          "agentKey",
+          "agentName",
+          "methodology",
+          "projects",
+          "evidence"
+        ]
+      },
+      "AiHealthResponse": {
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "type": "string"
+          },
+          "checkedAgents": {
+            "type": "number"
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiHealthFinding"
+            }
+          }
+        },
+        "required": [
+          "checkedAt",
+          "checkedAgents",
+          "findings"
         ]
       },
       "AiModelChoice": {

@@ -18,6 +18,7 @@ import type {
   AiAgentSummary,
   AiBudgetInfo,
   AiConnectionTestResponse,
+  AiHealthResponse,
   AiModelSummary,
   AiMyUsageResponse,
   AiPageActionsResponse,
@@ -472,6 +473,7 @@ export interface ContractResponses {
   AiAgentSummary: AiAgentSummary;
   AiBudgetInfo: AiBudgetInfo;
   AiConnectionTestResponse: AiConnectionTestResponse;
+  AiHealthResponse: AiHealthResponse;
   AiModelSummary: AiModelSummary;
   AiMyUsageResponse: AiMyUsageResponse;
   AiPageActionsResponse: AiPageActionsResponse;

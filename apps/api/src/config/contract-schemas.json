@@ -3038,6 +3038,74 @@
       "code"
     ]
   },
+  "AiHealthCheck": {
+    "type": "string",
+    "enum": [
+      "noProvider",
+      "fallback",
+      "missingTools"
+    ]
+  },
+  "AiHealthFinding": {
+    "type": "object",
+    "properties": {
+      "check": {
+        "$ref": "#/components/schemas/AiHealthCheck"
+      },
+      "agentKey": {
+        "type": "string"
+      },
+      "agentName": {
+        "type": "string"
+      },
+      "methodology": {
+        "type": "string",
+        "nullable": true
+      },
+      "projects": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "evidence": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "check",
+      "agentKey",
+      "agentName",
+      "methodology",
+      "projects",
+      "evidence"
+    ]
+  },
+  "AiHealthResponse": {
+    "type": "object",
+    "properties": {
+      "checkedAt": {
+        "type": "string"
+      },
+      "checkedAgents": {
+        "type": "number"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/AiHealthFinding"
+        }
+      }
+    },
+    "required": [
+      "checkedAt",
+      "checkedAgents",
+      "findings"
+    ]
+  },
   "AiModelChoice": {
     "type": "object",
     "properties": {

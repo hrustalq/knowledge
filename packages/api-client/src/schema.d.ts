@@ -3421,6 +3421,23 @@ export interface paths {
         patch: operations["AiController_updateSettings"];
         trace?: never;
     };
+    "/v1/ai/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check enabled agents against effective model and plugin settings without contacting providers */
+        get: operations["AiController_health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ai/page-actions": {
         parameters: {
             query?: never;
@@ -14612,6 +14629,21 @@ export interface components {
             pricePromptPerMTok?: number;
             priceCompletionPerMTok?: number;
             priceCachedPerMTok?: number;
+        };
+        /** @enum {string} */
+        AiHealthCheck: "noProvider" | "fallback" | "missingTools";
+        AiHealthFinding: {
+            check: components["schemas"]["AiHealthCheck"];
+            agentKey: string;
+            agentName: string;
+            methodology: string | null;
+            projects: string[];
+            evidence: string[];
+        };
+        AiHealthResponse: {
+            checkedAt: string;
+            checkedAgents: number;
+            findings: components["schemas"]["AiHealthFinding"][];
         };
         AiModelChoice: {
             reasoning?: boolean;
@@ -33198,6 +33230,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiSettingsResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    AiController_health: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiHealthResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

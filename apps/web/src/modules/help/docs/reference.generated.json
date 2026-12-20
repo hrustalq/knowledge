@@ -612,6 +612,16 @@
     },
     {
       "method": "GET",
+      "path": "/v1/ai/health",
+      "tag": "ai",
+      "summary": "Check enabled agents against effective model and plugin settings without contacting providers",
+      "role": "admin",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/ai/models",
       "tag": "ai",
       "summary": "Every model of every provider, including those of a provider that is off",

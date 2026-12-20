@@ -566,6 +566,22 @@ describe('parseSkillManifest — optional fields', () => {
     );
   });
 
+  it('requires a present compatibility to hold 1-500 characters: empty refused, one character accepted', () => {
+    expectRefusal(
+      parse(skillMd(`${VALID_FRONTMATTER}compatibility: ""\n`)),
+      'invalid-frontmatter',
+      'compatibility-empty',
+    );
+
+    const oneChar = expectOk(parse(skillMd(`${VALID_FRONTMATTER}compatibility: x\n`)));
+    expect(oneChar.metadata.compatibility).toBe('x');
+    expect(oneChar.metadata.compatibility).toHaveLength(1);
+
+    // Omitting the field is still fine.
+    const omitted = expectOk(parse(skillMd(VALID_FRONTMATTER)));
+    expect(omitted.metadata.compatibility).toBeNull();
+  });
+
   it('refuses a metadata value that is not a flat string and a metadata block that is not a mapping', () => {
     for (const line of ['metadata: [a]\n', 'metadata: text\n', 'metadata: 42\n', 'metadata: true\n', 'metadata: null\n']) {
       expectRefusal(parse(skillMd(`${VALID_FRONTMATTER}${line}`)), 'invalid-frontmatter', 'metadata-type');
@@ -577,6 +593,58 @@ describe('parseSkillManifest — optional fields', () => {
         'metadata-type',
       );
     }
+  });
+
+  it('refuses metadata keys that YAML resolves to a number, boolean or null', () => {
+    const nonStringKeys = [
+      '1e2: foo',
+      '1: foo',
+      '02: foo',
+      '0x10: foo',
+      '.inf: foo',
+      '.nan: foo',
+      'true: foo',
+      'True: foo',
+      'null: foo',
+      'NULL: foo',
+      '~: foo',
+    ];
+    for (const entry of nonStringKeys) {
+      expectRefusal(
+        parse(skillMd(`${VALID_FRONTMATTER}metadata:\n  ${entry}\n`)),
+        'invalid-frontmatter',
+        'metadata-type',
+      );
+    }
+    // Flow mappings are the same rule, and the reason names the metadata field.
+    expectRefusal(
+      parse(skillMd(`${VALID_FRONTMATTER}metadata: {1e2: foo}\n`)),
+      'invalid-frontmatter',
+      'metadata-type',
+    );
+    // A non-scalar key is not a string either.
+    expectRefusal(
+      parse(skillMd(`${VALID_FRONTMATTER}metadata:\n  ? [a, b]\n  : c\n`)),
+      'invalid-frontmatter',
+      'metadata-type',
+    );
+  });
+
+  it('keeps quoted numeric-looking metadata keys exactly as written', () => {
+    const manifest = expectOk(
+      parse(
+        skillMd(
+          `${VALID_FRONTMATTER}metadata:\n  "1e2": foo\n  "true": bar\n  "null": baz\n  "0x10": qux\n  "": empty\n`,
+        ),
+      ),
+    );
+    expect(manifest.metadata.metadata).toEqual({
+      '1e2': 'foo',
+      'true': 'bar',
+      'null': 'baz',
+      '0x10': 'qux',
+      '': 'empty',
+    });
   });
 
   it('keeps metadata entries exactly as written and accepts an empty metadata mapping', () => {
@@ -622,10 +690,41 @@ describe('parseSkillManifest — explicit-only invocation and unknown fields', (
     });
   });
 
+  it('honours the YAML 1.2 Core boolean-true spellings True and TRUE as explicit-only', () => {
+    for (const spelling of ['True', 'TRUE']) {
+      const manifest = expectOk(
+        parse(skillMd(`${VALID_FRONTMATTER}disable-model-invocation: ${spelling}\n`)),
+      );
+      expect(manifest.explicitOnly).toBe(true);
+      expect(manifest.unknownFields).toEqual({ 'disable-model-invocation': spelling });
+      expect(manifest.warnings.map((w) => w.code)).toEqual([
+        'explicit-only-invocation',
+        'unknown-frontmatter-key',
+      ]);
+      expect(manifest.warnings[0]).toMatchObject({
+        code: 'explicit-only-invocation',
+        field: 'disable-model-invocation',
+      });
+    }
+  });
+
+  it('does not read a block-scalar spelling of true as explicit-only', () => {
+    const manifest = expectOk(
+      parse(skillMd(`${VALID_FRONTMATTER}disable-model-invocation: |-\n  true\n`)),
+    );
+    expect(manifest.explicitOnly).toBe(false);
+    expect(manifest.unknownFields).toEqual({ 'disable-model-invocation': 'true' });
+    expect(manifest.warnings.map((w) => w.code)).toEqual(['unknown-frontmatter-key']);
+  });
+
   it('treats every other disable-model-invocation value as an ordinary unknown field', () => {
     const values: Array<[string, unknown]> = [
       ['"true"', 'true'],
+      ['"True"', 'True'],
+      ["'TRUE'", 'TRUE'],
       ['false', false],
+      ['False', 'False'],
+      ['FALSE', 'FALSE'],
       ['1', 1],
       ['yes', 'yes'],
       ['[true]', [true]],

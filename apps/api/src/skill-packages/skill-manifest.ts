@@ -23,13 +23,15 @@
 // `$(…)`, backtick or HTML processing — and nothing in the frontmatter
 // grants a tool, registers a hook, starts a service or expands an expression.
 // `allowed-tools` is kept as the raw experimental string and never split;
-// `disable-model-invocation: true` can only narrow (explicit-only), never
+// `disable-model-invocation: true` — and the YAML 1.2 Core boolean-true
+// spellings `True` and `TRUE` — can only narrow (explicit-only), never
 // auto-invoke; unknown top-level keys are preserved for inspection and never
-// interpreted.
+// interpreted. Metadata keys must be written as strings: a numeric, boolean
+// or null key is refused before the loader can stringify it.
 // ---------------------------------------------------------------------------
 
-import { JSON_SCHEMA, eventsToAst, load, parseEvents } from 'js-yaml';
-import type { Document as YamlDocument, Node as YamlNode } from 'js-yaml';
+import { JSON_SCHEMA, SCALAR_STYLE, eventsToAst, load, parseEvents } from 'js-yaml';
+import type { Document as YamlDocument, MappingNode, Node as YamlNode } from 'js-yaml';
 import type { SkillPackageErrorCode } from '@knowledge/contracts';
 
 /** Hard cap on the SKILL.md bytes this parser accepts: 256 KiB. */
@@ -52,7 +54,11 @@ export const SKILL_NAME_MAX_LENGTH = 64;
  */
 export const SKILL_DESCRIPTION_MAX_LENGTH = 1024;
 
-/** Maximum length of `compatibility`, counted as JavaScript string length (UTF-16 code units). */
+/**
+ * Maximum length of `compatibility`, counted as JavaScript string length
+ * (UTF-16 code units). When the field is present it must hold 1–500
+ * characters: an empty string is refused as `compatibility-empty`.
+ */
 export const SKILL_COMPATIBILITY_MAX_LENGTH = 500;
 
 /**
@@ -61,7 +67,7 @@ export const SKILL_COMPATIBILITY_MAX_LENGTH = 500;
  * may surface the warning.
  *
  * - `folder-name-mismatch` — the physical folder name differs from the declared `name`;
- * - `explicit-only-invocation` — `disable-model-invocation: true` was declared: never auto-invoke;
+ * - `explicit-only-invocation` — `disable-model-invocation` was declared boolean-true (`true`, or the YAML 1.2 Core plain spellings `True`/`TRUE`): never auto-invoke;
  * - `experimental-allowed-tools` — `allowed-tools` is present (experimental, support varies by harness, Knowledge ignores it);
  * - `unknown-frontmatter-key` — one per unknown top-level key, sorted by key.
  */
@@ -86,7 +92,7 @@ export interface SkillManifestMetadata {
   description: string;
   license: string | null;
   compatibility: string | null;
-  /** Flat string-to-string map, entries preserved as written (no trimming). Empty when absent. */
+  /** Flat string-to-string map with string keys, entries preserved as written (no trimming). Empty when absent. */
   metadata: Record<string, string>;
   /** Raw experimental `allowed-tools` string as written; never split, granted or executed. */
   allowedTools: string | null;
@@ -134,8 +140,42 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set([
   'allowed-tools',
 ]);
 
-/** The one invocation-restriction key this parser recognises, and only as the boolean `true`. */
+/** The one invocation-restriction key this parser recognises, and only as a boolean-true value. */
 const EXPLICIT_ONLY_FIELD = 'disable-model-invocation';
+
+/**
+ * The YAML 1.2 Core schema boolean-true spellings. `JSON_SCHEMA` resolves only
+ * the lowercase `true` to a boolean and leaves `True` and `TRUE` as strings,
+ * but a harness reading the same frontmatter under YAML 1.2 Core sees a
+ * boolean — so every one of those plain scalars must narrow invocation, or a
+ * package marked explicit-only elsewhere would become auto-selectable here.
+ */
+const CORE_TRUE_SPELLINGS: ReadonlySet<string> = new Set(['true', 'True', 'TRUE']);
+
+/**
+ * Plain-scalar spellings YAML 1.2 Core resolves to null or a boolean: never a
+ * string, so never a valid metadata key. `JSON_SCHEMA` leaves all but
+ * `null`/`true`/`false` as plain strings, which is why the AST text is checked.
+ */
+const CORE_NULL_OR_BOOL_SPELLINGS: ReadonlySet<string> = new Set([
+  '~',
+  'null',
+  'Null',
+  'NULL',
+  'true',
+  'True',
+  'TRUE',
+  'false',
+  'False',
+  'FALSE',
+]);
+
+/** YAML 1.2 Core integer spellings — includes `0x10`, `0o17` and `02`, which `JSON_SCHEMA` leaves as strings. */
+const CORE_INT_SPELLING = /^[-+]?(?:0o[0-7]+|0x[0-9a-fA-F]+|[0-9]+)$/;
+
+/** YAML 1.2 Core float spellings — includes `.inf`, `.nan`, `1.` and `02.5`, which `JSON_SCHEMA` leaves as strings. */
+const CORE_FLOAT_SPELLING =
+  /^(?:[-+]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$/;
 
 /**
  * The strict decoder every input goes through: invalid UTF-8 is a refusal,
@@ -315,9 +355,11 @@ function structuralIssue(node: YamlNode): string | null {
  * than one document is `frontmatter-document`, a root that is not a mapping
  * is `frontmatter-not-mapping`, then {@link structuralIssue} runs over the
  * root. A parser exception here is classified by its reason and never thrown.
- * `null` means the block is structurally acceptable.
+ * On success the root mapping node is returned so field rules that depend on
+ * how a scalar was written (plain vs quoted, YAML 1.2 Core spellings) can run
+ * before `load` stringifies anything.
  */
-function screenYaml(yaml: string): Refusal | null {
+function screenYaml(yaml: string): { ok: true; root: MappingNode } | Refusal {
   let documents: YamlDocument[];
   try {
     documents = eventsToAst(parseEvents(yaml, {}), { source: yaml, schema: JSON_SCHEMA });
@@ -331,7 +373,63 @@ function screenYaml(yaml: string): Refusal | null {
   if (contents.kind !== 'mapping') return refuse('invalid-frontmatter', 'frontmatter-not-mapping');
   const issue = structuralIssue(contents);
   if (issue !== null) return refuse('invalid-frontmatter', issue);
+  return { ok: true, root: contents };
+}
+
+/**
+ * Whether a plain scalar would be resolved to null, a boolean or a number by
+ * YAML 1.2 Core — and so is not a string. An empty plain scalar is Core-null;
+ * quoted, block and otherwise-plain scalars are strings and return false here.
+ */
+function coreNonStringScalar(value: string): boolean {
+  if (value === '' || CORE_NULL_OR_BOOL_SPELLINGS.has(value)) return true;
+  return CORE_INT_SPELLING.test(value) || CORE_FLOAT_SPELLING.test(value);
+}
+
+/**
+ * Refuses a `metadata` mapping whose keys are not strings (Agent Skills
+ * specification: a map from string keys to string values). The check runs on
+ * the AST before `load` can turn a key into a JavaScript property name:
+ * `metadata: {1e2: foo}` becomes `{"100": "foo"}` once it is an object, so a
+ * numeric, boolean or null key is refused as `metadata-type` instead. A key
+ * stays a string when it is quoted (kept exactly: `"1e2"` is `1e2`) or is a
+ * plain scalar YAML 1.2 Core would not resolve to another type; a value that
+ * is not a mapping is left to the field reader, and a non-string value is
+ * `metadata-type` there.
+ */
+function metadataKeyIssue(root: MappingNode): Refusal | null {
+  for (const pair of root.items) {
+    if (pair.key.kind !== 'scalar' || pair.key.value !== 'metadata') continue;
+    if (pair.value.kind !== 'mapping') return null;
+    for (const entry of pair.value.items) {
+      const key = entry.key;
+      if (key.kind !== 'scalar') return refuse('invalid-frontmatter', 'metadata-type');
+      if (key.style === SCALAR_STYLE.PLAIN && coreNonStringScalar(key.value)) {
+        return refuse('invalid-frontmatter', 'metadata-type');
+      }
+    }
+    return null;
+  }
   return null;
+}
+
+/**
+ * Whether the top-level `disable-model-invocation` pair marks the skill
+ * explicit-only, read from the AST. Under `JSON_SCHEMA` only lowercase `true`
+ * resolves to a boolean; YAML 1.2 Core also reads the plain scalars `True`
+ * and `TRUE` as boolean true, so those narrow invocation too. A quoted
+ * `"true"` or `"True"`, a block scalar, `false`, `1` or any other value is a
+ * string (or a non-true boolean) and does not.
+ */
+function astExplicitOnly(root: MappingNode): boolean {
+  for (const pair of root.items) {
+    if (pair.key.kind !== 'scalar' || pair.key.value !== EXPLICIT_ONLY_FIELD) continue;
+    const value = pair.value;
+    if (value.kind !== 'scalar' || value.style !== SCALAR_STYLE.PLAIN) return false;
+    if (value.tag === 'tag:yaml.org,2002:bool') return value.value === 'true';
+    return value.tag === 'tag:yaml.org,2002:str' && CORE_TRUE_SPELLINGS.has(value.value);
+  }
+  return false;
 }
 
 /**
@@ -423,20 +521,24 @@ interface ManifestFields {
  * name → `name-invalid` (both `invalid-name`); `description` absent →
  * `description-missing`, non-string → `description-type`, blank →
  * `description-empty`, over 1024 → `description-too-long`; `license` non-string
- * → `license-type`; `compatibility` non-string → `compatibility-type`, over 500
- * → `compatibility-too-long`; `metadata` not a flat string→string map →
- * `metadata-type`; `allowed-tools` non-string → `allowed-tools-type` (all
- * `invalid-frontmatter`).
+ * → `license-type`; `compatibility` non-string → `compatibility-type`, empty →
+ * `compatibility-empty`, over 500 → `compatibility-too-long`; `metadata` not a
+ * flat string→string map → `metadata-type` (its keys are checked on the AST by
+ * {@link metadataKeyIssue}); `allowed-tools` non-string → `allowed-tools-type`
+ * (all `invalid-frontmatter`).
  *
- * `disable-model-invocation` always stays an unknown field; only the exact
- * boolean `true` additionally sets `explicitOnly` and emits
- * `explicit-only-invocation` — `"true"`, `false` and `1` are ordinary unknown
- * values. The warning list is deterministic; the unknown map keeps document
- * order while its warnings sort by key.
+ * `disable-model-invocation` always stays an unknown field; only a
+ * boolean-true value — lowercase `true`, or the YAML 1.2 Core plain spellings
+ * `True`/`TRUE` that {@link astExplicitOnly} reads from the AST — sets
+ * `explicitOnly` and emits `explicit-only-invocation`; quoted `"true"`,
+ * `false`, `1` and other values are ordinary unknown values. The warning list
+ * is deterministic; the unknown map keeps document order while its warnings
+ * sort by key.
  */
 function readFields(
   root: Record<string, unknown>,
   rootName: string | null,
+  explicitOnly: boolean,
 ): { ok: true; fields: ManifestFields } | Refusal {
   if (!hasOwn(root, 'name')) return refuse('invalid-name', 'name-missing');
   if (!isValidSkillName(root.name)) return refuse('invalid-name', 'name-invalid');
@@ -461,6 +563,7 @@ function readFields(
   if (hasOwn(root, 'compatibility')) {
     const value = root.compatibility;
     if (typeof value !== 'string') return refuse('invalid-frontmatter', 'compatibility-type');
+    if (value.length === 0) return refuse('invalid-frontmatter', 'compatibility-empty');
     if (value.length > SKILL_COMPATIBILITY_MAX_LENGTH) {
       return refuse('invalid-frontmatter', 'compatibility-too-long');
     }
@@ -486,12 +589,10 @@ function readFields(
 
   const unknownEntries: Array<[string, unknown]> = [];
   const unknownKeys: string[] = [];
-  let explicitOnly = false;
   for (const [key, value] of Object.entries(root)) {
     if (KNOWN_FIELDS.has(key)) continue;
     unknownEntries.push([key, value]);
     unknownKeys.push(key);
-    if (key === EXPLICIT_ONLY_FIELD && value === true) explicitOnly = true;
   }
   unknownKeys.sort();
 
@@ -552,7 +653,7 @@ function readFields(
  * - `invalid-frontmatter` / `frontmatter-missing` | `frontmatter-unterminated` | `frontmatter-empty`;
  * - `invalid-frontmatter` / `frontmatter-document` (more than one YAML document), `frontmatter-not-mapping`, `frontmatter-syntax` (malformed YAML), `frontmatter-tag` (any explicit YAML tag), `frontmatter-anchor` (anchor or alias), `frontmatter-duplicate-key:<key>`, `frontmatter-type` (a merge key `<<` or a value JSON cannot carry);
  * - `invalid-name` / `name-missing` | `name-invalid`;
- * - `invalid-frontmatter` / `description-missing` | `description-type` | `description-empty` | `description-too-long`, `license-type`, `compatibility-type` | `compatibility-too-long`, `metadata-type`, `allowed-tools-type`.
+ * - `invalid-frontmatter` / `description-missing` | `description-type` | `description-empty` | `description-too-long`, `license-type`, `compatibility-type` | `compatibility-empty` | `compatibility-too-long`, `metadata-type` (not a flat string→string map, or a key YAML 1.2 Core reads as a non-string), `allowed-tools-type`.
  *
  * On success `virtualRoot` is always the declared `name`; `folderName` keeps
  * the supplied `rootName` (`null` for a pasted SKILL.md) and never becomes a
@@ -570,8 +671,11 @@ export function parseSkillManifest(input: SkillManifestInput): SkillManifestResu
   const sliced = sliceFrontmatter(text);
   if (!sliced.ok) return sliced;
 
-  const structural = screenYaml(sliced.yaml);
-  if (structural !== null) return structural;
+  const screened = screenYaml(sliced.yaml);
+  if (!screened.ok) return screened;
+
+  const keyIssue = metadataKeyIssue(screened.root);
+  if (keyIssue !== null) return keyIssue;
 
   const loaded = loadFrontmatter(sliced.yaml);
   if (!loaded.ok) return loaded;
@@ -579,7 +683,11 @@ export function parseSkillManifest(input: SkillManifestInput): SkillManifestResu
   const copied = jsonCopy(loaded.value);
   if (!copied.ok) return refuse('invalid-frontmatter', 'frontmatter-type');
 
-  const read = readFields(copied.value as Record<string, unknown>, input.rootName);
+  const read = readFields(
+    copied.value as Record<string, unknown>,
+    input.rootName,
+    astExplicitOnly(screened.root),
+  );
   if (!read.ok) return read;
 
   const manifest: ParsedSkillManifest = {

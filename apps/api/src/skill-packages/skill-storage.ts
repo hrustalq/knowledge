@@ -65,7 +65,7 @@ export class SkillStorageTargetError extends Error {
   }
 }
 
-/** `true` for an unpaired surrogate (ES2024 `String.prototype.isWellFormed`). */
+/** Whether `value` is well-formed Unicode: false for an unpaired surrogate (ES2024 `String.prototype.isWellFormed`). */
 function isWellFormed(value: string): boolean {
   return (value as string & { isWellFormed(): boolean }).isWellFormed();
 }
@@ -98,6 +98,7 @@ export function skillStorageSegment(value: unknown): value is string {
   if (!isWellFormed(value)) return false;
   if (value === '.' || value === '..') return false;
   if (value.includes('/') || value.includes('\\')) return false;
+  if (/\s/.test(value)) return false;
   for (let index = 0; index < value.length; index += 1) {
     const code = value.charCodeAt(index);
     if (code <= 0x20 || code === 0x7f || (code >= 0x80 && code <= 0x9f)) return false;
@@ -156,9 +157,20 @@ export function skillVersionPrefix(workspaceId: string, installationId: string, 
  * path onto a prefix.
  */
 export function skillObjectKey(prefix: string, path: string): string {
-  if (typeof prefix !== 'string' || prefix.length === 0) throw new SkillStorageTargetError();
+  if (!isSkillStoragePrefix(prefix)) throw new SkillStorageTargetError();
   if (!isSkillManifestPath(path)) throw new SkillStorageTargetError();
   return `${prefix}/${path}`;
+}
+
+/**
+ * Whether `prefix` is a safe relative key prefix made of validated single
+ * segments: no leading or trailing slash, no empty segment, no `.`/`..`
+ * traversal, no backslash, control character or whitespace in a segment.
+ */
+function isSkillStoragePrefix(prefix: unknown): prefix is string {
+  if (typeof prefix !== 'string' || prefix.length === 0) return false;
+  if (prefix.startsWith('/') || prefix.endsWith('/') || prefix.includes('\\')) return false;
+  return prefix.split('/').every((segment) => skillStorageSegment(segment));
 }
 
 /** Lowercase hex SHA-256 of the bytes — the encoding a descriptor records. */
@@ -189,6 +201,7 @@ export function sortSkillManifest(files: readonly SkillFileDescriptor[]): SkillF
  */
 export function isSkillFileDescriptor(value: unknown): value is SkillFileDescriptor {
   if (!isPlainRecord(value)) return false;
+  if (Object.keys(value).length !== 6) return false;
   if (typeof value.path !== 'string' || !isSkillManifestPath(value.path)) return false;
   if (typeof value.kind !== 'string' || !(SKILL_FILE_KINDS as readonly string[]).includes(value.kind)) return false;
   if (typeof value.size !== 'number' || !Number.isSafeInteger(value.size) || value.size < 0) return false;
@@ -238,12 +251,17 @@ export function readSkillManifest(value: unknown): SkillFileDescriptor[] {
 
 /**
  * Parse a stored `object_pointers` JSON value into its plain record, throwing
- * {@link SkillStorageCorruptError} when it is not a JSON object. Individual
- * pointers are validated on access by {@link isSkillObjectPointer}.
+ * {@link SkillStorageCorruptError} when it is not a JSON object or any entry is
+ * not a complete pointer ({@link isSkillObjectPointer}). The version-prefix
+ * rule on a pointer key belongs to the reader, which alone knows the expected
+ * prefix.
  */
-export function readSkillObjectPointers(value: unknown): Record<string, unknown> {
+export function readSkillObjectPointers(value: unknown): Record<string, SkillObjectPointer> {
   if (!isPlainRecord(value)) throw new SkillStorageCorruptError();
-  return value;
+  for (const pointer of Object.values(value)) {
+    if (!isSkillObjectPointer(pointer)) throw new SkillStorageCorruptError();
+  }
+  return value as Record<string, SkillObjectPointer>;
 }
 
 /**

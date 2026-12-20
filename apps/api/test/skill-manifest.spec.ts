@@ -262,9 +262,17 @@ describe('parseSkillManifest — encoding, line endings and multilingual text', 
 describe('parseSkillManifest — frontmatter framing', () => {
   it('refuses a file without a frontmatter block', () => {
     expectRefusal(parse('# Title\n\nJust markdown.'), 'invalid-frontmatter', 'frontmatter-missing');
-    expectRefusal(parse('\n---\nname: sample-skill\n---\n'), 'invalid-frontmatter', 'frontmatter-missing');
+    expectRefusal(
+      parse('\n---\nname: sample-skill\ndescription: Valid\n---\n'),
+      'invalid-frontmatter',
+      'frontmatter-missing',
+    );
     expectRefusal(parse(''), 'invalid-frontmatter', 'frontmatter-missing');
-    expectRefusal(parse('--- \nname: sample-skill\n---\n'), 'invalid-frontmatter', 'frontmatter-missing');
+    expectRefusal(
+      parse('--- \nname: sample-skill\ndescription: Valid\n---\n'),
+      'invalid-frontmatter',
+      'frontmatter-missing',
+    );
   });
 
   it('refuses ---js and ---json fences as frontmatter-missing (only an exact --- opens a block)', () => {
@@ -274,7 +282,7 @@ describe('parseSkillManifest — frontmatter framing', () => {
       'frontmatter-missing',
     );
     expectRefusal(
-      parse('---json\n{"name": "sample-skill"}\n---\n'),
+      parse('---json\n{"name":"sample-skill","description":"Valid"}\n---\n'),
       'invalid-frontmatter',
       'frontmatter-missing',
     );
@@ -307,7 +315,7 @@ describe('parseSkillManifest — frontmatter framing', () => {
       'frontmatter-duplicate-key:name',
     );
     expectRefusal(
-      parse('---\nname: sample-skill\n"name": quoted repeat\n---\n'),
+      parse('---\nname: sample-skill\ndescription: Valid\n"name": quoted repeat\n---\n'),
       'invalid-frontmatter',
       'frontmatter-duplicate-key:name',
     );
@@ -378,7 +386,7 @@ describe('parseSkillManifest — frontmatter framing', () => {
 
   it('refuses malformed YAML as a stable frontmatter-syntax refusal, never a throw', () => {
     expectRefusal(
-      parse('---\nname: [unclosed\n---\n'),
+      parse('---\nname: sample-skill\ndescription: Valid\nmetadata: [unclosed\n---\n'),
       'invalid-frontmatter',
       'frontmatter-syntax',
     );
@@ -402,17 +410,20 @@ describe('parseSkillManifest — frontmatter framing', () => {
     );
   });
 
+  it('refuses truncated fences at end of file without throwing', () => {
+    expectRefusal(parse('---'), 'invalid-frontmatter', 'frontmatter-missing');
+    expectRefusal(parse('---\r'), 'invalid-frontmatter', 'frontmatter-missing');
+    expectRefusal(parse('---\n'), 'invalid-frontmatter', 'frontmatter-unterminated');
+  });
+
   it('never lets a parser exception escape parseSkillManifest', () => {
     const malformed = [
-      '---',
-      '---\n',
-      '---\r',
-      '---\n\tname: sample-skill\n---\n',
+      '---\nname: sample-skill\ndescription: Valid\n\tbad: tab\n---\n',
       '---\nname: sample-skill\ndescription: [\n---\n',
       '---\nname: sample-skill\ndescription: {a\n---\n',
       '---\nname: sample-skill\ndescription: "unterminated\n---\n',
       '---\nname: sample-skill\ndescription: valid\n  bad: indent\n---\n',
-      '---\n? [a, b]\n: c\n---\n',
+      '---\nname: sample-skill\ndescription: Valid\n? [a, b]\n: c\n---\n',
       '---\nname: sample-skill\ndescription: valid\n%YAML 1.2\n---\n',
     ];
     for (const text of malformed) {
@@ -421,10 +432,7 @@ describe('parseSkillManifest — frontmatter framing', () => {
         result = parse(text);
       }).not.toThrow();
       expect(result).not.toBeNull();
-      const settled = result as unknown as SkillManifestResult;
-      if (!settled.ok) {
-        expect(settled.reason.length).toBeGreaterThan(0);
-      }
+      expectRefusal(result as unknown as SkillManifestResult, 'invalid-frontmatter', 'frontmatter-syntax');
     }
   });
 });
@@ -442,7 +450,7 @@ describe('parseSkillManifest — name and description rules', () => {
       'sam--ple',
       'sample_skill',
       'sämple',
-      'a'.repeat(SKILL_NAME_MAX_LENGTH + 1),
+      'a'.repeat(65),
       'with space',
       '1.0.0',
     ];
@@ -466,7 +474,7 @@ describe('parseSkillManifest — name and description rules', () => {
   });
 
   it('accepts names at the rule boundaries', () => {
-    for (const name of ['a', 'release-notes', 'a1-b2', '0', 'a'.repeat(SKILL_NAME_MAX_LENGTH)]) {
+    for (const name of ['a', 'release-notes', 'a1-b2', '0', 'a'.repeat(64)]) {
       const manifest = expectOk(parse(skillMd(`name: ${JSON.stringify(name)}\n${VALID_DESCRIPTION}`), name));
       expect(manifest.metadata.name).toBe(name);
       expect(manifest.virtualRoot).toBe(name);
@@ -474,7 +482,7 @@ describe('parseSkillManifest — name and description rules', () => {
   });
 
   it('isValidSkillName accepts valid names and rejects invalid or non-string values', () => {
-    for (const name of ['a', 'release-notes', 'a1-b2', '0', 'a'.repeat(SKILL_NAME_MAX_LENGTH)]) {
+    for (const name of ['a', 'release-notes', 'a1-b2', '0', 'a'.repeat(64)]) {
       expect(isValidSkillName(name)).toBe(true);
     }
     for (const value of [
@@ -485,7 +493,8 @@ describe('parseSkillManifest — name and description rules', () => {
       'a--b',
       'a_b',
       'a b',
-      'a'.repeat(SKILL_NAME_MAX_LENGTH + 1),
+      'sämple',
+      'a'.repeat(65),
       42,
       null,
       undefined,
@@ -521,12 +530,12 @@ describe('parseSkillManifest — name and description rules', () => {
   });
 
   it('accepts a description of exactly 1024 characters and refuses 1025 as description-too-long', () => {
-    const fits = 'd'.repeat(SKILL_DESCRIPTION_MAX_LENGTH);
+    const fits = 'd'.repeat(1024);
     const fitsManifest = expectOk(parse(skillMd(`name: sample-skill\ndescription: ${fits}\n`)));
     expect(fitsManifest.metadata.description).toBe(fits);
-    expect(fitsManifest.metadata.description).toHaveLength(SKILL_DESCRIPTION_MAX_LENGTH);
+    expect(fitsManifest.metadata.description).toHaveLength(1024);
 
-    const overflows = 'd'.repeat(SKILL_DESCRIPTION_MAX_LENGTH + 1);
+    const overflows = 'd'.repeat(1025);
     expectRefusal(
       parse(skillMd(`name: sample-skill\ndescription: ${overflows}\n`)),
       'invalid-frontmatter',
@@ -544,12 +553,12 @@ describe('parseSkillManifest — optional fields', () => {
       expectRefusal(parse(skillMd(`${VALID_FRONTMATTER}${line}`)), 'invalid-frontmatter', 'compatibility-type');
     }
 
-    const fits = 'c'.repeat(SKILL_COMPATIBILITY_MAX_LENGTH);
+    const fits = 'c'.repeat(500);
     const manifest = expectOk(parse(skillMd(`${VALID_FRONTMATTER}compatibility: ${fits}\n`)));
     expect(manifest.metadata.compatibility).toBe(fits);
-    expect(manifest.metadata.compatibility).toHaveLength(SKILL_COMPATIBILITY_MAX_LENGTH);
+    expect(manifest.metadata.compatibility).toHaveLength(500);
 
-    const overflows = 'c'.repeat(SKILL_COMPATIBILITY_MAX_LENGTH + 1);
+    const overflows = 'c'.repeat(501);
     expectRefusal(
       parse(skillMd(`${VALID_FRONTMATTER}compatibility: ${overflows}\n`)),
       'invalid-frontmatter',

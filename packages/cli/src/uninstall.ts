@@ -4,7 +4,7 @@ import type { ConfigFile, LedgerEntry } from './config.js';
 import { removeConfigFile, writeConfig } from './config.js';
 import { unmergeJsonText, unmergeTomlText } from './fileops.js';
 import { excludePath, removeGitExclude } from './git.js';
-import { absolutePlannedPath, configPath } from './paths.js';
+import { absolutePlannedPath, configPath, homeDir, safeFile } from './paths.js';
 
 export interface UninstallOptions {
   cfg: ConfigFile;
@@ -59,6 +59,9 @@ export function uninstall(opts: UninstallOptions): UninstallOutcome {
 
 function removeEntry(entry: LedgerEntry, env: NodeJS.ProcessEnv): { removed: boolean; reason: string } {
   const abs = absolutePlannedPath(entry.path, { env, repoRoot: entry.repoRoot });
+  if (entry.part === 'skills' && !safeFile(entry.repoRoot ?? homeDir(env), abs)) {
+    return { removed: false, reason: 'unsafe-skill-path' };
+  }
   let text: string;
   try {
     text = fs.readFileSync(abs, 'utf8');

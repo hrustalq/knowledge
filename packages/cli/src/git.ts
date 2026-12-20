@@ -28,7 +28,7 @@ export function findRepoRoot(start: string = process.cwd()): string | null {
 }
 
 /** `.git/info/exclude` for a work tree whose `.git` may be a file (a linked worktree). */
-function excludeFile(root: string): string | null {
+export function excludeFile(root: string): string | null {
   const dotGit = path.join(root, '.git');
   let stat: fs.Stats;
   try {

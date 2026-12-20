@@ -33,6 +33,7 @@ export interface ApiOptions {
   apiKey?: string | null;
   fetch?: typeof globalThis.fetch;
   timeoutMs?: number;
+  redirect?: RequestRedirect;
 }
 
 /**
@@ -60,6 +61,7 @@ export class ApiClient {
     try {
       res = await this.fetchImpl(`${this.base}${path}`, {
         method,
+        ...(this.opts.redirect && { redirect: this.opts.redirect }),
         headers: {
           accept: 'application/json',
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),

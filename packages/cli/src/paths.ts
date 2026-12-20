@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import { homedir } from 'node:os';
 import * as path from 'node:path';
 import type { Os } from '@knowledge/setup/harness';
@@ -66,4 +67,17 @@ export function absolutePlannedPath(planned: string, ctx: { env?: NodeJS.Process
 export function displayPlannedPath(planned: string): string {
   const split = splitPlannedPath(planned);
   return split.home ? (split.rel ? `~/${split.rel}` : '~') : split.rel;
+}
+
+/** Refuse links (including dangling ones) anywhere below the chosen home or repository. */
+export function safeFile(root: string, file: string): boolean {
+  const relative = path.relative(root, file);
+  const parts = relative.split(path.sep);
+  if (!relative || path.isAbsolute(relative) || parts.includes('..')) return false;
+  let current = root;
+  return parts.every((segment, i) => {
+    current = path.join(current, segment);
+    const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+    return !stat || (i === parts.length - 1 ? stat.isFile() && stat.nlink === 1 : stat.isDirectory());
+  });
 }

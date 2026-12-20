@@ -1,9 +1,10 @@
+import { resolve } from 'node:path';
 import type { McpConnectionInfo } from '@knowledge/contracts';
-import { HARNESSES, HARNESS_IDS, type HarnessScope } from '@knowledge/setup/harness';
+import { harnessOf, HARNESSES, HARNESS_IDS, type HarnessScope } from '@knowledge/setup/harness';
 import { ApiClient, normalizeUrl } from './api.js';
 import { oneOf, parseArgs, parseBoolFlag, type Flags, type Parsed } from './args.js';
 import { AUTH_MODES, openBrowser, resolveAuth, type AuthSource } from './auth.js';
-import { detectOs, parseOs, configPath } from './paths.js';
+import { detectOs, parseOs, configPath, homeDir, safeFile } from './paths.js';
 import {
   configMode,
   DEFAULT_PROFILE,
@@ -29,6 +30,7 @@ import { memoryCommand } from './memory-commands.js';
 import { detectedHarnesses, isKitClient } from './plan.js';
 import * as prompts from './prompts.js';
 import { Reporter } from './report.js';
+import { lockedStack, lockSource, readSkillLock } from './skill-lock.js';
 import { readStdin } from './stdin.js';
 import { describeChange, summarizeInstall } from './summary.js';
 import { uninstall } from './uninstall.js';
@@ -59,6 +61,8 @@ export async function main(argv: readonly string[], ctx: CommandContext = {}): P
     if (parsed.positionals.length && ['init', 'install', 'doctor', 'uninstall'].includes(parsed.command)) {
       throw new CliError(`${parsed.command} takes flags only. See knowledge --help`, 2);
     }
+    if (parsed.flags.lock && parsed.command !== 'install') throw new CliError('--lock requires knowledge install', 2);
+    if (parsed.command === 'skills' || parsed.flags.lock) return await skillLockFlow(parsed, reporter, ctx);
     switch (parsed.command) {
       case 'init':
         return await installFlow(parsed, reporter, ctx, 'init');
@@ -95,6 +99,7 @@ Usage: knowledge <command> [flags]
 Commands
   init         interactive setup: server, key, knowledge scope, harnesses, scopes — then install
   install      re-apply the profile's harnesses (idempotent; prints add / replace / unchanged / skipped)
+  skills lock  print a generated skill lock as JSON for one --harness
   doctor       check the config, server, auth, connection, and what is installed (--json for CI)
   uninstall    remove what the CLI installed (--harness <id>, --keep-config)
   config       profiles: list | use <name> | get <key> | set <key> <value> | path   (alias: profile)
@@ -112,6 +117,7 @@ Flags
   --project <id>           default project for capture/memory filing
   --mcp <global|project>   where the MCP config goes
   --skills <global|project>  where the generated platform playbook goes
+  --lock <file>            install only pinned skills (requires --skills global|project, online)
   --hooks <global|project>   where the harness hooks (capture kit) go
   --skill <stack|single>   playbook stack (default) or one SKILL.md. Learned skills load live over MCP.
   --kit <yes|no>           install the capture kit (Claude Code, Cursor, Codex) in the repository
@@ -136,11 +142,53 @@ function isInteractive(ctx: CommandContext, flags: Flags, mode: 'init' | 'instal
   return ctx.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
 }
 
-function apiOf(ctx: CommandContext, url: string, apiKey: string | null): ApiClient {
-  return new ApiClient({ url, apiKey, ...(ctx.fetch ? { fetch: ctx.fetch } : {}) });
+function apiOf(ctx: CommandContext, url: string, apiKey: string | null, redirect: RequestRedirect = 'follow'): ApiClient {
+  return new ApiClient({ url, apiKey, redirect, ...(ctx.fetch ? { fetch: ctx.fetch } : {}) });
 }
 
 /* ------------------------------------------------------------------ install */
+
+async function skillLockFlow({ command, positionals, flags }: Parsed, reporter: Reporter, ctx: CommandContext): Promise<number> {
+  if (command === 'skills' && (positionals.length !== 1 || positionals[0] !== 'lock')) {
+    throw new CliError('usage: knowledge skills lock --harness <id>', 2);
+  }
+  if (flags.force || flags.mcp || flags.hooks || flags.kit || flags.memory || flags.skill || flags.workspace ||
+      flags.project || flags.knowledge || flags.auth || flags.signIn || flags.bank) {
+    throw new CliError('skill locks use the configured connection and only install generated skills', 2);
+  }
+  const env = ctx.env ?? process.env;
+  const cwd = ctx.cwd ?? process.cwd();
+  if (!safeFile(homeDir(env), configPath(env))) throw new CliError('unsafe profile or ledger path');
+  const cfg = readConfig(configPath(env));
+  const { name, profile } = resolveProfile(cfg, env, flags.profile);
+  const stored = cfg.profiles[name];
+  const source = lockSource(flags.url ?? profile.url, stored?.url);
+  const key = flags.apiKey ?? env.KNOWLEDGE_API_KEY ?? (stored?.url ? stored.apiKey : null);
+  const lock = flags.lock ? readSkillLock(resolve(cwd, flags.lock), source) : undefined;
+  const harness = harnessOf(lock?.harness ?? flags.harness?.[0] ?? '');
+  if (!harness?.skills.global.supported || (flags.harness && (flags.harness.length !== 1 || flags.harness[0] !== harness.id))) {
+    throw new CliError('choose one supported --harness matching the skill lock', 2);
+  }
+  const scope = oneOf(flags.skills, 'skills', SCOPES);
+  if (lock && (!scope || !harness.skills[scope].supported)) throw new CliError('choose a supported --skills global|project scope', 2);
+  const os = flags.os ? parseOs(flags.os) : profile.defaults?.os ?? detectOs();
+  const api = apiOf(ctx, source, key ?? null, 'error');
+  const connection = await connectionOf(api);
+  const stack = await lockedStack(api, harness, connection?.skill?.stamp, lock);
+  if (!Array.isArray(stack)) {
+    reporter.document(stack);
+    return 0;
+  }
+  const report = await runInstall({
+    cfg, profileName: name, profile: { ...profile, url: source }, env, cliVersion: CLI_VERSION, os,
+    harnesses: [harness.id], mcpScope: null, skillsScope: scope!, hooksScope: null, skillForm: 'stack',
+    kit: false, memory: 'off', repoRoot: findRepoRoot(cwd), force: false, dryRun: Boolean(flags.dryRun),
+    api, connection, lockedFiles: stack,
+  });
+  if (flags.json) reporter.document(summarizeInstall(report));
+  else printInstallReport(reporter, report);
+  return report.counts.skipped ? 1 : 0;
+}
 
 async function installFlow(parsed: Parsed, reporter: Reporter, ctx: CommandContext, mode: 'init' | 'install'): Promise<number> {
   const flags = parsed.flags;

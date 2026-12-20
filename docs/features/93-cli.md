@@ -33,6 +33,8 @@ with `npx @hrustalq/knowledge-cli`, `pnpm dlx`, `yarn dlx`, `bunx`.
 | --- | --- |
 | `knowledge init` | Interactive wizard when run bare; every answer is also a flag. Resolves the server, the key, the knowledge scope, the harnesses and the per-component scopes, saves the profile and installs. |
 | `knowledge install` | Idempotent re-apply of the saved profile (or the flags given): prints a per-harness diff of `add` / `replace` / `unchanged` / `skipped` with the reason. |
+| `knowledge skills lock --harness <id>` | Export a version 1 JSON lock on stdout for the authorized generated stack. |
+| `knowledge install --lock <file> --skills project\|global` | Verify the current rendering and apply just the selected files for the locked harness. |
 | `knowledge doctor [--json]` | Config file (exists, 0600), server reachability (`/healthz`), auth (`/v1/me`), connection (`/v1/mcp/connection`), the key in use (scope, workspace pin), memory availability, and per harness the installed MCP entry and URL, the skill stamp and the capture kit version. Non-zero exit when any check fails, for CI. |
 | `knowledge uninstall [--harness …] [--keep-config]` | Removes exactly what the ledger says the CLI wrote: a marked file, the MCP entry it merged in, the TOML table it upserted, the hook entries that run its script, the `.git/info/exclude` lines. Leaves everything it did not write. |
 | `knowledge config` / `profile` | `list`, `use <name>`, `get <key>`, `set <key> <value>`, `path`. Profiles carry `url`, `workspaceId`, `projectId`, `agentKey`, `apiKey` and `defaults.*`. `apiKey` reads back masked. |
@@ -56,6 +58,21 @@ resource flags.
 ledger. `--json` prints one JSON document on stdout and moves the human lines to
 stderr; `install`, `doctor`, `uninstall`, `config list`, `config get`, `version`
 all carry a stable shape.
+
+### Reproduce a reviewed stack (#1865)
+
+Follow the [CLI lock workflow](../../packages/cli/README.md#pin-generated-skills).
+The selected profile supplies the deployment origin and credentials. The CLI
+checks the lock source before either request and refuses redirects. The stamp
+from `/v1/mcp/connection` and each marked `SKILL.md` from `/v1/mcp/skills` must
+match. There is no offline replay. Learned procedures stay on the live MCP
+path so revocation and rollback still apply.
+
+Preview and apply use the same verified files and ledger checks. Project
+installs require a repository with a local Git exclude file under its root.
+The CLI rejects symlinks in destination paths, skips unverifiable files and
+records only additions and replacements. A repeat leaves ledger timestamps
+alone. The lock applies to one invocation and leaves profile defaults intact.
 
 ### Config, profiles and the ledger
 

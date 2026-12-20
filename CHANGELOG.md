@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Pin generated platform skills with `knowledge skills lock --harness codex`.
+  Preview and apply the reviewed files with `knowledge install --lock skill-lock.json --skills project`.
+  The CLI checks the live server and leaves hooks and MCP settings alone. (#1865)
+
 - Workspace admins can open **Settings → AI → Health** to find blocked model
   calls, fallback models and unavailable plugin tools. Follow the links to
   repair the settings and return to check the result. (#1862)

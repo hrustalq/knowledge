@@ -119,7 +119,7 @@ export function writeConfig(cfg: ConfigFile, file: string = configPath()): void 
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ ...cfg, version: CONFIG_VERSION }, null, 2)}\n`, { mode: 0o600 });
+  fs.writeFileSync(tmp, `${JSON.stringify({ ...cfg, version: CONFIG_VERSION }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
   fs.chmodSync(tmp, 0o600);
   fs.renameSync(tmp, file);
 }

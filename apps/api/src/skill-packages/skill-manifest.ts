@@ -253,15 +253,19 @@ function sliceFrontmatter(text: string): (FrontmatterSlice & { ok: true }) | Ref
 /**
  * The JS property name js-yaml's object mapper would use for a mapping key,
  * so the duplicate scan names the same key the parser would have refused.
- * Numbers normalise through `Number` (`1` and `1.0` collide, as they do as
- * property names); a non-scalar key falls back to its structural JSON.
+ * `JSON_SCHEMA` resolves only finite decimal numbers, so `Number()` always
+ * mirrors the resolved value there — and a value it could not read stays the
+ * raw spelling instead of colliding on `NaN` (`1_000` is a plain string key
+ * under this schema). A non-scalar key falls back to its structural JSON.
  */
 function keyFingerprint(node: YamlNode): string {
   if (node.kind !== 'scalar') return `complex:${JSON.stringify(node)}`;
   switch (node.tag) {
     case 'tag:yaml.org,2002:int':
-    case 'tag:yaml.org,2002:float':
-      return String(Number(node.value));
+    case 'tag:yaml.org,2002:float': {
+      const numeric = Number(node.value);
+      return Number.isFinite(numeric) ? String(numeric) : node.value;
+    }
     case 'tag:yaml.org,2002:bool':
       return node.value.toLowerCase();
     case 'tag:yaml.org,2002:null':
@@ -332,9 +336,12 @@ function screenYaml(yaml: string): Refusal | null {
 
 /**
  * The stable reason for a js-yaml exception, read from its `reason` text.
- * The AST screen above catches anchors, tags and duplicate keys first, so this
- * is the backstop that keeps any parser exception a refusal: it names the same
- * documented reasons when it can and `frontmatter-syntax` for malformed YAML.
+ * The AST screen above catches anchors, tags and every duplicate key first,
+ * so this is the backstop that keeps any parser exception a refusal: it names
+ * the same documented reasons when the text identifies one and
+ * `frontmatter-syntax` otherwise. A duplicate it sees is reported as
+ * `frontmatter-syntax`: the AST screen is the one path that can name the
+ * repeated key, so `frontmatter-duplicate-key:<key>` never arrives keyless.
  */
 function yamlErrorReason(error: unknown): string {
   const reason =
@@ -345,7 +352,6 @@ function yamlErrorReason(error: unknown): string {
   if (reason.includes('input is empty')) return 'frontmatter-empty';
   if (reason.includes('alias')) return 'frontmatter-anchor';
   if (reason.includes('tag')) return 'frontmatter-tag';
-  if (reason.includes('duplicated mapping key')) return 'frontmatter-duplicate-key';
   return 'frontmatter-syntax';
 }
 

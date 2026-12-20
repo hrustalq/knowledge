@@ -298,6 +298,25 @@ describe('parseSkillManifest — frontmatter framing', () => {
     );
   });
 
+  it('treats numerically equal keys as duplicates and underscore keys as distinct strings', () => {
+    // `1` and `1.0` both become the JS property "1", so js-yaml refuses them as one key.
+    expectRefusal(
+      parse(skillMd(`${VALID_FRONTMATTER}1: one\n1.0: two\n`)),
+      'invalid-frontmatter',
+      'frontmatter-duplicate-key:1',
+    );
+    // `1_000` is a plain string key under JSON_SCHEMA, never a number: it repeats as itself
+    // and two different underscore keys never collide on NaN.
+    expectRefusal(
+      parse(skillMd(`${VALID_FRONTMATTER}1_000: one\n1_000: two\n`)),
+      'invalid-frontmatter',
+      'frontmatter-duplicate-key:1_000',
+    );
+    const manifest = expectOk(parse(skillMd(`${VALID_FRONTMATTER}1_000: one\n2_000: two\n`)));
+    expect(manifest.unknownFields).toEqual({ '1_000': 'one', '2_000': 'two' });
+    expect(manifest.warnings.map((w) => w.field)).toEqual(['1_000', '2_000']);
+  });
+
   it('refuses anchors and aliases', () => {
     // An anchor alone, on a field value, with no alias anywhere: still refused.
     expectRefusal(

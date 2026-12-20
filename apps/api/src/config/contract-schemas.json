@@ -2327,6 +2327,55 @@
       "createdAt"
     ]
   },
+  "AgentRunTargetsResponse": {
+    "type": "object",
+    "properties": {
+      "pages": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "projectId"
+          ]
+        }
+      },
+      "repositories": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ]
+        }
+      }
+    },
+    "required": [
+      "pages",
+      "repositories"
+    ]
+  },
   "AgentRunTrigger": {
     "type": "string",
     "enum": [
@@ -19674,6 +19723,32 @@
     "required": [
       "documentId",
       "revisions"
+    ]
+  },
+  "ListRunnableAgentsResponse": {
+    "type": "object",
+    "properties": {
+      "agents": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "name"
+          ]
+        }
+      }
+    },
+    "required": [
+      "agents"
     ]
   },
   "ListSavedFiltersResponse": {

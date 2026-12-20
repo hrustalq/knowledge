@@ -17,6 +17,11 @@ in the pull request that introduces them — see
 
 ### Breaking
 
+- `POST /v1/ai/agents/{key}/run` rejects empty page selections and selections
+  that include archived, unlisted or restricted pages. (#1860)
+  **Migration:** Omit `documentIds` for a workspace run. For a page run, send
+  one to twenty IDs from `GET /v1/ai/agents/{key}/targets`.
+
 - Agent run responses omit raw inputs, summaries, model names, exceptions,
   warning text and step arguments, output and sources. Only visible page and
   merge request subjects can be linked. (#1880)
@@ -25,6 +30,10 @@ in the pull request that introduces them — see
   `runIndex` for actions. Only model and tool outcomes have a non-null `ok`.
 
 ### Added
+
+- Editors can search the command palette for “find conflicts”, «найти
+  конфликты» or an agent name. Review the workspace and target, add an
+  optional note and choose **Run** to follow the activity. (#1860)
 
 - Open a run from its launch confirmation or the Runs list. Follow attempts,
   recoveries and incomplete calls, and choose **Show latest** for long histories.

@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { toast } from 'vue-sonner'
 import { Clock, FilePlus2, GitPullRequest, Loader2, Pickaxe, Play, TriangleAlert } from 'lucide-vue-next'
 import type { AgentFinding, AgentRunSummary, ListAgentRunsResponse, ListConnectorsResponse } from '@knowledge/contracts'
+import { useStartAgentRun } from '@/shared/api/agent-runs'
 import { apiQueryOptions, useApiMutation } from '@/shared/api/queries'
 import { getWorkspaceId, relativeTime } from '@/shared/api/api'
 import { labelFor } from '@/shared/i18n/labels'
@@ -51,9 +52,7 @@ const inFlight = computed(() => latest.value?.status === 'pending' || latest.val
 /** Only findings that stand on questions; anything else in the run is not a gap card. */
 const gaps = computed(() => (latest.value?.findings ?? []).filter((f) => !!f.coverage))
 
-const startRun = useApiMutation('post', '/v1/ai/agents/{key}/run', {
-  invalidates: () => [['/v1/ai/agents'], ['/v1/ai/agents/runs']],
-})
+const startRun = useStartAgentRun()
 const createPage = useApiMutation('post', '/v1/ai/agents/runs/{id}/findings/{index}/create-page', {
   invalidates: () => [['/v1/ai/agents/runs'], ['/v1/documents']],
 })

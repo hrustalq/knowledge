@@ -358,12 +358,10 @@ across five slots runs once, and moving 09:00 to 08:00 at ten o'clock does not
 fire the 08:00 slot the moment it is saved. A null `schedule_kind` is
 `interval`, so rows written before #70 behave exactly as they did.
 
-`AgentRunInput.documentIds` limits a curator, reviewer or glossarist run to
-the named pages (`PAGE_SCOPED_AGENT_KEYS`). The pages are added to the
-executor's query next to `visibilityWhere`, never instead of it, so naming a
-page the owner cannot open gives the run nothing to read. It does not let the
-run read that page. Event triggers depend on this: a "page merged" run reads
-that page only.
+The curator, reviewer and glossarist read the pages named in
+`AgentRunInput.documentIds`. The arbiter looks for conflicts involving those
+pages. All four use `PAGE_SCOPED_AGENT_KEYS`. The worker still applies the
+workspace audience and the caller's access when it reads the pages.
 
 Events start runs too, since #70: a page merged or indexed, a merge request or
 pull request opened, a connector sync, a signed webhook, or a mention. They are
@@ -374,6 +372,24 @@ it adds is the guards an unattended source needs (enabled, filter, owner,
 in flight per subject, a cooldown, a per-workspace cap). Triggers, recipes,
 learnings and imported repository guidance are written up in
 [49](49-agent-triggers.md).
+
+## Run from the command palette
+
+Editors can press ⌘P or Ctrl+P and type an agent name, key or task in English
+or Russian. For example, “find conflicts” opens a choice for Arbiter. Shared
+phrases such as “check quality” list each matching agent separately. Use the
+arrow keys and Enter to review one. Escape cancels.
+
+The dialog shows the workspace and suggests the current page when eligible.
+For page-capable agents, choose up to 20 pages or select **Entire workspace**.
+Archaeologist needs one enabled repository in an unrestricted project. Other
+agents work across the workspace. Only **Run** submits the selection and
+optional note, then opens the activity page.
+
+Manual starts recheck the selected pages against the same audience as the
+picker. An empty list or a single unavailable page rejects the whole request.
+Omit `documentIds` to request workspace scope. If a budget or concurrent run
+blocks the request, the dialog keeps the selection and note for a later attempt.
 
 ## Run activity
 
@@ -534,6 +550,8 @@ instead of hiding it in module wiring.
 | -------------------------------------- | ------ | ------------------------------------------ |
 | `GET /v1/ai/agents`                    | admin  | Effective roster: defaults ⊕ overrides     |
 | `GET /v1/ai/agents/choices`            | viewer | Names and descriptions. `scope=ask` and `scope=agent` filter for chat, `offered` for interactive mentions and `all` for display names. |
+| `GET /v1/ai/agents/runnable`           | editor | Names and keys of enabled manual runners |
+| `GET /v1/ai/agents/:key/targets`       | editor | Eligible pages or repository connectors |
 | `POST /v1/ai/agents`                   | admin  | A workspace's own agent                    |
 | `PATCH /v1/ai/agents/:key`             | admin  | `null` on a field restores its default     |
 | `DELETE /v1/ai/agents/:key/override`   | admin  | Reset a built-in                           |

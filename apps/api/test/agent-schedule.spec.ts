@@ -575,6 +575,8 @@ describe('page-scoped runs (AgentRunInput.documentIds)', async () => {
   const page = '22222222-2222-4222-8222-222222222222';
 
   function serviceFor(key: string) {
+    const toolScope = vi.fn(async () => ({ bypass: false, denied: new Set(['restricted']) }));
+    const count = vi.fn(async () => 1);
     const created: Record<string, unknown>[] = [];
     const prisma = {
       withTransaction: async <T>(fn: () => Promise<T>) => fn(),
@@ -593,15 +595,30 @@ describe('page-scoped runs (AgentRunInput.documentIds)', async () => {
     };
     const usage = { assertWithinBudget: vi.fn(async () => undefined) };
     const producer = { enqueue: vi.fn(async () => undefined) };
-    const service = new AgentRunsService(prisma as never, registry as never, usage as never, producer as never);
+    const service = new AgentRunsService(
+      { ...prisma, document: { count } } as never, registry as never, usage as never, producer as never, {} as never, { toolScope } as never,
+    );
     const principal = { userId: '00000000-0000-4000-8000-000000000001', locale: 'en' };
-    return { service, created, principal };
+    return { service, created, principal, count, toolScope };
   }
 
   it('stores the pages on a reviewer run, deduped', async () => {
     const { service, created, principal } = serviceFor('reviewer');
     await service.start(ws, 'reviewer', principal as never, { documentIds: [page, page] }).catch(() => undefined);
     expect(created[0]?.input).toEqual({ documentIds: [page] });
+  });
+
+  it('refuses empty, stale and partially inaccessible selections without broadening the run', async () => {
+    const { service, created, principal, count, toolScope } = serviceFor('arbiter');
+    for (const documentIds of [[], [page, 'gone']]) {
+      await expect(service.start(ws, 'arbiter', principal as never, { documentIds })).rejects.toThrow('agentPagesInvalid');
+    }
+    expect(toolScope).toHaveBeenCalledWith({ principal, workspaceId: ws, audience: { kind: 'workspace' } });
+    expect(count).toHaveBeenCalledWith({ where: {
+      workspaceId: ws, id: { in: [page, 'gone'] }, archivedAt: null, pendingMergeRequestId: null,
+      AND: [{ AND: [{ NOT: { restrictedBy: { hasSome: ['restricted'] } } }] }],
+    } });
+    expect(created).toHaveLength(0);
   });
 
   it('refuses pages for an agent that does not read pages', async () => {

@@ -21,7 +21,7 @@ extends in [21](21-agent-mentions.md).
 
 | Part                       | What it does                                                                                      | Phase |
 | -------------------------- | ------------------------------------------------------------------------------------------------- | ----- |
-| Page-scoped runs           | `AgentRunInput.documentIds` limits a curator, reviewer or glossarist run to named pages           | 1     |
+| Page-scoped runs           | `AgentRunInput.documentIds` targets named pages for curator, reviewer, glossarist and arbiter           | 1     |
 | Time-of-day schedules      | `daily` / `weekly` at `HH:MM` in an IANA timezone, beside the existing interval                   | 1     |
 | Event triggers             | `agent_triggers` rows start runs when a page is merged or indexed, an MR or PR opens, a sync ends | 2     |
 | Webhook and mention        | A signed POST, or `@agent` in a discussion, starts a run                                          | 3     |
@@ -208,11 +208,10 @@ never fires a slot it moved into the past (`schedule_changed_at`). Precision is
 the five-minute tick, and the editor says so.
 
 `AgentRunInput.documentIds` (at most 20) is honoured by the agents in
-`PAGE_SCOPED_AGENT_KEYS`: curator, reviewer, glossarist. The pages are added to
-each executor's query **beside** `visibilityWhere`, never instead of it, so
-naming a page the owner cannot open gives the run nothing to read. A page event
-sets `documentIds = [documentId]`, which is what makes a `page.merged` run read
-the merged page and nothing else.
+`PAGE_SCOPED_AGENT_KEYS`. A page event sets `documentIds = [documentId]` so
+the curator, reviewer and glossarist focus on that page. The arbiter compares
+it with other eligible pages. The worker applies visibility checks again when
+the run executes.
 
 ## Digest and recipes
 

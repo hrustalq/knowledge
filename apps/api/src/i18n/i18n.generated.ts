@@ -1156,6 +1156,7 @@ export type I18nTranslations = {
             "agentScheduleNeedsTime": string;
             "agentScheduleNeedsWeekdays": string;
             "agentScheduleBadTimezone": string;
+            "agentPagesInvalid": string;
             "agentNotPageScoped": string;
             "agentNotBuiltIn": string;
             "agentKeyInvalid": string;

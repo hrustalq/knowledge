@@ -10,7 +10,7 @@
  * The results are grouped (Recent · Actions · Pages · Destinations), each group
  * separated by a hairline, and the strip under the field narrows them to one
  * scope without touching the query. An action row runs a command instead of
- * navigating, and the two commands that open another surface hand focus to it
+ * navigating, and commands that open another surface hand focus to it
  * rather than back to the palette's opener.
  *
  * Mounted lazily by the shell on its first open; who opened it is the
@@ -40,17 +40,19 @@ import { useTemplatesStore } from '@/entities/template'
 import { useSearchUiStore } from '@/modules/documents'
 import { HOME_NAV, KNOWLEDGE_NAV, NOTES_NAV, PRIMARY_NAV, SETTINGS_NAV, type NavItem } from './nav'
 import { settingsLinks } from './settings-links'
+import QuickNavAgentDialog from './QuickNavAgentDialog.vue'
 import { QUICK_NAV_ACTIONS, availableQuickNavActions } from './quick-nav-actions'
 import {
   buildQuickNav,
   createQuickNavIndex,
+  type AgentCommand,
   type QuickNavAction,
   type QuickNavDestination,
   type QuickNavRow,
   type QuickNavScope,
 } from './quick-nav'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const nav = useQuickNavStore()
@@ -62,6 +64,18 @@ const searchUi = useSearchUiStore()
 const isWorkspaceAdmin = usePermission('workspace:admin')
 /** Authoring commands are gated exactly as the buttons they stand for. */
 const canContribute = usePermission('workspace:contribute')
+
+const selectedAgent = ref<AgentCommand | null>(null)
+const runnable = useQuery(computed(() => ({
+  ...apiQueryOptions('/v1/ai/agents/runnable', { query: { workspaceId: getWorkspaceId() } }),
+  enabled: nav.open && canContribute.value,
+  staleTime: 0,
+  retry: false,
+})))
+const agents = computed(() => {
+  if (!canContribute.value || runnable.isError.value || runnable.isFetching.value) return []
+  return (runnable.data.value?.agents ?? []).map(({ key, name }) => ({ key, name, label: t('nav.quickNav.launch.title', { name }) }))
+})
 
 const open = computed({
   get: () => nav.open,
@@ -178,6 +192,7 @@ watch(
     // A fresh open is a fresh jump: neither the previous query, its highlight,
     // nor a scope left from the last time may narrow this one.
     takeover = null
+    selectedAgent.value = null
     focusReturn.remember()
     query.value = ''
     scope.value = 'all'
@@ -262,6 +277,8 @@ const index = computed(() => createQuickNavIndex(pages.value, actions.value, des
 const sections = computed(() =>
   buildQuickNav({
     query: query.value,
+    agents: agents.value,
+    locale: locale.value,
     index: index.value,
     scope: scope.value,
     recentIds: recents.value,
@@ -365,7 +382,7 @@ for (const action of QUICK_NAV_ACTIONS) {
 }
 
 /*
- * The two commands that open another surface must not let the palette's focus
+ * Commands that open another surface must not let the palette's focus
  * return run: `createFocusReturn` runs on the dialog's close, *after* the
  * gallery or the ⌘K sheet has mounted, so it would pull focus back out of the
  * surface the person just asked for. Suppress the return once, run the effect
@@ -397,6 +414,14 @@ function runAction(id: string) {
 }
 
 function activate(row: QuickNavRow) {
+  if (row.agent && canContribute.value) {
+    const agent = row.agent
+    takeover = () => {
+      selectedAgent.value = agent
+    }
+    nav.close()
+    return
+  }
   if (row.kind === 'action') {
     runAction(row.key.slice('action:'.length))
     return
@@ -414,7 +439,11 @@ function focusInput() {
 // the search sheet does.
 watch(
   () => route.fullPath,
-  () => nav.close(),
+  () => {
+    takeover = null
+    selectedAgent.value = null
+    nav.close()
+  },
 )
 </script>
 
@@ -545,4 +574,11 @@ watch(
       </MotionConfig>
     </DialogContent>
   </Dialog>
+  <QuickNavAgentDialog
+    v-if="selectedAgent"
+    :agent="selectedAgent"
+    :projects="projectNames"
+    :current-page="route.path.startsWith('/documents/') ? String(route.params.id) : undefined"
+    @closed="selectedAgent = null; focusReturn.onCloseAutoFocus($event)"
+  />
 </template>

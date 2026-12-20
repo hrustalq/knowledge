@@ -10,7 +10,9 @@
  * absent from those lists, never disabled here).
  */
 import type { Component } from 'vue'
-import type { DocumentNavItem as NavPage } from '@knowledge/contracts'
+import { Bot } from 'lucide-vue-next'
+import { AGENT_ALIASES } from './quick-nav-actions'
+import type { DocumentNavItem as NavPage, ListRunnableAgentsResponse } from '@knowledge/contracts'
 import { pageTrail } from '@/shared/utils/page-trail'
 import { createLocalSearch, type LocalSearchHit } from '@/shared/utils/local-search'
 
@@ -45,6 +47,7 @@ export type QuickNavScope = 'all' | 'pages' | 'actions' | 'destinations'
 export interface QuickNavRow {
   key: string
   kind: 'page' | 'destination' | 'action'
+  agent?: AgentCommand
   title: string
   /** Absent on an action: the component's runner map owns what the row does. */
   to?: string
@@ -119,7 +122,11 @@ export function createQuickNavIndex(
   }
 }
 
+export type AgentCommand = ListRunnableAgentsResponse['agents'][number] & { label: string }
+
 export interface QuickNavInput {
+  agents?: readonly AgentCommand[]
+  locale?: string
   query: string
   index: QuickNavIndex
   /** Which group of results the strip under the field asks for. */
@@ -205,6 +212,25 @@ function compareActions(a: RankedAction, b: RankedAction): number {
   return a.row.title < b.row.title ? -1 : a.row.title > b.row.title ? 1 : 0
 }
 
+// Task phrases need literal ordering. Fuse normalizes by field length, which
+// would give two agents sharing the same phrase different scores.
+function agentMatches(agents: readonly AgentCommand[], query: string, locale?: string) {
+  const needle = query.toLowerCase()
+  return agents.flatMap((agent) => {
+    const names = [agent.name.toLowerCase(), agent.key]
+    const aliases = AGENT_ALIASES[agent.key] ?? []
+    const terms = [...names, ...aliases]
+    let rank: number
+    if (names.includes(needle)) rank = 0
+    else if (aliases.includes(needle)) rank = 1
+    else if (terms.some((term) => term.startsWith(needle))) rank = 2
+    else if (terms.some((term) => term.includes(needle))) rank = 3
+    else return []
+    const row: QuickNavRow = { key: `agent:${agent.key}`, kind: 'action', title: agent.label, icon: Bot, agent, ranges: [] }
+    return [{ rank, row, agent }]
+  }).sort((a, b) => a.rank - b.rank || a.agent.name.localeCompare(b.agent.name, locale) || a.agent.key.localeCompare(b.agent.key))
+}
+
 /** The destinations the shown commands already open; `All` lists each of those once. */
 function commandDestinations(actions: readonly QuickNavAction[]): Set<string> {
   return new Set(actions.flatMap((action) => (action.to ? [action.to] : [])))
@@ -276,9 +302,14 @@ export function buildQuickNav(input: QuickNavInput): QuickNavSection[] {
     byLabel: (hit.ranges.label ?? []).length > 0,
   }))
   actionHits.sort(compareActions)
-  const shownActions = actionHits.slice(0, Math.min(QUICK_NAV_ACTION_LIMIT, left))
+  const agents = wantsActions ? agentMatches(input.agents ?? [], query, input.locale) : []
+  const shownActions = [
+    ...agents.filter(({ rank }) => rank < 2),
+    ...actionHits,
+    ...agents.filter(({ rank }) => rank >= 2),
+  ].slice(0, Math.min(QUICK_NAV_ACTION_LIMIT, left))
   take('actions', 'nav.quickNav.actions', shownActions.map((entry) => entry.row))
-  const superseded = commandDestinations(shownActions.map((entry) => entry.action))
+  const superseded = commandDestinations(shownActions.flatMap((entry) => 'action' in entry ? [entry.action] : []))
 
   if (wantsPages && left > 0) {
     const ranked: Ranked[] = index.pagesByTitle(query).map((hit) => ({

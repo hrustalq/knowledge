@@ -23,6 +23,7 @@ import {
   type CostCurrency,
   type AiAgentChoice,
   type AiAgentSummary,
+  type AiHealthResponse,
   type ListAgentRunStepsResponse,
   type ListAgentRunsResponse,
   type ModelTier,
@@ -36,7 +37,8 @@ import { publicOperation, transitionRun } from '../agents/run-activity.js';
 import { runTitles } from './run-titles.js';
 import { mayReadRun, privateRunWhere, runFrameAddress } from './run-privacy.js';
 import { EventsPublisher } from '../events/events.publisher.js';
-import { t } from '../i18n/t.js';
+import { currentLocale, t } from '../i18n/t.js';
+import { methodologyScopes } from '../projects/methodology-scope.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AgentRegistryService, type AgentChoiceScope, type ResolvedAgent } from '../agents/agent-registry.service.js';
 import { AiPluginsService } from './ai-plugins.service.js';
@@ -98,6 +100,33 @@ export class AiAgentsService {
     ]);
     const byKey = new Map(rows.map((row) => [row.key, row]));
     return resolved.map((agent) => toSummary(agent, byKey.get(agent.key) ?? null));
+  }
+
+  /** Use execution's resolved roster and local plugin selection. No probes or test runs. */
+  async health(workspaceId: string): Promise<AiHealthResponse> {
+    const [roster, tools] = await Promise.all([this.registry.list(workspaceId), this.plugins.toolsFor(workspaceId)]);
+    const enabled = roster.filter(agent => agent.enabled);
+    const available = new Set(tools.map(tool => tool.function.name));
+    const ids = new Set(enabled.flatMap(agent => agent.blueprintId ? [agent.blueprintId] : []));
+    const scopes = await methodologyScopes(this.prisma, workspaceId, [...ids], currentLocale());
+    const findings: AiHealthResponse['findings'] = [];
+    for (const agent of enabled) {
+      const scope = agent.blueprintId ? scopes.get(agent.blueprintId) : null;
+      const target = {
+        agentKey: agent.key,
+        agentName: agent.name,
+        methodology: scope?.name ?? agent.blueprintId,
+        projects: scope?.projects ?? [],
+      };
+      if (!agent.config.enabled) {
+        findings.push({ ...target, check: 'noProvider', evidence: [] });
+      } else if (agent.pinnedModelId && agent.config.modelId !== agent.pinnedModelId) {
+        findings.push({ ...target, check: 'fallback', evidence: [agent.config.model] });
+      }
+      const missing = agent.tools.filter(name => this.plugins.isPluginTool(name) && !available.has(name));
+      if (missing.length) findings.push({ ...target, check: 'missingTools', evidence: [...new Set(missing)] });
+    }
+    return { checkedAt: new Date().toISOString(), checkedAgents: enabled.length, findings };
   }
 
   /**

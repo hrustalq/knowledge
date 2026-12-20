@@ -5,12 +5,13 @@ add skills, add plugins, see token spent per user, logs»
 
 ## What this is
 
-A fifth section in `/settings` that makes the assistant layer administrable
-from the UI instead of from `.env` and a restart. Five tabs:
+Workspace admins can configure the assistant in `/settings/ai` without
+editing `.env` or restarting the server.
 
-| Tab               | What it does                                                                                                             |
+| Section           | What it does                                                                                                             |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | **Configuration** | Providers and the models each serves, routing, temperature, tool budget, timeout, Agent-mode switch, budgets, per-model prices.  |
+| **Health**        | Checks enabled agents for blocked model calls, skipped model pins and unavailable plugin tools.                            |
 | **Skills**        | Instruction packs merged into the assistant's system prompt.                                                             |
 | **Plugins**       | External MCP servers whose tools join the assistant's tool harness.                                                      |
 | **Usage**         | Tokens and estimated cost per user (or per model), a daily chart, and budget administration.                             |
@@ -20,6 +21,19 @@ Everything is scoped to the **workspace** — the tenant/ACL boundary — and
 workspace admins manage shared settings. Members can read the skills and
 proposals visible to them. Owners with edit access can review and restore
 their own personal skills.
+
+## Configuration health (#1862)
+
+Workspace admins open `/settings/ai/health`. On entry and refresh the panel
+reads `GET /v1/ai/health?workspaceId=…`. The registry resolves each agent
+including methodology tiers and workspace overrides. The report names
+linked projects for methodology agents. A thread's own pin can still change
+the model for that conversation.
+
+A blocked call means no provider resolved. An unavailable pin with a
+fallback or a missing plugin tool is a warning. The check uses the stored
+plugin selection and makes no external calls. A successful check says
+nothing about provider reachability, credentials or model quality.
 
 ## Why
 

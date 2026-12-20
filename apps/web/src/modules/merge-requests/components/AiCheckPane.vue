@@ -161,9 +161,7 @@ function postFindings() {
       <template v-else-if="review">
         <p v-if="!review.enabled" class="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
           <AlertTriangle class="mt-0.5 size-3.5 shrink-0 text-panel-warning" />
-          <i18n-t keypath="mr.aiNotConfigured" tag="span" scope="global">
-            <template #setting><span class="font-mono">ASSISTANT_PROVIDER=none</span></template>
-          </i18n-t>
+          {{ t('assistant.disabledForWorkspace') }}
         </p>
 
         <p v-else-if="passed" class="flex items-center gap-2 text-xs font-medium text-panel-tip-ink">

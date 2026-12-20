@@ -14,7 +14,8 @@ import { useRoute } from 'vue-router'
 import { Badge } from '@knowledge/ui/badge'
 import { usePermission } from '@/stores/permissions'
 import { useFeaturesStore } from '@/stores/features'
-import { aiSectionLabel } from '@/modules/assistant/model/ai-sections'
+import AiHealthPanel from '@/modules/assistant/components/AiHealthPanel.vue'
+import { adminInventory, aiSectionLabel } from '@/modules/assistant/model/ai-sections'
 import AiConfigPanel from '@/modules/assistant/components/AiConfigPanel.vue'
 import AiCapturePanel from '@/modules/assistant/components/AiCapturePanel.vue'
 import AiAgentsPanel from '@/modules/assistant/components/AiAgentsPanel.vue'
@@ -40,6 +41,7 @@ const label = computed(() => aiSectionLabel(section.value))
 // learnings list (any member reads; editors propose), so a non-admin is told plainly rather than shown a wall of 403s.
 const canManage = usePermission('workspace:admin')
 const features = useFeaturesStore()
+const restricted = computed(() => !canManage.value && adminInventory(section.value))
 </script>
 
 <template>
@@ -48,11 +50,13 @@ const features = useFeaturesStore()
   <div class="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1 class="font-display text-2xl font-bold tracking-tight">{{ label ? t(label) : '' }}</h1>
-      <Badge v-if="!canManage && section !== 'configurator' && section !== 'skills'" variant="outline">{{ t('ai.readOnlyBadge') }}</Badge>
+      <Badge v-if="!restricted && !canManage && section !== 'configurator' && section !== 'skills'" variant="outline">{{ t('ai.readOnlyBadge') }}</Badge>
     </div>
 
     <div class="min-h-0 flex-1">
-      <AiConfigPanel v-if="section === 'config'" :can-manage="canManage" />
+      <p v-if="restricted" class="text-sm text-muted-foreground">{{ t('ai.health.restricted') }}</p>
+      <AiHealthPanel v-else-if="section === 'health'" />
+      <AiConfigPanel v-else-if="section === 'config'" :can-manage="canManage" />
       <AiCapturePanel v-else-if="section === 'capture'" :can-manage="canManage" />
       <AiAgentsPanel v-else-if="section === 'agents'" :can-manage="canManage" />
       <!-- Its own permission story: editors draft, the API checks the role on apply. Behind the `assistant`

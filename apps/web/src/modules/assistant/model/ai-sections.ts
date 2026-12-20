@@ -20,6 +20,7 @@ export const AI_SECTION_GROUPS = [
     label: 'ai.rail.assistant',
     sections: [
       { key: 'config', label: 'ai.tabConfig' },
+      { key: 'health', label: 'ai.tabHealth' },
       { key: 'agents', label: 'ai.tabAgents' },
       // The configurator (#1250): a goal in, schedules and triggers proposed. Editors draft here too.
       { key: 'configurator', label: 'ai.tabConfigurator' },
@@ -53,7 +54,12 @@ export const AI_SECTIONS: readonly AiSection[] = AI_SECTION_GROUPS.flatMap(
   (group): readonly AiSection[] => group.sections,
 )
 
-/** The workspace-admin sections — every one except Connect. */
+/** Health and the inventories it links to are only for workspace admins. */
+export function adminInventory(key: string): boolean {
+  return ['config', 'health', 'agents', 'plugins'].includes(key)
+}
+
+/** The panel sections — every one except Connect. */
 export const AI_PANEL_SECTIONS = AI_SECTIONS.map((s) => s.key).filter((key) => key !== 'connect')
 
 /**

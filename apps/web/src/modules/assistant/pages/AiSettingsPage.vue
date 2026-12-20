@@ -20,10 +20,12 @@
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { AI_SECTION_GROUPS, type AiSectionKey } from '@/modules/assistant/model/ai-sections'
+import { usePermission } from '@/stores/permissions'
+import { adminInventory, AI_SECTION_GROUPS, type AiSectionKey } from '@/modules/assistant/model/ai-sections'
 
 const { t } = useI18n()
 const route = useRoute()
+const canManage = usePermission('workspace:admin')
 
 function isCurrent(key: AiSectionKey): boolean {
   return route.path === `/settings/ai/${key}`
@@ -71,19 +73,23 @@ watch(() => route.path, revealCurrent)
             {{ t(group.label) }}
           </p>
           <ul class="flex gap-1 xl:block" :aria-labelledby="`kn-ai-${group.label}`">
-            <li v-for="section in group.sections" :key="section.key">
-              <RouterLink
-                :to="`/settings/ai/${section.key}`"
-                class="block truncate rounded-md px-3 py-1.5 text-sm transition-colors xl:rounded-none"
-                :class="
-                  isCurrent(section.key)
-                    ? 'bg-primary/10 font-medium text-primary'
-                    : 'text-foreground/80 hover:bg-accent hover:text-foreground'
-                "
-              >
-                {{ t(section.label) }}
-              </RouterLink>
-            </li>
+            <!-- Keep each slot stable if grants change between SSR and hydration.
+                 Filtering first can pair a member label with an old admin href. -->
+            <template v-for="section in group.sections" :key="section.key">
+              <li v-if="canManage || !adminInventory(section.key)">
+                <RouterLink
+                  :to="`/settings/ai/${section.key}`"
+                  class="block truncate rounded-md px-3 py-1.5 text-sm transition-colors xl:rounded-none"
+                  :class="
+                    isCurrent(section.key)
+                      ? 'bg-primary/10 font-medium text-primary'
+                      : 'text-foreground/80 hover:bg-accent hover:text-foreground'
+                  "
+                >
+                  {{ t(section.label) }}
+                </RouterLink>
+              </li>
+            </template>
           </ul>
         </div>
       </div>

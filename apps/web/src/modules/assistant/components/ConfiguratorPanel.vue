@@ -269,8 +269,8 @@ const projectName = (id: string) => projects.items.find((p) => p.projectId === i
 const landed = computed(() => {
   const kinds = new Set(open.value?.changes.filter((c) => c.state === 'applied').map((c) => c.spec.kind))
   return [
-    (kinds.has('agent-schedule') || kinds.has('agent-trigger')) && { to: '/settings/ai/agents', label: t('ai.configurator.openAgents') },
-    kinds.has('custom-agent') && !kinds.has('agent-schedule') && !kinds.has('agent-trigger') && { to: '/settings/ai/agents', label: t('ai.configurator.seeAgents') },
+    isAdmin.value && (kinds.has('agent-schedule') || kinds.has('agent-trigger')) && { to: '/settings/ai/agents', label: t('ai.configurator.openAgents') },
+    isAdmin.value && kinds.has('custom-agent') && !kinds.has('agent-schedule') && !kinds.has('agent-trigger') && { to: '/settings/ai/agents', label: t('ai.configurator.seeAgents') },
     kinds.has('workflow-draft') && { to: '/workflows', label: t('ai.configurator.openWorkflows') },
     kinds.has('page-template') && { to: '/settings/templates', label: t('ai.configurator.openTemplates') },
     ...settled('project-setting').map((id) => ({

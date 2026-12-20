@@ -78,6 +78,8 @@ export interface ResolvedAgent {
   enabled: boolean;
   /** Provider, model + harness budget, with this agent's overrides folded in. */
   config: ResolvedAiConfig;
+  /** The agent pin before resolution, even when execution skipped it. */
+  pinnedModelId: string | null;
   /**
    * Capabilities the agent needs that the resolved model does not offer.
    * Empty means it is safe to call. Callers must check this rather than assume:
@@ -233,6 +235,7 @@ export class AgentRegistryService {
       requires,
       enabled: row?.enabled ?? true,
       config: tuned,
+      pinnedModelId: row?.modelId ?? null,
       missing: tuned.enabled ? missingCapabilities(requires, tuned.model, tuned.capabilities) : [],
       blueprintId: row?.blueprintId ?? null,
       minTier,

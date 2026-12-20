@@ -308,6 +308,10 @@ describe('path refusals', () => {
     { name: 'a NUL control character', path: 'references/a\u0000.md', reason: 'path-control' },
     { name: 'a newline control character', path: 'references/a\nb.md', reason: 'path-control' },
     { name: 'a DEL character', path: 'references/a\u007f.md', reason: 'path-control' },
+    { name: 'a NEL C1 control character', path: 'read\u0085me', reason: 'path-control' },
+    { name: 'a CSI C1 control character', path: 'references/a\u009b.md', reason: 'path-control' },
+    { name: 'an unpaired high surrogate', path: 'bad\ud800', reason: 'path-not-well-formed' },
+    { name: 'an unpaired low surrogate', path: 'references/tail\udfff.md', reason: 'path-not-well-formed' },
     { name: 'a trailing slash', path: 'references/', reason: 'path-trailing-slash' },
     { name: 'an empty segment', path: 'references//a.md', reason: 'path-empty-segment' },
     { name: 'a dot segment', path: './notes.md', reason: 'path-traversal' },
@@ -342,6 +346,27 @@ describe('path refusals', () => {
   });
 });
 
+describe('malformed Unicode and control characters', () => {
+  it('refuses an unpaired surrogate as invalid-path path-not-well-formed in either half of the range', () => {
+    expectRefusal([...minimalTree(), entry('bad\ud800', utf8('x'))], 'invalid-path', 'path-not-well-formed');
+    expectRefusal([...minimalTree(), entry('references/tail\udfff.md', utf8('x'))], 'invalid-path', 'path-not-well-formed');
+  });
+
+  it('refuses the full Cc category: C0, DEL and C1 controls as invalid-path path-control', () => {
+    expectRefusal([...minimalTree(), entry('read\u0005me', utf8('x'))], 'invalid-path', 'path-control');
+    expectRefusal([...minimalTree(), entry('read\u0085me', utf8('x'))], 'invalid-path', 'path-control');
+    expectRefusal([...minimalTree(), entry('read\u009bme', utf8('x'))], 'invalid-path', 'path-control');
+    expectRefusal([...minimalTree(), entry('read\u009fme', utf8('x'))], 'invalid-path', 'path-control');
+  });
+
+  it('accepts a valid supplementary character in a path', () => {
+    const path = 'references/astra\u{20000}.md';
+    const manifest = manifestOf([...minimalTree(), entry(path, utf8('x'))]);
+    expect(manifest.files.map((file) => file.path)).toContain(path);
+    expect(manifest.files.find((file) => file.path === path)?.size).toBe(1);
+  });
+});
+
 describe('path limits', () => {
   it('accepts a path of exactly 255 UTF-16 code units and refuses 256', () => {
     const atCap = 'a'.repeat(SKILL_TREE_MAX_PATH_LENGTH);
@@ -362,6 +387,17 @@ describe('path limits', () => {
     const overCap = 'a/b/c/d/e/f/g/h/i/j/k/l/f.txt';
     expect(overCap.split('/')).toHaveLength(SKILL_TREE_MAX_PATH_DEPTH + 1);
     expectRefusal([...minimalTree(), entry(overCap, utf8('x'))], 'invalid-path', 'path-too-deep');
+  });
+
+  it('refuses a path far over both limits before any prefix walk', () => {
+    const huge = 'segment/'.repeat(20_000);
+    expect(huge).toHaveLength(160_000);
+    expect(huge.split('/')).toHaveLength(20_001);
+    expectRefusal([...minimalTree(), entry(huge, utf8('x'))], 'invalid-path', 'path-too-long');
+
+    const deepWithinLength = 'a/'.repeat(20) + 'f.txt';
+    expect(deepWithinLength.length).toBeLessThanOrEqual(SKILL_TREE_MAX_PATH_LENGTH);
+    expectRefusal([...minimalTree(), entry(deepWithinLength, utf8('x'))], 'invalid-path', 'path-too-deep');
   });
 });
 
@@ -476,6 +512,64 @@ describe('whole-set refusals', () => {
       [...minimalTree(), entry('references/SKILL.md', utf8('# Second\n'))],
       'duplicate-skill-md',
       'skill-md-duplicate:references/SKILL.md',
+    );
+  });
+});
+
+describe('Unicode case folding conflicts', () => {
+  // Pairs that Unicode 16 Default Case Folding equates but plain
+  // toLowerCase() leaves apart: sharp s, final sigma, the ffi ligature, micro
+  // sign, capital sharp s, and a Deseret capital and its small letter.
+  const aliases: Array<{ name: string; first: string; second: string }> = [
+    { name: 'sharp s', first: 'straße.md', second: 'STRASSE.md' },
+    { name: 'final sigma', first: 'Σ.txt', second: 'ς.txt' },
+    { name: 'ffi ligature', first: 'ﬃ.md', second: 'FFI.md' },
+    { name: 'micro sign', first: 'µ.md', second: 'μ.md' },
+    { name: 'capital sharp s', first: 'ẞ.md', second: 'ss.md' },
+    { name: 'Deseret capital', first: '\u{10400}.md', second: '\u{10428}.md' },
+  ];
+
+  for (const item of aliases) {
+    it(`refuses the ${item.name} alias pair in either input order`, () => {
+      expectRefusal(
+        [...minimalTree(), entry(item.first, utf8('one')), entry(item.second, utf8('two'))],
+        'path-conflict',
+        /^path-conflict:/,
+      );
+      expectRefusal(
+        [...minimalTree(), entry(item.second, utf8('two')), entry(item.first, utf8('one'))],
+        'path-conflict',
+        /^path-conflict:/,
+      );
+      expect(manifestOf([...minimalTree(), entry(item.first, utf8('one'))]).files.map((file) => file.path)).toContain(
+        item.first,
+      );
+      expect(manifestOf([...minimalTree(), entry(item.second, utf8('two'))]).files.map((file) => file.path)).toContain(
+        item.second,
+      );
+    });
+  }
+
+  it('refuses file and directory prefix conflicts across case folding in either input order', () => {
+    expectRefusal(
+      [...minimalTree(), entry('straße', utf8('file')), entry('STRASSE/child.md', utf8('child'))],
+      'path-conflict',
+      /^path-conflict:/,
+    );
+    expectRefusal(
+      [...minimalTree(), entry('STRASSE/child.md', utf8('child')), entry('straße', utf8('file'))],
+      'path-conflict',
+      /^path-conflict:/,
+    );
+    expectRefusal(
+      [...minimalTree(), entry('Σ/child.md', utf8('child')), entry('ς', utf8('file'))],
+      'path-conflict',
+      /^path-conflict:/,
+    );
+    expectRefusal(
+      [...minimalTree(), entry('ς', utf8('file')), entry('Σ/child.md', utf8('child'))],
+      'path-conflict',
+      /^path-conflict:/,
     );
   });
 });

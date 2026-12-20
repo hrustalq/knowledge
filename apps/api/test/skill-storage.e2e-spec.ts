@@ -70,7 +70,7 @@ class FakeObjectStore {
   async getObjectBytes(objectKey: string, versionId?: string | null): Promise<Uint8Array> {
     const versions = this.objects.get(objectKey);
     if (versions === undefined || versions.length === 0) throw storageError('NoSuchKey');
-    if (versionId === undefined || versionId === null) {
+    if (versionId === undefined) {
       const latest = versions[versions.length - 1];
       if (latest === undefined) throw storageError('NoSuchKey');
       return Uint8Array.from(latest.bytes);
@@ -502,6 +502,24 @@ describe('SkillStorageService.storeVersion and readFile', () => {
     store.tamperVersion(licensePointer.key, licensePointer.versionId, original.slice(0, 3));
     await rejectsWith(() => service.readFile(installationId, row.id, 'LICENSE'), SkillStorageCorruptError);
 
+    // A descriptor whose sha256 is not lowercase hex cannot match the hex digest of the bytes.
+    const upperId = randomUUID();
+    const upperKey = skillObjectKey(skillVersionPrefix(workspaceId, installationId, upperId), 'SKILL.md');
+    const upperVersion = await store.putObjectBytesVersioned(upperKey, original, 'text/markdown');
+    const skillDescriptor = sortedFiles('v1').find((file) => file.path === 'SKILL.md');
+    expect(skillDescriptor).toBeDefined();
+    if (skillDescriptor === undefined) return;
+    const upperManifest = sortedFiles('v1').map((file) => {
+      if (file.path !== 'SKILL.md') return file;
+      return { ...file, sha256: skillDescriptor.sha256.toUpperCase() };
+    });
+    await createVersionRow(installationId, {
+      id: upperId,
+      manifest: upperManifest,
+      objectPointers: { 'SKILL.md': { key: upperKey, versionId: upperVersion } },
+    });
+    await rejectsWith(() => service.readFile(installationId, upperId, 'SKILL.md'), SkillStorageCorruptError);
+
     const intact = await service.readFile(installationId, row.id, 'assets/badge.png');
     expect(intact.length).toBe(78);
   });
@@ -616,6 +634,10 @@ describe('SkillStorageService.readFile verification', () => {
     for (const error of [missingRow, missingPath, wrongInstallation, missingObject, missingObjectVersion]) {
       expect(error.name).toBe('SkillStorageMissingError');
       expect(error.message).toBe(missingRow.message);
+      expect(error.message).not.toContain(workspaceId);
+      expect(error.message).not.toContain(installationId);
+      expect(error.message).not.toContain(row.id);
+      expect(error.message).not.toContain(skillPointer.key);
     }
   });
 
@@ -831,7 +853,7 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
     expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(0);
 
     // Retry-safe: the same upload/path overwrites a staging version, never a final version.
-    await service.stageFiles(workspaceId, installationId, uploadId, files);
+    expect(await service.stageFiles(workspaceId, installationId, uploadId, files)).toBeUndefined();
     expect(store.keys()).toHaveLength(7);
     expect(store.versionsOf(skillObjectKey(stagingPrefix, 'SKILL.md'))).toHaveLength(2);
     expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(0);
@@ -846,7 +868,7 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
     const versionPrefix = skillVersionPrefix(workspaceId, installationId, row.id);
     expect(store.keys().filter((key) => key.startsWith(`${versionPrefix}/`))).toHaveLength(7);
 
-    await service.discardStaging(workspaceId, installationId, uploadId);
+    expect(await service.discardStaging(workspaceId, installationId, uploadId)).toBeUndefined();
     expect(store.keys().filter((key) => key.startsWith(`${stagingPrefix}/`))).toEqual([]);
     expect(store.keys().filter((key) => key.startsWith(`${versionPrefix}/`))).toHaveLength(7);
     expect(sameBytes(await service.readFile(installationId, row.id, 'SKILL.md'), v1.bytesByPath.get('SKILL.md'))).toBe(true);

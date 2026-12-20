@@ -630,6 +630,13 @@ describe('parseSkillManifest — optional fields', () => {
     );
   });
 
+  it('keeps signed hex or octal-looking metadata keys as strings — YAML 1.2 Core only signs decimals', () => {
+    const manifest = expectOk(
+      parse(skillMd(`${VALID_FRONTMATTER}metadata:\n  -0x10: a\n  +0o7: b\n  -0b1: c\n`)),
+    );
+    expect(manifest.metadata.metadata).toEqual({ '-0x10': 'a', '+0o7': 'b', '-0b1': 'c' });
+  });
+
   it('keeps quoted numeric-looking metadata keys exactly as written', () => {
     const manifest = expectOk(
       parse(

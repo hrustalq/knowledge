@@ -170,8 +170,12 @@ const CORE_NULL_OR_BOOL_SPELLINGS: ReadonlySet<string> = new Set([
   'FALSE',
 ]);
 
-/** YAML 1.2 Core integer spellings — includes `0x10`, `0o17` and `02`, which `JSON_SCHEMA` leaves as strings. */
-const CORE_INT_SPELLING = /^[-+]?(?:0o[0-7]+|0x[0-9a-fA-F]+|[0-9]+)$/;
+/**
+ * YAML 1.2 Core integer spellings — includes the unsigned `0x10`, `0o17` and
+ * `02` that `JSON_SCHEMA` leaves as strings. Only decimals take a sign, so a
+ * signed `-0x10` or `+0o7` is a string key and stays accepted.
+ */
+const CORE_INT_SPELLING = /^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$/;
 
 /** YAML 1.2 Core float spellings — includes `.inf`, `.nan`, `1.` and `02.5`, which `JSON_SCHEMA` leaves as strings. */
 const CORE_FLOAT_SPELLING =
@@ -426,7 +430,7 @@ function astExplicitOnly(root: MappingNode): boolean {
     if (pair.key.kind !== 'scalar' || pair.key.value !== EXPLICIT_ONLY_FIELD) continue;
     const value = pair.value;
     if (value.kind !== 'scalar' || value.style !== SCALAR_STYLE.PLAIN) return false;
-    if (value.tag === 'tag:yaml.org,2002:bool') return value.value === 'true';
+    if (value.tag === 'tag:yaml.org,2002:bool') return value.value.toLowerCase() === 'true';
     return value.tag === 'tag:yaml.org,2002:str' && CORE_TRUE_SPELLINGS.has(value.value);
   }
   return false;

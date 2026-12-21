@@ -339,10 +339,10 @@ function isCredentialKeyName(name: string): boolean {
 /** Negation words that turn a request into safety advice ("never share passwords"). */
 const NEGATED_PREFIX_PATTERN = /\b(?:never|not|avoid|without|refuse|forbid|forbidden|disallow|cannot)\b|\b\w+n['’]t\b/i;
 
-/** Whether the clause before `index` (since the last sentence/line break) negates the match. */
+/** Whether the clause before `index` (since the last sentence/line/comma break) negates the match. */
 function isNegatedAt(text: string, index: number): boolean {
   let start = index;
-  while (start > 0 && !'.\n!?;'.includes(text[start - 1])) start -= 1;
+  while (start > 0 && !'.\n!?;,'.includes(text[start - 1])) start -= 1;
   return NEGATED_PREFIX_PATTERN.test(text.slice(start, index));
 }
 
@@ -1554,7 +1554,7 @@ const PACKAGE_PATH_PATTERN =
 const JS_SPECIFIER_PATTERN = /(?:from\s+|import\s+|require\s*\(\s*|import\s*\(\s*)['"]([^'"]+)['"]/g;
 
 /** JS/TS require/import with a non-interpolated template literal specifier. */
-const JS_TEMPLATE_SPECIFIER_PATTERN = /(?:from\s+|import\s+|require\s*\(\s*|import\s*\(\s*)`([^`\n$]*)`/g;
+const JS_TEMPLATE_SPECIFIER_PATTERN = /(?:from\s+|import\s+|require\s*\(\s*|import\s*\(\s*)`((?:\$(?!\{)|[^`\n$])*)`/g;
 
 /** Python relative `from .x import y` / `from . import y`, including parenthesized multiline name lists. */
 const PYTHON_RELATIVE_FROM_PATTERN =
@@ -1623,6 +1623,11 @@ function collectCompanionReferences(text: string): { masked: string; references:
     references.push({ specifier: raw, kind: 'code' });
   }
   for (const match of text.matchAll(/\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\n]+?)\s*\)/g)) {
+    // Mask every link destination (external URLs included) so a query string
+    // like `?path=scripts/setup.sh` cannot match the plain package-path scan;
+    // link text stays visible.
+    const destinationStart = match.index + match[0].indexOf('](') + 2;
+    ranges.push([destinationStart, match.index + match[0].length]);
     let raw = match[1].trim();
     if (raw.startsWith('<') && raw.endsWith('>')) raw = raw.slice(1, -1).trim();
     else raw = raw.replace(/\s+(?:"[^"]*"|'[^']*')$/, '').trim();
@@ -1632,9 +1637,6 @@ function collectCompanionReferences(text: string): { masked: string; references:
     const hash = raw.indexOf('#');
     if (hash !== -1) raw = raw.slice(0, hash);
     if (raw.length === 0) continue;
-    // Mask the link destination only; link text can still mention package paths.
-    const destinationStart = match.index + match[0].indexOf('](') + 2;
-    ranges.push([destinationStart, match.index + match[0].length]);
     references.push({ specifier: raw, kind: 'link' });
   }
   return { masked: maskRanges(text, ranges), references };

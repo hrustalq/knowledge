@@ -1776,22 +1776,22 @@ describe('fetchGitHubSkill refusals', () => {
 
   it('refuses a lying blob size at decode time and requests no further blobs', async () => {
     const { repo, built } = rootRepo('v1');
-    const hugeShas: string[] = [];
+    const oversized = new Uint8Array(SKILL_TREE_MAX_FILE_BYTES);
+    oversized[0] = 7;
+    const hugeSha = gitBlobSha1(oversized);
     for (let index = 0; index < 10; index += 1) {
-      const sha = sha1Hex(`huge:${index}`);
-      hugeShas.push(sha);
       appendRecursiveEntry(repo, built.rootTreeSha, {
         path: `A-huge-${index}.bin`,
         mode: '100644',
         type: 'blob',
-        sha,
+        sha: hugeSha,
         size: 1,
       });
     }
-    const payload = Buffer.alloc(SKILL_TREE_MAX_FILE_BYTES, 7).toString('base64');
+    const payload = Buffer.from(oversized).toString('base64');
     const api = createFakeApi(repo, (url) => {
-      if (url.pathname === `${REPO_API_PREFIX}/git/blobs/${hugeShas[0]}`) {
-        return jsonResponse({ sha: hugeShas[0], encoding: 'base64', content: payload });
+      if (url.pathname === `${REPO_API_PREFIX}/git/blobs/${hugeSha}`) {
+        return jsonResponse({ sha: hugeSha, encoding: 'base64', content: payload });
       }
       return undefined;
     });
@@ -1801,7 +1801,7 @@ describe('fetchGitHubSkill refusals', () => {
       'source-malformed',
     );
     const blobRequests = requestPaths(api).filter((path) => path.includes('/git/blobs/'));
-    expect(blobRequests).toEqual([`${REPO_API_PREFIX}/git/blobs/${hugeShas[0]}`]);
+    expect(blobRequests).toEqual([`${REPO_API_PREFIX}/git/blobs/${hugeSha}`]);
   });
 
   it('refuses a listing whose total listed size is over the tree total cap', async () => {

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { SkillPackageErrorCode } from '@knowledge/contracts/ai/skills';
 import {
+  exceedsListingNodeLimit,
   SKILLS_HUB_DEFAULT_ORIGIN,
   SKILLS_HUB_HOSTS,
   SKILLS_HUB_LISTING_LIMITS,
@@ -754,6 +755,28 @@ describe('parseSkillsHubListing', () => {
       'limit-exceeded',
       'too-many-nodes',
     );
+  });
+
+  it('rejects over-limit bodies in the bounded pre-parse pass itself, including malformed comment/declaration prefixes', () => {
+    const siblings = '<b></b>'.repeat(100_000);
+    expect(exceedsListingNodeLimit(siblings, 64)).toBe(true);
+    for (const prefix of ['<!-->', '<!--->', '<!foo "', '<? bogus', '<!DOCTYPE html "']) {
+      const html = `${prefix}${siblings}`;
+      expect(exceedsListingNodeLimit(html, 64)).toBe(true);
+      expectFailure(
+        parseSkillsHubListing({ html, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 64 }),
+        'limit-exceeded',
+        'too-many-nodes',
+      );
+    }
+    // A non-ASCII lowercase expansion (`İ` → two code units) must not shift
+    // tag positions: the script body is one text node, not 1 000 elements.
+    const expandedLowercase = `${'İ'.repeat(100)}<script>${'<b></b>'.repeat(1_000)}</script>`;
+    expect(exceedsListingNodeLimit(expandedLowercase, 10)).toBe(false);
+    expect(exceedsListingNodeLimit('plain text only', 10)).toBe(false);
+    // Text after a matched end tag is a new node in the parent, not a merge.
+    expect(exceedsListingNodeLimit('<b>x</b>y', 2)).toBe(true);
+    expect(exceedsListingNodeLimit('<b>x</b>y', 3)).toBe(false);
   });
 
   it('scopes the source lookup to the listing details, dedupes identical links and rejects distinct ones', () => {

@@ -774,6 +774,20 @@ function isAsciiAlphaCode(code: number): boolean {
   return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
 }
 
+/**
+ * ASCII-only lowercase, never `String.prototype.toLowerCase`: `İ` (U+0130)
+ * lowercases to two code units, which would shift every later index out of
+ * line with the source text the scanner slices.
+ */
+function asciiLower(value: string): string {
+  let lowered = '';
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    lowered += String.fromCharCode(code >= 0x41 && code <= 0x5a ? code + 0x20 : code);
+  }
+  return lowered;
+}
+
 function isHtmlWhitespaceCode(code: number): boolean {
   return code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d || code === 0x20;
 }
@@ -789,18 +803,24 @@ function isHtmlMarkupStart(html: string, index: number): boolean {
 /**
  * Bounded HTML node count used before jsdom builds a document: tokenizes the
  * source as the HTML tokenizer does (comments, declarations, start/end tags
- * with quoted attribute values, raw-text elements, entity-decoded text runs)
- * and stops the moment the count passes `maxNodes`. Counts every element,
- * text, comment and doctype node, so a text- or comment-heavy page cannot
- * pass the limit, and returns as soon as the cap is crossed — jsdom never
- * sees an over-limit body.
+ * with quoted attribute values, raw-text elements, text runs) and stops the
+ * moment the count passes `maxNodes`. Counts every element, text, comment and
+ * doctype node, so a text- or comment-heavy page cannot pass the limit, and
+ * returns as soon as the cap is crossed — jsdom never sees an over-limit
+ * body. Exported so the spec can prove the pre-parse path itself, rather than
+ * only the exact post-DOM walk, rejects an over-limit body.
  */
-function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
+export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
   const length = html.length;
-  const lowerHtml = html.toLowerCase();
+  let lowerHtml: string | null = null;
+  const lower = (): string => {
+    if (lowerHtml === null) lowerHtml = asciiLower(html);
+    return lowerHtml;
+  };
   let nodes = 0;
   let mode: 'before-html' | 'before-head' | 'in-document' = 'before-html';
   let textAdjacent = false;
+  const openTags: string[] = [];
   const exceeded = (): boolean => {
     nodes += 1;
     return nodes > maxNodes;
@@ -832,30 +852,29 @@ function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
     const next = html.charCodeAt(at + 1);
     if (next === 0x21) {
       if (html.startsWith('<!--', at)) {
-        const normal = html.indexOf('-->', at + 4);
-        const bang = html.indexOf('--!>', at + 4);
-        if (normal === -1 && bang === -1) at = length;
-        else if (normal === -1 || (bang !== -1 && bang < normal)) at = (bang as number) + 4;
-        else at = normal + 3;
+        // `<!-->` and `<!--->` close an empty comment abruptly; otherwise the
+        // token runs to the first `-->` or `--!>` (or EOF).
+        const first = html.charCodeAt(at + 4);
+        if (first === 0x3e) {
+          at += 5;
+        } else if (first === 0x2d && html.charCodeAt(at + 5) === 0x3e) {
+          at += 6;
+        } else {
+          const normal = html.indexOf('-->', at + 4);
+          const bang = html.indexOf('--!>', at + 4);
+          if (normal === -1 && bang === -1) at = length;
+          else if (normal === -1 || (bang !== -1 && bang < normal)) at = (bang as number) + 4;
+          else at = normal + 3;
+        }
         textAdjacent = false;
         if (exceeded()) return true;
         continue;
       }
-      let cursor = at + 2;
-      let quote = 0;
-      while (cursor < length) {
-        const code = html.charCodeAt(cursor);
-        if (quote !== 0) {
-          if (code === quote) quote = 0;
-        } else if (code === 0x22 || code === 0x27) {
-          quote = code;
-        } else if (code === 0x3e) {
-          cursor += 1;
-          break;
-        }
-        cursor += 1;
-      }
-      at = cursor;
+      // `<!…` other than a comment is a doctype or bogus comment; both close
+      // at the first `>`. A doctype citation with `>` inside quotes is the
+      // only case this ends early, and ending early only over-counts.
+      const gt = html.indexOf('>', at + 2);
+      at = gt === -1 ? length : gt + 1;
       textAdjacent = false;
       if (exceeded()) return true;
       continue;
@@ -870,6 +889,20 @@ function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
     if (next === 0x2f) {
       const afterSlash = html.charCodeAt(at + 2);
       if (isAsciiAlphaCode(afterSlash)) {
+        let nameEnd = at + 2;
+        while (nameEnd < length) {
+          const code = html.charCodeAt(nameEnd);
+          if (isHtmlWhitespaceCode(code) || code === 0x2f || code === 0x3e) break;
+          nameEnd += 1;
+        }
+        const endTag = asciiLower(html.slice(at + 2, nameEnd));
+        const matched = openTags.lastIndexOf(endTag);
+        if (matched !== -1) {
+          openTags.length = matched;
+          // A closed element separates text tokens in the parent; closing
+          // body/html keeps the trailing whitespace merge HTML performs there.
+          if (endTag !== 'body' && endTag !== 'html') textAdjacent = false;
+        }
         const gt = html.indexOf('>', at + 3);
         at = gt === -1 ? length : gt + 1;
         continue;
@@ -892,7 +925,7 @@ function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
       if (isHtmlWhitespaceCode(code) || code === 0x2f || code === 0x3e) break;
       cursor += 1;
     }
-    const tagName = lowerHtml.slice(nameStart, cursor);
+    const tagName = asciiLower(html.slice(nameStart, cursor));
     while (cursor < length) {
       let code = html.charCodeAt(cursor);
       if (isHtmlWhitespaceCode(code)) {
@@ -940,6 +973,7 @@ function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
     } else if (mode === 'before-head' && tagName !== 'html') {
       mode = 'in-document';
     }
+    openTags.push(tagName);
     textAdjacent = false;
     if (exceeded()) return true;
 
@@ -950,12 +984,13 @@ function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
     }
     if (RAW_TEXT_ELEMENTS.has(tagName)) {
       const needle = `</${tagName}`;
+      const lowerSource = lower();
       let end = -1;
       let searchFrom = at;
       for (;;) {
-        const found = lowerHtml.indexOf(needle, searchFrom);
+        const found = lowerSource.indexOf(needle, searchFrom);
         if (found === -1) break;
-        const after = lowerHtml.charCodeAt(found + needle.length);
+        const after = lowerSource.charCodeAt(found + needle.length);
         if (Number.isNaN(after) || isHtmlWhitespaceCode(after) || after === 0x2f || after === 0x3e) {
           end = found;
           break;
@@ -967,6 +1002,8 @@ function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
       if (end === -1) {
         at = length;
       } else {
+        if (openTags[openTags.length - 1] === tagName) openTags.pop();
+        textAdjacent = false;
         const gt = html.indexOf('>', end);
         at = gt === -1 ? length : gt + 1;
       }

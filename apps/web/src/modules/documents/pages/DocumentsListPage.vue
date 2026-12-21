@@ -29,6 +29,7 @@ import { DOCUMENT_SORTS, type DocumentAuthorFilter, type DocumentSort, type Sort
 import { definedProperties } from '@knowledge/utils/defined-properties'
 import { formatDate } from '@/shared/utils/format'
 import { labelFor } from '@/shared/i18n/labels'
+import { useAuthStore } from '@/stores/auth'
 import { usePermission } from '@/stores/permissions'
 import { EMPTY_FILTERS, useDocumentsStore } from '@/stores/documents'
 import { useProjectsStore } from '@/stores/projects'
@@ -57,6 +58,7 @@ import { VERIFICATION_MARK_CLASS, needsAttention, verificationDotClass } from '@
 
 const { t } = useI18n()
 
+const auth = useAuthStore()
 const canContribute = usePermission('workspace:contribute')
 const store = useDocumentsStore()
 // Feature 32: the index tree drags too. Same controller, same store, so a
@@ -375,6 +377,9 @@ watch(virtualRows, (rows) => {
             </p>
             <Button v-if="canContribute" class="mt-4" as-child>
               <RouterLink to="/create"><Plus class="size-4" /> {{ t('documents.newPage') }}</RouterLink>
+            </Button>
+            <Button v-else-if="auth.me?.canCreateWorkspace" class="mt-4" variant="outline" as-child>
+              <RouterLink to="/setup/workspace?create=1"><Plus class="size-4" /> {{ t('nav.createWorkspace') }}</RouterLink>
             </Button>
           </div>
         </div>

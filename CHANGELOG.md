@@ -73,6 +73,10 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- People who sign up without a workspace can now create one, set their
+  preferences and start a first project. Those joining an existing team
+  can check access after a platform admin adds them. (#2011)
+
 - Assistant chat now distinguishes the current call’s estimate from the last
   completed call. The meter keeps the estimate label when the provider omits
   usage and shows the saved count again as soon as you press Stop. (#1873)

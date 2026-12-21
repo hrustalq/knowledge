@@ -41,7 +41,7 @@ const queryClient = useQueryClient()
 watchEffect(() => {
   // A gated account (unconfirmed address under AUTH_REQUIRE_VERIFIED_EMAIL)
   // would only collect 403s and a refused socket.
-  if (!import.meta.env.SSR && auth.authenticated && !auth.verificationPending) {
+  if (!import.meta.env.SSR && auth.authenticated && !auth.verificationPending && !auth.needsWorkspace) {
     events.connect(t)
     startLive({ queryClient })
   }
@@ -61,9 +61,9 @@ watch(
 </script>
 
 <template>
-  <!-- Public / signed-out screens: quiet centered layout, no app chrome -->
+  <!-- Public screens and first workspace setup: quiet centered layout, no app chrome -->
   <div
-    v-if="route.meta.public || !auth.authenticated"
+    v-if="route.meta.public || route.meta.authCard || !auth.authenticated"
     class="flex min-h-screen flex-col bg-background text-foreground"
   >
     <div class="flex items-center gap-2 px-6 py-5">

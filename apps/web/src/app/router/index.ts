@@ -97,13 +97,14 @@ export function createRouter() {
 /**
  * Auth guard (runs on SSR and client): resolves /v1/me once, then
  * - unauthenticated on a protected route → /login (401 flow)
- * - authenticated on /login|/signup → /documents, unless /login was asked to
+ * - authenticated on /login|/signup → /, unless /login was asked to
  *   sign them in again (`?reauth=`, a workspace's sign-in policy, #75) — the
  *   bounce back would 403 straight into /login again, forever
  * - a route whose `meta.permission` the caller lacks → /403: an admin-only
  *   settings page refuses here rather than opening read-only
  * - unconfirmed address under AUTH_REQUIRE_VERIFIED_EMAIL → /verify-email
  *   (docs/features/41); every other route would only answer 403 anyway
+ * - a session with no workspace arriving at home or Pages → /setup/workspace
  * - a route whose `meta.feature` the workspace switched off (#604) → / (the home)
  * - the admin of a workspace whose purpose was never asked (#934) → /setup/purpose, once
  */
@@ -118,13 +119,28 @@ export function installAuthGuard(router: Router, pinia: Pinia) {
     if (!auth.authenticated) {
       return { path: '/login', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
     }
-    // Before the features read: a gated account would only collect a 403 for it.
-    if (auth.verificationPending) return { path: '/verify-email' }
+    // Setup has no workspace to read features or permissions from.
+    const early = beforeWorkspace(to, auth)
+    if (early !== null) return early
     const features = useFeaturesStore(pinia)
     const permissions = usePermissionsStore(pinia)
     await Promise.all([features.ensureLoaded(), permissions.ensureLoaded(auth.me?.userId)])
     return refusal(to, auth, features, permissions) ?? true
   })
+}
+
+/** The signup, sign-in and verification landings. Personal notes, OAuth and
+ * other independent destinations must stay reachable without a workspace. */
+function beforeWorkspace(to: Pick<RouteLocationNormalized, 'matched' | 'query'>, auth: ReturnType<typeof useAuthStore>) {
+  if (auth.verificationPending) return { path: '/verify-email' }
+  const path = to.matched.at(-1)?.path
+  if (path === projects.WORKSPACE_SETUP_PATH) {
+    // A reader of an empty default workspace can also opt into setup.
+    if (auth.needsWorkspace || (to.query.create === '1' && auth.me?.canCreateWorkspace)) return true
+    return { path: '/' }
+  }
+  if (auth.needsWorkspace && (path === '/' || path === '/documents')) return { path: projects.WORKSPACE_SETUP_PATH }
+  return null
 }
 
 /**
@@ -133,12 +149,13 @@ export function installAuthGuard(router: Router, pinia: Pinia) {
  * never fetched for a route the guard would turn away.
  */
 export function refusal(
-  to: Pick<RouteLocationNormalized, 'meta' | 'matched' | 'path' | 'fullPath'>,
+  to: Pick<RouteLocationNormalized, 'meta' | 'matched' | 'path' | 'fullPath' | 'query'>,
   auth: ReturnType<typeof useAuthStore>,
   features: ReturnType<typeof useFeaturesStore>,
   permissions: ReturnType<typeof usePermissionsStore>,
 ): { path: string; query?: Record<string, string> } | null {
-  if (auth.verificationPending) return { path: '/verify-email' }
+  const early = beforeWorkspace(to, auth)
+  if (early !== null) return early === true ? null : early
   const needs = to.matched.map((r) => r.meta.permission).filter(isWorkspaceAction)
   if (needs.some((action) => !permissions.allows(action))) return { path: '/403' }
   // A section the workspace switched off (#604) is not there: home, not a 404,

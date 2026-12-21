@@ -1,6 +1,9 @@
 import type { RouteRecordRaw } from 'vue-router'
 
+export const WORKSPACE_SETUP_PATH = '/setup/workspace'
+
 export const routes: RouteRecordRaw[] = [
+  { path: WORKSPACE_SETUP_PATH, component: () => import('./pages/WorkspaceSetupPage.vue'), meta: { authCard: true } },
   // A project as something you read (docs/features/24) — the counterpart to
   // /settings/projects/:id, which is the form you edit it in. Declared
   // before the redirect below so the bare roster path still lands in

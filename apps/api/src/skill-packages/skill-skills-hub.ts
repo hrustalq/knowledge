@@ -882,6 +882,7 @@ const P_CLOSING_START_TAGS: ReadonlySet<string> = new Set([
   'figcaption',
   'figure',
   'footer',
+  'form',
   'h1',
   'h2',
   'h3',
@@ -1032,6 +1033,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
   let sawHtml = false;
   let sawHead = false;
   let sawBody = false;
+  let formPointerSet = false;
   const openTags: string[] = [];
   const tableContexts: TableContext[] = [];
   const popOpenTags = (target: number): void => {
@@ -1138,6 +1140,15 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
           nameEnd += 1;
         }
         const endTag = asciiLower(html.slice(at + 2, nameEnd));
+        if (endTag === 'form') {
+          formPointerSet = false;
+          const formIndex = openTags.lastIndexOf('form');
+          if (formIndex !== -1) openTags.splice(formIndex, 1);
+          textAdjacent = false;
+          const gt = html.indexOf('>', at + 3);
+          at = gt === -1 ? length : gt + 1;
+          continue;
+        }
         if (endTag === 'p') {
           const paragraph = pInButtonScope();
           if (paragraph !== -1) {
@@ -1200,6 +1211,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
     }
     const tagName = asciiLower(html.slice(nameStart, cursor));
     let selfClosing = false;
+    let fontBreakoutAttr = false;
     while (cursor < length) {
       let code = html.charCodeAt(cursor);
       if (isHtmlWhitespaceCode(code)) {
@@ -1219,10 +1231,17 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
         cursor += 1;
         continue;
       }
+      const attrStart = cursor;
       while (cursor < length) {
         code = html.charCodeAt(cursor);
         if (isHtmlWhitespaceCode(code) || code === 0x3d || code === 0x3e || code === 0x2f) break;
         cursor += 1;
+      }
+      if (tagName === 'font' && !fontBreakoutAttr) {
+        const attrName = asciiLower(html.slice(attrStart, cursor));
+        if (attrName === 'color' || attrName === 'face' || attrName === 'size') {
+          fontBreakoutAttr = true;
+        }
       }
       while (cursor < length && isHtmlWhitespaceCode(html.charCodeAt(cursor))) cursor += 1;
       if (html.charCodeAt(cursor) === 0x3d) {
@@ -1243,7 +1262,17 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
       }
     }
     at = cursor;
-    if (foreignDepth > 0 && FOREIGN_BREAKOUT_START_TAGS.has(tagName)) {
+    if (tagName === 'form') {
+      if (formPointerSet) {
+        // A second <form> while the form pointer is set is ignored entirely.
+        continue;
+      }
+      formPointerSet = true;
+    }
+    if (
+      foreignDepth > 0 &&
+      (FOREIGN_BREAKOUT_START_TAGS.has(tagName) || (tagName === 'font' && fontBreakoutAttr))
+    ) {
       while (openTags.length > 0 && foreignDepth > 0) {
         const open = openTags.pop() as string;
         if (open === 'svg' || open === 'math') foreignDepth = Math.max(0, foreignDepth - 1);

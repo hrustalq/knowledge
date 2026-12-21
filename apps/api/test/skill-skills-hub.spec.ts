@@ -878,13 +878,15 @@ describe('parseSkillsHubListing', () => {
     expect(exceedsListingNodeLimit('<p>x</p>', 3)).toBe(true);
 
     jsdomCalls.count = 0;
+    const formHtml = '<p><form></p>'.repeat(10_000);
+    expect(exceedsListingNodeLimit(formHtml, 10_004)).toBe(true);
+    expect(exceedsListingNodeLimit(formHtml, 10_005)).toBe(false);
     for (const repetition of [
       '<p><div></p>',
       '<p><span></p>',
       '<p><object></p>',
       '<p><applet></p>',
       '<p><marquee></p>',
-      '<p><form></p>',
       '<p><template></p>',
     ]) {
       const html = repetition.repeat(10_000);
@@ -909,6 +911,8 @@ describe('parseSkillsHubListing', () => {
       'limit-exceeded',
       'too-many-nodes',
     );
+    const fontBreakout = `<svg><font color="red"><![CDATA[${'<b></b>'.repeat(25_000)}]]></svg>`;
+    expect(exceedsListingNodeLimit(fontBreakout, 20_000)).toBe(true);
     for (const prefix of ['<!-->', '<!--->', '<!foo "']) {
       const html = `${prefix}${'<b></b>'.repeat(100_000)}`;
       expect(exceedsListingNodeLimit(html, 64)).toBe(true);

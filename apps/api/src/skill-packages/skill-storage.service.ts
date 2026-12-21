@@ -23,7 +23,6 @@ import { skillTreeDigest } from './skill-tree.js';
 import {
   isSkillFileDescriptor,
   isSkillManifestPath,
-  isSkillObjectPointer,
   readSkillManifest,
   readSkillObjectPointers,
   sameSkillManifest,
@@ -46,6 +45,25 @@ function isMissingObjectError(error: unknown): boolean {
   if (candidate.name === 'NoSuchKey' || candidate.name === 'NoSuchVersion' || candidate.name === 'NotFound') return true;
   return candidate.$metadata?.httpStatusCode === 404;
 }
+
+/** One stored version's metadata as callers see it: never the private `object_pointers` map. */
+export type SkillPackageVersionMetadata = Omit<SkillPackageVersion, 'objectPointers'>;
+
+/** The public projection columns — `object_pointers` is deliberately never selected. */
+const VERSION_METADATA_SELECT = {
+  id: true,
+  installationId: true,
+  digest: true,
+  manifest: true,
+  provenance: true,
+  createdAt: true,
+} as const;
+
+/** Outcome of re-reading the generated version id after a rejected transaction. */
+type VersionReconciliation =
+  | { status: 'committed'; version: SkillPackageVersionMetadata }
+  | { status: 'absent' }
+  | { status: 'unresolved' };
 
 @Injectable()
 export class SkillStorageService {
@@ -94,7 +112,9 @@ export class SkillStorageService {
 
   /**
    * Persist one immutable version (metadata + private versioned objects) for a
-   * validated manifest.
+   * validated manifest and return the metadata projection — never
+   * `objectPointers`, so no raw object key or bucket version id leaves this
+   * adapter.
    *
    * Everything is validated before touching storage: the installation exists
    * in this workspace and is not built-in ({@link SkillStorageTargetError}
@@ -107,10 +127,18 @@ export class SkillStorageService {
    * lock the installation+digest, look for an existing row and either return it
    * (idempotent retry: same digest and deep-equal manifest; this call's own
    * objects are purged) or create the row. A same-digest row describing a
-   * different manifest is {@link SkillStorageCorruptError}. Any failure after
-   * objects were written purges this call's own prefix before rethrowing, so a
-   * failure never leaves a row pointing at missing objects. Never UPDATEs a
+   * different manifest is {@link SkillStorageCorruptError}. Never UPDATEs a
    * version row (the #1904 trigger refuses it).
+   *
+   * Failed puts and uncertain database outcomes are handled separately. A
+   * failed put happens before any row can reference this call's fresh prefix,
+   * so its candidate objects are purged immediately. A rejected `$transaction`
+   * is ambiguous — PostgreSQL may have committed and only the acknowledgement
+   * been lost — so the generated version id is reconciled under the same
+   * advisory lock first: a committed row is returned with its objects intact,
+   * a confirmed absent row lets the candidate prefix be purged, and when the
+   * database cannot answer the cleanup is deferred (objects stay) rather than
+   * delete bytes a committed row may reference.
    */
   async storeVersion(input: {
     workspaceId: string;
@@ -118,7 +146,7 @@ export class SkillStorageService {
     manifest: readonly SkillFileDescriptor[];
     provenance: SkillProvenance;
     bytesByPath: ReadonlyMap<string, Uint8Array>;
-  }): Promise<SkillPackageVersion> {
+  }): Promise<SkillPackageVersionMetadata> {
     if (!skillStorageSegment(input.workspaceId) || !skillStorageSegment(input.installationId)) {
       throw new SkillStorageTargetError();
     }
@@ -165,8 +193,13 @@ export class SkillStorageService {
     const digest = skillTreeDigest(sorted);
     const versionId = randomUUID();
     const versionPrefix = skillVersionPrefix(input.workspaceId, input.installationId, versionId);
-    const pointers: Record<string, SkillObjectPointer> = {};
-    let result: SkillPackageVersion;
+
+    // Phase one — candidate objects. Nothing can reference this fresh version
+    // prefix until the transaction below commits, so a failed put is safe to
+    // purge immediately. Pointers are recorded as `{ entries: [...] }` with
+    // `path` as data: the column must be a JSON object, while Prisma drops an
+    // own `__proto__` JSON key, and that is a valid manifest path.
+    const pointers: SkillObjectPointer[] = [];
     try {
       for (const file of files) {
         const key = skillObjectKey(versionPrefix, file.descriptor.path);
@@ -175,13 +208,23 @@ export class SkillStorageService {
           file.bytes,
           file.descriptor.mediaType,
         );
-        pointers[file.descriptor.path] = { key, versionId: objectVersionId };
+        pointers.push({ path: file.descriptor.path, key, versionId: objectVersionId });
       }
+    } catch (error) {
+      await this.purgeQuietly(`${versionPrefix}/`);
+      throw error;
+    }
+
+    // Phase two — the metadata row. A rejection here does not prove the row
+    // was rolled back, so cleanup waits for reconciliation.
+    let result: SkillPackageVersionMetadata;
+    try {
       result = await this.prisma.$transaction(async (tx) => {
         const lockKey = `skill-version:${input.installationId}:${digest}`;
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
         const existing = await tx.skillPackageVersion.findFirst({
           where: { installationId: input.installationId, digest },
+          select: VERSION_METADATA_SELECT,
         });
         if (existing !== null) {
           if (!sameSkillManifest(existing.manifest, sorted)) throw new SkillStorageCorruptError();
@@ -194,20 +237,56 @@ export class SkillStorageService {
             digest,
             manifest: sorted as unknown as Prisma.InputJsonValue,
             provenance: input.provenance as unknown as Prisma.InputJsonValue,
-            objectPointers: pointers as unknown as Prisma.InputJsonValue,
+            objectPointers: { entries: pointers } as unknown as Prisma.InputJsonValue,
           },
+          select: VERSION_METADATA_SELECT,
         });
       });
     } catch (error) {
-      await this.purgeQuietly(versionPrefix);
+      const reconciled = await this.reconcileVersion(input.installationId, digest, versionId, sorted);
+      if (reconciled.status === 'committed') return reconciled.version;
+      if (reconciled.status === 'absent') await this.purgeQuietly(`${versionPrefix}/`);
+      // 'unresolved': a commit may own this prefix, so leave its objects alone.
       throw error;
     }
     if (result.id !== versionId) {
       // An overlapping retry or a repeat already stored this version: keep its
       // row and purge the candidate objects this call just wrote.
-      await this.purgeQuietly(versionPrefix);
+      await this.purgeQuietly(`${versionPrefix}/`);
     }
     return result;
+  }
+
+  /**
+   * Re-read the generated version id after a rejected transaction under the
+   * same advisory lock the transaction held. A matching row proves the commit
+   * landed and the prefix is referenced; no row proves the prefix is
+   * unreferenced; a query failure or mismatched row is unresolved, so the
+   * caller must not purge anything.
+   */
+  private async reconcileVersion(
+    installationId: string,
+    digest: string,
+    versionId: string,
+    manifest: readonly SkillFileDescriptor[],
+  ): Promise<VersionReconciliation> {
+    try {
+      return await this.prisma.$transaction(async (tx): Promise<VersionReconciliation> => {
+        const lockKey = `skill-version:${installationId}:${digest}`;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+        const own = await tx.skillPackageVersion.findUnique({
+          where: { id: versionId },
+          select: VERSION_METADATA_SELECT,
+        });
+        if (own === null) return { status: 'absent' };
+        if (own.installationId !== installationId || !sameSkillManifest(own.manifest, manifest)) {
+          return { status: 'unresolved' };
+        }
+        return { status: 'committed', version: own };
+      });
+    } catch {
+      return { status: 'unresolved' };
+    }
   }
 
   /**
@@ -235,9 +314,8 @@ export class SkillStorageService {
     const descriptor = manifest.find((file) => file.path === path);
     if (descriptor === undefined) throw new SkillStorageMissingError();
     const pointers = readSkillObjectPointers(version.objectPointers);
-    if (!Object.hasOwn(pointers, descriptor.path)) throw new SkillStorageCorruptError();
-    const pointer = pointers[descriptor.path];
-    if (!isSkillObjectPointer(pointer)) throw new SkillStorageCorruptError();
+    const pointer = pointers.get(descriptor.path);
+    if (pointer === undefined) throw new SkillStorageCorruptError();
     const expectedPrefix = `${skillVersionPrefix(workspaceId, installationId, versionId)}/`;
     if (!pointer.key.startsWith(expectedPrefix)) throw new SkillStorageCorruptError();
 
@@ -255,16 +333,18 @@ export class SkillStorageService {
 
   /**
    * Purge one staging upload prefix
-   * (`workspaces/{workspaceId}/skills/staging/{installationId}/{uploadId}`).
+   * (`workspaces/{workspaceId}/skills/staging/{installationId}/{uploadId}/`).
    * Only the staging prefix is ever purged here — never a `versions/` prefix —
    * so live versions and rollback history are untouched. Identifiers are
-   * validated as single safe key segments first.
+   * validated as single safe key segments first, and the trailing `/` keeps
+   * the id boundary: a shorter id or an id that merely shares its prefix can
+   * never purge this upload's objects.
    */
   async discardStaging(workspaceId: string, installationId: string, uploadId: string): Promise<void> {
     if (!skillStorageSegment(workspaceId) || !skillStorageSegment(installationId) || !skillStorageSegment(uploadId)) {
       throw new SkillStorageTargetError();
     }
-    await this.storage.purgePrefix(skillStagingPrefix(workspaceId, installationId, uploadId));
+    await this.storage.purgePrefix(`${skillStagingPrefix(workspaceId, installationId, uploadId)}/`);
   }
 
   /**
@@ -299,14 +379,15 @@ export class SkillStorageService {
   }
 
   /**
-   * Best-effort purge of a candidate version prefix this call created. A
-   * failed cleanup leaves only unreferenced objects under a fresh random
-   * prefix; the durable row is the source of truth, so the swallow must never
-   * mask the original failure or fail an idempotent retry.
+   * Best-effort purge of a candidate version prefix (with its trailing `/`
+   * key boundary) this call created. A failed cleanup leaves only unreferenced
+   * objects under a fresh random prefix; the durable row is the source of
+   * truth, so the swallow must never mask the original failure or fail an
+   * idempotent retry.
    */
-  private async purgeQuietly(prefix: string): Promise<void> {
+  private async purgeQuietly(keyPrefix: string): Promise<void> {
     try {
-      await this.storage.purgePrefix(prefix);
+      await this.storage.purgePrefix(keyPrefix);
     } catch {
       // Unreferenced candidate objects; nothing points at them.
     }

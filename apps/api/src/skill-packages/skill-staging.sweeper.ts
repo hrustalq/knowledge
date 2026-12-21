@@ -57,14 +57,20 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
    * `staged` and whose `expiresAt` is strictly before `now`, and return how
    * many rows this pass actually cancelled.
    *
-   * For a job that names both `workspaceId` and `installationId`, its staging
-   * prefix is purged before the guarded update. That is safe even if the job
-   * moved on concurrently: staging keys are structurally disjoint from every
-   * `versions/` prefix and are never referenced by a version row. The guarded
-   * `updateMany` (same status set) decides whether the row becomes `cancelled`
-   * with `error_code = 'staging-expired'`; only the rows it reports as updated
-   * are counted. Jobs are never deleted, and no version or installation row is
-   * read, updated or removed.
+   * The `findMany` is only a snapshot: an upload can move on (for example
+   * `pending-upload` → `staged` with a renewed future expiry) before its turn.
+   * Each row is therefore claimed first with a guarded `updateMany` whose
+   * `where` pins the observed `status` and `expiresAt` while it is still due;
+   * only a claim that reports `count === 1` owns the cancel. A row that moved
+   * on matches nothing and is skipped, its objects never purged.
+   *
+   * For a claimed job that names both `workspaceId` and `installationId`, its
+   * staging prefix is purged with a trailing `/` segment boundary after the
+   * claim succeeds. A failed purge releases the claim back to the observed
+   * status, expiry and error code so the next pass retries it. Staging keys
+   * are structurally disjoint from every `versions/` prefix and are never
+   * referenced by a version row. Jobs are never deleted, and no version or
+   * installation row is read, updated or removed.
    */
   async runOnce(now: Date = new Date()): Promise<number> {
     const due = await this.prisma.skillImportJob.findMany({
@@ -72,19 +78,42 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
         status: { in: [...SCANNED_STATUSES] },
         expiresAt: { not: null, lt: now },
       },
-      select: { id: true, workspaceId: true, installationId: true },
+      select: {
+        id: true,
+        status: true,
+        expiresAt: true,
+        errorCode: true,
+        workspaceId: true,
+        installationId: true,
+      },
     });
 
     let cancelled = 0;
     for (const job of due) {
-      if (job.workspaceId !== null && job.installationId !== null) {
-        await this.storage.purgePrefix(skillStagingPrefix(job.workspaceId, job.installationId, job.id));
-      }
-      const result = await this.prisma.skillImportJob.updateMany({
-        where: { id: job.id, status: { in: [...SCANNED_STATUSES] } },
+      if (job.expiresAt === null) continue;
+      const claim = await this.prisma.skillImportJob.updateMany({
+        where: { id: job.id, status: job.status, expiresAt: { equals: job.expiresAt, lt: now } },
         data: { status: 'cancelled', errorCode: 'staging-expired' },
       });
-      cancelled += result.count;
+      if (claim.count === 0) continue;
+
+      if (job.workspaceId !== null && job.installationId !== null) {
+        try {
+          await this.storage.purgePrefix(`${skillStagingPrefix(job.workspaceId, job.installationId, job.id)}/`);
+        } catch (error) {
+          try {
+            await this.prisma.skillImportJob.updateMany({
+              where: { id: job.id, status: 'cancelled', errorCode: 'staging-expired' },
+              data: { status: job.status, errorCode: job.errorCode },
+            });
+          } catch {
+            // The claim stays cancelled; a failed release can only leak
+            // unreferenced staging objects, never a live version's bytes.
+          }
+          throw error;
+        }
+      }
+      cancelled += claim.count;
     }
     return cancelled;
   }

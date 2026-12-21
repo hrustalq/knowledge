@@ -19,8 +19,16 @@ import { SKILL_FILE_KINDS } from '@knowledge/contracts/ai/skills';
 import type { SkillFileDescriptor } from '@knowledge/contracts/ai/skills';
 import { SKILL_TREE_MAX_PATH_DEPTH, SKILL_TREE_MAX_PATH_LENGTH } from './skill-tree.js';
 
-/** The server-private pointer recorded for one manifest path in `object_pointers`. */
+/**
+ * The server-private pointer recorded for one manifest path in `object_pointers`.
+ * The column is a JSON object `{ entries: SkillObjectPointer[] }` whose entries
+ * carry `path` as data, never as an object key: the column CHECK requires a
+ * JSON object, while Prisma drops an own `__proto__` key when serializing or
+ * reading JSON, and `__proto__` is a valid manifest path.
+ */
 export interface SkillObjectPointer {
+  /** The manifest path this object holds bytes for. */
+  path: string;
   /** Full object key, always under the version's own prefix. */
   key: string;
   /** Bucket version id the row was verified against; null when versioning is off. */
@@ -79,6 +87,11 @@ function hasControlChar(value: string): boolean {
   return false;
 }
 
+/** The stored `object_pointers` JSON object envelope. */
+interface SkillObjectPointerEnvelope {
+  entries: SkillObjectPointer[];
+}
+
 /** A plain JSON object (no array, class instance or prototype-carrying value). */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -130,6 +143,8 @@ export function isSkillManifestPath(value: unknown): value is string {
  * `workspaces/{workspaceId}/skills/staging/{installationId}/{uploadId}`
  * (`uploadId` is the `SkillImportJob` id). Structurally disjoint from
  * {@link skillVersionPrefix}, so cleaning staging can never touch a version.
+ * Callers that purge this prefix must append `/` so a shorter id or an id
+ * sharing a prefix string can never match another upload's objects.
  */
 export function skillStagingPrefix(workspaceId: string, installationId: string, uploadId: string): string {
   if (!skillStorageSegment(workspaceId) || !skillStorageSegment(installationId) || !skillStorageSegment(uploadId)) {
@@ -142,7 +157,8 @@ export function skillStagingPrefix(workspaceId: string, installationId: string, 
  * Immutable final snapshot prefix:
  * `workspaces/{workspaceId}/skills/installations/{installationId}/versions/{versionId}`.
  * A version's objects are written once under a fresh `versionId` and are never
- * swept by staging cleanup.
+ * swept by staging cleanup. A caller purging a candidate prefix appends `/`
+ * so the boundary is part of the match.
  */
 export function skillVersionPrefix(workspaceId: string, installationId: string, versionId: string): string {
   if (!skillStorageSegment(workspaceId) || !skillStorageSegment(installationId) || !skillStorageSegment(versionId)) {
@@ -250,28 +266,36 @@ export function readSkillManifest(value: unknown): SkillFileDescriptor[] {
 }
 
 /**
- * Parse a stored `object_pointers` JSON value into its plain record, throwing
- * {@link SkillStorageCorruptError} when it is not a JSON object or any entry is
- * not a complete pointer ({@link isSkillObjectPointer}). The version-prefix
- * rule on a pointer key belongs to the reader, which alone knows the expected
- * prefix.
+ * Parse a stored `object_pointers` JSON value into a map keyed by manifest
+ * path, throwing {@link SkillStorageCorruptError} when it is not the
+ * `{ entries: [...] }` envelope, or when any entry is not a complete pointer
+ * ({@link isSkillObjectPointer}) or paths repeat. Entries carry `path` as
+ * data, so a `Map` keeps every path (including `__proto__`) intact. The
+ * version-prefix rule on a pointer key belongs to the reader, which alone
+ * knows the expected prefix.
  */
-export function readSkillObjectPointers(value: unknown): Record<string, SkillObjectPointer> {
-  if (!isPlainRecord(value)) throw new SkillStorageCorruptError();
-  for (const pointer of Object.values(value)) {
-    if (!isSkillObjectPointer(pointer)) throw new SkillStorageCorruptError();
+export function readSkillObjectPointers(value: unknown): Map<string, SkillObjectPointer> {
+  if (!isPlainRecord(value) || Object.keys(value).length !== 1 || !Array.isArray(value.entries)) {
+    throw new SkillStorageCorruptError();
   }
-  return value as Record<string, SkillObjectPointer>;
+  const pointers = new Map<string, SkillObjectPointer>();
+  for (const entry of (value as unknown as SkillObjectPointerEnvelope).entries) {
+    if (!isSkillObjectPointer(entry)) throw new SkillStorageCorruptError();
+    if (pointers.has(entry.path)) throw new SkillStorageCorruptError();
+    pointers.set(entry.path, entry);
+  }
+  return pointers;
 }
 
 /**
- * Whether `value` is exactly one recorded pointer: a plain object with the two
- * own keys `key` (non-empty string) and `versionId` (non-empty string or
- * null), and nothing else.
+ * Whether `value` is exactly one recorded pointer: a plain object with the
+ * three own keys `path` (a valid manifest path), `key` (non-empty string) and
+ * `versionId` (non-empty string or null), and nothing else.
  */
 export function isSkillObjectPointer(value: unknown): value is SkillObjectPointer {
   if (!isPlainRecord(value)) return false;
-  if (Object.keys(value).length !== 2) return false;
+  if (Object.keys(value).length !== 3) return false;
+  if (typeof value.path !== 'string' || !isSkillManifestPath(value.path)) return false;
   if (typeof value.key !== 'string' || value.key.length === 0) return false;
   if (value.versionId === null) return true;
   return typeof value.versionId === 'string' && value.versionId.length > 0;

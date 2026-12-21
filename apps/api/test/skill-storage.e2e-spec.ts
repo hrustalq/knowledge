@@ -5,6 +5,7 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { Logger } from '@nestjs/common';
 import type { SkillFileDescriptor, SkillProvenance } from '@knowledge/contracts/ai/skills';
 import { createPrismaService } from '../src/prisma/prisma.service.js';
+import type { PrismaService } from '../src/prisma/prisma.service.js';
 import type { StorageService } from '../src/storage/storage.service.js';
 import { SkillStorageService } from '../src/skill-packages/skill-storage.service.js';
 import { SkillStagingSweeper } from '../src/skill-packages/skill-staging.sweeper.js';
@@ -47,6 +48,8 @@ class FakeObjectStore {
   versioned = true;
   /** Fail the Nth put attempt (1-based) once set, simulating an interrupted write. */
   failPutOnAttempt: number | null = null;
+  /** Fail the next `purgePrefix` call once, simulating a storage outage. */
+  failNextPurge = false;
   /** Every prefix this fake was asked to purge, in call order. */
   readonly purgeCalls: string[] = [];
   private readonly objects = new Map<string, StoredObjectVersion[]>();
@@ -84,6 +87,10 @@ class FakeObjectStore {
 
   async purgePrefix(prefix: string): Promise<void> {
     this.purgeCalls.push(prefix);
+    if (this.failNextPurge) {
+      this.failNextPurge = false;
+      throw new Error('simulated purge failure');
+    }
     for (const key of [...this.objects.keys()]) {
       if (key.startsWith(prefix)) this.objects.delete(key);
     }
@@ -179,6 +186,72 @@ function serviceFor(store: FakeObjectStore): SkillStorageService {
   return new SkillStorageService(store as unknown as StorageService, db);
 }
 
+/**
+ * `prisma` proxy that injects a transaction fault on the next call(s):
+ * `after-commit` lets the transaction commit and then throws (lost
+ * acknowledgement); `before` throws without opening it (rolled back); `always`
+ * throws every time (the database cannot answer reconciliation).
+ */
+function prismaWithTransactionFault(mode: 'after-commit' | 'before' | 'always'): PrismaService {
+  let faults = 1;
+  const message = {
+    'after-commit': 'simulated lost commit acknowledgement',
+    before: 'simulated transaction failure',
+    always: 'simulated database unavailable',
+  }[mode];
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === '$transaction') {
+        return async (run: (tx: never) => Promise<unknown>) => {
+          if (mode === 'always' || (mode === 'before' && faults > 0)) {
+            if (faults > 0) faults -= 1;
+            throw new Error(message);
+          }
+          const result = await target.$transaction(run);
+          if (mode === 'after-commit' && faults > 0) {
+            faults -= 1;
+            throw new Error(message);
+          }
+          return result;
+        };
+      }
+      const value = Reflect.get(target, prop, target) as unknown;
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  }) as unknown as PrismaService;
+}
+
+/** `prisma` proxy that runs `before` once, just before the first `skillImportJob.updateMany`. */
+function prismaWithRenewalBeforeClaim(before: () => Promise<void>): PrismaService {
+  let armed = true;
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === 'skillImportJob') {
+        const model = Reflect.get(target, prop, target) as { updateMany: (args: unknown) => Promise<unknown> };
+        return new Proxy(model, {
+          get(modelTarget, modelProp) {
+            if (modelProp === 'updateMany') {
+              return async (args: unknown) => {
+                if (armed) {
+                  armed = false;
+                  await before();
+                }
+                return modelTarget.updateMany.call(modelTarget, args);
+              };
+            }
+            const value = Reflect.get(modelTarget, modelProp, modelTarget) as unknown;
+            return typeof value === 'function'
+              ? (value as (...args: unknown[]) => unknown).bind(modelTarget)
+              : value;
+          },
+        });
+      }
+      const value = Reflect.get(target, prop, target) as unknown;
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  }) as unknown as PrismaService;
+}
+
 async function createInstallation(targetKind: 'workspace' | 'built-in', workspaceId?: string): Promise<string> {
   const id = randomUUID();
   let scopedWorkspaceId: string | null = null;
@@ -241,7 +314,7 @@ async function createVersionRow(
       digest: overrides.digest ?? V1_DIGEST,
       manifest: (overrides.manifest ?? sortedFiles('v1')) as never,
       provenance: (overrides.provenance ?? PROVENANCE) as never,
-      objectPointers: (overrides.objectPointers ?? {}) as never,
+      objectPointers: (overrides.objectPointers ?? { entries: [] }) as never,
     },
   });
   return id;
@@ -261,6 +334,28 @@ async function rejectsWith(run: () => Promise<unknown>, errorType: new () => Err
 function sameBytes(actual: Uint8Array, expectedBytes: Uint8Array | undefined): boolean {
   if (expectedBytes === undefined) return false;
   return Buffer.from(actual).equals(Buffer.from(expectedBytes));
+}
+
+interface StoredPointer {
+  path: string;
+  key: string;
+  versionId: string | null;
+}
+
+/** Read the server-private `object_pointers` column directly (the service never returns it). */
+async function storedPointers(versionId: string): Promise<StoredPointer[]> {
+  const row = await db.skillPackageVersion.findUniqueOrThrow({
+    where: { id: versionId },
+    select: { objectPointers: true },
+  });
+  const column = row.objectPointers as { entries?: StoredPointer[] };
+  expect(Object.keys(column)).toEqual(['entries']);
+  if (!Array.isArray(column.entries)) throw new Error('object_pointers is not the entries envelope');
+  return column.entries;
+}
+
+function pointerFor(pointers: readonly StoredPointer[], path: string): StoredPointer | undefined {
+  return pointers.find((pointer) => pointer.path === path);
 }
 
 afterEach(async () => {
@@ -294,11 +389,14 @@ describe('SkillStorageService.storeVersion and readFile', () => {
     expect(row.digest).toBe(V1_DIGEST);
     expect(row.manifest).toEqual(sortedFiles('v1'));
     expect(row.provenance).toEqual(PROVENANCE);
+    // The returned metadata projection never carries the private pointer map.
+    expect(Object.hasOwn(row, 'objectPointers')).toBe(false);
+    expect(Object.keys(row).sort()).toEqual(['createdAt', 'digest', 'id', 'installationId', 'manifest', 'provenance']);
     const prefix = skillVersionPrefix(workspaceId, installationId, row.id);
-    const pointers = row.objectPointers as Record<string, { key: string; versionId: string | null }>;
-    expect(Object.keys(pointers).sort()).toEqual(sortedFiles('v1').map((file) => file.path).sort());
+    const pointers = await storedPointers(row.id);
+    expect(pointers.map((pointer) => pointer.path).sort()).toEqual(sortedFiles('v1').map((file) => file.path).sort());
     for (const file of sortedFiles('v1')) {
-      const pointer = pointers[file.path];
+      const pointer = pointerFor(pointers, file.path);
       expect(pointer).toBeDefined();
       expect(pointer?.key).toBe(skillObjectKey(prefix, file.path));
       expect(pointer?.key.startsWith(`${prefix}/`)).toBe(true);
@@ -319,6 +417,59 @@ describe('SkillStorageService.storeVersion and readFile', () => {
 
     expect(store.keys()).toHaveLength(7);
     expect(store.objectCount()).toBe(7);
+    expect(store.keys().every((key) => key.startsWith(`${prefix}/`))).toBe(true);
+  });
+
+  it('round-trips a root __proto__ support file beside SKILL.md and stores its pointer as data', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = serviceFor(store);
+    const skillBytes = fixture('v1').bytesByPath.get('SKILL.md');
+    expect(skillBytes).toBeDefined();
+    if (skillBytes === undefined) return;
+    const supportBytes = new TextEncoder().encode('root support file\n');
+    const descriptor = (
+      path: string,
+      kind: SkillFileDescriptor['kind'],
+      bytes: Uint8Array,
+      mediaType: string,
+    ): SkillFileDescriptor => ({
+      path,
+      kind,
+      size: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      mediaType,
+      executable: false,
+    });
+    const manifest = [
+      descriptor('SKILL.md', 'skill-md', skillBytes, 'text/markdown'),
+      descriptor('__proto__', 'other', supportBytes, 'application/octet-stream'),
+    ];
+    const bytesByPath = new Map<string, Uint8Array>([
+      ['SKILL.md', skillBytes],
+      ['__proto__', supportBytes],
+    ]);
+
+    const row = await service.storeVersion({ workspaceId, installationId, manifest, provenance: PROVENANCE, bytesByPath });
+    expect(Object.hasOwn(row, 'objectPointers')).toBe(false);
+    expect(row.manifest).toEqual(manifest);
+
+    // The private column carries each pointer as an entry whose `path` is a
+    // value, so `__proto__` survives Prisma's JSON serialization (an object
+    // keyed by path would lose it and could even replace the prototype).
+    const pointers = await storedPointers(row.id);
+    expect(pointers.map((pointer) => pointer.path).sort()).toEqual(['SKILL.md', '__proto__']);
+    const protoPointer = pointerFor(pointers, '__proto__');
+    expect(protoPointer?.path).toBe('__proto__');
+    const prefix = skillVersionPrefix(workspaceId, installationId, row.id);
+    expect(protoPointer?.key).toBe(skillObjectKey(prefix, '__proto__'));
+    expect(protoPointer?.key.startsWith(`${prefix}/`)).toBe(true);
+    expect(protoPointer?.versionId).toEqual(expect.any(String));
+
+    expect(sameBytes(await service.readFile(installationId, row.id, '__proto__'), supportBytes)).toBe(true);
+    expect(sameBytes(await service.readFile(installationId, row.id, 'SKILL.md'), skillBytes)).toBe(true);
+    expect(store.keys()).toHaveLength(2);
     expect(store.keys().every((key) => key.startsWith(`${prefix}/`))).toBe(true);
   });
 
@@ -379,8 +530,9 @@ describe('SkillStorageService.storeVersion and readFile', () => {
       provenance: PROVENANCE,
       bytesByPath: v1.bytesByPath,
     });
-    const pointers = row.objectPointers as Record<string, { key: string; versionId: string | null }>;
-    expect(pointers['SKILL.md']?.versionId).toBeNull();
+    expect(Object.hasOwn(row, 'objectPointers')).toBe(false);
+    const pointers = await storedPointers(row.id);
+    expect(pointerFor(pointers, 'SKILL.md')?.versionId).toBeNull();
     expect(sameBytes(await service.readFile(installationId, row.id, 'SKILL.md'), v1.bytesByPath.get('SKILL.md'))).toBe(true);
   });
 
@@ -437,6 +589,8 @@ describe('SkillStorageService.storeVersion and readFile', () => {
     const [first, second] = await Promise.all([service.storeVersion(input), service.storeVersion(cloneInput)]);
     expect(first.id).toBe(second.id);
     expect(first.digest).toBe(V1_DIGEST);
+    expect(Object.hasOwn(first, 'objectPointers')).toBe(false);
+    expect(Object.hasOwn(second, 'objectPointers')).toBe(false);
     expect(await db.skillPackageVersion.count({ where: { installationId, digest: V1_DIGEST } })).toBe(1);
     const prefix = skillVersionPrefix(workspaceId, installationId, first.id);
     expect(store.keys()).toHaveLength(7);
@@ -461,7 +615,7 @@ describe('SkillStorageService.storeVersion and readFile', () => {
       return { ...file, mediaType: 'text/plain' };
     });
     // The tree digest does not hash mediaType, so the altered manifest keeps V1_DIGEST.
-    await createVersionRow(installationId, { digest: V1_DIGEST, manifest: altered, objectPointers: {} });
+    await createVersionRow(installationId, { digest: V1_DIGEST, manifest: altered, objectPointers: { entries: [] } });
     const sentinelKey = skillObjectKey(skillVersionPrefix(workspaceId, installationId, randomUUID()), 'SKILL.md');
     await store.putObjectBytesVersioned(sentinelKey, Uint8Array.from([7]), 'text/markdown');
 
@@ -493,20 +647,20 @@ describe('SkillStorageService.storeVersion and readFile', () => {
       provenance: PROVENANCE,
       bytesByPath: v1.bytesByPath,
     });
-    const pointers = row.objectPointers as Record<string, { key: string; versionId: string | null }>;
+    const pointers = await storedPointers(row.id);
 
     const original = v1.bytesByPath.get('SKILL.md');
     expect(original).toBeDefined();
     if (original === undefined) return;
     const substituted = Uint8Array.from(original);
     substituted[0] = (substituted[0] ?? 0) ^ 0xff;
-    const skillPointer = pointers['SKILL.md'];
+    const skillPointer = pointerFor(pointers, 'SKILL.md');
     expect(skillPointer).toBeDefined();
     if (skillPointer === undefined) return;
     store.tamperVersion(skillPointer.key, skillPointer.versionId, substituted);
     await rejectsWith(() => service.readFile(installationId, row.id, 'SKILL.md'), SkillStorageCorruptError);
 
-    const licensePointer = pointers['LICENSE'];
+    const licensePointer = pointerFor(pointers, 'LICENSE');
     const licenseOriginal = v1.bytesByPath.get('LICENSE');
     expect(licensePointer).toBeDefined();
     expect(licenseOriginal).toBeDefined();
@@ -528,7 +682,7 @@ describe('SkillStorageService.storeVersion and readFile', () => {
     await createVersionRow(installationId, {
       id: upperId,
       manifest: upperManifest,
-      objectPointers: { 'SKILL.md': { key: upperKey, versionId: upperVersion } },
+      objectPointers: { entries: [{ path: 'SKILL.md', key: upperKey, versionId: upperVersion }] },
     });
     await rejectsWith(() => service.readFile(installationId, upperId, 'SKILL.md'), SkillStorageCorruptError);
 
@@ -543,7 +697,7 @@ describe('SkillStorageService.storeVersion and readFile', () => {
     await createVersionRow(installationId, {
       id: sizeId,
       manifest: sizeManifest,
-      objectPointers: { 'SKILL.md': { key: sizeKey, versionId: sizeVersion } },
+      objectPointers: { entries: [{ path: 'SKILL.md', key: sizeKey, versionId: sizeVersion }] },
     });
     await rejectsWith(() => service.readFile(installationId, sizeId, 'SKILL.md'), SkillStorageCorruptError);
 
@@ -628,6 +782,94 @@ describe('SkillStorageService.storeVersion and readFile', () => {
     expect(store.keys()).toEqual([]);
     expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(0);
   });
+
+  it('keeps a committed version and its objects readable when the transaction acknowledgement is lost', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = new SkillStorageService(
+      store as unknown as StorageService,
+      prismaWithTransactionFault('after-commit'),
+    );
+    const v1 = fixture('v1');
+    const input = {
+      workspaceId,
+      installationId,
+      manifest: v1.manifest,
+      provenance: PROVENANCE,
+      bytesByPath: v1.bytesByPath,
+    };
+
+    const row = await service.storeVersion(input);
+    expect(row.digest).toBe(V1_DIGEST);
+    expect(Object.hasOwn(row, 'objectPointers')).toBe(false);
+    expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(1);
+    const prefix = skillVersionPrefix(workspaceId, installationId, row.id);
+    expect(store.keys()).toHaveLength(7);
+    expect(store.keys().every((key) => key.startsWith(`${prefix}/`))).toBe(true);
+    expect(sameBytes(await service.readFile(installationId, row.id, 'SKILL.md'), v1.bytesByPath.get('SKILL.md'))).toBe(true);
+
+    // A retry after the ambiguous commit finds the committed row and leaves its objects intact.
+    const retry = await service.storeVersion(input);
+    expect(retry.id).toBe(row.id);
+    expect(Object.hasOwn(retry, 'objectPointers')).toBe(false);
+    expect(store.keys()).toHaveLength(7);
+    expect(store.keys().every((key) => key.startsWith(`${prefix}/`))).toBe(true);
+    expect(sameBytes(await service.readFile(installationId, row.id, 'SKILL.md'), v1.bytesByPath.get('SKILL.md'))).toBe(true);
+  });
+
+  it('purges the candidate prefix when a failed transaction is confirmed absent', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = new SkillStorageService(
+      store as unknown as StorageService,
+      prismaWithTransactionFault('before'),
+    );
+    const v1 = fixture('v1');
+
+    const failure = await rejectsWith(
+      () =>
+        service.storeVersion({
+          workspaceId,
+          installationId,
+          manifest: v1.manifest,
+          provenance: PROVENANCE,
+          bytesByPath: v1.bytesByPath,
+        }),
+      Error,
+    );
+    expect(failure.message).toBe('simulated transaction failure');
+    expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(0);
+    expect(store.keys()).toEqual([]);
+  });
+
+  it('defers candidate cleanup when reconciliation cannot confirm the version is unreferenced', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = new SkillStorageService(
+      store as unknown as StorageService,
+      prismaWithTransactionFault('always'),
+    );
+    const v1 = fixture('v1');
+
+    const failure = await rejectsWith(
+      () =>
+        service.storeVersion({
+          workspaceId,
+          installationId,
+          manifest: v1.manifest,
+          provenance: PROVENANCE,
+          bytesByPath: v1.bytesByPath,
+        }),
+      Error,
+    );
+    expect(failure.message).toBe('simulated database unavailable');
+    expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(0);
+    expect(store.keys()).toHaveLength(7);
+    expect(store.keys().every((key) => key.includes('/versions/'))).toBe(true);
+  });
 });
 
 describe('SkillStorageService.readFile verification', () => {
@@ -656,8 +898,8 @@ describe('SkillStorageService.readFile verification', () => {
       SkillStorageMissingError,
     );
 
-    const pointers = row.objectPointers as Record<string, { key: string; versionId: string | null }>;
-    const skillPointer = pointers['SKILL.md'];
+    const pointers = await storedPointers(row.id);
+    const skillPointer = pointerFor(pointers, 'SKILL.md');
     expect(skillPointer).toBeDefined();
     if (skillPointer === undefined) return;
     store.deleteKey(skillPointer.key);
@@ -672,7 +914,7 @@ describe('SkillStorageService.readFile verification', () => {
     await createVersionRow(installationId, {
       id: manualId,
       manifest: sortedFiles('v1'),
-      objectPointers: { 'SKILL.md': { key: manualKey, versionId: 'v-missing' } },
+      objectPointers: { entries: [{ path: 'SKILL.md', key: manualKey, versionId: 'v-missing' }] },
     });
     const missingObjectVersion = await rejectsWith(
       () => service.readFile(installationId, manualId, 'SKILL.md'),
@@ -712,7 +954,7 @@ describe('SkillStorageService.readFile verification', () => {
     await createVersionRow(installationId, {
       id: otherVersionId,
       manifest,
-      objectPointers: { 'SKILL.md': { key: otherVersionKey, versionId: otherVersionObject } },
+      objectPointers: { entries: [{ path: 'SKILL.md', key: otherVersionKey, versionId: otherVersionObject }] },
     });
     corrupt.push(await rejectsWith(() => service.readFile(installationId, otherVersionId, 'SKILL.md'), SkillStorageCorruptError));
 
@@ -723,12 +965,12 @@ describe('SkillStorageService.readFile verification', () => {
     await createVersionRow(installationId, {
       id: foreignId,
       manifest,
-      objectPointers: { 'SKILL.md': { key: foreignKey, versionId: foreignObject } },
+      objectPointers: { entries: [{ path: 'SKILL.md', key: foreignKey, versionId: foreignObject }] },
     });
     corrupt.push(await rejectsWith(() => service.readFile(installationId, foreignId, 'SKILL.md'), SkillStorageCorruptError));
 
     const absentId = randomUUID();
-    await createVersionRow(installationId, { id: absentId, manifest, objectPointers: {} });
+    await createVersionRow(installationId, { id: absentId, manifest, objectPointers: { entries: [] } });
     corrupt.push(await rejectsWith(() => service.readFile(installationId, absentId, 'SKILL.md'), SkillStorageCorruptError));
 
     const malformedId = randomUUID();
@@ -736,7 +978,7 @@ describe('SkillStorageService.readFile verification', () => {
     await createVersionRow(installationId, {
       id: malformedId,
       manifest,
-      objectPointers: { 'SKILL.md': { key: skillObjectKey(malformedPrefix, 'SKILL.md') } },
+      objectPointers: { entries: [{ path: 'SKILL.md', key: skillObjectKey(malformedPrefix, 'SKILL.md') }] },
     });
     corrupt.push(await rejectsWith(() => service.readFile(installationId, malformedId, 'SKILL.md'), SkillStorageCorruptError));
 
@@ -746,7 +988,7 @@ describe('SkillStorageService.readFile verification', () => {
       id: extraKeyId,
       manifest,
       objectPointers: {
-        'SKILL.md': { key: skillObjectKey(extraKeyPrefix, 'SKILL.md'), versionId: 'v1', extra: true },
+        entries: [{ path: 'SKILL.md', key: skillObjectKey(extraKeyPrefix, 'SKILL.md'), versionId: 'v1', extra: true }],
       },
     });
     corrupt.push(await rejectsWith(() => service.readFile(installationId, extraKeyId, 'SKILL.md'), SkillStorageCorruptError));
@@ -757,7 +999,7 @@ describe('SkillStorageService.readFile verification', () => {
     await createVersionRow(installationId, {
       id: badManifestId,
       manifest: ['not-a-descriptor'],
-      objectPointers: { 'SKILL.md': { key: badManifestKey, versionId: 'v1' } },
+      objectPointers: { entries: [{ path: 'SKILL.md', key: badManifestKey, versionId: 'v1' }] },
     });
     corrupt.push(await rejectsWith(() => service.readFile(installationId, badManifestId, 'SKILL.md'), SkillStorageCorruptError));
 
@@ -784,8 +1026,8 @@ describe('SkillStorageService.readFile verification', () => {
       provenance: PROVENANCE,
       bytesByPath: v1.bytesByPath,
     });
-    const pointers = row.objectPointers as Record<string, { key: string; versionId: string | null }>;
-    const pointer = pointers['SKILL.md'];
+    const pointers = await storedPointers(row.id);
+    const pointer = pointerFor(pointers, 'SKILL.md');
     const original = v1.bytesByPath.get('SKILL.md');
     expect(pointer).toBeDefined();
     expect(original).toBeDefined();
@@ -815,7 +1057,7 @@ describe('SkillStorageService.readFile verification', () => {
     await createVersionRow(installationId, {
       id: tamperedId,
       manifest: tamperedManifest,
-      objectPointers: { 'SKILL.md': { key: tamperedKey, versionId: pinnedVersion } },
+      objectPointers: { entries: [{ path: 'SKILL.md', key: tamperedKey, versionId: pinnedVersion }] },
     });
     await rejectsWith(() => service.readFile(installationId, tamperedId, 'SKILL.md'), SkillStorageCorruptError);
   });
@@ -846,10 +1088,10 @@ describe('SkillStorageService.readFile verification', () => {
 
     expect(rowA.id).not.toBe(rowB.id);
     expect(rowA.digest).toBe(rowB.digest);
-    const pointersA = rowA.objectPointers as Record<string, { key: string; versionId: string | null }>;
-    const pointersB = rowB.objectPointers as Record<string, { key: string; versionId: string | null }>;
-    const pointerA = pointersA['SKILL.md'];
-    const pointerB = pointersB['SKILL.md'];
+    const pointersA = await storedPointers(rowA.id);
+    const pointersB = await storedPointers(rowB.id);
+    const pointerA = pointerFor(pointersA, 'SKILL.md');
+    const pointerB = pointerFor(pointersB, 'SKILL.md');
     expect(pointerA).toBeDefined();
     expect(pointerB).toBeDefined();
     if (pointerA === undefined || pointerB === undefined) return;
@@ -929,6 +1171,16 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
     expect(store.versionsOf(skillObjectKey(stagingPrefix, 'SKILL.md'))).toHaveLength(2);
     expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(0);
 
+    // A sibling upload id that shares this prefix and a shortened id that is a
+    // strict prefix of the UUID: neither discard may touch this upload's keys.
+    const siblingUploadId = `${uploadId}-sibling`;
+    await service.stageFiles(workspaceId, installationId, siblingUploadId, files);
+    const siblingPrefix = skillStagingPrefix(workspaceId, installationId, siblingUploadId);
+    expect(store.keys().filter((key) => key.startsWith(`${siblingPrefix}/`))).toHaveLength(7);
+    await service.discardStaging(workspaceId, installationId, uploadId.slice(0, -1));
+    expect(store.keys().filter((key) => key.startsWith(`${stagingPrefix}/`))).toHaveLength(7);
+    expect(store.keys().filter((key) => key.startsWith(`${siblingPrefix}/`))).toHaveLength(7);
+
     const row = await service.storeVersion({
       workspaceId,
       installationId,
@@ -941,7 +1193,10 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
 
     expect(await service.discardStaging(workspaceId, installationId, uploadId)).toBeUndefined();
     expect(store.keys().filter((key) => key.startsWith(`${stagingPrefix}/`))).toEqual([]);
+    expect(store.keys().filter((key) => key.startsWith(`${siblingPrefix}/`))).toHaveLength(7);
     expect(store.keys().filter((key) => key.startsWith(`${versionPrefix}/`))).toHaveLength(7);
+    expect(store.purgeCalls.length).toBeGreaterThan(0);
+    expect(store.purgeCalls.every((prefix) => prefix.endsWith('/'))).toBe(true);
     expect(sameBytes(await service.readFile(installationId, row.id, 'SKILL.md'), v1.bytesByPath.get('SKILL.md'))).toBe(true);
     expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(1);
 
@@ -962,6 +1217,7 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
       expect(error.message).not.toContain(uploadId);
     }
     expect(store.keys().filter((key) => key.startsWith(`${versionPrefix}/`))).toHaveLength(7);
+    expect(store.keys().filter((key) => key.startsWith(`${siblingPrefix}/`))).toHaveLength(7);
   });
 
   it('validates identifiers, staging file lists and rejects built-in installations', async () => {
@@ -1023,7 +1279,7 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
     await createVersionRow(builtInId, {
       id: builtInVersionId,
       manifest: sortedFiles('v1'),
-      objectPointers: {},
+      objectPointers: { entries: [] },
     });
     targetErrors.push(await rejectsWith(
       () => service.readFile(builtInId, builtInVersionId, 'SKILL.md'),
@@ -1133,8 +1389,8 @@ describe('SkillStagingSweeper.runOnce', () => {
     const purged = [...store.purgeCalls].sort();
     expect(purged).toEqual(
       [
-        skillStagingPrefix(workspaceId, installationId, overdueId),
-        skillStagingPrefix(workspaceId, installationId, stagedOverdueId),
+        `${skillStagingPrefix(workspaceId, installationId, overdueId)}/`,
+        `${skillStagingPrefix(workspaceId, installationId, stagedOverdueId)}/`,
       ].sort(),
     );
     expect(store.purgeCalls.some((prefix) => prefix.includes(nullTargetId))).toBe(false);
@@ -1174,5 +1430,91 @@ describe('SkillStagingSweeper.runOnce', () => {
     expect(await db.skillActivationEvent.findUnique({ where: { id: eventId } })).not.toBeNull();
     expect(sameBytes(await service.readFile(installationId, row.id, 'SKILL.md'), v1.bytesByPath.get('SKILL.md'))).toBe(true);
     expect(await sweeper.runOnce(now)).toBe(0);
+  });
+
+  it('skips a job that was renewed to a later expiry before the claim', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = serviceFor(store);
+    const now = new Date('2026-12-21T12:00:00.000Z');
+    const v1 = fixture('v1');
+    const jobId = await createJob({
+      targetKind: 'workspace',
+      workspaceId,
+      installationId,
+      status: 'pending-upload',
+      expiresAt: new Date(now.getTime() - 60_000),
+    });
+    await service.stageFiles(
+      workspaceId,
+      installationId,
+      jobId,
+      sortedFiles('v1').map((file) => ({
+        path: file.path,
+        bytes: v1.bytesByPath.get(file.path) ?? new Uint8Array(),
+        mediaType: file.mediaType,
+      })),
+    );
+    const renewedExpiry = new Date(now.getTime() + 60_000);
+    const prisma = prismaWithRenewalBeforeClaim(async () => {
+      await db.skillImportJob.update({
+        where: { id: jobId },
+        data: { status: 'staged', expiresAt: renewedExpiry },
+      });
+    });
+    store.purgeCalls.length = 0;
+
+    const sweeper = new SkillStagingSweeper(prisma, store as unknown as StorageService, silentLogger);
+    expect(await sweeper.runOnce(now)).toBe(0);
+    expect(store.purgeCalls).toEqual([]);
+    expect(store.keys()).toHaveLength(7);
+    const row = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(row.status).toBe('staged');
+    expect(row.expiresAt).toEqual(renewedExpiry);
+    expect(row.errorCode).toBeNull();
+  });
+
+  it('releases the claim when purging fails so the next pass retries the purge', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = serviceFor(store);
+    const now = new Date('2026-12-21T12:00:00.000Z');
+    const expiresAt = new Date(now.getTime() - 60_000);
+    const v1 = fixture('v1');
+    const jobId = await createJob({
+      targetKind: 'workspace',
+      workspaceId,
+      installationId,
+      status: 'staged',
+      expiresAt,
+    });
+    await service.stageFiles(
+      workspaceId,
+      installationId,
+      jobId,
+      sortedFiles('v1').map((file) => ({
+        path: file.path,
+        bytes: v1.bytesByPath.get(file.path) ?? new Uint8Array(),
+        mediaType: file.mediaType,
+      })),
+    );
+    store.purgeCalls.length = 0;
+    store.failNextPurge = true;
+    const sweeper = new SkillStagingSweeper(db, store as unknown as StorageService, silentLogger);
+
+    await expect(sweeper.runOnce(now)).rejects.toThrow('simulated purge failure');
+    const released = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(released.status).toBe('staged');
+    expect(released.expiresAt).toEqual(expiresAt);
+    expect(released.errorCode).toBeNull();
+    expect(store.keys()).toHaveLength(7);
+
+    expect(await sweeper.runOnce(now)).toBe(1);
+    const cancelled = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.errorCode).toBe('staging-expired');
+    expect(store.keys()).toEqual([]);
   });
 });

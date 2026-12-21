@@ -3,7 +3,7 @@ import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { operationAnchor, type ApiOperationInfo, type ApiSpecDocumentResponse, type ListApiOperationsResponse } from '@knowledge/contracts'
 import { apiQueryOptions } from '@/shared/api/queries'
-import { groupByTag, operationRowKey } from '@/entities/api-operation/model/api-spec'
+import { findOperation, groupByTag, openApiSelection, operationRowKey } from '@/entities/api-operation/model/api-spec'
 
 /** The element id an operation's card carries: stable, so `#op-…` links keep working. */
 export const operationDomId = operationAnchor
@@ -38,10 +38,20 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
     })),
   )
 
-  const spec = computed(() => specQuery.data.value as ApiSpecDocumentResponse | undefined)
+  const spec = computed(() => {
+    const data = specQuery.data.value as ApiSpecDocumentResponse | undefined
+    if (data?.documentId !== documentId.value || (revisionId.value && data.revisionId !== revisionId.value)) return
+    return data
+  })
   const list = computed(() => opsQuery.data.value as ListApiOperationsResponse | undefined)
   const operations = computed<ApiOperationInfo[]>(() => list.value?.operations ?? [])
   const groups = computed(() => groupByTag(operations.value))
+
+  // Keep the intended operation through indexing, even if a revision loses it.
+  // The card observer tracks viewport position separately from explicit choices.
+  const linkedKey = computed(() => typeof route.query.op === 'string' ? route.query.op || null : null)
+  const wanted = ref(linkedKey.value)
+  const selection = computed(() => openApiSelection(spec.value, list.value, wanted.value))
 
   /** The operation being read, as the content's scroll-spy last saw it. */
   const active = ref<string | null>(null)
@@ -69,42 +79,47 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
   function scrollTo(op: ApiOperationInfo, behavior: ScrollBehavior = 'smooth') {
     if (import.meta.env.SSR) return
     active.value = operationRowKey(op)
+    if (op.protocol === 'http') wanted.value = active.value
     setOpen(op, true)
     // After the card has opened its first frame, so the scroll lands on its head.
     void nextTick(() => document.getElementById(operationDomId(op))?.scrollIntoView({ behavior, block: 'start' }))
   }
 
-  // The opening instruction, once the cards exist (and the spec they need).
   let arrived = false
-  watch(
-    [operations, spec],
-    async ([rows, s]) => {
-      if (!seeded && rows.length > 0) {
-        seeded = true
-        if (rows.length <= 3) setAll(true)
-      }
-      if (arrived || rows.length === 0 || !s) return
-      arrived = true
-      const wanted = typeof route.query.op === 'string' ? route.query.op : null
-      const hit = wanted ? rows.find((o) => o.entityKey === wanted || operationRowKey(o) === wanted) : null
-      if (!hit) return
-      await nextTick()
-      scrollTo(hit, 'auto')
-    },
-    { immediate: true },
-  )
-  // Another document, or another revision of this one, starts over.
-  watch([documentId, revisionId], () => {
+  watch([documentId, revisionId], ([id], [previousId]) => {
+    if (id !== previousId || linkedKey.value) wanted.value = linkedKey.value
     active.value = null
     arrived = false
     seeded = false
     expanded.value = new Set()
   })
 
+  // The opening instruction, once the cards exist (and the spec they need).
+  watch(
+    [operations, spec, selection],
+    async ([rows, s, selected]) => {
+      if (!seeded && rows.length > 0) {
+        seeded = true
+        if (rows.length <= 3) setAll(true)
+      }
+      if (arrived || rows.length === 0 || !s) return
+      if (s.kind === 'openapi' && !selected.operation) return
+      if (selected.operation) wanted.value ??= operationRowKey(selected.operation)
+      arrived = true
+      if (!linkedKey.value || selected.missingKey) return
+      const hit = selected.operation ?? findOperation(rows, linkedKey.value)
+      if (!hit) return
+      await nextTick()
+      if (spec.value === s) scrollTo(hit, 'auto')
+    },
+    { immediate: true },
+  )
+
   return {
     spec,
     operations,
     groups,
+    selection,
     active,
     scrollTo,
     isOpen,

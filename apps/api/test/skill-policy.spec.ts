@@ -1,8 +1,11 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import type { SkillTarget } from '@knowledge/contracts/ai/skills';
+import { AccessService } from '../src/auth/access.service.js';
+import { AuthPolicyService } from '../src/auth/auth-policy.service.js';
 import type { Principal } from '../src/auth/principal.js';
 import type { AccessScope } from '../src/permissions/access-scope.js';
+import { PermissionService } from '../src/permissions/permission.service.js';
 import {
   SKILL_POLICY_ACTIONS,
   decideSkillPolicy,
@@ -12,6 +15,7 @@ import {
   type SkillPolicyReason,
 } from '../src/skill-packages/skill-policy.js';
 import { SkillPolicyService } from '../src/skill-packages/skill-policy.service.js';
+import { noAccessCache } from './access-cache-fakes.js';
 
 const WS = '11111111-1111-4111-8111-111111111111';
 const OTHER_WS = '22222222-2222-4222-8222-222222222222';
@@ -423,6 +427,7 @@ function serviceRig(
     project?: { id: string; workspaceId: string; restricted: boolean } | null;
     installations?: InstallationRow[];
     versions?: VersionRow[];
+    gate?: Error;
   } = {},
 ) {
   const installations = new Map((world.installations ?? []).map((row) => [row.id, row]));
@@ -451,8 +456,13 @@ function serviceRig(
       return undefined;
     }),
   };
-  const service = new SkillPolicyService(prisma as never, permissions as never);
-  return { service, prisma, permissions };
+  const access = {
+    requireRole: vi.fn(async () => {
+      if (world.gate instanceof Error) throw world.gate;
+    }),
+  };
+  const service = new SkillPolicyService(prisma as never, permissions as never, access as never);
+  return { service, prisma, permissions, access };
 }
 
 const errorOf = (run: Promise<unknown>): Promise<unknown> => run.catch((error: unknown) => error);
@@ -487,6 +497,23 @@ describe('SkillPolicyService.decide', () => {
 
     const outage = serviceRig({ scope: new Error('db down') });
     await expect(outage.service.decide(editor, 'discover', BUILT_IN, { workspaceId: WS })).rejects.toThrow('db down');
+  });
+
+  it('runs the workspace gate first, with guest support; a gate refusal is not-member and skips scopeFor', async () => {
+    const forbidden = serviceRig({ gate: new ForbiddenException('sign-in policy') });
+    await expect(forbidden.service.decide(editor, 'discover', workspaceTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: false,
+      reason: 'not-member',
+    });
+    expect(forbidden.access.requireRole).toHaveBeenCalledExactlyOnceWith(editor, WS, 'viewer', false, { allowGuest: true });
+    expect(forbidden.permissions.scopeFor).not.toHaveBeenCalled();
+
+    const tombstone = serviceRig({ gate: new NotFoundException('workspace not found') });
+    await expect(tombstone.service.decide(editor, 'discover', workspaceTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: false,
+      reason: 'not-member',
+    });
+    expect(tombstone.permissions.scopeFor).not.toHaveBeenCalled();
   });
 
   it('reads the project row for a project target and asks requireProjectManage only for a manage-level action', async () => {
@@ -756,5 +783,329 @@ describe('SkillPolicyService.requireVersion', () => {
     });
     const error = await errorOf(removedRig.service.requireVersion(owner, 'discover', version.id));
     expect(error).toBeInstanceOf(NotFoundException);
+  });
+});
+
+// --- the real permission services: workspace gate and inspection entitlement ---
+
+type Where = {
+  resourceType?: string;
+  resourceId?: { in?: string[] };
+  OR?: { subjectType?: string; subjectId?: string | { in?: string[] } }[];
+};
+type TestGrant = { resourceId: string; subjectType: 'user' | 'group'; subjectId: string; level: string; resourceType?: string };
+
+const readKeyPerson = person({
+  mode: 'api-key',
+  apiKey: { id: 'k-read', scope: 'read', workspaceId: null } as never,
+});
+const captureKeyPerson = person({
+  mode: 'api-key',
+  apiKey: { id: 'k-capture', scope: 'capture', workspaceId: null } as never,
+});
+const writeKeyPerson = person({
+  mode: 'api-key',
+  apiKey: { id: 'k-write', scope: 'write', workspaceId: null } as never,
+});
+const passwordSessionPerson = person({
+  mode: 'session',
+  sessionId: 's-pw',
+  authMethod: 'password',
+  sessionCreatedAt: new Date().toISOString(),
+});
+
+function realRig(
+  world: {
+    role?: string | null;
+    deletedAt?: Date | null;
+    workspacePresent?: boolean;
+    groups?: string[];
+    grants?: TestGrant[];
+    projectRestricted?: boolean;
+    auth?: {
+      ssoEnabled?: boolean;
+      ssoEnforced?: boolean;
+      allowApiKeys?: boolean | null;
+      sessionMaxAgeHours?: number | null;
+      authMode?: string;
+    };
+    installations?: InstallationRow[];
+    versions?: VersionRow[];
+  } = {},
+) {
+  const role = world.role === undefined ? 'viewer' : world.role;
+  const projects = [{ id: PROJECT, name: 'Skills', workspaceId: WS, restricted: world.projectRestricted ?? false }];
+  const grants = world.grants ?? [];
+  const installations = new Map((world.installations ?? []).map((row) => [row.id, row]));
+  const versions = new Map((world.versions ?? []).map((row) => [row.id, row]));
+  const prisma = {
+    workspace: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+        world.workspacePresent === false || where.id !== WS ? null : { id: WS, deletedAt: world.deletedAt ?? null },
+      ),
+    },
+    workspaceMember: {
+      findUnique: vi.fn(
+        async ({ where }: { where: { workspaceId_userId: { workspaceId: string; userId: string } } }) =>
+          role && where.workspaceId_userId.workspaceId === WS && where.workspaceId_userId.userId === USER
+            ? { role, trustedOperator: false, capabilities: [] }
+            : null,
+      ),
+    },
+    userGroupMember: {
+      findMany: vi.fn(async () => (world.groups ?? []).map((groupId) => ({ groupId }))),
+    },
+    accessGrant: {
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
+        grants
+          .filter((g) => {
+            if (where.resourceType && (g.resourceType ?? 'project') !== where.resourceType) return false;
+            if (where.resourceId?.in && !where.resourceId.in.includes(g.resourceId)) return false;
+            if (where.OR) {
+              return where.OR.some(
+                (c) =>
+                  c.subjectType === g.subjectType &&
+                  (typeof c.subjectId === 'string' ? c.subjectId === g.subjectId : c.subjectId?.in?.includes(g.subjectId)),
+              );
+            }
+            return true;
+          })
+          .map((g) => ({ ...g, resourceType: g.resourceType ?? 'project' })),
+      ),
+    },
+    document: { findMany: vi.fn(async () => []) },
+    project: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => projects.find((p) => p.id === where.id) ?? null),
+      findMany: vi.fn(async ({ where }: { where: { workspaceId?: string; restricted?: boolean } }) =>
+        projects.filter(
+          (p) => (!where.workspaceId || p.workspaceId === where.workspaceId) && (!where.restricted || p.restricted),
+        ),
+      ),
+    },
+    workspaceSettings: {
+      findUnique: vi.fn(async () =>
+        world.auth
+          ? {
+              ssoEnforced: world.auth.ssoEnforced ?? false,
+              allowApiKeys: world.auth.allowApiKeys ?? null,
+              allowPasswordForAdmins: null,
+              sessionMaxAgeHours: world.auth.sessionMaxAgeHours ?? null,
+              updatedAt: new Date(),
+            }
+          : null,
+      ),
+    },
+    identityProvider: {
+      findMany: vi.fn(async () => (world.auth?.ssoEnforced ? [{ id: 'provider-1', name: 'Corp SSO' }] : [])),
+    },
+    skillInstallation: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => installations.get(where.id) ?? null),
+    },
+    skillPackageVersion: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => versions.get(where.id) ?? null),
+    },
+  };
+  const env: Record<string, unknown> = {
+    AUTH_SSO_ENABLED: world.auth?.ssoEnabled ?? false,
+    AUTH_MODE: world.auth?.authMode ?? 'api-key',
+    AUTH_SESSION_TTL_HOURS: 720,
+    ACL_DENY_LIST_MAX: 5000,
+  };
+  const config = { get: (key: string) => env[key] };
+  const audit = { record: vi.fn(async () => undefined) };
+  const policy = new AuthPolicyService(prisma as never, config as never, audit as never);
+  const access = new AccessService(prisma as never, policy, noAccessCache());
+  const editing = {
+    policy: vi.fn(async () => ({ publishMode: { effective: 'review' }, historyAudience: { effective: 'everyone' } })),
+  };
+  const permissions = new PermissionService(
+    prisma as never,
+    access,
+    audit as never,
+    config as never,
+    editing as never,
+    noAccessCache(),
+  );
+  const service = new SkillPolicyService(prisma as never, permissions, access);
+  return { service, prisma, policy, access, permissions };
+}
+
+describe('SkillPolicyService with the real permission services', () => {
+  it('a tombstoned workspace refuses its still-present admin membership and maps ID refusals to the hidden 404', async () => {
+    const row = installationRow();
+    const rig = realRig({ role: 'admin', deletedAt: new Date('2026-01-01T00:00:00Z'), installations: [row] });
+    await expect(rig.service.decide(workspaceAdmin, 'manage', workspaceTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: false,
+      reason: 'not-member',
+    });
+    await expect(rig.service.decide(workspaceAdmin, 'discover', workspaceTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: false,
+      reason: 'not-member',
+    });
+    expect(rig.prisma.workspace.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: WS } }));
+    expect(rig.prisma.workspaceMember.findUnique).not.toHaveBeenCalled();
+
+    const missing = await errorOf(realRig().service.requireInstallation(workspaceAdmin, 'manage', 'missing-id'));
+    const hidden = await errorOf(rig.service.requireInstallation(workspaceAdmin, 'manage', row.id));
+    expect(hidden).toBeInstanceOf(NotFoundException);
+    expect(responseOf(hidden)).toEqual(responseOf(missing));
+    expect(JSON.stringify(responseOf(hidden))).not.toContain(row.id);
+  });
+
+  it('a workspace sign-in policy refusal hides a key and a password session in decide and in ID operations', async () => {
+    const keyRig = realRig({
+      role: 'viewer',
+      auth: { ssoEnabled: true, ssoEnforced: true, allowApiKeys: false, authMode: 'api-key' },
+    });
+    await expect(keyRig.service.decide(readKeyPerson, 'discover', workspaceTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: false,
+      reason: 'not-member',
+    });
+    expect(keyRig.prisma.workspaceSettings.findUnique).toHaveBeenCalled();
+
+    const sessionAuth = { ssoEnabled: true, ssoEnforced: true, allowApiKeys: true, authMode: 'api-key' };
+    const sessionRig = realRig({ role: 'viewer', auth: sessionAuth });
+    await expect(
+      sessionRig.service.decide(passwordSessionPerson, 'discover', workspaceTarget(), { workspaceId: WS }),
+    ).resolves.toEqual({ allowed: false, reason: 'not-member' });
+    expect(sessionRig.prisma.workspaceSettings.findUnique).toHaveBeenCalled();
+
+    const row = installationRow();
+    const idRig = realRig({ role: 'viewer', auth: sessionAuth, installations: [row] });
+    const missing = await errorOf(realRig().service.requireInstallation(passwordSessionPerson, 'discover', 'missing-id'));
+    const hidden = await errorOf(idRig.service.requireInstallation(passwordSessionPerson, 'discover', row.id));
+    expect(hidden).toBeInstanceOf(NotFoundException);
+    expect(responseOf(hidden)).toEqual(responseOf(missing));
+  });
+
+  it('a live workspace with no policy still allows the admin to manage and the viewer to discover', async () => {
+    const adminRig = realRig({ role: 'admin' });
+    await expect(adminRig.service.decide(workspaceAdmin, 'manage', workspaceTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: true,
+      reason: 'allowed',
+    });
+    expect(adminRig.prisma.workspace.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: WS } }));
+
+    const viewerRig = realRig({ role: 'viewer' });
+    await expect(viewerRig.service.decide(viewer, 'discover', workspaceTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: true,
+      reason: 'allowed',
+    });
+  });
+
+  it('a read or capture key with workspace-admin entitlement inspects a visible project; manage and execute stay write-only', async () => {
+    for (const [principal, reason] of [
+      [readKeyPerson, 'key-read-only'],
+      [captureKeyPerson, 'key-capture'],
+    ] as const) {
+      const rig = realRig({ role: 'admin' });
+      await expect(rig.service.decide(principal, 'inspect-candidate', projectTarget(), { workspaceId: WS })).resolves.toEqual({
+        allowed: true,
+        reason: 'allowed',
+      });
+      await expect(rig.service.decide(principal, 'manage', projectTarget(), { workspaceId: WS })).resolves.toEqual({
+        allowed: false,
+        reason,
+      });
+      await expect(rig.service.decide(principal, 'execute', projectTarget(), { workspaceId: WS })).resolves.toEqual({
+        allowed: false,
+        reason,
+      });
+    }
+  });
+
+  it('inspection still needs the manager entitlement: a direct or group manage grant passes, no grant and a viewer grant do not', async () => {
+    const direct: TestGrant = { resourceId: PROJECT, subjectType: 'user', subjectId: USER, level: 'manage' };
+    const grantedRig = realRig({ role: 'editor', grants: [direct] });
+    await expect(
+      grantedRig.service.decide(readKeyPerson, 'inspect-candidate', projectTarget(), { workspaceId: WS }),
+    ).resolves.toEqual({ allowed: true, reason: 'allowed' });
+    await expect(grantedRig.service.decide(readKeyPerson, 'manage', projectTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: false,
+      reason: 'key-read-only',
+    });
+
+    const deniedRig = realRig({ role: 'editor' });
+    await expect(
+      deniedRig.service.decide(readKeyPerson, 'inspect-candidate', projectTarget(), { workspaceId: WS }),
+    ).resolves.toEqual({ allowed: false, reason: 'not-manager' });
+
+    const viewerGrantRig = realRig({ role: 'viewer', grants: [direct] });
+    await expect(
+      viewerGrantRig.service.decide(readKeyPerson, 'inspect-candidate', projectTarget(), { workspaceId: WS }),
+    ).resolves.toEqual({ allowed: false, reason: 'not-manager' });
+
+    const groupGrant: TestGrant = { resourceId: PROJECT, subjectType: 'group', subjectId: 'g1', level: 'manage' };
+    const groupRig = realRig({ role: 'editor', grants: [groupGrant], groups: ['g1'] });
+    await expect(
+      groupRig.service.decide(captureKeyPerson, 'inspect-candidate', projectTarget(), { workspaceId: WS }),
+    ).resolves.toEqual({ allowed: true, reason: 'allowed' });
+  });
+
+  it('inspection entitlement still respects key pins and the workspace sign-in policy', async () => {
+    const workspacePinned = person({
+      mode: 'api-key',
+      apiKey: { id: 'k-pin', scope: 'read', workspaceId: OTHER_WS } as never,
+    });
+    const projectPinned = person({
+      mode: 'api-key',
+      apiKey: { id: 'k-project-pin', scope: 'read', workspaceId: null, projectIds: [OTHER_PROJECT] } as never,
+    });
+    const pinRig = realRig({ role: 'admin' });
+    await expect(pinRig.service.decide(workspacePinned, 'inspect-candidate', projectTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: false,
+      reason: 'key-workspace',
+    });
+    await expect(pinRig.service.decide(projectPinned, 'inspect-candidate', projectTarget(), { workspaceId: WS })).resolves.toEqual({
+      allowed: false,
+      reason: 'key-project',
+    });
+
+    const policyRig = realRig({
+      role: 'admin',
+      auth: { ssoEnabled: true, ssoEnforced: true, allowApiKeys: false, authMode: 'api-key' },
+    });
+    await expect(
+      policyRig.service.decide(readKeyPerson, 'inspect-candidate', projectTarget(), { workspaceId: WS }),
+    ).resolves.toEqual({ allowed: false, reason: 'not-member' });
+  });
+
+  it('ID operations use the same inspection entitlement and keep manage write-only', async () => {
+    const row = installationRow({ id: 'inst-project', targetKind: 'project', projectId: PROJECT });
+    const rig = realRig({ role: 'admin', installations: [row] });
+    await expect(rig.service.requireInstallation(readKeyPerson, 'inspect-candidate', row.id)).resolves.toBe(row);
+
+    const denied = await errorOf(rig.service.requireInstallation(readKeyPerson, 'manage', row.id));
+    expect(denied).toBeInstanceOf(ForbiddenException);
+    expect(responseOf(denied)).toMatchObject({ statusCode: 403, reason: 'key-read-only' });
+
+    const writeKeyRig = realRig({ role: 'admin', installations: [row] });
+    await expect(writeKeyRig.service.requireInstallation(writeKeyPerson, 'manage', row.id)).resolves.toBe(row);
+  });
+
+  it('the entitlement check itself keeps the write-key ceiling off for inspection only, plus key pins and workspace policy', async () => {
+    const rig = realRig({ role: 'admin' });
+    await expect(rig.permissions.requireProjectManage(readKeyPerson, PROJECT, { requireWriteKey: false })).resolves.toBeUndefined();
+    await expect(rig.permissions.requireProjectManage(readKeyPerson, PROJECT)).rejects.toThrow(/apiKeyReadOnly/);
+    await expect(
+      rig.permissions.requireProjectManage(captureKeyPerson, PROJECT, { requireWriteKey: false }),
+    ).resolves.toBeUndefined();
+    await expect(rig.permissions.requireProjectManage(captureKeyPerson, PROJECT)).rejects.toThrow(/apiKeyCaptureOnly/);
+
+    const pinned = person({
+      mode: 'api-key',
+      apiKey: { id: 'k-entitlement-pin', scope: 'read', workspaceId: OTHER_WS } as never,
+    });
+    await expect(
+      rig.permissions.requireProjectManage(pinned, PROJECT, { requireWriteKey: false }),
+    ).rejects.toThrow(/apiKeyWorkspace/);
+
+    const policyRig = realRig({
+      role: 'admin',
+      auth: { ssoEnabled: true, ssoEnforced: true, allowApiKeys: false, authMode: 'api-key' },
+    });
+    await expect(
+      policyRig.permissions.requireProjectManage(readKeyPerson, PROJECT, { requireWriteKey: false }),
+    ).rejects.toThrow(/apiKeysBlocked/);
   });
 });

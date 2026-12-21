@@ -166,6 +166,8 @@ const person = (over: Partial<Principal> = {}): Principal =>
 const DEV = person({ mode: 'dev' });
 const PLATFORM = person({ isAdmin: true });
 const readKey = person({ mode: 'api-key', apiKey: { scope: 'read', workspaceId: null } as never });
+const captureKey = person({ mode: 'api-key', apiKey: { scope: 'capture', workspaceId: null } as never });
+const writeKey = person({ mode: 'api-key', apiKey: { scope: 'write', workspaceId: null } as never });
 
 function rig(member: Member | null, policy: { publishMode?: 'review' | 'direct'; historyAudience?: 'everyone' | 'editors'; signup?: boolean } = {}) {
   const row = member && { role: member.role, trustedOperator: member.trustedOperator ?? false, capabilities: member.capabilities ?? [] };
@@ -243,17 +245,30 @@ describe('PermissionsResolver', () => {
 
   it('a read-only key on an admin writes nothing', async () => {
     expect(await rig({ role: 'admin' }).grants(readKey)).toEqual(
-      only('workspace:view', 'workspace:history', 'api-test-suites:generate', 'api-test-suites:run', 'skill:manage-personal'),
+      only('workspace:view', 'workspace:history', 'api-test-suites:generate', 'api-test-suites:run'),
     );
   });
 
-  it('skill management mirrors the catalogue rules: personal for non-guests, workspace for admins', async () => {
+  it('skill management respects the key ceiling: personal needs a write key, workspace needs an admin', async () => {
+    expect(PERMISSION_ACTIONS['skill:manage-personal']).toEqual({ role: 'viewer', writeKey: true });
     expect(await rig({ role: 'guest' }).grants()).toMatchObject({
       'skill:manage-personal': false,
       'skill:manage-workspace': false,
     });
     expect(await rig({ role: 'viewer' }).grants()).toMatchObject({
       'skill:manage-personal': true,
+      'skill:manage-workspace': false,
+    });
+    expect(await rig({ role: 'viewer' }).grants(writeKey)).toMatchObject({
+      'skill:manage-personal': true,
+      'skill:manage-workspace': false,
+    });
+    expect(await rig({ role: 'viewer' }).grants(readKey)).toMatchObject({
+      'skill:manage-personal': false,
+      'skill:manage-workspace': false,
+    });
+    expect(await rig({ role: 'viewer' }).grants(captureKey)).toMatchObject({
+      'skill:manage-personal': false,
       'skill:manage-workspace': false,
     });
     expect(await rig({ role: 'editor' }).grants()).toMatchObject({
@@ -269,7 +284,11 @@ describe('PermissionsResolver', () => {
       'skill:manage-workspace': true,
     });
     expect(await rig({ role: 'admin' }).grants(readKey)).toMatchObject({
-      'skill:manage-personal': true,
+      'skill:manage-personal': false,
+      'skill:manage-workspace': false,
+    });
+    expect(await rig({ role: 'admin' }).grants(captureKey)).toMatchObject({
+      'skill:manage-personal': false,
       'skill:manage-workspace': false,
     });
   });

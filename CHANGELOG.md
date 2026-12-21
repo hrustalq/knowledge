@@ -77,6 +77,10 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Agent Skills preflight now follows JavaScript request options across scopes
+  and reassignments and detects missing Python inputs in chained assignments,
+  parameter defaults, inline blocks and grouped paths. (#1913)
+
 - Assistant chat now distinguishes the current call’s estimate from the last
   completed call. The meter keeps the estimate label when the provider omits
   usage and shows the saved count again as soon as you press Stop. (#1873)

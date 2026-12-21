@@ -61,7 +61,6 @@ interface CorpusCase {
   reportBlocked?: boolean;
   reportComplete?: boolean;
   totalFindings?: number;
-  maxMedianMs?: number;
 }
 
 function skill(extra: string[] = []): string {
@@ -134,6 +133,24 @@ const JPEG_VALID = new Uint8Array(
   ),
 );
 const WEBP_VALID = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=', 'base64');
+
+const request = 'fetch("https://example.invalid/", opts)';
+const post = 'const opts = {method: "POST"}';
+const get = 'const opts = {method: "GET"}';
+const missingPath = 'p = Path("missing.txt")';
+const readPath = 'print(p.read_text())';
+
+function js(...lines: string[]): string {
+  return ['#!/usr/bin/env node', ...lines, ''].join('\n');
+}
+
+function jsSettings(count: number): string {
+  return js(Array.from({ length: count }, (_, i) => `const item${i} = {id: ${i}};`).join('\n'), post, request);
+}
+
+function py(...lines: string[]): string {
+  return ['#!/usr/bin/env python3', 'from pathlib import Path', ...lines, ''].join('\n');
+}
 
 const cases: CorpusCase[] = [
   // Pass 1 — #1955 review
@@ -1328,7 +1345,136 @@ const cases: CorpusCase[] = [
       { path: 'scripts/settings-400.py', disposition: 'allow' },
       { path: 'scripts/settings-800.py', disposition: 'allow' },
     ],
-    maxMedianMs: 8,
+  },
+  // Pass 8 — request bindings and Python assignment / signature boundaries
+  {
+    id: 'p8-5006456019-captured-options',
+    files: pkg({
+      'scripts/later.js': js('function save() {', request, '}', post, 'save()'),
+      'scripts/earlier.js': js(post, 'function save() {', request, '}', 'save()'),
+      'scripts/local.js': js('function save() {', get, request, '}', post, 'save()'),
+      'scripts/later-spread.js': js('function save() {', 'const copy = {...opts}', request.replace('opts', 'copy'), '}', post, 'save()'),
+    }),
+    checks: [
+      { path: 'scripts/later.js', contains: ['outbound-transfer'] },
+      { path: 'scripts/earlier.js', contains: ['outbound-transfer'] },
+      { path: 'scripts/local.js', excludes: ['outbound-transfer'] },
+      { path: 'scripts/later-spread.js', contains: ['outbound-transfer'] },
+    ],
+  },
+  {
+    id: 'p8-5006456026-function-scoped-var',
+    files: pkg({
+      'scripts/var.js': js('function save() {', 'if (true) {', post.replace('const', 'var'), '}', request, '}', 'save()'),
+      'scripts/block.js': js(get, 'function load() {', 'if (true) {', post, '}', request, '}', 'load()'),
+      'scripts/sibling.js': js(get, 'function save() {', post.replace('const', 'var'), '}', 'function load() {', request, '}'),
+    }),
+    checks: [
+      { path: 'scripts/var.js', contains: ['outbound-transfer'] },
+      { path: 'scripts/block.js', excludes: ['outbound-transfer'] },
+      { path: 'scripts/sibling.js', excludes: ['outbound-transfer'] },
+    ],
+  },
+  {
+    id: 'p8-5006456032-option-reassignments',
+    files: pkg({
+      'scripts/save.js': js(get.replace('const', 'let'), 'opts = {method: "POST"}', request),
+      'scripts/load.js': js(post.replace('const', 'let'), 'opts = {method: "GET"}', request),
+      'scripts/copy.js': js(post.replace('const', 'let'), 'const copy = {...opts}', 'opts = {method: "GET"}', request.replace('opts', 'copy')),
+      'scripts/member.js': js(get, 'state.opts = {method: "POST"}', request),
+      'scripts/unknown.js': js(post.replace('const', 'let'), 'opts = loadOptions()', request),
+      'scripts/before.js': js(get.replace('const', 'let'), request, 'opts = {method: "POST"}'),
+    }),
+    checks: [
+      { path: 'scripts/save.js', contains: ['outbound-transfer'] },
+      { path: 'scripts/load.js', excludes: ['outbound-transfer'] },
+      { path: 'scripts/copy.js', contains: ['outbound-transfer'] },
+      { path: 'scripts/member.js', excludes: ['outbound-transfer'] },
+      { path: 'scripts/unknown.js', excludes: ['outbound-transfer'] },
+      { path: 'scripts/before.js', excludes: ['outbound-transfer'] },
+    ],
+  },
+  {
+    id: 'p8-5006456042-option-parameters',
+    files: pkg({
+      'scripts/param.js': js(post, 'function load(opts) {', request, '}', 'load({method: "GET"})'),
+      'scripts/arrow.js': js(post, 'const load = (url, opts) => {', request, '}', 'load("/", {method: "GET"})'),
+      'scripts/write.js': js(get, 'function save(opts) {', 'opts = {method: "POST"}', request, '}'),
+      'scripts/default.js': js(post, 'function load(opts = {method: "GET"}) {}', request),
+      'scripts/default-post.js': js(get, 'function save(opts = {method: "POST"}) {', request, '}', 'save()'),
+      'scripts/later-write.js': js(post.replace('const', 'let'), 'function save() {', request, 'opts = {method: "GET"}', '}'),
+    }),
+    checks: [
+      { path: 'scripts/param.js', excludes: ['outbound-transfer'] },
+      { path: 'scripts/arrow.js', excludes: ['outbound-transfer'] },
+      { path: 'scripts/write.js', contains: ['outbound-transfer'] },
+      { path: 'scripts/default.js', contains: ['outbound-transfer'] },
+      { path: 'scripts/default-post.js', contains: ['outbound-transfer'] },
+      { path: 'scripts/later-write.js', contains: ['outbound-transfer'] },
+    ],
+  },
+  {
+    id: 'p8-5006456049-many-object-declarations',
+    files: pkg({
+      'scripts/settings.js': jsSettings(6400),
+    }),
+    checks: [{ path: 'scripts/settings.js', contains: ['outbound-transfer'] }],
+  },
+  {
+    id: 'p8-5006456060-chain-targets',
+    files: pkg({
+      'scripts/first.py': py('p = backup = Path("missing.txt")', readPath),
+      'scripts/last.py': py('backup = p = Path("missing.txt")', readPath),
+      'scripts/previous.py': py(missingPath, 'backup = p = p.read_text()'),
+      'scripts/reset.py': py(missingPath, 'backup = p = Path("config.txt")', readPath),
+      'config.txt': 'ok',
+    }),
+    checks: [
+      { path: 'scripts/first.py', contains: ['missing-local-dependency'] },
+      { path: 'scripts/last.py', contains: ['missing-local-dependency'] },
+      { path: 'scripts/previous.py', contains: ['missing-local-dependency'] },
+      { path: 'scripts/reset.py', disposition: 'allow' },
+    ],
+  },
+  {
+    id: 'p8-5006456068-defaults-use-enclosing-scope',
+    files: pkg({
+      'scripts/default.py': py(missingPath, 'async def load(p=p.read_text()):', '    return p'),
+      'scripts/nested.py': py('def outer():', '    ' + missingPath, '    def load(', '        p=open(p),', '    ):', '        return p'),
+      'scripts/body.py': py(missingPath, 'def load(p): return p.read_text()'),
+    }),
+    checks: [
+      { path: 'scripts/default.py', contains: ['missing-local-dependency'] },
+      { path: 'scripts/nested.py', contains: ['missing-local-dependency'] },
+      { path: 'scripts/body.py', disposition: 'allow' },
+    ],
+  },
+  {
+    id: 'p8-5006456076-inline-suites',
+    files: pkg({
+      'scripts/try.py': py(`try: ${missingPath}; ${readPath}`, 'except OSError: pass'),
+      'scripts/else.py': py('if False: pass', `else: ${missingPath}; ${readPath}`),
+      'scripts/annotated.py': py('p: Path = Path("missing.txt")', readPath),
+    }),
+    checks: [
+      { path: 'scripts/try.py', contains: ['missing-local-dependency'] },
+      { path: 'scripts/else.py', contains: ['missing-local-dependency'] },
+      { path: 'scripts/annotated.py', contains: ['missing-local-dependency'] },
+    ],
+  },
+  {
+    id: 'p8-5006456091-grouped-literal-join',
+    files: pkg({
+      'assets/config.txt': 'ok',
+      'scripts/group.py': py('p = (Path("assets")', '     / "missing.txt")', readPath),
+      'scripts/found.py': py('p = ((Path("assets")', '     / "config.txt"))', readPath),
+      'scripts/computed.py': py('p = (Path("assets") / name)', readPath),
+    }),
+    checks: [
+      { path: 'scripts/group.py', contains: ['missing-local-dependency'] },
+      { path: 'scripts/found.py', disposition: 'allow' },
+      { path: 'scripts/computed.py', disposition: 'allow' },
+    ],
   },
 ];
 
@@ -1338,7 +1484,7 @@ function entryFor(manifest: SkillFileDescriptor[], report: { entries: SkillPrefl
   return report.entries[index];
 }
 
-describe('consolidated skill preflight review corpus (passes 1-6)', () => {
+describe('consolidated skill preflight review corpus', () => {
   for (const corpusCase of cases) {
     it(corpusCase.id, async () => {
       const pkg = new TestPackage(corpusCase.files);
@@ -1347,18 +1493,7 @@ describe('consolidated skill preflight review corpus (passes 1-6)', () => {
         digest: pkg.digest,
         readFile: (path: string) => pkg.bytes.get(path) ?? null,
       };
-      const started = performance.now();
       const report = await runSkillPreflight(preflightInput);
-      const durations = [performance.now() - started];
-      if (corpusCase.maxMedianMs !== undefined) {
-        for (let run = 0; run < 4; run += 1) {
-          const repeatStart = performance.now();
-          await runSkillPreflight(preflightInput);
-          durations.push(performance.now() - repeatStart);
-        }
-        durations.sort((left, right) => left - right);
-        expect(durations[2], `${corpusCase.id} median ms`).toBeLessThanOrEqual(corpusCase.maxMedianMs);
-      }
       const serialized = JSON.stringify(report);
       for (const check of corpusCase.checks) {
         const entry = entryFor(pkg.manifest, report, check.path);
@@ -1404,4 +1539,34 @@ describe('consolidated skill preflight review corpus (passes 1-6)', () => {
       }
     });
   }
+});
+
+// Measure growth using CPU time in the Vitest worker. Wall time includes
+// descheduling when other suites are running concurrently on the same host.
+async function medianScanCpu(path: string, source: string): Promise<number> {
+  const sample = new TestPackage(pkg({ [path]: source }));
+  const input = {
+    manifest: sample.manifest,
+    digest: sample.digest,
+    readFile: (name: string) => sample.bytes.get(name) ?? null,
+  };
+  await runSkillPreflight(input);
+  const durations: number[] = [];
+  for (let run = 0; run < 5; run += 1) {
+    const start = process.cpuUsage();
+    await runSkillPreflight(input);
+    const elapsed = process.cpuUsage(start);
+    durations.push(elapsed.user + elapsed.system);
+  }
+  return durations.sort((a, b) => a - b)[2];
+}
+
+it.each([
+  { path: 'scripts/settings.py', build: pythonIntegerAssignments, size: 400 },
+  { path: 'scripts/settings.js', build: jsSettings, size: 1600 },
+])('avoids quadratic scanning of $path', async ({ path, build, size }) => {
+  const large = await medianScanCpu(path, build(size * 8));
+  const small = await medianScanCpu(path, build(size));
+  // Allow headroom for GC and indexed lookups. A quadratic scan grows 64x.
+  expect(large / small).toBeLessThan(24);
 });

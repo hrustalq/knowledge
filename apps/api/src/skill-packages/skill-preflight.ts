@@ -2019,115 +2019,163 @@ function jsObjectMethodValue(
   return method;
 }
 
-interface JsBlockScope {
-  id: number;
-  start: number;
-  end: number;
-  parentId: number | null;
-}
-
-interface JsOptionDeclaration {
-  name: string;
+interface JsOptionWrite {
   index: number;
-  scopeId: number;
-  objectText: string;
+  objectStart: number | null;
 }
 
-/** Brace-delimited lexical block ranges, used to resolve visible JS option declarations. */
-function jsBlockScopes(text: string, strings: readonly StringSpan[]): JsBlockScope[] {
-  const scopes: JsBlockScope[] = [{ id: 0, start: 0, end: text.length, parentId: null }];
-  const stack: number[] = [0];
-  let spanIndex = 0;
-  let cursor = 0;
-  while (cursor < text.length) {
-    while (spanIndex < strings.length && strings[spanIndex].end <= cursor) spanIndex += 1;
-    if (spanIndex < strings.length && strings[spanIndex].start <= cursor) {
-      cursor = strings[spanIndex].end;
+interface JsScope {
+  parent: JsScope | null;
+  isFunction: boolean;
+  bindings: Map<string, { local: boolean; writes: JsOptionWrite[] }>;
+}
+
+interface JsScopeChange {
+  index: number;
+  scope: JsScope;
+}
+
+/** Find the last event at or before a source position in a sorted history. */
+function latestAt<T extends { index: number }>(events: readonly T[], index: number): T | undefined {
+  let low = 0;
+  let high = events.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (events[mid].index <= index) low = mid + 1;
+    else high = mid;
+  }
+  return events[low - 1];
+}
+
+/**
+ * Record scope transitions once. A parameter list followed by a body opens a
+ * function scope, except for control statements. Plain blocks inherit var's
+ * owner. String spans and comments have already been identified by the lexer.
+ */
+function jsScopeChanges(text: string, strings: readonly StringSpan[]): {
+  changes: JsScopeChange[];
+  parameterScopes: Map<number, JsScope>;
+} {
+  const parameterScopes = new Map<number, JsScope>();
+  let scope: JsScope = { parent: null, isFunction: true, bindings: new Map() };
+  const changes = [{ index: 0, scope }];
+  const parens: { index: number; control: boolean }[] = [];
+  let previous = '';
+  let beforePrevious = '';
+  let params = -1;
+  let span = 0;
+  const tokens = /[A-Za-z_$][\w$]*|=>|\S/g;
+  let match: RegExpExecArray | null;
+  while ((match = tokens.exec(text)) !== null) {
+    while (span < strings.length && strings[span].end <= match.index) span += 1;
+    if (span < strings.length && strings[span].start <= match.index) {
+      tokens.lastIndex = strings[span].end;
+      previous = '';
       continue;
     }
-    const char = text[cursor];
-    if (char === '{') {
-      const id = scopes.length;
-      scopes.push({ id, start: cursor, end: text.length, parentId: stack[stack.length - 1] });
-      stack.push(id);
-    } else if (char === '}' && stack.length > 1) {
-      const id = stack.pop() as number;
-      scopes[id].end = cursor + 1;
-    }
-    cursor += 1;
-  }
-  return scopes;
-}
-
-function jsScopeAt(scopes: readonly JsBlockScope[], index: number): JsBlockScope {
-  let best = scopes[0];
-  for (const scope of scopes) {
-    if (scope.start <= index && index < scope.end && (scope.id === 0 || scope.start >= best.start)) best = scope;
-  }
-  return best;
-}
-
-/** Resolve the nearest visible `const/let/var` object declaration for `name` at `index`. */
-function resolveJsOptionDeclaration(
-  declarations: ReadonlyMap<string, readonly JsOptionDeclaration[]>,
-  scopes: readonly JsBlockScope[],
-  name: string,
-  index: number,
-): JsOptionDeclaration | null {
-  let scope: JsBlockScope | null = jsScopeAt(scopes, index);
-  while (scope !== null) {
-    const candidates = declarations.get(`${scope.id}\0${name}`);
-    if (candidates !== undefined) {
-      let found: JsOptionDeclaration | null = null;
-      for (const declaration of candidates) {
-        if (declaration.index >= index) break;
-        found = declaration;
+    const token = match[0];
+    if (token === '(') {
+      parens.push({ index: match.index, control: /^(?:if|for|while|switch|catch|with)$/.test(previous) });
+    } else if (token === ')') {
+      const open = parens.pop();
+      params = open && !open.control ? open.index : -1;
+    } else if (token === '{') {
+      const arrow = previous === '=>';
+      const hasParams = (previous === ')' || (arrow && beforePrevious === ')')) && params >= 0;
+      scope = { parent: scope, isFunction: arrow || hasParams, bindings: new Map() };
+      changes.push({ index: match.index, scope });
+      if (scope.isFunction) {
+        const args = hasParams ? splitCallArguments(text, params) : [beforePrevious];
+        let start = params + 1;
+        for (const arg of args ?? []) {
+          const name = /^(?:\.\.\.)?([A-Za-z_$][\w$]*)/.exec(arg.trimStart())?.[1];
+          if (name) {
+            scope.bindings.set(name, { local: true, writes: [] });
+            // A parameter default belongs to the function, even though its
+            // assignment appears before the opening brace.
+            if (hasParams && arg.includes('=')) parameterScopes.set(start + arg.indexOf(name), scope);
+          }
+          start += arg.length + 1;
+        }
       }
-      if (found !== null) return found;
+    } else if (token === '}' && scope.parent !== null) {
+      scope = scope.parent;
+      changes.push({ index: match.index, scope });
     }
-    scope = scope.parentId === null ? null : scopes[scope.parentId];
+    beforePrevious = previous;
+    previous = token;
   }
-  return null;
+  return { changes, parameterScopes };
 }
 
-/** Count POST/PUT/PATCH method options bound to an actual request call, resolving options at each call site. */
+/** Locate a write's binding without letting a nested function mutate a sibling's view. */
+function jsWriteScope(scope: JsScope, kind: string | undefined, name: string): JsScope {
+  if (kind === 'const' || kind === 'let') return scope;
+  while (scope.parent !== null && !scope.isFunction) {
+    if (kind === undefined && scope.bindings.has(name)) break;
+    scope = scope.parent;
+  }
+  return scope;
+}
+
+/** Index declarations and replacements, then resolve spreads at the point of the copy. */
+function jsRequestMethods(text: string, strings: readonly StringSpan[]): (name: string, index: number) => boolean | null {
+  const { changes, parameterScopes } = jsScopeChanges(text, strings);
+  const scopeAt = (index: number): JsScope => latestAt(changes, index)?.scope ?? changes[0].scope;
+  const writes = /(?<![\w$.])(?:(const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*=(?![=>])\s*/g;
+  for (const match of text.matchAll(writes)) {
+    if (isInsideString(match.index, strings)) continue;
+    const [, kind, name] = match;
+    const scope = parameterScopes.get(match.index) ?? jsWriteScope(scopeAt(match.index), kind, name);
+    const rhs = match.index + match[0].length;
+    const binding = scope.bindings.get(name) ?? { local: false, writes: [] };
+    binding.local ||= kind !== undefined;
+    binding.writes.push({ index: match.index, objectStart: text[rhs] === '{' ? rhs : null });
+    scope.bindings.set(name, binding);
+  }
+
+  const cache = new Map<number, boolean | null>();
+  const methodOfNameAt = (name: string, index: number): boolean | null => {
+    let captured = false;
+    let scope: JsScope | null = scopeAt(index);
+    while (scope !== null) {
+      const binding = scope.bindings.get(name);
+      // A closure can run after a later enclosing initializer. Within a
+      // single execution scope only earlier writes can supply the options.
+      let write = binding && latestAt(binding.writes, index - 1);
+      if (!write && captured && binding?.local) write = binding.writes[0];
+      if (write) {
+        if (write.objectStart === null) return null;
+        const cached = cache.get(write.index);
+        if (cached !== undefined) return cached;
+        const end = jsObjectLiteralEnd(text, write.objectStart);
+        if (end === null) return null;
+        cache.set(write.index, null); // break cycles between captured spreads
+        const value = jsObjectMethodValue(text.slice(write.objectStart, end + 1), (spread) =>
+          methodOfNameAt(spread, write.index),
+        );
+        cache.set(write.index, value);
+        return value;
+      }
+      // Parameters and declarations shadow outer names. A later assignment
+      // to an outer variable does not hide the value before the assignment.
+      if (binding?.local) return null;
+      captured ||= scope.isFunction;
+      scope = scope.parent;
+    }
+    return null;
+  };
+  return methodOfNameAt;
+}
+
+/** Count POST/PUT/PATCH method options bound to an actual request call. */
 function countMethodPostRequests(text: string, limit: number, strings: readonly StringSpan[] = []): number {
   let count = 0;
-  const scopes = jsBlockScopes(text, strings);
-  const declarations = new Map<string, JsOptionDeclaration[]>();
-  for (const match of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\{/g)) {
-    if (strings.length > 0 && isInsideString(match.index, strings)) continue;
-    const openBrace = match.index + match[0].length - 1;
-    const end = jsObjectLiteralEnd(text, openBrace);
-    if (end === null) continue;
-    const declaration: JsOptionDeclaration = {
-      name: match[1],
-      index: match.index,
-      scopeId: jsScopeAt(scopes, match.index).id,
-      objectText: text.slice(openBrace, end + 1),
-    };
-    const key = `${declaration.scopeId}\0${declaration.name}`;
-    const bucket = declarations.get(key);
-    if (bucket === undefined) declarations.set(key, [declaration]);
-    else bucket.push(declaration);
-  }
-  const methodCache = new Map<number, boolean | null>();
-  const evaluating = new Set<number>();
-  const methodOfDeclaration = (declaration: JsOptionDeclaration): boolean | null => {
-    const cached = methodCache.get(declaration.index);
-    if (cached !== undefined) return cached;
-    if (evaluating.has(declaration.index)) return null;
-    evaluating.add(declaration.index);
-    const method = jsObjectMethodValue(declaration.objectText, (name) =>
-      methodOfNameAt(name, declaration.index),
-    );
-    evaluating.delete(declaration.index);
-    methodCache.set(declaration.index, method);
-    return method;
-  };
+  // Defer indexing until a request actually needs an identifier resolved.
+  let resolve: ReturnType<typeof jsRequestMethods> | undefined;
   const methodOfNameAt = (name: string, index: number): boolean | null => {
-    const declaration = resolveJsOptionDeclaration(declarations, scopes, name, index);
-    return declaration === null ? null : methodOfDeclaration(declaration);
+    resolve ??= jsRequestMethods(text, strings);
+    return resolve(name, index);
   };
   const callPatterns: readonly RegExp[] = [
     /\b(?:fetch|axios|got|ky|superagent|request|http|https)\s*(?:\.\s*\w+)?\s*\(/g,
@@ -2573,8 +2621,7 @@ function pythonDefScopes(code: string, strings: readonly StringSpan[]): PythonDe
     offset += line.length + 1;
   }
   interface DefEvent {
-    lineIndex: number;
-    headerEndLine: number;
+    bodyStart: number;
     indent: number;
     header: string;
   }
@@ -2590,8 +2637,7 @@ function pythonDefScopes(code: string, strings: readonly StringSpan[]): PythonDe
     while (headerEndLine + 1 < starts.length && starts[headerEndLine + 1] <= colon) headerEndLine += 1;
     for (let line = lineIndex + 1; line <= headerEndLine; line += 1) continuation[line] = 1;
     eventsByLine.set(lineIndex, {
-      lineIndex,
-      headerEndLine,
+      bodyStart: colon + 1,
       indent: match[1].replace(/\t/g, '    ').length,
       header: code.slice(starts[lineIndex], colon + 1),
     });
@@ -2620,7 +2666,8 @@ function pythonDefScopes(code: string, strings: readonly StringSpan[]): PythonDe
     if (event !== undefined) {
       open.push({
         id: nextId,
-        start: starts[lineIndex],
+        // Defaults and annotations run in the enclosing scope.
+        start: event.bodyStart,
         end: code.length,
         indent: event.indent,
         header: event.header,
@@ -2702,7 +2749,12 @@ function pythonParameterNames(scope: PythonDefScope): string[] {
 
 /** Join a literal Python Path constructor with literal `/` segments, or null when the RHS is computed. */
 function pythonPathAssignmentSpecifier(rhs: string): string | null {
-  const trimmed = rhs.trim();
+  // Only accept grouping around the entire literal expression. Any
+  // unmatched closing parenthesis or computed suffix fails the grammar below.
+  let trimmed = rhs.trim();
+  while (trimmed.startsWith('(') && trimmed.endsWith(')')) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
   const constructor = /^(?:pathlib\s*\.\s*)?Path\s*\(\s*(['"])([^'"]+)\1\s*\)/.exec(trimmed);
   if (constructor === null) return null;
   let joined = constructor[2];
@@ -2738,13 +2790,17 @@ function collectPythonPathBindings(
   let atStatementStart = true;
   let cursor = 0;
   let spanIndex = 0;
-  let pending: { variable: string; rhsStart: number; scope: { id: number; start: number; end: number } } | null = null;
-  const assignmentPattern = /[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::[ \t]*[^=\n]+)?[ \t]*=(?!=)/y;
+  let pending: { variables: string[]; rhsStart: number; scope: { id: number; start: number; end: number } } | null = null;
+  // A bare suite keyword followed by ":" is never an annotated target.
+  const assignmentPattern = /(?!(?:try|else|finally|except)\b)([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::[ \t]*[^=\n]+)?[ \t]*=(?!=)/y;
+  const chainedTarget = /[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*=(?!=)/y;
   const finalize = (statementEnd: number): void => {
     if (pending === null) return;
-    const { variable, rhsStart, scope } = pending;
+    const { variables, rhsStart, scope } = pending;
     const specifier = pythonPathAssignmentSpecifier(code.slice(rhsStart, statementEnd));
-    entries.push({ variable, specifier, index: statementEnd, after: statementEnd, scope });
+    for (const variable of variables) {
+      entries.push({ variable, specifier, index: statementEnd, after: statementEnd, scope });
+    }
     pending = null;
   };
   while (cursor < code.length) {
@@ -2797,10 +2853,17 @@ function collectPythonPathBindings(
       assignmentPattern.lastIndex = cursor;
       const match = assignmentPattern.exec(code);
       if (match !== null) {
-        const lead = /^[ \t]*/.exec(match[0])?.[0].length ?? 0;
-        const variableStart = cursor + lead;
-        const rhsStart = cursor + match[0].length;
-        pending = { variable: match[1], rhsStart, scope: pythonScopeAt(scopes, variableStart) };
+        const variables = [match[1]];
+        let rhsStart = assignmentPattern.lastIndex;
+        // All simple targets share one RHS, which still sees their old values.
+        chainedTarget.lastIndex = rhsStart;
+        let target = chainedTarget.exec(code);
+        while (target !== null) {
+          variables.push(target[1]);
+          rhsStart = chainedTarget.lastIndex;
+          target = chainedTarget.exec(code);
+        }
+        pending = { variables, rhsStart, scope: pythonScopeAt(scopes, cursor) };
         atStatementStart = false;
         cursor = rhsStart;
         continue;
@@ -2815,7 +2878,7 @@ function collectPythonPathBindings(
       entries.push({
         variable: name,
         specifier: null,
-        index: scope.start,
+        index: scope.start - 1,
         after: scope.start,
         scope: { id: scope.id, start: scope.start, end: scope.end },
       });

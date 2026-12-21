@@ -1,8 +1,27 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SkillPackageErrorCode } from '@knowledge/contracts/ai/skills';
+
+/**
+ * Counts JSDOM constructions so a case can prove the bounded pre-parse pass
+ * rejects an over-limit body before any document is built, not only through
+ * the exact post-DOM walk.
+ */
+const jsdomCalls = vi.hoisted(() => ({ count: 0 }));
+vi.mock('jsdom', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('jsdom')>();
+  return {
+    ...actual,
+    JSDOM: class extends actual.JSDOM {
+      constructor(...args: ConstructorParameters<typeof actual.JSDOM>) {
+        jsdomCalls.count += 1;
+        super(...args);
+      }
+    },
+  };
+});
 import {
   exceedsListingNodeLimit,
   SKILLS_HUB_DEFAULT_ORIGIN,
@@ -842,6 +861,49 @@ describe('parseSkillsHubListing', () => {
     expect(listing.companionPaths).toEqual(['references/linked-guide.md']);
   });
 
+  it('does not count markup inside a foreign-content CDATA section as elements', () => {
+    const base = readHubFixture('multi-skill-repo.html');
+    const injected = base.replace(
+      '</body>',
+      `<svg><![CDATA[${'<b></b>'.repeat(25_000)}]]></svg></body>`,
+    );
+    expect(exceedsListingNodeLimit(injected, 20_000)).toBe(false);
+    expectSuccess(parseSkillsHubListing({ html: injected, listingUrl: MULTI_LISTING_URL }));
+  });
+
+  it('models tree-builder-created p and table nodes and skips jsdom for an over-limit body', () => {
+    const pDiv = '<p><div></p>'.repeat(10_000);
+    const table = '<table><td>'.repeat(10_000);
+    expect(exceedsListingNodeLimit(pDiv, 20_000)).toBe(true);
+    expect(exceedsListingNodeLimit(table, 20_000)).toBe(true);
+
+    jsdomCalls.count = 0;
+    expectFailure(
+      parseSkillsHubListing({ html: pDiv, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 20_000 }),
+      'limit-exceeded',
+      'too-many-nodes',
+    );
+    expectFailure(
+      parseSkillsHubListing({ html: table, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 20_000 }),
+      'limit-exceeded',
+      'too-many-nodes',
+    );
+    for (const prefix of ['<!-->', '<!--->', '<!foo "']) {
+      const html = `${prefix}${'<b></b>'.repeat(100_000)}`;
+      expect(exceedsListingNodeLimit(html, 64)).toBe(true);
+      expectFailure(
+        parseSkillsHubListing({ html, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 64 }),
+        'limit-exceeded',
+        'too-many-nodes',
+      );
+    }
+    expect(jsdomCalls.count).toBe(0);
+
+    jsdomCalls.count = 0;
+    expectSuccess(parseSkillsHubListing({ html: readHubFixture('multi-skill-repo.html'), listingUrl: MULTI_LISTING_URL }));
+    expect(jsdomCalls.count).toBe(1);
+  });
+
   it('returns source-malformed when the listing softwareVersion is not a well-formed single path segment', () => {
     for (const version of ['', String.fromCharCode(0xd800), '..', '1.0.0/2', '1.0.0\\2', '1.0.0 beta']) {
       const html = readHubFixture('standalone-skill.html').replace(
@@ -1209,6 +1271,44 @@ describe('resolveSkillsHubSkill for a standalone SKILL.md', () => {
       expect(api.requests).toHaveLength(1);
       expectSafeRequests(api, ['skills-hub.ai']);
     }
+  });
+
+  it('extracts companion paths from a punctuation-heavy manifest body in linear time', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const content = `---\nname: release-notes\ndescription: Punctuation-heavy body.\n---\n\n${'['.repeat(200_000)}`;
+    expect(Buffer.byteLength(content, 'utf8')).toBeLessThan(262_144);
+    const api = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+        if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+        return undefined;
+      },
+    });
+    const started = performance.now();
+    const value = expectSuccess(await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)));
+
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(value.status).toBe('standalone-preview');
+    expectSafeRequests(api, ['skills-hub.ai']);
+  });
+
+  it('refuses a standalone SKILL.md whose markdown link names a companion as missing-companions', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const content =
+      '---\nname: release-notes\ndescription: Links to a companion file.\n---\n\nRead [the checklist](references/guide.md#top) first.\n';
+    const api = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+        if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+        return undefined;
+      },
+    });
+    const result = await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api));
+
+    expectFailure(result, 'invalid-source', 'missing-companions');
+    expectSafeRequests(api, ['skills-hub.ai']);
+    expect(githubRequests(api)).toHaveLength(0);
+    expect(requestPaths(api)).toEqual([`/skills/${STANDALONE_SLUG}`, permalink]);
   });
 
   it('refuses a listing that declares companion files as missing-companions without any GitHub request', async () => {

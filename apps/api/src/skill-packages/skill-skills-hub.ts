@@ -731,12 +731,78 @@ function readCompanionPaths(instructions: Element): string[] {
  * the same rules as {@link readCompanionPaths}, so a standalone preview whose
  * exact bytes name companion files is refused as `missing-companions` rather
  * than offered as one complete file.
+ *
+ * Deliberately a single linear scan rather than a regex: a manifest can be
+ * 256 KiB of attacker-controlled punctuation (`[[[[…`), and a pattern that
+ * rescans for `]`/`)` from every `[` turns that into quadratic work on the
+ * request path. Each character is visited once and failed searches stop the
+ * corresponding pass.
  */
 function readManifestCompanionPaths(body: string): string[] {
   const paths = new Set<string>();
-  for (const match of body.matchAll(/`([^`\n]+)`/g)) addCompanionPath(paths, match[1] as string);
-  for (const match of body.matchAll(/\[[^\]\n]*\]\(([^)\s]+)[^)]*\)/g)) {
-    addCompanionPath(paths, match[1] as string, true);
+  const length = body.length;
+  let at = 0;
+  let openBracket = -1;
+  let linksDone = false;
+  let codeDone = false;
+  while (at < length) {
+    const ch = body.charAt(at);
+    if (ch === '`') {
+      if (codeDone) {
+        at += 1;
+        continue;
+      }
+      const lineEnd = body.indexOf('\n', at + 1);
+      const nextTick = body.indexOf('`', at + 1);
+      if (nextTick === -1) {
+        codeDone = true;
+        at += 1;
+        continue;
+      }
+      if (lineEnd !== -1 && lineEnd < nextTick) {
+        at += 1;
+        continue;
+      }
+      const code = body.slice(at + 1, nextTick);
+      if (code.length > 0) addCompanionPath(paths, code);
+      at = nextTick + 1;
+      continue;
+    }
+    if (!linksDone && ch === '[') {
+      openBracket = at;
+      at += 1;
+      continue;
+    }
+    if (!linksDone && ch === '\n') {
+      openBracket = -1;
+      at += 1;
+      continue;
+    }
+    if (!linksDone && ch === ']' && openBracket !== -1) {
+      if (body.charAt(at + 1) === '(') {
+        let destinationEnd = at + 2;
+        while (destinationEnd < length) {
+          const code = body.charCodeAt(destinationEnd);
+          if (code === 0x29 || isHtmlWhitespaceCode(code)) break;
+          destinationEnd += 1;
+        }
+        const destination = body.slice(at + 2, destinationEnd);
+        if (destination.length > 0) addCompanionPath(paths, destination, true);
+        const closingParen = body.indexOf(')', destinationEnd);
+        if (closingParen === -1) {
+          linksDone = true;
+          at += 1;
+          continue;
+        }
+        at = closingParen + 1;
+        openBracket = -1;
+        continue;
+      }
+      openBracket = -1;
+      at += 1;
+      continue;
+    }
+    at += 1;
   }
   return Array.from(paths).sort(compareUtf8);
 }
@@ -792,6 +858,58 @@ const VOID_ELEMENTS: ReadonlySet<string> = new Set([
   'wbr',
 ]);
 
+/** Start tags that close an open p element in button scope (HTML "in body"). */
+const P_CLOSING_START_TAGS: ReadonlySet<string> = new Set([
+  'address',
+  'article',
+  'aside',
+  'blockquote',
+  'button',
+  'center',
+  'dd',
+  'details',
+  'dialog',
+  'dir',
+  'div',
+  'dl',
+  'dt',
+  'fieldset',
+  'figcaption',
+  'figure',
+  'footer',
+  'form',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hgroup',
+  'hr',
+  'li',
+  'listing',
+  'main',
+  'menu',
+  'nav',
+  'ol',
+  'p',
+  'plaintext',
+  'pre',
+  'section',
+  'summary',
+  'table',
+  'ul',
+  'xmp',
+]);
+
+/** Table-closure state for one open table, so implicit tbody/tr/colgroup nodes count. */
+interface TableContext {
+  tbody: boolean;
+  tr: boolean;
+  colgroup: boolean;
+}
+
 function isAsciiAlphaCode(code: number): boolean {
   return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
 }
@@ -825,12 +943,15 @@ function isHtmlMarkupStart(html: string, index: number): boolean {
 /**
  * Bounded HTML node count used before jsdom builds a document: tokenizes the
  * source as the HTML tokenizer does (comments, declarations, start/end tags
- * with quoted attribute values, raw-text elements, text runs) and stops the
- * moment the count passes `maxNodes`. Counts every element, text, comment and
- * doctype node, so a text- or comment-heavy page cannot pass the limit, and
- * returns as soon as the cap is crossed — jsdom never sees an over-limit
- * body. Exported so the spec can prove the pre-parse path itself, rather than
- * only the exact post-DOM walk, rejects an over-limit body.
+ * with quoted attribute values, raw-text elements, text runs) and models the
+ * nodes the tree builder creates or splits along the way — implicit p closure
+ * and stray `</p>`/`</br>`, implicit table `tbody`/`tr`/`colgroup`, void end
+ * tags, template content and foreign-content CDATA text — stopping the moment
+ * the count passes `maxNodes`. Counts every element, text, comment and doctype
+ * node, so a text- or comment-heavy page cannot pass the limit, and returns as
+ * soon as the cap is crossed — jsdom never sees an over-limit body. Exported
+ * so the spec can prove the pre-parse path itself, rather than only the exact
+ * post-DOM walk, rejects an over-limit body.
  */
 export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
   const length = html.length;
@@ -842,7 +963,9 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
   let nodes = 0;
   let mode: 'before-html' | 'before-head' | 'in-document' = 'before-html';
   let textAdjacent = false;
+  let foreignDepth = 0;
   const openTags: string[] = [];
+  const tableContexts: TableContext[] = [];
   const exceeded = (): boolean => {
     nodes += 1;
     return nodes > maxNodes;
@@ -873,6 +996,18 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
     }
     const next = html.charCodeAt(at + 1);
     if (next === 0x21) {
+      if (foreignDepth > 0 && asciiLower(html.slice(at, at + 9)) === '<![cdata[') {
+        // In SVG/MathML content `<![CDATA[…]]>` is a single text node, not a
+        // sequence of HTML elements.
+        const close = html.indexOf(']]>', at + 9);
+        const contentEnd = close === -1 ? length : close;
+        if (contentEnd > at + 9) {
+          textAdjacent = false;
+          if (exceeded()) return true;
+        }
+        at = close === -1 ? length : close + 3;
+        continue;
+      }
       if (html.startsWith('<!--', at)) {
         // `<!-->` and `<!--->` close an empty comment abruptly; otherwise the
         // token runs to the first `-->` or `--!>` (or EOF).
@@ -920,6 +1055,12 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
         const endTag = asciiLower(html.slice(at + 2, nameEnd));
         const matched = openTags.lastIndexOf(endTag);
         if (matched !== -1) {
+          let poppedForeign = 0;
+          for (let index = matched; index < openTags.length; index += 1) {
+            const open = openTags[index];
+            if (open === 'svg' || open === 'math') poppedForeign += 1;
+          }
+          if (poppedForeign > 0) foreignDepth = Math.max(0, foreignDepth - poppedForeign);
           openTags.length = matched;
           // A closed element separates text tokens in the parent; closing
           // body/html keeps the trailing whitespace merge HTML performs there.
@@ -929,6 +1070,19 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
           // as a <br> start tag — both create an element node in the tree.
           textAdjacent = false;
           if (exceeded()) return true;
+        }
+        if (tableContexts.length > 0) {
+          if (endTag === 'table') {
+            tableContexts.pop();
+          } else {
+            const context = tableContexts[tableContexts.length - 1] as TableContext;
+            if (endTag === 'tr') {
+              context.tr = false;
+            } else if (endTag === 'tbody' || endTag === 'thead' || endTag === 'tfoot') {
+              context.tbody = false;
+              context.tr = false;
+            }
+          }
         }
         const gt = html.indexOf('>', at + 3);
         at = gt === -1 ? length : gt + 1;
@@ -953,6 +1107,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
       cursor += 1;
     }
     const tagName = asciiLower(html.slice(nameStart, cursor));
+    let selfClosing = false;
     while (cursor < length) {
       let code = html.charCodeAt(cursor);
       if (isHtmlWhitespaceCode(code)) {
@@ -965,6 +1120,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
       }
       if (code === 0x2f) {
         if (html.charCodeAt(cursor + 1) === 0x3e) {
+          selfClosing = true;
           cursor += 2;
           break;
         }
@@ -1000,16 +1156,57 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
     } else if (mode === 'before-head' && tagName !== 'html') {
       mode = 'in-document';
     }
-    if (!VOID_ELEMENTS.has(tagName)) openTags.push(tagName);
+    if (P_CLOSING_START_TAGS.has(tagName)) {
+      const paragraph = openTags.lastIndexOf('p');
+      if (paragraph !== -1) {
+        openTags.length = paragraph;
+        textAdjacent = false;
+      }
+    }
+    if (tagName === 'table') {
+      tableContexts.push({ tbody: false, tr: false, colgroup: false });
+    } else if (tableContexts.length > 0) {
+      const context = tableContexts[tableContexts.length - 1] as TableContext;
+      if (tagName === 'tbody' || tagName === 'thead' || tagName === 'tfoot') {
+        context.tbody = true;
+        context.tr = false;
+      } else if (tagName === 'tr') {
+        if (!context.tbody) {
+          context.tbody = true;
+          if (exceeded()) return true;
+        }
+        context.tr = true;
+      } else if (tagName === 'td' || tagName === 'th') {
+        if (!context.tbody) {
+          context.tbody = true;
+          if (exceeded()) return true;
+        }
+        if (!context.tr) {
+          context.tr = true;
+          if (exceeded()) return true;
+        }
+      } else if (tagName === 'colgroup') {
+        context.colgroup = true;
+      } else if (tagName === 'col') {
+        if (!context.colgroup) {
+          context.colgroup = true;
+          if (exceeded()) return true;
+        }
+      }
+    }
+    const isForeign = foreignDepth > 0 || tagName === 'svg' || tagName === 'math';
+    const selfClosed = selfClosing && isForeign;
+    if (!VOID_ELEMENTS.has(tagName) && !selfClosed) openTags.push(tagName);
+    if ((tagName === 'svg' || tagName === 'math') && !selfClosed) foreignDepth += 1;
     textAdjacent = false;
     if (exceeded()) return true;
 
-    if (tagName === 'plaintext') {
+    if (tagName === 'plaintext' && !selfClosed) {
       if (at < length && exceeded()) return true;
       at = length;
       continue;
     }
-    if (RAW_TEXT_ELEMENTS.has(tagName)) {
+    if (RAW_TEXT_ELEMENTS.has(tagName) && !selfClosed) {
       const needle = `</${tagName}`;
       const lowerSource = lower();
       let end = -1;

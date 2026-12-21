@@ -29,6 +29,7 @@ import {
   SKILLS_HUB_LISTING_LIMITS,
   parseSkillsHubListing,
   parseSkillsHubLocator,
+  resolveSkillsHubChoice,
   resolveSkillsHubSkill,
   type SkillsHubListing,
   type SkillsHubResolveContext,
@@ -499,6 +500,45 @@ function ambiguousRepo(): { repo: FakeRepo; built: FakeVersion } {
   return { repo, built };
 }
 
+/** Same ambiguous repo, but `skills/beta` is missing one companion file. */
+function ambiguousRepoMissingBeta(relativePath: string): { repo: FakeRepo; built: FakeVersion } {
+  const repo = newFakeRepo();
+  const files: RepoFile[] = [
+    ...fixtureFiles('v1', 'skills/alpha'),
+    ...fixtureFiles('v1', 'skills/beta').filter((file) => file.path !== `skills/beta/${relativePath}`),
+    { path: 'skills/gamma/SKILL.md', bytes: syntheticSkill('unrelated-skill') },
+  ];
+  const built = addVersion(repo, files, `ambiguous-missing-${relativePath}`);
+  repo.refs.set('main', built.commitSha);
+  return { repo, built };
+}
+
+/** Repo with `skills/a` holding a custom SKILL.md body (plus optional extra files) and `skills/b` unrelated. */
+function repoWithSkillMd(skillBody: string, extraFiles: RepoFile[] = []): { repo: FakeRepo; built: FakeVersion } {
+  const repo = newFakeRepo();
+  const files: RepoFile[] = [
+    ...fixtureFiles('v1', 'skills/a').map((file) =>
+      file.path === 'skills/a/SKILL.md' ? { ...file, bytes: utf8(skillBody) } : file,
+    ),
+    ...extraFiles,
+    { path: 'skills/b/SKILL.md', bytes: syntheticSkill('other-skill') },
+    { path: 'skills/b/references/notes.md', bytes: utf8('# Notes\n') },
+  ];
+  const built = addVersion(repo, files, 'custom-skill-md');
+  repo.refs.set('main', built.commitSha);
+  return { repo, built };
+}
+
+/** The release-notes v1 SKILL.md body with one extra Markdown block appended. */
+function skillMdWith(extraMarkdown: string): string {
+  return `${skillMdText('v1')}\n\n${extraMarkdown}\n`;
+}
+
+/** Standalone SKILL.md bytes with the release-notes name/version and an arbitrary body. */
+function standaloneSkillMd(body: string): string {
+  return `---\nname: release-notes\ndescription: Standalone companion test body.\n---\n\n${body}\n`;
+}
+
 function fixtureEntries(version: 'v1' | 'v2'): Map<string, Uint8Array> {
   const map = new Map<string, Uint8Array>();
   for (const descriptor of expected.versions[version].files) {
@@ -570,6 +610,7 @@ describe('parseSkillsHubLocator', () => {
       expectFailure(parseSkillsHubLocator({ slug }), 'invalid-source', 'locator-invalid');
     }
     const badUrls = [
+      'https:/skills-hub.ai:443/a/../skills/release-notes?site=https://example.org/skills/release-notes',
       'https://skills-hub.ai/skills/',
       `https://skills-hub.ai/skills/${MULTI_SLUG}/changelog`,
       'https://skills-hub.ai/skills/../skills/x',
@@ -627,6 +668,10 @@ describe('parseSkillsHubLocator', () => {
       { listingUrl: 'npx @skills-hub-ai/cli install alirezarezvani-release-notes' },
       { listingUrl: 'https://skills-hub.ai?next=/skills/release-notes' },
       { listingUrl: 'https://skills-hub.ai#foo/skills/release-notes' },
+      {
+        listingUrl:
+          'https:/skills-hub.ai:443/a/../skills/release-notes?site=https://example.org/skills/release-notes',
+      },
       { listingUrl: MULTI_LISTING_URL, slug: 'another-skill' },
     ];
     for (const input of inputs) {
@@ -695,6 +740,25 @@ describe('parseSkillsHubListing', () => {
       'invalid-source',
       'listing-layout-changed',
     );
+  });
+
+  it('refuses conflicting matching JSON-LD records in either order and dedupes identical ones', () => {
+    const base = readHubFixture('multi-skill-repo.html');
+    const marker = '<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"release-notes"';
+    const start = base.indexOf(marker);
+    const end = base.indexOf('</script>', start) + '</script>'.length;
+    const record = base.slice(start, end);
+    const identical = base.replace(record, `${record}${record}`);
+    expectSuccess(parseSkillsHubListing({ html: identical, listingUrl: MULTI_LISTING_URL }));
+    const conflict = record
+      .replace('"name":"release-notes"', '"name":"other-skill"')
+      .replace('"softwareVersion":"1.4.2"', '"softwareVersion":"6.0.0"');
+    for (const html of [
+      base.replace(record, `${conflict}${record}`),
+      base.replace(record, `${record}${conflict}`),
+    ]) {
+      expectFailure(parseSkillsHubListing({ html, listingUrl: MULTI_LISTING_URL }), 'invalid-source', 'listing-layout-changed');
+    }
   });
 
   it('refuses a listing whose source link leaves github.com as source-unsupported', () => {
@@ -831,11 +895,34 @@ describe('parseSkillsHubListing', () => {
       ['<p><td></p>', 8],
       ['<p><caption></p>', 8],
       ['<p><html></p>', 8],
+      ['<p><b>x</p>y</b>', 28],
+      ['<table><colgroup><col></colgroup><col></table>', 28],
     ] as const) {
       const html = unit.repeat(5);
       expect(exceedsListingNodeLimit(html, expected - 1)).toBe(true);
       expect(exceedsListingNodeLimit(html, expected)).toBe(false);
     }
+  });
+
+  it('counts reconstructed formatting elements and closed colgroup state before jsdom construction', () => {
+    jsdomCalls.count = 0;
+    for (const unit of ['<p><b>x</p>y</b>', '<table><colgroup><col></colgroup><col></table>']) {
+      const html = unit.repeat(12);
+      expect(exceedsListingNodeLimit(html, 51)).toBe(true);
+      expectFailure(
+        parseSkillsHubListing({ html, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 51 }),
+        'limit-exceeded',
+        'too-many-nodes',
+      );
+    }
+    expect(jsdomCalls.count).toBe(0);
+  });
+
+  it('scans many ordinary HTML comments in linear time', () => {
+    const body = `<html><head></head><body>${'<!-- ordinary comment -->'.repeat(4000)}</body></html>`;
+    const started = performance.now();
+    expect(exceedsListingNodeLimit(body, 20_000)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(150);
   });
 
   it('scopes the source lookup to the listing details, dedupes identical links and rejects distinct ones', () => {
@@ -1077,6 +1164,29 @@ describe('resolveSkillsHubSkill from a GitHub source', () => {
     }
   });
 
+  it('applies the listing companion completeness check to a chosen folder at the pinned sha', async () => {
+    const { repo, built } = ambiguousRepoMissingBeta('scripts/format.py');
+    const api = createApi({ repo, hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html') });
+    const value = expectSuccess(await resolveSkillsHubSkill({ slug: MULTI_SLUG }, fixContext(api)));
+
+    expect(value.status).toBe('choices');
+    if (value.status !== 'choices') return;
+    expect(value.companionPaths).toEqual(['references/release-checklist.md', 'scripts/format.py']);
+    const picked = createApi({ repo });
+    const alpha = expectSuccess(await resolveSkillsHubChoice(value, 'skills/alpha', fixContext(picked)));
+    expect(alpha.status).toBe('resolved');
+    expect(alpha.path).toBe('skills/alpha');
+    expect(alpha.sha).toBe(built.commitSha);
+    expectSafeRequests(picked, ['api.github.com']);
+    const beta = await resolveSkillsHubChoice(value, 'skills/beta', fixContext(picked));
+    expectFailure(beta, 'invalid-source', 'missing-companions');
+    expectSafeRequests(picked, ['api.github.com']);
+    expect(requestPaths(picked)).not.toContain(`${REPO_API_PREFIX}/commits/main`);
+    const invalid = await resolveSkillsHubChoice(value, 'skills/missing', fixContext(picked));
+    expectFailure(invalid, 'invalid-source', 'skill-not-found');
+    expect(requestPaths(picked).every((path) => !path.includes('skills/missing'))).toBe(true);
+  });
+
   it('refuses an absent or typo name in a bare-repository source as skill-not-found', async () => {
     const { repo } = multiSkillRepo();
     const html = readHubFixture('multi-skill-repo.html').replace(
@@ -1184,6 +1294,58 @@ describe('resolveSkillsHubSkill from a GitHub source', () => {
       expectFailure(result, 'invalid-source', 'missing-companions');
       expectSafeRequests(api, ['skills-hub.ai', 'api.github.com']);
     }
+  });
+
+  it('normalizes relative link destinations and percent-decoded link paths against the fetched manifest', async () => {
+    const missingRepo = repoWithSkillMd(skillMdWith('Read [the guide](./references/absent.md) first.'));
+    const missingApi = createApi({
+      repo: missingRepo.repo,
+      hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html'),
+    });
+    const missingResult = await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(missingApi));
+    expectFailure(missingResult, 'invalid-source', 'missing-companions');
+
+    const presentRepo = repoWithSkillMd(skillMdWith('Read [the guide](references/guide%20v1.md) first.'), [
+      { path: 'skills/a/references/guide v1.md', bytes: utf8('# Guide\n') },
+    ]);
+    const presentApi = createApi({
+      repo: presentRepo.repo,
+      hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html'),
+    });
+    const presentResult = expectSuccess(await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(presentApi)));
+    expect(presentResult.status).toBe('resolved');
+
+    const nestedRepo = repoWithSkillMd(skillMdWith('Read [the guide](references/guide(v1).md) first.'), [
+      { path: 'skills/a/references/guide(v1).md', bytes: utf8('# Guide\n') },
+    ]);
+    const nestedApi = createApi({
+      repo: nestedRepo.repo,
+      hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html'),
+    });
+    const nestedResult = expectSuccess(await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(nestedApi)));
+    expect(nestedResult.status).toBe('resolved');
+  });
+
+  it('recognizes companion script paths in run commands and redirects for missing files', async () => {
+    const missingRepo = repoWithSkillMd(skillMdWith('Run `python3 scripts/build.py` to build.'));
+    const missingApi = createApi({
+      repo: missingRepo.repo,
+      hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html'),
+    });
+    expectFailure(
+      await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(missingApi)),
+      'invalid-source',
+      'missing-companions',
+    );
+    const presentRepo = repoWithSkillMd(skillMdWith('Run `python3 scripts/build.py` to build.'), [
+      { path: 'skills/a/scripts/build.py', bytes: utf8('print("ok")\n'), executable: true },
+    ]);
+    const presentApi = createApi({
+      repo: presentRepo.repo,
+      hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html'),
+    });
+    const present = expectSuccess(await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(presentApi)));
+    expect(present.status).toBe('resolved');
   });
 
   it('refuses conflicting source links before any GitHub request', async () => {
@@ -1429,6 +1591,94 @@ describe('resolveSkillsHubSkill for a standalone SKILL.md', () => {
 
     expect(value.status).toBe('standalone-preview');
     expectSafeRequests(api, ['skills-hub.ai']);
+  });
+
+  it('normalizes relative links and extracts command arguments from standalone SKILL.md bodies', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    for (const body of [
+      'Read [the guide](./references/absent.md) first.',
+      'Run `python3 scripts/build.py` to build.',
+      '[guide][guide-1]\n\n[guide-1]: references/absent.md',
+      'See [the guide](<references/angle.md>).',
+      'See [the guide](references/guide(v1).md).',
+    ]) {
+      const content = standaloneSkillMd(body);
+      const api = createApi({
+        hub: (url) => {
+          if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+          if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+          return undefined;
+        },
+      });
+      expectFailure(
+        await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)),
+        'invalid-source',
+        'missing-companions',
+      );
+      expectSafeRequests(api, ['skills-hub.ai']);
+    }
+  });
+
+  it('ignores link examples inside fenced code blocks in a standalone SKILL.md', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const content = standaloneSkillMd('```md\nSee [the guide](references/fenced.md).\n```\n\nKeep it short.');
+    const api = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+        if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+        return undefined;
+      },
+    });
+    const value = expectSuccess(await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)));
+
+    expect(value.status).toBe('standalone-preview');
+    expectSafeRequests(api, ['skills-hub.ai']);
+  });
+
+  it('uses link destinations rather than external labels and skips nested code labels', () => {
+    const base = readHubFixture('standalone-skill.html');
+    const paragraph =
+      '<p>Write release notes from a merged change list; run with <code>--dry-run</code> to preview.</p>';
+    for (const replacement of [
+      '<p><a href="https://example.org/docs">references/guide.md</a></p>',
+      '<p><a href="https://example.org/docs"><code>references/guide.md</code></a></p>',
+      '<p><a href="https://example.org/docs"><code>python3 scripts/build.py</code></a></p>',
+    ]) {
+      const listing = expectSuccess(
+        parseSkillsHubListing({ html: base.replace(paragraph, replacement), listingUrl: STANDALONE_LISTING_URL }),
+      );
+      expect(listing.companionPaths).toEqual([]);
+    }
+    const local = expectSuccess(
+      parseSkillsHubListing({
+        html: base.replace(paragraph, '<p><a href="references/guide.md">references/guide.md</a></p>'),
+        listingUrl: STANDALONE_LISTING_URL,
+      }),
+    );
+    expect(local.companionPaths).toEqual(['references/guide.md']);
+    const relative = expectSuccess(
+      parseSkillsHubListing({
+        html: base.replace(paragraph, '<p><a href="./references/absent.md">the guide</a></p>'),
+        listingUrl: STANDALONE_LISTING_URL,
+      }),
+    );
+    expect(relative.companionPaths).toEqual(['references/absent.md']);
+  });
+
+  it('extracts companion script paths from run commands rendered in the listing body', async () => {
+    const paragraph =
+      '<p>Write release notes from a merged change list; run with <code>--dry-run</code> to preview.</p>';
+    const html = readHubFixture('standalone-skill.html').replace(
+      paragraph,
+      '<p>Run <code>python3 scripts/build.py</code> to build.</p>',
+    );
+    const listing = expectSuccess(parseSkillsHubListing({ html, listingUrl: STANDALONE_LISTING_URL }));
+    expect(listing.companionPaths).toEqual(['scripts/build.py']);
+    const api = createApi({ hub: listingRoute(`/skills/${STANDALONE_SLUG}`, html) });
+    const result = await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api));
+
+    expectFailure(result, 'invalid-source', 'missing-companions');
+    expect(requestPaths(api)).toEqual([`/skills/${STANDALONE_SLUG}`]);
   });
 
   it('refuses a listing that declares companion files as missing-companions without any GitHub request', async () => {

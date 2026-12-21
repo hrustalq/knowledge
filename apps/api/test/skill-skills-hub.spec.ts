@@ -352,7 +352,7 @@ function createApi(options: { repo?: FakeRepo; hub?: HubRoute } = {}): FakeApi {
   return { repo: options.repo, requests, fetchImpl };
 }
 
-const LISTING_ACCEPT = 'text/html, application/xhtml+xml';
+const LISTING_ACCEPT = 'text/html';
 const JSON_ACCEPT = 'application/json';
 
 /**
@@ -652,7 +652,12 @@ describe('parseSkillsHubListing', () => {
   });
 
   it('refuses a listing whose source link leaves github.com as source-unsupported', () => {
-    for (const href of ['https://gitlab.com/acme/skills', 'https://github.com.evil.com/acme/skills', 'javascript:alert(1)']) {
+    for (const href of [
+      'https://gitlab.com/acme/skills',
+      'https://www.github.com/acme/skills',
+      'https://github.com.evil.com/acme/skills',
+      'javascript:alert(1)',
+    ]) {
       const html = readHubFixture('multi-skill-repo.html').replace(
         'href="https://github.com/acme/skills"',
         `href="${href}"`,
@@ -997,6 +1002,7 @@ describe('resolveSkillsHubSkill for a standalone SKILL.md', () => {
     const result = await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api));
 
     expectFailure(result, 'invalid-source', 'missing-source');
+    expectSafeRequests(api, ['skills-hub.ai']);
     expect(githubRequests(api)).toHaveLength(0);
   });
 });
@@ -1132,6 +1138,8 @@ describe('resolveSkillsHubSkill listing transport', () => {
       { fetchImpl: networkFetch, now: () => CLOCK },
     );
     expectFailure(failed, 'invalid-source', 'source-unavailable');
+    expectSafeRequests({ requests, fetchImpl: networkFetch }, ['skills-hub.ai']);
+    expect(requests).toHaveLength(1);
 
     const api = createApi({
       hub: (url) => {

@@ -23,7 +23,7 @@
 //     `<code>` spans (`scripts/design_token_generator.py`,
 //     `references/component-architecture.md`, …);
 //   * a "Download SKILL.md" control in `ul.sp-install-more` whose handler calls
-//     the same-host, anonymously readable, documented JSON endpoint
+//     the same-host, publicly readable, documented JSON endpoint
 //     `GET /api/v1/skills/<slug>/versions/<version>/files/SKILL.md` →
 //     `{ relativePath: 'SKILL.md', content: '---\nname: …' }` (the exact file,
 //     frontmatter included; 404 when the version has no file tree). That is
@@ -105,7 +105,7 @@ export const SKILLS_HUB_LISTING_LIMITS: SkillsHubListingLimits = {
 };
 
 /** Fixed anonymous headers; the listing fetch never carries a credential. */
-export const SKILLS_HUB_LISTING_ACCEPT = 'text/html, application/xhtml+xml';
+export const SKILLS_HUB_LISTING_ACCEPT = 'text/html';
 export const SKILLS_HUB_JSON_ACCEPT = 'application/json';
 export const SKILLS_HUB_USER_AGENT = 'knowledge-skill-source';
 
@@ -604,7 +604,7 @@ function readSourceUrl(document: Document, listingUrl: string): GitHubSkillSourc
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     return failure('invalid-source', 'source-unsupported');
   }
-  if (url.hostname !== 'github.com' && url.hostname !== 'www.github.com') {
+  if (url.hostname !== 'github.com') {
     return failure('invalid-source', 'source-unsupported');
   }
   if (url.username !== '' || url.password !== '' || url.port !== '') {

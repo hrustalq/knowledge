@@ -527,6 +527,14 @@ describe('parseSkillsShLocator', () => {
     expect(parsed.listingUrl).toBe(withQueryAndHash);
     expect(parsed.skill).toBe('release-notes');
 
+    const withTrailingSlash = `https://skills.sh/${SLUG}/release-notes/`;
+    expect(expectLocator({ listingUrl: withTrailingSlash })).toEqual({
+      listingUrl: withTrailingSlash,
+      owner: OWNER,
+      repo: REPO,
+      skill: 'release-notes',
+    });
+
     // WHATWG treats a backslash as a path separator for https, so the aligned raw path is the same three segments.
     const withBackslashPath = 'https://skills.sh\\acme\\skills\\release-notes';
     expect(expectLocator({ listingUrl: withBackslashPath })).toEqual({
@@ -628,6 +636,8 @@ describe('parseSkillsShLocator', () => {
       'https://skills-sh.ai/acme/skills/release-notes',
       'https://skills.sh.evil.com.acme/skills/release-notes',
       'ftp://skills.sh/acme/skills/release-notes',
+      // Userinfo naming the allowed host does not turn the actual host into the listing host.
+      ['https://skills.sh', '@evil.com/acme/skills/release-notes'].join(''),
     ];
     for (const listingUrl of hostCases) {
       expectFailure(parseSkillsShLocator({ listingUrl }), 'invalid-source', 'host-not-allowed');

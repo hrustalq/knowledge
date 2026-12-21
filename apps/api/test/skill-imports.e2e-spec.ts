@@ -695,8 +695,11 @@ describe('manual skill imports (e2e, #1908)', () => {
     expect(modeVersion.manifest).toEqual(expectedV1);
     expect(modeStaged.installationId).toBe(folder.installationId);
     expect(await prisma.skillPackageVersion.count({ where: { installationId: folder.installationId } })).toBe(2);
-    // The reused installation keeps its role assignment.
-    expect((await prisma.skillInstallation.findUniqueOrThrow({ where: { id: folder.installationId } })).taskRoles).toEqual(['documentation']);
+    // The reused installation keeps its role assignment and stays disabled with no activation event.
+    const modeInstallation = await prisma.skillInstallation.findUniqueOrThrow({ where: { id: folder.installationId } });
+    expect(modeInstallation).toMatchObject({ enabled: false, activeVersionId: null, activatedAt: null });
+    expect(modeInstallation.taskRoles).toEqual(['documentation']);
+    expect(await prisma.skillActivationEvent.count({ where: { installationId: folder.installationId } })).toBe(0);
     // The digest the equivalent trees share is exactly the tree manifest's own digest.
     expect(skillTreeDigest(folderVersion.manifest as unknown as SkillFileDescriptor[])).toBe(V1_NONEXEC_DIGEST);
   });
@@ -739,6 +742,8 @@ describe('manual skill imports (e2e, #1908)', () => {
     expect(missing.status).toBe(404);
     expect(missing.body).toMatchObject({ statusCode: 404, message: message('notFound') });
 
+    const versionsBeforeForeign = await prisma.skillPackageVersion.count();
+    storage.resetCounts();
     const foreign = await http()
       .post(`/v1/skills/imports/${reserved.importId}/finalize`)
       .set(as(other))
@@ -760,6 +765,8 @@ describe('manual skill imports (e2e, #1908)', () => {
       createdBy: admin.id,
     });
     expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'foreign-handle-skill' } })).toBe(0);
+    expect(await prisma.skillPackageVersion.count()).toBe(versionsBeforeForeign);
+    expect(storage.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
   });
 
   it('refuses a caller without manage authority at reserve and re-checks it at finalize after a demotion', async () => {

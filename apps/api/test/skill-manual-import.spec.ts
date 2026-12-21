@@ -116,6 +116,7 @@ interface JobRow {
   status: string;
   errorCode: string | null;
   stagingRecheckAfter: Date | null;
+  stagingRecheckCount: number;
   manualImport: unknown;
   createdBy: string | null;
   expiresAt: Date | null;
@@ -255,6 +256,7 @@ class FakePrisma {
         status: data.status ?? 'pending-upload',
         errorCode: data.errorCode ?? null,
         stagingRecheckAfter: data.stagingRecheckAfter ?? null,
+        stagingRecheckCount: data.stagingRecheckCount ?? 0,
         manualImport: data.manualImport ?? null,
         createdBy: data.createdBy ?? null,
         expiresAt: data.expiresAt ?? null,
@@ -787,6 +789,7 @@ function seedJob(db: FakePrisma, overrides: Partial<JobRow> = {}): JobRow {
     status: 'pending-upload',
     errorCode: null,
     stagingRecheckAfter: null,
+    stagingRecheckCount: 0,
     manualImport: {
       form: 'folder',
       taskRoles: ['documentation'],
@@ -1790,7 +1793,7 @@ describe('reserveManualImport', () => {
     expect(bucket.keys()).toEqual([]);
   });
 
-  it('re-purges a late staging write on the delayed recheck without touching version objects', async () => {
+  it('keeps re-purging late staging writes after each delayed pass without touching version objects', async () => {
     const { db, bucket } = rig();
     const job = seedJob(db, {
       status: 'pending-upload',
@@ -1816,6 +1819,7 @@ describe('reserveManualImport', () => {
       status: 'cancelled',
       errorCode: SKILL_STAGING_EXPIRED,
       stagingRecheckAfter: new Date(now.getTime() + SKILL_STAGING_RECHECK_DELAY_MS),
+      stagingRecheckCount: 0,
     });
     expect(bucket.keys()).toEqual([versionKey]);
 
@@ -1829,11 +1833,56 @@ describe('reserveManualImport', () => {
     expect(db.jobs.get(job.id)).toMatchObject({
       status: 'cancelled',
       errorCode: SKILL_STAGING_EXPIRED,
-      stagingRecheckAfter: null,
+      stagingRecheckAfter: new Date(later.getTime() + SKILL_STAGING_RECHECK_DELAY_MS),
+      stagingRecheckCount: 1,
     });
     expect(bucket.keys()).toEqual([versionKey]);
     expect(bucket.purges).toEqual([`${stagingPrefix}/`]);
-    expect(await sweeper.runOnce(new Date(later.getTime() + SKILL_STAGING_RECHECK_DELAY_MS))).toBe(0);
+
+    // Another PUT can finish after the delayed pass; eligibility is retained
+    // (the marker advances instead of clearing) and the next pass purges it.
+    await bucket.putObjectBytesVersioned(stagingKey, SKILL_MD, 'text/markdown');
+    expect(bucket.keys()).toContain(stagingKey);
+    const afterDelayed = new Date(later.getTime() + SKILL_STAGING_RECHECK_DELAY_MS);
+    expect(await sweeper.runOnce(afterDelayed)).toBe(1);
+    expect(db.jobs.get(job.id)).toMatchObject({
+      status: 'cancelled',
+      errorCode: SKILL_STAGING_EXPIRED,
+      stagingRecheckCount: 2,
+    });
+    expect(bucket.keys()).toEqual([versionKey]);
+    expect(bucket.purges).toEqual([`${stagingPrefix}/`, `${stagingPrefix}/`]);
+    expect(db.jobs.get(job.id)?.stagingRecheckAfter).not.toBeNull();
+  });
+
+  it('measures the delayed recheck from purge completion rather than sweep start', async () => {
+    vi.useFakeTimers();
+    try {
+      const start = new Date('2026-12-21T12:00:00.000Z');
+      vi.setSystemTime(start);
+      const { db, bucket } = rig();
+      const job = seedJob(db, {
+        status: 'pending-upload',
+        expiresAt: new Date(start.getTime() - 1_000),
+      });
+      const originalPurge = bucket.purgePrefix.bind(bucket);
+      bucket.purgePrefix = async (prefix) => {
+        await originalPurge(prefix);
+        // The purge itself takes 30 s after the sweep sampled its pass clock.
+        vi.setSystemTime(new Date(start.getTime() + 30_000));
+      };
+      const sweeper = new SkillStagingSweeper(
+        db as unknown as PrismaService,
+        bucket as unknown as StorageService,
+        silentLogger,
+      );
+      expect(await sweeper.runOnce()).toBe(1);
+      expect(db.jobs.get(job.id)?.stagingRecheckAfter).toEqual(
+        new Date(start.getTime() + 30_000 + SKILL_STAGING_RECHECK_DELAY_MS),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

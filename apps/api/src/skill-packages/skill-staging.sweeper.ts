@@ -24,19 +24,51 @@ import { skillStagingPrefix } from './skill-storage.js';
 export const SKILL_STAGING_SWEEP_INTERVAL_MS = 60_000;
 
 /**
- * How long after the first purge a late-write recheck waits: one sweep tick.
- * A PUT that started before the presigned URL expired can complete after the
- * first purge; the next pass re-purges the staging prefix before the recheck
- * marker is cleared (#1908).
+ * Delay before the first late-write recheck after a claim's first purge: one
+ * sweep tick. Later follow-up rechecks stay on this cadence for the first
+ * passes and then back off, repeating daily forever, so cleanup eligibility
+ * is never cleared (#1908, review pass 4).
  */
 export const SKILL_STAGING_RECHECK_DELAY_MS = SKILL_STAGING_SWEEP_INTERVAL_MS;
+
+/**
+ * Follow-up recheck delays indexed by the incremented `stagingRecheckCount`
+ * (1-based): three more one-minute follow-ups after the first delayed pass,
+ * then 5 m, 15 m, 1 h, 6 h and a daily cadence forever. Advancing the marker
+ * instead of clearing it keeps any PUT that outlasts earlier passes eligible
+ * for cleanup; only staging prefixes are ever purged (#1908, review pass 4).
+ */
+const SKILL_STAGING_RECHECK_FOLLOWUP_DELAYS_MS = [
+  SKILL_STAGING_RECHECK_DELAY_MS,
+  SKILL_STAGING_RECHECK_DELAY_MS,
+  SKILL_STAGING_RECHECK_DELAY_MS,
+  5 * 60_000,
+  15 * 60_000,
+  60 * 60_000,
+  6 * 60 * 60_000,
+  24 * 60 * 60_000,
+] as const;
+
+/**
+ * Delay before the next late-write recheck after `completedRechecks`
+ * completed delayed passes: one-minute follow-ups first, then the backoff
+ * sequence above, and daily once the sequence is exhausted.
+ */
+function nextStagingRecheckDelay(completedRechecks: number): number {
+  const index = completedRechecks - 1;
+  if (index < 0) return SKILL_STAGING_RECHECK_DELAY_MS;
+  return (
+    SKILL_STAGING_RECHECK_FOLLOWUP_DELAYS_MS[index] ??
+    SKILL_STAGING_RECHECK_FOLLOWUP_DELAYS_MS[SKILL_STAGING_RECHECK_FOLLOWUP_DELAYS_MS.length - 1]!
+  );
+}
 
 const SCANNED_STATUSES = ['pending-upload', 'staged'] as const;
 
 /** Durable marker for a claimed job whose staging purge has not completed yet. */
 export const SKILL_STAGING_CLEANUP_PENDING = 'staging-purge-pending';
 
-/** Terminal marker once the staging prefix is purged (or was never present). */
+/** Marker once the staging prefix is purged; workspace jobs keep a recurring recheck. */
 export const SKILL_STAGING_EXPIRED = 'staging-expired';
 
 @Injectable()
@@ -69,16 +101,17 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Expire every `skill_import_jobs` row that is still `pending-upload` or
-   * `staged` and whose `expiresAt` is strictly before `now`, finish any
-   * cleanup left pending by an interrupted pass, re-purge staging prefixes due
-   * for their late-write recheck, and return how many rows this pass cancelled
-   * or finished cleaning up.
+   * `staged` and whose `expiresAt` is strictly before the sweep clock (the
+   * explicit `now`, or the pass start in production), finish any cleanup left
+   * pending by an interrupted pass, re-purge every workspace staging prefix
+   * whose durable late-write recheck is due, and return how many rows this
+   * pass cancelled or finished cleaning up.
    *
    * The `findMany` is only a snapshot: an upload can move on (for example
    * `pending-upload` → `staged` with a renewed future expiry) before its turn.
    * Each row is therefore claimed first with one guarded `updateMany` whose
    * `where` pins the observed `status` and the current due condition
-   * (`expiresAt` still before `now`, evaluated by the database — never an
+   * (`expiresAt` still before the clock, evaluated by the database — never an
    * equality against a JS `Date` read back from PostgreSQL, whose
    * microseconds were truncated). Only a claim reporting `count === 1` owns
    * the cancel; a row that moved on matches nothing and is skipped, its
@@ -86,13 +119,20 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
    *
    * A claim sets `cancelled` with the distinct cleanup-pending marker before
    * touching storage; a job with no workspace id (a built-in target) has no
-   * staging prefix and goes straight to the terminal `staging-expired` marker.
-   * After the idempotent purge (trailing `/` segment boundary) succeeds, the
-   * pending marker becomes `staging-expired` and a workspace job's
-   * `stagingRecheckAfter` is set one tick ahead: a PUT that started before its
-   * (now-capped) URL expired can still finish after this first purge, so a
-   * delayed pass re-purges that prefix once more before clearing the marker
-   * (#1908). A crash, lost acknowledgement or failed purge leaves the pending
+   * staging prefix and goes straight to the `staging-expired` marker. After
+   * the idempotent purge (trailing `/` segment boundary) succeeds, the pending
+   * marker becomes `staging-expired` and a workspace job gets its first
+   * `stagingRecheckAfter` one minute after the purge actually completed (when
+   * no clock is injected, each purge samples completion time rather than the
+   * start of the sweep, so a long pass cannot shorten the delay — #1908
+   * review pass 4). A PUT that started before its (now-capped) URL expired can
+   * still finish after the first purge, so every due `staging-expired`
+   * workspace job is purged again and its marker is advanced — never cleared —
+   * with `stagingRecheckCount` driving the follow-up schedule: one-minute
+   * follow-ups first, then 5 m, 15 m, 1 h, 6 h and a daily cadence forever.
+   * Cleanup eligibility therefore never ends, no matter how long an in-flight
+   * PUT takes; this is the application-level lifecycle backstop for staging
+   * prefixes. A crash, lost acknowledgement or failed purge leaves the pending
    * marker, so a later pass retries the purge instead of the objects being
    * stranded outside the scan. The staging prefix comes from the job's own
    * workspace id and upload id only (not the nullable `installationId`), so an
@@ -101,11 +141,16 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
    * prefix and are never referenced by a version row. Jobs are never deleted,
    * and no version or installation row is read, updated or removed.
    */
-  async runOnce(now: Date = new Date()): Promise<number> {
+  async runOnce(now?: Date): Promise<number> {
+    const passAt = now ?? new Date();
+    // The explicit clock is for deterministic callers/tests; production
+    // samples the real completion time after each purge so the delay is
+    // measured from the purge, not from the start of the sweep.
+    const completedAt = (): Date => now ?? new Date();
     const due = await this.prisma.skillImportJob.findMany({
       where: {
         status: { in: [...SCANNED_STATUSES] },
-        expiresAt: { not: null, lt: now },
+        expiresAt: { not: null, lt: passAt },
       },
       select: {
         id: true,
@@ -118,13 +163,13 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
     for (const job of due) {
       const purgeNeeded = job.workspaceId !== null;
       const claim = await this.prisma.skillImportJob.updateMany({
-        where: { id: job.id, status: job.status, expiresAt: { not: null, lt: now } },
+        where: { id: job.id, status: job.status, expiresAt: { not: null, lt: passAt } },
         data: purgeNeeded
           ? { status: 'cancelled', errorCode: SKILL_STAGING_CLEANUP_PENDING }
           : { status: 'cancelled', errorCode: SKILL_STAGING_EXPIRED },
       });
       if (claim.count === 0) continue;
-      if (purgeNeeded) await this.finishClaimed(job, now);
+      if (purgeNeeded) await this.finishClaimed(job, completedAt);
       cancelled += claim.count;
     }
 
@@ -135,32 +180,39 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
       select: { id: true, workspaceId: true },
     });
     for (const job of pending) {
-      cancelled += await this.finishClaimed(job, now);
+      cancelled += await this.finishClaimed(job, completedAt);
     }
 
-    // Delayed recheck for workspace prefixes: an upload started before its URL
-    // expired can finish after the first purge. Purge once more after the
-    // delay, then clear the durable marker (a failed purge keeps it due).
+    // Recurring delayed rechecks for workspace prefixes: an upload started
+    // before its URL expired can finish after one or more purges. Purge again
+    // and advance the marker (never clear it) on the backoff schedule, so late
+    // writes however delayed are eventually removed while version prefixes
+    // stay untouched.
     const recheck = await this.prisma.skillImportJob.findMany({
       where: {
         status: 'cancelled',
         errorCode: SKILL_STAGING_EXPIRED,
-        stagingRecheckAfter: { not: null, lte: now },
+        stagingRecheckAfter: { not: null, lte: passAt },
       },
-      select: { id: true, workspaceId: true },
+      select: { id: true, workspaceId: true, stagingRecheckCount: true },
     });
     for (const job of recheck) {
       if (job.workspaceId !== null) {
         await this.storage.purgePrefix(`${skillStagingPrefix(job.workspaceId, job.id)}/`);
       }
+      const completedRechecks = job.stagingRecheckCount + 1;
       const done = await this.prisma.skillImportJob.updateMany({
         where: {
           id: job.id,
           status: 'cancelled',
           errorCode: SKILL_STAGING_EXPIRED,
-          stagingRecheckAfter: { not: null, lte: now },
+          stagingRecheckCount: job.stagingRecheckCount,
+          stagingRecheckAfter: { not: null, lte: passAt },
         },
-        data: { stagingRecheckAfter: null },
+        data: {
+          stagingRecheckAfter: new Date(completedAt().getTime() + nextStagingRecheckDelay(completedRechecks)),
+          stagingRecheckCount: completedRechecks,
+        },
       });
       cancelled += done.count;
     }
@@ -170,12 +222,13 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
   /**
    * Purge the staging prefix of a claimed job (idempotent; only the trailing
    * `/`-bounded `staging/` prefix is ever passed), replace its pending marker
-   * with `staging-expired`, and — for a workspace job — arm its delayed
-   * `stagingRecheckAfter` for the late-write pass (#1908). A purge or update
-   * failure leaves the pending marker in place and rethrows, so a later pass
-   * retries; returns 1 only when this call completed the marker transition.
+   * with `staging-expired`, and — for a workspace job — arm its first
+   * recurring `stagingRecheckAfter` one minute after the purge completed
+   * (#1908). A purge or update failure leaves the pending marker in place and
+   * rethrows, so a later pass retries; returns 1 only when this call completed
+   * the marker transition.
    */
-  private async finishClaimed(job: { id: string; workspaceId: string | null }, now: Date): Promise<number> {
+  private async finishClaimed(job: { id: string; workspaceId: string | null }, completedAt: () => Date): Promise<number> {
     if (job.workspaceId !== null) {
       await this.storage.purgePrefix(`${skillStagingPrefix(job.workspaceId, job.id)}/`);
     }
@@ -186,7 +239,8 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
           ? { errorCode: SKILL_STAGING_EXPIRED }
           : {
               errorCode: SKILL_STAGING_EXPIRED,
-              stagingRecheckAfter: new Date(now.getTime() + SKILL_STAGING_RECHECK_DELAY_MS),
+              stagingRecheckAfter: new Date(completedAt().getTime() + SKILL_STAGING_RECHECK_DELAY_MS),
+              stagingRecheckCount: 0,
             },
     });
     return done.count;

@@ -1219,7 +1219,7 @@ describe('manual skill imports (e2e, #1908)', () => {
     expect(storage.keys().filter((key) => key.includes('/versions/'))).toEqual(versionKeysBefore);
   });
 
-  it('expires an overdue upload in an isolated schema, leaves other rows alone, and purges a late write on the delayed recheck', async () => {
+  it('expires an overdue upload in an isolated schema, leaves other rows alone, and retains cleanup after the delayed pass', async () => {
     await resetSweepSchema();
     const reserved = await reserve(admin, reserveTextBody({ text: textPackage('sweeper-skill', 'Expired before finalize.') }));
     const stagingPrefix = skillStagingPrefix(workspaceId, reserved.importId);
@@ -1258,6 +1258,7 @@ describe('manual skill imports (e2e, #1908)', () => {
         status: 'cancelled',
         errorCode: 'staging-expired',
         stagingRecheckAfter: new Date(now.getTime() + SKILL_STAGING_RECHECK_DELAY_MS),
+        stagingRecheckCount: 0,
       });
       expect(storage.keys()).not.toContain(stagingKey);
       expect(storage.purges.slice(purgesBefore)).toEqual([`${stagingPrefix}/`]);
@@ -1275,12 +1276,27 @@ describe('manual skill imports (e2e, #1908)', () => {
       expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
         status: 'cancelled',
         errorCode: 'staging-expired',
-        stagingRecheckAfter: null,
+        stagingRecheckAfter: new Date(recheckAt.getTime() + SKILL_STAGING_RECHECK_DELAY_MS),
+        stagingRecheckCount: 1,
       });
       expect(storage.keys()).not.toContain(stagingKey);
       expect(storage.purges.slice(purgesBefore)).toEqual([`${stagingPrefix}/`, `${stagingPrefix}/`]);
       expect(storage.keys().filter((key) => key.includes('/versions/'))).toEqual(versionKeysBefore);
-      expect(await sweeper.runOnce(new Date(recheckAt.getTime() + SKILL_STAGING_RECHECK_DELAY_MS))).toBe(0);
+
+      // Another upload can finish after the delayed pass too; cleanup
+      // eligibility is retained (marker advanced, never cleared) and the next pass purges it.
+      await storage.putObjectBytesVersioned(stagingKey, new TextEncoder().encode('later bytes'), 'text/markdown');
+      expect(storage.keys()).toContain(stagingKey);
+      const afterDelayed = new Date(recheckAt.getTime() + SKILL_STAGING_RECHECK_DELAY_MS);
+      expect(await sweeper.runOnce(afterDelayed)).toBe(1);
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+        status: 'cancelled',
+        errorCode: 'staging-expired',
+        stagingRecheckCount: 2,
+      });
+      expect(storage.keys()).not.toContain(stagingKey);
+      expect(storage.purges.slice(purgesBefore)).toEqual([`${stagingPrefix}/`, `${stagingPrefix}/`, `${stagingPrefix}/`]);
+      expect(storage.keys().filter((key) => key.includes('/versions/'))).toEqual(versionKeysBefore);
     } finally {
       await prisma.skillImportJob.deleteMany({ where: { id: canaryId } });
     }

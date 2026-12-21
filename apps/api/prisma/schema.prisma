@@ -5939,10 +5939,15 @@ model SkillImportJob {
   status          String
   /// One of SKILL_PACKAGE_ERROR_CODES in practice (not checked in SQL).
   errorCode       String?   @map("error_code")
-  /// When a cancelled job's staging prefix is due for its late-write recheck.
-  /// Set after the first purge so an upload that started before its presigned
-  /// URL expired and finished afterwards is purged by a later sweep (#1908).
+  /// When a cancelled job's staging prefix is due for its next late-write
+  /// recheck. Set after each purge and advanced rather than cleared, so an
+  /// upload that started before its presigned URL expired and finishes after
+  /// any delayed pass is still purged by a later sweep (#1908).
   stagingRecheckAfter DateTime? @map("staging_recheck_after") @db.Timestamptz
+  /// Completed delayed rechecks for this staging prefix; chooses the next
+  /// recheck delay (one-minute follow-ups, then backoff to daily) while
+  /// cleanup eligibility is retained indefinitely (#1908).
+  stagingRecheckCount Int @default(0) @map("staging_recheck_count")
   /// Manual-upload reservation snapshot: form, normalized taskRoles, declared files. Null for other sources.
   manualImport    Json?     @map("manual_import")
   /// No FK (house policy).

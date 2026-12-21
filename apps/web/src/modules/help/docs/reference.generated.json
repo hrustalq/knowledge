@@ -6681,6 +6681,26 @@
       "platformAdmin": false
     },
     {
+      "method": "POST",
+      "path": "/v1/skills/imports/{importId}/finalize",
+      "tag": "skills",
+      "summary": "Verify the uploaded objects and package tree, store one immutable staged version and return its handle. Rechecks authority and expiry; a staged handle is an immutable replay. Never enables or activates.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/imports/manual",
+      "tag": "skills",
+      "summary": "Reserve a manual skill upload at a target: returns the handle and presigned PUTs for declared files, or stores the pasted SKILL.md and returns no uploads. Authorizes the target before anything is staged.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "GET",
       "path": "/v1/connectors/{id}/source/recipe",
       "tag": "sources",

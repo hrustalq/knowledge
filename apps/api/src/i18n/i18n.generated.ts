@@ -1930,6 +1930,21 @@ export type I18nTranslations = {
             "notFound": string;
             "nothingToApply": string;
         };
+        "skill": {
+            "import": {
+                "notFound": string;
+                "manageRequired": string;
+                "expired": string;
+                "notPending": string;
+                "invalidTarget": string;
+                "invalidTaskRoles": string;
+                "invalidRequest": string;
+                "textTooLarge": string;
+                "invalidPackage": string;
+                "uploadMissing": string;
+                "sizeMismatch": string;
+            };
+        };
     };
     "export": {
         "docx": {

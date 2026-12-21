@@ -1,0 +1,878 @@
+// ---------------------------------------------------------------------------
+// Manual skill imports (#1908, milestone 17 "Install and reuse Agent Skills
+// across Knowledge agents", Phase 2 "Source adapters").
+//
+// The manual source adapter: reserve a short-lived upload handle for a pasted
+// SKILL.md, an individual SKILL.md, a folder or one ZIP archive, then finalize
+// it into an immutable SkillPackageVersion against a resolved SkillInstallation.
+// PostgreSQL (`skill_import_jobs`, `skill_installations`, `skill_package_versions`)
+// is the metadata truth; the bytes live in the private versioned bucket under
+// server-generated keys — the staging prefix `skillStagingPrefix(workspaceId,
+// importId)` at reserve, and the version prefix (`SkillStorageService.storeVersion`)
+// at finalize. No client ever names an object key, reads the reservation
+// snapshot back, or receives a bucket version id.
+//
+// All four forms converge on the same two builders before any version is
+// stored: `validateSkillTree` produces the manifest and tree digest, and
+// `parseSkillManifest` validates SKILL.md. A ZIP is decoded only through
+// `decodeSkillZip` (#1907) and then takes that same path; a folder's declared
+// files go through `resolveSkillPackageRoot`, the identical root rule #1907
+// applies to an archive. Finalize never enables, activates, confirms or
+// executes anything: the handle's status is `staged`.
+// ---------------------------------------------------------------------------
+import { randomUUID } from 'node:crypto';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  GoneException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { UUID_RE } from '@knowledge/contracts';
+import {
+  SKILL_MANUAL_IMPORT_FORMS,
+  SKILL_MANUAL_IMPORT_TTL_SECONDS,
+  SKILL_MANUAL_TEXT_MAX_BYTES,
+  validateSkillTargetInput,
+  type ReserveManualSkillImportResponse,
+  type SkillManualImportForm,
+  type SkillManualUploadTarget,
+  type SkillPackageErrorCode,
+  type SkillTarget,
+  type SkillTargetInput,
+  type SkillTaskRole,
+  type StagedSkillImportResponse,
+} from '@knowledge/contracts/ai/skills';
+import type { Principal } from '../auth/principal.js';
+import { t } from '../i18n/t.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { StorageService } from '../storage/storage.service.js';
+import { parseSkillManifest } from './skill-manifest.js';
+import { SkillPolicyService, targetOfInstallation } from './skill-policy.service.js';
+import { normalizeSkillTaskRoles } from './skill-roles.js';
+import { SkillStorageService } from './skill-storage.service.js';
+import { isSkillManifestPath, skillObjectKey, skillStagingPrefix, skillVersionPrefix } from './skill-storage.js';
+import {
+  SKILL_TREE_MAX_FILE_BYTES,
+  SKILL_TREE_MAX_FILES,
+  SKILL_TREE_MAX_TOTAL_BYTES,
+  mediaTypeForSkillPath,
+  validateSkillTree,
+  type SkillTreeEntry,
+} from './skill-tree.js';
+import { decodeSkillZip, SKILL_ZIP_MAX_ARCHIVE_BYTES } from './skill-zip.js';
+
+/** A resolved manual-import target: the three scopes a client may pick (built-in is never one). */
+type ManualTarget = Extract<SkillTarget, { workspaceId: string }>;
+
+/** The keys a manual reservation request may carry at its top level. */
+const RESERVE_KEYS: readonly string[] = ['workspaceId', 'target', 'taskRoles', 'form', 'text', 'files'];
+
+/** Whether `value` is a plain JSON object (Object or null prototype); arrays and class instances are not. */
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value) as unknown;
+  return prototype === Object.prototype || prototype === null;
+}
+
+/** Whether a storage client error means the object or object version is absent. */
+function isMissingObjectError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as { name?: unknown; $metadata?: { httpStatusCode?: unknown } };
+  if (candidate.name === 'NoSuchKey' || candidate.name === 'NoSuchVersion' || candidate.name === 'NotFound') return true;
+  return candidate.$metadata?.httpStatusCode === 404;
+}
+
+/** A refusal from a package validator: the closed contract code and its stable non-empty reason. */
+interface PackageRefusal {
+  ok: false;
+  code: SkillPackageErrorCode;
+  reason: string;
+}
+
+/** The root layout of a manually declared package: the enclosing folder (null at the root) and the stripped paths. */
+export type ManualRootResolution =
+  | { ok: true; folderName: string | null; paths: string[] }
+  | PackageRefusal;
+
+/**
+ * The root rule a manual `file`/`folder` upload shares with #1907's ZIP
+ * decoder, applied to declared paths: either `SKILL.md` sits at the package
+ * root (every declared path is a root path), or exactly one top-level folder
+ * holds `SKILL.md` and every declared file sits under that same folder — which
+ * is then stripped from every returned path. No root `SKILL.md` is
+ * `missing-skill-md` / `skill-md-missing`; a second top-level candidate (or a
+ * root one beside a nested one) is `duplicate-skill-md` /
+ * `skill-md-duplicate:<path>`; a file outside the one enclosing folder is
+ * `invalid-manifest` / `ambiguous-root`. `paths` follows input order so a
+ * caller can pair each stripped path with its declared file.
+ */
+export function resolveSkillPackageRoot(paths: readonly string[]): ManualRootResolution {
+  const hasRootSkill = paths.includes('SKILL.md');
+  const topSkills = paths.filter((path) => {
+    if (!path.endsWith('/SKILL.md')) return false;
+    return !path.slice(0, -'/SKILL.md'.length).includes('/');
+  });
+
+  if (hasRootSkill) {
+    if (topSkills.length > 0) {
+      return { ok: false, code: 'duplicate-skill-md', reason: `skill-md-duplicate:${topSkills[0]}` };
+    }
+    return { ok: true, folderName: null, paths: [...paths] };
+  }
+  if (topSkills.length === 0) return { ok: false, code: 'missing-skill-md', reason: 'skill-md-missing' };
+  if (topSkills.length > 1) {
+    return { ok: false, code: 'duplicate-skill-md', reason: `skill-md-duplicate:${topSkills[1]}` };
+  }
+  const enclosing = topSkills[0]!.slice(0, -'/SKILL.md'.length);
+  const prefix = `${enclosing}/`;
+  for (const path of paths) {
+    if (!path.startsWith(prefix)) return { ok: false, code: 'invalid-manifest', reason: 'ambiguous-root' };
+  }
+  return { ok: true, folderName: enclosing, paths: paths.map((path) => path.slice(prefix.length)) };
+}
+
+/** One declared file of a manual upload: a package path and its exact byte length. */
+interface DeclaredFile {
+  path: string;
+  sizeBytes: number;
+}
+
+/** One file of the reservation snapshot stored in `skill_import_jobs.manual_import`. */
+interface SnapshotFile extends DeclaredFile {
+  /** Only the server-stored pasted SKILL.md carries this: the bucket version id `putObjectBytesVersioned` recorded. */
+  versionId?: string | null;
+}
+
+/** The server-only reservation snapshot: what a manual handle was reserved for. */
+interface ManualImportSnapshot {
+  form: SkillManualImportForm;
+  taskRoles: SkillTaskRole[];
+  files: SnapshotFile[];
+}
+
+/** A validated reservation request: the shared fields plus the form's own payload. */
+type ValidatedReservation =
+  | {
+      workspaceId: string;
+      target: SkillTargetInput;
+      taskRoles: SkillTaskRole[];
+      form: 'text';
+      /** The pasted SKILL.md encoded as UTF-8. */
+      textBytes: Uint8Array;
+    }
+  | {
+      workspaceId: string;
+      target: SkillTargetInput;
+      taskRoles: SkillTaskRole[];
+      form: 'file' | 'folder' | 'zip';
+      /** The declared files (for `zip`, the single archive). */
+      files: DeclaredFile[];
+    };
+
+/** The 404 every missing, foreign or malformed manual handle answers with — one message, one shape. */
+const importNotFound = (): NotFoundException => new NotFoundException(t('error.skill.import.notFound'));
+
+/** The 403 when the caller may see the target but not manage packages at it. */
+const manageRequired = (): ForbiddenException => new ForbiddenException(t('error.skill.import.manageRequired'));
+
+/** 400 with the localized message and the stable machine reason in `details`. */
+function invalidRequest(reason: string): BadRequestException {
+  return new BadRequestException({
+    statusCode: 400,
+    message: t('error.skill.import.invalidRequest', { reason }),
+    reason,
+  });
+}
+
+function invalidTarget(reason: string): BadRequestException {
+  return new BadRequestException({
+    statusCode: 400,
+    message: t('error.skill.import.invalidTarget', { reason }),
+    reason,
+  });
+}
+
+function invalidTaskRoles(reason: string): BadRequestException {
+  return new BadRequestException({
+    statusCode: 400,
+    message: t('error.skill.import.invalidTaskRoles', { reason }),
+    reason,
+  });
+}
+
+/** 400 for a refusal of the package validators, carrying the contract code and its reason in `details`. */
+function invalidPackage(code: SkillPackageErrorCode, reason: string): BadRequestException {
+  return new BadRequestException({
+    statusCode: 400,
+    message: t('error.skill.import.invalidPackage', { code, reason }),
+    reason,
+    packageCode: code,
+  });
+}
+
+/** 400 when a declared upload never arrived or its exact version vanished. */
+function uploadMissing(path: string): BadRequestException {
+  return new BadRequestException(t('error.skill.import.uploadMissing', { path }));
+}
+
+/** 400 when a stored object's length disagrees with the declared size. */
+function sizeMismatch(path: string, expected: number, actual: number): BadRequestException {
+  return new BadRequestException(t('error.skill.import.sizeMismatch', { path, expected, actual }));
+}
+
+/** 409 when the handle is no longer a pending upload (confirmed, failed or cancelled). */
+function notPending(status: string): ConflictException {
+  return new ConflictException(t('error.skill.import.notPending', { status }));
+}
+
+/** 410 when the handle outlived its expiry. */
+const reservationExpired = (): GoneException => new GoneException(t('error.skill.import.expired'));
+
+/**
+ * Validate one reservation body strictly and return its narrowed parts. A
+ * value the DTO already refused never reaches here over HTTP; this is the
+ * single rule both the route and a direct caller get, with the same localized
+ * refusal and stable reason:
+ *
+ * - a plain object with no unknown top-level key, a UUID `workspaceId`, a
+ *   `SkillTargetInput` that names no server-derived id (`validateSkillTargetInput`),
+ *   and task roles that normalize non-empty ({@link normalizeSkillTaskRoles});
+ * - form `text`: no `files`, a non-empty string `text` whose UTF-8 length is
+ *   at most {@link SKILL_MANUAL_TEXT_MAX_BYTES} (`error.skill.import.textTooLarge`);
+ * - form `file`: exactly one declared file; `folder`: 1–`SKILL_TREE_MAX_FILES`;
+ *   `zip`: exactly one declared file ending `.zip`, at most
+ *   `SKILL_ZIP_MAX_ARCHIVE_BYTES`;
+ * - every declared file: exactly `{ path, sizeBytes }` (no extra key), a valid
+ *   manifest path (`isSkillManifestPath`), no duplicate path, an integer
+ *   `sizeBytes` from 0 to `SKILL_TREE_MAX_FILE_BYTES`, the declared count at
+ *   most `SKILL_TREE_MAX_FILES` and the running total at most
+ *   `SKILL_TREE_MAX_TOTAL_BYTES`;
+ * - `file`/`folder`: the declared paths must satisfy
+ *   {@link resolveSkillPackageRoot}, answered with `invalidPackage` and the
+ *   same code/reason vocabulary a finalize refusal uses.
+ */
+function validateReservation(input: unknown): ValidatedReservation {
+  if (!isPlainRecord(input)) throw invalidRequest('body-not-object');
+  for (const key of Object.keys(input)) {
+    if (!RESERVE_KEYS.includes(key)) throw invalidRequest(`unknown-key:${key}`);
+  }
+
+  const workspaceId = input.workspaceId;
+  if (typeof workspaceId !== 'string' || !UUID_RE.test(workspaceId)) throw invalidRequest('workspaceId-invalid');
+
+  const parsedTarget = validateSkillTargetInput(input.target);
+  if (!parsedTarget.ok) throw invalidTarget(parsedTarget.reason);
+
+  const roles = normalizeSkillTaskRoles(input.taskRoles);
+  if (!roles.ok) throw invalidTaskRoles(roles.reason);
+
+  const rawForm = input.form;
+  if (typeof rawForm !== 'string' || !(SKILL_MANUAL_IMPORT_FORMS as readonly string[]).includes(rawForm)) {
+    throw invalidRequest('form-invalid');
+  }
+  const form = rawForm as SkillManualImportForm;
+
+  if (form === 'text') {
+    if (input.files !== undefined) throw invalidRequest('files-not-allowed');
+    if (typeof input.text !== 'string' || input.text.length === 0) throw invalidRequest('text-required');
+    const textBytes = new TextEncoder().encode(input.text);
+    if (textBytes.length > SKILL_MANUAL_TEXT_MAX_BYTES) {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: t('error.skill.import.textTooLarge', { bytes: textBytes.length, limit: SKILL_MANUAL_TEXT_MAX_BYTES }),
+        reason: 'text-too-large',
+      });
+    }
+    return { workspaceId, target: parsedTarget.target, taskRoles: roles.taskRoles, form: 'text', textBytes };
+  }
+
+  if (input.text !== undefined) throw invalidRequest('text-not-allowed');
+  const rawFiles = input.files;
+  if (!Array.isArray(rawFiles) || rawFiles.length === 0) throw invalidRequest('files-required');
+  if ((form === 'file' || form === 'zip') && rawFiles.length !== 1) throw invalidRequest('file-count');
+  if (form === 'folder' && rawFiles.length > SKILL_TREE_MAX_FILES) throw invalidRequest('too-many-files');
+
+  const files: DeclaredFile[] = [];
+  const seen = new Set<string>();
+  let totalBytes = 0;
+  for (const raw of rawFiles) {
+    if (!isPlainRecord(raw)) throw invalidRequest('file-not-object');
+    for (const key of Object.keys(raw)) {
+      if (key !== 'path' && key !== 'sizeBytes') throw invalidRequest(`file-unknown-key:${key}`);
+    }
+    if (Object.keys(raw).length !== 2) throw invalidRequest('file-fields');
+
+    const path = raw.path;
+    if (typeof path !== 'string' || !isSkillManifestPath(path)) throw invalidRequest('path-invalid');
+    if (seen.has(path)) throw invalidRequest(`duplicate-path:${path}`);
+    seen.add(path);
+
+    const sizeBytes = raw.sizeBytes;
+    if (typeof sizeBytes !== 'number' || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0) {
+      throw invalidRequest('size-invalid');
+    }
+
+    if (form === 'zip') {
+      if (!path.endsWith('.zip')) throw invalidRequest('zip-path');
+      if (sizeBytes > SKILL_ZIP_MAX_ARCHIVE_BYTES) throw invalidRequest('archive-too-large');
+    } else {
+      if (sizeBytes > SKILL_TREE_MAX_FILE_BYTES) throw invalidRequest(`file-too-large:${path}`);
+      totalBytes += sizeBytes;
+      if (totalBytes > SKILL_TREE_MAX_TOTAL_BYTES) throw invalidRequest('total-too-large');
+    }
+    files.push({ path, sizeBytes });
+  }
+
+  if (form !== 'zip') {
+    const root = resolveSkillPackageRoot(files.map((file) => file.path));
+    if (!root.ok) throw invalidPackage(root.code, root.reason);
+  }
+
+  return {
+    workspaceId,
+    target: parsedTarget.target,
+    taskRoles: roles.taskRoles,
+    form,
+    files,
+  };
+}
+
+/**
+ * Read the server-written `manual_import` snapshot back into its typed shape,
+ * or null when any field is missing, extra or outside its vocabulary. The
+ * column is written only by this service, so a malformed snapshot is a handle
+ * that answers like a missing one (never a 500 or a partial read).
+ */
+function readManualSnapshot(value: unknown): ManualImportSnapshot | null {
+  if (!isPlainRecord(value)) return null;
+  const keys = Object.keys(value);
+  if (keys.length !== 3 || !keys.includes('form') || !keys.includes('taskRoles') || !keys.includes('files')) return null;
+
+  const rawForm = value.form;
+  if (typeof rawForm !== 'string' || !(SKILL_MANUAL_IMPORT_FORMS as readonly string[]).includes(rawForm)) return null;
+  const form = rawForm as SkillManualImportForm;
+
+  const roles = normalizeSkillTaskRoles(value.taskRoles);
+  if (!roles.ok) return null;
+
+  const rawFiles = value.files;
+  if (!Array.isArray(rawFiles) || rawFiles.length === 0) return null;
+
+  const files: SnapshotFile[] = [];
+  const seen = new Set<string>();
+  for (const raw of rawFiles) {
+    if (!isPlainRecord(raw)) return null;
+    const rawKeys = Object.keys(raw);
+    if (rawKeys.length < 2 || rawKeys.length > 3) return null;
+    if (!rawKeys.includes('path') || !rawKeys.includes('sizeBytes')) return null;
+
+    const path = raw.path;
+    const sizeBytes = raw.sizeBytes;
+    if (typeof path !== 'string' || !isSkillManifestPath(path) || seen.has(path)) return null;
+    if (typeof sizeBytes !== 'number' || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0) return null;
+    seen.add(path);
+
+    const file: SnapshotFile = { path, sizeBytes };
+    if (rawKeys.includes('versionId')) {
+      const versionId = raw.versionId;
+      if (versionId !== null && (typeof versionId !== 'string' || versionId.length === 0)) return null;
+      file.versionId = versionId;
+    }
+    files.push(file);
+  }
+
+  if (form === 'text' && (files.length !== 1 || files[0]!.path !== 'SKILL.md')) return null;
+  if (form === 'zip' && (files.length !== 1 || !files[0]!.path.endsWith('.zip'))) return null;
+
+  return { form, taskRoles: roles.taskRoles, files };
+}
+
+/** The server-side scope shape of a validated target input: the owner of `personal` is always the caller. */
+function serverTarget(input: SkillTargetInput, workspaceId: string, principal: Principal): ManualTarget {
+  switch (input.kind) {
+    case 'workspace':
+      return { kind: 'workspace', workspaceId };
+    case 'project':
+      return { kind: 'project', workspaceId, projectId: input.projectId };
+    case 'personal':
+      return { kind: 'personal', workspaceId, ownerId: principal.userId };
+  }
+}
+
+@Injectable()
+export class SkillImportsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+    private readonly policy: SkillPolicyService,
+    private readonly skillStorage: SkillStorageService,
+  ) {}
+
+  /**
+   * Reserve one manual upload: validate the request strictly, authorize the
+   * resolved target through `SkillPolicyService.decide(principal, 'manage', …)`,
+   * insert the `skill_import_jobs` handle and return the presigned PUTs (none
+   * for form `text`, whose bytes the server writes itself).
+   *
+   * Authorization answer: a target the caller may not even discover is the
+   * same localized 404 a missing handle gives (the `requireInstallation` hide
+   * rule); a visible target the caller may not manage is a localized 403
+   * `error.skill.import.manageRequired`. The handle's `id` is generated first
+   * so the staging prefix `skillStagingPrefix(workspaceId, importId)` exists
+   * before any byte is written; every object key is built from that prefix and
+   * the declared manifest path, never from a client-supplied key. One `now`
+   * computes the single `expiresAt` for the handle and every upload target.
+   * Form `text` writes its bytes after the row exists: a failed put marks the
+   * job `failed` and rethrows; a failed snapshot update leaves it
+   * `pending-upload` so the staging sweeper expires and purges it.
+   */
+  async reserveManualImport(principal: Principal, input: unknown): Promise<ReserveManualSkillImportResponse> {
+    const validated = validateReservation(input);
+    const target = serverTarget(validated.target, validated.workspaceId, principal);
+    const context = { workspaceId: validated.workspaceId };
+
+    const decision = await this.policy.decide(principal, 'manage', target, context);
+    if (!decision.allowed) {
+      const discover = await this.policy.decide(principal, 'discover', target, context);
+      if (!discover.allowed) throw importNotFound();
+      throw manageRequired();
+    }
+
+    const importId = randomUUID();
+    const expiresAt = new Date(Date.now() + SKILL_MANUAL_IMPORT_TTL_SECONDS * 1000);
+    const stagingPrefix = skillStagingPrefix(validated.workspaceId, importId);
+
+    if (validated.form === 'text') {
+      const textBytes = validated.textBytes;
+      const reserved: ManualImportSnapshot = {
+        form: 'text',
+        taskRoles: validated.taskRoles,
+        files: [{ path: 'SKILL.md', sizeBytes: textBytes.length }],
+      };
+      await this.createJob(importId, target, principal, expiresAt, reserved);
+
+      let versionId: string | null;
+      try {
+        versionId = await this.storage.putObjectBytesVersioned(
+          skillObjectKey(stagingPrefix, 'SKILL.md'),
+          textBytes,
+          mediaTypeForSkillPath('SKILL.md'),
+        );
+      } catch (error) {
+        await this.prisma.skillImportJob.update({ where: { id: importId }, data: { status: 'failed' } }).catch(() => undefined);
+        throw error;
+      }
+      const stored: ManualImportSnapshot = {
+        form: 'text',
+        taskRoles: validated.taskRoles,
+        files: [{ path: 'SKILL.md', sizeBytes: textBytes.length, versionId }],
+      };
+      await this.prisma.skillImportJob.update({
+        where: { id: importId },
+        data: { manualImport: stored as unknown as Prisma.InputJsonValue },
+      });
+      return {
+        importId,
+        target: validated.target,
+        form: 'text',
+        status: 'pending-upload',
+        expiresAt: expiresAt.toISOString(),
+        uploads: [],
+      };
+    }
+
+    const files = validated.files;
+    const reserved: ManualImportSnapshot = {
+      form: validated.form,
+      taskRoles: validated.taskRoles,
+      files: files.map((file) => ({ path: file.path, sizeBytes: file.sizeBytes })),
+    };
+    await this.createJob(importId, target, principal, expiresAt, reserved);
+
+    const uploads: SkillManualUploadTarget[] = [];
+    for (const file of files) {
+      const mediaType = mediaTypeForSkillPath(file.path);
+      const url = await this.storage.presignPut(
+        skillObjectKey(stagingPrefix, file.path),
+        mediaType,
+        SKILL_MANUAL_IMPORT_TTL_SECONDS,
+        { contentLength: file.sizeBytes },
+      );
+      uploads.push({
+        path: file.path,
+        url,
+        method: 'PUT',
+        headers: { 'Content-Type': mediaType },
+        expiresAt: expiresAt.toISOString(),
+      });
+    }
+    return {
+      importId,
+      target: validated.target,
+      form: validated.form,
+      status: 'pending-upload',
+      expiresAt: expiresAt.toISOString(),
+      uploads,
+    };
+  }
+
+  /**
+   * Finalize one manual handle into a staged package version.
+   *
+   * Rules, in order:
+   * 1. the handle is loaded by `(id, workspaceId, createdBy = caller)`; a
+   *    missing row, another user's or another workspace's handle, a non-manual
+   *    job and a malformed snapshot all answer the same localized 404;
+   * 2. the target is rebuilt from the stored row and `decide(manage)` is asked
+   *    again — authority revoked since reserve is a localized 403;
+   * 3. an expired handle (`expiresAt <= now`) is 410 with no storage read and
+   *    no version write;
+   * 4. `staged` is an immutable replay: the stored handle is rebuilt from the
+   *    job and its version row without reading staging or writing anything;
+   *    `confirmed`/`failed`/`cancelled` are a localized 409; only
+   *    `pending-upload` proceeds;
+   * 5. every declared file is head-checked (missing → 400, job stays
+   *    `pending-upload`), its length compared to the declared size (mismatch →
+   *    400) and read pinned to the observed object version; a `text` job reads
+   *    the recorded bucket version id instead;
+   * 6. all four forms run `validateSkillTree` and `parseSkillManifest`; a
+   *    `text` package is one root `SKILL.md` (`rootName: null`), a ZIP is
+   *    decoded only through `decodeSkillZip`, and `file`/`folder` declared
+   *    paths take {@link resolveSkillPackageRoot} — refusals are a localized
+   *    400 carrying the validator's code and reason;
+   * 7. the installation is resolved by its target tuple + declared name or
+   *    created disabled (the reservation's normalized roles), the version is
+   *    stored through `SkillStorageService.storeVersion`, and one conditional
+   *    `updateMany` claims the job (`status: 'pending-upload'`). A lost claim
+   *    returns the winner's staged handle and discards this call's own
+   *    unreferenced version row and prefix best-effort.
+   *
+   * Never enables, activates, confirms or executes anything; `enabled` stays
+   * false and no `skill_activation_events` row is written.
+   */
+  async finalizeManualImport(
+    principal: Principal,
+    importId: string,
+    input: { workspaceId: string },
+  ): Promise<StagedSkillImportResponse> {
+    const workspaceId = isPlainRecord(input) ? input.workspaceId : undefined;
+    if (typeof workspaceId !== 'string' || !UUID_RE.test(workspaceId)) throw invalidRequest('workspaceId-invalid');
+    if (!UUID_RE.test(importId)) throw importNotFound();
+
+    const job = await this.prisma.skillImportJob.findFirst({
+      where: { id: importId, workspaceId, createdBy: principal.userId },
+    });
+    if (job === null || job.sourceKind !== 'manual') throw importNotFound();
+    const snapshot = readManualSnapshot(job.manualImport);
+    if (snapshot === null) throw importNotFound();
+
+    const target = targetOfInstallation(job);
+    if (target === null || target.kind === 'built-in' || target.workspaceId !== workspaceId) throw importNotFound();
+
+    const context = { workspaceId };
+    const decision = await this.policy.decide(principal, 'manage', target, context);
+    if (!decision.allowed) throw manageRequired();
+
+    const expiresAt = job.expiresAt;
+    if (expiresAt === null || expiresAt.getTime() <= Date.now()) throw reservationExpired();
+
+    if (job.status === 'staged') {
+      if (job.installationId === null || job.stagedVersionId === null) throw notPending(job.status);
+      return this.stagedHandle(job.id, snapshot, job.installationId, job.stagedVersionId, expiresAt);
+    }
+    if (job.status !== 'pending-upload') throw notPending(job.status);
+
+    const stagingPrefix = skillStagingPrefix(workspaceId, job.id);
+    const stagedFiles: Array<{ path: string; bytes: Uint8Array }> = [];
+    for (const file of snapshot.files) {
+      stagedFiles.push({ path: file.path, bytes: await this.readStagedFile(stagingPrefix, snapshot.form, file) });
+    }
+
+    const { entries, folderName } = this.packageEntries(snapshot.form, stagedFiles);
+    const tree = validateSkillTree(entries);
+    if (!tree.ok) throw invalidPackage(tree.code, tree.reason);
+    const skillEntry = entries.find((entry) => entry.path === 'SKILL.md');
+    if (skillEntry?.bytes === undefined) throw invalidPackage('missing-skill-md', 'skill-md-missing');
+    const parsed = parseSkillManifest({ rootName: folderName, bytes: skillEntry.bytes });
+    if (!parsed.ok) throw invalidPackage(parsed.code, parsed.reason);
+
+    const name = parsed.manifest.virtualRoot;
+    const installation = await this.resolveInstallation(principal, target, name, snapshot.taskRoles);
+    const bytesByPath = new Map<string, Uint8Array>();
+    for (const entry of entries) {
+      if (entry.bytes !== undefined) bytesByPath.set(entry.path, entry.bytes);
+    }
+
+    const storedVersion = await this.skillStorage.storeVersion({
+      workspaceId,
+      installationId: installation.id,
+      manifest: tree.manifest.files,
+      provenance: { source: 'manual', locator: null, revision: null, root: null, fetchedAt: new Date().toISOString() },
+      bytesByPath,
+    });
+
+    const claimed = await this.prisma.skillImportJob.updateMany({
+      where: { id: job.id, status: 'pending-upload' },
+      data: { status: 'staged', installationId: installation.id, stagedVersionId: storedVersion.id },
+    });
+    if (claimed.count === 0) {
+      return this.resolveLostClaim(job.id, snapshot, storedVersion.id, installation.id, workspaceId, expiresAt);
+    }
+    return {
+      importId: job.id,
+      status: 'staged',
+      installationId: installation.id,
+      versionId: storedVersion.id,
+      digest: storedVersion.digest,
+      name: installation.name,
+      fileCount: tree.manifest.files.length,
+      taskRoles: snapshot.taskRoles,
+      expiresAt: expiresAt.toISOString(),
+    };
+  }
+
+  /** Insert the `pending-upload` handle; `manualImport` stays server-only and is never selected into a response. */
+  private async createJob(
+    id: string,
+    target: ManualTarget,
+    principal: Principal,
+    expiresAt: Date,
+    snapshot: ManualImportSnapshot,
+  ): Promise<void> {
+    await this.prisma.skillImportJob.create({
+      data: {
+        id,
+        targetKind: target.kind,
+        workspaceId: target.workspaceId,
+        projectId: target.kind === 'project' ? target.projectId : null,
+        ownerId: target.kind === 'personal' ? target.ownerId : null,
+        installationId: null,
+        stagedVersionId: null,
+        sourceKind: 'manual',
+        sourceLocator: null,
+        sourceRevision: null,
+        status: 'pending-upload',
+        errorCode: null,
+        manualImport: snapshot as unknown as Prisma.InputJsonValue,
+        createdBy: principal.userId,
+        expiresAt,
+      },
+    });
+  }
+
+  /**
+   * Read one declared upload from the staging prefix and return its bytes:
+   * a `text` job reads the recorded bucket version id (no head), every other
+   * form head-checks the key, requires the length to equal the declared size
+   * and reads the observed version so a later overwrite cannot change what is
+   * finalized. Missing and length-mismatched uploads are localized 400s; the
+   * job has not been written yet, so it stays `pending-upload` for a retry.
+   */
+  private async readStagedFile(
+    stagingPrefix: string,
+    form: SkillManualImportForm,
+    file: SnapshotFile,
+  ): Promise<Uint8Array> {
+    const key = skillObjectKey(stagingPrefix, file.path);
+
+    if (form === 'text') {
+      if (!('versionId' in file)) throw uploadMissing(file.path);
+      let bytes: Uint8Array;
+      try {
+        bytes = await this.storage.getObjectBytes(key, file.versionId ?? null);
+      } catch (error) {
+        if (isMissingObjectError(error)) throw uploadMissing(file.path);
+        throw error;
+      }
+      if (bytes.length !== file.sizeBytes) throw sizeMismatch(file.path, file.sizeBytes, bytes.length);
+      return bytes;
+    }
+
+    const head = await this.storage.headObject(key);
+    if (head === null) throw uploadMissing(file.path);
+    if (head.contentLength !== file.sizeBytes) throw sizeMismatch(file.path, file.sizeBytes, head.contentLength);
+    try {
+      return await this.storage.getObjectBytes(key, head.versionId);
+    } catch (error) {
+      if (isMissingObjectError(error)) throw uploadMissing(file.path);
+      throw error;
+    }
+  }
+
+  /**
+   * Turn the verified declared files into the tree entries and enclosing
+   * folder name every form then shares: `text` is one root `SKILL.md`, a ZIP
+   * is decoded only through `decodeSkillZip` (its entries already carry the
+   * archive's executable bits), and `file`/`folder` declared paths take
+   * {@link resolveSkillPackageRoot} with the bytes paired by declared path.
+   * Root refusals surface as `invalidPackage` with the validator's own code
+   * and reason.
+   */
+  private packageEntries(
+    form: SkillManualImportForm,
+    staged: ReadonlyArray<{ path: string; bytes: Uint8Array }>,
+  ): { entries: SkillTreeEntry[]; folderName: string | null } {
+    if (form === 'text') {
+      return { entries: [{ path: 'SKILL.md', type: 'file', bytes: staged[0].bytes }], folderName: null };
+    }
+
+    if (form === 'zip') {
+      const decoded = decodeSkillZip(staged[0].bytes);
+      if (!decoded.ok) throw invalidPackage(decoded.code, decoded.reason);
+      return { entries: decoded.package.entries, folderName: decoded.package.folderName };
+    }
+
+    const root = resolveSkillPackageRoot(staged.map((file) => file.path));
+    if (!root.ok) throw invalidPackage(root.code, root.reason);
+    const entries: SkillTreeEntry[] = staged.map((file, index) => ({
+      path: root.paths[index],
+      type: 'file',
+      bytes: file.bytes,
+    }));
+    return { entries, folderName: root.folderName };
+  }
+
+  /**
+   * Resolve the installation for `(target, name)` or create it disabled: the
+   * unique partial indexes per target kind are the arbiter, so a concurrent
+   * create that hits the unique constraint is re-read rather than failing the
+   * finalize. A reused installation keeps its own role assignment — only a
+   * freshly created one carries the reservation's normalized roles.
+   */
+  private async resolveInstallation(
+    principal: Principal,
+    target: ManualTarget,
+    name: string,
+    taskRoles: readonly SkillTaskRole[],
+  ): Promise<{ id: string; name: string }> {
+    const scope = {
+      workspaceId: target.workspaceId,
+      projectId: target.kind === 'project' ? target.projectId : null,
+      ownerId: target.kind === 'personal' ? target.ownerId : null,
+    };
+    const where = { targetKind: target.kind, ...scope, name };
+    const existing = await this.prisma.skillInstallation.findFirst({ where, select: { id: true, name: true } });
+    if (existing !== null) return existing;
+
+    try {
+      return await this.prisma.skillInstallation.create({
+        data: {
+          id: randomUUID(),
+          targetKind: target.kind,
+          workspaceId: scope.workspaceId,
+          projectId: scope.projectId,
+          ownerId: scope.ownerId,
+          name,
+          enabled: false,
+          activeVersionId: null,
+          activatedAt: null,
+          taskRoles: taskRoles as unknown as Prisma.InputJsonValue,
+          createdBy: principal.userId,
+        },
+        select: { id: true, name: true },
+      });
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== 'P2002') throw error;
+      const raced = await this.prisma.skillInstallation.findFirst({ where, select: { id: true, name: true } });
+      if (raced !== null) return raced;
+      throw error;
+    }
+  }
+
+  /** Build the stored staged handle from the job, the staged version row and its installation — never a key or bucket version id. */
+  private async stagedHandle(
+    importId: string,
+    snapshot: ManualImportSnapshot,
+    installationId: string,
+    versionId: string,
+    expiresAt: Date,
+  ): Promise<StagedSkillImportResponse> {
+    const version = await this.prisma.skillPackageVersion.findUnique({
+      where: { id: versionId },
+      select: { id: true, installationId: true, digest: true, manifest: true },
+    });
+    if (version === null || version.installationId !== installationId) throw importNotFound();
+    const installation = await this.prisma.skillInstallation.findUnique({
+      where: { id: installationId },
+      select: { id: true, name: true },
+    });
+    if (installation === null) throw importNotFound();
+    const manifest = version.manifest;
+    const fileCount = Array.isArray(manifest) ? manifest.length : 0;
+    return {
+      importId,
+      status: 'staged',
+      installationId,
+      versionId: version.id,
+      digest: version.digest,
+      name: installation.name,
+      fileCount,
+      taskRoles: snapshot.taskRoles,
+      expiresAt: expiresAt.toISOString(),
+    };
+  }
+
+  /**
+   * The conditional claim lost the race: re-read the job and answer from what
+   * won. When another finalize staged a version first, this call's own version
+   * row is discarded (only if no job, installation or activation event
+   * references it) and its prefix purged best-effort, then the winner's handle
+   * is returned. A job that is no longer pending and names no staged version
+   * (the sweeper cancelled it, or it failed) discards this call's version and
+   * answers the localized 409.
+   */
+  private async resolveLostClaim(
+    importId: string,
+    snapshot: ManualImportSnapshot,
+    ownVersionId: string,
+    ownInstallationId: string,
+    workspaceId: string,
+    expiresAt: Date,
+  ): Promise<StagedSkillImportResponse> {
+    const current = await this.prisma.skillImportJob.findUnique({ where: { id: importId } });
+    if (current === null) {
+      await this.discardOwnVersion(workspaceId, ownInstallationId, ownVersionId);
+      throw importNotFound();
+    }
+    if (current.status === 'staged' && current.installationId !== null && current.stagedVersionId !== null) {
+      if (current.stagedVersionId !== ownVersionId) {
+        await this.discardOwnVersion(workspaceId, ownInstallationId, ownVersionId);
+      }
+      return this.stagedHandle(current.id, snapshot, current.installationId, current.stagedVersionId, expiresAt);
+    }
+    await this.discardOwnVersion(workspaceId, ownInstallationId, ownVersionId);
+    throw notPending(current.status);
+  }
+
+  /**
+   * Best-effort removal of a candidate version row this finalize stored but
+   * no handle references: only when no import job, installation's active
+   * version or activation event names it (the composite FK refuses the delete
+   * otherwise). The row goes first — and only a single-row delete lets the
+   * version prefix be purged — so no committed row is ever pointing at bytes
+   * this method removed.
+   */
+  private async discardOwnVersion(workspaceId: string, installationId: string, versionId: string): Promise<void> {
+    try {
+      const [jobRefs, installationRefs, eventRefs] = await Promise.all([
+        this.prisma.skillImportJob.count({ where: { stagedVersionId: versionId } }),
+        this.prisma.skillInstallation.count({ where: { activeVersionId: versionId } }),
+        this.prisma.skillActivationEvent.count({ where: { versionId } }),
+      ]);
+      if (jobRefs > 0 || installationRefs > 0 || eventRefs > 0) return;
+      const removed = await this.prisma.skillPackageVersion.deleteMany({ where: { id: versionId, installationId } });
+      if (removed.count !== 1) return;
+    } catch {
+      // An unreferenced candidate row stays; nothing points at its bytes.
+      return;
+    }
+    try {
+      await this.storage.purgePrefix(`${skillVersionPrefix(workspaceId, installationId, versionId)}/`);
+    } catch {
+      // Unreferenced objects; the durable row is gone and nothing can read them.
+    }
+  }
+}

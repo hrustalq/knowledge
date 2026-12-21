@@ -1154,5 +1154,20 @@
   "configurator": {
     "notFound": "No configuration proposal {id} that you can see",
     "nothingToApply": "None of those changes is waiting to be applied"
+  },
+  "skill": {
+    "import": {
+      "notFound": "Skill import not found",
+      "manageRequired": "You cannot manage skill packages at this scope",
+      "expired": "This skill import reservation has expired — reserve a new upload",
+      "notPending": "This skill import is {status}; only a pending upload can be staged",
+      "invalidTarget": "The skill target is not valid: {reason}",
+      "invalidTaskRoles": "The task roles are not valid: {reason}",
+      "invalidRequest": "The skill import request is not valid: {reason}",
+      "textTooLarge": "The pasted SKILL.md is {bytes} bytes; the limit is {limit} bytes",
+      "invalidPackage": "The uploaded skill package is not valid: {code} ({reason})",
+      "uploadMissing": "No uploaded object for {path} — upload it, then finalize again",
+      "sizeMismatch": "The uploaded {path} is {actual} bytes; the reservation declares {expected}"
+    }
   }
 }

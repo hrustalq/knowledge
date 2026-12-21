@@ -326,3 +326,105 @@ export const SKILL_PACKAGE_ERROR_CODES = [
   'digest-mismatch', 'review-not-passed', 'role-required', 'invalid-role',
 ] as const;
 export type SkillPackageErrorCode = (typeof SKILL_PACKAGE_ERROR_CODES)[number];
+
+// ---------------------------------------------------------------------------
+// Manual skill imports (#1908)
+// ---------------------------------------------------------------------------
+
+/**
+ * How long a manual-import reservation lives: the handle and every presigned
+ * upload URL share one expiry, 15 minutes after the reservation.
+ */
+export const SKILL_MANUAL_IMPORT_TTL_SECONDS = 900;
+
+/**
+ * The largest pasted SKILL.md accepted, in UTF-8 bytes: 256 KiB. Must equal the
+ * SKILL.md parser's own `SKILL_MD_MAX_BYTES` ceiling (an API spec asserts the
+ * two agree; this package stays buildless and cannot import the parser).
+ */
+export const SKILL_MANUAL_TEXT_MAX_BYTES = 262_144;
+
+/**
+ * How a manual package arrives: a pasted SKILL.md (`text`), one SKILL.md file
+ * (`file`), a folder's files (`folder`), or a single `.zip` archive (`zip`).
+ */
+export const SKILL_MANUAL_IMPORT_FORMS = ['text', 'file', 'folder', 'zip'] as const;
+export type SkillManualImportForm = (typeof SKILL_MANUAL_IMPORT_FORMS)[number];
+
+/**
+ * One manual-upload reservation request. A `text` reservation carries the
+ * pasted SKILL.md in `text` and no files; `file`, `folder` and `zip` carry the
+ * exact declared files (package path and byte size) the client is about to
+ * upload with the presigned PUTs the response returns. `taskRoles` is the
+ * explicit installation-level role assignment (normalized by the server,
+ * non-empty subset of {@link SKILL_TASK_ROLES}).
+ *
+ * A `file`/`folder` upload carries no executable flag — the client declares no
+ * mode, so those files are recorded non-executable; only a ZIP archive keeps
+ * its Unix mode bits.
+ */
+export interface ReserveManualSkillImportRequest {
+  workspaceId: string;
+  /** The install scope the installer picked; never an owner, workspace or installation id inside it. */
+  target: SkillTargetInput;
+  taskRoles: string[];
+  form: SkillManualImportForm;
+  /** Form `text` only: the pasted SKILL.md (UTF-8, at most {@link SKILL_MANUAL_TEXT_MAX_BYTES} bytes). */
+  text?: string;
+  /** Form `file`/`folder`: the package's files; form `zip`: exactly one entry, the archive. */
+  files?: { path: string; sizeBytes: number }[];
+}
+
+/** One presigned PUT the client performs before finalizing; the signature covers the declared content type and length. */
+export interface SkillManualUploadTarget {
+  /** Declared package path this object becomes at finalize; the object key is never returned outside `url`. */
+  path: string;
+  url: string;
+  method: 'PUT';
+  /** Send exactly these headers; the content type is the one the package tree would record. */
+  headers: Record<string, string>;
+  /** ISO-8601 instant the URL stops working — the reservation's own expiry. */
+  expiresAt: string;
+}
+
+/**
+ * The reservation handle: call `POST /v1/skills/imports/:importId/finalize`
+ * before `expiresAt`. The handle is bound to the caller, target, declared
+ * limits and expiry; it never carries an object key or bucket version id.
+ */
+export interface ReserveManualSkillImportResponse {
+  importId: string;
+  /** Echo of the validated target input, never the server-resolved scope ids. */
+  target: SkillTargetInput;
+  form: SkillManualImportForm;
+  status: 'pending-upload';
+  expiresAt: string;
+  /** Empty for form `text` — the server stored the pasted bytes itself. */
+  uploads: SkillManualUploadTarget[];
+}
+
+/** Finalize a manual import handle: the workspace the reservation was made in (a mismatch answers like a missing handle). */
+export interface FinalizeSkillImportRequest {
+  workspaceId: string;
+}
+
+/**
+ * A staged package handle: one immutable version stored against an
+ * installation, never enabled, activated or confirmed. The later import
+ * dispatcher consumes it; no object key, bucket version id or stored
+ * reservation snapshot is ever echoed back.
+ */
+export interface StagedSkillImportResponse {
+  importId: string;
+  status: 'staged';
+  installationId: string;
+  versionId: string;
+  /** Lowercase hex SHA-256 of the package tree (the shared #1903 digest). */
+  digest: string;
+  /** The validated package name (`SKILL.md`'s declared `name`), the installation's canonical name. */
+  name: string;
+  fileCount: number;
+  taskRoles: SkillTaskRole[];
+  /** ISO-8601 instant the handle stops being usable for a later confirm/activation. */
+  expiresAt: string;
+}

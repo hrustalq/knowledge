@@ -74,7 +74,9 @@ export class SkillStorageService {
 
   /**
    * Put every file of one upload under its staging prefix
-   * (`workspaces/{workspaceId}/skills/staging/{installationId}/{uploadId}`).
+   * (`workspaces/{workspaceId}/skills/staging/{uploadId}`; the upload id is the
+   * `SkillImportJob` id and the key does not embed the nullable installation
+   * link, so cleanup stays locatable after an installation deletion).
    *
    * Retry-safe: a second call for the same upload and path writes a newer
    * object version over the staging key and nothing else — it never touches
@@ -104,7 +106,7 @@ export class SkillStorageService {
       if (typeof file.mediaType !== 'string' || file.mediaType.length === 0) throw new SkillStorageTargetError();
     }
 
-    const prefix = skillStagingPrefix(workspaceId, installationId, uploadId);
+    const prefix = skillStagingPrefix(workspaceId, uploadId);
     for (const file of files) {
       await this.storage.putObjectBytesVersioned(skillObjectKey(prefix, file.path), file.bytes, file.mediaType);
     }
@@ -333,18 +335,18 @@ export class SkillStorageService {
 
   /**
    * Purge one staging upload prefix
-   * (`workspaces/{workspaceId}/skills/staging/{installationId}/{uploadId}/`).
-   * Only the staging prefix is ever purged here — never a `versions/` prefix —
-   * so live versions and rollback history are untouched. Identifiers are
-   * validated as single safe key segments first, and the trailing `/` keeps
-   * the id boundary: a shorter id or an id that merely shares its prefix can
-   * never purge this upload's objects.
+   * (`workspaces/{workspaceId}/skills/staging/{uploadId}/`). Only the staging
+   * prefix is ever purged here — never a `versions/` prefix — so live versions
+   * and rollback history are untouched. Identifiers are validated as single
+   * safe key segments first, and the trailing `/` keeps the id boundary: a
+   * shorter id or an id that merely shares its prefix can never purge this
+   * upload's objects.
    */
   async discardStaging(workspaceId: string, installationId: string, uploadId: string): Promise<void> {
     if (!skillStorageSegment(workspaceId) || !skillStorageSegment(installationId) || !skillStorageSegment(uploadId)) {
       throw new SkillStorageTargetError();
     }
-    await this.storage.purgePrefix(`${skillStagingPrefix(workspaceId, installationId, uploadId)}/`);
+    await this.storage.purgePrefix(`${skillStagingPrefix(workspaceId, uploadId)}/`);
   }
 
   /**

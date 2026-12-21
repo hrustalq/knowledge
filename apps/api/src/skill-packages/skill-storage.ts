@@ -140,17 +140,20 @@ export function isSkillManifestPath(value: unknown): value is string {
 
 /**
  * Upload staging prefix:
- * `workspaces/{workspaceId}/skills/staging/{installationId}/{uploadId}`
- * (`uploadId` is the `SkillImportJob` id). Structurally disjoint from
+ * `workspaces/{workspaceId}/skills/staging/{uploadId}` (`uploadId` is the
+ * `SkillImportJob` id). Deliberately not nested under the installation:
+ * `skill_import_jobs.installation_id` is `ON DELETE SET NULL`, while the
+ * job's workspace id and upload id survive installation deletion, so a pending
+ * cleanup can always rebuild this prefix. Structurally disjoint from
  * {@link skillVersionPrefix}, so cleaning staging can never touch a version.
  * Callers that purge this prefix must append `/` so a shorter id or an id
  * sharing a prefix string can never match another upload's objects.
  */
-export function skillStagingPrefix(workspaceId: string, installationId: string, uploadId: string): string {
-  if (!skillStorageSegment(workspaceId) || !skillStorageSegment(installationId) || !skillStorageSegment(uploadId)) {
+export function skillStagingPrefix(workspaceId: string, uploadId: string): string {
+  if (!skillStorageSegment(workspaceId) || !skillStorageSegment(uploadId)) {
     throw new SkillStorageTargetError();
   }
-  return `workspaces/${workspaceId}/skills/staging/${installationId}/${uploadId}`;
+  return `workspaces/${workspaceId}/skills/staging/${uploadId}`;
 }
 
 /**

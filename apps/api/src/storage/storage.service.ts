@@ -331,9 +331,10 @@ export class StorageService {
         .filter((v) => v.Key && matches(v.Key) && v.VersionId)
         .map((v) => ({ Key: v.Key!, VersionId: v.VersionId! }));
       if (objects.length > 0) {
-        await this.s3.send(
+        const deleted = await this.s3.send(
           new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: objects, Quiet: true } }),
         );
+        this.assertDeleteObjectsSucceeded(deleted);
       }
       keyMarker = listed.IsTruncated ? listed.NextKeyMarker : undefined;
       versionIdMarker = listed.IsTruncated ? listed.NextVersionIdMarker : undefined;
@@ -354,8 +355,24 @@ export class StorageService {
       .slice(keep)
       .map((v) => ({ Key: v.Key!, VersionId: v.VersionId! }));
     if (old.length > 0) {
-      await this.s3.send(new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: old, Quiet: true } }));
+      const deleted = await this.s3.send(
+        new DeleteObjectsCommand({ Bucket: this.bucket, Delete: { Objects: old, Quiet: true } }),
+      );
+      this.assertDeleteObjectsSucceeded(deleted);
     }
+  }
+
+  /**
+   * A quiet `DeleteObjects` call answers HTTP 200 even when individual
+   * versions failed; those failures are only in `Errors`. Surface them as a
+   * rejection so callers (a purge of a candidate prefix, a sweep claim) do
+   * not report success while bytes remain. Idempotent callers can retry.
+   */
+  private assertDeleteObjectsSucceeded(result: { Errors?: ReadonlyArray<{ Code?: string }> }): void {
+    const errors = result.Errors ?? [];
+    if (errors.length === 0) return;
+    const codes = [...new Set(errors.map((error) => error.Code ?? 'UnknownError'))].sort().join(', ');
+    throw new Error(`DeleteObjects reported ${errors.length} failure(s): ${codes}`);
   }
 
   /** The admin console's MinIO probe (#1238): the bucket exists and these credentials reach it. */

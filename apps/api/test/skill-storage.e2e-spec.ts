@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import type { Logger } from '@nestjs/common';
+import { DeleteObjectsCommand, ListObjectVersionsCommand } from '@aws-sdk/client-s3';
 import type { SkillFileDescriptor, SkillProvenance } from '@knowledge/contracts/ai/skills';
 import { createPrismaService } from '../src/prisma/prisma.service.js';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
-import type { StorageService } from '../src/storage/storage.service.js';
+import { StorageService } from '../src/storage/storage.service.js';
 import { SkillStorageService } from '../src/skill-packages/skill-storage.service.js';
 import { SkillStagingSweeper } from '../src/skill-packages/skill-staging.sweeper.js';
 import {
@@ -184,6 +185,76 @@ function fixture(version: 'v1' | 'v2'): { manifest: SkillFileDescriptor[]; bytes
 
 function serviceFor(store: FakeObjectStore): SkillStorageService {
   return new SkillStorageService(store as unknown as StorageService, db);
+}
+
+interface FakeS3Version {
+  key: string;
+  versionId: string;
+}
+
+/**
+ * Minimal S3 for exercising the real `StorageService.purgePrefix`:
+ * `ListObjectVersions` returns the matching versions and `DeleteObjects`
+ * removes them, except for a configured key reported in the response's
+ * `Errors` array (S3 quiet-mode partial failure with HTTP 200). Missing keys
+ * and unknown commands are refused.
+ */
+class FakeS3Purge {
+  readonly versions: FakeS3Version[];
+  failNextDeleteFor: string | null = null;
+  deleteCalls = 0;
+
+  constructor(versions: readonly FakeS3Version[]) {
+    this.versions = versions.map((version) => ({ ...version }));
+  }
+
+  async send(command: unknown): Promise<unknown> {
+    if (command instanceof ListObjectVersionsCommand) {
+      const prefix = command.input.Prefix ?? '';
+      return {
+        Versions: this.versions
+          .filter((version) => version.key.startsWith(prefix))
+          .map((version) => ({ Key: version.key, VersionId: version.versionId })),
+        IsTruncated: false,
+      };
+    }
+    if (command instanceof DeleteObjectsCommand) {
+      this.deleteCalls += 1;
+      const objects = command.input.Delete?.Objects ?? [];
+      const errors: Array<{ Key: string; Code: string; Message: string }> = [];
+      for (const object of objects) {
+        if (object.Key === undefined || object.VersionId === undefined) continue;
+        if (this.failNextDeleteFor === object.Key) {
+          this.failNextDeleteFor = null;
+          errors.push({ Key: object.Key, Code: 'InternalError', Message: 'simulated partial delete failure' });
+          continue;
+        }
+        const index = this.versions.findIndex(
+          (version) => version.key === object.Key && version.versionId === object.VersionId,
+        );
+        if (index >= 0) this.versions.splice(index, 1);
+      }
+      return { Errors: errors };
+    }
+    throw new Error(`unexpected S3 command: ${String(command)}`);
+  }
+}
+
+/** Real `StorageService` with its S3 client swapped for an in-memory stub (no MinIO, no network). */
+function storageWithFakeS3(s3: FakeS3Purge): StorageService {
+  const env: Record<string, unknown> = {
+    S3_BUCKET: 'skill-storage-test',
+    REVISION_MAX_BYTES: 52_428_800,
+    S3_ENDPOINT: 'http://minio:9000',
+    S3_PUBLIC_ENDPOINT: '',
+    S3_REGION: 'us-east-1',
+    S3_FORCE_PATH_STYLE: true,
+    S3_ACCESS_KEY: 'test-access',
+    S3_SECRET_KEY: 'test-secret',
+  };
+  const storage = new StorageService({ get: (key: string) => env[key] } as never);
+  (storage as unknown as { s3: FakeS3Purge }).s3 = s3;
+  return storage;
 }
 
 /**
@@ -1187,7 +1258,7 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
     }));
 
     await service.stageFiles(workspaceId, installationId, uploadId, files);
-    const stagingPrefix = skillStagingPrefix(workspaceId, installationId, uploadId);
+    const stagingPrefix = skillStagingPrefix(workspaceId, uploadId);
     expect(store.keys()).toHaveLength(7);
     expect(store.keys().every((key) => key.startsWith(`${stagingPrefix}/`))).toBe(true);
     for (const file of files) {
@@ -1207,7 +1278,7 @@ describe('SkillStorageService.stageFiles and discardStaging', () => {
     // strict prefix of the UUID: neither discard may touch this upload's keys.
     const siblingUploadId = `${uploadId}-sibling`;
     await service.stageFiles(workspaceId, installationId, siblingUploadId, files);
-    const siblingPrefix = skillStagingPrefix(workspaceId, installationId, siblingUploadId);
+    const siblingPrefix = skillStagingPrefix(workspaceId, siblingUploadId);
     expect(store.keys().filter((key) => key.startsWith(`${siblingPrefix}/`))).toHaveLength(7);
     await service.discardStaging(workspaceId, installationId, uploadId.slice(0, -1));
     expect(store.keys().filter((key) => key.startsWith(`${stagingPrefix}/`))).toHaveLength(7);
@@ -1421,12 +1492,14 @@ describe('SkillStagingSweeper.runOnce', () => {
     const purged = [...store.purgeCalls].sort();
     expect(purged).toEqual(
       [
-        `${skillStagingPrefix(workspaceId, installationId, overdueId)}/`,
-        `${skillStagingPrefix(workspaceId, installationId, stagedOverdueId)}/`,
+        `${skillStagingPrefix(workspaceId, overdueId)}/`,
+        `${skillStagingPrefix(workspaceId, stagedOverdueId)}/`,
+        // A workspace job whose installation link is already null still has a
+        // staging location (workspace id + upload id) and is purged.
+        `${skillStagingPrefix(workspaceId, noInstallationId)}/`,
       ].sort(),
     );
     expect(store.purgeCalls.some((prefix) => prefix.includes(nullTargetId))).toBe(false);
-    expect(store.purgeCalls.some((prefix) => prefix.includes(noInstallationId))).toBe(false);
 
     const overdueRow = await db.skillImportJob.findUniqueOrThrow({ where: { id: overdueId } });
     expect(overdueRow.status).toBe('cancelled');
@@ -1451,10 +1524,10 @@ describe('SkillStagingSweeper.runOnce', () => {
     expect(noExpiryRow.status).toBe('pending-upload');
     expect(noExpiryRow.errorCode).toBeNull();
 
-    expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, installationId, overdueId)}/`))).toEqual([]);
-    expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, installationId, stagedOverdueId)}/`))).toEqual([]);
-    expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, installationId, freshId)}/`))).toHaveLength(7);
-    expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, installationId, noExpiryId)}/`))).toHaveLength(7);
+    expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, overdueId)}/`))).toEqual([]);
+    expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, stagedOverdueId)}/`))).toEqual([]);
+    expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, freshId)}/`))).toHaveLength(7);
+    expect(store.keys().filter((key) => key.startsWith(`${skillStagingPrefix(workspaceId, noExpiryId)}/`))).toHaveLength(7);
     expect(store.keys().filter((key) => key.startsWith(`${versionPrefix}/`))).toHaveLength(7);
 
     expect(await db.skillInstallation.findUnique({ where: { id: installationId } })).not.toBeNull();
@@ -1542,7 +1615,7 @@ describe('SkillStagingSweeper.runOnce', () => {
     expect(pending.errorCode).toBe('staging-purge-pending');
     expect(pending.expiresAt).toEqual(expiresAt);
     expect(store.keys()).toHaveLength(7);
-    expect(store.purgeCalls).toEqual([`${skillStagingPrefix(workspaceId, installationId, jobId)}/`]);
+    expect(store.purgeCalls).toEqual([`${skillStagingPrefix(workspaceId, jobId)}/`]);
 
     expect(await sweeper.runOnce(now)).toBe(1);
     const cancelled = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
@@ -1594,7 +1667,7 @@ describe('SkillStagingSweeper.runOnce', () => {
     const later = new Date(now.getTime() + 60 * 60_000);
     const sweeper = new SkillStagingSweeper(db, store as unknown as StorageService, silentLogger);
     expect(await sweeper.runOnce(later)).toBe(1);
-    expect(store.purgeCalls).toEqual([`${skillStagingPrefix(workspaceId, installationId, jobId)}/`]);
+    expect(store.purgeCalls).toEqual([`${skillStagingPrefix(workspaceId, jobId)}/`]);
     expect(store.keys()).toEqual([]);
     const done = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
     expect(done.status).toBe('cancelled');
@@ -1635,10 +1708,98 @@ describe('SkillStagingSweeper.runOnce', () => {
     const sweeper = new SkillStagingSweeper(db, store as unknown as StorageService, silentLogger);
     const now = new Date('2025-01-01T10:00:01.000Z');
     expect(await sweeper.runOnce(now)).toBe(1);
-    expect(store.purgeCalls).toEqual([`${skillStagingPrefix(workspaceId, installationId, jobId)}/`]);
+    expect(store.purgeCalls).toEqual([`${skillStagingPrefix(workspaceId, jobId)}/`]);
     expect(store.keys()).toEqual([]);
     const row = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
     expect(row.status).toBe('cancelled');
     expect(row.errorCode).toBe('staging-expired');
+  });
+
+  it('recovers a pending claim after the installation is deleted before the retry', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = serviceFor(store);
+    const now = new Date('2026-12-21T12:00:00.000Z');
+    const v1 = fixture('v1');
+    const jobId = await createJob({
+      targetKind: 'workspace',
+      workspaceId,
+      installationId,
+      status: 'staged',
+      expiresAt: new Date(now.getTime() - 60_000),
+    });
+    await service.stageFiles(
+      workspaceId,
+      installationId,
+      jobId,
+      sortedFiles('v1').map((file) => ({
+        path: file.path,
+        bytes: v1.bytesByPath.get(file.path) ?? new Uint8Array(),
+        mediaType: file.mediaType,
+      })),
+    );
+    store.purgeCalls.length = 0;
+
+    // Lost acknowledgement leaves the claim pending; the installation is then deleted.
+    const faulted = new SkillStagingSweeper(
+      prismaWithLostClaimAck(),
+      store as unknown as StorageService,
+      silentLogger,
+    );
+    await expect(faulted.runOnce(now)).rejects.toThrow('simulated lost claim acknowledgement');
+    await db.skillInstallation.delete({ where: { id: installationId } });
+    const unlinked = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(unlinked.installationId).toBeNull();
+    expect(unlinked.workspaceId).toBe(workspaceId);
+    expect(unlinked.status).toBe('cancelled');
+    expect(unlinked.errorCode).toBe('staging-purge-pending');
+    expect(unlinked.stagedVersionId).toBeNull();
+    expect(store.keys()).toHaveLength(7);
+
+    // A restarted sweeper rebuilds the staging prefix from workspace id + upload id.
+    const later = new Date(now.getTime() + 60 * 60_000);
+    const sweeper = new SkillStagingSweeper(db, store as unknown as StorageService, silentLogger);
+    expect(await sweeper.runOnce(later)).toBe(1);
+    expect(store.purgeCalls).toEqual([`${skillStagingPrefix(workspaceId, jobId)}/`]);
+    expect(store.keys()).toEqual([]);
+    const done = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(done.status).toBe('cancelled');
+    expect(done.errorCode).toBe('staging-expired');
+  });
+
+  it('keeps a pending claim when quiet DeleteObjects reports a partial failure and completes on retry', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const now = new Date('2026-12-21T12:00:00.000Z');
+    const jobId = await createJob({
+      targetKind: 'workspace',
+      workspaceId,
+      installationId,
+      status: 'staged',
+      expiresAt: new Date(now.getTime() - 60_000),
+    });
+    const stagingPrefix = skillStagingPrefix(workspaceId, jobId);
+    const s3 = new FakeS3Purge(
+      sortedFiles('v1').map((file, index) => ({
+        key: skillObjectKey(stagingPrefix, file.path),
+        versionId: `v${index + 1}`,
+      })),
+    );
+    s3.failNextDeleteFor = skillObjectKey(stagingPrefix, 'SKILL.md');
+    const sweeper = new SkillStagingSweeper(db, storageWithFakeS3(s3), silentLogger);
+
+    await expect(sweeper.runOnce(now)).rejects.toThrow('DeleteObjects reported 1 failure(s): InternalError');
+    expect(s3.versions.map((version) => version.key)).toEqual([skillObjectKey(stagingPrefix, 'SKILL.md')]);
+    const pending = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(pending.status).toBe('cancelled');
+    expect(pending.errorCode).toBe('staging-purge-pending');
+
+    expect(await sweeper.runOnce(now)).toBe(1);
+    expect(s3.versions).toEqual([]);
+    expect(s3.deleteCalls).toBe(2);
+    const done = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(done.status).toBe('cancelled');
+    expect(done.errorCode).toBe('staging-expired');
   });
 });

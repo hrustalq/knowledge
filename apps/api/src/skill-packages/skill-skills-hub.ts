@@ -908,6 +908,20 @@ const P_CLOSING_START_TAGS: ReadonlySet<string> = new Set([
   'xmp',
 ]);
 
+/** "Generate implied end tags" elements the tree builder auto-closes. */
+const IMPLIED_END_TAGS: ReadonlySet<string> = new Set([
+  'dd',
+  'dt',
+  'li',
+  'optgroup',
+  'option',
+  'p',
+  'rb',
+  'rp',
+  'rt',
+  'rtc',
+]);
+
 /** Elements that stop a button-scope search for an open p (HTML scoping boundaries). */
 const SCOPE_BOUNDARY_ELEMENTS: ReadonlySet<string> = new Set([
   'applet',
@@ -920,6 +934,32 @@ const SCOPE_BOUNDARY_ELEMENTS: ReadonlySet<string> = new Set([
   'td',
   'th',
 ]);
+
+/** Start tags that only exist inside a table; outside table context HTML ignores them. */
+const HTML_IGNORED_TABLE_ONLY_START_TAGS: ReadonlySet<string> = new Set([
+  'caption',
+  'col',
+  'colgroup',
+  'tbody',
+  'td',
+  'tfoot',
+  'th',
+  'thead',
+  'tr',
+]);
+
+/** SVG elements that are HTML integration points: their children parse as HTML. */
+const SVG_HTML_INTEGRATION_ELEMENTS: ReadonlySet<string> = new Set(['desc', 'foreignobject', 'title']);
+
+/** MathML text integration points: their children parse as HTML. */
+const MATHML_TEXT_INTEGRATION_ELEMENTS: ReadonlySet<string> = new Set(['mi', 'mn', 'mo', 'ms', 'mtext']);
+
+type ElementNamespace = 'html' | 'svg' | 'math';
+
+/** Whether a foreign element is an HTML/MathML integration point. */
+const isIntegrationPoint = (tagName: string, namespace: ElementNamespace): boolean =>
+  (namespace === 'svg' && SVG_HTML_INTEGRATION_ELEMENTS.has(tagName)) ||
+  (namespace === 'math' && (MATHML_TEXT_INTEGRATION_ELEMENTS.has(tagName) || tagName === 'annotation-xml'));
 
 /** HTML start tags that break out of SVG/MathML foreign content (HTML "in foreign content"). */
 const FOREIGN_BREAKOUT_START_TAGS: ReadonlySet<string> = new Set([
@@ -1029,27 +1069,33 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
   let nodes = 0;
   let mode: 'before-html' | 'before-head' | 'in-document' = 'before-html';
   let textAdjacent = false;
-  let foreignDepth = 0;
   let sawHtml = false;
   let sawHead = false;
   let sawBody = false;
   let formPointerSet = false;
   const openTags: string[] = [];
+  const openNamespace: ElementNamespace[] = [];
+  const openIntegration: boolean[] = [];
   const tableContexts: TableContext[] = [];
+  const currentNamespace = (): ElementNamespace =>
+    openNamespace.length === 0 ? 'html' : (openNamespace[openNamespace.length - 1] as ElementNamespace);
+  const currentIsIntegration = (): boolean =>
+    openIntegration.length > 0 && openIntegration[openIntegration.length - 1] === true;
+  const popOpenTag = (): string | undefined => {
+    openIntegration.pop();
+    openNamespace.pop();
+    return openTags.pop();
+  };
   const popOpenTags = (target: number): void => {
-    let poppedForeign = 0;
-    for (let index = target; index < openTags.length; index += 1) {
-      const open = openTags[index];
-      if (open === 'svg' || open === 'math') poppedForeign += 1;
-    }
-    if (poppedForeign > 0) foreignDepth = Math.max(0, foreignDepth - poppedForeign);
     openTags.length = target;
+    openNamespace.length = target;
+    openIntegration.length = target;
   };
   const pInButtonScope = (): number => {
     for (let index = openTags.length - 1; index >= 0; index -= 1) {
       const tag = openTags[index] as string;
       if (tag === 'p') return index;
-      if (SCOPE_BOUNDARY_ELEMENTS.has(tag)) return -1;
+      if (SCOPE_BOUNDARY_ELEMENTS.has(tag) || openIntegration[index] === true) return -1;
     }
     return -1;
   };
@@ -1083,7 +1129,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
     }
     const next = html.charCodeAt(at + 1);
     if (next === 0x21) {
-      if (foreignDepth > 0 && asciiLower(html.slice(at, at + 9)) === '<![cdata[') {
+      if (currentNamespace() !== 'html' && asciiLower(html.slice(at, at + 9)) === '<![cdata[') {
         // In SVG/MathML content `<![CDATA[…]]>` is a single text node, not a
         // sequence of HTML elements.
         const close = html.indexOf(']]>', at + 9);
@@ -1141,10 +1187,19 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
         }
         const endTag = asciiLower(html.slice(at + 2, nameEnd));
         if (endTag === 'form') {
-          formPointerSet = false;
-          const formIndex = openTags.lastIndexOf('form');
-          if (formIndex !== -1) openTags.splice(formIndex, 1);
-          textAdjacent = false;
+          if (!openTags.includes('template')) {
+            while (openTags.length > 0 && IMPLIED_END_TAGS.has(openTags[openTags.length - 1] as string)) {
+              popOpenTag();
+            }
+            formPointerSet = false;
+            const formIndex = openTags.lastIndexOf('form');
+            if (formIndex !== -1) {
+              openTags.splice(formIndex, 1);
+              openNamespace.splice(formIndex, 1);
+              openIntegration.splice(formIndex, 1);
+            }
+            textAdjacent = false;
+          }
           const gt = html.indexOf('>', at + 3);
           at = gt === -1 ? length : gt + 1;
           continue;
@@ -1269,13 +1324,19 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
       }
       formPointerSet = true;
     }
+    if (tagName === 'html' && mode !== 'before-html') continue;
+    if (tagName === 'head' && (sawHead || mode === 'in-document')) continue;
+    if (tagName === 'body' && (sawBody || mode === 'in-document')) continue;
+    if (tableContexts.length === 0 && HTML_IGNORED_TABLE_ONLY_START_TAGS.has(tagName)) continue;
+    const preTokenNamespace = currentNamespace();
+    const inIntegration = currentIsIntegration();
     if (
-      foreignDepth > 0 &&
+      preTokenNamespace !== 'html' &&
+      !inIntegration &&
       (FOREIGN_BREAKOUT_START_TAGS.has(tagName) || (tagName === 'font' && fontBreakoutAttr))
     ) {
-      while (openTags.length > 0 && foreignDepth > 0) {
-        const open = openTags.pop() as string;
-        if (open === 'svg' || open === 'math') foreignDepth = Math.max(0, foreignDepth - 1);
+      while (openTags.length > 0 && currentNamespace() !== 'html' && !currentIsIntegration()) {
+        popOpenTag();
       }
       textAdjacent = false;
     }
@@ -1325,19 +1386,29 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
         }
       }
     }
-    const isForeign = foreignDepth > 0 || tagName === 'svg' || tagName === 'math';
-    const selfClosed = selfClosing && isForeign;
-    if (!VOID_ELEMENTS.has(tagName) && !selfClosed) openTags.push(tagName);
-    if ((tagName === 'svg' || tagName === 'math') && !selfClosed) foreignDepth += 1;
+    const contextNamespace = currentNamespace();
+    const htmlContext = contextNamespace === 'html' || currentIsIntegration();
+    let createdNamespace: ElementNamespace;
+    if (!htmlContext) createdNamespace = contextNamespace;
+    else if (tagName === 'svg') createdNamespace = 'svg';
+    else if (tagName === 'math') createdNamespace = 'math';
+    else createdNamespace = 'html';
+    const selfClosed = selfClosing && createdNamespace !== 'html';
+    if (!VOID_ELEMENTS.has(tagName) && !selfClosed) {
+      openTags.push(tagName);
+      openNamespace.push(createdNamespace);
+      openIntegration.push(isIntegrationPoint(tagName, createdNamespace));
+    }
     textAdjacent = false;
     if (exceeded()) return true;
 
-    if (tagName === 'plaintext' && !selfClosed) {
+    const rawTextEnabled = !selfClosed && !(createdNamespace !== 'html' && tagName === 'title');
+    if (tagName === 'plaintext' && rawTextEnabled) {
       if (at < length && exceeded()) return true;
       at = length;
       continue;
     }
-    if (RAW_TEXT_ELEMENTS.has(tagName) && !selfClosed) {
+    if (RAW_TEXT_ELEMENTS.has(tagName) && rawTextEnabled) {
       const needle = `</${tagName}`;
       const lowerSource = lower();
       let end = -1;
@@ -1357,7 +1428,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
       if (end === -1) {
         at = length;
       } else {
-        if (openTags[openTags.length - 1] === tagName) openTags.pop();
+        if (openTags[openTags.length - 1] === tagName) popOpenTag();
         textAdjacent = false;
         const gt = html.indexOf('>', end);
         at = gt === -1 ? length : gt + 1;

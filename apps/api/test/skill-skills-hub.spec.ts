@@ -813,6 +813,26 @@ describe('parseSkillsHubListing', () => {
     expect(exceedsListingNodeLimit('<img>x</img>y'.repeat(100), 203)).toBe(false);
   });
 
+  it('matches exact tree-builder node counts for p scope, form, table and foreign integration cases', () => {
+    for (const [unit, expected] of [
+      ['<p><svg><title><div></p>', 28],
+      ['<p><svg><desc><div></p>', 28],
+      ['<p><math><mi><div></p>', 28],
+      ['<svg><title><b></b></title>', 18],
+      ['<svg><title><div>x', 23],
+      ['<svg><style><b></b></style>', 18],
+      ['<form><p></form></p>', 18],
+      ['<form><template></form></template>', 9],
+      ['<p><td></p>', 8],
+      ['<p><caption></p>', 8],
+      ['<p><html></p>', 8],
+    ] as const) {
+      const html = unit.repeat(5);
+      expect(exceedsListingNodeLimit(html, expected - 1)).toBe(true);
+      expect(exceedsListingNodeLimit(html, expected)).toBe(false);
+    }
+  });
+
   it('scopes the source lookup to the listing details, dedupes identical links and rejects distinct ones', () => {
     const base = readHubFixture('multi-skill-repo.html');
 

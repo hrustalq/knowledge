@@ -1132,6 +1132,8 @@ describe('reserveManualImport', () => {
     const missing = await rejection(() => hidden.service.reserveManualImport(PRINCIPAL, baseRequest()));
     expect(missing).toEqual({ status: 404, message: 'error.skill.import.notFound' });
     expect(hidden.db.calls.jobCreate).toBe(0);
+    expect(hidden.bucket.presigns).toEqual([]);
+    expect(hidden.bucket.counts.puts).toBe(0);
   });
 
   it('asks the policy for manage at the server-resolved target and creates the pending handle', async () => {
@@ -1155,8 +1157,8 @@ describe('reserveManualImport', () => {
       uploads: [],
     });
     const expires = Date.parse(reserved.expiresAt);
-    expect(expires).toBeGreaterThanOrEqual(before + SKILL_MANUAL_IMPORT_TTL_SECONDS * 1000);
-    expect(expires).toBeLessThanOrEqual(after + SKILL_MANUAL_IMPORT_TTL_SECONDS * 1000);
+    expect(expires).toBeGreaterThanOrEqual(before + 900 * 1000);
+    expect(expires).toBeLessThanOrEqual(after + 900 * 1000);
 
     const row = workspaceRig.db.jobs.get(reserved.importId)!;
     expect(row).toMatchObject({
@@ -1251,7 +1253,7 @@ describe('reserveManualImport', () => {
     }
     expect(bucket.presigns).toHaveLength(files.length);
     for (const presign of bucket.presigns) {
-      expect(presign.expiresInSeconds).toBe(SKILL_MANUAL_IMPORT_TTL_SECONDS);
+      expect(presign.expiresInSeconds).toBe(900);
       expect(presign.key.startsWith(`${prefix}/`)).toBe(true);
     }
     expect(bucket.presigns.map((presign) => presign.contentLength)).toEqual(files.map((file) => file.sizeBytes));

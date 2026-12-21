@@ -181,11 +181,18 @@ export class StorageService {
     return `workspaces/${workspaceId}/documents/${documentId}/revisions/${revisionId}/${filename}`;
   }
 
+  /**
+   * Presigned upload URL for `objectKey`. `signingDate` overrides the moment
+   * AWS signs the request, so a caller that computed `expiresInSeconds` against
+   * its own deadline (the manual skill import reservation) can make X-Amz-Date
+   * and X-Amz-Expires agree on one instant: signing time plus duration is then
+   * exactly the deadline, never later because of signing delay (#1908).
+   */
   async presignPut(
     objectKey: string,
     contentType: string,
     expiresInSeconds = 900,
-    opts: { bindContentType?: boolean; contentLength?: number } = {},
+    opts: { bindContentType?: boolean; contentLength?: number; signingDate?: Date } = {},
   ): Promise<string> {
     const length = opts.contentLength;
     const cmd = new PutObjectCommand({ Bucket: this.bucket, Key: objectKey, ContentType: contentType, ...(length !== undefined ? { ContentLength: length } : {}) });
@@ -193,7 +200,12 @@ export class StorageService {
     // told: a PUT could then store any type, and any size up to the store's own
     // ceiling, under a ticket for one small file. A signed length is exact.
     const signed = [...(opts.bindContentType ? ['content-type'] : []), ...(length !== undefined ? ['content-length'] : [])];
-    return getSignedUrl(this.presigner, cmd, { expiresIn: expiresInSeconds, ...(signed.length ? { signableHeaders: new Set(signed) } : {}) });
+    const options: { expiresIn: number; signingDate?: Date; signableHeaders?: Set<string> } = {
+      expiresIn: expiresInSeconds,
+    };
+    if (opts.signingDate !== undefined) options.signingDate = opts.signingDate;
+    if (signed.length > 0) options.signableHeaders = new Set(signed);
+    return getSignedUrl(this.presigner, cmd, options);
   }
 
   /**

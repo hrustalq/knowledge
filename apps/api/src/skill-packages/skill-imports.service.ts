@@ -428,6 +428,15 @@ function canonicalPrincipal(principal: Principal): Principal {
   return userId === principal.userId ? principal : { ...principal, userId };
 }
 
+/**
+ * Whether `error` is Prisma's unique-constraint conflict (P2002): another
+ * finalize created the same installation between this call's lookup and its
+ * create, so the bounded finalize retry must look the winner up again.
+ */
+function isUniqueConflict(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002';
+}
+
 /** The server-side scope shape of a validated target input: the owner of `personal` is always the caller. */
 function serverTarget(input: SkillTargetInput, workspaceId: string, principal: Principal): ManualTarget {
   switch (input.kind) {
@@ -463,8 +472,10 @@ export class SkillImportsService {
    * before any byte is written; every object key is built from that prefix and
    * the declared manifest path, never from a client-supplied key. One `now`
    * computes the single `expiresAt` for the handle and every upload target;
-   * each presigned PUT signs the declared content type and length and gets
-   * only the seconds left until that expiry, so no URL outlives the handle.
+   * each presigned PUT takes one timestamp — used as its X-Amz-Date — and
+   * only the whole seconds left until that expiry, rounded down, so signing
+   * instant plus lifetime never passes the handle expiry; a reservation
+   * already at expiry refuses to sign (#1908).
    * Form `text` writes its bytes after the row exists: a failed put records a
    * durable cleanup obligation (`cancelled` + `staging-purge-pending`) for the
    * staging sweeper and rethrows — the acknowledgement may have been lost
@@ -544,15 +555,18 @@ export class SkillImportsService {
     const uploads: SkillManualUploadTarget[] = [];
     for (const file of files) {
       const mediaType = mediaTypeForSkillPath(file.path);
-      // Remaining lifetime from the reservation's own expiry, recomputed per
-      // URL: a fresh 900 s per file would let later URLs outlive expiresAt and
-      // rewrite staging objects after cleanup (#1908).
-      const remainingSeconds = Math.max(1, Math.ceil((expiresAt.getTime() - Date.now()) / 1000));
+      // One timestamp per URL drives both the signature (X-Amz-Date) and its
+      // lifetime: floor the whole seconds left until the reservation expires,
+      // and refuse to sign at or after expiry. A URL can then never outlive
+      // the handle, even if signing itself is slow (#1908).
+      const signedAt = new Date();
+      const remainingSeconds = Math.floor((expiresAt.getTime() - signedAt.getTime()) / 1000);
+      if (remainingSeconds < 1) throw reservationExpired();
       const url = await this.storage.presignPut(
         skillObjectKey(stagingPrefix, file.path),
         mediaType,
         remainingSeconds,
-        { bindContentType: true, contentLength: file.sizeBytes },
+        { bindContentType: true, contentLength: file.sizeBytes, signingDate: signedAt },
       );
       uploads.push({
         path: file.path,
@@ -600,12 +614,17 @@ export class SkillImportsService {
    * 7. the installation is resolved by its target tuple + declared name or
    *    created disabled (the reservation's normalized roles), then
    *    `SkillStorageService.storeVersion` finds or creates the version and
-   *    claims the job in the same transaction (`status: 'pending-upload'` and
-   *    `expiresAt > now` are part of the claim). A claim that matches nothing
-   *    rolls the version back, reclaims an installation this call created
-   *    while it is still unused, and reconciles against the job's current row:
-   *    expired → 410, staged winner → its handle, otherwise 409. An existing
-   *    same-digest version is shared, never deleted.
+   *    claims the job in the same transaction after locking the job row and
+   *    sampling the clock only once that lock is held (`status:
+   *    'pending-upload'` and `expiresAt > now` are part of the claim). A claim
+   *    that matches nothing rolls the version back, reclaims an installation
+   *    this call created while it is still unused, and reconciles against the
+   *    job's current row: expired → 410, staged winner → its handle, otherwise
+   *    409. The installation lookup/create and the version write share one
+   *    bounded retry, covering a target reclaimed concurrently and a
+   *    uniqueness conflict whose apparent winner was reclaimed before its
+   *    recovery read. An existing same-digest version is shared, never
+   *    deleted.
    *
    * Never enables, activates, confirms or executes anything; `enabled` stays
    * false and no `skill_activation_events` row is written.
@@ -670,8 +689,13 @@ export class SkillImportsService {
     let installation: { id: string; name: string; created: boolean } | null = null;
     let storedVersion: SkillPackageVersionMetadata | null = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      installation = await this.resolveInstallation(caller, target, name, snapshot.taskRoles);
+      installation = null;
       try {
+        // Both the lookup/create and the version+claim transaction share one
+        // bounded retry: a P2002 whose creator was already reclaimed leaves
+        // nothing to recover from, and storeVersion can see the installation
+        // vanish between the check and its transaction (#1908).
+        installation = await this.resolveInstallation(caller, target, name, snapshot.taskRoles);
         storedVersion = await this.stageVersionAndClaim(
           job.id,
           canonicalWorkspaceId,
@@ -681,13 +705,11 @@ export class SkillImportsService {
         );
         break;
       } catch (error) {
-        if (installation.created) await this.reclaimInstallation(installation.id, target, name);
+        if (installation?.created) await this.reclaimInstallation(installation.id, target, name);
         if (error instanceof SkillImportClaimLost) {
           return this.resolveLostClaim(job.id, snapshot);
         }
-        // A concurrent failed finalize reclaimed the installation between
-        // resolveInstallation and the version transaction: resolve it once more.
-        if (!(error instanceof SkillStorageTargetError) || attempt > 0) throw error;
+        if (attempt > 0 || !(error instanceof SkillStorageTargetError || isUniqueConflict(error))) throw error;
       }
     }
     if (installation === null || storedVersion === null) throw new SkillStorageTargetError();
@@ -710,10 +732,16 @@ export class SkillImportsService {
    * transaction: `storeVersion`'s `attach` callback runs under the
    * installation+digest advisory lock, so two handles finalizing the same
    * digest can never observe each other's unclaimed version row and delete it
-   * (#1908). The claim itself carries the expiry condition, closing the race
-   * where the handle expires while staging reads and version writes run. A
-   * failed claim throws {@link SkillImportClaimLost}, rolling the transaction
-   * back and purging this call's candidate objects.
+   * (#1908).
+   *
+   * The claim locks the job row first (`SELECT … FOR UPDATE`) and samples the
+   * clock only after the lock is held: an updateMany bound to a Date captured
+   * before waiting on another transaction's row lock could compare expiry
+   * against a stale instant and stage an already expired handle. Eligibility
+   * (still `pending-upload`, non-null expiry in the future) is checked against
+   * the post-lock instant, then the guarded update records `staged`. A failed
+   * claim throws {@link SkillImportClaimLost}, rolling the transaction back
+   * and purging this call's candidate objects.
    */
   private async stageVersionAndClaim(
     importId: string,
@@ -729,11 +757,25 @@ export class SkillImportsService {
       provenance: { source: 'manual', locator: null, revision: null, root: null, fetchedAt: new Date().toISOString() },
       bytesByPath,
       attach: async (tx, version) => {
+        const [current] = await tx.$queryRaw<Array<{ id: string; status: string; expiresAt: Date | null }>>`
+          SELECT "id", "status", "expires_at" AS "expiresAt"
+          FROM "skill_import_jobs"
+          WHERE "id" = ${importId}::uuid
+          FOR UPDATE`;
+        const now = new Date();
+        if (
+          current === undefined ||
+          current.status !== 'pending-upload' ||
+          current.expiresAt === null ||
+          current.expiresAt.getTime() <= now.getTime()
+        ) {
+          throw new SkillImportClaimLost();
+        }
         const claimed = await tx.skillImportJob.updateMany({
-          where: { id: importId, status: 'pending-upload', expiresAt: { not: null, gt: new Date() } },
+          where: { id: importId, status: 'pending-upload', expiresAt: { not: null, gt: now } },
           data: { status: 'staged', installationId, stagedVersionId: version.id },
         });
-        if (claimed.count === 0) throw new SkillImportClaimLost();
+        if (claimed.count !== 1) throw new SkillImportClaimLost();
       },
     });
   }
@@ -889,7 +931,7 @@ export class SkillImportsService {
       });
       return { ...created, created: true };
     } catch (error) {
-      if ((error as { code?: unknown }).code !== 'P2002') throw error;
+      if (!isUniqueConflict(error)) throw error;
       const raced = await this.prisma.skillInstallation.findFirst({ where, select: { id: true, name: true } });
       if (raced !== null) return { ...raced, created: false };
       throw error;

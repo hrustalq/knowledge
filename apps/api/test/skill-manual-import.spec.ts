@@ -22,6 +22,7 @@ import type { SkillPolicyService } from '../src/skill-packages/skill-policy.serv
 import {
   SKILL_STAGING_CLEANUP_PENDING,
   SKILL_STAGING_EXPIRED,
+  SKILL_STAGING_RECHECK_DELAY_MS,
   SkillStagingSweeper,
 } from '../src/skill-packages/skill-staging.sweeper.js';
 import type { SkillStorageService } from '../src/skill-packages/skill-storage.service.js';
@@ -114,6 +115,7 @@ interface JobRow {
   sourceRevision: string | null;
   status: string;
   errorCode: string | null;
+  stagingRecheckAfter: Date | null;
   manualImport: unknown;
   createdBy: string | null;
   expiresAt: Date | null;
@@ -200,6 +202,8 @@ class FakePrisma {
   readonly lockedKeys: string[] = [];
   /** Test hook: runs right before the next `skillImportJob.updateMany` evaluates its `where`. */
   beforeUpdateMany: (() => void) | null = null;
+  /** Test hook: runs after the next job-row lock is acquired, before the row is returned. */
+  beforeJobLock: ((jobId: string) => void) | null = null;
 
   /** A transaction seam for the guarded installation reclaim; the fake has no rollback log. */
   async $transaction<T>(fn: (tx: FakePrisma) => Promise<T>): Promise<T> {
@@ -210,6 +214,27 @@ class FakePrisma {
   async $executeRaw(strings: TemplateStringsArray, ...values: unknown[]): Promise<number> {
     if (strings.join('?').includes('pg_advisory_xact_lock')) this.lockedKeys.push(String(values[0]));
     return 0;
+  }
+
+  /**
+   * The one raw-row read the service sends: the claim's `SELECT … FOR UPDATE`
+   * on the import job. Applies the fake's test hook after "acquiring" the row
+   * and returns the current row values (empty when the row is gone).
+   */
+  async $queryRaw<T>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T> {
+    const sql = strings.join('?');
+    if (!sql.includes('FROM "skill_import_jobs"') || !sql.includes('FOR UPDATE')) {
+      throw new Error(`fake prisma: unexpected $queryRaw: ${sql}`);
+    }
+    const id = String(values[0]);
+    const row = this.jobs.get(id);
+    if (row === undefined) return [] as unknown as T;
+    const hook = this.beforeJobLock;
+    this.beforeJobLock = null;
+    hook?.(id);
+    const current = this.jobs.get(id);
+    if (current === undefined) return [] as unknown as T;
+    return [{ id: current.id, status: current.status, expiresAt: current.expiresAt }] as unknown as T;
   }
 
   readonly skillImportJob = {
@@ -229,6 +254,7 @@ class FakePrisma {
         sourceRevision: data.sourceRevision ?? null,
         status: data.status ?? 'pending-upload',
         errorCode: data.errorCode ?? null,
+        stagingRecheckAfter: data.stagingRecheckAfter ?? null,
         manualImport: data.manualImport ?? null,
         createdBy: data.createdBy ?? null,
         expiresAt: data.expiresAt ?? null,
@@ -444,7 +470,7 @@ class FakeBucket {
     key: string,
     contentType: string,
     expiresInSeconds = 900,
-    opts: { bindContentType?: boolean; contentLength?: number } = {},
+    opts: { bindContentType?: boolean; contentLength?: number; signingDate?: Date } = {},
   ): Promise<string> {
     this.presigns.push({
       key,
@@ -671,6 +697,20 @@ function rig(policy: PolicyScript | null = null): Rig {
 /** A logger the sweeper's Ticker can call without printing. */
 const silentLogger = { log() {}, warn() {}, error() {} } as unknown as Logger;
 
+/** Parse an S3 `X-Amz-Date` (`YYYYMMDDTHHMMSSZ`) into epoch milliseconds. */
+function parseAmzDate(value: string | null): number {
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(value ?? '');
+  if (match === null) throw new Error(`unexpected X-Amz-Date: ${String(value)}`);
+  return Date.UTC(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    Number(match[4]),
+    Number(match[5]),
+    Number(match[6]),
+  );
+}
+
 /** A real StorageService whose AWS presigner signs offline (no MinIO needed). */
 function offlineStorage(): StorageService {
   const env: Record<string, unknown> = {
@@ -746,6 +786,7 @@ function seedJob(db: FakePrisma, overrides: Partial<JobRow> = {}): JobRow {
     sourceRevision: null,
     status: 'pending-upload',
     errorCode: null,
+    stagingRecheckAfter: null,
     manualImport: {
       form: 'folder',
       taskRoles: ['documentation'],
@@ -1524,26 +1565,31 @@ describe('reserveManualImport', () => {
       const real = offlineStorage();
       const { bucket, db, service } = rig();
       const signatures: Array<{
+        amzDate: string | null;
         signedHeaders: string | null;
         expires: string | null;
         expiresInSeconds: number;
         bindContentType: boolean;
       }> = [];
       let call = 0;
-      // The database insert takes 30 s before the first signature is made.
+      // The database insert finishes at 12:00:30.400, leaving a fractional
+      // number of whole seconds before the 12:15:00 handle expiry.
       const create = db.skillImportJob.create;
       db.skillImportJob.create = async (args) => {
         const row = await create(args);
-        vi.setSystemTime(new Date('2026-12-21T12:00:30.000Z'));
+        vi.setSystemTime(new Date('2026-12-21T12:00:30.400Z'));
         return row;
       };
       bucket.presignPut = async (key, contentType, expiresInSeconds = 900, opts = {}) => {
         call += 1;
-        // Another 15 s pass while the URLs are being signed.
-        if (call === 1) vi.setSystemTime(new Date('2026-12-21T12:00:45.000Z'));
+        // Another 15.5 s pass before the first real signature. The signature
+        // must still be dated 12:00:30 (the signedAt handed over with 869 s),
+        // so signed time + duration cannot pass the handle's 12:15:00 expiry.
+        if (call === 1) vi.setSystemTime(new Date('2026-12-21T12:00:45.900Z'));
         const url = await real.presignPut(key, contentType, expiresInSeconds, opts);
         const params = new URL(url).searchParams;
         signatures.push({
+          amzDate: params.get('X-Amz-Date'),
           signedHeaders: params.get('X-Amz-SignedHeaders'),
           expires: params.get('X-Amz-Expires'),
           expiresInSeconds,
@@ -1567,18 +1613,57 @@ describe('reserveManualImport', () => {
       expect(reserved.uploads.map((upload) => upload.expiresAt)).toEqual([reserved.expiresAt, reserved.expiresAt]);
       expect(signatures).toEqual([
         {
+          amzDate: '20261221T120030Z',
           signedHeaders: 'content-length;content-type;host',
-          expires: '870',
-          expiresInSeconds: 870,
+          expires: '869',
+          expiresInSeconds: 869,
           bindContentType: true,
         },
         {
+          amzDate: '20261221T120045Z',
           signedHeaders: 'content-length;content-type;host',
-          expires: '855',
-          expiresInSeconds: 855,
+          expires: '854',
+          expiresInSeconds: 854,
           bindContentType: true,
         },
       ]);
+      for (const signature of signatures) {
+        const signedExpiry = parseAmzDate(signature.amzDate) + Number(signature.expires) * 1000;
+        expect(signedExpiry).toBeLessThanOrEqual(Date.parse(reserved.expiresAt));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses to sign an upload URL once the reservation has reached expiry', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-21T12:00:00.000Z'));
+      const { bucket, db, service } = rig();
+      const create = db.skillImportJob.create;
+      db.skillImportJob.create = async (args) => {
+        const row = await create(args);
+        vi.setSystemTime(new Date('2026-12-21T12:15:00.000Z'));
+        return row;
+      };
+
+      const refused = await rejection(() =>
+        service.reserveManualImport(
+          PRINCIPAL,
+          filesRequest({
+            form: 'folder',
+            files: [
+              { path: 'SKILL.md', sizeBytes: 11 },
+              { path: 'references/checklist.md', sizeBytes: 22 },
+            ],
+          }),
+        ),
+      );
+      expect(refused).toEqual({ status: 410, message: 'error.skill.import.expired' });
+      expect(bucket.presigns).toEqual([]);
+      expect(db.jobs.size).toBe(1);
+      expect([...db.jobs.values()][0]?.expiresAt?.getTime()).toBeLessThanOrEqual(Date.now());
     } finally {
       vi.useRealTimers();
     }
@@ -1703,6 +1788,52 @@ describe('reserveManualImport', () => {
     expect(db.jobs.get(row.id)).toMatchObject({ status: 'cancelled', errorCode: SKILL_STAGING_EXPIRED });
     expect(bucket.purges).toEqual([`${stagingPrefix}/`]);
     expect(bucket.keys()).toEqual([]);
+  });
+
+  it('re-purges a late staging write on the delayed recheck without touching version objects', async () => {
+    const { db, bucket } = rig();
+    const job = seedJob(db, {
+      status: 'pending-upload',
+      expiresAt: new Date('2026-12-21T12:00:00.000Z'),
+    });
+    const stagingPrefix = skillStagingPrefix(WORKSPACE, job.id);
+    const stagingKey = skillObjectKey(stagingPrefix, 'SKILL.md');
+    await bucket.putObjectBytesVersioned(stagingKey, SKILL_MD, 'text/markdown');
+    // A version object under its own prefix must survive every staging purge.
+    const versionPrefix = skillVersionPrefix(WORKSPACE, randomUUID(), randomUUID());
+    const versionKey = skillObjectKey(versionPrefix, 'SKILL.md');
+    await bucket.putObjectBytesVersioned(versionKey, REFERENCE_MD, 'text/markdown');
+    bucket.purges.length = 0;
+
+    const now = new Date('2026-12-21T12:00:01.000Z');
+    const sweeper = new SkillStagingSweeper(
+      db as unknown as PrismaService,
+      bucket as unknown as StorageService,
+      silentLogger,
+    );
+    expect(await sweeper.runOnce(now)).toBe(1);
+    expect(db.jobs.get(job.id)).toMatchObject({
+      status: 'cancelled',
+      errorCode: SKILL_STAGING_EXPIRED,
+      stagingRecheckAfter: new Date(now.getTime() + SKILL_STAGING_RECHECK_DELAY_MS),
+    });
+    expect(bucket.keys()).toEqual([versionKey]);
+
+    // The PUT started before expiry and lands after the first cleanup pass.
+    await bucket.putObjectBytesVersioned(stagingKey, SKILL_MD, 'text/markdown');
+    expect(bucket.keys()).toContain(stagingKey);
+    bucket.purges.length = 0;
+
+    const later = new Date(now.getTime() + SKILL_STAGING_RECHECK_DELAY_MS);
+    expect(await sweeper.runOnce(later)).toBe(1);
+    expect(db.jobs.get(job.id)).toMatchObject({
+      status: 'cancelled',
+      errorCode: SKILL_STAGING_EXPIRED,
+      stagingRecheckAfter: null,
+    });
+    expect(bucket.keys()).toEqual([versionKey]);
+    expect(bucket.purges).toEqual([`${stagingPrefix}/`]);
+    expect(await sweeper.runOnce(new Date(later.getTime() + SKILL_STAGING_RECHECK_DELAY_MS))).toBe(0);
   });
 });
 
@@ -2329,6 +2460,70 @@ describe('finalizeManualImport', () => {
     expect(db.installations.size).toBe(1);
     expect([...db.installations.keys()][0]).toBe(handle.installationId);
     expect(db.jobs.get(job.id)?.status).toBe('staged');
+  });
+
+  it('retries the installation lookup when a uniqueness conflict outlives its creator', async () => {
+    const { db, bucket, service } = rig();
+    const job = seedJob(db);
+    await stagePackageBytes(bucket, job.id);
+    const originalFindFirst = db.skillInstallation.findFirst;
+    const originalCreate = db.skillInstallation.create;
+    let findCalls = 0;
+    let createCalls = 0;
+    db.skillInstallation.findFirst = async (args) => {
+      findCalls += 1;
+      // Initial lookup misses, and the recovery read after P2002 also misses
+      // because the competing finalize already reclaimed its unused winner.
+      if (findCalls <= 2) return null;
+      return originalFindFirst(args);
+    };
+    db.skillInstallation.create = async (args) => {
+      createCalls += 1;
+      if (createCalls === 1) {
+        throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+      }
+      return originalCreate(args);
+    };
+
+    const handle = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
+    expect(handle).toMatchObject({ status: 'staged', name: 'release-notes' });
+    expect(findCalls).toBe(3);
+    expect(createCalls).toBe(2);
+    expect(db.installations.size).toBe(1);
+    expect(db.installations.has(handle.installationId)).toBe(true);
+    expect(db.jobs.get(job.id)).toMatchObject({ status: 'staged', installationId: handle.installationId });
+  });
+
+  it('refuses a claim when the job row lock outlives the reservation expiry', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-21T12:00:00.000Z'));
+      const { db, bucket, service, skillStorage } = rig();
+      const job = seedJob(db);
+      await stagePackageBytes(bucket, job.id);
+      const expiresAt = new Date(Date.now() + 5_000);
+      db.jobs.get(job.id)!.expiresAt = expiresAt;
+      db.beforeJobLock = () => {
+        // The row lock was held past expiry; the clock is sampled after the
+        // lock returns, so the claim must see the expired row and refuse it.
+        vi.setSystemTime(new Date(expiresAt.getTime() + 1_000));
+      };
+
+      const refused = await rejection(() => service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE }));
+      expect(refused).toEqual({ status: 410, message: 'error.skill.import.expired' });
+      expect(db.beforeJobLock).toBeNull();
+      expect(skillStorage.calls).toHaveLength(1);
+      expect(db.versions.size).toBe(0);
+      expect(db.installations.size).toBe(0);
+      expect(db.jobs.get(job.id)).toMatchObject({
+        status: 'pending-upload',
+        installationId: null,
+        stagedVersionId: null,
+      });
+      expect(bucket.purges.some((prefix) => prefix.includes('/versions/'))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('refuses an expired handle with 410 when expiry passes during finalization and rolls back its candidate', async () => {

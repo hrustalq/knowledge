@@ -408,12 +408,12 @@ function isActiveContent(descriptor: SkillFileDescriptor, text: string): boolean
 
 type ScriptLanguage = 'node' | 'python' | 'shell';
 
-const SUPPORTED_INTERPRETERS: Readonly<Record<string, ScriptLanguage>> = {
-  bash: 'shell',
-  sh: 'shell',
-  node: 'node',
-  python3: 'python',
-};
+const SUPPORTED_INTERPRETERS: ReadonlyMap<string, ScriptLanguage> = new Map<string, ScriptLanguage>([
+  ['bash', 'shell'],
+  ['sh', 'shell'],
+  ['node', 'node'],
+  ['python3', 'python'],
+]);
 
 /** The interpreter basename of a `#!` line, unwrapping `/usr/bin/env`, or null when absent/empty. */
 function shebangInterpreter(text: string): string | null {
@@ -440,7 +440,7 @@ function scriptLanguage(descriptor: SkillFileDescriptor, text: string, hasSheban
   if (hasShebang) {
     const interpreter = shebangInterpreter(text);
     if (interpreter === null) return null;
-    return SUPPORTED_INTERPRETERS[interpreter] ?? null;
+    return SUPPORTED_INTERPRETERS.get(interpreter) ?? null;
   }
   const extension = extensionOf(descriptor.path);
   if (extension === '.py' || descriptor.mediaType === 'text/x-python') return 'python';
@@ -546,7 +546,7 @@ const EXTRA_CREDENTIAL_PATTERNS: readonly RegExp[] = [
   /\bya29\.[A-Za-z0-9_-]{20,}/,
   /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/,
   /\bxapp-\d-[A-Za-z0-9-]{10,}/,
-  /(?:^|[\r\n;])\s*(?:export\s+)?['"]?[A-Za-z_][A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Za-z0-9_]*['"]?\s*[:=]\s*['"]?[A-Za-z0-9_\-./+=]{16,}['"]?/i,
+  /(?:^|[\r\n;])\s*(?:export\s+)?['"]?(?=[A-Za-z_])[A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Za-z0-9_]*['"]?\s*[:=]\s*['"]?[A-Za-z0-9_\-./+=]{16,}['"]?/i,
 ];
 
 /** Count every credential-shape match across SECRET_PATTERNS and the extra prefixes/assignments. */
@@ -858,8 +858,7 @@ function countMissingLocalDependencies(
       }
       for (const name of names) {
         const resolved = base.length > 0 ? `${base}/${name}` : name;
-        const candidates = [...moduleCandidates(resolved), base.length > 0 ? `${base}/__init__.py` : '__init__.py'];
-        if (!anyInManifest(manifestPaths, candidates)) missing += 1;
+        if (!anyInManifest(manifestPaths, moduleCandidates(resolved))) missing += 1;
       }
     }
   } else if (language === 'shell') {
@@ -906,6 +905,8 @@ function countExternalDependencies(
       }
       if (!bundled) external += 1;
     }
+    // A dynamic specifier cannot be resolved statically and is not a missing
+    // local path; D3 keeps unverifiable imports as an external-dependency warning.
     const dynamicRequire = countMatches(text, /\brequire\s*\(\s*(?!['"])/, MAX_FINDINGS_PER_ENTRY);
     const dynamicImport = countMatches(text, /\bimport\s*\(\s*(?!['"])/, MAX_FINDINGS_PER_ENTRY);
     external += dynamicRequire + dynamicImport;

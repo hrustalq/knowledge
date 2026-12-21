@@ -26,9 +26,9 @@
   "devDependencies": {
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
-    "dependency-cruiser": "^18.8.0",
+    "dependency-cruiser": "^18.9.1",
     "husky": "^9.1.7",
-    "turbo": "^2.11.13"
+    "turbo": "^2.11.17"
   },
   "dependencies": {
     "xstate": "^5.33.4"

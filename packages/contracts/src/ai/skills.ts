@@ -316,12 +316,13 @@ export interface SkillRoleRequest {
  * - `unsupported-file-type` — a file type the package may not carry;
  * - `digest-mismatch` — stored bytes do not match the recorded digest;
  * - `review-not-passed` — a version used before its review passed;
- * - `role-required` — a role was required and none was selected.
+ * - `role-required` — a role was required and none was selected;
+ * - `invalid-role` — a role assignment or selection that is not one of the four task roles — unknown name, wildcard or empty.
  */
 export const SKILL_PACKAGE_ERROR_CODES = [
   'invalid-target', 'invalid-source', 'invalid-manifest', 'invalid-name', 'invalid-frontmatter',
   'invalid-encoding', 'invalid-path', 'duplicate-path', 'path-conflict', 'missing-skill-md',
   'duplicate-skill-md', 'limit-exceeded', 'unsupported-entry', 'unsupported-file-type',
-  'digest-mismatch', 'review-not-passed', 'role-required',
+  'digest-mismatch', 'review-not-passed', 'role-required', 'invalid-role',
 ] as const;
 export type SkillPackageErrorCode = (typeof SKILL_PACKAGE_ERROR_CODES)[number];

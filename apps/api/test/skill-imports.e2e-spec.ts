@@ -17,9 +17,12 @@ import type {
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import type { Env } from '../src/config/env.js';
 import { SkillStagingSweeper } from '../src/skill-packages/skill-staging.sweeper.js';
+import { SkillStorageService } from '../src/skill-packages/skill-storage.service.js';
+import type { StorageService } from '../src/storage/storage.service.js';
 import {
   mediaTypeForSkillPath,
   skillTreeDigest,
+  validateSkillTree,
 } from '../src/skill-packages/skill-tree.js';
 import { skillObjectKey, skillStagingPrefix, skillVersionPrefix } from '../src/skill-packages/skill-storage.js';
 
@@ -127,6 +130,8 @@ class FakeStorageService {
   versioned = true;
   /** When true the next put stores its object and then fails, like a lost acknowledgement. */
   failPutAfterSaveOnce = false;
+  /** Runs once right before the next getObjectBytes reads (e.g. a concurrent cancellation mid-finalize). */
+  beforeGetObjectBytes: ((objectKey: string) => Promise<void> | void) | null = null;
   private nextVersion = 0;
   private readonly objects = new Map<string, StoredObjectVersion[]>();
   readonly presigns: Array<{
@@ -186,6 +191,11 @@ class FakeStorageService {
 
   async getObjectBytes(objectKey: string, versionId?: string | null): Promise<Uint8Array> {
     this.counts.gets += 1;
+    const before = this.beforeGetObjectBytes;
+    if (before !== null) {
+      this.beforeGetObjectBytes = null;
+      await before(objectKey);
+    }
     const versions = this.objects.get(objectKey);
     if (versions === undefined || versions.length === 0) {
       throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
@@ -921,6 +931,103 @@ describe('manual skill imports (e2e, #1908)', () => {
     expect(staged.name).toBe('reclaim-second');
     expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'reclaim-first' } })).toBe(0);
     expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'reclaim-second' } })).toBe(1);
+  });
+
+  it('keeps a shared unclaimed version when a second handle loses its claim before staging', async () => {
+    const name = `lost-claim-${nonce}`;
+    const text = textPackage(name, 'Two handles share one version.');
+    const bytes = new TextEncoder().encode(text);
+    const reservedB = await reserve(admin, reserveTextBody({ text }));
+    const reservedA = await reserve(admin, reserveTextBody({ text }));
+
+    // B is paused right after storeVersion and before its claim: its job is
+    // still pending-upload with no staged version, exactly the window the old
+    // discardOwnVersion path could not see.
+    const installation = await prisma.skillInstallation.create({
+      data: {
+        id: randomUUID(),
+        targetKind: 'workspace',
+        workspaceId,
+        projectId: null,
+        ownerId: null,
+        name,
+        enabled: false,
+        activeVersionId: null,
+        activatedAt: null,
+        taskRoles: ['documentation'],
+        createdBy: admin.id,
+      },
+    });
+    const tree = validateSkillTree([{ path: 'SKILL.md', bytes }]);
+    if (!tree.ok) throw new Error('lost-claim test package tree invalid');
+    const skillStorage = new SkillStorageService(
+      storage as unknown as StorageService,
+      prisma as unknown as PrismaService,
+    );
+    const version = await skillStorage.storeVersion({
+      workspaceId,
+      installationId: installation.id,
+      manifest: tree.manifest.files,
+      provenance: { source: 'manual', locator: null, revision: null, root: null, fetchedAt: new Date().toISOString() },
+      bytesByPath: new Map([['SKILL.md', bytes]]),
+    });
+    const versionPrefix = skillVersionPrefix(workspaceId, installation.id, version.id);
+    const versionKeys = storage.keys().filter((key) => key.startsWith(`${versionPrefix}/`));
+    expect(versionKeys).toEqual([skillObjectKey(versionPrefix, 'SKILL.md')]);
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reservedB.importId } })).toMatchObject({
+      status: 'pending-upload',
+      installationId: null,
+      stagedVersionId: null,
+    });
+
+    // A finalizes the same package while B has not claimed the version yet;
+    // its own job is cancelled during the staging read so its atomic claim loses.
+    storage.beforeGetObjectBytes = async () => {
+      await prisma.skillImportJob.update({
+        where: { id: reservedA.importId },
+        data: { status: 'cancelled', errorCode: 'staging-purge-pending' },
+      });
+    };
+    const refused = await http()
+      .post(`/v1/skills/imports/${reservedA.importId}/finalize`)
+      .set(as(admin))
+      .send({ workspaceId });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({
+      statusCode: 409,
+      message: message('notPending', { status: 'cancelled' }),
+    });
+
+    // The lost claim must not delete B's unclaimed version or purge its bytes.
+    expect(await prisma.skillPackageVersion.findUnique({ where: { id: version.id } })).not.toBeNull();
+    expect(storage.keys()).toEqual(expect.arrayContaining(versionKeys));
+    expect(storage.purges.filter((prefix) => prefix.startsWith(versionPrefix))).toEqual([]);
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reservedB.importId } })).toMatchObject({
+      status: 'pending-upload',
+      stagedVersionId: null,
+    });
+
+    // B resumes: it claims and stages the shared version, and its bytes remain readable.
+    const stagedB = await finalize(admin, reservedB.importId);
+    expect(stagedB).toMatchObject({
+      status: 'staged',
+      installationId: installation.id,
+      versionId: version.id,
+      digest: version.digest,
+      name,
+    });
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reservedB.importId } })).toMatchObject({
+      status: 'staged',
+      installationId: installation.id,
+      stagedVersionId: version.id,
+    });
+    expect(storage.keys()).toEqual(expect.arrayContaining(versionKeys));
+    const stored = storage.versionsOf(skillObjectKey(versionPrefix, 'SKILL.md'));
+    expect(stored.length).toBeGreaterThan(0);
+    expect(Buffer.from(stored[stored.length - 1]!.bytes).equals(Buffer.from(bytes))).toBe(true);
+
+    // Leave no cancelled cleanup-pending row for the sweeper tests below.
+    await prisma.skillImportJob.delete({ where: { id: reservedA.importId } });
   });
 
   it('records a durable cleanup obligation when a pasted text put loses its acknowledgement and the registered sweeper purges it', async () => {

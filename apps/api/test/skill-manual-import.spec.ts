@@ -1623,6 +1623,54 @@ describe('reserveManualImport', () => {
     });
   });
 
+  it('canonicalizes the caller principal before personal policy decisions', async () => {
+    const seen: Array<{ principal: Principal; action: string; target: SkillTarget }> = [];
+    const policy = {
+      calls: [],
+      decide: async (principal: Principal, action: string, target: SkillTarget) => {
+        seen.push({ principal, action, target });
+        // The personal rule from decideSkillPolicy: the owner must match verbatim.
+        if (target.kind === 'personal' && principal.userId !== target.ownerId) {
+          return { allowed: false, reason: 'not-owner' };
+        }
+        return { allowed: true, reason: 'allowed' };
+      },
+    } as unknown as PolicyScript;
+    const { db, bucket, service } = rig(policy);
+    const uppercaseUserId = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA';
+    const ownerId = uppercaseUserId.toLowerCase();
+    const uppercasePrincipal: Principal = { ...PRINCIPAL, userId: uppercaseUserId };
+    expect(uppercasePrincipal.userId).not.toBe(ownerId);
+
+    const reserved = await service.reserveManualImport(
+      uppercasePrincipal,
+      filesRequest({
+        target: { kind: 'personal' },
+        form: 'folder',
+        files: [{ path: 'SKILL.md', sizeBytes: SKILL_MD.length }],
+      }),
+    );
+    expect(db.jobs.get(reserved.importId)).toMatchObject({
+      targetKind: 'personal',
+      ownerId,
+      createdBy: ownerId,
+    });
+    await bucket.putObjectBytesVersioned(
+      skillObjectKey(skillStagingPrefix(WORKSPACE, reserved.importId), 'SKILL.md'),
+      SKILL_MD,
+      'text/markdown',
+    );
+    const staged = await service.finalizeManualImport(uppercasePrincipal, reserved.importId, {
+      workspaceId: WORKSPACE,
+    });
+    expect(staged).toMatchObject({ status: 'staged', name: 'release-notes' });
+    expect(seen.every((call) => call.principal.userId === ownerId)).toBe(true);
+    expect(seen.map((call) => call.target)).toEqual([
+      { kind: 'personal', workspaceId: WORKSPACE, ownerId },
+      { kind: 'personal', workspaceId: WORKSPACE, ownerId },
+    ]);
+  });
+
   it('records a durable staging cleanup obligation for an ambiguous text put and the sweeper retries an interrupted purge', async () => {
     const { db, bucket, service } = rig();
     const original = bucket.putObjectBytesVersioned.bind(bucket);

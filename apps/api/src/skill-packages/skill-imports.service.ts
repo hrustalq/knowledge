@@ -415,6 +415,19 @@ function readManualSnapshot(value: unknown): ManualImportSnapshot | null {
   return { form, taskRoles: roles.taskRoles, files };
 }
 
+/**
+ * Canonicalise the caller's user id before any policy check, target
+ * derivation or row filter: PostgreSQL stores UUID columns lowercase and
+ * returns them lowercase, and `decideSkillPolicy` compares the principal's
+ * user id against a personal target's lowercase owner id verbatim (#1908).
+ * Everything downstream of this call sees the same spelling the database
+ * returns, including a direct caller whose principal carried uppercase hex.
+ */
+function canonicalPrincipal(principal: Principal): Principal {
+  const userId = principal.userId.toLowerCase();
+  return userId === principal.userId ? principal : { ...principal, userId };
+}
+
 /** The server-side scope shape of a validated target input: the owner of `personal` is always the caller. */
 function serverTarget(input: SkillTargetInput, workspaceId: string, principal: Principal): ManualTarget {
   switch (input.kind) {
@@ -460,12 +473,13 @@ export class SkillImportsService {
    */
   async reserveManualImport(principal: Principal, input: unknown): Promise<ReserveManualSkillImportResponse> {
     const validated = validateReservation(input);
-    const target = serverTarget(validated.target, validated.workspaceId, principal);
+    const caller = canonicalPrincipal(principal);
+    const target = serverTarget(validated.target, validated.workspaceId, caller);
     const context = { workspaceId: validated.workspaceId };
 
-    const decision = await this.policy.decide(principal, 'manage', target, context);
+    const decision = await this.policy.decide(caller, 'manage', target, context);
     if (!decision.allowed) {
-      const discover = await this.policy.decide(principal, 'discover', target, context);
+      const discover = await this.policy.decide(caller, 'discover', target, context);
       if (!discover.allowed) throw importNotFound();
       throw manageRequired();
     }
@@ -481,7 +495,7 @@ export class SkillImportsService {
         taskRoles: validated.taskRoles,
         files: [{ path: 'SKILL.md', sizeBytes: textBytes.length }],
       };
-      await this.createJob(importId, target, principal, expiresAt, reserved);
+      await this.createJob(importId, target, caller, expiresAt, reserved);
 
       let versionId: string | null;
       try {
@@ -525,7 +539,7 @@ export class SkillImportsService {
       taskRoles: validated.taskRoles,
       files: files.map((file) => ({ path: file.path, sizeBytes: file.sizeBytes })),
     };
-    await this.createJob(importId, target, principal, expiresAt, reserved);
+    await this.createJob(importId, target, caller, expiresAt, reserved);
 
     const uploads: SkillManualUploadTarget[] = [];
     for (const file of files) {
@@ -604,11 +618,12 @@ export class SkillImportsService {
     const workspaceId = isPlainRecord(input) ? input.workspaceId : undefined;
     if (typeof workspaceId !== 'string' || !UUID_RE.test(workspaceId)) throw invalidRequest('workspaceId-invalid');
     if (!UUID_RE.test(importId)) throw importNotFound();
+    const caller = canonicalPrincipal(principal);
     const canonicalWorkspaceId = workspaceId.toLowerCase();
     const canonicalImportId = importId.toLowerCase();
 
     const job = await this.prisma.skillImportJob.findFirst({
-      where: { id: canonicalImportId, workspaceId: canonicalWorkspaceId, createdBy: principal.userId.toLowerCase() },
+      where: { id: canonicalImportId, workspaceId: canonicalWorkspaceId, createdBy: caller.userId },
     });
     if (job === null || job.sourceKind !== 'manual') throw importNotFound();
     const snapshot = readManualSnapshot(job.manualImport);
@@ -620,7 +635,7 @@ export class SkillImportsService {
     }
 
     const context = { workspaceId: canonicalWorkspaceId };
-    const decision = await this.policy.decide(principal, 'manage', target, context);
+    const decision = await this.policy.decide(caller, 'manage', target, context);
     if (!decision.allowed) throw manageRequired();
 
     const expiresAt = job.expiresAt;
@@ -655,7 +670,7 @@ export class SkillImportsService {
     let installation: { id: string; name: string; created: boolean } | null = null;
     let storedVersion: SkillPackageVersionMetadata | null = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      installation = await this.resolveInstallation(principal, target, name, snapshot.taskRoles);
+      installation = await this.resolveInstallation(caller, target, name, snapshot.taskRoles);
       try {
         storedVersion = await this.stageVersionAndClaim(
           job.id,

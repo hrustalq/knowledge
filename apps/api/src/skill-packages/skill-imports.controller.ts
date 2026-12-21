@@ -50,6 +50,10 @@ export class SkillImportsController {
     // the raw parsed body keeps them. The service contract refuses any key the
     // route does not name, so hand it the raw body: an extra `ownerId` answers
     // the same localized 400 over HTTP as from a direct service call (#1908).
+    // One exception is repository-wide, not specific to this route: the pipe's
+    // `stripProtoKeys` sanitation deletes own `__proto__`, `constructor` and
+    // `prototype` keys from every parsed body before any controller runs, so
+    // those three names are dropped rather than refused here.
     return this.imports.reserveManualImport(principal, req.body);
   }
 

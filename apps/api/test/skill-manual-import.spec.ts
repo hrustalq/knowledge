@@ -1784,6 +1784,8 @@ describe('finalizeManualImport', () => {
     });
     expect(db.versions.has('own-version')).toBe(true);
     expect(db.versions.size).toBe(2);
-    expect(bucket.purges).not.toContain(`${skillVersionPrefix(WORKSPACE, handle.installationId, 'own-version')}/`);
+    const ownRow = db.versions.get('own-version')!;
+    expect(ownRow.installationId).toBe(winnerInstallationId);
+    expect(bucket.purges).not.toContain(`${skillVersionPrefix(WORKSPACE, ownRow.installationId, 'own-version')}/`);
   });
 });

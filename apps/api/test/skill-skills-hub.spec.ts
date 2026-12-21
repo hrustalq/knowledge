@@ -794,8 +794,8 @@ describe('parseSkillsHubListing', () => {
     expect(exceedsListingNodeLimit(expandedLowercase, 10)).toBe(false);
     expect(exceedsListingNodeLimit('plain text only', 10)).toBe(false);
     // Text after a matched end tag is a new node in the parent, not a merge.
-    expect(exceedsListingNodeLimit('<b>x</b>y', 2)).toBe(true);
-    expect(exceedsListingNodeLimit('<b>x</b>y', 3)).toBe(false);
+    expect(exceedsListingNodeLimit('<b>x</b>y', 5)).toBe(true);
+    expect(exceedsListingNodeLimit('<b>x</b>y', 6)).toBe(false);
     // Stray </p> (empty p) and </br> (br start tag) create a node per repeat.
     for (const stray of ['x</br>', 'x</p>']) {
       const html = stray.repeat(50_000);
@@ -807,8 +807,10 @@ describe('parseSkillsHubListing', () => {
       );
     }
     // A void element is never open, so its end tag adds no node or text split:
-    // 100 images plus their merged text stay 200 explicit nodes.
-    expect(exceedsListingNodeLimit('<img>x</img>y'.repeat(100), 200)).toBe(false);
+    // 100 images plus their merged text stay 200 explicit nodes (203 with the
+    // implicit html/head/body).
+    expect(exceedsListingNodeLimit('<img>x</img>y'.repeat(100), 202)).toBe(true);
+    expect(exceedsListingNodeLimit('<img>x</img>y'.repeat(100), 203)).toBe(false);
   });
 
   it('scopes the source lookup to the listing details, dedupes identical links and rejects distinct ones', () => {
@@ -872,19 +874,38 @@ describe('parseSkillsHubListing', () => {
   });
 
   it('models tree-builder-created p and table nodes and skips jsdom for an over-limit body', () => {
-    const pDiv = '<p><div></p>'.repeat(10_000);
-    const table = '<table><td>'.repeat(10_000);
-    expect(exceedsListingNodeLimit(pDiv, 20_000)).toBe(true);
-    expect(exceedsListingNodeLimit(table, 20_000)).toBe(true);
+    expect(exceedsListingNodeLimit('', 3)).toBe(false);
+    expect(exceedsListingNodeLimit('<p>x</p>', 3)).toBe(true);
 
     jsdomCalls.count = 0;
+    for (const repetition of [
+      '<p><div></p>',
+      '<p><span></p>',
+      '<p><object></p>',
+      '<p><applet></p>',
+      '<p><marquee></p>',
+      '<p><form></p>',
+      '<p><template></p>',
+    ]) {
+      const html = repetition.repeat(10_000);
+      expect(exceedsListingNodeLimit(html, 20_000)).toBe(true);
+      expectFailure(
+        parseSkillsHubListing({ html, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 20_000 }),
+        'limit-exceeded',
+        'too-many-nodes',
+      );
+    }
+    const table = '<table><td>'.repeat(10_000);
+    expect(exceedsListingNodeLimit(table, 20_000)).toBe(true);
     expectFailure(
-      parseSkillsHubListing({ html: pDiv, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 20_000 }),
+      parseSkillsHubListing({ html: table, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 20_000 }),
       'limit-exceeded',
       'too-many-nodes',
     );
+    const breakout = `<svg><p><![CDATA[${'<b></b>'.repeat(25_000)}]]></svg>`;
+    expect(exceedsListingNodeLimit(breakout, 20_000)).toBe(true);
     expectFailure(
-      parseSkillsHubListing({ html: table, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 20_000 }),
+      parseSkillsHubListing({ html: breakout, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 20_000 }),
       'limit-exceeded',
       'too-many-nodes',
     );
@@ -1288,6 +1309,25 @@ describe('resolveSkillsHubSkill for a standalone SKILL.md', () => {
     const value = expectSuccess(await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)));
 
     expect(performance.now() - started).toBeLessThan(2_000);
+    expect(value.status).toBe('standalone-preview');
+    expectSafeRequests(api, ['skills-hub.ai']);
+  });
+
+  it('extracts companion paths from a backtick-heavy manifest body in linear time', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const content = `---\nname: release-notes\ndescription: Backtick-heavy body.\n---\n\n${'`'.repeat(200_000)}`;
+    expect(Buffer.byteLength(content, 'utf8')).toBeLessThan(262_144);
+    const api = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+        if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+        return undefined;
+      },
+    });
+    const started = performance.now();
+    const value = expectSuccess(await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)));
+
+    expect(performance.now() - started).toBeLessThan(1_000);
     expect(value.status).toBe('standalone-preview');
     expectSafeRequests(api, ['skills-hub.ai']);
   });

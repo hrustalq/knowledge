@@ -752,13 +752,18 @@ function readManifestCompanionPaths(body: string): string[] {
         at += 1;
         continue;
       }
-      const lineEnd = body.indexOf('\n', at + 1);
       const nextTick = body.indexOf('`', at + 1);
       if (nextTick === -1) {
         codeDone = true;
         at += 1;
         continue;
       }
+      if (nextTick === at + 1) {
+        // Empty span: an adjacent pair is not a code span; step one tick.
+        at = nextTick;
+        continue;
+      }
+      const lineEnd = body.indexOf('\n', at + 1);
       if (lineEnd !== -1 && lineEnd < nextTick) {
         at += 1;
         continue;
@@ -877,7 +882,6 @@ const P_CLOSING_START_TAGS: ReadonlySet<string> = new Set([
   'figcaption',
   'figure',
   'footer',
-  'form',
   'h1',
   'h2',
   'h3',
@@ -901,6 +905,67 @@ const P_CLOSING_START_TAGS: ReadonlySet<string> = new Set([
   'table',
   'ul',
   'xmp',
+]);
+
+/** Elements that stop a button-scope search for an open p (HTML scoping boundaries). */
+const SCOPE_BOUNDARY_ELEMENTS: ReadonlySet<string> = new Set([
+  'applet',
+  'button',
+  'caption',
+  'html',
+  'marquee',
+  'object',
+  'table',
+  'td',
+  'th',
+]);
+
+/** HTML start tags that break out of SVG/MathML foreign content (HTML "in foreign content"). */
+const FOREIGN_BREAKOUT_START_TAGS: ReadonlySet<string> = new Set([
+  'b',
+  'big',
+  'blockquote',
+  'body',
+  'br',
+  'center',
+  'code',
+  'dd',
+  'div',
+  'dl',
+  'dt',
+  'em',
+  'embed',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'head',
+  'hr',
+  'i',
+  'img',
+  'li',
+  'listing',
+  'menu',
+  'meta',
+  'nobr',
+  'ol',
+  'p',
+  'pre',
+  'ruby',
+  's',
+  'small',
+  'span',
+  'strong',
+  'strike',
+  'sub',
+  'sup',
+  'table',
+  'tt',
+  'u',
+  'ul',
+  'var',
 ]);
 
 /** Table-closure state for one open table, so implicit tbody/tr/colgroup nodes count. */
@@ -964,8 +1029,28 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
   let mode: 'before-html' | 'before-head' | 'in-document' = 'before-html';
   let textAdjacent = false;
   let foreignDepth = 0;
+  let sawHtml = false;
+  let sawHead = false;
+  let sawBody = false;
   const openTags: string[] = [];
   const tableContexts: TableContext[] = [];
+  const popOpenTags = (target: number): void => {
+    let poppedForeign = 0;
+    for (let index = target; index < openTags.length; index += 1) {
+      const open = openTags[index];
+      if (open === 'svg' || open === 'math') poppedForeign += 1;
+    }
+    if (poppedForeign > 0) foreignDepth = Math.max(0, foreignDepth - poppedForeign);
+    openTags.length = target;
+  };
+  const pInButtonScope = (): number => {
+    for (let index = openTags.length - 1; index >= 0; index -= 1) {
+      const tag = openTags[index] as string;
+      if (tag === 'p') return index;
+      if (SCOPE_BOUNDARY_ELEMENTS.has(tag)) return -1;
+    }
+    return -1;
+  };
   const exceeded = (): boolean => {
     nodes += 1;
     return nodes > maxNodes;
@@ -1053,21 +1138,28 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
           nameEnd += 1;
         }
         const endTag = asciiLower(html.slice(at + 2, nameEnd));
-        const matched = openTags.lastIndexOf(endTag);
-        if (matched !== -1) {
-          let poppedForeign = 0;
-          for (let index = matched; index < openTags.length; index += 1) {
-            const open = openTags[index];
-            if (open === 'svg' || open === 'math') poppedForeign += 1;
+        if (endTag === 'p') {
+          const paragraph = pInButtonScope();
+          if (paragraph !== -1) {
+            popOpenTags(paragraph);
+            textAdjacent = false;
+          } else {
+            // `</p>` with no p in button scope inserts and closes an empty p.
+            textAdjacent = false;
+            if (exceeded()) return true;
           }
-          if (poppedForeign > 0) foreignDepth = Math.max(0, foreignDepth - poppedForeign);
-          openTags.length = matched;
+          const gt = html.indexOf('>', at + 3);
+          at = gt === -1 ? length : gt + 1;
+          continue;
+        }
+        const matched = endTag === 'br' ? -1 : openTags.lastIndexOf(endTag);
+        if (matched !== -1) {
+          popOpenTags(matched);
           // A closed element separates text tokens in the parent; closing
           // body/html keeps the trailing whitespace merge HTML performs there.
           if (endTag !== 'body' && endTag !== 'html') textAdjacent = false;
-        } else if (endTag === 'p' || endTag === 'br') {
-          // `</p>` with no open p inserts and closes an empty p; `</br>` acts
-          // as a <br> start tag — both create an element node in the tree.
+        } else if (endTag === 'br') {
+          // `</br>` acts as a <br> start tag — it creates an element node.
           textAdjacent = false;
           if (exceeded()) return true;
         }
@@ -1151,15 +1243,25 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
       }
     }
     at = cursor;
+    if (foreignDepth > 0 && FOREIGN_BREAKOUT_START_TAGS.has(tagName)) {
+      while (openTags.length > 0 && foreignDepth > 0) {
+        const open = openTags.pop() as string;
+        if (open === 'svg' || open === 'math') foreignDepth = Math.max(0, foreignDepth - 1);
+      }
+      textAdjacent = false;
+    }
+    if (tagName === 'html') sawHtml = true;
+    else if (tagName === 'head') sawHead = true;
+    else if (tagName === 'body') sawBody = true;
     if (mode === 'before-html') {
       mode = tagName === 'html' ? 'before-head' : 'in-document';
     } else if (mode === 'before-head' && tagName !== 'html') {
       mode = 'in-document';
     }
     if (P_CLOSING_START_TAGS.has(tagName)) {
-      const paragraph = openTags.lastIndexOf('p');
+      const paragraph = pInButtonScope();
       if (paragraph !== -1) {
-        openTags.length = paragraph;
+        popOpenTags(paragraph);
         textAdjacent = false;
       }
     }
@@ -1233,6 +1335,10 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
       }
     }
   }
+  // The tree builder always supplies missing html/head/body elements.
+  if (!sawHtml && exceeded()) return true;
+  if (!sawHead && exceeded()) return true;
+  if (!sawBody && exceeded()) return true;
   return false;
 }
 

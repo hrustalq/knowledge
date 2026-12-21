@@ -1649,22 +1649,14 @@ describe('finalizeManualImport', () => {
     expect(treeRig.skillStorage.calls).toEqual([]);
 
     const manifestRig = rig();
-    const broken = utf8('no frontmatter here\n');
-    const manifestJob = seedJob(manifestRig.db, {
-      manualImport: { form: 'text', taskRoles: ['documentation'], files: [{ path: 'SKILL.md', sizeBytes: broken.length }] },
-    });
-    const versionId = await manifestRig.bucket.putObjectBytesVersioned(
-      skillObjectKey(skillStagingPrefix(WORKSPACE, manifestJob.id), 'SKILL.md'),
-      broken,
-      'text/markdown',
+    // Reserve the broken text through the real route path so the handle, recorded
+    // version and stored bytes are the server's own, then let finalize refuse it.
+    const reservedBroken = await manifestRig.service.reserveManualImport(
+      PRINCIPAL,
+      baseRequest({ text: 'no frontmatter here\n' }),
     );
-    manifestRig.db.jobs.get(manifestJob.id)!.manualImport = {
-      form: 'text',
-      taskRoles: ['documentation'],
-      files: [{ path: 'SKILL.md', sizeBytes: broken.length, versionId }],
-    };
     const manifestRefusal = await rejection(() =>
-      manifestRig.service.finalizeManualImport(PRINCIPAL, manifestJob.id, { workspaceId: WORKSPACE }),
+      manifestRig.service.finalizeManualImport(PRINCIPAL, reservedBroken.importId, { workspaceId: WORKSPACE }),
     );
     expect(manifestRefusal).toEqual({
       status: 400,
@@ -1672,7 +1664,8 @@ describe('finalizeManualImport', () => {
       reason: 'frontmatter-missing',
       packageCode: 'invalid-frontmatter',
     });
-    expect(manifestRig.db.jobs.get(manifestJob.id)?.status).toBe('pending-upload');
+    expect(manifestRig.skillStorage.calls).toEqual([]);
+    expect(manifestRig.db.jobs.get(reservedBroken.importId)?.status).toBe('pending-upload');
   });
 
   it('returns the winner handle when the conditional claim loses, discarding its own unreferenced version', async () => {
@@ -1778,9 +1771,19 @@ describe('finalizeManualImport', () => {
     };
 
     const handle = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
-    expect(handle.versionId).toBe(winnerVersionId);
+    expect(handle).toEqual({
+      importId: job.id,
+      status: 'staged',
+      installationId: winnerInstallationId,
+      versionId: winnerVersionId,
+      digest: 'a'.repeat(64),
+      name: 'release-notes',
+      fileCount: 0,
+      taskRoles: ['documentation'],
+      expiresAt: job.expiresAt!.toISOString(),
+    });
     expect(db.versions.has('own-version')).toBe(true);
     expect(db.versions.size).toBe(2);
-    expect(bucket.purges.filter((prefix) => prefix.includes('/versions/own-version/'))).toEqual([]);
+    expect(bucket.purges).not.toContain(`${skillVersionPrefix(WORKSPACE, handle.installationId, 'own-version')}/`);
   });
 });

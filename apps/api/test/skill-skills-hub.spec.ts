@@ -1295,8 +1295,8 @@ describe('skill-skills-hub module boundaries', () => {
       const host = new URL(url).hostname.toLowerCase();
       expect(['skills-hub.ai', 'www.skills-hub.ai']).toContain(host);
     }
-    // No other host's URL is spelled out anywhere in the module, quoted or not.
-    for (const forbidden of ['https://api.github.com', 'https://evil.example', 'https://gitlab.com']) {
+    // No other host is named anywhere in the module, scheme or not.
+    for (const forbidden of ['api.github.com', 'evil.example', 'gitlab.com']) {
       expect(lowerSource).not.toContain(forbidden);
     }
   });

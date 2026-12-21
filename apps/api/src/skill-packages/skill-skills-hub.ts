@@ -55,7 +55,7 @@
 // Pure module otherwise: no Nest, no database, no filesystem, no shell, no
 // environment read. Production dials through `safeFetch`; specs inject
 // `fetchImpl`. Every GitHub request goes through `skill-github.ts` with its
-// own `api.github.com`-only rules.
+// own GitHub-API-only rules.
 // ---------------------------------------------------------------------------
 
 import { JSDOM } from 'jsdom';

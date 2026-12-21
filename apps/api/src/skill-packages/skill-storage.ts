@@ -196,8 +196,8 @@ export function sortSkillManifest(files: readonly SkillFileDescriptor[]): SkillF
  * Whether `value` has the complete `SkillFileDescriptor` shape: a valid
  * manifest path, a kind from `SKILL_FILE_KINDS`, a non-negative safe-integer
  * size, a lowercase-hex 64-character SHA-256, a non-empty media type and a
- * boolean executable flag. Extra keys are not rejected here; the service
- * writes canonical six-field descriptors.
+ * boolean executable flag. Only those six own keys are accepted, so an extra
+ * key is refused rather than ignored.
  */
 export function isSkillFileDescriptor(value: unknown): value is SkillFileDescriptor {
   if (!isPlainRecord(value)) return false;

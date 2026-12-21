@@ -132,10 +132,20 @@ interface VersionRow {
   objectPointers: unknown;
 }
 
-/** Whether `row` satisfies every equality predicate in `where` (null matches null). */
+/**
+ * Whether `row` satisfies every equality predicate in `where` (null matches
+ * null). The service's queries filter on exact scalar values only — ids,
+ * status, scope columns, version ids — so the fake supports no Prisma filter
+ * operators; Dates compare by time so a timestamp predicate stays honest.
+ */
+function sameValue(actual: unknown, expected: unknown): boolean {
+  if (actual instanceof Date && expected instanceof Date) return actual.getTime() === expected.getTime();
+  return actual === expected;
+}
+
 function matchesWhere(row: Record<string, unknown>, where: Record<string, unknown> | undefined): boolean {
   if (where === undefined) return true;
-  return Object.entries(where).every(([key, value]) => row[key] === value);
+  return Object.entries(where).every(([key, value]) => sameValue(row[key], value));
 }
 
 class FakePrisma {

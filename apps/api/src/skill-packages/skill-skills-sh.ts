@@ -20,6 +20,7 @@
 // ---------------------------------------------------------------------------
 
 import {
+  GITHUB_SKILL_LIMITS,
   discoverGitHubSkill,
   fetchGitHubSkill,
   parseSkillGitHubLocator,
@@ -146,16 +147,18 @@ function isValidRepoName(value: string): boolean {
 /**
  * The raw path text of a URL (`/...` before any `?` or `#`), read from the
  * input string before the URL parser can collapse `.`/`..` segments. Mirrors
- * the WHATWG special-scheme rules the URL parser uses: leading `/` and `\`
- * after the scheme are skipped, the authority ends at the first `/`, `\`, `?`
- * or `#` (so a backslash after the host keeps the following `@evil.com` in
- * the path instead of reading past it), and backslashes inside the path act
- * as `/`. Returns `''` when the text has no `://` or no path.
+ * the WHATWG special-scheme rules the URL parser uses: the text must start
+ * with the `https://` scheme (matched case-insensitively, as URL schemes
+ * are), so a `://` inside a query or fragment can never be mistaken for the
+ * authority; leading `/` and `\` after the scheme are skipped, the authority
+ * ends at the first `/`, `\`, `?` or `#` (so a backslash after the host keeps
+ * the following `@evil.com` in the path instead of reading past it), and
+ * backslashes inside the path act as `/`. Returns `''` when the text lacks
+ * that prefix or has no path.
  */
 function rawPathOf(urlText: string): string {
-  const scheme = urlText.indexOf('://');
-  if (scheme === -1) return '';
-  let authorityStart = scheme + 3;
+  if (urlText.slice(0, 8).toLowerCase() !== 'https://') return '';
+  let authorityStart = 8;
   while (authorityStart < urlText.length) {
     const char = urlText[authorityStart];
     if (char !== '/' && char !== '\\') break;
@@ -375,6 +378,11 @@ export function parseSkillsShLocator(input: {
  * the GitHub adapter's api.github.com origin; this module never addresses the
  * listing host, never reads listing text as content and runs no shell,
  * package manager or executable command.
+ *
+ * One `totalDeadlineMs` deadline (the caller's `context.limits` override or
+ * the GitHub adapter default) spans discovery and the pinned fetch; if
+ * discovery leaves no time, the resolver returns `limit-exceeded` `timeout`
+ * without starting the fetch.
  */
 export async function resolveSkillsShSkill(
   input: { listingUrl?: string; repository?: string; skill?: string },
@@ -385,8 +393,20 @@ export async function resolveSkillsShSkill(
   const { listingUrl, owner, repo, skill } = parsed.value;
   const repositorySlug = `${owner}/${repo}`;
 
-  const discovery = await discoverGitHubSkill({ repository: repositorySlug }, context);
+  // Discovery and the pinned fetch each build their own GitHub client, so one
+  // expiry is computed here and the remaining budget handed to both legs; a
+  // fresh totalDeadlineMs per leg would let the whole resolution overrun it.
+  const now = context?.now ?? Date.now;
+  const expiry = now() + (context?.limits?.totalDeadlineMs ?? GITHUB_SKILL_LIMITS.totalDeadlineMs);
+
+  const discovery = await discoverGitHubSkill(
+    { repository: repositorySlug },
+    { ...context, limits: { ...context?.limits, totalDeadlineMs: expiry - now() } },
+  );
   if (!discovery.ok) return discovery;
+
+  const remainingMs = expiry - now();
+  if (remainingMs <= 0) return failure('limit-exceeded', 'timeout');
 
   const matches: GitHubSkillCandidate[] = [];
   for (const candidate of discovery.value.candidates) {
@@ -417,7 +437,7 @@ export async function resolveSkillsShSkill(
   if (selected === undefined) return failure('invalid-source', 'skill-not-found');
   const fetched = await fetchGitHubSkill(
     { repository: repositorySlug, sha: discovery.value.sha, path: selected.path },
-    context,
+    { ...context, limits: { ...context?.limits, totalDeadlineMs: remainingMs } },
   );
   if (!fetched.ok) return fetched;
 

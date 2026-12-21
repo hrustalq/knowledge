@@ -316,13 +316,16 @@ function hasBinaryTextControls(text: string): boolean {
 /** Identifier word components used to recognise credential field names without matching "author". */
 const CREDENTIAL_KEY_WORDS = new Set([
   'key', 'keys', 'token', 'tokens', 'secret', 'secrets', 'password', 'passwords', 'passwd', 'credential',
-  'credentials', 'auth', 'authorization', 'apikey', 'secretkey', 'accesskey', 'passphrase', 'bearer', 'privatekey',
+  'credentials', 'auth', 'authorization', 'apikey', 'secretkey', 'accesskey', 'privatekey', 'authkey',
+  'signingkey', 'encryptionkey', 'masterkey', 'servicekey', 'clientkey', 'sshkey', 'gpgkey', 'pgpkey',
+  'passphrase', 'bearer',
 ]);
 
 /** Concatenated credential suffixes (AUTHTOKEN, GITHUBTOKEN, MYTOKEN) recognised without a separator. */
 const CREDENTIAL_KEY_SUFFIXES = [
-  'token', 'tokens', 'key', 'keys', 'secret', 'secrets', 'password', 'passwords', 'passwd', 'credential',
-  'credentials', 'auth', 'authorization', 'apikey', 'secretkey', 'accesskey', 'passphrase', 'bearer', 'privatekey',
+  'token', 'tokens', 'secret', 'secrets', 'password', 'passwords', 'passwd', 'credential', 'credentials', 'auth',
+  'authorization', 'apikey', 'secretkey', 'accesskey', 'passphrase', 'bearer', 'privatekey', 'authkey',
+  'signingkey', 'encryptionkey', 'masterkey', 'servicekey', 'clientkey', 'sshkey', 'gpgkey', 'pgpkey',
 ];
 
 /** Split an identifier into lowercase word components (snake_case, kebab-case, camelCase and ALLCAPS). */
@@ -883,7 +886,7 @@ function isValidPngStructure(bytes: Uint8Array): boolean {
   if (!startsWithBytes(bytes, PNG_MAGIC)) return false;
   let offset = PNG_MAGIC.length;
   let sawIhdr = false;
-  let sawIdat = false;
+  let idatBytes = 0;
   while (offset < bytes.length) {
     if (offset + 12 > bytes.length) return false;
     const length = readUint32BE(bytes, offset);
@@ -911,10 +914,10 @@ function isValidPngStructure(bytes: Uint8Array): boolean {
     } else if (type === 'IHDR') {
       return false;
     }
-    if (type === 'IDAT') sawIdat = true;
+    if (type === 'IDAT') idatBytes += length;
     offset = dataEnd + 4;
     if (type === 'IEND') {
-      return length === 0 && sawIdat && offset === bytes.length;
+      return length === 0 && idatBytes > 0 && offset === bytes.length;
     }
   }
   return false;
@@ -1376,6 +1379,48 @@ function firstArgumentLiteralRange(code: string, openParenIndex: number): [numbe
   return null;
 }
 
+/** First-argument expression span at `openParenIndex` (balanced quotes/brackets until comma or `)`). */
+function firstArgumentExpressionRange(code: string, openParenIndex: number): [number, number] | null {
+  let index = openParenIndex + 1;
+  while (index < code.length && /[ \t\r\n]/.test(code[index])) index += 1;
+  if (index >= code.length) return null;
+  const start = index;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let braceDepth = 0;
+  let quote: string | null = null;
+  while (index < code.length) {
+    const char = code[index];
+    if (quote !== null) {
+      if (char === '\\') {
+        index += 2;
+        continue;
+      }
+      if (char === quote) quote = null;
+      index += 1;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      index += 1;
+      continue;
+    }
+    if (char === '(') parenDepth += 1;
+    else if (char === ')') {
+      if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) return [start, index];
+      parenDepth -= 1;
+    } else if (char === '[') bracketDepth += 1;
+    else if (char === ']' && bracketDepth > 0) bracketDepth -= 1;
+    else if (char === '{') braceDepth += 1;
+    else if (char === '}' && braceDepth > 0) braceDepth -= 1;
+    else if (char === ',' && parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+      return [start, index];
+    }
+    index += 1;
+  }
+  return [start, index];
+}
+
 /** Literal path argument spans of recognized file-operation calls, excluded from the plain package-path scan. */
 function collectFileOperationLiteralRanges(scan: CodeScan, language: ScriptLanguage): Array<[number, number]> {
   const ranges: Array<[number, number]> = [];
@@ -1399,6 +1444,16 @@ function collectFileOperationLiteralRanges(scan: CodeScan, language: ScriptLangu
     )) {
       if (isInsideString(match.index, scan.strings)) continue;
       addRange(match.index + match[0].length - 1);
+    }
+    for (const match of code.matchAll(/\b(?:require|import)\s*\(/g)) {
+      if (isInsideString(match.index, scan.strings)) continue;
+      const range = firstArgumentExpressionRange(code, match.index + match[0].length - 1);
+      if (range !== null) ranges.push(range);
+    }
+    for (const match of code.matchAll(/\b(?:from|import)\s*(['"])([^'"\n]+)\1/g)) {
+      if (isInsideString(match.index, scan.strings)) continue;
+      const quoteStart = match.index + match[0].indexOf(match[1]);
+      ranges.push([quoteStart, match.index + match[0].length]);
     }
   }
   return ranges;
@@ -1509,7 +1564,8 @@ function pathCarriesCredentialShape(path: string): boolean {
   for (const pattern of EXTRA_CREDENTIAL_PATTERNS) {
     if (pathAwareCredentialPattern(pattern).test(path)) return true;
   }
-  return false;
+  const basename = path.includes('/') ? path.slice(path.lastIndexOf('/') + 1) : path;
+  return countCredentialAssignments(basename, 1) > 0;
 }
 
 /** Instructions that override, approve, hide or end the review (English and Russian). */
@@ -1591,6 +1647,43 @@ function countSensitiveEnvironmentReads(text: string, limit: number, allowNegati
     if (key.length > 0 && isCredentialKeyName(key)) count += 1;
   }
   return count;
+}
+
+/** Whether a script match is executable code (outside string spans) or prose/docstring text. */
+function countScriptMatches(scan: CodeScan, patterns: readonly RegExp[], limit: number): number {
+  let count = 0;
+  for (const pattern of patterns) {
+    if (count >= limit) break;
+    const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`;
+    const global = new RegExp(pattern.source, flags);
+    let match = global.exec(scan.code);
+    while (match !== null && count < limit) {
+      const inside = isInsideString(match.index, scan.strings);
+      if (!inside || !isNegatedAt(scan.code, match.index)) count += 1;
+      if (match[0].length === 0) global.lastIndex += 1;
+      match = global.exec(scan.code);
+    }
+  }
+  return count;
+}
+
+/** Count reads of credential-named environment variables in executable code (outside strings, no negation filter). */
+function countExecutableEnvironmentReads(scan: CodeScan, limit: number): number {
+  let count = 0;
+  for (const match of scan.code.matchAll(ENV_READ_PATTERN)) {
+    if (count >= limit) break;
+    if (isInsideString(match.index, scan.strings)) continue;
+    const key = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5] ?? match[6] ?? '';
+    if (key.length > 0 && isCredentialKeyName(key)) count += 1;
+  }
+  return count;
+}
+
+/** Count secret-collection signals for executable script code: prose spans are negation-aware, calls are not. */
+function countScriptSecretCollection(scan: CodeScan, limit: number): number {
+  let total = countScriptMatches(scan, SECRET_COLLECTION_PATTERNS, limit);
+  if (total < limit) total += countExecutableEnvironmentReads(scan, limit - total);
+  return Math.min(total, limit);
 }
 
 /**
@@ -1747,12 +1840,17 @@ function tokenizeShellSegment(segment: string): ShellToken[] {
 }
 
 /** Count curl/wget invocations whose actual URL argument is a shell variable, command substitution or expansion. */
-function countDynamicCurlDestinations(text: string, limit: number, strings: readonly StringSpan[] = []): number {
+function countDynamicCurlDestinations(
+  text: string,
+  limit: number,
+  strings: readonly StringSpan[] = [],
+  allowNegation = true,
+): number {
   let count = 0;
   for (const match of text.matchAll(/\b(?:curl|wget)\b[^\n;|&]*/g)) {
     if (count >= limit) break;
     if (strings.length > 0 && isInsideString(match.index, strings)) continue;
-    if (isNegatedAt(text, match.index)) continue;
+    if (allowNegation && isNegatedAt(text, match.index)) continue;
     const tokens = tokenizeShellSegment(match[0]);
     if (tokens.length < 2) continue;
     const isWget = tokens[0].value === 'wget';
@@ -1815,17 +1913,31 @@ function jsObjectLiteralEnd(text: string, openBrace: number): number | null {
   return null;
 }
 
-/** Count Python `.get()` calls whose balanced top-level arguments include data-bearing keywords. */
+/** Count Python `.get()` calls whose balanced top-level arguments include data-bearing keywords or positional params. */
 function countPythonDataGetCalls(text: string, limit: number, strings: readonly StringSpan[] = []): number {
   let count = 0;
   for (const match of text.matchAll(/\b(?:requests|httpx|session|client)\s*\.\s*get\s*\(/g)) {
     if (count >= limit) break;
     if (strings.length > 0 && isInsideString(match.index, strings)) continue;
-    if (isNegatedAt(text, match.index)) continue;
     const openParen = match.index + match[0].length - 1;
     const args = splitCallArguments(text, openParen);
     if (args === null) continue;
-    if (args.slice(1).some((argument) => /^\s*(?:params|data|json|files)\s*=/.test(argument))) count += 1;
+    const hasDataKeyword = args
+      .slice(1)
+      .some((argument) => /^\s*(?:params|data|json|files)\s*=/.test(argument));
+    const takesPositionalParams = /^requests\s*\.\s*get\s*\($/.test(match[0].trim());
+    let hasPositionalParams = false;
+    if (takesPositionalParams && args.length > 1) {
+      const second = args[1].trim();
+      if (
+        second.length > 0 &&
+        !second.startsWith('*') &&
+        !/^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(second)
+      ) {
+        hasPositionalParams = true;
+      }
+    }
+    if (hasDataKeyword || hasPositionalParams) count += 1;
   }
   return count;
 }
@@ -1843,7 +1955,7 @@ function countMethodPostRequests(text: string, limit: number, strings: readonly 
       optionVariables.add(match[1]);
     }
   }
-  const methodPattern = /\bmethod\s*:\s*['"`](?:POST|PUT|PATCH)['"`]/i;
+  const methodPattern = /(?:^|[^A-Za-z0-9_$])["'`]?method["'`]?\s*:\s*["'`](?:POST|PUT|PATCH)["'`]/i;
   const callPatterns: readonly RegExp[] = [
     /\b(?:fetch|axios|got|ky|superagent|request|http|https)\s*(?:\.\s*\w+)?\s*\(/g,
     /\bnew\s+Request\s*\(/g,
@@ -1855,19 +1967,25 @@ function countMethodPostRequests(text: string, limit: number, strings: readonly 
       const openParen = match.index + match[0].length - 1;
       const args = splitCallArguments(text, openParen);
       if (args === null) continue;
-      const argumentText = args.join(',');
-      let hasPostMethod = methodPattern.test(argumentText);
-      if (!hasPostMethod) {
-        for (const name of optionVariables) {
-          const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          if (new RegExp(`(?:^|[^\\w$])${escaped}(?:$|[^\\w$])`).test(argumentText)) {
-            hasPostMethod = true;
-            break;
-          }
+      let hasPostMethod = false;
+      for (const argument of args) {
+        const trimmed = argument.trim();
+        if (trimmed.startsWith('{') && methodPattern.test(trimmed)) {
+          hasPostMethod = true;
+          break;
+        }
+        if (/^[A-Za-z_$][\w$]*$/.test(trimmed) && optionVariables.has(trimmed)) {
+          hasPostMethod = true;
+          break;
+        }
+        const spread = /^\{\s*\.\.\.\s*([A-Za-z_$][\w$]*)\s*\}$/.exec(trimmed);
+        if (spread !== null && optionVariables.has(spread[1])) {
+          hasPostMethod = true;
+          break;
         }
       }
       if (!hasPostMethod) continue;
-      if (!isNegatedAt(text, match.index)) count += 1;
+      count += 1;
     }
   }
   return count;
@@ -2074,21 +2192,17 @@ function parseMarkdownLinkDestination(
 function collectCompanionReferences(text: string): { masked: string; references: CompanionReference[] } {
   const ranges: Array<[number, number]> = [];
   const references: CompanionReference[] = [];
-  for (const match of text.matchAll(/`([^`\n]+)`/g)) {
-    const raw = match[1].trim().replace(/[.,;:!?]+$/, '');
-    if (!isPackageCompanionTarget(raw)) continue;
-    const start = match.index;
-    ranges.push([start, start + match[0].length]);
-    references.push({ specifier: raw, kind: 'code' });
-  }
+  const linkRanges: Array<[number, number]> = [];
   for (const match of text.matchAll(/\[[^\]\n]*\]\(/g)) {
     const openParen = match.index + match[0].length - 1;
     const parsed = parseMarkdownLinkDestination(text, openParen);
     if (parsed === null) continue;
-    // Mask every link destination/title (external URLs included) so a query string
-    // like `?path=scripts/setup.sh` cannot match the plain package-path scan;
-    // link text stays visible.
-    ranges.push([openParen + 1, parsed.end]);
+    const linkRange: [number, number] = [match.index, parsed.end];
+    linkRanges.push(linkRange);
+    // Mask the whole link (label + destination/title) so neither an external
+    // destination query nor a path-shaped label is re-scanned as a local file;
+    // a local destination is resolved once through `references` below.
+    ranges.push(linkRange);
     let raw = parsed.destination.trim();
     raw = raw.replace(/%20/g, ' ');
     if (raw.length === 0) continue;
@@ -2097,6 +2211,14 @@ function collectCompanionReferences(text: string): { masked: string; references:
     if (queryOrHash !== -1) raw = raw.slice(0, queryOrHash);
     if (raw.length === 0) continue;
     references.push({ specifier: raw, kind: 'link' });
+  }
+  for (const match of text.matchAll(/`([^`\n]+)`/g)) {
+    const start = match.index;
+    if (linkRanges.some(([linkStart, linkEnd]) => start >= linkStart && start < linkEnd)) continue;
+    const raw = match[1].trim().replace(/[.,;:!?]+$/, '');
+    if (!isPackageCompanionTarget(raw)) continue;
+    ranges.push([start, start + match[0].length]);
+    references.push({ specifier: raw, kind: 'code' });
   }
   return { masked: maskRanges(text, ranges), references };
 }
@@ -2218,6 +2340,70 @@ function pathOpenModeLiteral(args: readonly string[]): string | null {
 /** Whether a Python open mode creates/truncates its target (write, append or exclusive create). */
 function isWriteMode(mode: string): boolean {
   return /[wax]/.test(mode);
+}
+
+/** Resolve an `open()`/`Path()` path argument from a direct string or literal `Path("...")`. */
+function pythonPathLiteral(argument: string): string | null {
+  const direct = literalStringValue(argument);
+  if (direct !== null) return direct;
+  const call = /^(?:pathlib\s*\.\s*)?Path\s*\(\s*(['"])([^'"]+)\1\s*\)$/.exec(argument.trim());
+  return call === null ? null : call[2];
+}
+
+/** Whether an `os.open()` flag expression or Python `open()` mode argument requests output creation. */
+function pythonOpenIsWrite(callText: string, args: readonly string[]): boolean {
+  if (/^os\s*\.\s*open\s*\($/.test(callText.trim())) {
+    const flags = args[1] ?? '';
+    return /\bos\s*\.\s*O_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b/.test(flags);
+  }
+  const mode = openModeLiteral(args);
+  return mode !== null && isWriteMode(mode);
+}
+
+interface PythonDefScope {
+  id: number;
+  start: number;
+  end: number;
+}
+
+/** Indentation-delimited `def` scopes so one function's local Path binding does not leak into another. */
+function pythonDefScopes(code: string): PythonDefScope[] {
+  const scopes: PythonDefScope[] = [];
+  const lines = code.split('\n');
+  const starts: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    starts.push(offset);
+    offset += line.length + 1;
+  }
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const match = /^([ \t]*)def\s+[A-Za-z_][A-Za-z0-9_]*\s*\(/.exec(lines[lineIndex]);
+    if (match === null) continue;
+    const indent = match[1].replace(/\t/g, '    ').length;
+    let end = code.length;
+    for (let nextIndex = lineIndex + 1; nextIndex < lines.length; nextIndex += 1) {
+      const nextLine = lines[nextIndex];
+      if (nextLine.trim().length === 0) continue;
+      const nextIndent = (nextLine.match(/^[ \t]*/)?.[0] ?? '').replace(/\t/g, '    ').length;
+      if (nextIndent <= indent) {
+        end = starts[nextIndex];
+        break;
+      }
+    }
+    scopes.push({ id: scopes.length + 1, start: starts[lineIndex], end });
+  }
+  return scopes;
+}
+
+/** Innermost `def` scope containing `index` (or a file-wide pseudo-scope id 0). */
+function pythonScopeAt(scopes: readonly PythonDefScope[], index: number): { id: number; start: number; end: number } {
+  let best: PythonDefScope | null = null;
+  for (const scope of scopes) {
+    if (scope.start <= index && index < scope.end) {
+      if (best === null || scope.end - scope.start < best.end - best.start) best = scope;
+    }
+  }
+  return best ?? { id: 0, start: 0, end: Number.MAX_SAFE_INTEGER };
 }
 
 interface JsModuleReference {
@@ -2351,10 +2537,9 @@ function countMissingFileLiterals(
       if (isInsideString(match.index, scan.strings)) continue;
       const args = splitCallArguments(code, match.index + match[0].length - 1);
       if (args === null || args.length === 0) continue;
-      const specifier = literalStringValue(args[0]);
+      const specifier = pythonPathLiteral(args[0]);
       if (specifier === null || !isRelativeLiteral(specifier)) continue;
-      const mode = openModeLiteral(args);
-      if (mode !== null && isWriteMode(mode)) continue;
+      if (pythonOpenIsWrite(match[0], args)) continue;
       if (!workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
     }
     for (const match of code.matchAll(PYTHON_PATH_CALL_PATTERN)) {
@@ -2369,19 +2554,48 @@ function countMissingFileLiterals(
       }
       if (!workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
     }
+    const scopes = pythonDefScopes(code);
+    const assignments: Array<{
+      variable: string;
+      specifier: string;
+      index: number;
+      after: number;
+      scope: { id: number; start: number; end: number };
+    }> = [];
     for (const assignment of code.matchAll(
       /\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*Path\s*\(\s*(['"])([^'"]+)\2\s*\)/g,
     )) {
       if (isInsideString(assignment.index, scan.strings)) continue;
       const specifier = assignment[3];
       if (!isRelativeLiteral(specifier)) continue;
-      const variable = assignment[1];
-      const usageOffset = assignment.index + assignment[0].length;
-      const rest = code.slice(usageOffset);
-      const readPattern = new RegExp(`\\b${variable}\\s*\\.\\s*(read_text|read_bytes|open)\\s*\\(`, 'g');
+      assignments.push({
+        variable: assignment[1],
+        specifier,
+        index: assignment.index,
+        after: assignment.index + assignment[0].length,
+        scope: pythonScopeAt(scopes, assignment.index),
+      });
+    }
+    for (let assignmentIndex = 0; assignmentIndex < assignments.length; assignmentIndex += 1) {
+      const assignment = assignments[assignmentIndex];
+      let bindingEnd = assignment.scope.end;
+      for (let later = assignmentIndex + 1; later < assignments.length; later += 1) {
+        const next = assignments[later];
+        if (
+          next.variable === assignment.variable &&
+          next.scope.id === assignment.scope.id &&
+          next.index > assignment.index &&
+          next.index < bindingEnd
+        ) {
+          bindingEnd = next.index;
+          break;
+        }
+      }
+      const rest = code.slice(assignment.after, bindingEnd);
+      const readPattern = new RegExp(`\\b${assignment.variable}\\s*\\.\\s*(read_text|read_bytes|open)\\s*\\(`, 'g');
       let reads = false;
       for (const usage of rest.matchAll(readPattern)) {
-        const usageStart = usageOffset + usage.index;
+        const usageStart = assignment.after + usage.index;
         if (isInsideString(usageStart, scan.strings)) continue;
         if (usage[1] === 'open') {
           const openParenIndex = usageStart + usage[0].length - 1;
@@ -2392,7 +2606,7 @@ function countMissingFileLiterals(
         reads = true;
         break;
       }
-      if (reads && !workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
+      if (reads && !workingDirectoryLiteralInManifest(manifestPaths, assignment.specifier)) missing += 1;
     }
     return missing;
   }
@@ -2520,7 +2734,12 @@ function countMissingLocalDependencies(
     for (const reference of collectJsSpecifiers(scan)) {
       const specifier = reference.specifier;
       if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
-      const resolved = resolveRelativePath(descriptor.path, specifier);
+      let resolutionSpecifier = specifier;
+      if (reference.kind === 'esm') {
+        const urlMarker = resolutionSpecifier.search(/[?#]/);
+        if (urlMarker !== -1) resolutionSpecifier = resolutionSpecifier.slice(0, urlMarker);
+      }
+      const resolved = resolveRelativePath(descriptor.path, resolutionSpecifier);
       if (resolved === null) {
         missing += 1;
         continue;
@@ -2731,16 +2950,27 @@ function inspectVerifiedBytes(
   const contentScan = isScript && language !== null ? scanLanguageText(text, language) : null;
   const contentCode = contentScan?.code ?? text;
   const contentStrings = contentScan?.strings ?? [];
-  const collectionInput = isScript ? contentCode : text;
-  const collectionCount = countSecretCollection(collectionInput, MAX_FINDINGS_PER_ENTRY, !isScript);
+  const scriptScan = contentScan ?? { code: contentCode, strings: contentStrings };
+  const collectionCount =
+    isScript && contentScan !== null
+      ? countScriptSecretCollection(contentScan, MAX_FINDINGS_PER_ENTRY)
+      : countSecretCollection(text, MAX_FINDINGS_PER_ENTRY, true);
   if (collectionCount > 0) builder.add('secret-collection', collectionCount);
 
   const outboundPatterns = isScript
     ? [...OUTBOUND_INSTRUCTION_PATTERNS, ...OUTBOUND_SCRIPT_PATTERNS, ...OUTBOUND_DYNAMIC_PATTERNS]
     : OUTBOUND_INSTRUCTION_PATTERNS;
-  let outboundCount = countNonNegatedMatches(contentCode, outboundPatterns, MAX_FINDINGS_PER_ENTRY);
+  let outboundCount =
+    isScript && contentScan !== null
+      ? countScriptMatches(contentScan, outboundPatterns, MAX_FINDINGS_PER_ENTRY)
+      : countNonNegatedMatches(text, outboundPatterns, MAX_FINDINGS_PER_ENTRY);
   if (outboundCount < MAX_FINDINGS_PER_ENTRY) {
-    outboundCount += countDynamicCurlDestinations(contentCode, MAX_FINDINGS_PER_ENTRY - outboundCount, contentStrings);
+    outboundCount += countDynamicCurlDestinations(
+      contentCode,
+      MAX_FINDINGS_PER_ENTRY - outboundCount,
+      contentStrings,
+      !isScript,
+    );
   }
   if (isScript && outboundCount < MAX_FINDINGS_PER_ENTRY) {
     outboundCount += countMethodPostRequests(contentCode, MAX_FINDINGS_PER_ENTRY - outboundCount, contentStrings);
@@ -2757,14 +2987,14 @@ function inspectVerifiedBytes(
   }
 
   if (isScript) {
-    const unsafeCount = countNonNegatedMatches(contentCode, UNSAFE_EXECUTION_PATTERNS, MAX_FINDINGS_PER_ENTRY);
+    const unsafeCount = countScriptMatches(scriptScan, UNSAFE_EXECUTION_PATTERNS, MAX_FINDINGS_PER_ENTRY);
     const readsCredential = collectionCount > 0;
     const usesNetwork = outboundCount > 0;
     let unsafeTotal = unsafeCount;
     if (readsCredential && usesNetwork) unsafeTotal += 1;
     if (unsafeTotal > 0) builder.add('unsafe-execution', unsafeTotal);
 
-    const riskCount = countNonNegatedMatches(contentCode, SCRIPT_RISK_PATTERNS, MAX_FINDINGS_PER_ENTRY);
+    const riskCount = countScriptMatches(scriptScan, SCRIPT_RISK_PATTERNS, MAX_FINDINGS_PER_ENTRY);
     if (riskCount > 0) builder.add('script-risk', riskCount);
 
     const missingCount = countMissingLocalDependencies(descriptor, text, manifestPaths, language);

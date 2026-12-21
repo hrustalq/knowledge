@@ -1465,6 +1465,7 @@ describe('fetchGitHubSkill refusals', () => {
       'unsupported-entry',
       'entry-mode',
     );
+    expect(modeApi.requests.some((request) => request.url.includes('/git/blobs/'))).toBe(false);
 
     const { repo: typeRepo, built: typeBuilt } = rootRepo('v1');
     appendRecursiveEntry(typeRepo, typeBuilt.rootTreeSha, {
@@ -1480,6 +1481,7 @@ describe('fetchGitHubSkill refusals', () => {
       'unsupported-entry',
       'entry-type',
     );
+    expect(typeApi.requests.some((request) => request.url.includes('/git/blobs/'))).toBe(false);
   });
 
   it('refuses an unresolved Git LFS pointer file', async () => {
@@ -1583,7 +1585,7 @@ describe('fetchGitHubSkill refusals', () => {
     expectFailure(
       await fetchPinned(api, { repository: SLUG, sha: built.commitSha, path: '' }),
       'limit-exceeded',
-      'total-bytes',
+      'total',
     );
     expect(api.requests.some((request) => request.url.includes('/git/blobs/'))).toBe(false);
   });

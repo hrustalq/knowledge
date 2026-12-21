@@ -1108,7 +1108,7 @@ export async function fetchGitHubSkill(
     if (files.length + 1 > SKILL_TREE_MAX_FILES) return failure('limit-exceeded', 'too-many-files');
     if (size > SKILL_TREE_MAX_FILE_BYTES) return failure('limit-exceeded', 'file-too-large');
     listedTotal += size;
-    if (listedTotal > SKILL_TREE_MAX_TOTAL_BYTES) return failure('limit-exceeded', 'total-bytes');
+    if (listedTotal > SKILL_TREE_MAX_TOTAL_BYTES) return failure('limit-exceeded', 'total');
     files.push({ path: entry.path, sha: entry.sha, executable });
   }
 

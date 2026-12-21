@@ -394,6 +394,7 @@ describe('skill package vocabularies', () => {
       'digest-mismatch',
       'review-not-passed',
       'role-required',
+      'invalid-role',
     ]);
   });
 

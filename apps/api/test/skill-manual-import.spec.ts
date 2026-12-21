@@ -1255,6 +1255,15 @@ describe('finalizeManualImport', () => {
       id: 'manual-bad-files',
       manualImport: { form: 'text', taskRoles: ['documentation'], files: [] },
     });
+    db.jobs.set('manual-extra-file-key', {
+      ...staged,
+      id: 'manual-extra-file-key',
+      manualImport: {
+        form: 'folder',
+        taskRoles: ['documentation'],
+        files: [{ path: 'SKILL.md', sizeBytes: 1, extra: 1 }],
+      },
+    });
 
     // A non-manual source kind (own job so the field, not the creator, is the variable).
     db.jobs.set('source-job', { ...staged, id: 'source-job', sourceKind: 'github' });
@@ -1264,6 +1273,7 @@ describe('finalizeManualImport', () => {
       ['null snapshot', 'manual-null'],
       ['bad form', 'manual-bad-form'],
       ['bad files', 'manual-bad-files'],
+      ['unexpected file key', 'manual-extra-file-key'],
     ];
     for (const [label, id] of named) {
       cases.push([label, () => service.finalizeManualImport(PRINCIPAL, id, { workspaceId: WORKSPACE })]);

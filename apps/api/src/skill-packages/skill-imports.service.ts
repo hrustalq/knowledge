@@ -368,6 +368,8 @@ function readManualSnapshot(value: unknown): ManualImportSnapshot | null {
     const rawKeys = Object.keys(raw);
     if (rawKeys.length < 2 || rawKeys.length > 3) return null;
     if (!rawKeys.includes('path') || !rawKeys.includes('sizeBytes')) return null;
+    // A third key is the server-written bucket version and nothing else.
+    if (rawKeys.length === 3 && !rawKeys.includes('versionId')) return null;
 
     const path = raw.path;
     const sizeBytes = raw.sizeBytes;

@@ -53,6 +53,8 @@ export const useAuthStore = defineStore('auth', {
     authenticated: (s) => s.me !== null,
     /** AUTH_MODE=none — no login UI, full access. */
     isDev: (s) => s.me?.mode === 'dev',
+    /** Platform admins and dev can see workspaces without a membership. */
+    needsWorkspace: (s) => s.me?.mode === 'session' && !s.me.isAdmin && s.me.memberships.length === 0,
     /** How the current session was opened (#75); null for an API key or the dev principal. */
     authMethod: (s): AuthMethod | null => s.me?.authMethod ?? null,
     /**

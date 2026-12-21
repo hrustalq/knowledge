@@ -62,7 +62,8 @@ const ssrCtx = new AsyncLocalStorage<SsrRequestContext>()
 async function prefetchShell(router: Router, pinia: Pinia, queryClient: QueryClient, request: SsrRequestContext) {
   const auth = useAuthStore(pinia)
   // The same test app/App.vue makes between the signed-out card and the shell.
-  if (router.currentRoute.value.meta.public || !auth.authenticated || auth.verificationPending) return
+  const { meta } = router.currentRoute.value
+  if (meta.public || meta.authCard || !auth.authenticated || auth.verificationPending) return
 
   const projects = useProjectsStore(pinia)
   const documents = useDocumentsStore(pinia)

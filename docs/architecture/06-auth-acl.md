@@ -348,14 +348,23 @@ Those refusals hang on `NODE_ENV`, whose schema default is `development`; the
 images pin it instead (`ENV NODE_ENV=production` in `Dockerfile.api` and
 `Dockerfile.web`), so a deployment whose environment lost the line still runs
 as production and still refuses (#1143).
-Signup auto-joins
-`AUTH_DEFAULT_WORKSPACE_ID` as `AUTH_DEFAULT_ROLE` and mails a confirmation
-link; any followed link sets `users.email_verified_at`. With
+Signup auto-joins `AUTH_DEFAULT_WORKSPACE_ID` as `AUTH_DEFAULT_ROLE` when the
+workspace exists and mails a confirmation link. Following the link sets
+`users.email_verified_at`. With
 `AUTH_REQUIRE_VERIFIED_EMAIL=true`, an unverified **session** reaches only the
 `@UnverifiedOk` routes (403 `emailUnverified` elsewhere, WS close 4403). Unset,
 it is off, except under `NODE_ENV=production`, where `validateEnv` reads an
 unset line as `true` (#1143): the closed answer is the one an omission picks,
 and `false` written out still turns it off.
+
+After verification, the web router sends a non-admin session with no
+memberships from home or Pages to `/setup/workspace` before reading workspace
+permissions or features. The welcome screen uses `me.canCreateWorkspace`
+and lets a user waiting for access refresh `/v1/me`. A reader of an empty
+workspace can opt in via `/setup/workspace?create=1` when creation is open.
+The creator can add a first project before switching workspace. The switch
+reloads the session and lets the [purpose wizard](../features/77-workspace-purpose.md)
+run with the new workspace's permissions.
 
 ## Single sign-on (#75)
 

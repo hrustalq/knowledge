@@ -299,6 +299,35 @@
     "editor": "Editor",
     "admin": "Admin"
   },
+  "workspaceSetup": {
+    "welcome": "Welcome, {name}",
+    "intro": "Create a workspace for your team’s pages. You’ll be its admin and decide who can join.",
+    "name": "Workspace name",
+    "role": "What’s your role? (optional)",
+    "roleHint": "We’ll suggest a first project name based on your role.",
+    "roles": {
+      "developer": "Developer",
+      "writer": "Writer",
+      "lead": "Team lead",
+      "support": "Support",
+      "other": "Other"
+    },
+    "projects": {
+      "developer": "Engineering docs",
+      "writer": "Writing guide",
+      "lead": "Team handbook",
+      "support": "Help center",
+      "other": "My first project"
+    },
+    "preferences": "Language and theme",
+    "created": "Welcome to {name}",
+    "next": "Next, choose what this workspace is for and which sections to show.",
+    "join": "Joining an existing workspace?",
+    "noAccess": "You don’t have access to a workspace yet. Only platform admins can create one here.",
+    "ask": "Ask a platform admin to add {email} to the workspace, then check your access here.",
+    "check": "Check access",
+    "waiting": "You haven’t been added to a workspace yet."
+  },
   "auth": {
     "logIn": "Log in",
     "logInSubtitle": "Sign in to the knowledge platform",
@@ -319,7 +348,7 @@
     "notFoundTitle": "Nothing lives at this address",
     "notFoundBody": "The link may be mistyped, or the page it pointed to has moved.",
     "passwordsDoNotMatch": "Passwords do not match",
-    "signUpJoinHint": "Sign up — you'll join the default workspace as a viewer",
+    "signUpJoinHint": "Use the email address your team knows you by.",
     "namePlaceholder": "Ada Lovelace",
     "atLeast8": "At least 8 characters",
     "confirmPassword": "Confirm password",

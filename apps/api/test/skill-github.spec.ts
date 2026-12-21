@@ -891,11 +891,11 @@ describe('discoverGitHubSkill', () => {
       await discover(api, {
         repository: `${REPO_URL}/tree/feature/x/skills/a`,
         ref: 'feature/x',
-        path: 'skills/a',
       }),
     );
 
     expect(result.requestedRef).toBe('feature/x');
+    expect(result.ref).toBe('feature/x');
     expect(result.candidates).toEqual([{ path: 'skills/a', name: 'release-notes', reason: null }]);
     const commitPaths = requestPaths(api).filter((path) => path.startsWith(`${REPO_API_PREFIX}/commits/`));
     expect(commitPaths).toEqual([`${REPO_API_PREFIX}/commits/feature%2Fx`]);
@@ -935,6 +935,13 @@ describe('discoverGitHubSkill transport', () => {
     expect(result.sha).toBe(built.commitSha);
     expect(requestPaths(api)[0]).toBe(`${REPO_API_PREFIX}/commits/main`);
     expect(requestPaths(api)[1]).toBe(`${REPO_API_PREFIX}/commits/main-moved`);
+    const hop = api.requests.find((request) => request.url.endsWith('/commits/main-moved'));
+    if (hop === undefined) throw new Error('expected the redirect hop request');
+    expect(hop.headers.get('accept')).toBe('application/vnd.github+json');
+    expect(hop.headers.get('x-github-api-version')).toBe('2022-11-28');
+    expect(hop.headers.get('user-agent')).toBe('knowledge-skill-source');
+    expect(hop.headers.get('authorization')).toBeNull();
+    expect(hop.headers.get('cookie')).toBeNull();
   });
 
   it('refuses redirects that leave the API origin without requesting the target', async () => {
@@ -1090,9 +1097,14 @@ describe('discoverGitHubSkill transport', () => {
     );
   });
 
-  it('refuses a response body over responseBytes without parsing it', async () => {
+  it('refuses a malformed response body over responseBytes without parsing it', async () => {
     const { repo } = rootRepo('v1');
-    const api = createFakeApi(repo);
+    const api = createFakeApi(repo, (url) => {
+      if (url.pathname === REPO_API_PREFIX) {
+        return new Response('not json and definitely longer than ten bytes', { status: 200 });
+      }
+      return undefined;
+    });
     expectFailure(
       await discover(api, { repository: SLUG }, { limits: { responseBytes: 10 } }),
       'limit-exceeded',

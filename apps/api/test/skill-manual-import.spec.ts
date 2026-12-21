@@ -1786,6 +1786,7 @@ describe('finalizeManualImport', () => {
     expect(db.versions.size).toBe(2);
     const ownRow = db.versions.get('own-version')!;
     expect(ownRow.installationId).toBe(winnerInstallationId);
-    expect(bucket.purges).not.toContain(`${skillVersionPrefix(WORKSPACE, ownRow.installationId, 'own-version')}/`);
+    // Nothing may be purged in this scenario: the row is referenced, so its prefix must stay intact.
+    expect(bucket.purges).toEqual([]);
   });
 });

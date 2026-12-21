@@ -735,44 +735,69 @@ function readCompanionPaths(instructions: Element): string[] {
  * Deliberately a single linear scan rather than a regex: a manifest can be
  * 256 KiB of attacker-controlled punctuation (`[[[[…`), and a pattern that
  * rescans for `]`/`)` from every `[` turns that into quadratic work on the
- * request path. Each character is visited once and failed searches stop the
- * corresponding pass.
+ * request path. Code spans are collected in one run-length pass (n-tick
+ * delimiters close the next run of the same length on the same line, with
+ * nested ticks inside a span scanned once more), and failed link searches
+ * stop the corresponding pass, so each character is visited O(1) times.
  */
+function collectManifestCodeSpans(text: string, paths: Set<string>, depth: number): void {
+  if (depth > 2) return;
+  const length = text.length;
+  const runStarts: number[] = [];
+  const runEnds: number[] = [];
+  const runLines: number[] = [];
+  let line = 0;
+  let at = 0;
+  while (at < length) {
+    const code = text.charCodeAt(at);
+    if (code === 0x60) {
+      const start = at;
+      at += 1;
+      while (at < length && text.charCodeAt(at) === 0x60) at += 1;
+      runStarts.push(start);
+      runEnds.push(at);
+      runLines.push(line);
+      continue;
+    }
+    if (code === 0x0a) line += 1;
+    at += 1;
+  }
+  const runCount = runStarts.length;
+  const nextSame: number[] = [];
+  for (let index = 0; index < runCount; index += 1) nextSame.push(-1);
+  const nearest = new Map<string, number>();
+  for (let index = runCount - 1; index >= 0; index -= 1) {
+    const lengthOfRun = (runEnds[index] as number) - (runStarts[index] as number);
+    const key = `${runLines[index]}:${lengthOfRun}`;
+    const found = nearest.get(key);
+    if (found !== undefined) nextSame[index] = found;
+    nearest.set(key, index);
+  }
+  let index = 0;
+  while (index < runCount) {
+    const closing = nextSame[index] as number;
+    if (closing === -1) {
+      index += 1;
+      continue;
+    }
+    const code = text.slice(runEnds[index] as number, runStarts[closing] as number);
+    if (code.length > 0) {
+      addCompanionPath(paths, code);
+      if (code.includes('`')) collectManifestCodeSpans(code, paths, depth + 1);
+    }
+    index = closing + 1;
+  }
+}
+
 function readManifestCompanionPaths(body: string): string[] {
   const paths = new Set<string>();
+  collectManifestCodeSpans(body, paths, 0);
   const length = body.length;
   let at = 0;
   let openBracket = -1;
   let linksDone = false;
-  let codeDone = false;
   while (at < length) {
     const ch = body.charAt(at);
-    if (ch === '`') {
-      if (codeDone) {
-        at += 1;
-        continue;
-      }
-      const nextTick = body.indexOf('`', at + 1);
-      if (nextTick === -1) {
-        codeDone = true;
-        at += 1;
-        continue;
-      }
-      if (nextTick === at + 1) {
-        // Empty span: an adjacent pair is not a code span; step one tick.
-        at = nextTick;
-        continue;
-      }
-      const lineEnd = body.indexOf('\n', at + 1);
-      if (lineEnd !== -1 && lineEnd < nextTick) {
-        at += 1;
-        continue;
-      }
-      const code = body.slice(at + 1, nextTick);
-      if (code.length > 0) addCompanionPath(paths, code);
-      at = nextTick + 1;
-      continue;
-    }
     if (!linksDone && ch === '[') {
       openBracket = at;
       at += 1;
@@ -1186,6 +1211,17 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
           nameEnd += 1;
         }
         const endTag = asciiLower(html.slice(at + 2, nameEnd));
+        if (
+          (endTag === 'p' || endTag === 'br') &&
+          currentNamespace() !== 'html' &&
+          !currentIsIntegration()
+        ) {
+          // In SVG/MathML content `</p>` and `</br>` pop the foreign stack and
+          // are then reprocessed with the HTML end-tag rules.
+          while (openTags.length > 0 && currentNamespace() !== 'html' && !currentIsIntegration()) {
+            popOpenTag();
+          }
+        }
         if (endTag === 'form' && (currentNamespace() === 'html' || currentIsIntegration())) {
           if (!openTags.includes('template')) {
             while (openTags.length > 0 && IMPLIED_END_TAGS.has(openTags[openTags.length - 1] as string)) {

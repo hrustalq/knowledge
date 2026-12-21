@@ -824,6 +824,8 @@ describe('parseSkillsHubListing', () => {
       ['<svg><script><b><i></i></b></script>', 23],
       ['<svg><style><b><b></b></b></style>', 23],
       ['<svg><textarea><b><i></i></b></textarea>', 23],
+      [`<svg></p><![CDATA[${'<b></b>'.repeat(10)}]]>`, 68],
+      [`<svg></br><![CDATA[${'<b></b>'.repeat(10)}]]>`, 68],
       ['<form><p></form></p>', 18],
       ['<form><template></form></template>', 9],
       ['<p><td></p>', 8],
@@ -1392,6 +1394,40 @@ describe('resolveSkillsHubSkill for a standalone SKILL.md', () => {
     const result = await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api));
 
     expectFailure(result, 'invalid-source', 'missing-companions');
+    expectSafeRequests(api, ['skills-hub.ai']);
+  });
+
+  it('reads a companion path inside ticks nested in a longer backtick run', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const content =
+      '---\nname: release-notes\ndescription: Nested ticks companion.\n---\n\nUse `` `references/guide.md` `` to learn.\n';
+    const api = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+        if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+        return undefined;
+      },
+    });
+    const result = await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api));
+
+    expectFailure(result, 'invalid-source', 'missing-companions');
+    expectSafeRequests(api, ['skills-hub.ai']);
+  });
+
+  it('does not treat an unbalanced tick after a double-tick run as a companion span', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const content =
+      '---\nname: release-notes\ndescription: Unbalanced ticks.\n---\n\nRead ``references/guide.md` first.\n';
+    const api = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+        if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+        return undefined;
+      },
+    });
+    const value = expectSuccess(await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)));
+
+    expect(value.status).toBe('standalone-preview');
     expectSafeRequests(api, ['skills-hub.ai']);
   });
 

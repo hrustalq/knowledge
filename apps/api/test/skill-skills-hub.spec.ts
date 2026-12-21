@@ -119,6 +119,13 @@ function syntheticSkill(name: string): Uint8Array {
   return utf8(`---\nname: ${name}\ndescription: Synthetic skill for the Skills Hub source adapter spec.\n---\n# ${name}\n`);
 }
 
+/** A genuinely self-contained standalone SKILL.md: no instruction names a companion file. */
+function selfContainedSkillMd(): Uint8Array {
+  return utf8(
+    '---\nname: release-notes\ndescription: Write a short release note from a merged change list with no companion files.\n---\n\n# Release notes\n\nWrite one grouped note from the change list and keep the wording concrete.\n',
+  );
+}
+
 interface FakeBlobDoc {
   sha: string;
   encoding: string;
@@ -446,6 +453,19 @@ function multiSkillRepo(): { repo: FakeRepo; built: FakeVersion } {
   return { repo, built };
 }
 
+/** Repo with `skills/a` = release-notes v1 (minus one relative file) and `skills/b` = a synthetic skill, on `main`. */
+function multiSkillRepoMissing(relativePath: string): { repo: FakeRepo; built: FakeVersion } {
+  const repo = newFakeRepo();
+  const files: RepoFile[] = [
+    ...fixtureFiles('v1', 'skills/a').filter((file) => file.path !== `skills/a/${relativePath}`),
+    { path: 'skills/b/SKILL.md', bytes: syntheticSkill('other-skill') },
+    { path: 'skills/b/references/notes.md', bytes: utf8('# Notes\n') },
+  ];
+  const built = addVersion(repo, files, `multi-skill-missing-${relativePath}`);
+  repo.refs.set('main', built.commitSha);
+  return { repo, built };
+}
+
 /** Repo with the release-notes package in two folders: an ambiguous listing name. */
 function ambiguousRepo(): { repo: FakeRepo; built: FakeVersion } {
   const repo = newFakeRepo();
@@ -539,7 +559,11 @@ describe('parseSkillsHubLocator', () => {
       'https://skills-hub.ai/browse',
       'https://skills-hub.ai',
       'https://skills-hub.ai/',
+      'https://skills-hub.ai?next=/skills/release-notes',
+      'https://skills-hub.ai#foo/skills/release-notes',
       `https://skills-hub.ai\\skills\\${MULTI_SLUG}`,
+      `https://skills-hub.ai/skills/${MULTI_SLUG}\\extra`,
+      `https://skills-hub.ai/skills/${MULTI_SLUG}\\`,
       `https://skills-hub.ai/skills/${MULTI_SLUG}\u0000`,
       '',
     ];
@@ -581,6 +605,8 @@ describe('parseSkillsHubLocator', () => {
       { listingUrl: `https://skills-hub.ai.evil.com/skills/${MULTI_SLUG}` },
       { listingUrl: `http://skills-hub.ai/skills/${MULTI_SLUG}` },
       { listingUrl: 'npx @skills-hub-ai/cli install alirezarezvani-release-notes' },
+      { listingUrl: 'https://skills-hub.ai?next=/skills/release-notes' },
+      { listingUrl: 'https://skills-hub.ai#foo/skills/release-notes' },
       { listingUrl: MULTI_LISTING_URL, slug: 'another-skill' },
     ];
     for (const input of inputs) {
@@ -698,6 +724,100 @@ describe('parseSkillsHubListing', () => {
       'limit-exceeded',
       'too-many-nodes',
     );
+  });
+
+  it('counts text and comment nodes toward maxListingNodes and stops at the cap on a large body', () => {
+    const base = readHubFixture('multi-skill-repo.html');
+    expectSuccess(parseSkillsHubListing({ html: base, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 200 }));
+
+    // 60 extra comment nodes push the page over the same cap; elements alone stay far below it.
+    const commented = base.replace('</body>', `${'<!--x-->'.repeat(60)}</body>`);
+    expectFailure(
+      parseSkillsHubListing({ html: commented, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 200 }),
+      'limit-exceeded',
+      'too-many-nodes',
+    );
+
+    // 200 text nodes and 200 comment nodes, no extra elements: an element-only count would pass this page.
+    const shortNodes = 'x<!---->'.repeat(200);
+    expectFailure(
+      parseSkillsHubListing({ html: shortNodes, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 100 }),
+      'limit-exceeded',
+      'too-many-nodes',
+    );
+
+    // 100 000 short sibling elements under the byte cap: the bounded pass stops once the small cap is crossed.
+    const manySiblings = '<b></b>'.repeat(100_000);
+    expect(manySiblings.length).toBeLessThan(SKILLS_HUB_LISTING_LIMITS.listingBytes);
+    expectFailure(
+      parseSkillsHubListing({ html: manySiblings, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 64 }),
+      'limit-exceeded',
+      'too-many-nodes',
+    );
+  });
+
+  it('scopes the source lookup to the listing details, dedupes identical links and rejects distinct ones', () => {
+    const base = readHubFixture('multi-skill-repo.html');
+
+    const conflictingBlocks = base.replace(
+      '<div class="sp-repo">',
+      '<div class="sp-repo"><a href="https://github.com/other/repo">Other</a></div><div class="sp-repo">',
+    );
+    expectFailure(
+      parseSkillsHubListing({ html: conflictingBlocks, listingUrl: MULTI_LISTING_URL }),
+      'invalid-source',
+      'listing-layout-changed',
+    );
+
+    const conflictingAnchors = base.replace(
+      '<a href="https://github.com/acme/skills"',
+      '<a href="https://github.com/other/repo">Other</a><a href="https://github.com/acme/skills"',
+    );
+    expectFailure(
+      parseSkillsHubListing({ html: conflictingAnchors, listingUrl: MULTI_LISTING_URL }),
+      'invalid-source',
+      'listing-layout-changed',
+    );
+
+    const duplicateSource = base.replace(
+      '<div class="sp-repo">',
+      '<div class="sp-repo"><a href="https://github.com/acme/skills">Dup</a></div><div class="sp-repo">',
+    );
+    expect(
+      expectSuccess(parseSkillsHubListing({ html: duplicateSource, listingUrl: MULTI_LISTING_URL })).sourceUrl,
+    ).toBe('https://github.com/acme/skills');
+
+    // A .sp-repo outside the listing details section is ignored, even for another host.
+    const outsideDetails = base.replace(
+      '<section aria-labelledby="details-title" class="sp-details" id="details">',
+      '<div class="sp-repo"><a href="https://gitlab.com/other/repo">Other</a></div><section aria-labelledby="details-title" class="sp-details" id="details">',
+    );
+    expect(
+      expectSuccess(parseSkillsHubListing({ html: outsideDetails, listingUrl: MULTI_LISTING_URL })).sourceUrl,
+    ).toBe('https://github.com/acme/skills');
+  });
+
+  it('reads declared companion paths from rendered markdown links as well as code spans', () => {
+    const html = readHubFixture('standalone-skill.html').replace(
+      '<p>Write release notes from a merged change list; run with <code>--dry-run</code> to preview.</p>',
+      '<p>Read <a href="references/linked-guide.md">the linked guide</a> before writing.</p>',
+    );
+    const listing = expectSuccess(parseSkillsHubListing({ html, listingUrl: STANDALONE_LISTING_URL }));
+    expect(listing.companionPaths).toEqual(['references/linked-guide.md']);
+  });
+
+  it('returns source-malformed when the listing softwareVersion is not a well-formed single path segment', () => {
+    for (const version of ['', String.fromCharCode(0xd800), '..', '1.0.0/2', '1.0.0\\2', '1.0.0 beta']) {
+      const html = readHubFixture('standalone-skill.html').replace(
+        '"softwareVersion":"0.4.0"',
+        `"softwareVersion":${JSON.stringify(version)}`,
+      );
+      expectFailure(
+        parseSkillsHubListing({ html, listingUrl: STANDALONE_LISTING_URL }),
+        'invalid-source',
+        'source-malformed',
+      );
+    }
   });
 });
 
@@ -894,6 +1014,45 @@ describe('resolveSkillsHubSkill from a GitHub source', () => {
     expectSafeRequests(api, ['skills-hub.ai', 'api.github.com']);
   });
 
+  it('refuses a direct source link whose fetched manifest name differs from the advertised name', async () => {
+    const { repo } = multiSkillRepo();
+    const html = readHubFixture('multi-skill-repo.html').replace(
+      'href="https://github.com/acme/skills"',
+      'href="https://github.com/acme/skills/tree/main/skills/b"',
+    );
+    const api = createApi({ repo, hub: listingRoute(`/skills/${MULTI_SLUG}`, html) });
+    const result = await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(api));
+
+    expectFailure(result, 'invalid-source', 'skill-name-mismatch');
+    expectSafeRequests(api, ['skills-hub.ai', 'api.github.com']);
+  });
+
+  it('refuses a resolved package that lacks a declared companion as missing-companions', async () => {
+    for (const missing of ['scripts/format.py', 'templates/release-note.md']) {
+      const { repo } = multiSkillRepoMissing(missing);
+      const api = createApi({ repo, hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html') });
+      const result = await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(api));
+
+      expectFailure(result, 'invalid-source', 'missing-companions');
+      expectSafeRequests(api, ['skills-hub.ai', 'api.github.com']);
+    }
+  });
+
+  it('refuses conflicting source links before any GitHub request', async () => {
+    const { repo } = multiSkillRepo();
+    const html = readHubFixture('multi-skill-repo.html').replace(
+      '<div class="sp-repo">',
+      '<div class="sp-repo"><a href="https://github.com/other/repo">Other</a></div><div class="sp-repo">',
+    );
+    const api = createApi({ repo, hub: listingRoute(`/skills/${MULTI_SLUG}`, html) });
+    const result = await resolveSkillsHubSkill({ slug: MULTI_SLUG }, fixContext(api));
+
+    expectFailure(result, 'invalid-source', 'listing-layout-changed');
+    expect(api.requests).toHaveLength(1);
+    expect(githubRequests(api)).toHaveLength(0);
+    expectSafeRequests(api, ['skills-hub.ai']);
+  });
+
   it('returns a GitHub adapter refusal unchanged', async () => {
     const { repo } = multiSkillRepo();
     const html = readHubFixture('multi-skill-repo.html').replace(
@@ -931,10 +1090,13 @@ describe('resolveSkillsHubSkill from a GitHub source', () => {
 describe('resolveSkillsHubSkill for a standalone SKILL.md', () => {
   it('returns an explicit single-file preview with exact bytes and no digest claim', async () => {
     const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const standalone = selfContainedSkillMd();
     const api = createApi({
       hub: (url) => {
         if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
-        if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content: skillMdText('v1') });
+        if (url.pathname === permalink) {
+          return jsonResponse({ relativePath: 'SKILL.md', content: Buffer.from(standalone).toString('utf8') });
+        }
         return undefined;
       },
     });
@@ -948,7 +1110,7 @@ describe('resolveSkillsHubSkill for a standalone SKILL.md', () => {
     expect(value.skill.metadata.name).toBe('release-notes');
     expect(value.skill.folderName).toBeNull();
     expect(value.warnings).toEqual(['completeness-warning']);
-    expect(Buffer.from(value.bytes).equals(Buffer.from(fixtureBytes('v1', 'SKILL.md')))).toBe(true);
+    expect(Buffer.from(value.bytes).equals(Buffer.from(standalone))).toBe(true);
     expect('digest' in value).toBe(false);
     expect('entries' in value).toBe(false);
     expect('provenance' in value).toBe(false);
@@ -957,6 +1119,60 @@ describe('resolveSkillsHubSkill for a standalone SKILL.md', () => {
     expect(githubRequests(api)).toHaveLength(0);
     expect(requestPaths(api)).toEqual([`/skills/${STANDALONE_SLUG}`, permalink]);
     expect(api.requests[1]?.headers.get('accept')).toBe(JSON_ACCEPT);
+  });
+
+  it('refuses a standalone SKILL.md whose own instructions declare companions as missing-companions', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const api = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+        if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content: skillMdText('v1') });
+        return undefined;
+      },
+    });
+    const result = await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api));
+
+    expectFailure(result, 'invalid-source', 'missing-companions');
+    expectSafeRequests(api, ['skills-hub.ai']);
+    expect(githubRequests(api)).toHaveLength(0);
+    expect(requestPaths(api)).toEqual([`/skills/${STANDALONE_SLUG}`, permalink]);
+  });
+
+  it('refuses a standalone SKILL.md whose manifest name differs from the advertised name', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const api = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+        if (url.pathname === permalink) {
+          return jsonResponse({
+            relativePath: 'SKILL.md',
+            content: Buffer.from(syntheticSkill('other-skill')).toString('utf8'),
+          });
+        }
+        return undefined;
+      },
+    });
+    const result = await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api));
+
+    expectFailure(result, 'invalid-source', 'skill-name-mismatch');
+    expectSafeRequests(api, ['skills-hub.ai']);
+    expect(githubRequests(api)).toHaveLength(0);
+    expect(requestPaths(api)).toEqual([`/skills/${STANDALONE_SLUG}`, permalink]);
+  });
+
+  it('returns source-malformed for a registry version that is not a well-formed single path segment', async () => {
+    for (const version of ['', String.fromCharCode(0xd800), '..', '1.0.0/2', '1.0.0\\2', '1.0.0 beta']) {
+      const html = readHubFixture('standalone-skill.html').replace(
+        '"softwareVersion":"0.4.0"',
+        `"softwareVersion":${JSON.stringify(version)}`,
+      );
+      const api = createApi({ hub: listingRoute(`/skills/${STANDALONE_SLUG}`, html) });
+      const result = await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api));
+
+      expectFailure(result, 'invalid-source', 'source-malformed');
+      expect(api.requests).toHaveLength(1);
+      expectSafeRequests(api, ['skills-hub.ai']);
+    }
   });
 
   it('refuses a listing that declares companion files as missing-companions without any GitHub request', async () => {
@@ -1219,6 +1435,24 @@ describe('resolveSkillsHubSkill listing transport', () => {
     );
     expectFailure(result, 'invalid-source', 'source-unavailable');
     expect(api.requests).toHaveLength(0);
+  });
+
+  it('shares one whole-call deadline across listing, discovery and fetch', async () => {
+    const { repo } = multiSkillRepo();
+    let clock = CLOCK;
+    const api = createApi({ repo, hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html') });
+    const tickingFetch: GitHubFetch = async (url, init) => {
+      clock += 4_000;
+      return api.fetchImpl(url, init);
+    };
+    const result = await resolveSkillsHubSkill(
+      { slug: MULTI_SLUG },
+      { fetchImpl: tickingFetch, now: () => clock },
+    );
+
+    expectFailure(result, 'limit-exceeded', 'timeout');
+    expect(api.requests.length).toBeLessThan(18);
+    expectSafeRequests(api, ['skills-hub.ai', 'api.github.com']);
   });
 });
 

@@ -19,8 +19,8 @@
 //   * the SKILL.md **body** only, rendered to HTML inside
 //     `section.sp-reader .instructions-body` (frontmatter is stripped, so the
 //     page never yields a parseable SKILL.md); the only companion files the
-//     page declares are the package-relative paths its body mentions in
-//     `<code>` spans (`scripts/design_token_generator.py`,
+//     page declares are the package-relative paths its body names in `<code>`
+//     spans and renders as markdown links (`scripts/design_token_generator.py`,
 //     `references/component-architecture.md`, …);
 //   * a "Download SKILL.md" control in `ul.sp-install-more` whose handler calls
 //     the same-host, publicly readable, documented JSON endpoint
@@ -44,13 +44,19 @@
 // Download control calls.
 //
 // Flow: locator → bounded listing GET (fixed anonymous headers, manual
-// same-host redirects, capped body, deadline) → pure listing parse → either
-// the GitHub adapter (discovery pinned to one commit, then a pinned fetch of
-// the matched folder; `status: 'resolved'` or `status: 'choices'` when the
-// advertised name matches several folders) or an explicit
-// `status: 'standalone-preview'` (one file, `completeness-warning`, no digest
-// claim). Never splits the slug into an owner/repo guess, never runs the
-// vendor CLI, never reuses its trust verdict.
+// same-host redirects, capped body, one whole-call deadline shared with the
+// GitHub calls, node limit enforced during a bounded parse pass) → pure
+// listing parse → either the GitHub adapter (discovery pinned to one commit,
+// then a pinned fetch of the matched folder; the fetched package's parsed
+// name and declared companion files must agree with the listing, else
+// `skill-name-mismatch` / `missing-companions`; `status: 'resolved'` or
+// `status: 'choices'` when the advertised name matches several folders) or an
+// explicit `status: 'standalone-preview'` (one file, `completeness-warning`,
+// no digest claim; refused as `missing-companions` when the downloaded
+// SKILL.md or the listing names a companion file it cannot supply, and as
+// `skill-name-mismatch` when the downloaded manifest disagrees with the
+// advertised name). Never splits the slug into an owner/repo guess, never runs
+// the vendor CLI, never reuses its trust verdict.
 //
 // Pure module otherwise: no Nest, no database, no filesystem, no shell, no
 // environment read. Production dials through `safeFetch`; specs inject
@@ -93,7 +99,7 @@ export interface SkillsHubListingLimits {
   listingTimeoutMs: number;
   /** Most redirect hops the listing walk follows. Default 3. */
   listingRedirects: number;
-  /** Most elements a listing page may hold before `too-many-nodes`. Default 20 000. */
+  /** Most nodes (elements, text, comments and doctypes) a listing page may hold before `too-many-nodes`. Default 20 000. */
   maxListingNodes: number;
 }
 
@@ -191,6 +197,12 @@ export type SkillsHubResolveValue = ResolvedSkillsHubSkill | SkillsHubChoices | 
 /** Per-call seams for a listing resolve: the GitHub context plus listing caps. */
 export type SkillsHubResolveContext = GitHubSkillContext & { listingLimits?: Partial<SkillsHubListingLimits> };
 
+/** One resolve's clock and remaining whole-call budget, shared by every request it sends. */
+interface ResolveBudget {
+  now: () => number;
+  remainingMs: () => number;
+}
+
 // ---------------------------------------------------------------------------
 // Small shared helpers
 // ---------------------------------------------------------------------------
@@ -217,6 +229,45 @@ function hasControlChar(value: string): boolean {
     if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
   }
   return false;
+}
+
+/** Whether any character is HTML/Unicode whitespace (`\s`), never legal in a version segment. */
+function hasWhitespace(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    if (/\s/.test(value[index] as string)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether every UTF-16 code unit is part of a valid pair. A lone high or low
+ * surrogate cannot be percent-encoded (`encodeURIComponent` throws URIError)
+ * and survives JSON.parse from a `\"\\ud800\"` string, so a malformed value is
+ * refused before any URL is built.
+ */
+function isWellFormedUnicode(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether a registry version can be one URL path segment of the standalone
+ * SKILL.md permalink: non-empty, well-formed Unicode, no whitespace or control
+ * character, no `/` or `\`, and never `.` or `..`.
+ */
+function isValidVersionSegment(value: string): boolean {
+  if (value.length === 0 || value === '.' || value === '..') return false;
+  if (!isWellFormedUnicode(value) || hasControlChar(value) || hasWhitespace(value)) return false;
+  return !value.includes('/') && !value.includes('\\');
 }
 
 function compareUtf8(a: string, b: string): number {
@@ -270,15 +321,21 @@ function rawAuthority(urlText: string): string | null {
 /**
  * The raw path text of an http(s) URL (between the authority and the first
  * `?`/`#`), unmatched by URL normalization — so `/skills/../x`, `%2f` and
- * backslashes are refused before the parser resolves them away.
+ * backslashes are refused before the parser resolves them away. The authority
+ * scan ends at the first `/`, `?` or `#`: a `?next=/skills/x` or `#foo/skills/x`
+ * is query/fragment text, not a path, and yields `''`.
  */
 function rawPath(urlText: string): string | null {
   const scheme = urlText.indexOf('://');
   if (scheme === -1) return null;
   const rest = urlText.slice(scheme + 3);
-  const slash = rest.indexOf('/');
-  if (slash === -1) return '';
-  const afterAuthority = rest.slice(slash);
+  let authorityEnd = rest.length;
+  for (const delimiter of ['/', '?', '#']) {
+    const found = rest.indexOf(delimiter);
+    if (found !== -1 && found < authorityEnd) authorityEnd = found;
+  }
+  const afterAuthority = rest.slice(authorityEnd);
+  if (!afterAuthority.startsWith('/')) return '';
   let end = afterAuthority.length;
   for (const delimiter of ['?', '#']) {
     const found = afterAuthority.indexOf(delimiter);
@@ -306,15 +363,16 @@ function parseListingUrl(value: unknown): GitHubSkillSourceResult<ParsedSkillsHu
   if (url.username !== '' || url.password !== '') return failure('invalid-source', 'locator-invalid');
   // The URL parser drops an explicit default port (`:443`), so inspect the raw authority too.
   const authority = rawAuthority(value);
-  if (url.port !== '' || (authority !== null && authority.includes(':'))) {
+  if (url.port !== '' || (authority !== null && (authority.includes(':') || authority.includes('\\')))) {
     return failure('invalid-source', 'locator-invalid');
   }
 
   // The raw path must be exactly `/skills/<slug>` with an optional trailing
   // slash: no `..`, percent-encoding, backslash or extra segment may reach the
-  // normalized URL.
+  // normalized URL, and the raw path must agree with the parsed pathname.
   const raw = rawPath(value);
-  if (raw === null) return failure('invalid-source', 'locator-invalid');
+  if (raw === null || raw.includes('\\')) return failure('invalid-source', 'locator-invalid');
+  if (url.pathname !== raw) return failure('invalid-source', 'locator-invalid');
   const matched = RAW_LISTING_PATH_PATTERN.exec(raw);
   if (matched === null) return failure('invalid-source', 'locator-invalid');
   const slug = matched[1] as string;
@@ -419,7 +477,9 @@ function resolveListingRedirect(currentUrl: string, location: string): string | 
  * or a redirect without `Location` — is `invalid-source` `unsafe-redirect`
  * and the target is never requested; an extra hop is `too-many-redirects`).
  * Each hop has its own AbortController linked to the caller's signal and a
- * timer of `min(listingTimeoutMs, remaining whole-call deadline)`; the body
+ * timer of `min(listingTimeoutMs, remainingMs())`, where `remainingMs` is the
+ * resolver's single whole-call budget shared with the GitHub calls — zero
+ * remaining is `limit-exceeded` `timeout` before any request; the body
  * is read only through `readCapped(response, listingBytes)` (a partial body is
  * `limit-exceeded` `response-too-large`, never parsed). Status mapping: 404 →
  * the caller's not-found reason; 403/429 rate limit → `limit-exceeded`
@@ -430,18 +490,16 @@ function resolveListingRedirect(currentUrl: string, location: string): string | 
 function createSkillsHubClient(
   context: SkillsHubResolveContext | undefined,
   limits: SkillsHubListingLimits,
+  remainingMs: () => number,
 ): SkillsHubClient {
   const fetchImpl: GitHubFetch = context?.fetchImpl ?? safeFetch;
-  const now = context?.now ?? Date.now;
   const externalSignal = context?.signal;
-  const deadlineMs = context?.limits?.totalDeadlineMs ?? GITHUB_SKILL_LIMITS.totalDeadlineMs;
-  const startedAt = now();
 
   async function send(url: string, options: ListingRequestOptions): Promise<GitHubSkillSourceResult<string>> {
     let currentUrl = url;
     for (let hop = 0; hop <= limits.listingRedirects; hop += 1) {
-      const remainingMs = deadlineMs - (now() - startedAt);
-      if (remainingMs <= 0) return failure('limit-exceeded', 'timeout');
+      const remaining = remainingMs();
+      if (remaining <= 0) return failure('limit-exceeded', 'timeout');
       if (externalSignal?.aborted === true) return failure('invalid-source', 'source-unavailable');
 
       let parsedUrl: URL;
@@ -456,7 +514,7 @@ function createSkillsHubClient(
 
       const controller = new AbortController();
       let timedOut = false;
-      const timeoutMs = Math.max(1, Math.min(limits.listingTimeoutMs, remainingMs));
+      const timeoutMs = Math.max(1, Math.min(limits.listingTimeoutMs, remaining));
       const timer = setTimeout(() => {
         timedOut = true;
         controller.abort();
@@ -572,9 +630,7 @@ function readSkillRecord(document: Document, locator: ParsedSkillsHubLocator): S
       let name: string | null = null;
       if (typeof node.name === 'string' && node.name.length > 0) name = node.name;
       let version: string | null = null;
-      if (typeof node.softwareVersion === 'string' && node.softwareVersion.length > 0) {
-        version = node.softwareVersion;
-      }
+      if (typeof node.softwareVersion === 'string') version = node.softwareVersion;
       return { name, version };
     }
   }
@@ -582,55 +638,105 @@ function readSkillRecord(document: Document, locator: ParsedSkillsHubLocator): S
 }
 
 /**
- * Reads the listing's "Source repository" block (`div.sp-repo`). Absent block
- * → no source (ok, null). Present block without an anchor → layout change. An
- * anchor whose resolved URL is not `github.com` (any other host, a non-http
- * scheme, credentials or a port) → `invalid-source` `source-unsupported`,
- * never fetched. A bare repository URL, a `/tree/<ref>/<path>` link and a
- * `/blob/<ref>/…/SKILL.md` link are all kept as given for the GitHub adapter.
+ * Reads the listing's "Source repository" block (`div.sp-repo`) inside the
+ * listing details (`section.sp-details`). Absent block → no source (ok, null);
+ * a block outside the details section is not a source link. Every `.sp-repo`
+ * block and every anchor inside the details section is inspected: identical
+ * resolved URLs are deduplicated, any anchor whose resolved URL is not
+ * `github.com` (any other host, a non-http scheme, credentials or a port) is
+ * `invalid-source` `source-unsupported`, and a block without an anchor or
+ * more than one distinct source URL is `invalid-source` `listing-layout-changed`
+ * — never a silent document-order pick. A bare repository URL, a
+ * `/tree/<ref>/<path>` link and a `/blob/<ref>/…/SKILL.md` link are all kept as
+ * given for the GitHub adapter.
  */
 function readSourceUrl(document: Document, listingUrl: string): GitHubSkillSourceResult<string | null> {
-  const block = document.querySelector('.sp-repo');
-  if (block === null) return { ok: true, value: null };
-  const anchor = block.querySelector('a[href]');
-  if (anchor === null) return failure('invalid-source', 'listing-layout-changed');
-  const href = anchor.getAttribute('href') ?? '';
-  let url: URL;
-  try {
-    url = new URL(href, listingUrl);
-  } catch {
-    return failure('invalid-source', 'source-unsupported');
+  const blocks: Element[] = [];
+  for (const details of Array.from(document.querySelectorAll('.sp-details'))) {
+    for (const block of Array.from(details.querySelectorAll('.sp-repo'))) blocks.push(block);
   }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    return failure('invalid-source', 'source-unsupported');
+  if (blocks.length === 0) return { ok: true, value: null };
+  const sources = new Set<string>();
+  for (const block of blocks) {
+    const anchors = Array.from(block.querySelectorAll('a[href]'));
+    if (anchors.length === 0) return failure('invalid-source', 'listing-layout-changed');
+    for (const anchor of anchors) {
+      const href = anchor.getAttribute('href') ?? '';
+      let url: URL;
+      try {
+        url = new URL(href, listingUrl);
+      } catch {
+        return failure('invalid-source', 'source-unsupported');
+      }
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+        return failure('invalid-source', 'source-unsupported');
+      }
+      if (url.hostname !== 'github.com') {
+        return failure('invalid-source', 'source-unsupported');
+      }
+      if (url.username !== '' || url.password !== '' || url.port !== '') {
+        return failure('invalid-source', 'source-unsupported');
+      }
+      sources.add(url.href);
+    }
   }
-  if (url.hostname !== 'github.com') {
-    return failure('invalid-source', 'source-unsupported');
+  if (sources.size > 1) return failure('invalid-source', 'listing-layout-changed');
+  return { ok: true, value: Array.from(sources)[0] ?? null };
+}
+
+/**
+ * Adds one candidate to `paths` when it is a package-relative companion path
+ * under `scripts/`, `references/`, `assets/`, `templates/` or `agents/`:
+ * trimmed, within `SKILL_TREE_MAX_PATH_LENGTH`, no `..`, no leading `./` or
+ * `/`, and matching `COMPANION_PATH_PATTERN`. Link destinations are stripped
+ * of a `?query`/`#fragment` suffix first; a code span is used as written.
+ */
+function addCompanionPath(paths: Set<string>, candidate: string, linkDestination = false): void {
+  let text = candidate.trim();
+  if (linkDestination) {
+    const cut = [text.indexOf('?'), text.indexOf('#')].filter((index) => index !== -1);
+    if (cut.length > 0) text = text.slice(0, Math.min(...cut)).trim();
   }
-  if (url.username !== '' || url.password !== '' || url.port !== '') {
-    return failure('invalid-source', 'source-unsupported');
-  }
-  return { ok: true, value: url.href };
+  if (text.length === 0 || text.length > SKILL_TREE_MAX_PATH_LENGTH) return;
+  if (text.includes('..') || text.startsWith('./') || text.startsWith('/')) return;
+  if (!COMPANION_PATH_PATTERN.test(text)) return;
+  paths.add(text);
 }
 
 /**
  * The companion file paths the listing declares: package-relative single-token
  * paths under the Agent Skills companion directories that appear as `<code>`
- * spans in the rendered SKILL.md body (`scripts/…`, `references/…`,
- * `assets/…`, `templates/…`, `agents/…`). Sorted, deduplicated, bounded by
- * path length (`SKILL_TREE_MAX_PATH_LENGTH`). The live listing has no file
- * tree, so this — the published SKILL.md text — is the only place it
- * declares companions.
+ * spans or as markdown links (an anchor's `href`/text) in the rendered SKILL.md
+ * body (`scripts/…`, `references/…`, `assets/…`, `templates/…`, `agents/…`).
+ * Sorted, deduplicated, bounded by path length (`SKILL_TREE_MAX_PATH_LENGTH`).
+ * The live listing has no file tree, so this — the published SKILL.md text —
+ * is the only place it declares companions.
  */
 function readCompanionPaths(instructions: Element): string[] {
   const paths = new Set<string>();
-  const codes = Array.from(instructions.querySelectorAll('code'));
-  for (const code of codes) {
-    const text = (code.textContent ?? '').trim();
-    if (text.length === 0 || text.length > SKILL_TREE_MAX_PATH_LENGTH) continue;
-    if (text.includes('..') || text.startsWith('./') || text.startsWith('/')) continue;
-    if (!COMPANION_PATH_PATTERN.test(text)) continue;
-    paths.add(text);
+  for (const code of Array.from(instructions.querySelectorAll('code'))) {
+    addCompanionPath(paths, code.textContent ?? '');
+  }
+  for (const anchor of Array.from(instructions.querySelectorAll('a'))) {
+    addCompanionPath(paths, anchor.getAttribute('href') ?? '', true);
+    addCompanionPath(paths, anchor.textContent ?? '');
+  }
+  return Array.from(paths).sort(compareUtf8);
+}
+
+/**
+ * The companion file paths a downloaded SKILL.md declares in its own
+ * instructions: inline code spans (`` `references/x.md` ``) and markdown link
+ * destinations (`[checklist](references/x.md)`). Sorted and deduplicated with
+ * the same rules as {@link readCompanionPaths}, so a standalone preview whose
+ * exact bytes name companion files is refused as `missing-companions` rather
+ * than offered as one complete file.
+ */
+function readManifestCompanionPaths(body: string): string[] {
+  const paths = new Set<string>();
+  for (const match of body.matchAll(/`([^`\n]+)`/g)) addCompanionPath(paths, match[1] as string);
+  for (const match of body.matchAll(/\[[^\]\n]*\]\(([^)\s]+)[^)]*\)/g)) {
+    addCompanionPath(paths, match[1] as string, true);
   }
   return Array.from(paths).sort(compareUtf8);
 }
@@ -652,23 +758,280 @@ function listingOffersStandalone(document: Document): boolean {
   return false;
 }
 
+/** Raw-text elements whose content the HTML tokenizer reads as one text node, never as markup. */
+const RAW_TEXT_ELEMENTS: ReadonlySet<string> = new Set([
+  'script',
+  'style',
+  'xmp',
+  'iframe',
+  'noembed',
+  'noframes',
+  'textarea',
+  'title',
+]);
+
+function isAsciiAlphaCode(code: number): boolean {
+  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+}
+
+function isHtmlWhitespaceCode(code: number): boolean {
+  return code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d || code === 0x20;
+}
+
+/** Whether `index` opens an HTML markup token (`<!`, `<?`, `</` or a start tag) rather than text. */
+function isHtmlMarkupStart(html: string, index: number): boolean {
+  if (html.charCodeAt(index) !== 0x3c) return false;
+  const next = html.charCodeAt(index + 1);
+  if (Number.isNaN(next)) return false;
+  return next === 0x21 || next === 0x3f || next === 0x2f || isAsciiAlphaCode(next);
+}
+
+/**
+ * Bounded HTML node count used before jsdom builds a document: tokenizes the
+ * source as the HTML tokenizer does (comments, declarations, start/end tags
+ * with quoted attribute values, raw-text elements, entity-decoded text runs)
+ * and stops the moment the count passes `maxNodes`. Counts every element,
+ * text, comment and doctype node, so a text- or comment-heavy page cannot
+ * pass the limit, and returns as soon as the cap is crossed — jsdom never
+ * sees an over-limit body.
+ */
+function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
+  const length = html.length;
+  const lowerHtml = html.toLowerCase();
+  let nodes = 0;
+  let mode: 'before-html' | 'before-head' | 'in-document' = 'before-html';
+  let textAdjacent = false;
+  const exceeded = (): boolean => {
+    nodes += 1;
+    return nodes > maxNodes;
+  };
+  let at = 0;
+  while (at < length) {
+    if (!isHtmlMarkupStart(html, at)) {
+      const textStart = at;
+      at += 1;
+      while (at < length && !isHtmlMarkupStart(html, at)) at += 1;
+      let whitespaceOnly = true;
+      for (let index = textStart; index < at; index += 1) {
+        if (!isHtmlWhitespaceCode(html.charCodeAt(index))) {
+          whitespaceOnly = false;
+          break;
+        }
+      }
+      // The HTML tree builder ignores whitespace before <html> and before <head>,
+      // and merges adjacent text tokens into one node; both only ever lower this
+      // tokenizer count, which is settled exactly by listingDomExceedsNodeLimit.
+      if (whitespaceOnly && (mode === 'before-html' || mode === 'before-head')) continue;
+      if (!whitespaceOnly) mode = 'in-document';
+      if (!textAdjacent) {
+        if (exceeded()) return true;
+        textAdjacent = true;
+      }
+      continue;
+    }
+    const next = html.charCodeAt(at + 1);
+    if (next === 0x21) {
+      if (html.startsWith('<!--', at)) {
+        const normal = html.indexOf('-->', at + 4);
+        const bang = html.indexOf('--!>', at + 4);
+        if (normal === -1 && bang === -1) at = length;
+        else if (normal === -1 || (bang !== -1 && bang < normal)) at = (bang as number) + 4;
+        else at = normal + 3;
+        textAdjacent = false;
+        if (exceeded()) return true;
+        continue;
+      }
+      let cursor = at + 2;
+      let quote = 0;
+      while (cursor < length) {
+        const code = html.charCodeAt(cursor);
+        if (quote !== 0) {
+          if (code === quote) quote = 0;
+        } else if (code === 0x22 || code === 0x27) {
+          quote = code;
+        } else if (code === 0x3e) {
+          cursor += 1;
+          break;
+        }
+        cursor += 1;
+      }
+      at = cursor;
+      textAdjacent = false;
+      if (exceeded()) return true;
+      continue;
+    }
+    if (next === 0x3f) {
+      const gt = html.indexOf('>', at + 2);
+      at = gt === -1 ? length : gt + 1;
+      textAdjacent = false;
+      if (exceeded()) return true;
+      continue;
+    }
+    if (next === 0x2f) {
+      const afterSlash = html.charCodeAt(at + 2);
+      if (isAsciiAlphaCode(afterSlash)) {
+        const gt = html.indexOf('>', at + 3);
+        at = gt === -1 ? length : gt + 1;
+        continue;
+      }
+      if (afterSlash === 0x3e) {
+        at += 3;
+        continue;
+      }
+      const gt = html.indexOf('>', at + 2);
+      at = gt === -1 ? length : gt + 1;
+      textAdjacent = false;
+      if (exceeded()) return true;
+      continue;
+    }
+
+    let cursor = at + 1;
+    const nameStart = cursor;
+    while (cursor < length) {
+      const code = html.charCodeAt(cursor);
+      if (isHtmlWhitespaceCode(code) || code === 0x2f || code === 0x3e) break;
+      cursor += 1;
+    }
+    const tagName = lowerHtml.slice(nameStart, cursor);
+    while (cursor < length) {
+      let code = html.charCodeAt(cursor);
+      if (isHtmlWhitespaceCode(code)) {
+        cursor += 1;
+        continue;
+      }
+      if (code === 0x3e) {
+        cursor += 1;
+        break;
+      }
+      if (code === 0x2f) {
+        if (html.charCodeAt(cursor + 1) === 0x3e) {
+          cursor += 2;
+          break;
+        }
+        cursor += 1;
+        continue;
+      }
+      while (cursor < length) {
+        code = html.charCodeAt(cursor);
+        if (isHtmlWhitespaceCode(code) || code === 0x3d || code === 0x3e || code === 0x2f) break;
+        cursor += 1;
+      }
+      while (cursor < length && isHtmlWhitespaceCode(html.charCodeAt(cursor))) cursor += 1;
+      if (html.charCodeAt(cursor) === 0x3d) {
+        cursor += 1;
+        while (cursor < length && isHtmlWhitespaceCode(html.charCodeAt(cursor))) cursor += 1;
+        const quote = html.charCodeAt(cursor);
+        if (quote === 0x22 || quote === 0x27) {
+          cursor += 1;
+          while (cursor < length && html.charCodeAt(cursor) !== quote) cursor += 1;
+          if (cursor < length) cursor += 1;
+        } else {
+          while (cursor < length) {
+            const valueCode = html.charCodeAt(cursor);
+            if (isHtmlWhitespaceCode(valueCode) || valueCode === 0x3e) break;
+            cursor += 1;
+          }
+        }
+      }
+    }
+    at = cursor;
+    if (mode === 'before-html') {
+      mode = tagName === 'html' ? 'before-head' : 'in-document';
+    } else if (mode === 'before-head' && tagName !== 'html') {
+      mode = 'in-document';
+    }
+    textAdjacent = false;
+    if (exceeded()) return true;
+
+    if (tagName === 'plaintext') {
+      if (at < length && exceeded()) return true;
+      at = length;
+      continue;
+    }
+    if (RAW_TEXT_ELEMENTS.has(tagName)) {
+      const needle = `</${tagName}`;
+      let end = -1;
+      let searchFrom = at;
+      for (;;) {
+        const found = lowerHtml.indexOf(needle, searchFrom);
+        if (found === -1) break;
+        const after = lowerHtml.charCodeAt(found + needle.length);
+        if (Number.isNaN(after) || isHtmlWhitespaceCode(after) || after === 0x2f || after === 0x3e) {
+          end = found;
+          break;
+        }
+        searchFrom = found + 1;
+      }
+      const contentEnd = end === -1 ? length : end;
+      if (contentEnd > at && exceeded()) return true;
+      if (end === -1) {
+        at = length;
+      } else {
+        const gt = html.indexOf('>', end);
+        at = gt === -1 ? length : gt + 1;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Counts every node in a parsed document (element, text, comment, doctype,
+ * processing instruction — the Document wrapper excluded) with an iterative
+ * stack walk: no array of every element is allocated and deep nesting cannot
+ * overflow the call stack. Stops as soon as the count passes `maxNodes`.
+ */
+function listingDomExceedsNodeLimit(document: Document, maxNodes: number): boolean {
+  let nodes = 0;
+  const stack: Node[] = [];
+  for (let index = document.childNodes.length - 1; index >= 0; index -= 1) {
+    const child = document.childNodes[index];
+    if (child !== undefined) stack.push(child);
+  }
+  while (stack.length > 0) {
+    const node = stack.pop() as Node;
+    nodes += 1;
+    if (nodes > maxNodes) return true;
+    const children = node.childNodes;
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      const child = children[index];
+      if (child !== undefined) stack.push(child);
+    }
+    // A template element's children live in its content fragment, outside
+    // childNodes; the pre-parse pass counts them, so the exact walk does too.
+    if (node.nodeName === 'TEMPLATE') {
+      const content = (node as HTMLTemplateElement).content;
+      for (let index = content.childNodes.length - 1; index >= 0; index -= 1) {
+        const child = content.childNodes[index];
+        if (child !== undefined) stack.push(child);
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Parses one public skills-hub.ai listing page into what it declares. Pure:
  * no network. Reads only the documented markers of the live layout — the
  * listing's `SoftwareApplication` JSON-LD record (`name`, `softwareVersion`),
- * `div.sp-repo` (the source repository link), `section.sp-reader
+ * `section.sp-details .sp-repo` (the source repository link), `section.sp-reader
  * .instructions-body` (the rendered SKILL.md body, for declared companion
- * paths) and the `Download SKILL.md` control in `ul.sp-install-more`.
+ * paths in `<code>` spans and links) and the `Download SKILL.md` control in
+ * `ul.sp-install-more`.
  *
  * Refuses with `invalid-source`: `listing-layout-changed` when a required
- * marker is absent (the listing's JSON-LD record, the reader body, or a
- * `.sp-repo` block without a link) — never a guess from the slug;
+ * marker is absent (the listing's JSON-LD record, the reader body, a
+ * `.sp-repo` block without a link, or more than one distinct source link in
+ * the details section — never a guess from the slug or document order);
  * `source-unsupported` for a source link outside `github.com`;
- * `missing-source` when the page has no source repository and does not offer a
- * standalone SKILL.md. Advertised "verified"/"safe" badges and any trust
- * verdict are ignored — not parsed into the result, never a reason to skip
- * validation. `limit-exceeded` `response-too-large` over `listingBytes` and
- * `too-many-nodes` over `maxListingNodes` bound the parse.
+ * `source-malformed` for a registry `softwareVersion` that is not a valid
+ * single URL path segment (including a lone surrogate); `missing-source` when
+ * the page has no source repository and does not offer a standalone SKILL.md.
+ * Advertised "verified"/"safe" badges and any trust verdict are ignored — not
+ * parsed into the result, never a reason to skip validation. `limit-exceeded`
+ * `response-too-large` over `listingBytes`, and `too-many-nodes` when a
+ * bounded pre-parse pass crosses `maxListingNodes` (element, text, comment
+ * and doctype nodes all count) before jsdom constructs the document.
  */
 export function parseSkillsHubListing(
   input: { html: string; listingUrl: string },
@@ -682,6 +1045,9 @@ export function parseSkillsHubListing(
   if (Buffer.byteLength(input.html, 'utf8') > merged.listingBytes) {
     return failure('limit-exceeded', 'response-too-large');
   }
+  if (exceedsListingNodeLimit(input.html, merged.maxListingNodes)) {
+    return failure('limit-exceeded', 'too-many-nodes');
+  }
 
   let document: Document;
   try {
@@ -692,12 +1058,15 @@ export function parseSkillsHubListing(
   } catch {
     return failure('invalid-source', 'source-malformed');
   }
-  if (document.querySelectorAll('*').length > merged.maxListingNodes) {
+  if (listingDomExceedsNodeLimit(document, merged.maxListingNodes)) {
     return failure('limit-exceeded', 'too-many-nodes');
   }
 
   const record = readSkillRecord(document, locator.value);
   if (record === null) return failure('invalid-source', 'listing-layout-changed');
+  if (record.version !== null && !isValidVersionSegment(record.version)) {
+    return failure('invalid-source', 'source-malformed');
+  }
   const instructions = document.querySelector('.sp-reader .instructions-body');
   if (instructions === null) return failure('invalid-source', 'listing-layout-changed');
 
@@ -764,30 +1133,62 @@ async function fetchStandaloneSkillMd(
 }
 
 /**
+ * Builds the GitHub context for one adapter call from the resolve's single
+ * deadline: the remaining whole-call budget becomes `limits.totalDeadlineMs`
+ * (keeping any other caller limits) and the resolver's clock stays `now`.
+ * Returns null when the budget is already spent, so the caller answers
+ * `limit-exceeded` `timeout` without opening another request.
+ */
+function budgetedGitHubContext(
+  context: SkillsHubResolveContext | undefined,
+  budget: ResolveBudget,
+): SkillsHubResolveContext | null {
+  const remaining = budget.remainingMs();
+  if (remaining <= 0) return null;
+  const base: SkillsHubResolveContext = context ?? {};
+  return {
+    ...base,
+    now: budget.now,
+    limits: { ...context?.limits, totalDeadlineMs: remaining },
+  };
+}
+
+/**
  * Resolves a listing that carries a GitHub source link: the source URL goes
  * through `parseSkillGitHubLocator`, discovery pins the ref to one commit,
  * the folder is matched (the source's own path when it carried one, else the
  * candidate whose SKILL.md `name` equals the advertised `skillName ?? slug`
  * exactly — several matches are `status: 'choices'` with no package fetch,
  * none is `invalid-source` `skill-not-found`), and the selected folder is
- * fetched from that same commit with `fetchGitHubSkill`. `advertisedVersion`
- * stays display-only; `provenance.revision` is the commit SHA.
+ * fetched from that same commit with `fetchGitHubSkill`. The parsed package
+ * must then agree with the listing: when the listing advertises a name, a
+ * fetched SKILL.md whose `name` differs is `invalid-source`
+ * `skill-name-mismatch` (a stale link never silently selects another package),
+ * and every companion path the listing's rendered body or the fetched
+ * SKILL.md declares must exist in the fetched tree, else `invalid-source`
+ * `missing-companions`. Each adapter call is handed only the resolve's
+ * remaining whole-call budget. `advertisedVersion` stays display-only;
+ * `provenance.revision` is the commit SHA.
  */
 async function resolveFromGitHub(
   locator: ParsedSkillsHubLocator,
   listing: SkillsHubListing,
   sourceUrl: string,
   context: SkillsHubResolveContext | undefined,
+  budget: ResolveBudget,
 ): Promise<GitHubSkillSourceResult<SkillsHubResolveValue>> {
   const sourceLocator = parseSkillGitHubLocator({ repository: sourceUrl });
   if (!sourceLocator.ok) return sourceLocator;
 
+  const discoveryContext = budgetedGitHubContext(context, budget);
+  if (discoveryContext === null) return failure('limit-exceeded', 'timeout');
   // The source URL itself is handed to discovery: for a /tree/ or /blob/ link
   // the GitHub adapter resolves the ref/path split by probing, while an
   // explicit (ref, path) pair derived from a provisional split would pin the
   // wrong ref when the ref contains a slash.
-  const discovery = await discoverGitHubSkill({ repository: sourceUrl }, context);
+  const discovery = await discoverGitHubSkill({ repository: sourceUrl }, discoveryContext);
   if (!discovery.ok) return discovery;
+  if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
   const found = discovery.value;
 
   let selectedPath: string;
@@ -819,17 +1220,31 @@ async function resolveFromGitHub(
     selectedPath = (matches[0] as GitHubSkillCandidate).path;
   }
 
+  const fetchContext = budgetedGitHubContext(context, budget);
+  if (fetchContext === null) return failure('limit-exceeded', 'timeout');
   const fetched = await fetchGitHubSkill(
     {
       repository: `${found.repository.owner}/${found.repository.repo}`,
       sha: found.sha,
       path: selectedPath,
     },
-    context,
+    fetchContext,
   );
   if (!fetched.ok) return fetched;
+  if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
   const pkg = fetched.value;
-  const nowMs = (context?.now ?? Date.now)();
+  if (listing.skillName !== null && pkg.skill.metadata.name !== listing.skillName) {
+    return failure('invalid-source', 'skill-name-mismatch');
+  }
+  const declared = new Set<string>(listing.companionPaths);
+  for (const path of readManifestCompanionPaths(pkg.skill.body)) declared.add(path);
+  if (declared.size > 0) {
+    const present = new Set(pkg.manifest.files.map((file) => file.path));
+    for (const path of declared) {
+      if (!present.has(path)) return failure('invalid-source', 'missing-companions');
+    }
+  }
+  const nowMs = budget.now();
   return {
     ok: true,
     value: {
@@ -862,21 +1277,30 @@ async function resolveFromGitHub(
  * Resolves a skills-hub.ai listing (link or slug) to a complete skill package.
  *
  * 1. Parse the locator, fetch the public listing through the bounded wrapper
- *    and parse it (`parseSkillsHubListing`).
+ *    and parse it (`parseSkillsHubListing`). One expiry is taken at entry:
+ *    every listing hop, discovery and fetch is charged against the same
+ *    whole-call deadline (`limits.totalDeadlineMs`, default 60 s), never a
+ *    fresh one per call.
  * 2. With a source repository: discover and fetch through the GitHub adapter,
- *    pinned to the commit discovery resolved — `status: 'resolved'`, or
- *    `status: 'choices'` when the advertised name matches several folders (no
- *    package fetch; the caller re-runs `fetchGitHubSkill` with the chosen
+ *    pinned to the commit discovery resolved — the fetched package must match
+ *    the listing's advertised name (`skill-name-mismatch`) and carry every
+ *    companion file the listing's body or its SKILL.md declares
+ *    (`missing-companions`), else the resolve is refused — `status: 'resolved'`,
+ *    or `status: 'choices'` when the advertised name matches several folders
+ *    (no package fetch; the caller re-runs `fetchGitHubSkill` with the chosen
  *    path and the returned `sha`).
  * 3. Without a source repository: a listing declaring companion files the
  *    single file cannot supply is `invalid-source` `missing-companions` (the
  *    API layer turns that into "upload manually"); otherwise the standalone
  *    SKILL.md (in-page bytes when a listing embeds them, else the same-host
  *    file permalink the listing's Download control calls) is parsed with
- *    `parseSkillManifest` (failure returned unchanged) and returned as
- *    `status: 'standalone-preview'` with `warnings: ['completeness-warning']`
- *    and the exact bytes — an explicit preview, never an installable package:
- *    no GitHub fetch, no tree digest, no staging.
+ *    `parseSkillManifest` (failure returned unchanged), refused as
+ *    `skill-name-mismatch` when the listing advertises a different name and as
+ *    `missing-companions` when its own instructions name companion files, and
+ *    returned as `status: 'standalone-preview'` with
+ *    `warnings: ['completeness-warning']` and the exact bytes — an explicit
+ *    preview, never an installable package: no GitHub fetch, no tree digest,
+ *    no staging.
  * 4. No source repository and no standalone SKILL.md is `missing-source`
  *    (already refused by the parse); listing unavailable, unsafe redirect and
  *    unsupported hosts surface as the wrapper's failures. The vendor CLI is
@@ -891,18 +1315,22 @@ export async function resolveSkillsHubSkill(
   const locator = locatorResult.value;
 
   const limits: SkillsHubListingLimits = { ...SKILLS_HUB_LISTING_LIMITS, ...context?.listingLimits };
-  const client = createSkillsHubClient(context, limits);
+  const now = context?.now ?? Date.now;
+  const deadlineAt = now() + (context?.limits?.totalDeadlineMs ?? GITHUB_SKILL_LIMITS.totalDeadlineMs);
+  const budget: ResolveBudget = { now, remainingMs: () => deadlineAt - now() };
+  const client = createSkillsHubClient(context, limits, budget.remainingMs);
   const html = await client.getText(locator.listingUrl, {
     notFound: 'listing-not-found',
     accept: SKILLS_HUB_LISTING_ACCEPT,
   });
   if (!html.ok) return html;
+  if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
 
   const listing = parseSkillsHubListing({ html: html.value, listingUrl: locator.listingUrl }, limits);
   if (!listing.ok) return listing;
 
   if (listing.value.sourceUrl !== null) {
-    return resolveFromGitHub(locator, listing.value, listing.value.sourceUrl, context);
+    return resolveFromGitHub(locator, listing.value, listing.value.sourceUrl, context, budget);
   }
 
   if (listing.value.companionPaths.length > 0) return failure('invalid-source', 'missing-companions');
@@ -911,11 +1339,18 @@ export async function resolveSkillsHubSkill(
   if (bytes === null) {
     const fetched = await fetchStandaloneSkillMd(client, locator, listing.value.advertisedVersion);
     if (!fetched.ok) return fetched;
+    if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
     bytes = fetched.value;
   }
 
   const parsed = parseSkillManifest({ rootName: null, bytes });
   if (!parsed.ok) return failure(parsed.code, parsed.reason);
+  if (listing.value.skillName !== null && parsed.manifest.metadata.name !== listing.value.skillName) {
+    return failure('invalid-source', 'skill-name-mismatch');
+  }
+  if (readManifestCompanionPaths(parsed.manifest.body).length > 0) {
+    return failure('invalid-source', 'missing-companions');
+  }
   return {
     ok: true,
     value: {

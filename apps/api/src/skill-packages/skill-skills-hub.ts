@@ -770,7 +770,11 @@ const RAW_TEXT_ELEMENTS: ReadonlySet<string> = new Set([
   'title',
 ]);
 
-/** Void elements: a start tag never stays open, so its end tag is ignored. */
+/**
+ * Void elements: a start tag never stays open, so a matching end tag does not
+ * close anything; HTML ignores it, except `</br>`, handled below as a `<br>`
+ * start tag.
+ */
 const VOID_ELEMENTS: ReadonlySet<string> = new Set([
   'area',
   'base',

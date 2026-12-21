@@ -258,6 +258,7 @@ describe('unknown input — normalization reasons', () => {
     expectMatch({ assigned, taskRole: 'documentation' }, { eligible: false, role: null, reason: 'invalid-role' });
     expectMatch({ assigned }, { eligible: false, role: null, reason: 'invalid-role' });
     expect(skillRoleOptions(assigned)).toBeNull();
+    expect(eligibleSkillRoleCandidates([{ installationId: 'i-1', assigned }], { taskRole: 'documentation' })).toEqual([]);
   });
 
   const roleRefusals: Array<[string, unknown]> = [
@@ -307,6 +308,11 @@ describe('unknown input — normalization reasons', () => {
     expectMatch({ assigned: ['documentation'], taskRole: '*', taskKind: 'nope' }, { eligible: false, role: null, reason: 'invalid-task-kind' });
     // A missing role wins over the role/task-kind compatibility check.
     expectMatch({ assigned: ['documentation'], taskKind: 'implementation-brief' }, { eligible: false, role: null, reason: 'role-required' });
+    // An invalid role wins over the role/task-kind compatibility check for a valid kind.
+    expectMatch(
+      { assigned: ['documentation'], taskRole: '*', taskKind: 'documentation' },
+      { eligible: false, role: null, reason: 'invalid-role' },
+    );
     // An invalid role wins over an out-of-scope fact.
     expectMatch({ assigned: ['documentation'], taskRole: '*', inScope: false }, { eligible: false, role: null, reason: 'invalid-role' });
     // A role outside the task kind wins over an out-of-scope fact.

@@ -681,10 +681,11 @@ export class SkillImportsService {
     const key = skillObjectKey(stagingPrefix, file.path);
 
     if (form === 'text') {
-      if (!('versionId' in file)) throw uploadMissing(file.path);
+      const recorded = file.versionId;
+      if (typeof recorded !== 'string' || recorded.length === 0) throw uploadMissing(file.path);
       let bytes: Uint8Array;
       try {
-        bytes = await this.storage.getObjectBytes(key, file.versionId ?? null);
+        bytes = await this.storage.getObjectBytes(key, recorded);
       } catch (error) {
         if (isMissingObjectError(error)) throw uploadMissing(file.path);
         throw error;

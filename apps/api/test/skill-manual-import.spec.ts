@@ -1479,6 +1479,30 @@ describe('finalizeManualImport', () => {
     expect(handle.status).toBe('staged');
   });
 
+  it('refuses a text snapshot with no recorded bucket version instead of reading the latest object', async () => {
+    const { db, bucket, service, skillStorage } = rig();
+    const job = seedJob(db, {
+      manualImport: {
+        form: 'text',
+        taskRoles: ['documentation'],
+        files: [{ path: 'SKILL.md', sizeBytes: SKILL_MD.length, versionId: null }],
+      },
+    });
+    await bucket.putObjectBytesVersioned(
+      skillObjectKey(skillStagingPrefix(WORKSPACE, job.id), 'SKILL.md'),
+      SKILL_MD,
+      'text/markdown',
+    );
+    bucket.resetCounts();
+
+    const refused = await rejection(() => service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE }));
+    expect(refused).toEqual({ status: 400, message: 'error.skill.import.uploadMissing' });
+    expect(bucket.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+    expect(skillStorage.calls).toEqual([]);
+    expect(db.jobs.get(job.id)?.status).toBe('pending-upload');
+    expect(db.versions.size).toBe(0);
+  });
+
   it('replays a staged handle without reading staging or writing anything', async () => {
     const { db, bucket, service, skillStorage } = rig();
     const job = seedJob(db);

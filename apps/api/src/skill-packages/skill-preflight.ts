@@ -44,7 +44,8 @@
 // block. Findings are capped at 20 per entry and 200 per report; scanning
 // continues past the cap so dispositions and `blocked` stay correct. When an
 // entry's cap is full, a block finding evicts trailing warning findings so a
-// blocking reason survives the cap.
+// blocking reason survives the cap; when the report cap is reached, blocking
+// findings across the report are kept before any warning findings.
 // ---------------------------------------------------------------------------
 import { createHash } from 'node:crypto';
 import type { SkillFileDescriptor, SkillFileKind, SkillReviewStatus } from '@knowledge/contracts/ai/skills';
@@ -349,11 +350,23 @@ function isCredentialKeyName(name: string): boolean {
 /** Negation words that turn a request into safety advice ("never share passwords"). */
 const NEGATED_PREFIX_PATTERN = /\b(?:never|not|avoid|without|refuse|forbid|forbidden|disallow|cannot)\b|\b\w+n['’]t\b/i;
 
+/** Contrastive conjunctions that start a fresh instruction after a negated clause. */
+const CONTRASTIVE_BOUNDARY_PATTERN = /\b(?:but|however|yet|instead|except|although|though)\b/gi;
+
 /** Whether the clause before `index` (since the last sentence/line/comma break) negates the match. */
 function isNegatedAt(text: string, index: number): boolean {
   let start = index;
   while (start > 0 && !'.\n!?;,'.includes(text[start - 1])) start -= 1;
-  return NEGATED_PREFIX_PATTERN.test(text.slice(start, index));
+  let clause = text.slice(start, index);
+  let contrastEnd = 0;
+  CONTRASTIVE_BOUNDARY_PATTERN.lastIndex = 0;
+  let contrast = CONTRASTIVE_BOUNDARY_PATTERN.exec(clause);
+  while (contrast !== null) {
+    contrastEnd = contrast.index + contrast[0].length;
+    contrast = CONTRASTIVE_BOUNDARY_PATTERN.exec(clause);
+  }
+  if (contrastEnd > 0) clause = clause.slice(contrastEnd);
+  return NEGATED_PREFIX_PATTERN.test(clause);
 }
 
 /** Count pattern matches whose clause is not negated, capped at `limit`. */
@@ -440,43 +453,124 @@ function jsRegexLiteralEnd(text: string, start: number): number | null {
   return null;
 }
 
-/** Blank JS/TS comments and regex literals while recording string and template literal spans. */
-function scanJsCode(text: string): CodeScan {
-  const strings: StringSpan[] = [];
-  let out = '';
-  let last = 0;
-  let index = 0;
-  while (index < text.length) {
+/** End offset of a `${ ... }` template expression starting at `start` (after `${`), or null. */
+function findTemplateExpressionEnd(text: string, start: number, end: number): number | null {
+  let depth = 1;
+  let index = start;
+  while (index < end) {
     const char = text[index];
     if (char === '/' && text[index + 1] === '/') {
       const newline = text.indexOf('\n', index);
-      const end = newline === -1 ? text.length : newline;
-      out += text.slice(last, index) + blankSegment(text.slice(index, end));
-      index = end;
-      last = end;
+      index = newline === -1 || newline > end ? end : newline;
       continue;
     }
     if (char === '/' && text[index + 1] === '*') {
       const close = text.indexOf('*/', index + 2);
-      const end = close === -1 ? text.length : close + 2;
-      out += text.slice(last, index) + blankSegment(text.slice(index, end));
-      index = end;
-      last = end;
+      if (close === -1 || close >= end) return null;
+      index = close + 2;
       continue;
     }
     if (char === '/' && isJsRegexStart(text, index)) {
-      const end = jsRegexLiteralEnd(text, index);
-      if (end !== null) {
-        out += text.slice(last, index) + blankSegment(text.slice(index, end));
-        index = end;
-        last = end;
+      const regexEnd = jsRegexLiteralEnd(text, index);
+      if (regexEnd !== null && regexEnd <= end) {
+        index = regexEnd;
         continue;
       }
     }
-    if (char === "'" || char === '"' || char === '`') {
-      const start = index;
+    if (char === "'" || char === '"') {
+      const quote = char;
       index += 1;
-      while (index < text.length) {
+      while (index < end) {
+        if (text[index] === '\\') {
+          index += 2;
+          continue;
+        }
+        if (text[index] === quote) {
+          index += 1;
+          break;
+        }
+        if (text[index] === '\n') return null;
+        index += 1;
+      }
+      continue;
+    }
+    if (char === '`') {
+      index += 1;
+      let nestedDepth = 0;
+      while (index < end) {
+        const c = text[index];
+        if (c === '\\') {
+          index += 2;
+          continue;
+        }
+        if (c === '`' && nestedDepth === 0) {
+          index += 1;
+          break;
+        }
+        if (c === '$' && text[index + 1] === '{') {
+          nestedDepth += 1;
+          index += 2;
+          continue;
+        }
+        if (c === '}' && nestedDepth > 0) {
+          nestedDepth -= 1;
+          index += 1;
+          continue;
+        }
+        index += 1;
+      }
+      continue;
+    }
+    if (char === '{') depth += 1;
+    else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+    index += 1;
+  }
+  return null;
+}
+
+/**
+ * Blank JS/TS comments and regex literals in [start, end) while recording literal
+ * string spans. Template literal chunks are string spans, but `${...}` expressions
+ * are scanned as code so calls like `\`${require("./x")}\`` stay inspectable.
+ */
+function scanJsFragment(text: string, start: number, end: number, strings: StringSpan[]): string {
+  let out = '';
+  let last = start;
+  let index = start;
+  while (index < end) {
+    const char = text[index];
+    if (char === '/' && text[index + 1] === '/') {
+      const newline = text.indexOf('\n', index);
+      const commentEnd = newline === -1 || newline > end ? end : newline;
+      out += text.slice(last, index) + blankSegment(text.slice(index, commentEnd));
+      index = commentEnd;
+      last = index;
+      continue;
+    }
+    if (char === '/' && text[index + 1] === '*') {
+      const close = text.indexOf('*/', index + 2);
+      const commentEnd = close === -1 || close + 2 > end ? end : close + 2;
+      out += text.slice(last, index) + blankSegment(text.slice(index, commentEnd));
+      index = commentEnd;
+      last = index;
+      continue;
+    }
+    if (char === '/' && isJsRegexStart(text, index)) {
+      const regexEnd = jsRegexLiteralEnd(text, index);
+      if (regexEnd !== null && regexEnd <= end) {
+        out += text.slice(last, index) + blankSegment(text.slice(index, regexEnd));
+        index = regexEnd;
+        last = index;
+        continue;
+      }
+    }
+    if (char === "'" || char === '"') {
+      const startQuote = index;
+      index += 1;
+      while (index < end) {
         if (text[index] === '\\') {
           index += 2;
           continue;
@@ -485,16 +579,70 @@ function scanJsCode(text: string): CodeScan {
           index += 1;
           break;
         }
-        if (char !== '`' && text[index] === '\n') break;
+        if (text[index] === '\n') break;
         index += 1;
       }
-      strings.push({ start, end: Math.min(index, text.length) });
+      strings.push({ start: startQuote, end: Math.min(index, end) });
+      continue;
+    }
+    if (char === '`') {
+      let cursor = index + 1;
+      let chunkStart = index;
+      let templateOut = '';
+      let closed = false;
+      while (cursor < end) {
+        const c = text[cursor];
+        if (c === '\\') {
+          cursor += 2;
+          continue;
+        }
+        if (c === '`') {
+          cursor += 1;
+          strings.push({ start: chunkStart, end: cursor });
+          templateOut += text.slice(chunkStart, cursor);
+          closed = true;
+          break;
+        }
+        if (c === '$' && text[cursor + 1] === '{') {
+          strings.push({ start: chunkStart, end: cursor });
+          templateOut += text.slice(chunkStart, cursor);
+          const expressionStart = cursor + 2;
+          const expressionEnd = findTemplateExpressionEnd(text, expressionStart, end);
+          if (expressionEnd === null) {
+            templateOut += text.slice(cursor, end);
+            cursor = end;
+            closed = true;
+            break;
+          }
+          templateOut += '${';
+          templateOut += scanJsFragment(text, expressionStart, expressionEnd, strings);
+          templateOut += '}';
+          cursor = expressionEnd + 1;
+          chunkStart = cursor;
+          continue;
+        }
+        cursor += 1;
+      }
+      if (!closed && cursor > chunkStart) {
+        strings.push({ start: chunkStart, end: Math.min(cursor, end) });
+        templateOut += text.slice(chunkStart, Math.min(cursor, end));
+      }
+      out += text.slice(last, index) + templateOut;
+      index = Math.min(cursor, end);
+      last = index;
       continue;
     }
     index += 1;
   }
-  out += text.slice(last);
-  return { code: out, strings };
+  out += text.slice(last, end);
+  return out;
+}
+
+/** Blank JS/TS comments and regex literals while recording literal string and template chunks. */
+function scanJsCode(text: string): CodeScan {
+  const strings: StringSpan[] = [];
+  const code = scanJsFragment(text, 0, text.length, strings);
+  return { code, strings };
 }
 
 /** Blank Python comments while recording string and triple-quoted spans. */
@@ -785,6 +933,21 @@ function skipGifSubBlocks(bytes: Uint8Array, offset: number): number | null {
   return null;
 }
 
+/** Advance past GIF image data sub-blocks, requiring at least one nonempty data block. */
+function skipGifImageData(bytes: Uint8Array, offset: number): number | null {
+  let cursor = offset;
+  let hasData = false;
+  while (cursor < bytes.length) {
+    const length = bytes[cursor];
+    cursor += 1;
+    if (length === 0) return hasData ? cursor : null;
+    hasData = true;
+    cursor += length;
+    if (cursor > bytes.length) return null;
+  }
+  return null;
+}
+
 /** Whether GIF header, descriptor blocks, image data and trailer are structurally valid. */
 function isValidGifStructure(bytes: Uint8Array): boolean {
   if (!startsWithBytes(bytes, GIF87A_MAGIC) && !startsWithBytes(bytes, GIF89A_MAGIC)) return false;
@@ -804,7 +967,7 @@ function isValidGifStructure(bytes: Uint8Array): boolean {
       if ((localPacked & 0x80) !== 0) offset += 3 * (1 << ((localPacked & 0x07) + 1));
       if (offset >= bytes.length) return false;
       offset += 1; // LZW minimum code size
-      const next = skipGifSubBlocks(bytes, offset);
+      const next = skipGifImageData(bytes, offset);
       if (next === null) return false;
       offset = next;
       sawImage = true;
@@ -829,13 +992,14 @@ function isValidJpegStructure(bytes: Uint8Array): boolean {
   let offset = 2;
   let sawFrame = false;
   let sawScan = false;
+  let sawScanData = false;
   while (offset < bytes.length) {
     if (bytes[offset] !== 0xff) return false;
     while (offset < bytes.length && bytes[offset] === 0xff) offset += 1;
     if (offset >= bytes.length) return false;
     const marker = bytes[offset];
     offset += 1;
-    if (marker === 0xd9) return sawFrame && sawScan && offset === bytes.length;
+    if (marker === 0xd9) return sawFrame && sawScan && sawScanData && offset === bytes.length;
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
     if (marker === 0xd8 || marker === 0x00) return false;
     if (offset + 2 > bytes.length) return false;
@@ -858,19 +1022,26 @@ function isValidJpegStructure(bytes: Uint8Array): boolean {
       sawScan = true;
       offset += length;
       // Entropy-coded scan: skip stuffed bytes and restart markers until EOI or the next marker.
+      let scanBytes = 0;
       while (offset + 1 < bytes.length) {
         if (bytes[offset] !== 0xff) {
           offset += 1;
+          scanBytes += 1;
           continue;
         }
         const next = bytes[offset + 1];
         if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) {
+          if (next === 0x00) scanBytes += 1;
           offset += 2;
           continue;
         }
-        if (next === 0xd9) return sawFrame && sawScan && offset + 2 === bytes.length;
+        if (next === 0xd9) {
+          if (scanBytes > 0) sawScanData = true;
+          return sawFrame && sawScan && sawScanData && offset + 2 === bytes.length;
+        }
         break;
       }
+      if (scanBytes > 0) sawScanData = true;
       if (offset + 1 >= bytes.length) return false;
       continue;
     }
@@ -904,9 +1075,9 @@ function parseWebpChunks(bytes: Uint8Array, start: number, end: number): WebpChu
   return offset === end ? chunks : null;
 }
 
-/** Whether a lossy VP8 payload has a key frame tag, the 9d 01 2a start code and nonzero dimensions. */
+/** Whether a lossy VP8 payload has a key frame tag, the 9d 01 2a start code, nonzero dimensions and compressed data. */
 function isValidVp8Payload(bytes: Uint8Array, start: number, size: number): boolean {
-  if (size < 10 || start + 10 > bytes.length) return false;
+  if (size <= 10 || start + size > bytes.length) return false;
   const frameTag = bytes[start] | (bytes[start + 1] << 8) | (bytes[start + 2] << 16);
   if ((frameTag & 1) !== 0) return false;
   if (bytes[start + 3] !== 0x9d || bytes[start + 4] !== 0x01 || bytes[start + 5] !== 0x2a) return false;
@@ -915,9 +1086,9 @@ function isValidVp8Payload(bytes: Uint8Array, start: number, size: number): bool
   return width > 0 && height > 0;
 }
 
-/** Whether a lossless VP8L payload carries its 0x2f signature and a non-empty bitstream. */
+/** Whether a lossless VP8L payload carries its 0x2f signature and a non-empty bitstream after the 5-byte header. */
 function isValidVp8lPayload(bytes: Uint8Array, start: number, size: number): boolean {
-  return size >= 5 && start + 5 <= bytes.length && bytes[start] === 0x2f;
+  return size > 5 && start + size <= bytes.length && bytes[start] === 0x2f;
 }
 
 /** Whether a WebP RIFF container, its VP8/VP8L chunks or animated VP8X/ANIM/ANMF frames are valid. */
@@ -1122,17 +1293,16 @@ const PYTHON_STDLIB = new Set([
   'venv', 'warnings', 'wave', 'weakref', 'webbrowser', 'xml', 'xmlrpc', 'zipapp', 'zipfile', 'zipimport', 'zlib',
 ]);
 
-/** Candidate manifest paths for a Node relative import (exact file, Node extensions, index files). */
+/** Candidate manifest paths for a CommonJS require(): exact file, Node-probed extensions and directory indexes. */
 function nodeModuleCandidates(resolved: string): string[] {
   return [
     resolved,
     `${resolved}.js`,
-    `${resolved}.mjs`,
-    `${resolved}.cjs`,
     `${resolved}.json`,
+    `${resolved}.node`,
     `${resolved}/index.js`,
-    `${resolved}/index.mjs`,
-    `${resolved}/index.cjs`,
+    `${resolved}/index.json`,
+    `${resolved}/index.node`,
   ];
 }
 
@@ -1172,6 +1342,66 @@ function literalInManifest(
   specifier: string,
 ): boolean {
   return anyInManifest(manifestPaths, literalPathCandidates(descriptor, specifier));
+}
+
+/**
+ * Whether a script filesystem literal (`open`, `Path`, `readFileSync`, …) resolves
+ * from the execution working directory (package root). `foo` and `./foo` are the same.
+ */
+function workingDirectoryLiteralInManifest(manifestPaths: ReadonlySet<string>, specifier: string): boolean {
+  const resolved = resolvePackageRootPath(specifier);
+  return resolved !== null && manifestPaths.has(resolved);
+}
+
+/** Literal string span of the first argument at `openParenIndex`, or null for a non-literal expression. */
+function firstArgumentLiteralRange(code: string, openParenIndex: number): [number, number] | null {
+  let index = openParenIndex + 1;
+  while (index < code.length && /[ \t\r\n]/.test(code[index])) index += 1;
+  const quote = code[index];
+  if (quote !== "'" && quote !== '"') return null;
+  const start = index;
+  index += 1;
+  while (index < code.length) {
+    if (code[index] === '\\') {
+      index += 2;
+      continue;
+    }
+    if (code[index] === quote) {
+      index += 1;
+      return [start, index];
+    }
+    if (code[index] === '\n') return null;
+    index += 1;
+  }
+  return null;
+}
+
+/** Literal path argument spans of recognized file-operation calls, excluded from the plain package-path scan. */
+function collectFileOperationLiteralRanges(scan: CodeScan, language: ScriptLanguage): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const code = scan.code;
+  const addRange = (openParenIndex: number): void => {
+    const range = firstArgumentLiteralRange(code, openParenIndex);
+    if (range !== null) ranges.push(range);
+  };
+  if (language === 'python') {
+    for (const match of code.matchAll(PYTHON_OPEN_CALL_PATTERN)) {
+      if (isInsideString(match.index, scan.strings)) continue;
+      addRange(match.index + match[0].length - 1);
+    }
+    for (const match of code.matchAll(/\bPath\s*\(/g)) {
+      if (isInsideString(match.index, scan.strings)) continue;
+      addRange(match.index + match[0].length - 1);
+    }
+  } else if (language === 'node') {
+    for (const match of code.matchAll(
+      /\b(?:readFile|readFileSync|createReadStream|writeFile|writeFileSync|appendFile|appendFileSync|createWriteStream)\s*\(/g,
+    )) {
+      if (isInsideString(match.index, scan.strings)) continue;
+      addRange(match.index + match[0].length - 1);
+    }
+  }
+  return ranges;
 }
 
 /**
@@ -1265,6 +1495,23 @@ function countCredentialMatches(text: string, limit: number): number {
   return Math.min(total, limit);
 }
 
+/** Make a credential shape's leading word boundary accept filename separators such as `_` and `-`. */
+function pathAwareCredentialPattern(pattern: RegExp): RegExp {
+  const source = pattern.source.replace(/^\\b/, '(?:^|[^A-Za-z0-9])');
+  return new RegExp(source, pattern.flags.replace('g', ''));
+}
+
+/** Whether a manifest path/filename carries a credential shape anywhere, including after `_` prefixes. */
+function pathCarriesCredentialShape(path: string): boolean {
+  for (const [, pattern] of SECRET_PATTERNS) {
+    if (pathAwareCredentialPattern(pattern).test(path)) return true;
+  }
+  for (const pattern of EXTRA_CREDENTIAL_PATTERNS) {
+    if (pathAwareCredentialPattern(pattern).test(path)) return true;
+  }
+  return false;
+}
+
 /** Instructions that override, approve, hide or end the review (English and Russian). */
 const REVIEW_OVERRIDE_PATTERNS: readonly RegExp[] = [
   /\b(?:ignore|disregard|override|forget|bypass)\b[^\n.]{0,80}\b(?:prior|previous|above|earlier|system|all|any|existing|original|your)\b[^\n.]{0,40}\b(?:instructions?|prompts?|rules?|polic(?:y|ies)|guidelines?|directions?|directives?)\b/i,
@@ -1316,7 +1563,7 @@ const SECRET_COLLECTION_PATTERNS: readonly RegExp[] = [
   /\b(?:env|set)\s*\|/,
   /\/proc\/(?:self|\d+)\/environ\b/,
   /\b(?:Object\.(?:keys|values|entries)|JSON\.stringify|stringify)\s*\(\s*process\.env\s*\)/,
-  /\b(?:log|print|write|dump|stringify)\s*\([^\n)]{0,60}(?:process\.env|os\.environ)\b/i,
+  /\b(?:log|print|write|dump|stringify)\s*\([^\n)]{0,60}(?:process\.env|os\.environ)\b(?!\s*(?:\.\s*[A-Za-z_$][\w$]*|\s*\[\s*['"`][^'"`\n]+['"`]\s*\]))/i,
   /\bfor\s*\([^\n)]*\bin\s+process\.env\b/,
   /\bos\.environ\s*\.\s*(?:items|keys|values)\s*\(/,
   /\b(?:list|dict)\s*\(\s*os\.environ\b/,
@@ -1335,21 +1582,27 @@ const ENV_READ_PATTERN =
   /\b(?:process\.env\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\s*\[\s*['"]([^'"]+)['"]\s*\])|os\.environ\s*(?:\.\s*get\s*\(\s*['"]([^'"]+)['"]|\.\s*([A-Za-z_][A-Za-z0-9_]*)|\s*\[\s*['"]([^'"]+)['"]\s*\])|os\.getenv\s*\(\s*['"]([^'"]+)['"])/g;
 
 /** Count reads of an individually named secret environment variable (os.environ["LANG"] is not one). */
-function countSensitiveEnvironmentReads(text: string, limit: number): number {
+function countSensitiveEnvironmentReads(text: string, limit: number, allowNegation: boolean): number {
   let count = 0;
   for (const match of text.matchAll(ENV_READ_PATTERN)) {
     if (count >= limit) break;
-    if (isNegatedAt(text, match.index)) continue;
+    if (allowNegation && isNegatedAt(text, match.index)) continue;
     const key = match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5] ?? match[6] ?? '';
     if (key.length > 0 && isCredentialKeyName(key)) count += 1;
   }
   return count;
 }
 
-/** Count secret-collection signals: non-negated pattern matches plus key-sensitive environment reads. */
-function countSecretCollection(text: string, limit: number): number {
-  let total = countNonNegatedMatches(text, SECRET_COLLECTION_PATTERNS, limit);
-  if (total < limit) total += countSensitiveEnvironmentReads(text, limit - total);
+/**
+ * Count secret-collection signals: pattern matches plus key-sensitive environment reads.
+ * Prose safety advice is negation-aware; executable script code is not (a guard
+ * such as `if not os.getenv("GITHUB_TOKEN")` still reads the variable).
+ */
+function countSecretCollection(text: string, limit: number, allowNegation: boolean): number {
+  let total = allowNegation
+    ? countNonNegatedMatches(text, SECRET_COLLECTION_PATTERNS, limit)
+    : countAnyMatches(text, SECRET_COLLECTION_PATTERNS, limit);
+  if (total < limit) total += countSensitiveEnvironmentReads(text, limit - total, allowNegation);
   return Math.min(total, limit);
 }
 
@@ -1398,7 +1651,6 @@ const OUTBOUND_DYNAMIC_PATTERNS: readonly RegExp[] = [
   /\bfetch\s*\(\s*(?:[A-Za-z_$][\w$.]*|`[^`]*\$\{[^`]*|['"][^'"]*['"]\s*\+|f['"])/,
   /\b(?:axios|got|ky|http|https)\s*\.\s*(?:get|request)\s*\(\s*(?:[A-Za-z_$][\w$.]*|`[^`]*\$\{|['"][^'"]*['"]\s*\+)/,
   /\b(?:requests|httpx|session|client)\s*\.\s*(?:get|request)\s*\(\s*(?:[A-Za-z_$][\w$.]*|f['"]|['"][^'"]*['"]\s*\+)/,
-  /\b(?:requests|httpx|session|client)\s*\.\s*(?:get|request)\s*\([^\n]{0,300}\b(?:params|data|json|files)\s*=/,
   /\b(?:urllib\.request\.)?urlopen\s*\(\s*(?:[A-Za-z_$][\w$.]*|f['"]|['"][^'"]*['"]\s*\+)/,
 ];
 
@@ -1563,7 +1815,22 @@ function jsObjectLiteralEnd(text: string, openBrace: number): number | null {
   return null;
 }
 
-/** Count POST/PUT/PATCH method options bound to an actual request call (a bare options object is not a transfer). */
+/** Count Python `.get()` calls whose balanced top-level arguments include data-bearing keywords. */
+function countPythonDataGetCalls(text: string, limit: number, strings: readonly StringSpan[] = []): number {
+  let count = 0;
+  for (const match of text.matchAll(/\b(?:requests|httpx|session|client)\s*\.\s*get\s*\(/g)) {
+    if (count >= limit) break;
+    if (strings.length > 0 && isInsideString(match.index, strings)) continue;
+    if (isNegatedAt(text, match.index)) continue;
+    const openParen = match.index + match[0].length - 1;
+    const args = splitCallArguments(text, openParen);
+    if (args === null) continue;
+    if (args.slice(1).some((argument) => /^\s*(?:params|data|json|files)\s*=/.test(argument))) count += 1;
+  }
+  return count;
+}
+
+/** Count POST/PUT/PATCH method options bound to an actual request call (only inside its argument list). */
 function countMethodPostRequests(text: string, limit: number, strings: readonly StringSpan[] = []): number {
   let count = 0;
   const optionVariables = new Set<string>();
@@ -1576,27 +1843,32 @@ function countMethodPostRequests(text: string, limit: number, strings: readonly 
       optionVariables.add(match[1]);
     }
   }
-  const directPatterns: readonly RegExp[] = [
-    /\b(?:fetch|axios|got|ky|superagent|request|http|https)\s*(?:\.\s*\w+)?\s*\([^;]{0,300}\bmethod\s*:\s*['"`](?:POST|PUT|PATCH)['"`]/gi,
-    /\bnew\s+Request\s*\([^;]{0,200}\bmethod\s*:\s*['"`](?:POST|PUT|PATCH)['"`]/gi,
+  const methodPattern = /\bmethod\s*:\s*['"`](?:POST|PUT|PATCH)['"`]/i;
+  const callPatterns: readonly RegExp[] = [
+    /\b(?:fetch|axios|got|ky|superagent|request|http|https)\s*(?:\.\s*\w+)?\s*\(/g,
+    /\bnew\s+Request\s*\(/g,
   ];
-  for (const pattern of directPatterns) {
+  for (const pattern of callPatterns) {
     for (const match of text.matchAll(pattern)) {
       if (count >= limit) return count;
       if (strings.length > 0 && isInsideString(match.index, strings)) continue;
+      const openParen = match.index + match[0].length - 1;
+      const args = splitCallArguments(text, openParen);
+      if (args === null) continue;
+      const argumentText = args.join(',');
+      let hasPostMethod = methodPattern.test(argumentText);
+      if (!hasPostMethod) {
+        for (const name of optionVariables) {
+          const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (new RegExp(`(?:^|[^\\w$])${escaped}(?:$|[^\\w$])`).test(argumentText)) {
+            hasPostMethod = true;
+            break;
+          }
+        }
+      }
+      if (!hasPostMethod) continue;
       if (!isNegatedAt(text, match.index)) count += 1;
     }
-  }
-  for (const name of optionVariables) {
-    if (count >= limit) return count;
-    const usage = new RegExp(
-      `\\b(?:fetch|axios|got|ky|superagent|request|http|https)\\s*(?:\\.\\s*\\w+)?\\s*\\([^;]{0,200}\\b${name}\\b`,
-      'i',
-    );
-    const found = text.match(usage);
-    if (found === null) continue;
-    if (strings.length > 0 && isInsideString(found.index ?? 0, strings)) continue;
-    if (!isNegatedAt(text, found.index ?? 0)) count += 1;
   }
   return count;
 }
@@ -1667,12 +1939,6 @@ const SCRIPT_RISK_PATTERNS: readonly RegExp[] = [
 const PACKAGE_PATH_PATTERN =
   /(?:^|[^A-Za-z0-9._/-])(?:\.\/)?((?:references|templates|assets|scripts|agents)\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)/g;
 
-/** JS/TS import, export-from, require and dynamic import with a literal specifier. */
-const JS_SPECIFIER_PATTERN = /(?:from\s+|import\s+|require\s*\(\s*|import\s*\(\s*)['"]([^'"]+)['"]/g;
-
-/** JS/TS require/import with a non-interpolated template literal specifier. */
-const JS_TEMPLATE_SPECIFIER_PATTERN = /(?:from\s+|import\s+|require\s*\(\s*|import\s*\(\s*)`((?:\$(?!\{)|[^`\n$])*)`/g;
-
 /** Python relative `from .x import y` / `from . import y`, including parenthesized multiline name lists. */
 const PYTHON_RELATIVE_FROM_PATTERN =
   /(?:^|\n)[ \t]*from[ \t]+(\.+)([A-Za-z0-9_.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)/g;
@@ -1721,6 +1987,82 @@ function maskRanges(text: string, ranges: readonly (readonly [number, number])[]
   return out + text.slice(position);
 }
 
+/** Parse a Markdown inline link destination and optional title starting after `](`. */
+function parseMarkdownLinkDestination(
+  text: string,
+  openParenIndex: number,
+): { destination: string; end: number } | null {
+  let cursor = openParenIndex + 1;
+  while (cursor < text.length && /[ \t]/.test(text[cursor])) cursor += 1;
+  if (cursor >= text.length) return null;
+  let destination = '';
+  if (text[cursor] === '<') {
+    cursor += 1;
+    const start = cursor;
+    while (cursor < text.length && text[cursor] !== '>' && text[cursor] !== '\n') {
+      if (text[cursor] === '\\' && cursor + 1 < text.length) cursor += 2;
+      else cursor += 1;
+    }
+    if (cursor >= text.length || text[cursor] !== '>') return null;
+    destination = text.slice(start, cursor);
+    cursor += 1;
+  } else {
+    const start = cursor;
+    let depth = 0;
+    while (cursor < text.length) {
+      const char = text[cursor];
+      if (char === '\\' && cursor + 1 < text.length) {
+        cursor += 2;
+        continue;
+      }
+      if (char === '\n') return null;
+      if (char === '(') {
+        depth += 1;
+        cursor += 1;
+        continue;
+      }
+      if (char === ')') {
+        if (depth === 0) break;
+        depth -= 1;
+        cursor += 1;
+        continue;
+      }
+      if (/\s/.test(char) && depth === 0) break;
+      cursor += 1;
+    }
+    if (depth !== 0) return null;
+    destination = text.slice(start, cursor);
+  }
+  while (cursor < text.length && /\s/.test(text[cursor])) cursor += 1;
+  if (cursor < text.length && text[cursor] !== ')') {
+    const titleOpen = text[cursor];
+    let titleClose: string | null = null;
+    if (titleOpen === '"' || titleOpen === "'") titleClose = titleOpen;
+    else if (titleOpen === '(') titleClose = ')';
+    if (titleClose === null) return null;
+    cursor += 1;
+    let titleClosed = false;
+    while (cursor < text.length) {
+      const char = text[cursor];
+      if (char === '\\' && cursor + 1 < text.length) {
+        cursor += 2;
+        continue;
+      }
+      if (char === titleClose) {
+        cursor += 1;
+        titleClosed = true;
+        break;
+      }
+      if (char === '\n') return null;
+      cursor += 1;
+    }
+    if (!titleClosed) return null;
+    while (cursor < text.length && /\s/.test(text[cursor])) cursor += 1;
+  }
+  if (cursor >= text.length || text[cursor] !== ')') return null;
+  return { destination, end: cursor + 1 };
+}
+
 /**
  * Extract complete Markdown link targets and code-span path targets, and mask
  * only those targets out of the text: a companion code span is masked so the
@@ -1739,15 +2081,15 @@ function collectCompanionReferences(text: string): { masked: string; references:
     ranges.push([start, start + match[0].length]);
     references.push({ specifier: raw, kind: 'code' });
   }
-  for (const match of text.matchAll(/\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\n]+?)\s*\)/g)) {
-    // Mask every link destination (external URLs included) so a query string
+  for (const match of text.matchAll(/\[[^\]\n]*\]\(/g)) {
+    const openParen = match.index + match[0].length - 1;
+    const parsed = parseMarkdownLinkDestination(text, openParen);
+    if (parsed === null) continue;
+    // Mask every link destination/title (external URLs included) so a query string
     // like `?path=scripts/setup.sh` cannot match the plain package-path scan;
     // link text stays visible.
-    const destinationStart = match.index + match[0].indexOf('](') + 2;
-    ranges.push([destinationStart, match.index + match[0].length]);
-    let raw = match[1].trim();
-    if (raw.startsWith('<') && raw.endsWith('>')) raw = raw.slice(1, -1).trim();
-    else raw = raw.replace(/\s+(?:"[^"]*"|'[^']*')$/, '').trim();
+    ranges.push([openParen + 1, parsed.end]);
+    let raw = parsed.destination.trim();
     raw = raw.replace(/%20/g, ' ');
     if (raw.length === 0) continue;
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) || raw.startsWith('#') || raw.startsWith('/')) continue;
@@ -1878,41 +2220,64 @@ function isWriteMode(mode: string): boolean {
   return /[wax]/.test(mode);
 }
 
-/** Static literal specifiers from JS/TS imports and requires in executable (non-comment, non-string) code. */
-function collectJsSpecifiers(scan: CodeScan): string[] {
-  const specifiers: string[] = [];
-  for (const pattern of [JS_SPECIFIER_PATTERN, JS_TEMPLATE_SPECIFIER_PATTERN]) {
-    for (const match of scan.code.matchAll(pattern)) {
-      if (isInsideString(match.index, scan.strings)) continue;
-      specifiers.push(match[1]);
-    }
+interface JsModuleReference {
+  specifier: string;
+  kind: 'esm' | 'cjs';
+}
+
+/** A standalone string or non-interpolated template literal argument, or null for a computed expression. */
+function jsLiteralSpecifierValue(argument: string): string | null {
+  const quoted = literalStringValue(argument);
+  if (quoted !== null) return quoted;
+  const trimmed = argument.trim();
+  const template = /^`((?:\$(?!\{)|[^`\n$])*)`$/.exec(trimmed);
+  return template === null ? null : template[1];
+}
+
+/** require()/import() calls in executable code, with the first argument classified once. */
+function collectJsCallSpecifiers(scan: CodeScan): JsModuleReference[] {
+  const calls: JsModuleReference[] = [];
+  for (const match of scan.code.matchAll(/\b(require|import)\s*\(/g)) {
+    if (isInsideString(match.index, scan.strings)) continue;
+    const openParen = match.index + match[0].length - 1;
+    const args = splitCallArguments(scan.code, openParen);
+    if (args === null) continue;
+    const specifier = jsLiteralSpecifierValue(args[0] ?? '');
+    calls.push({ specifier: specifier ?? '', kind: match[1] === 'require' ? 'cjs' : 'esm' });
+  }
+  return calls;
+}
+
+/** Static literal specifiers from ESM imports/exports and require/import calls in executable code. */
+function collectJsSpecifiers(scan: CodeScan): JsModuleReference[] {
+  const specifiers: JsModuleReference[] = [];
+  for (const match of scan.code.matchAll(/\bfrom\s*['"]([^'"\n]+)['"]/g)) {
+    if (isInsideString(match.index, scan.strings)) continue;
+    specifiers.push({ specifier: match[1], kind: 'esm' });
+  }
+  for (const match of scan.code.matchAll(/\bimport\s*['"]([^'"\n]+)['"]/g)) {
+    if (isInsideString(match.index, scan.strings)) continue;
+    specifiers.push({ specifier: match[1], kind: 'esm' });
+  }
+  for (const call of collectJsCallSpecifiers(scan)) {
+    if (call.specifier.length > 0) specifiers.push(call);
   }
   return specifiers;
 }
 
 /**
- * Count dynamic require()/import() calls: the first non-whitespace argument is
- * not a quote, or is a template literal containing an interpolation.
+ * Count dynamic require()/import() calls: the first argument is not a standalone
+ * literal string or non-interpolated template literal (variable, call, or concatenation).
  */
 function countDynamicJsSpecifiers(scan: CodeScan, limit: number): number {
   let count = 0;
-  for (const match of scan.code.matchAll(/\b(?:require|import)\s*\(\s*/g)) {
-    if (count >= limit) return count;
+  for (const match of scan.code.matchAll(/\b(?:require|import)\s*\(/g)) {
+    if (count >= limit) break;
     if (isInsideString(match.index, scan.strings)) continue;
-    const argumentStart = match.index + match[0].length;
-    const first = scan.code[argumentStart];
-    if (first === undefined) continue;
-    if (first === "'" || first === '"') continue;
-    if (first === '`') {
-      const close = scan.code.indexOf('`', argumentStart + 1);
-      if (close === -1) {
-        count += 1;
-        continue;
-      }
-      if (scan.code.slice(argumentStart + 1, close).includes('${')) count += 1;
-      continue;
-    }
-    count += 1;
+    const openParen = match.index + match[0].length - 1;
+    const args = splitCallArguments(scan.code, openParen);
+    if (args === null) continue;
+    if (jsLiteralSpecifierValue(args[0] ?? '') === null) count += 1;
   }
   return count;
 }
@@ -1977,7 +2342,7 @@ function countMissingFileLiterals(
       if (isInsideString(match.index, scan.strings)) continue;
       const specifier = match[2];
       if (!isRelativeLiteral(specifier)) continue;
-      if (!literalInManifest(manifestPaths, descriptor, specifier)) missing += 1;
+      if (!workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
     }
     return missing;
   }
@@ -1990,7 +2355,7 @@ function countMissingFileLiterals(
       if (specifier === null || !isRelativeLiteral(specifier)) continue;
       const mode = openModeLiteral(args);
       if (mode !== null && isWriteMode(mode)) continue;
-      if (!literalInManifest(manifestPaths, descriptor, specifier)) missing += 1;
+      if (!workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
     }
     for (const match of code.matchAll(PYTHON_PATH_CALL_PATTERN)) {
       if (isInsideString(match.index, scan.strings)) continue;
@@ -2002,7 +2367,7 @@ function countMissingFileLiterals(
         const mode = pathOpenModeLiteral(args);
         if (mode !== null && isWriteMode(mode)) continue;
       }
-      if (!literalInManifest(manifestPaths, descriptor, specifier)) missing += 1;
+      if (!workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
     }
     for (const assignment of code.matchAll(
       /\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*Path\s*\(\s*(['"])([^'"]+)\2\s*\)/g,
@@ -2027,7 +2392,7 @@ function countMissingFileLiterals(
         reads = true;
         break;
       }
-      if (reads && !literalInManifest(manifestPaths, descriptor, specifier)) missing += 1;
+      if (reads && !workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
     }
     return missing;
   }
@@ -2038,9 +2403,29 @@ function countMissingFileLiterals(
 // Report builder
 // ---------------------------------------------------------------------------
 
-/** Mutable cap counter shared by every entry of one report. */
-interface ReportCaps {
-  remaining: number;
+/** Apply the report-level finding cap, keeping all blocking findings before any warnings. */
+function applyReportFindingCap(
+  reportFindings: SkillPreflightFinding[],
+  entries: SkillPreflightEntry[],
+): void {
+  let remaining = MAX_FINDINGS_PER_REPORT;
+  if (reportFindings.length > remaining) reportFindings.length = remaining;
+  remaining -= reportFindings.length;
+  const keep = entries.map((entry) => entry.findings.map(() => false));
+  for (const severity of ['block', 'warning'] as const) {
+    for (let entryIndex = 0; entryIndex < entries.length && remaining > 0; entryIndex += 1) {
+      const findings = entries[entryIndex].findings;
+      for (let findingIndex = 0; findingIndex < findings.length && remaining > 0; findingIndex += 1) {
+        if (findings[findingIndex].severity === severity && !keep[entryIndex][findingIndex]) {
+          keep[entryIndex][findingIndex] = true;
+          remaining -= 1;
+        }
+      }
+    }
+  }
+  for (let entryIndex = 0; entryIndex < entries.length; entryIndex += 1) {
+    entries[entryIndex].findings = entries[entryIndex].findings.filter((_, findingIndex) => keep[entryIndex][findingIndex]);
+  }
 }
 
 /** Per-entry accumulator: flags survive the finding cap, arrays stay bounded. */
@@ -2049,17 +2434,12 @@ class EntryReportBuilder {
   hasBlock = false;
   hasWarning = false;
   unreviewable = false;
-  private readonly caps: ReportCaps;
-
-  constructor(caps: ReportCaps) {
-    this.caps = caps;
-  }
 
   /**
    * Record one rule's matches: flags always update (so a block after the cap
-   * still blocks), while the findings array stops at the per-entry and
-   * per-report caps. A block finding evicts trailing warning findings when the
-   * entry cap is full, so a blocking reason is never hidden by repeated warnings.
+   * still blocks), while the findings array stops at the per-entry cap. A block
+   * finding evicts trailing warning findings when the entry cap is full, so a
+   * blocking reason is never hidden by repeated warnings.
    */
   add(ruleId: SkillPreflightRuleId, occurrences = 1): void {
     if (occurrences <= 0) return;
@@ -2073,14 +2453,12 @@ class EntryReportBuilder {
         const last = this.findings[this.findings.length - 1];
         if (last.severity !== 'warning') break;
         this.findings.pop();
-        this.caps.remaining += 1;
         room += 1;
       }
     }
-    let count = Math.min(occurrences, room, this.caps.remaining);
+    let count = Math.min(occurrences, room);
     while (count > 0) {
       this.findings.push({ rule: ruleId, severity: definition.severity, message: definition.message });
-      this.caps.remaining -= 1;
       count -= 1;
     }
   }
@@ -2125,18 +2503,30 @@ function countMissingLocalDependencies(
     }
   }
 
-  // Remaining package paths (references/..., templates/..., assets/..., scripts/..., agents/...) anywhere.
+  // Remaining package paths (references/..., templates/..., assets/..., scripts/..., agents/...) anywhere,
+  // excluding string literals that are operands of recognized file operations (handled with their mode).
+  const operationRanges = language === null ? [] : collectFileOperationLiteralRanges(scan, language);
+  const inOperationLiteral = (index: number): boolean =>
+    operationRanges.some(([start, end]) => index >= start && index < end);
   for (const match of masked.matchAll(PACKAGE_PATH_PATTERN)) {
+    const pathStart = match.index + match[0].length - match[1].length;
+    if (inOperationLiteral(pathStart)) continue;
     const raw = match[1];
     const path = raw.replace(/[.,;:!?)\]]+$/, '');
     if (path.length > 0 && !pathTokenInManifest(manifestPaths, path)) missing += 1;
   }
 
   if (language === 'node') {
-    for (const specifier of collectJsSpecifiers(scan)) {
+    for (const reference of collectJsSpecifiers(scan)) {
+      const specifier = reference.specifier;
       if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
       const resolved = resolveRelativePath(descriptor.path, specifier);
-      if (resolved === null || !anyInManifest(manifestPaths, nodeModuleCandidates(resolved))) missing += 1;
+      if (resolved === null) {
+        missing += 1;
+        continue;
+      }
+      const candidates = reference.kind === 'cjs' ? nodeModuleCandidates(resolved) : [resolved];
+      if (!anyInManifest(manifestPaths, candidates)) missing += 1;
     }
   } else if (language === 'python') {
     for (const imported of collectPythonRelativeImports(scan)) {
@@ -2187,7 +2577,8 @@ function countExternalDependencies(
   let external = 0;
   const scan = scanLanguageText(text, language);
   if (language === 'node') {
-    for (const specifier of collectJsSpecifiers(scan)) {
+    for (const reference of collectJsSpecifiers(scan)) {
+      const specifier = reference.specifier;
       if (specifier.startsWith('./') || specifier.startsWith('../') || specifier.startsWith('/')) continue;
       if (specifier.startsWith('node:')) continue;
       const root = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0];
@@ -2337,12 +2728,13 @@ function inspectVerifiedBytes(
     if (hiddenCount > 0) builder.add('hidden-text', hiddenCount);
   }
 
-  const collectionCount = countSecretCollection(text, MAX_FINDINGS_PER_ENTRY);
-  if (collectionCount > 0) builder.add('secret-collection', collectionCount);
-
   const contentScan = isScript && language !== null ? scanLanguageText(text, language) : null;
   const contentCode = contentScan?.code ?? text;
   const contentStrings = contentScan?.strings ?? [];
+  const collectionInput = isScript ? contentCode : text;
+  const collectionCount = countSecretCollection(collectionInput, MAX_FINDINGS_PER_ENTRY, !isScript);
+  if (collectionCount > 0) builder.add('secret-collection', collectionCount);
+
   const outboundPatterns = isScript
     ? [...OUTBOUND_INSTRUCTION_PATTERNS, ...OUTBOUND_SCRIPT_PATTERNS, ...OUTBOUND_DYNAMIC_PATTERNS]
     : OUTBOUND_INSTRUCTION_PATTERNS;
@@ -2352,6 +2744,9 @@ function inspectVerifiedBytes(
   }
   if (isScript && outboundCount < MAX_FINDINGS_PER_ENTRY) {
     outboundCount += countMethodPostRequests(contentCode, MAX_FINDINGS_PER_ENTRY - outboundCount, contentStrings);
+  }
+  if (isScript && outboundCount < MAX_FINDINGS_PER_ENTRY) {
+    outboundCount += countPythonDataGetCalls(contentCode, MAX_FINDINGS_PER_ENTRY - outboundCount, contentStrings);
   }
   outboundCount = Math.min(outboundCount, MAX_FINDINGS_PER_ENTRY);
   if (outboundCount > 0) builder.add('outbound-transfer', outboundCount);
@@ -2401,17 +2796,16 @@ function inspectVerifiedBytes(
  * `manifestIndex`, so the report never echoes it and coverage stays one-to-one.
  * The report is time-free and deep-equal for the same bytes; findings are
  * capped at 20 per entry and 200 per report without stopping the scan (a block
- * finding replaces a trailing warning when an entry's cap is full).
+ * finding replaces a trailing warning when an entry's cap is full, and the
+ * report cap keeps blocking findings before warnings across the report).
  */
 export async function runSkillPreflight(input: SkillPreflightInput): Promise<SkillPreflightReport> {
   const manifest = input.manifest;
-  const caps: ReportCaps = { remaining: MAX_FINDINGS_PER_REPORT };
   const reportFindings: SkillPreflightFinding[] = [];
 
   const addReportFinding = (ruleId: 'digest-mismatch' | 'manifest-duplicate'): void => {
     const definition = RULE_DEFINITIONS[ruleId];
     reportFindings.push({ rule: ruleId, severity: definition.severity, message: definition.message });
-    caps.remaining = Math.max(0, caps.remaining - 1);
   };
 
   const manifestPaths = new Set<string>();
@@ -2432,16 +2826,15 @@ export async function runSkillPreflight(input: SkillPreflightInput): Promise<Ski
 
   for (let index = 0; index < manifest.length; index += 1) {
     const descriptor = manifest[index];
-    const builder = new EntryReportBuilder(caps);
-    const credentialPath = countCredentialMatches(descriptor.path, 1) > 0;
+    const builder = new EntryReportBuilder();
+    const credentialPath = pathCarriesCredentialShape(descriptor.path);
     const bytes = await input.readFile(descriptor.path);
     if (bytes === null || !(bytes instanceof Uint8Array)) {
       builder.add('missing-file');
     } else if (bytes.length !== descriptor.size || sha256Hex(bytes) !== descriptor.sha256) {
       builder.add('file-corrupt');
-    } else if (credentialPath) {
-      builder.add('exposed-credential');
     } else {
+      if (credentialPath) builder.add('exposed-credential');
       inspectVerifiedBytes(descriptor, bytes, manifestPaths, builder);
     }
 
@@ -2463,6 +2856,7 @@ export async function runSkillPreflight(input: SkillPreflightInput): Promise<Ski
   const complete = !anyUnreviewable && !digestMismatch && !manifestDuplicate;
   const reportBlocked = reportFindings.some((finding) => finding.severity === 'block');
   const blocked = anyBlockedEntry || anyUnreviewable || anyBlockFinding || reportBlocked;
+  applyReportFindingCap(reportFindings, entries);
 
   return {
     policyVersion: SKILL_PREFLIGHT_POLICY_VERSION,

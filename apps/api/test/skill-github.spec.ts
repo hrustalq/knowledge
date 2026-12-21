@@ -959,6 +959,18 @@ describe('discoverGitHubSkill transport', () => {
     }
   });
 
+  it('refuses a redirect without a Location header as unsafe-redirect', async () => {
+    const { repo } = rootRepo('v1');
+    const api = createFakeApi(repo, (url) => {
+      if (url.pathname === `${REPO_API_PREFIX}/commits/main`) {
+        return new Response(null, { status: 302 });
+      }
+      return undefined;
+    });
+    expectFailure(await discover(api, { repository: SLUG, ref: 'main' }), 'invalid-source', 'unsafe-redirect');
+    expect(api.requests).toHaveLength(1);
+  });
+
   it('refuses more than three redirect hops', async () => {
     const { repo } = rootRepo('v1');
     const loop = `${GITHUB_SKILL_API_ORIGIN}/repos/${OWNER}/${REPO}/commits/loop`;

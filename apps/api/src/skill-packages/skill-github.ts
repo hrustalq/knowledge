@@ -537,9 +537,11 @@ function isRateLimited(response: Response, bodyText: string): boolean {
 
 /**
  * Builds the single HTTP wrapper for one discovery/fetch call. Every request
- * is GET with the fixed anonymous headers and `redirect: 'manual'`; at most
+ * is a GET with the fixed anonymous headers and `redirect: 'manual'`; at most
  * three redirect hops are followed by hand and only within
- * `https://api.github.com`. Each hop is a counted request with its own
+ * `https://api.github.com`; a redirect to any other destination or without a
+ * `Location` is `invalid-source` `unsafe-redirect`. Each hop is a counted
+ * request with its own
  * AbortController linked to the caller's signal and a timer of
  * `min(timeoutMs, remaining totalDeadlineMs)`. Bodies are read only through
  * `readCapped`; a partial body is refused as `response-too-large`, never
@@ -605,7 +607,7 @@ function createClient(context?: GitHubSkillContext): GitHubClient {
         if (REDIRECT_STATUSES.has(response.status)) {
           await cancelBody(response);
           const location = response.headers.get('location');
-          if (location === null) return failure('invalid-source', 'source-malformed');
+          if (location === null) return failure('invalid-source', 'unsafe-redirect');
           const next = resolveRedirect(currentUrl, location);
           if (next === null) return failure('invalid-source', 'unsafe-redirect');
           if (hop === MAX_REDIRECT_HOPS) return failure('invalid-source', 'too-many-redirects');

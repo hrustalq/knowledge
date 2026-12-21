@@ -1264,29 +1264,38 @@ describe('listing trust verdicts', () => {
 
 describe('skill-skills-hub module boundaries', () => {
   const source = readFileSync(join(import.meta.dirname, '..', 'src', 'skill-packages', 'skill-skills-hub.ts'), 'utf8');
+  // Code only: block and line comments stripped, so a quoted literal is judged
+  // whatever quote style it uses and a comment's prose cannot hide one.
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+  const lowerCode = code.toLowerCase();
 
   it('uses no child process, filesystem, credential, environment reference or vendor CLI invocation', () => {
-    expect(source).not.toContain('child_process');
-    expect(source).not.toContain('node:fs');
-    expect(source).not.toContain('process.env');
-    expect(source).not.toContain('authorization');
-    expect(source).not.toContain('cookie');
-    expect(source).not.toContain('npx');
-    expect(source).not.toContain('@skills-hub-ai');
-    expect(source).not.toContain('skills-hub-ai/cli');
-    expect(source).not.toContain('githubusercontent');
-    expect(source).not.toContain('codeload');
+    expect(code).not.toContain('child_process');
+    expect(code).not.toContain('node:fs');
+    expect(code).not.toContain('process.env');
+    expect(lowerCode).not.toContain('authorization');
+    expect(lowerCode).not.toContain('cookie');
+    expect(lowerCode).not.toContain('npx');
+    expect(lowerCode).not.toContain('@skills-hub-ai');
+    expect(lowerCode).not.toContain('skills-hub-ai/cli');
+    expect(lowerCode).not.toContain('githubusercontent');
+    expect(lowerCode).not.toContain('codeload');
+    expect(lowerCode).not.toContain('http://');
   });
 
   it('contains only approved-host origin literals', () => {
-    const literals = source.match(/'https:\/\/[^']*'/g) ?? [];
-    expect(literals).toEqual(["'https://skills-hub.ai'"]);
-    for (const literal of literals) {
-      expect(literal).toBe("'https://skills-hub.ai'");
+    const literals: string[] = [];
+    for (const match of code.matchAll(/(['"`])(https?:\/\/[^'"`\s]*)\1/g)) {
+      literals.push(match[2] as string);
     }
-    // No other host's origin is spelled out anywhere in the module.
-    for (const forbidden of ['https://api.github.com', 'https://evil.example', 'https://gitlab.com']) {
-      expect(source).not.toContain(forbidden);
+    // The one quoted origin constant plus the template that builds a listing
+    // URL from the already-parsed approved host: no other origin literal.
+    expect([...new Set(literals)].sort()).toEqual(['https://${host}/skills/${slug}', 'https://skills-hub.ai']);
+    expect(literals).toHaveLength(2);
+    // No other host's origin is spelled out in the module's code (the source
+    // host check compares the bare hostname `github.com`, never an origin).
+    for (const forbidden of ['api.github.com', 'evil.example', 'gitlab.com']) {
+      expect(lowerCode).not.toContain(forbidden);
     }
   });
 });

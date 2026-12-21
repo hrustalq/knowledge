@@ -240,6 +240,20 @@ const OUTPUT_ARGUMENT_FLAGS: ReadonlySet<string> = new Set([
   '--destination',
 ]);
 
+/** Command flags whose literal operand is a declared input dependency. */
+const INPUT_ARGUMENT_FLAGS: ReadonlySet<string> = new Set([
+  '--input',
+  '-i',
+  '--in',
+  '--input-file',
+  '--source',
+  '--source-file',
+  '--config',
+]);
+
+/** A shell redirect token (`>`, `>>`, `<`, `2>`, `&>`), with any attached operand. */
+const REDIRECT_TOKEN_PATTERN = /^[&]?\d*(>>?|<)(.*)$/;
+
 /** Leading scheme anchor required for a parsed Skills Hub listing URL. */
 const HTTPS_PREFIX_PATTERN = /^https:\/\//i;
 
@@ -745,17 +759,20 @@ function normalizeCompanionPath(
     const cut = [text.indexOf('?'), text.indexOf('#')].filter((index) => index !== -1);
     if (cut.length > 0) text = text.slice(0, Math.min(...cut)).trim();
     if (text.length === 0) return null;
+  }
+  if (mode === 'link' || mode === 'commandArg') {
     const resolved: string[] = [];
-    for (const segment of text.split('/')) {
-      let value: string;
-      try {
-        value = decodeURIComponent(segment);
-      } catch {
-        return null;
+    for (const rawSegment of text.split('/')) {
+      let value = rawSegment;
+      if (mode === 'link') {
+        try {
+          value = decodeURIComponent(rawSegment);
+        } catch {
+          return null;
+        }
+        if (value.includes('/')) return null;
       }
-      if (value.length === 0 || value.includes('/') || value.includes('\\') || hasControlChar(value)) {
-        return null;
-      }
+      if (value.length === 0 || value.includes('\\') || hasControlChar(value)) return null;
       if (value === '.') continue;
       if (value === '..') {
         if (resolved.length === 0) return null;
@@ -765,8 +782,6 @@ function normalizeCompanionPath(
       resolved.push(value);
     }
     text = resolved.join('/');
-  } else if (mode === 'commandArg') {
-    while (text.startsWith('./')) text = text.slice(2);
   }
   if (text.length === 0 || text.length > SKILL_TREE_MAX_PATH_LENGTH) return null;
   if (text.startsWith('./') || text.startsWith('/')) return null;
@@ -822,14 +837,49 @@ function splitCommandWords(text: string): string[] {
   return words;
 }
 
-/** Adds positional script arguments except operands of recognizable output flags. */
+/**
+ * A package-local executable dependency the command word names (`scripts/uv`,
+ * `./scripts/python`, `scripts/format.py`). A word that resolves under the
+ * package directories takes precedence over an installed interpreter of the
+ * same basename; ordinary spaced document names (references/guide v1.md) are
+ * not executables and fall through to the whole-filename path rules.
+ */
+function packageExecutablePath(command: string, args: readonly string[]): string | null {
+  const path = normalizeCompanionPath(command, 'commandArg');
+  if (path === null) return null;
+  const basename = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+  const hasOption = args.some((argument) => argument.startsWith('-') && argument.length > 1);
+  if (EXECUTABLE_SCRIPT_PATTERN.test(basename)) return path;
+  if (COMMAND_INTERPRETER_PATTERN.test(basename)) return path;
+  if (path.startsWith('scripts/') && (hasOption || args.length === 0)) return path;
+  return null;
+}
+
+/** Adds positional script arguments, handling input flags and both redirect spellings. */
 function addCommandArgumentCompanions(paths: Set<string>, args: string[]): void {
   for (let index = 0; index < args.length; index += 1) {
     const word = args[index] as string;
+    const redirect = REDIRECT_TOKEN_PATTERN.exec(word);
+    if (redirect !== null) {
+      const operator = redirect[1] as string;
+      let operand = redirect[2] ?? '';
+      if (operand.length === 0 && index + 1 < args.length) {
+        index += 1;
+        operand = args[index] as string;
+      }
+      if (operator === '<') addCompanionPath(paths, operand, 'commandArg');
+      continue;
+    }
     if (word.startsWith('-')) {
       const equals = word.indexOf('=');
-      const flag = equals === -1 ? word : word.slice(0, equals);
-      if (equals === -1 && OUTPUT_ARGUMENT_FLAGS.has(flag)) index += 1;
+      if (equals !== -1) {
+        const flag = word.slice(0, equals);
+        if (INPUT_ARGUMENT_FLAGS.has(flag)) {
+          addCompanionPath(paths, word.slice(equals + 1), 'commandArg');
+        }
+        continue;
+      }
+      if (OUTPUT_ARGUMENT_FLAGS.has(word)) index += 1;
       continue;
     }
     if (word.startsWith('<') || word.startsWith('>')) continue;
@@ -839,13 +889,12 @@ function addCommandArgumentCompanions(paths: Set<string>, args: string[]): void 
 
 /**
  * Extracts the script operand (and positional inputs) from a literal command
- * code span without executing it: recognized interpreters/runners
- * (`python3 scripts/build.py`, `bash -e ./scripts/run.sh`), direct script
- * invocations (`./scripts/build.py --help`, `scripts/format.py --output …`)
- * and companion-space filenames such as `references/guide v1.md`. Output
- * operands of identifiable output flags (`--output`, `-o`, …) are not
- * required companions. Returns whether the span was recognized as a command
- * so a spaced filename fallback is not applied to flags.
+ * code span without executing it: package-local executables first (even when
+ * their basename is a known runner), then recognized interpreters/runners,
+ * then direct script invocations. Redirects are parsed with their operand,
+ * output operands are excluded, and equals/space input options are inspected.
+ * Returns whether the span was recognized as a command so the spaced-filename
+ * fallback is not applied to flags.
  */
 function addCommandCompanionPaths(paths: Set<string>, text: string): boolean {
   const words = splitCommandWords(text);
@@ -863,6 +912,12 @@ function addCommandCompanionPaths(paths: Set<string>, text: string): boolean {
   const command = words[commandIndex] as string;
   const basename = command.slice(command.lastIndexOf('/') + 1);
   const args = words.slice(commandIndex + 1);
+  const localExecutable = packageExecutablePath(command, args);
+  if (localExecutable !== null) {
+    paths.add(localExecutable);
+    addCommandArgumentCompanions(paths, args);
+    return true;
+  }
   if (COMMAND_INTERPRETER_PATTERN.test(basename)) {
     let scriptIndex = -1;
     for (let index = 0; index < args.length; index += 1) {
@@ -880,24 +935,13 @@ function addCommandCompanionPaths(paths: Set<string>, text: string): boolean {
     addCommandArgumentCompanions(paths, args.slice(scriptIndex + 1));
     return true;
   }
-  const directPath = normalizeCompanionPath(command, 'commandArg');
-  if (
-    directPath !== null &&
-    (command.startsWith('./') ||
-      EXECUTABLE_SCRIPT_PATTERN.test(command) ||
-      args.some((argument) => argument.startsWith('-')))
-  ) {
-    paths.add(directPath);
-    addCommandArgumentCompanions(paths, args);
-    return true;
-  }
   return false;
 }
 
 function addCodeSpanCompanionPaths(paths: Set<string>, text: string, depth: number): void {
   if (addCommandCompanionPaths(paths, text)) return;
   if (addCompanionPath(paths, text, 'literal')) return;
-  if (!/\s/.test(text.trim()) && addCompanionPath(paths, text, 'commandArg')) return;
+  if (addCompanionPath(paths, text, 'commandArg')) return;
   if (depth < 2 && text.includes('`')) {
     walkMarkdownTokens(lexMarkdown(text), paths, depth + 1);
   }
@@ -1296,20 +1340,36 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
   let sawBody = false;
   let formPointerSet = false;
   const openTags: string[] = [];
+  const openTagCounts = new Map<string, number>();
   const openNamespace: ElementNamespace[] = [];
   const openIntegration: boolean[] = [];
   const activeFormatting: string[] = [];
+  let formattingDirty = false;
   const tableContexts: TableContext[] = [];
   const currentNamespace = (): ElementNamespace =>
     openNamespace.length === 0 ? 'html' : (openNamespace[openNamespace.length - 1] as ElementNamespace);
   const currentIsIntegration = (): boolean =>
     openIntegration.length > 0 && openIntegration[openIntegration.length - 1] === true;
+  const notePushedTag = (tag: string): void => {
+    openTagCounts.set(tag, (openTagCounts.get(tag) ?? 0) + 1);
+  };
+  const notePoppedTag = (tag: string): void => {
+    const count = openTagCounts.get(tag) ?? 0;
+    if (count <= 1) openTagCounts.delete(tag);
+    else openTagCounts.set(tag, count - 1);
+    if (FORMATTING_ELEMENTS.has(tag) && activeFormatting.length > 0) formattingDirty = true;
+  };
   const popOpenTag = (): string | undefined => {
     openIntegration.pop();
     openNamespace.pop();
-    return openTags.pop();
+    const tag = openTags.pop();
+    if (tag !== undefined) notePoppedTag(tag);
+    return tag;
   };
   const popOpenTags = (target: number): void => {
+    for (let index = openTags.length - 1; index >= target; index -= 1) {
+      notePoppedTag(openTags[index] as string);
+    }
     openTags.length = target;
     openNamespace.length = target;
     openIntegration.length = target;
@@ -1327,26 +1387,31 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
     return nodes > maxNodes;
   };
   // Reconstruct active formatting elements the tree builder still expects
-  // (e.g. after `</p>` closed a paragraph that contained an open `<b>`): each
-  // active entry beyond the open stack's multiplicity is re-inserted once
-  // before the next text/start token.
+  // (e.g. after `</p>` closed a paragraph that contained an open `<b>`): only
+  // after stack changes that could displace active formatting, then each entry
+  // beyond the open stack's per-tag multiplicity is re-inserted once before
+  // the next text/start token. Counts are maintained on stack changes so the
+  // common token loop never rescans the open stack.
   const reconstructFormatting = (): boolean => {
-    if (activeFormatting.length === 0) return false;
-    const stackCounts = new Map<string, number>();
-    for (const tag of openTags) stackCounts.set(tag, (stackCounts.get(tag) ?? 0) + 1);
+    if (!formattingDirty || activeFormatting.length === 0) return false;
+    const used = new Map<string, number>();
     let created = false;
     for (const tag of activeFormatting) {
-      const available = stackCounts.get(tag) ?? 0;
-      if (available > 0) {
-        stackCounts.set(tag, available - 1);
+      const available = openTagCounts.get(tag) ?? 0;
+      const usedCount = used.get(tag) ?? 0;
+      if (usedCount < available) {
+        used.set(tag, usedCount + 1);
         continue;
       }
       if (exceeded()) return true;
       openTags.push(tag);
       openNamespace.push('html');
       openIntegration.push(false);
+      notePushedTag(tag);
+      used.set(tag, usedCount + 1);
       created = true;
     }
+    formattingDirty = false;
     if (created) textAdjacent = false;
     return false;
   };
@@ -1466,6 +1531,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
             formPointerSet = false;
             const formIndex = openTags.lastIndexOf('form');
             if (formIndex !== -1) {
+              notePoppedTag(openTags[formIndex] as string);
               openTags.splice(formIndex, 1);
               openNamespace.splice(formIndex, 1);
               openIntegration.splice(formIndex, 1);
@@ -1496,6 +1562,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
           if (FORMATTING_ELEMENTS.has(endTag)) {
             const activeIndex = activeFormatting.lastIndexOf(endTag);
             if (activeIndex !== -1) activeFormatting.splice(activeIndex, 1);
+            if (activeFormatting.length === 0) formattingDirty = false;
           }
           // A closed element separates text tokens in the parent; closing
           // body/html keeps the trailing whitespace merge HTML performs there.
@@ -1504,6 +1571,12 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
           // `</br>` acts as a <br> start tag — it creates an element node.
           textAdjacent = false;
           if (exceeded()) return true;
+        } else if (FORMATTING_ELEMENTS.has(endTag)) {
+          // An end tag for an active formatting entry already popped from the
+          // open stack retires that entry; it must not be reconstructed later.
+          const activeIndex = activeFormatting.lastIndexOf(endTag);
+          if (activeIndex !== -1) activeFormatting.splice(activeIndex, 1);
+          if (activeFormatting.length === 0) formattingDirty = false;
         }
         if (tableContexts.length > 0) {
           if (endTag === 'table') {
@@ -1678,6 +1751,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
     const selfClosed = selfClosing && createdNamespace !== 'html';
     if (!VOID_ELEMENTS.has(tagName) && !selfClosed) {
       openTags.push(tagName);
+      notePushedTag(tagName);
       openNamespace.push(createdNamespace);
       openIntegration.push(isIntegrationPoint(tagName, createdNamespace));
       if (createdNamespace === 'html' && FORMATTING_ELEMENTS.has(tagName)) activeFormatting.push(tagName);

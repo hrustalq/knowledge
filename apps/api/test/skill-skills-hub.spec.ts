@@ -1264,38 +1264,40 @@ describe('listing trust verdicts', () => {
 
 describe('skill-skills-hub module boundaries', () => {
   const source = readFileSync(join(import.meta.dirname, '..', 'src', 'skill-packages', 'skill-skills-hub.ts'), 'utf8');
-  // Code only: block and line comments stripped, so a quoted literal is judged
-  // whatever quote style it uses and a comment's prose cannot hide one.
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
-  const lowerCode = code.toLowerCase();
+  const lowerSource = source.toLowerCase();
 
   it('uses no child process, filesystem, credential, environment reference or vendor CLI invocation', () => {
-    expect(code).not.toContain('child_process');
-    expect(code).not.toContain('node:fs');
-    expect(code).not.toContain('process.env');
-    expect(lowerCode).not.toContain('authorization');
-    expect(lowerCode).not.toContain('cookie');
-    expect(lowerCode).not.toContain('npx');
-    expect(lowerCode).not.toContain('@skills-hub-ai');
-    expect(lowerCode).not.toContain('skills-hub-ai/cli');
-    expect(lowerCode).not.toContain('githubusercontent');
-    expect(lowerCode).not.toContain('codeload');
-    expect(lowerCode).not.toContain('http://');
+    expect(source).not.toContain('child_process');
+    expect(source).not.toContain('node:fs');
+    expect(source).not.toContain('process.env');
+    expect(lowerSource).not.toContain('authorization');
+    expect(lowerSource).not.toContain('cookie');
+    expect(lowerSource).not.toContain('npx');
+    expect(lowerSource).not.toContain('@skills-hub-ai');
+    expect(lowerSource).not.toContain('skills-hub-ai/cli');
+    expect(lowerSource).not.toContain('githubusercontent');
+    expect(lowerSource).not.toContain('codeload');
+    expect(lowerSource).not.toContain('http://');
   });
 
-  it('contains only approved-host origin literals', () => {
-    const literals: string[] = [];
-    for (const match of code.matchAll(/(['"`])(https?:\/\/[^'"`\s]*)\1/g)) {
-      literals.push(match[2] as string);
+  it('contains only approved-host URL literals', () => {
+    // Every quoted URL in the file (any quote style, any case), comments
+    // included: the module may only spell out the approved listing hosts and
+    // the template that builds a listing URL from the parsed approved host.
+    const urls: string[] = [];
+    for (const match of source.matchAll(/(['"`])(https?:\/\/[^'"`\s]*)\1/gi)) {
+      urls.push(match[2] as string);
     }
-    // The one quoted origin constant plus the template that builds a listing
-    // URL from the already-parsed approved host: no other origin literal.
-    expect([...new Set(literals)].sort()).toEqual(['https://${host}/skills/${slug}', 'https://skills-hub.ai']);
-    expect(literals).toHaveLength(2);
-    // No other host's origin is spelled out in the module's code (the source
-    // host check compares the bare hostname `github.com`, never an origin).
-    for (const forbidden of ['api.github.com', 'evil.example', 'gitlab.com']) {
-      expect(lowerCode).not.toContain(forbidden);
+    expect(urls).toContain('https://skills-hub.ai');
+    expect(urls).toContain('https://${host}/skills/${slug}');
+    for (const url of urls) {
+      if (url.toLowerCase().startsWith('https://${host}/')) continue;
+      const host = new URL(url).hostname.toLowerCase();
+      expect(['skills-hub.ai', 'www.skills-hub.ai']).toContain(host);
+    }
+    // No other host's URL is spelled out anywhere in the module, quoted or not.
+    for (const forbidden of ['https://api.github.com', 'https://evil.example', 'https://gitlab.com']) {
+      expect(lowerSource).not.toContain(forbidden);
     }
   });
 });

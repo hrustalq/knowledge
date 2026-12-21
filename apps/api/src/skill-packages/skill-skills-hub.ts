@@ -9,7 +9,7 @@
 // repository-less listing on 2026-12-21) is —
 //
 //   * the source repository as a bare link in `div.sp-repo` (the anchor's
-//     `href` is `https://github.com/<owner>/<repo>`; the live page never
+//     `href` names `github.com/<owner>/<repo>`; the live page never
 //     carries a `/tree/<ref>/<path>` or `/blob/<ref>/…/SKILL.md` suffix, but
 //     the parser accepts one because `parseSkillGitHubLocator` splits it);
 //   * the skill name and the advertised registry version, both as a

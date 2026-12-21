@@ -234,6 +234,23 @@ interface RawRepository {
   linkRefPath: string | null;
 }
 
+/**
+ * The raw authority text of a URL (`host[:port]` with any userinfo), before
+ * URL normalization hides an explicit default port such as `:443`. Null when
+ * the text has no `://`.
+ */
+function rawAuthority(urlText: string): string | null {
+  const scheme = urlText.indexOf('://');
+  if (scheme === -1) return null;
+  const rest = urlText.slice(scheme + 3);
+  let end = rest.length;
+  for (const delimiter of ['/', '?', '#']) {
+    const found = rest.indexOf(delimiter);
+    if (found !== -1 && found < end) end = found;
+  }
+  return rest.slice(0, end);
+}
+
 interface LocatorDetails {
   locator: ParsedGitHubLocator;
   linkKind: LinkKind;
@@ -264,7 +281,12 @@ function parseRepositoryInput(repository: string): GitHubSkillSourceResult<RawRe
       return failure('invalid-source', 'host-not-allowed');
     }
     if (url.username !== '' || url.password !== '') return failure('invalid-source', 'repository-invalid');
-    if (url.port !== '') return failure('invalid-source', 'repository-invalid');
+    // The URL parser drops an explicit default port (`:443`), so inspect the raw
+    // authority too: D2 refuses any port, default included.
+    const authority = rawAuthority(repository);
+    if (url.port !== '' || (authority !== null && authority.includes(':'))) {
+      return failure('invalid-source', 'repository-invalid');
+    }
 
     const trimmed = url.pathname.replace(/^\/+/, '').replace(/\/+$/, '');
     if (trimmed === '') return failure('invalid-source', 'repository-invalid');
@@ -307,9 +329,8 @@ function parseRepositoryInput(repository: string): GitHubSkillSourceResult<RawRe
   const slugSegments = repository.split('/');
   if (slugSegments.length !== 2) return failure('invalid-source', 'repository-invalid');
   const owner = slugSegments[0] ?? '';
-  let repo = slugSegments[1] ?? '';
+  const repo = slugSegments[1] ?? '';
   if (!isValidRepoSegment(owner)) return failure('invalid-source', 'repository-invalid');
-  if (repo.endsWith('.git')) repo = repo.slice(0, -4);
   if (!isValidRepoSegment(repo)) return failure('invalid-source', 'repository-invalid');
   return { ok: true, value: { owner, repo, linkKind: 'repo', linkRefPath: null } };
 }

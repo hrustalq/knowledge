@@ -485,6 +485,13 @@ describe('parseSkillGitHubLocator', () => {
       requestedRef: null,
       path: null,
     });
+    // The `.git` suffix is stripped on URL forms only; a slug names its repo literally.
+    expect(expectLocator({ repository: 'acme/skills.git' })).toEqual({
+      owner: 'acme',
+      repo: 'skills.git',
+      requestedRef: null,
+      path: null,
+    });
   });
 
   it('parses tree links into the ref and nested path, and a ref-only link to the root', () => {
@@ -590,6 +597,7 @@ describe('parseSkillGitHubLocator', () => {
       { repository: `ssh://github.com/${SLUG}`, reason: 'host-not-allowed' },
       { repository: `https://user:pass@github.com/${SLUG}`, reason: 'repository-invalid' },
       { repository: `https://github.com:8443/${SLUG}`, reason: 'repository-invalid' },
+      { repository: `https://github.com:443/${SLUG}`, reason: 'repository-invalid' },
       { repository: 'acme', reason: 'repository-invalid' },
       { repository: 'acme/skills/extra', reason: 'repository-invalid' },
       { repository: '-bad/skills', reason: 'repository-invalid' },

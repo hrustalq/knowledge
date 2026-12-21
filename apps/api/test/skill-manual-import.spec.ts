@@ -29,6 +29,7 @@ import {
   skillObjectKey,
   skillStagingPrefix,
   skillVersionPrefix,
+  SkillStorageTargetError,
 } from '../src/skill-packages/skill-storage.js';
 import {
   SKILL_TREE_MAX_FILE_BYTES,
@@ -184,7 +185,7 @@ class FakePrisma {
   readonly versions = new Map<string, VersionRow>();
   readonly activationEvents = new Map<
     string,
-    { versionId: string | null; installationId?: string | null }
+    { versionId: string | null; installationId: string | null }
   >();
   readonly calls = {
     jobFindFirst: 0,
@@ -2214,7 +2215,7 @@ describe('finalizeManualImport', () => {
   });
 
   it('keeps an installation a concurrent finalize already used when reclaiming', async () => {
-    for (const reference of ['version', 'job'] as const) {
+    for (const reference of ['version', 'job', 'event'] as const) {
       const { db, bucket, service, skillStorage } = rig();
       const job = seedJob(db);
       await stagePackageBytes(bucket, job.id);
@@ -2228,13 +2229,18 @@ describe('finalizeManualImport', () => {
             provenance: {},
             objectPointers: { entries: [] },
           });
-        } else {
+        } else if (reference === 'job') {
           db.jobs.set('other-handle', {
             ...job,
             id: 'other-handle',
             installationId: input.installationId,
             stagedVersionId: null,
             status: 'pending-upload',
+          });
+        } else {
+          db.activationEvents.set('concurrent-event', {
+            versionId: null,
+            installationId: input.installationId,
           });
         }
         throw new Error('staging failed after a concurrent finalize committed');
@@ -2248,8 +2254,33 @@ describe('finalizeManualImport', () => {
       expect(db.lockedKeys, reference).toContain(`skill-installation:${installationId}`);
       expect(db.calls.installationDeleteMany, reference).toBe(1);
       if (reference === 'version') expect(db.versions.has('concurrent-version')).toBe(true);
-      else expect(db.jobs.has('other-handle')).toBe(true);
+      else if (reference === 'job') expect(db.jobs.has('other-handle')).toBe(true);
+      else expect(db.activationEvents.has('concurrent-event')).toBe(true);
     }
+  });
+
+  it('retries once when a concurrent reclaim deleted the installation before staging', async () => {
+    const { db, bucket, service, skillStorage } = rig();
+    const job = seedJob(db);
+    await stagePackageBytes(bucket, job.id);
+    const originalStore = skillStorage.storeVersion.bind(skillStorage);
+    let calls = 0;
+    skillStorage.storeVersion = async (input) => {
+      calls += 1;
+      if (calls === 1) {
+        // A failed finalize of the same fresh installation reclaimed it concurrently.
+        db.installations.delete(input.installationId);
+        throw new SkillStorageTargetError();
+      }
+      return originalStore(input);
+    };
+
+    const handle = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
+    expect(handle.status).toBe('staged');
+    expect(calls).toBe(2);
+    expect(db.installations.size).toBe(1);
+    expect([...db.installations.keys()][0]).toBe(handle.installationId);
+    expect(db.jobs.get(job.id)?.status).toBe('staged');
   });
 
   it('refuses an expired handle with 410 when expiry passes during finalization and rolls back its candidate', async () => {

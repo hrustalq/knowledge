@@ -382,6 +382,7 @@ import type {
   RepoWikiInfo,
   ReportKnowledgeIssueResponse,
   ResendVerificationResponse,
+  ReserveManualSkillImportResponse,
   ResetPasswordResponse,
   ResourceAccessResponse,
   RevisionInfo,
@@ -415,6 +416,7 @@ import type {
   SsoDomainView,
   SsoExchangeResponse,
   SsoProvidersResponse,
+  StagedSkillImportResponse,
   StaleReportResponse,
   StyleguideSummary,
   SubmitImportResponse,
@@ -837,6 +839,7 @@ export interface ContractResponses {
   RepoWikiInfo: RepoWikiInfo;
   ReportKnowledgeIssueResponse: ReportKnowledgeIssueResponse;
   ResendVerificationResponse: ResendVerificationResponse;
+  ReserveManualSkillImportResponse: ReserveManualSkillImportResponse;
   ResetPasswordResponse: ResetPasswordResponse;
   ResourceAccessResponse: ResourceAccessResponse;
   RevisionInfo: RevisionInfo;
@@ -870,6 +873,7 @@ export interface ContractResponses {
   SsoDomainView: SsoDomainView;
   SsoExchangeResponse: SsoExchangeResponse;
   SsoProvidersResponse: SsoProvidersResponse;
+  StagedSkillImportResponse: StagedSkillImportResponse;
   StaleReportResponse: StaleReportResponse;
   StyleguideSummary: StyleguideSummary;
   SubmitImportResponse: SubmitImportResponse;

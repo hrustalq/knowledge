@@ -13894,6 +13894,9 @@
       "project:manage-settings": {
         "type": "boolean"
       },
+      "project:manage-skills": {
+        "type": "boolean"
+      },
       "project:manage-gates": {
         "type": "boolean"
       },
@@ -13918,6 +13921,7 @@
       "project:edit",
       "project:manage-access",
       "project:manage-settings",
+      "project:manage-skills",
       "project:manage-gates",
       "project:delete",
       "merge-request:contribute",
@@ -20546,6 +20550,12 @@
       },
       "api-test-suites:run": {
         "type": "boolean"
+      },
+      "skill:manage-workspace": {
+        "type": "boolean"
+      },
+      "skill:manage-personal": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -20557,7 +20567,9 @@
       "workspace:history",
       "workspace:publish-direct",
       "api-test-suites:generate",
-      "api-test-suites:run"
+      "api-test-suites:run",
+      "skill:manage-workspace",
+      "skill:manage-personal"
     ]
   },
   "MeResponse": {
@@ -23276,6 +23288,9 @@
       "project:manage-settings": {
         "type": "boolean"
       },
+      "project:manage-skills": {
+        "type": "boolean"
+      },
       "project:manage-gates": {
         "type": "boolean"
       },
@@ -23300,6 +23315,7 @@
       "project:edit",
       "project:manage-access",
       "project:manage-settings",
+      "project:manage-skills",
       "project:manage-gates",
       "project:delete",
       "merge-request:contribute",
@@ -26000,6 +26016,9 @@
       "project:manage-settings": {
         "type": "boolean"
       },
+      "project:manage-skills": {
+        "type": "boolean"
+      },
       "project:manage-gates": {
         "type": "boolean"
       },
@@ -26024,6 +26043,7 @@
       "project:edit",
       "project:manage-access",
       "project:manage-settings",
+      "project:manage-skills",
       "project:manage-gates",
       "project:delete",
       "merge-request:contribute",
@@ -28493,6 +28513,43 @@
       "alreadyVerified"
     ]
   },
+  "ReserveManualSkillImportResponse": {
+    "type": "object",
+    "properties": {
+      "importId": {
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/components/schemas/SkillTargetInput"
+      },
+      "form": {
+        "$ref": "#/components/schemas/SkillManualImportForm"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending-upload"
+        ]
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "uploads": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillManualUploadTarget"
+        }
+      }
+    },
+    "required": [
+      "importId",
+      "target",
+      "form",
+      "status",
+      "expiresAt",
+      "uploads"
+    ]
+  },
   "ResetPasswordResponse": {
     "type": "object",
     "properties": {
@@ -30350,6 +30407,48 @@
       "auto"
     ]
   },
+  "SkillManualImportForm": {
+    "type": "string",
+    "enum": [
+      "text",
+      "file",
+      "folder",
+      "zip"
+    ]
+  },
+  "SkillManualUploadTarget": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "method": {
+        "type": "string",
+        "enum": [
+          "PUT"
+        ]
+      },
+      "headers": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "path",
+      "url",
+      "method",
+      "headers",
+      "expiresAt"
+    ]
+  },
   "SkillProposalSummary": {
     "type": "object",
     "properties": {
@@ -30575,6 +30674,65 @@
       "version",
       "dir",
       "files"
+    ]
+  },
+  "SkillTargetInput": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "workspace"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "project"
+            ]
+          },
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "projectId"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "personal"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      }
+    ]
+  },
+  "SkillTaskRole": {
+    "type": "string",
+    "enum": [
+      "documentation",
+      "handoff-backend",
+      "handoff-frontend",
+      "handoff-ui"
     ]
   },
   "SkillUsage": {
@@ -31215,6 +31373,55 @@
       "enabled",
       "providers",
       "passwordLogin"
+    ]
+  },
+  "StagedSkillImportResponse": {
+    "type": "object",
+    "properties": {
+      "importId": {
+        "type": "string"
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "staged"
+        ]
+      },
+      "installationId": {
+        "type": "string"
+      },
+      "versionId": {
+        "type": "string"
+      },
+      "digest": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "fileCount": {
+        "type": "number"
+      },
+      "taskRoles": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillTaskRole"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "importId",
+      "status",
+      "installationId",
+      "versionId",
+      "digest",
+      "name",
+      "fileCount",
+      "taskRoles",
+      "expiresAt"
     ]
   },
   "StaleReportResponse": {

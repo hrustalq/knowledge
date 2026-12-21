@@ -1,0 +1,1792 @@
+import { randomUUID } from 'node:crypto';
+import { zipSync } from 'fflate';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { describe, expect, it } from 'vitest';
+import {
+  SKILL_MANUAL_IMPORT_FORMS,
+  SKILL_MANUAL_IMPORT_TTL_SECONDS,
+  SKILL_MANUAL_TEXT_MAX_BYTES,
+  type SkillFileDescriptor,
+  type SkillTarget,
+} from '@knowledge/contracts/ai/skills';
+import type { Principal } from '../src/auth/principal.js';
+import { PrismaService } from '../src/prisma/prisma.service.js';
+import { ReserveManualSkillImportDto, FinalizeSkillImportDto } from '../src/skill-packages/skill-imports.dto.js';
+import { resolveSkillPackageRoot, SkillImportsService } from '../src/skill-packages/skill-imports.service.js';
+import { SKILL_MD_MAX_BYTES } from '../src/skill-packages/skill-manifest.js';
+import type { SkillPolicyService } from '../src/skill-packages/skill-policy.service.js';
+import type { SkillStorageService } from '../src/skill-packages/skill-storage.service.js';
+import {
+  skillObjectKey,
+  skillStagingPrefix,
+  skillVersionPrefix,
+} from '../src/skill-packages/skill-storage.js';
+import {
+  SKILL_TREE_MAX_FILE_BYTES,
+  SKILL_TREE_MAX_FILES,
+  SKILL_TREE_MAX_TOTAL_BYTES,
+  skillTreeDigest,
+} from '../src/skill-packages/skill-tree.js';
+import { decodeSkillZip, SKILL_ZIP_MAX_ARCHIVE_BYTES } from '../src/skill-packages/skill-zip.js';
+import type { StorageService } from '../src/storage/storage.service.js';
+
+/**
+ * Unit acceptance spec for the manual skill import adapter (#1908, milestone 17
+ * "Install and reuse Agent Skills across Knowledge agents", Phase 2).
+ *
+ * No Nest app, no Docker, no MinIO: the service is driven directly with an
+ * in-memory Prisma fake (which applies the query predicates it is given), a
+ * versioned in-memory bucket, a recording fake of SkillStorageService and a
+ * scripted SkillPolicyService. The real DB + HTTP path is `skill-imports.e2e-spec.ts`.
+ *
+ * Pinned here: the contract constants against the parser's own ceiling, the
+ * strict request validation matrix with stable reasons, the shared root rule
+ * against the ZIP adapter (both are table-tested), policy 403/404 answers, the
+ * finalize state machine (missing/foreign/expired/replay/not-pending), staged
+ * read verification (missing part, size mismatch, pinned text version), the
+ * conditional-claim recovery path, and response shapes that never carry object
+ * keys, object_pointers or manual_import.
+ */
+
+const WORKSPACE = '11111111-1111-4111-8111-111111111111';
+const OTHER_WORKSPACE = '22222222-2222-4222-8222-222222222222';
+const PROJECT = '33333333-3333-4333-8333-333333333333';
+const PRINCIPAL: Principal = {
+  userId: '44444444-4444-4444-8444-444444444444',
+  email: 'importer@example.test',
+  displayName: 'Importer',
+  avatarUrl: null,
+  mode: 'api-key',
+  isAdmin: false,
+  locale: 'en',
+};
+const OTHER_USER = '55555555-5555-4555-8555-555555555555';
+
+const encoder = new TextEncoder();
+const utf8 = (value: string): Uint8Array => encoder.encode(value);
+
+const SKILL_MD = utf8(
+  '---\nname: release-notes\ndescription: Draft release notes from merged changes.\n---\n# Release notes\n\nWrite the notes.\n',
+);
+const REFERENCE_MD = utf8('# Checklist\n\n- Verify the version.\n');
+
+/** A tiny two-entry package: root SKILL.md plus references/checklist.md. */
+function twoFilePackage(): { files: Array<{ path: string; sizeBytes: number }>; bytes: Map<string, Uint8Array> } {
+  return {
+    files: [
+      { path: 'SKILL.md', sizeBytes: SKILL_MD.length },
+      { path: 'references/checklist.md', sizeBytes: REFERENCE_MD.length },
+    ],
+    bytes: new Map([
+      ['SKILL.md', SKILL_MD],
+      ['references/checklist.md', REFERENCE_MD],
+    ]),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// In-memory fakes (each applies the where-clause it is handed)
+// ---------------------------------------------------------------------------
+
+interface JobRow {
+  id: string;
+  targetKind: string;
+  workspaceId: string | null;
+  projectId: string | null;
+  ownerId: string | null;
+  installationId: string | null;
+  stagedVersionId: string | null;
+  sourceKind: string;
+  sourceLocator: string | null;
+  sourceRevision: string | null;
+  status: string;
+  errorCode: string | null;
+  manualImport: unknown;
+  createdBy: string | null;
+  expiresAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface InstallationRow {
+  id: string;
+  targetKind: string;
+  workspaceId: string | null;
+  projectId: string | null;
+  ownerId: string | null;
+  name: string;
+  enabled: boolean;
+  activeVersionId: string | null;
+  activatedAt: Date | null;
+  taskRoles: unknown;
+  createdBy: string | null;
+}
+
+interface VersionRow {
+  id: string;
+  installationId: string;
+  digest: string;
+  manifest: unknown;
+  provenance: unknown;
+  objectPointers: unknown;
+}
+
+/**
+ * Whether `row` satisfies every equality predicate in `where` (null matches
+ * null). The service's queries filter on exact scalar values only — ids,
+ * status, scope columns, version ids — so the fake supports no Prisma filter
+ * operators; Dates compare by time so a timestamp predicate stays honest.
+ */
+function sameValue(actual: unknown, expected: unknown): boolean {
+  if (actual instanceof Date && expected instanceof Date) return actual.getTime() === expected.getTime();
+  return actual === expected;
+}
+
+function matchesWhere(row: Record<string, unknown>, where: Record<string, unknown> | undefined): boolean {
+  if (where === undefined) return true;
+  return Object.entries(where).every(([key, value]) => sameValue(row[key], value));
+}
+
+class FakePrisma {
+  readonly jobs = new Map<string, JobRow>();
+  readonly installations = new Map<string, InstallationRow>();
+  readonly versions = new Map<string, VersionRow>();
+  readonly activationEvents = new Map<string, { versionId: string | null }>();
+  readonly calls = {
+    jobFindFirst: 0,
+    jobCreate: 0,
+    jobUpdate: 0,
+    jobUpdateMany: 0,
+    installationCreate: 0,
+    versionDeleteMany: 0,
+  };
+  /** Test hook: runs right before the next `skillImportJob.updateMany` evaluates its `where`. */
+  beforeUpdateMany: (() => void) | null = null;
+
+  readonly skillImportJob = {
+    create: async ({ data }: { data: Partial<JobRow> }): Promise<JobRow> => {
+      this.calls.jobCreate += 1;
+      const now = new Date();
+      const row: JobRow = {
+        id: data.id ?? randomUUID(),
+        targetKind: data.targetKind ?? 'workspace',
+        workspaceId: data.workspaceId ?? null,
+        projectId: data.projectId ?? null,
+        ownerId: data.ownerId ?? null,
+        installationId: data.installationId ?? null,
+        stagedVersionId: data.stagedVersionId ?? null,
+        sourceKind: data.sourceKind ?? 'manual',
+        sourceLocator: data.sourceLocator ?? null,
+        sourceRevision: data.sourceRevision ?? null,
+        status: data.status ?? 'pending-upload',
+        errorCode: data.errorCode ?? null,
+        manualImport: data.manualImport ?? null,
+        createdBy: data.createdBy ?? null,
+        expiresAt: data.expiresAt ?? null,
+        createdAt: data.createdAt ?? now,
+        updatedAt: data.updatedAt ?? now,
+      };
+      this.jobs.set(row.id, row);
+      return { ...row };
+    },
+    findFirst: async ({ where }: { where: Record<string, unknown> }): Promise<JobRow | null> => {
+      this.calls.jobFindFirst += 1;
+      for (const row of this.jobs.values()) {
+        if (matchesWhere(row as unknown as Record<string, unknown>, where)) return { ...row };
+      }
+      return null;
+    },
+    findUnique: async ({ where }: { where: { id: string } }): Promise<JobRow | null> => {
+      const row = this.jobs.get(where.id);
+      if (row === undefined) return null;
+      return { ...row };
+    },
+    update: async ({ where, data }: { where: { id: string }; data: Partial<JobRow> }): Promise<JobRow> => {
+      this.calls.jobUpdate += 1;
+      const row = this.jobs.get(where.id);
+      if (row === undefined) throw new Error(`fake prisma: no job ${where.id}`);
+      Object.assign(row, data, { updatedAt: new Date() });
+      return { ...row };
+    },
+    count: async ({ where }: { where: Record<string, unknown> }): Promise<number> => {
+      let count = 0;
+      for (const row of this.jobs.values()) {
+        if (matchesWhere(row as unknown as Record<string, unknown>, where)) count += 1;
+      }
+      return count;
+    },
+    updateMany: async ({
+      where,
+      data,
+    }: {
+      where: Record<string, unknown>;
+      data: Partial<JobRow>;
+    }): Promise<{ count: number }> => {
+      this.calls.jobUpdateMany += 1;
+      const hook = this.beforeUpdateMany;
+      this.beforeUpdateMany = null;
+      hook?.();
+      let count = 0;
+      for (const row of this.jobs.values()) {
+        if (!matchesWhere(row as unknown as Record<string, unknown>, where)) continue;
+        Object.assign(row, data, { updatedAt: new Date() });
+        count += 1;
+      }
+      return { count };
+    },
+  };
+
+  readonly skillInstallation = {
+    findFirst: async ({ where }: { where: Record<string, unknown> }): Promise<InstallationRow | null> => {
+      for (const row of this.installations.values()) {
+        if (matchesWhere(row as unknown as Record<string, unknown>, where)) return { ...row };
+      }
+      return null;
+    },
+    findUnique: async ({ where }: { where: { id: string } }): Promise<InstallationRow | null> => {
+      const row = this.installations.get(where.id);
+      if (row === undefined) return null;
+      return { ...row };
+    },
+    create: async ({ data }: { data: Partial<InstallationRow> }): Promise<Pick<InstallationRow, 'id' | 'name'>> => {
+      this.calls.installationCreate += 1;
+      const duplicate = [...this.installations.values()].find(
+        (row) =>
+          row.targetKind === data.targetKind &&
+          row.name === data.name &&
+          row.workspaceId === (data.workspaceId ?? null) &&
+          row.projectId === (data.projectId ?? null) &&
+          row.ownerId === (data.ownerId ?? null),
+      );
+      if (duplicate !== undefined) {
+        throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+      }
+      const row: InstallationRow = {
+        id: data.id ?? randomUUID(),
+        targetKind: data.targetKind ?? 'workspace',
+        workspaceId: data.workspaceId ?? null,
+        projectId: data.projectId ?? null,
+        ownerId: data.ownerId ?? null,
+        name: data.name ?? '',
+        enabled: data.enabled ?? false,
+        activeVersionId: data.activeVersionId ?? null,
+        activatedAt: data.activatedAt ?? null,
+        taskRoles: data.taskRoles ?? [],
+        createdBy: data.createdBy ?? null,
+      };
+      this.installations.set(row.id, row);
+      return { id: row.id, name: row.name };
+    },
+    count: async ({ where }: { where: Record<string, unknown> }): Promise<number> => {
+      let count = 0;
+      for (const row of this.installations.values()) {
+        if (matchesWhere(row as unknown as Record<string, unknown>, where)) count += 1;
+      }
+      return count;
+    },
+  };
+
+  readonly skillPackageVersion = {
+    findUnique: async ({
+      where,
+    }: {
+      where: { id: string };
+    }): Promise<Pick<VersionRow, 'id' | 'installationId' | 'digest' | 'manifest'> | null> => {
+      const row = this.versions.get(where.id);
+      if (row === undefined) return null;
+      return { id: row.id, installationId: row.installationId, digest: row.digest, manifest: row.manifest };
+    },
+    deleteMany: async ({ where }: { where: Record<string, unknown> }): Promise<{ count: number }> => {
+      this.calls.versionDeleteMany += 1;
+      let count = 0;
+      for (const [id, row] of [...this.versions]) {
+        if (!matchesWhere(row as unknown as Record<string, unknown>, where)) continue;
+        this.versions.delete(id);
+        count += 1;
+      }
+      return { count };
+    },
+  };
+
+  readonly skillActivationEvent = {
+    count: async ({ where }: { where: Record<string, unknown> }): Promise<number> => {
+      let count = 0;
+      for (const row of this.activationEvents.values()) {
+        if (matchesWhere(row as unknown as Record<string, unknown>, where)) count += 1;
+      }
+      return count;
+    },
+  };
+}
+
+interface StoredVersion {
+  versionId: string | null;
+  bytes: Uint8Array;
+  contentType: string;
+}
+
+class FakeBucket {
+  versioned = true;
+  private nextVersion = 0;
+  private readonly objects = new Map<string, StoredVersion[]>();
+  readonly presigns: Array<{ key: string; contentType: string; expiresInSeconds: number; contentLength?: number }> = [];
+  counts = { heads: 0, gets: 0, puts: 0 };
+  readonly purges: string[] = [];
+
+  private versionId(): string | null {
+    if (!this.versioned) return null;
+    this.nextVersion += 1;
+    return `bucket-v${this.nextVersion}`;
+  }
+
+  async presignPut(
+    key: string,
+    contentType: string,
+    expiresInSeconds = 900,
+    opts: { contentLength?: number } = {},
+  ): Promise<string> {
+    this.presigns.push({ key, contentType, expiresInSeconds, contentLength: opts.contentLength });
+    return `https://bucket.test/${key}?sig=test`;
+  }
+
+  async putObjectBytesVersioned(key: string, bytes: Uint8Array, contentType: string): Promise<string | null> {
+    this.counts.puts += 1;
+    const versionId = this.versionId();
+    const list = this.objects.get(key) ?? [];
+    list.push({ versionId, bytes: Uint8Array.from(bytes), contentType });
+    this.objects.set(key, list);
+    return versionId;
+  }
+
+  async headObject(key: string): Promise<{ contentLength: number; versionId: string | null; contentType: string | null } | null> {
+    this.counts.heads += 1;
+    const list = this.objects.get(key);
+    const latest = list?.[list.length - 1];
+    if (latest === undefined) return null;
+    return { contentLength: latest.bytes.length, versionId: latest.versionId, contentType: latest.contentType };
+  }
+
+  async getObjectBytes(key: string, versionId?: string | null): Promise<Uint8Array> {
+    this.counts.gets += 1;
+    const list = this.objects.get(key);
+    if (list === undefined || list.length === 0) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
+    if (versionId === undefined || versionId === null) {
+      const latest = list[list.length - 1];
+      if (latest === undefined) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
+      return Uint8Array.from(latest.bytes);
+    }
+    const found = list.find((item) => item.versionId === versionId);
+    if (found === undefined) throw Object.assign(new Error('NoSuchVersion'), { name: 'NoSuchVersion' });
+    return Uint8Array.from(found.bytes);
+  }
+
+  async purgePrefix(prefix: string): Promise<void> {
+    this.purges.push(prefix);
+    for (const key of [...this.objects.keys()]) {
+      if (key.startsWith(prefix)) this.objects.delete(key);
+    }
+  }
+
+  keys(): string[] {
+    return [...this.objects.keys()].sort();
+  }
+
+  versionsOf(key: string): StoredVersion[] {
+    return [...(this.objects.get(key) ?? [])];
+  }
+
+  resetCounts(): void {
+    this.counts = { heads: 0, gets: 0, puts: 0 };
+  }
+}
+
+class FakeSkillStorage {
+  readonly calls: Array<{
+    workspaceId: string;
+    installationId: string;
+    manifest: readonly SkillFileDescriptor[];
+    provenance: unknown;
+    bytesByPath: ReadonlyMap<string, Uint8Array>;
+  }> = [];
+  nextVersionId: string | null = null;
+  private seq = 0;
+
+  constructor(
+    private readonly db: FakePrisma,
+    private readonly bucket: FakeBucket,
+  ) {}
+
+  async storeVersion(input: {
+    workspaceId: string;
+    installationId: string;
+    manifest: readonly SkillFileDescriptor[];
+    provenance: unknown;
+    bytesByPath: ReadonlyMap<string, Uint8Array>;
+  }): Promise<{ id: string; installationId: string; digest: string; manifest: unknown; provenance: unknown; createdAt: Date }> {
+    this.calls.push(input);
+    const digest = skillTreeDigest(input.manifest);
+    const existing = [...this.db.versions.values()].find(
+      (row) => row.installationId === input.installationId && row.digest === digest,
+    );
+    if (existing !== undefined) {
+      return {
+        id: existing.id,
+        installationId: existing.installationId,
+        digest: existing.digest,
+        manifest: existing.manifest,
+        provenance: existing.provenance,
+        createdAt: new Date(),
+      };
+    }
+    this.seq += 1;
+    const id = this.nextVersionId ?? `version-${this.seq}`;
+    const row: VersionRow = {
+      id,
+      installationId: input.installationId,
+      digest,
+      manifest: input.manifest,
+      provenance: input.provenance,
+      objectPointers: { entries: [] },
+    };
+    this.db.versions.set(id, row);
+    // Mirror the real writer's bytes under the fresh version prefix so the
+    // prefix exists should a lost-claim cleanup purge it.
+    for (const descriptor of input.manifest) {
+      const bytes = input.bytesByPath.get(descriptor.path);
+      if (bytes !== undefined) {
+        await this.bucket.putObjectBytesVersioned(
+          skillObjectKey(skillVersionPrefix(input.workspaceId, input.installationId, id), descriptor.path),
+          bytes,
+          descriptor.mediaType,
+        );
+      }
+    }
+    return {
+      id: row.id,
+      installationId: row.installationId,
+      digest: row.digest,
+      manifest: row.manifest,
+      provenance: row.provenance,
+      createdAt: new Date(),
+    };
+  }
+}
+
+interface PolicyScript {
+  decide: (
+    principal: Principal,
+    action: string,
+    target: SkillTarget,
+    context: { workspaceId: string },
+  ) => Promise<{ allowed: boolean; reason: string }>;
+  calls: Array<{ action: string; target: SkillTarget; context: { workspaceId: string } }>;
+}
+
+function policyAlways(decision: { allowed: boolean; reason: string } = { allowed: true, reason: 'allowed' }): PolicyScript {
+  const calls: PolicyScript['calls'] = [];
+  return {
+    calls,
+    decide: async (_principal, action, target, context) => {
+      calls.push({ action, target, context });
+      return decision;
+    },
+  };
+}
+
+function policyByAction(decisions: Record<string, { allowed: boolean; reason: string }>): PolicyScript {
+  const calls: PolicyScript['calls'] = [];
+  return {
+    calls,
+    decide: async (_principal, action, target, context) => {
+      calls.push({ action, target, context });
+      return decisions[action] ?? { allowed: true, reason: 'allowed' };
+    },
+  };
+}
+
+interface Rig {
+  db: FakePrisma;
+  bucket: FakeBucket;
+  skillStorage: FakeSkillStorage;
+  service: SkillImportsService;
+}
+
+function rig(policy: PolicyScript | null = null): Rig {
+  const db = new FakePrisma();
+  const bucket = new FakeBucket();
+  const skillStorage = new FakeSkillStorage(db, bucket);
+  const service = new SkillImportsService(
+    db as unknown as PrismaService,
+    bucket as unknown as StorageService,
+    (policy ?? policyAlways()) as unknown as SkillPolicyService,
+    skillStorage as unknown as SkillStorageService,
+  );
+  return { db, bucket, skillStorage, service };
+}
+
+/** Error payload a Nest HttpException carries (statusCode already on the exception). */
+function payloadOf(error: unknown): { status: number; message: string; reason?: string; packageCode?: string } {
+  const status = (error as { getStatus?: () => number }).getStatus?.() ?? 0;
+  const body = (error as { getResponse?: () => unknown }).getResponse?.() ?? error;
+  const record = (typeof body === 'object' && body !== null ? body : { message: String(body) }) as {
+    message?: unknown;
+    reason?: unknown;
+    packageCode?: unknown;
+  };
+  const payload: { status: number; message: string; reason?: string; packageCode?: string } = {
+    status,
+    message: typeof record.message === 'string' ? record.message : String(record.message),
+  };
+  if (typeof record.reason === 'string') payload.reason = record.reason;
+  if (typeof record.packageCode === 'string') payload.packageCode = record.packageCode;
+  return payload;
+}
+
+async function rejection(run: () => Promise<unknown>): Promise<ReturnType<typeof payloadOf>> {
+  try {
+    await run();
+  } catch (error) {
+    return payloadOf(error);
+  }
+  throw new Error('expected the call to be refused, but it resolved');
+}
+
+function baseRequest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    workspaceId: WORKSPACE,
+    target: { kind: 'workspace' },
+    taskRoles: ['documentation'],
+    form: 'text',
+    text: '---\nname: release-notes\ndescription: Draft release notes.\n---\n# Notes\n',
+    ...overrides,
+  };
+}
+
+/** A request whose form is not `text`: the paste field is removed (its presence is refused on file forms). */
+function filesRequest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const request = baseRequest({ form: 'folder', ...overrides });
+  delete request.text;
+  return request;
+}
+
+function seedJob(db: FakePrisma, overrides: Partial<JobRow> = {}): JobRow {
+  const now = new Date();
+  const row: JobRow = {
+    id: randomUUID(),
+    targetKind: 'workspace',
+    workspaceId: WORKSPACE,
+    projectId: null,
+    ownerId: null,
+    installationId: null,
+    stagedVersionId: null,
+    sourceKind: 'manual',
+    sourceLocator: null,
+    sourceRevision: null,
+    status: 'pending-upload',
+    errorCode: null,
+    manualImport: {
+      form: 'folder',
+      taskRoles: ['documentation'],
+      files: twoFilePackage().files,
+    },
+    createdBy: PRINCIPAL.userId,
+    expiresAt: new Date(now.getTime() + 60_000),
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+  db.jobs.set(row.id, row);
+  return row;
+}
+
+/** Stage the two-file package's bytes under a job's staging prefix (either all or a named subset). */
+async function stagePackageBytes(bucket: FakeBucket, jobId: string, only?: readonly string[]): Promise<void> {
+  const prefix = skillStagingPrefix(WORKSPACE, jobId);
+  const pkg = twoFilePackage();
+  for (const file of pkg.files) {
+    if (only !== undefined && !only.includes(file.path)) continue;
+    await bucket.putObjectBytesVersioned(
+      skillObjectKey(prefix, file.path),
+      pkg.bytes.get(file.path) ?? new Uint8Array(),
+      'text/markdown',
+    );
+  }
+  bucket.resetCounts();
+}
+
+const sortedDescriptors = (files: readonly SkillFileDescriptor[]): SkillFileDescriptor[] =>
+  [...files].sort((a, b) => Buffer.compare(Buffer.from(a.path, 'utf8'), Buffer.from(b.path, 'utf8')));
+
+/** A valid archive (zip) carrying the given entries with their Unix mode bits. */
+function zipOf(entries: Record<string, { bytes: Uint8Array; mode?: number }>): Uint8Array {
+  const zippable: Record<string, [Uint8Array, { os: number; attrs: number }]> = {};
+  for (const [path, entry] of Object.entries(entries)) {
+    zippable[path] = [entry.bytes, { os: 3, attrs: (entry.mode ?? 0o100644) << 16 }];
+  }
+  return zipSync(zippable);
+}
+
+// ---------------------------------------------------------------------------
+// Contracts constants
+// ---------------------------------------------------------------------------
+
+describe('manual skill import contracts', () => {
+  it('pins the paste ceiling to the parser ceiling and the reservation TTL to 900 s', () => {
+    expect(SKILL_MANUAL_TEXT_MAX_BYTES).toBe(262_144);
+    expect(SKILL_MANUAL_TEXT_MAX_BYTES).toBe(SKILL_MD_MAX_BYTES);
+    expect(SKILL_MANUAL_IMPORT_TTL_SECONDS).toBe(900);
+    expect(SKILL_MANUAL_IMPORT_FORMS).toEqual(['text', 'file', 'folder', 'zip']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// DTO structural validation (class-validator shape)
+// ---------------------------------------------------------------------------
+
+describe('ReserveManualSkillImportDto', () => {
+  it('accepts a well-formed body and refuses a bad uuid, form or field type', async () => {
+    const valid = plainToInstance(ReserveManualSkillImportDto, baseRequest());
+    expect(await validate(valid)).toEqual([]);
+
+    const bad = plainToInstance(ReserveManualSkillImportDto, {
+      workspaceId: 'not-a-uuid',
+      target: { kind: 'workspace' },
+      taskRoles: ['documentation'],
+      form: 'tar',
+      files: 'not-an-array',
+    });
+    const properties = (await validate(bad)).map((error) => error.property).sort();
+    expect(properties).toEqual(['files', 'form', 'workspaceId']);
+
+    const badEntries = plainToInstance(ReserveManualSkillImportDto, {
+      workspaceId: WORKSPACE,
+      target: { kind: 'workspace' },
+      taskRoles: ['documentation', 7],
+      form: 'folder',
+      files: ['not-an-object'],
+    });
+    expect((await validate(badEntries)).map((error) => error.property).sort()).toEqual(['files', 'taskRoles']);
+
+    const finalize = plainToInstance(FinalizeSkillImportDto, { workspaceId: 'nope' });
+    expect((await validate(finalize)).map((error) => error.property)).toEqual(['workspaceId']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Request validation matrix (service-level, localized keys + stable reasons)
+// ---------------------------------------------------------------------------
+
+describe('reserveManualImport request validation', () => {
+  it('refuses a non-object body and unknown top-level keys with invalidRequest', async () => {
+    for (const body of [null, [], 'x', 42]) {
+      const refused = await rejection(() => rig().service.reserveManualImport(PRINCIPAL, body));
+      expect(refused).toEqual({ status: 400, message: 'error.skill.import.invalidRequest', reason: 'body-not-object' });
+    }
+    const refused = await rejection(() =>
+      rig().service.reserveManualImport(PRINCIPAL, baseRequest({ installationId: randomUUID() })),
+    );
+    expect(refused).toEqual({ status: 400, message: 'error.skill.import.invalidRequest', reason: 'unknown-key:installationId' });
+  });
+
+  it('refuses a missing or malformed workspaceId', async () => {
+    for (const workspaceId of [undefined, '', 'workspace-1', 42]) {
+      const request = baseRequest();
+      request.workspaceId = workspaceId;
+      const refused = await rejection(() => rig().service.reserveManualImport(PRINCIPAL, request));
+      expect(refused).toEqual({ status: 400, message: 'error.skill.import.invalidRequest', reason: 'workspaceId-invalid' });
+    }
+  });
+
+  it('validates the target through validateSkillTargetInput and never accepts a server-derived id', async () => {
+    const cases: Array<[unknown, string]> = [
+      [undefined, 'target-not-object'],
+      [[], 'target-not-object'],
+      ['workspace', 'target-not-object'],
+      [{ kind: 'built-in' }, 'target-kind'],
+      [{ kind: 'Workspace' }, 'target-kind'],
+      [{ kind: 'workspace', workspaceId: WORKSPACE }, 'target-unknown-key:workspaceId'],
+      [{ kind: 'personal', ownerId: PRINCIPAL.userId }, 'target-unknown-key:ownerId'],
+      [{ kind: 'project', projectId: PROJECT, workspaceId: WORKSPACE }, 'target-unknown-key:workspaceId'],
+      [{ kind: 'project' }, 'target-scope'],
+      [{ kind: 'project', projectId: '  ' }, 'target-scope'],
+      [{ kind: 'workspace', extra: true }, 'target-unknown-key:extra'],
+    ];
+    for (const [target, reason] of cases) {
+      const refused = await rejection(() => rig().service.reserveManualImport(PRINCIPAL, baseRequest({ target })));
+      expect(refused, JSON.stringify(target)).toEqual({
+        status: 400,
+        message: 'error.skill.import.invalidTarget',
+        reason,
+      });
+    }
+  });
+
+  it('normalizes task roles and refuses empty, unknown, wildcard and non-string entries', async () => {
+    const cases: Array<[unknown, string]> = [
+      [undefined, 'not-an-array'],
+      ['documentation', 'not-an-array'],
+      [[], 'roles-empty'],
+      [['*'], 'role-wildcard'],
+      [['all'], 'role-wildcard'],
+      [['reviewer'], 'role-unknown:reviewer'],
+      [[7], 'role-not-string'],
+      [['documentation', 'nope'], 'role-unknown:nope'],
+    ];
+    for (const [taskRoles, reason] of cases) {
+      const refused = await rejection(() => rig().service.reserveManualImport(PRINCIPAL, baseRequest({ taskRoles })));
+      expect(refused, JSON.stringify(taskRoles)).toEqual({
+        status: 400,
+        message: 'error.skill.import.invalidTaskRoles',
+        reason,
+      });
+    }
+
+    const { db, service } = rig();
+    await service.reserveManualImport(
+      PRINCIPAL,
+      baseRequest({ taskRoles: ['handoff-ui', 'documentation', 'handoff-ui', 'handoff-backend'] }),
+    );
+    const row = [...db.jobs.values()][0]!;
+    expect((row.manualImport as { taskRoles: string[] }).taskRoles).toEqual(['documentation', 'handoff-backend', 'handoff-ui']);
+  });
+
+  it('refuses an unknown or missing form', async () => {
+    for (const form of [undefined, 'tar', 3, 'TEXT']) {
+      const request = baseRequest();
+      request.form = form;
+      const refused = await rejection(() => rig().service.reserveManualImport(PRINCIPAL, request));
+      expect(refused).toEqual({ status: 400, message: 'error.skill.import.invalidRequest', reason: 'form-invalid' });
+    }
+  });
+
+  it('validates the text form: required non-empty string, no files, exact byte ceiling', async () => {
+    const cases: Record<string, unknown>[] = [
+      { text: undefined },
+      { text: '' },
+      { text: 42 },
+      { files: [] },
+      { files: [{ path: 'SKILL.md', sizeBytes: 1 }] },
+    ];
+    for (const overrides of cases) {
+      const request = baseRequest(overrides);
+      if ('text' in overrides && overrides.text === undefined) delete request.text;
+      const refused = await rejection(() => rig().service.reserveManualImport(PRINCIPAL, request));
+      expect(refused, JSON.stringify(overrides)).toEqual({
+        status: 400,
+        message: 'error.skill.import.invalidRequest',
+        reason: overrides.files !== undefined ? 'files-not-allowed' : 'text-required',
+      });
+    }
+
+    const oversized = await rejection(() =>
+      rig().service.reserveManualImport(PRINCIPAL, baseRequest({ text: 'a'.repeat(SKILL_MANUAL_TEXT_MAX_BYTES + 1) })),
+    );
+    expect(oversized).toEqual({
+      status: 400,
+      message: 'error.skill.import.textTooLarge',
+      reason: 'text-too-large',
+    });
+
+    // Multi-byte text under the character count but over the byte ceiling is refused too.
+    const multibyteOversized = await rejection(() =>
+      rig().service.reserveManualImport(
+        PRINCIPAL,
+        baseRequest({ text: '\u00e9'.repeat(SKILL_MANUAL_TEXT_MAX_BYTES / 2 + 1) }),
+      ),
+    );
+    expect(multibyteOversized).toEqual({
+      status: 400,
+      message: 'error.skill.import.textTooLarge',
+      reason: 'text-too-large',
+    });
+
+    // Exact UTF-8 ceiling passes: 2 bytes per 'é'.
+    const atCap = '\u00e9'.repeat(SKILL_MANUAL_TEXT_MAX_BYTES / 2);
+    const { db, service } = rig();
+    await service.reserveManualImport(PRINCIPAL, baseRequest({ text: atCap }));
+    expect(db.jobs.size).toBe(1);
+  });
+
+  it('refuses text on file/folder/zip forms and a missing or empty files array', async () => {
+    for (const form of ['file', 'folder', 'zip']) {
+      const refused = await rejection(() =>
+        rig().service.reserveManualImport(PRINCIPAL, baseRequest({ form })),
+      );
+      expect(refused, form).toEqual({
+        status: 400,
+        message: 'error.skill.import.invalidRequest',
+        reason: 'text-not-allowed',
+      });
+
+      for (const files of [undefined, [], 'SKILL.md']) {
+        const request: Record<string, unknown> = filesRequest({ form });
+        if (files !== undefined) request.files = files;
+        const missing = await rejection(() => rig().service.reserveManualImport(PRINCIPAL, request));
+        expect(missing, `${form}:${JSON.stringify(files)}`).toEqual({
+          status: 400,
+          message: 'error.skill.import.invalidRequest',
+          reason: 'files-required',
+        });
+      }
+    }
+  });
+
+  it('enforces the declared file count per form', async () => {
+    const two = [
+      { path: 'SKILL.md', sizeBytes: 1 },
+      { path: 'LICENSE', sizeBytes: 1 },
+    ];
+    for (const form of ['file', 'zip']) {
+      const refused = await rejection(() =>
+        rig().service.reserveManualImport(PRINCIPAL, filesRequest({ form, files: two })),
+      );
+      expect(refused, form).toEqual({
+        status: 400,
+        message: 'error.skill.import.invalidRequest',
+        reason: 'file-count',
+      });
+    }
+
+    const many = Array.from({ length: SKILL_TREE_MAX_FILES + 1 }, (_, index) => ({
+      path: index === 0 ? 'SKILL.md' : `files/${index}.md`,
+      sizeBytes: 1,
+    }));
+    const refusedMany = await rejection(() =>
+      rig().service.reserveManualImport(PRINCIPAL, filesRequest({ form: 'folder', files: many })),
+    );
+    expect(refusedMany).toEqual({
+      status: 400,
+      message: 'error.skill.import.invalidRequest',
+      reason: 'too-many-files',
+    });
+  });
+
+  it('accepts the exact declared count, per-file, total and archive byte ceilings', async () => {
+    const atCount = Array.from({ length: SKILL_TREE_MAX_FILES }, (_, index) => ({
+      path: index === 0 ? 'SKILL.md' : `files/${index}.md`,
+      sizeBytes: 1,
+    }));
+    const countRig = rig();
+    await countRig.service.reserveManualImport(PRINCIPAL, filesRequest({ form: 'folder', files: atCount }));
+    expect(countRig.db.jobs.size).toBe(1);
+
+    const atFileCap = rig();
+    await atFileCap.service.reserveManualImport(
+      PRINCIPAL,
+      filesRequest({ form: 'file', files: [{ path: 'SKILL.md', sizeBytes: SKILL_TREE_MAX_FILE_BYTES }] }),
+    );
+    expect(atFileCap.db.jobs.size).toBe(1);
+
+    const chunk = SKILL_TREE_MAX_FILE_BYTES;
+    const atTotal = Array.from({ length: SKILL_TREE_MAX_TOTAL_BYTES / chunk }, (_, index) => ({
+      path: index === 0 ? 'SKILL.md' : `chunk-${index}.bin`,
+      sizeBytes: chunk,
+    }));
+    const totalRig = rig();
+    await totalRig.service.reserveManualImport(PRINCIPAL, filesRequest({ form: 'folder', files: atTotal }));
+    expect(totalRig.db.jobs.size).toBe(1);
+
+    const zipRig = rig();
+    await zipRig.service.reserveManualImport(
+      PRINCIPAL,
+      filesRequest({ form: 'zip', files: [{ path: 'skill.zip', sizeBytes: SKILL_ZIP_MAX_ARCHIVE_BYTES }] }),
+    );
+    expect(zipRig.db.jobs.size).toBe(1);
+  });
+
+  it('validates every declared file strictly: shape, manifest path, duplicates and byte caps', async () => {
+    const oneFile = (entry: unknown): Record<string, unknown> =>
+      filesRequest({ form: 'folder', files: [entry] });
+
+    const shapeCases: Array<[unknown, string]> = [
+      ['SKILL.md', 'file-not-object'],
+      [[], 'file-not-object'],
+      [{ path: 'SKILL.md' }, 'file-fields'],
+      [{ path: 'SKILL.md', sizeBytes: 1, mode: 0o755 }, 'file-unknown-key:mode'],
+      [{ path: 'SKILL.md', sizeBytes: 1, executable: true }, 'file-unknown-key:executable'],
+      [{ sizeBytes: 1 }, 'file-fields'],
+      [{ path: 'SKILL.md', sizeBytes: 1, extra: 1 }, 'file-unknown-key:extra'],
+    ];
+    for (const [entry, reason] of shapeCases) {
+      const refused = await rejection(() => rig().service.reserveManualImport(PRINCIPAL, oneFile(entry)));
+      expect(refused, JSON.stringify(entry)).toEqual({
+        status: 400,
+        message: 'error.skill.import.invalidRequest',
+        reason,
+      });
+    }
+
+    const pathCases = ['', '/abs/SKILL.md', '../SKILL.md', 'a\\\\b', 'a//b', 'dir/', 'a:b', 'a/./b', 'e\u0301/SKILL.md', `${'a'.repeat(256)}`];
+    for (const path of pathCases) {
+      const refused = await rejection(() =>
+        rig().service.reserveManualImport(PRINCIPAL, oneFile({ path, sizeBytes: 1 })),
+      );
+      expect(refused, path).toEqual({
+        status: 400,
+        message: 'error.skill.import.invalidRequest',
+        reason: 'path-invalid',
+      });
+    }
+
+    const duplicate = await rejection(() =>
+      rig().service.reserveManualImport(
+        PRINCIPAL,
+        filesRequest({
+          form: 'folder',
+          files: [
+            { path: 'SKILL.md', sizeBytes: 1 },
+            { path: 'SKILL.md', sizeBytes: 2 },
+          ],
+        }),
+      ),
+    );
+    expect(duplicate).toEqual({
+      status: 400,
+      message: 'error.skill.import.invalidRequest',
+      reason: 'duplicate-path:SKILL.md',
+    });
+
+    for (const sizeBytes of [-1, 1.5, '3', null, 2 ** 53]) {
+      const refused = await rejection(() =>
+        rig().service.reserveManualImport(PRINCIPAL, oneFile({ path: 'SKILL.md', sizeBytes })),
+      );
+      expect(refused, String(sizeBytes)).toEqual({
+        status: 400,
+        message: 'error.skill.import.invalidRequest',
+        reason: 'size-invalid',
+      });
+    }
+
+    const fileTooLarge = await rejection(() =>
+      rig().service.reserveManualImport(
+        PRINCIPAL,
+        oneFile({ path: 'SKILL.md', sizeBytes: SKILL_TREE_MAX_FILE_BYTES + 1 }),
+      ),
+    );
+    expect(fileTooLarge).toEqual({
+      status: 400,
+      message: 'error.skill.import.invalidRequest',
+      reason: 'file-too-large:SKILL.md',
+    });
+
+    const chunk = SKILL_TREE_MAX_FILE_BYTES;
+    const overTotal = Array.from({ length: Math.ceil(SKILL_TREE_MAX_TOTAL_BYTES / chunk) + 1 }, (_, index) => ({
+      path: index === 0 ? 'SKILL.md' : `chunk-${index}.bin`,
+      sizeBytes: chunk,
+    }));
+    const totalRefusal = await rejection(() =>
+      rig().service.reserveManualImport(PRINCIPAL, filesRequest({ form: 'folder', files: overTotal })),
+    );
+    expect(totalRefusal).toEqual({
+      status: 400,
+      message: 'error.skill.import.invalidRequest',
+      reason: 'total-too-large',
+    });
+  });
+
+  it('validates the zip form: exactly one .zip entry within the archive ceiling', async () => {
+    const notZip = await rejection(() =>
+      rig().service.reserveManualImport(
+        PRINCIPAL,
+        filesRequest({ form: 'zip', files: [{ path: 'SKILL.md', sizeBytes: 10 }] }),
+      ),
+    );
+    expect(notZip).toEqual({
+      status: 400,
+      message: 'error.skill.import.invalidRequest',
+      reason: 'zip-path',
+    });
+
+    const tooLarge = await rejection(() =>
+      rig().service.reserveManualImport(
+        PRINCIPAL,
+        filesRequest({ form: 'zip', files: [{ path: 'skill.zip', sizeBytes: SKILL_ZIP_MAX_ARCHIVE_BYTES + 1 }] }),
+      ),
+    );
+    expect(tooLarge).toEqual({
+      status: 400,
+      message: 'error.skill.import.invalidRequest',
+      reason: 'archive-too-large',
+    });
+
+    // The archive cap is the zip entry's own limit, above the 2 MiB file cap.
+    const { bucket, service } = rig();
+    const response = await service.reserveManualImport(
+      PRINCIPAL,
+      filesRequest({ form: 'zip', files: [{ path: 'skill.zip', sizeBytes: SKILL_TREE_MAX_FILE_BYTES + 1 }] }),
+    );
+    expect(response.uploads).toHaveLength(1);
+    expect(bucket.presigns[0]?.contentType).toBe('application/octet-stream');
+  });
+
+  it('applies the package root rule to file/folder declarations with the validator vocabulary', async () => {
+    const cases: Array<[string[], { code: string; reason: string }]> = [
+      [['README.md'], { code: 'missing-skill-md', reason: 'skill-md-missing' }],
+      [['a/b/SKILL.md'], { code: 'missing-skill-md', reason: 'skill-md-missing' }],
+      [
+        ['SKILL.md', 'nested/SKILL.md'],
+        { code: 'duplicate-skill-md', reason: 'skill-md-duplicate:nested/SKILL.md' },
+      ],
+      [
+        ['a/SKILL.md', 'b/SKILL.md'],
+        { code: 'duplicate-skill-md', reason: 'skill-md-duplicate:b/SKILL.md' },
+      ],
+      [
+        ['pkg/SKILL.md', 'other/x.md'],
+        { code: 'invalid-manifest', reason: 'ambiguous-root' },
+      ],
+    ];
+    for (const [paths, expected] of cases) {
+      const refused = await rejection(() =>
+        rig().service.reserveManualImport(
+          PRINCIPAL,
+          filesRequest({ form: 'folder', files: paths.map((path) => ({ path, sizeBytes: 1 })) }),
+        ),
+      );
+      expect(refused, paths.join(',')).toEqual({
+        status: 400,
+        message: 'error.skill.import.invalidPackage',
+        reason: expected.reason,
+        packageCode: expected.code,
+      });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Root rule shared with #1907 (table-tested against decodeSkillZip)
+// ---------------------------------------------------------------------------
+
+describe('resolveSkillPackageRoot', () => {
+  const table: Array<{
+    paths: string[];
+    resolution:
+      | { ok: true; folderName: string | null; paths: string[] }
+      | { ok: false; code: string; reason: string };
+  }> = [
+    {
+      paths: ['SKILL.md', 'LICENSE'],
+      resolution: { ok: true, folderName: null, paths: ['SKILL.md', 'LICENSE'] },
+    },
+    {
+      paths: ['pkg/SKILL.md', 'pkg/LICENSE', 'pkg/references/a.md'],
+      resolution: { ok: true, folderName: 'pkg', paths: ['SKILL.md', 'LICENSE', 'references/a.md'] },
+    },
+    {
+      paths: ['pkg/SKILL.md'],
+      resolution: { ok: true, folderName: 'pkg', paths: ['SKILL.md'] },
+    },
+    { paths: ['README.md'], resolution: { ok: false, code: 'missing-skill-md', reason: 'skill-md-missing' } },
+    { paths: ['a/b/SKILL.md'], resolution: { ok: false, code: 'missing-skill-md', reason: 'skill-md-missing' } },
+    {
+      paths: ['SKILL.md', 'x/SKILL.md'],
+      resolution: { ok: false, code: 'duplicate-skill-md', reason: 'skill-md-duplicate:x/SKILL.md' },
+    },
+    {
+      paths: ['a/SKILL.md', 'b/SKILL.md'],
+      resolution: { ok: false, code: 'duplicate-skill-md', reason: 'skill-md-duplicate:b/SKILL.md' },
+    },
+    {
+      paths: ['pkg/SKILL.md', 'other/x.md'],
+      resolution: { ok: false, code: 'invalid-manifest', reason: 'ambiguous-root' },
+    },
+  ];
+
+  it.each(table)('resolves $paths.paths the way decodeSkillZip does', (entry) => {
+    expect(resolveSkillPackageRoot(entry.paths)).toEqual(entry.resolution);
+    const zip = zipOf(
+      Object.fromEntries(entry.paths.map((path) => [path, { bytes: path.endsWith('SKILL.md') ? SKILL_MD : utf8('x') }])),
+    );
+    const decoded = decodeSkillZip(zip);
+    if (entry.resolution.ok) {
+      expect(decoded.ok).toBe(true);
+      if (decoded.ok) {
+        expect(decoded.package.folderName).toBe(entry.resolution.folderName);
+        expect(decoded.package.entries.map((item) => item.path).sort()).toEqual([...entry.resolution.paths].sort());
+      }
+    } else {
+      expect(decoded.ok).toBe(false);
+      if (!decoded.ok) {
+        expect({ code: decoded.code, reason: decoded.reason }).toEqual({
+          code: entry.resolution.code,
+          reason: entry.resolution.reason,
+        });
+      }
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Reserve: policy, job shape, presigned targets and text storage
+// ---------------------------------------------------------------------------
+
+describe('reserveManualImport', () => {
+  it('answers a denied manage action with 403 when discover is allowed and 404 when it is hidden', async () => {
+    const visible = rig(policyByAction({ manage: { allowed: false, reason: 'not-admin' }, discover: { allowed: true, reason: 'allowed' } }));
+    const forbidden = await rejection(() => visible.service.reserveManualImport(PRINCIPAL, baseRequest()));
+    expect(forbidden).toEqual({ status: 403, message: 'error.skill.import.manageRequired' });
+    expect(visible.db.calls.jobCreate).toBe(0);
+    expect(visible.bucket.presigns).toEqual([]);
+    expect(visible.bucket.counts.puts).toBe(0);
+
+    const hidden = rig(policyByAction({ manage: { allowed: false, reason: 'project-hidden' }, discover: { allowed: false, reason: 'project-hidden' } }));
+    const missing = await rejection(() => hidden.service.reserveManualImport(PRINCIPAL, baseRequest()));
+    expect(missing).toEqual({ status: 404, message: 'error.skill.import.notFound' });
+    expect(hidden.db.calls.jobCreate).toBe(0);
+    expect(hidden.bucket.presigns).toEqual([]);
+    expect(hidden.bucket.counts.puts).toBe(0);
+  });
+
+  it('asks the policy for manage at the server-resolved target and creates the pending handle', async () => {
+    const workspacePolicy = policyAlways();
+    const workspaceRig = rig(workspacePolicy);
+    const before = Date.now();
+    const reserved = await workspaceRig.service.reserveManualImport(PRINCIPAL, baseRequest());
+    const after = Date.now();
+
+    expect(workspacePolicy.calls).toHaveLength(1);
+    expect(workspacePolicy.calls[0]).toMatchObject({
+      action: 'manage',
+      target: { kind: 'workspace', workspaceId: WORKSPACE },
+      context: { workspaceId: WORKSPACE },
+    });
+    expect(Object.keys(reserved).sort()).toEqual(['expiresAt', 'form', 'importId', 'status', 'target', 'uploads']);
+    expect(reserved).toMatchObject({
+      target: { kind: 'workspace' },
+      form: 'text',
+      status: 'pending-upload',
+      uploads: [],
+    });
+    const expires = Date.parse(reserved.expiresAt);
+    expect(expires).toBeGreaterThanOrEqual(before + 900 * 1000);
+    expect(expires).toBeLessThanOrEqual(after + 900 * 1000);
+
+    const row = workspaceRig.db.jobs.get(reserved.importId)!;
+    expect(row).toMatchObject({
+      targetKind: 'workspace',
+      workspaceId: WORKSPACE,
+      projectId: null,
+      ownerId: null,
+      installationId: null,
+      stagedVersionId: null,
+      sourceKind: 'manual',
+      sourceLocator: null,
+      sourceRevision: null,
+      status: 'pending-upload',
+      errorCode: null,
+      createdBy: PRINCIPAL.userId,
+    });
+    expect(row.expiresAt?.toISOString()).toBe(reserved.expiresAt);
+    const snapshot = row.manualImport as { form: string; taskRoles: string[]; files: Array<Record<string, unknown>> };
+    expect(snapshot.form).toBe('text');
+    expect(snapshot.taskRoles).toEqual(['documentation']);
+    const textBytes = utf8(baseRequest().text as string);
+    expect(snapshot.files).toEqual([
+      { path: 'SKILL.md', sizeBytes: textBytes.length, versionId: workspaceRig.bucket.versionsOf(skillObjectKey(skillStagingPrefix(WORKSPACE, reserved.importId), 'SKILL.md'))[0]?.versionId },
+    ]);
+    expect(workspaceRig.bucket.counts.puts).toBe(1);
+    expect(workspaceRig.bucket.keys()).toEqual([skillObjectKey(skillStagingPrefix(WORKSPACE, reserved.importId), 'SKILL.md')]);
+    expect(JSON.stringify(reserved)).not.toMatch(/skills\/staging|workspaces\/|objectPointers|manualImport/);
+  });
+
+  it('derives the project target and the personal owner on the server, echoing only the input target', async () => {
+    const projectPolicy = policyAlways();
+    const project = rig(projectPolicy);
+    const projectResponse = await project.service.reserveManualImport(
+      PRINCIPAL,
+      baseRequest({ target: { kind: 'project', projectId: PROJECT } }),
+    );
+    expect(projectResponse.target).toEqual({ kind: 'project', projectId: PROJECT });
+    expect(projectPolicy.calls[0]).toMatchObject({
+      action: 'manage',
+      target: { kind: 'project', workspaceId: WORKSPACE, projectId: PROJECT },
+      context: { workspaceId: WORKSPACE },
+    });
+    expect(project.db.jobs.get(projectResponse.importId)).toMatchObject({
+      targetKind: 'project',
+      workspaceId: WORKSPACE,
+      projectId: PROJECT,
+      ownerId: null,
+    });
+
+    const personalPolicy = policyAlways();
+    const personal = rig(personalPolicy);
+    const personalResponse = await personal.service.reserveManualImport(
+      PRINCIPAL,
+      filesRequest({ target: { kind: 'personal' }, form: 'folder', files: [{ path: 'SKILL.md', sizeBytes: SKILL_MD.length }] }),
+    );
+    expect(personalResponse.target).toEqual({ kind: 'personal' });
+    expect(personalPolicy.calls[0]).toMatchObject({
+      action: 'manage',
+      target: { kind: 'personal', workspaceId: WORKSPACE, ownerId: PRINCIPAL.userId },
+    });
+    const row = personal.db.jobs.get(personalResponse.importId)!;
+    expect(row).toMatchObject({ targetKind: 'personal', workspaceId: WORKSPACE, projectId: null, ownerId: PRINCIPAL.userId });
+  });
+
+  it('presigns every declared file under the job staging prefix with the tree media type and declared length', async () => {
+    const { bucket, db, service } = rig();
+    const files = [
+      { path: 'SKILL.md', sizeBytes: 11 },
+      { path: 'references/checklist.md', sizeBytes: 22 },
+      { path: 'assets/badge.png', sizeBytes: 33 },
+      { path: 'LICENSE', sizeBytes: 44 },
+      { path: 'scripts/run.py', sizeBytes: 55 },
+    ];
+    const reserved = await service.reserveManualImport(PRINCIPAL, filesRequest({ form: 'folder', files }));
+
+    expect(reserved.uploads).toHaveLength(files.length);
+    const prefix = skillStagingPrefix(WORKSPACE, reserved.importId);
+    const byPath = new Map(reserved.uploads.map((upload) => [upload.path, upload]));
+    const expectedTypes: Record<string, string> = {
+      'SKILL.md': 'text/markdown',
+      'references/checklist.md': 'text/markdown',
+      'assets/badge.png': 'image/png',
+      LICENSE: 'text/plain',
+      'scripts/run.py': 'text/x-python',
+    };
+    for (const file of files) {
+      const upload = byPath.get(file.path)!;
+      expect(upload.method).toBe('PUT');
+      expect(upload.headers).toEqual({ 'Content-Type': expectedTypes[file.path] });
+      expect(upload.expiresAt).toBe(reserved.expiresAt);
+      expect(upload.url).toContain(skillObjectKey(prefix, file.path));
+    }
+    expect(bucket.presigns).toHaveLength(files.length);
+    for (const presign of bucket.presigns) {
+      expect(presign.expiresInSeconds).toBe(900);
+      expect(presign.key.startsWith(`${prefix}/`)).toBe(true);
+    }
+    expect(bucket.presigns.map((presign) => presign.contentLength)).toEqual(files.map((file) => file.sizeBytes));
+    const snapshot = db.jobs.get(reserved.importId)!.manualImport as { files: Array<Record<string, unknown>> };
+    expect(snapshot.files).toEqual(files);
+    // The only place an object key may appear is inside the presigned URL itself.
+    const withoutUrls = {
+      ...reserved,
+      uploads: reserved.uploads.map((upload) => ({ ...upload, url: 'presigned' })),
+    };
+    expect(JSON.stringify(withoutUrls)).not.toMatch(/skills\/staging|workspaces\//);
+  });
+
+  it('marks the job failed and rethrows when the pasted text cannot be stored', async () => {
+    const { db, bucket, service } = rig();
+    const original = bucket.putObjectBytesVersioned.bind(bucket);
+    bucket.putObjectBytesVersioned = async () => {
+      throw new Error('simulated storage outage');
+    };
+    await expect(service.reserveManualImport(PRINCIPAL, baseRequest())).rejects.toThrow('simulated storage outage');
+    bucket.putObjectBytesVersioned = original;
+    const row = [...db.jobs.values()][0]!;
+    expect(row.status).toBe('failed');
+    expect(row.errorCode).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Finalize: authorization, state machine, staging verification, claim recovery
+// ---------------------------------------------------------------------------
+
+describe('finalizeManualImport', () => {
+  it('answers a missing, foreign, other-workspace, non-manual or malformed handle with one 404 shape', async () => {
+    const { db, service } = rig();
+    const staged = seedJob(db);
+    const missingId = randomUUID();
+
+    const missing = await rejection(() => service.finalizeManualImport(PRINCIPAL, missingId, { workspaceId: WORKSPACE }));
+    expect(missing).toEqual({ status: 404, message: 'error.skill.import.notFound' });
+
+    const cases: Array<[string, () => Promise<unknown>]> = [
+      ['non-uuid', () => service.finalizeManualImport(PRINCIPAL, 'not-a-uuid', { workspaceId: WORKSPACE })],
+      [
+        'other user',
+        () =>
+          service.finalizeManualImport({ ...PRINCIPAL, userId: OTHER_USER }, staged.id, { workspaceId: WORKSPACE }),
+      ],
+      [
+        'other workspace body',
+        () => service.finalizeManualImport(PRINCIPAL, staged.id, { workspaceId: OTHER_WORKSPACE }),
+      ],
+    ];
+    db.jobs.set('manual-null', { ...staged, id: 'manual-null', manualImport: null });
+    db.jobs.set('manual-bad-form', {
+      ...staged,
+      id: 'manual-bad-form',
+      manualImport: { form: 'tar', taskRoles: ['documentation'], files: [{ path: 'SKILL.md', sizeBytes: 1 }] },
+    });
+    db.jobs.set('manual-bad-files', {
+      ...staged,
+      id: 'manual-bad-files',
+      manualImport: { form: 'text', taskRoles: ['documentation'], files: [] },
+    });
+    db.jobs.set('manual-extra-file-key', {
+      ...staged,
+      id: 'manual-extra-file-key',
+      manualImport: {
+        form: 'folder',
+        taskRoles: ['documentation'],
+        files: [{ path: 'SKILL.md', sizeBytes: 1, extra: 1 }],
+      },
+    });
+    db.jobs.set('manual-four-file-keys', {
+      ...staged,
+      id: 'manual-four-file-keys',
+      manualImport: {
+        form: 'folder',
+        taskRoles: ['documentation'],
+        files: [{ path: 'SKILL.md', sizeBytes: 1, versionId: 'v1', extra: 1 }],
+      },
+    });
+
+    // A non-manual source kind (own job so the field, not the creator, is the variable).
+    db.jobs.set('source-job', { ...staged, id: 'source-job', sourceKind: 'github' });
+
+    const named: Array<[string, string]> = [
+      ['non-manual', 'source-job'],
+      ['null snapshot', 'manual-null'],
+      ['bad form', 'manual-bad-form'],
+      ['bad files', 'manual-bad-files'],
+      ['unexpected file key', 'manual-extra-file-key'],
+      ['four file keys', 'manual-four-file-keys'],
+    ];
+    for (const [label, id] of named) {
+      cases.push([label, () => service.finalizeManualImport(PRINCIPAL, id, { workspaceId: WORKSPACE })]);
+    }
+
+    for (const [label, run] of cases) {
+      const refused = await rejection(run);
+      expect(refused, label).toEqual(missing);
+    }
+    expect(db.calls.jobUpdateMany).toBe(0);
+    expect(db.calls.installationCreate).toBe(0);
+    expect(db.versions.size).toBe(0);
+  });
+
+  it('refuses a bad finalize workspaceId locally and re-checks manage authority before touching storage', async () => {
+    const badBodyRig = rig();
+    const invalidBody = await rejection(() =>
+      badBodyRig.service.finalizeManualImport(PRINCIPAL, randomUUID(), { workspaceId: 'bad' }),
+    );
+    expect(invalidBody).toEqual({
+      status: 400,
+      message: 'error.skill.import.invalidRequest',
+      reason: 'workspaceId-invalid',
+    });
+    expect(badBodyRig.db.calls.jobFindFirst).toBe(0);
+    expect(badBodyRig.bucket.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+    expect(badBodyRig.skillStorage.calls).toEqual([]);
+
+    const policy = policyByAction({ manage: { allowed: false, reason: 'not-admin' } });
+    const { db, bucket, service, skillStorage } = rig(policy);
+    const job = seedJob(db);
+    const refused = await rejection(() => service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE }));
+    expect(refused).toEqual({ status: 403, message: 'error.skill.import.manageRequired' });
+    expect(bucket.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+    expect(skillStorage.calls).toEqual([]);
+    expect(db.installations.size).toBe(0);
+    expect(db.versions.size).toBe(0);
+    expect(db.jobs.get(job.id)?.status).toBe('pending-upload');
+  });
+
+  it('refuses an expired handle with 410 and reads no staging object', async () => {
+    const { db, bucket, service, skillStorage } = rig();
+    const job = seedJob(db, { expiresAt: new Date(Date.now() - 1_000) });
+    const refused = await rejection(() => service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE }));
+    expect(refused).toEqual({ status: 410, message: 'error.skill.import.expired' });
+    expect(bucket.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+    expect(skillStorage.calls).toEqual([]);
+    expect(db.installations.size).toBe(0);
+    expect(db.versions.size).toBe(0);
+    expect(db.jobs.get(job.id)?.status).toBe('pending-upload');
+  });
+
+  it('refuses confirmed, failed and cancelled handles with 409 and leaves them untouched', async () => {
+    for (const status of ['confirmed', 'failed', 'cancelled']) {
+      const { db, bucket, service, skillStorage } = rig();
+      const job = seedJob(db, { status });
+      const refused = await rejection(() => service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE }));
+      expect(refused, status).toEqual({ status: 409, message: 'error.skill.import.notPending' });
+      expect(bucket.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+      expect(skillStorage.calls).toEqual([]);
+      expect(db.jobs.get(job.id)?.status).toBe(status);
+    }
+  });
+
+  it('refuses a missing or short upload with 400 and keeps the job pending-upload', async () => {
+    const missingRig = rig();
+    const missingJob = seedJob(missingRig.db);
+    await stagePackageBytes(missingRig.bucket, missingJob.id, ['SKILL.md']);
+    const missing = await rejection(() => missingRig.service.finalizeManualImport(PRINCIPAL, missingJob.id, { workspaceId: WORKSPACE }));
+    expect(missing).toEqual({ status: 400, message: 'error.skill.import.uploadMissing' });
+    expect(missingRig.skillStorage.calls).toEqual([]);
+    expect(missingRig.db.jobs.get(missingJob.id)?.status).toBe('pending-upload');
+    expect(missingRig.db.versions.size).toBe(0);
+    expect(missingRig.db.installations.size).toBe(0);
+
+    const shortRig = rig();
+    const shortJob = seedJob(shortRig.db);
+    const shortPrefix = skillStagingPrefix(WORKSPACE, shortJob.id);
+    await shortRig.bucket.putObjectBytesVersioned(skillObjectKey(shortPrefix, 'SKILL.md'), SKILL_MD, 'text/markdown');
+    await shortRig.bucket.putObjectBytesVersioned(
+      skillObjectKey(shortPrefix, 'references/checklist.md'),
+      REFERENCE_MD.slice(0, 3),
+      'text/markdown',
+    );
+    shortRig.bucket.resetCounts();
+    const short = await rejection(() => shortRig.service.finalizeManualImport(PRINCIPAL, shortJob.id, { workspaceId: WORKSPACE }));
+    expect(short).toEqual({ status: 400, message: 'error.skill.import.sizeMismatch' });
+    expect(shortRig.skillStorage.calls).toEqual([]);
+    expect(shortRig.db.jobs.get(shortJob.id)?.status).toBe('pending-upload');
+    expect(shortRig.db.versions.size).toBe(0);
+  });
+
+  it('stages a folder package, strips the enclosing folder, and keeps the installation disabled', async () => {
+    const { db, bucket, service, skillStorage } = rig();
+    const job = seedJob(db, {
+      manualImport: {
+        form: 'folder',
+        taskRoles: ['documentation', 'handoff-backend'],
+        files: [
+          { path: 'release-notes/SKILL.md', sizeBytes: SKILL_MD.length },
+          { path: 'release-notes/references/checklist.md', sizeBytes: REFERENCE_MD.length },
+        ],
+      },
+    });
+    const prefix = skillStagingPrefix(WORKSPACE, job.id);
+    await bucket.putObjectBytesVersioned(skillObjectKey(prefix, 'release-notes/SKILL.md'), SKILL_MD, 'text/markdown');
+    await bucket.putObjectBytesVersioned(
+      skillObjectKey(prefix, 'release-notes/references/checklist.md'),
+      REFERENCE_MD,
+      'text/markdown',
+    );
+    bucket.resetCounts();
+
+    const started = Date.now();
+    const handle = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
+
+    expect(Object.keys(handle).sort()).toEqual([
+      'digest',
+      'expiresAt',
+      'fileCount',
+      'importId',
+      'installationId',
+      'name',
+      'status',
+      'taskRoles',
+      'versionId',
+    ]);
+    expect(handle).toMatchObject({
+      importId: job.id,
+      status: 'staged',
+      name: 'release-notes',
+      fileCount: 2,
+      taskRoles: ['documentation', 'handoff-backend'],
+      expiresAt: job.expiresAt!.toISOString(),
+    });
+
+    const manifest = sortedDescriptors(
+      skillStorage.calls[0]!.manifest,
+    );
+    expect(manifest.map((file) => file.path)).toEqual(['SKILL.md', 'references/checklist.md']);
+    expect(manifest.map((file) => file.size)).toEqual([SKILL_MD.length, REFERENCE_MD.length]);
+    expect(manifest.every((file) => file.executable === false)).toBe(true);
+    expect(handle.digest).toBe(skillTreeDigest(manifest));
+    expect([...skillStorage.calls[0]!.bytesByPath.keys()].sort()).toEqual(['SKILL.md', 'references/checklist.md']);
+    expect(skillStorage.calls[0]!.bytesByPath.get('SKILL.md')).toEqual(SKILL_MD);
+    expect(skillStorage.calls[0]!.bytesByPath.get('references/checklist.md')).toEqual(REFERENCE_MD);
+    expect(skillStorage.calls[0]!.provenance).toMatchObject({
+      source: 'manual',
+      locator: null,
+      revision: null,
+      root: null,
+    });
+    expect(Date.parse((skillStorage.calls[0]!.provenance as { fetchedAt: string }).fetchedAt)).toBeGreaterThanOrEqual(started);
+
+    const installation = db.installations.get(handle.installationId)!;
+    expect(installation).toMatchObject({
+      targetKind: 'workspace',
+      workspaceId: WORKSPACE,
+      projectId: null,
+      ownerId: null,
+      name: 'release-notes',
+      enabled: false,
+      activeVersionId: null,
+      activatedAt: null,
+      createdBy: PRINCIPAL.userId,
+    });
+    expect(installation.taskRoles).toEqual(['documentation', 'handoff-backend']);
+    expect(db.activationEvents.size).toBe(0);
+
+    const storedJob = db.jobs.get(job.id)!;
+    expect(storedJob).toMatchObject({
+      status: 'staged',
+      installationId: handle.installationId,
+      stagedVersionId: handle.versionId,
+    });
+    expect(JSON.stringify(handle)).not.toMatch(/objectPointers|manualImport|staging|workspaces\//);
+  });
+
+  it('reads a pasted SKILL.md at its recorded bucket version, not a newer object at the same key', async () => {
+    const { db, bucket, service, skillStorage } = rig();
+    const prefixOf = (id: string) => skillStagingPrefix(WORKSPACE, id);
+    const job = seedJob(db, {
+      manualImport: { form: 'text', taskRoles: ['documentation'], files: [{ path: 'SKILL.md', sizeBytes: SKILL_MD.length }] },
+    });
+    // Record the version id the server would have written at reserve time, then
+    // overwrite the key with different bytes and record that newer version too.
+    const recorded = await bucket.putObjectBytesVersioned(
+      skillObjectKey(prefixOf(job.id), 'SKILL.md'),
+      SKILL_MD,
+      'text/markdown',
+    );
+    db.jobs.get(job.id)!.manualImport = {
+      form: 'text',
+      taskRoles: ['documentation'],
+      files: [{ path: 'SKILL.md', sizeBytes: SKILL_MD.length, versionId: recorded }],
+    };
+    await bucket.putObjectBytesVersioned(
+      skillObjectKey(prefixOf(job.id), 'SKILL.md'),
+      utf8('---\nname: other-skill\ndescription: Different bytes.\n---\nChanged.\n'),
+      'text/markdown',
+    );
+    bucket.resetCounts();
+
+    const handle = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
+    const manifest = skillStorage.calls[0]!.manifest;
+    expect(manifest).toHaveLength(1);
+    expect(manifest[0]).toMatchObject({ path: 'SKILL.md', kind: 'skill-md', size: SKILL_MD.length, executable: false });
+    expect(handle.name).toBe('release-notes');
+    expect(handle.digest).toBe(skillTreeDigest(manifest));
+    expect(bucket.counts.heads).toBe(0);
+    expect(bucket.counts.gets).toBe(1);
+    expect(handle.status).toBe('staged');
+  });
+
+  it('refuses a text snapshot with no recorded bucket version instead of reading the latest object', async () => {
+    const { db, bucket, service, skillStorage } = rig();
+    const job = seedJob(db, {
+      manualImport: {
+        form: 'text',
+        taskRoles: ['documentation'],
+        files: [{ path: 'SKILL.md', sizeBytes: SKILL_MD.length, versionId: null }],
+      },
+    });
+    await bucket.putObjectBytesVersioned(
+      skillObjectKey(skillStagingPrefix(WORKSPACE, job.id), 'SKILL.md'),
+      SKILL_MD,
+      'text/markdown',
+    );
+    bucket.resetCounts();
+
+    const refused = await rejection(() => service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE }));
+    expect(refused).toEqual({ status: 400, message: 'error.skill.import.uploadMissing' });
+    expect(bucket.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+    expect(skillStorage.calls).toEqual([]);
+    expect(db.jobs.get(job.id)?.status).toBe('pending-upload');
+    expect(db.versions.size).toBe(0);
+  });
+
+  it('replays a staged handle without reading staging or writing anything', async () => {
+    const { db, bucket, service, skillStorage } = rig();
+    const job = seedJob(db);
+    await stagePackageBytes(bucket, job.id);
+    const first = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
+    const callsAfterFirst = skillStorage.calls.length;
+    bucket.resetCounts();
+    bucket.purges.length = 0;
+
+    const replay = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
+    expect(replay).toEqual(first);
+    expect(bucket.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+    expect(bucket.purges).toEqual([]);
+    expect(skillStorage.calls).toHaveLength(callsAfterFirst);
+    expect(db.calls.jobUpdateMany).toBe(1);
+    expect(db.versions.size).toBe(1);
+  });
+
+  it('refuses a ZIP that does not decode, a tree conflict and an unparseable SKILL.md through invalidPackage', async () => {
+    const zipRig = rig();
+    const zipJob = seedJob(zipRig.db, {
+      manualImport: { form: 'zip', taskRoles: ['documentation'], files: [{ path: 'skill.zip', sizeBytes: utf8('not a zip!!').length }] },
+    });
+    await zipRig.bucket.putObjectBytesVersioned(
+      skillObjectKey(skillStagingPrefix(WORKSPACE, zipJob.id), 'skill.zip'),
+      utf8('not a zip!!'),
+      'application/octet-stream',
+    );
+    const zipRefusal = await rejection(() => zipRig.service.finalizeManualImport(PRINCIPAL, zipJob.id, { workspaceId: WORKSPACE }));
+    expect(zipRefusal).toEqual({
+      status: 400,
+      message: 'error.skill.import.invalidPackage',
+      reason: 'archive-malformed',
+      packageCode: 'invalid-manifest',
+    });
+    expect(zipRig.skillStorage.calls).toEqual([]);
+
+    const treeRig = rig();
+    const treeJob = seedJob(treeRig.db, {
+      manualImport: {
+        form: 'folder',
+        taskRoles: ['documentation'],
+        files: [
+          { path: 'SKILL.md', sizeBytes: SKILL_MD.length },
+          { path: 'a', sizeBytes: 1 },
+          { path: 'a/b', sizeBytes: 1 },
+        ],
+      },
+    });
+    const treePrefix = skillStagingPrefix(WORKSPACE, treeJob.id);
+    await treeRig.bucket.putObjectBytesVersioned(skillObjectKey(treePrefix, 'SKILL.md'), SKILL_MD, 'text/markdown');
+    await treeRig.bucket.putObjectBytesVersioned(skillObjectKey(treePrefix, 'a'), utf8('x'), 'application/octet-stream');
+    await treeRig.bucket.putObjectBytesVersioned(skillObjectKey(treePrefix, 'a/b'), utf8('y'), 'application/octet-stream');
+    const treeRefusal = await rejection(() => treeRig.service.finalizeManualImport(PRINCIPAL, treeJob.id, { workspaceId: WORKSPACE }));
+    expect(treeRefusal).toMatchObject({
+      status: 400,
+      message: 'error.skill.import.invalidPackage',
+      packageCode: 'path-conflict',
+    });
+    expect(treeRefusal.reason).toMatch(/^path-conflict:/);
+    expect(treeRig.skillStorage.calls).toEqual([]);
+
+    const manifestRig = rig();
+    // Reserve the broken text through the real route path so the handle, recorded
+    // version and stored bytes are the server's own, then let finalize refuse it.
+    const reservedBroken = await manifestRig.service.reserveManualImport(
+      PRINCIPAL,
+      baseRequest({ text: 'no frontmatter here\n' }),
+    );
+    const manifestRefusal = await rejection(() =>
+      manifestRig.service.finalizeManualImport(PRINCIPAL, reservedBroken.importId, { workspaceId: WORKSPACE }),
+    );
+    expect(manifestRefusal).toEqual({
+      status: 400,
+      message: 'error.skill.import.invalidPackage',
+      reason: 'frontmatter-missing',
+      packageCode: 'invalid-frontmatter',
+    });
+    expect(manifestRig.skillStorage.calls).toEqual([]);
+    expect(manifestRig.db.jobs.get(reservedBroken.importId)?.status).toBe('pending-upload');
+  });
+
+  it('returns the winner handle when the conditional claim loses, discarding its own unreferenced version', async () => {
+    const { db, bucket, service, skillStorage } = rig();
+    const job = seedJob(db);
+    await stagePackageBytes(bucket, job.id);
+
+    // A concurrent finalize staged a different version first: its handle and row exist.
+    const winnerInstallationId = randomUUID();
+    db.installations.set(winnerInstallationId, {
+      id: winnerInstallationId,
+      targetKind: 'workspace',
+      workspaceId: WORKSPACE,
+      projectId: null,
+      ownerId: null,
+      name: 'release-notes',
+      enabled: false,
+      activeVersionId: null,
+      activatedAt: null,
+      taskRoles: ['documentation'],
+      createdBy: PRINCIPAL.userId,
+    });
+    const winnerVersionId = randomUUID();
+    db.versions.set(winnerVersionId, {
+      id: winnerVersionId,
+      installationId: winnerInstallationId,
+      digest: 'a'.repeat(64),
+      manifest: [],
+      provenance: {},
+      objectPointers: { entries: [] },
+    });
+    skillStorage.nextVersionId = 'own-version';
+    db.beforeUpdateMany = () => {
+      const row = db.jobs.get(job.id)!;
+      row.status = 'staged';
+      row.installationId = winnerInstallationId;
+      row.stagedVersionId = winnerVersionId;
+    };
+
+    const handle = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
+    expect(handle).toMatchObject({
+      importId: job.id,
+      status: 'staged',
+      installationId: winnerInstallationId,
+      versionId: winnerVersionId,
+      digest: 'a'.repeat(64),
+      name: 'release-notes',
+      fileCount: 0,
+      taskRoles: ['documentation'],
+    });
+    expect(db.versions.has('own-version')).toBe(false);
+    expect(db.versions.size).toBe(1);
+    expect(bucket.purges).toContain(`${skillVersionPrefix(WORKSPACE, handle.installationId, 'own-version')}/`);
+  });
+
+  it('keeps its version row when another handle already references it', async () => {
+    const { db, bucket, service, skillStorage } = rig();
+    const job = seedJob(db);
+    await stagePackageBytes(bucket, job.id);
+    skillStorage.nextVersionId = 'own-version';
+
+    const winnerInstallationId = randomUUID();
+    db.installations.set(winnerInstallationId, {
+      id: winnerInstallationId,
+      targetKind: 'workspace',
+      workspaceId: WORKSPACE,
+      projectId: null,
+      ownerId: null,
+      name: 'release-notes',
+      enabled: false,
+      activeVersionId: null,
+      activatedAt: null,
+      taskRoles: ['documentation'],
+      createdBy: PRINCIPAL.userId,
+    });
+    const winnerVersionId = randomUUID();
+    db.versions.set(winnerVersionId, {
+      id: winnerVersionId,
+      installationId: winnerInstallationId,
+      digest: 'a'.repeat(64),
+      manifest: [],
+      provenance: {},
+      objectPointers: { entries: [] },
+    });
+    // The row 'own-version' is created by this finalize; a second job already names it.
+    db.beforeUpdateMany = () => {
+      const row = db.jobs.get(job.id)!;
+      row.status = 'staged';
+      row.installationId = winnerInstallationId;
+      row.stagedVersionId = winnerVersionId;
+    };
+    const originalStore = skillStorage.storeVersion.bind(skillStorage);
+    skillStorage.storeVersion = async (input) => {
+      const stored = await originalStore(input);
+      db.jobs.set('other-handle', {
+        ...job,
+        id: 'other-handle',
+        installationId: stored.installationId,
+        stagedVersionId: stored.id,
+        status: 'staged',
+      });
+      return stored;
+    };
+
+    const handle = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
+    expect(handle).toEqual({
+      importId: job.id,
+      status: 'staged',
+      installationId: winnerInstallationId,
+      versionId: winnerVersionId,
+      digest: 'a'.repeat(64),
+      name: 'release-notes',
+      fileCount: 0,
+      taskRoles: ['documentation'],
+      expiresAt: job.expiresAt!.toISOString(),
+    });
+    expect(db.versions.has('own-version')).toBe(true);
+    expect(db.versions.size).toBe(2);
+    const ownRow = db.versions.get('own-version')!;
+    expect(ownRow.installationId).toBe(winnerInstallationId);
+    // Nothing may be purged in this scenario: the row is referenced, so its prefix must stay intact.
+    expect(bucket.purges).toEqual([]);
+  });
+});

@@ -54003,6 +54003,148 @@
           "ai"
         ]
       }
+    },
+    "/v1/skills/imports/manual": {
+      "post": {
+        "operationId": "SkillImportsController_reserve",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReserveManualSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReserveManualSkillImportResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reserve a manual skill upload at a target: returns the handle and presigned PUTs for declared files, or stores the pasted SKILL.md and returns no uploads. Authorizes the target before anything is staged.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/{importId}/finalize": {
+      "post": {
+        "operationId": "SkillImportsController_finalize",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "description": "The reservation handle the reserve route returned",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinalizeSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StagedSkillImportResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Verify the uploaded objects and package tree, store one immutable staged version and return its handle. Rechecks authority and expiry; a staged handle is an immutable replay. Never enables or activates.",
+        "tags": [
+          "skills"
+        ]
+      }
     }
   },
   "info": {
@@ -64316,6 +64458,78 @@
         "required": [
           "baseRevision",
           "revisionId"
+        ]
+      },
+      "ReserveManualSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "taskRoles": {
+            "description": "Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "form": {
+            "type": "string",
+            "enum": [
+              "text",
+              "file",
+              "folder",
+              "zip"
+            ],
+            "description": "text = pasted SKILL.md; file = one SKILL.md; folder = its files; zip = one .zip archive."
+          },
+          "text": {
+            "type": "string",
+            "description": "Form `text` only: the pasted SKILL.md, at most 262144 UTF-8 bytes. Forbidden for every other form."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "sizeBytes": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "path",
+                "sizeBytes"
+              ]
+            },
+            "description": "Forms `file`/`folder`: every package file (path relative to the package root and its exact byte size), which must include SKILL.md. Form `zip`: exactly one entry, the `.zip` archive itself."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "taskRoles",
+          "form"
+        ]
+      },
+      "FinalizeSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "workspaceId"
         ]
       },
       "ApiErrorResponse": {
@@ -78276,6 +78490,9 @@
           "project:manage-settings": {
             "type": "boolean"
           },
+          "project:manage-skills": {
+            "type": "boolean"
+          },
           "project:manage-gates": {
             "type": "boolean"
           },
@@ -78300,6 +78517,7 @@
           "project:edit",
           "project:manage-access",
           "project:manage-settings",
+          "project:manage-skills",
           "project:manage-gates",
           "project:delete",
           "merge-request:contribute",
@@ -84928,6 +85146,12 @@
           },
           "api-test-suites:run": {
             "type": "boolean"
+          },
+          "skill:manage-workspace": {
+            "type": "boolean"
+          },
+          "skill:manage-personal": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -84939,7 +85163,9 @@
           "workspace:history",
           "workspace:publish-direct",
           "api-test-suites:generate",
-          "api-test-suites:run"
+          "api-test-suites:run",
+          "skill:manage-workspace",
+          "skill:manage-personal"
         ]
       },
       "MeResponse": {
@@ -87658,6 +87884,9 @@
           "project:manage-settings": {
             "type": "boolean"
           },
+          "project:manage-skills": {
+            "type": "boolean"
+          },
           "project:manage-gates": {
             "type": "boolean"
           },
@@ -87682,6 +87911,7 @@
           "project:edit",
           "project:manage-access",
           "project:manage-settings",
+          "project:manage-skills",
           "project:manage-gates",
           "project:delete",
           "merge-request:contribute",
@@ -90382,6 +90612,9 @@
           "project:manage-settings": {
             "type": "boolean"
           },
+          "project:manage-skills": {
+            "type": "boolean"
+          },
           "project:manage-gates": {
             "type": "boolean"
           },
@@ -90406,6 +90639,7 @@
           "project:edit",
           "project:manage-access",
           "project:manage-settings",
+          "project:manage-skills",
           "project:manage-gates",
           "project:delete",
           "merge-request:contribute",
@@ -92875,6 +93109,43 @@
           "alreadyVerified"
         ]
       },
+      "ReserveManualSkillImportResponse": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/SkillTargetInput"
+          },
+          "form": {
+            "$ref": "#/components/schemas/SkillManualImportForm"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending-upload"
+            ]
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillManualUploadTarget"
+            }
+          }
+        },
+        "required": [
+          "importId",
+          "target",
+          "form",
+          "status",
+          "expiresAt",
+          "uploads"
+        ]
+      },
       "ResetPasswordResponse": {
         "type": "object",
         "properties": {
@@ -94732,6 +95003,48 @@
           "auto"
         ]
       },
+      "SkillManualImportForm": {
+        "type": "string",
+        "enum": [
+          "text",
+          "file",
+          "folder",
+          "zip"
+        ]
+      },
+      "SkillManualUploadTarget": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "PUT"
+            ]
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "url",
+          "method",
+          "headers",
+          "expiresAt"
+        ]
+      },
       "SkillProposalSummary": {
         "type": "object",
         "properties": {
@@ -94957,6 +95270,65 @@
           "version",
           "dir",
           "files"
+        ]
+      },
+      "SkillTargetInput": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "workspace"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "project"
+                ]
+              },
+              "projectId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "projectId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "personal"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      },
+      "SkillTaskRole": {
+        "type": "string",
+        "enum": [
+          "documentation",
+          "handoff-backend",
+          "handoff-frontend",
+          "handoff-ui"
         ]
       },
       "SkillUsage": {
@@ -95597,6 +95969,55 @@
           "enabled",
           "providers",
           "passwordLogin"
+        ]
+      },
+      "StagedSkillImportResponse": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "staged"
+            ]
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "versionId": {
+            "type": "string"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "fileCount": {
+            "type": "number"
+          },
+          "taskRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillTaskRole"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "importId",
+          "status",
+          "installationId",
+          "versionId",
+          "digest",
+          "name",
+          "fileCount",
+          "taskRoles",
+          "expiresAt"
         ]
       },
       "StaleReportResponse": {

@@ -1,0 +1,831 @@
+import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import type { ConfigService } from '@nestjs/config';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { zipSync } from 'fflate';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type {
+  ReserveManualSkillImportResponse,
+  SkillFileDescriptor,
+  SkillManualUploadTarget,
+  StagedSkillImportResponse,
+} from '@knowledge/contracts/ai/skills';
+import type { PrismaService } from '../src/prisma/prisma.service.js';
+import type { Env } from '../src/config/env.js';
+import {
+  mediaTypeForSkillPath,
+  skillTreeDigest,
+} from '../src/skill-packages/skill-tree.js';
+import { skillObjectKey, skillStagingPrefix, skillVersionPrefix } from '../src/skill-packages/skill-storage.js';
+
+/**
+ * #1908 end-to-end acceptance: manual skill text, file, folder and ZIP imports
+ * over HTTP against a real disposable PostgreSQL (never the repo compose stack)
+ * and an in-memory fake StorageService injected through the Nest testing
+ * module. No MinIO, no Redis: the fake records every presigned PUT
+ * (key, content type, expiry, declared length), serves bytes from a versioned
+ * map and counts its own reads so a replay can be proven to have read nothing.
+ *
+ * Run with a disposable database (see the task brief):
+ *   DATABASE_URL=postgresql://postgres:***@127.0.0.1:55432/skillpkg \
+ *     bunx --no-install --cwd apps/api vitest run --config ./vitest.config.e2e.ts test/skill-imports.e2e-spec.ts
+ */
+
+// ---------------------------------------------------------------------------
+// Fixture: the shared release-notes v1 package and its pinned tree digests
+// ---------------------------------------------------------------------------
+
+const FIXTURE_ROOT = join(import.meta.dirname, 'fixtures', 'skills', 'release-notes');
+const FIXTURE_PACKAGE = 'release-notes';
+
+interface ExpectedFixture {
+  name: string;
+  versions: Record<'v1' | 'v2', { files: SkillFileDescriptor[] }>;
+}
+
+const expected = JSON.parse(readFileSync(join(FIXTURE_ROOT, 'expected.json'), 'utf8')) as ExpectedFixture;
+const catalogue = JSON.parse(readFileSync(join(import.meta.dirname, '../src/i18n/en/error.json'), 'utf8')) as {
+  skill: { import: Record<string, string> };
+};
+
+/** The tree digest of the fixture with its on-disk executable bits (scripts/format.py is 0755). */
+const V1_DIGEST = '99af8ad1871e4568eab1405d0e5ebefffa865ed4d872f3bd756b6d03988bc2c5';
+/** The same files with every executable bit cleared — what a folder or a non-executable ZIP upload records. */
+const V1_NONEXEC_DIGEST = '26f449c0238666e6883a627d4553cd023fe88e872bbf1a0d6b2111e5c7caf410';
+/** The SKILL.md-only package: pasted text and a single uploaded file share this digest. */
+const SKILL_MD_DIGEST = '34d8f145dbf28ea2fa2ef9a5ff7d7ac26eabb8694e451ceff0157b753315e114';
+
+const encoder = new TextEncoder();
+const utf8 = (value: string): Uint8Array => encoder.encode(value);
+
+/** One `error.skill.import.<key>` message as the en catalogue spells it, placeholders filled. */
+function message(key: string, args: Record<string, string | number> = {}): string {
+  const template = catalogue.skill.import[key];
+  if (template === undefined) throw new Error(`the en catalogue has no skill.import.${key}`);
+  return Object.entries(args).reduce((filled, [name, value]) => filled.replaceAll(`{${name}}`, String(value)), template);
+}
+
+function sortedDescriptors(files: readonly SkillFileDescriptor[]): SkillFileDescriptor[] {
+  return [...files].sort((a, b) => Buffer.compare(Buffer.from(a.path, 'utf8'), Buffer.from(b.path, 'utf8')));
+}
+
+const expectedV1 = sortedDescriptors(expected.versions.v1.files);
+const expectedV1NonExec = expectedV1.map((file) => ({ ...file, executable: false }));
+
+const skillMdBytes = readFileSync(join(FIXTURE_ROOT, 'v1', FIXTURE_PACKAGE, 'SKILL.md'));
+const skillMdText = Buffer.from(skillMdBytes).toString('utf8');
+const skillMdDescriptor = expectedV1.find((file) => file.path === 'SKILL.md');
+
+interface FixtureFile {
+  path: string;
+  bytes: Uint8Array;
+  sizeBytes: number;
+  executable: boolean;
+}
+
+/** Every file of the v1 fixture with its real bytes and on-disk Unix mode bits. */
+function fixtureFiles(): FixtureFile[] {
+  const root = join(FIXTURE_ROOT, 'v1', FIXTURE_PACKAGE);
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],
+    );
+  return walk(root).map((absolute) => {
+    const path = relative(root, absolute);
+    const bytes = new Uint8Array(readFileSync(absolute));
+    const stat = statSync(absolute);
+    return { path, bytes, sizeBytes: bytes.length, executable: (stat.mode & 0o111) !== 0 };
+  });
+}
+
+/** A real ZIP archive of the fixture files, each entry carrying the Unix mode it is given. */
+function fixtureZip(files: readonly FixtureFile[], executableBits: boolean): Uint8Array {
+  const entries: Record<string, [Uint8Array, { os: number; attrs: number }]> = {};
+  for (const file of files) {
+    const mode = executableBits && file.executable ? 0o100755 : 0o100644;
+    entries[file.path] = [file.bytes, { os: 3, attrs: mode << 16 }];
+  }
+  return new Uint8Array(zipSync(entries));
+}
+
+// ---------------------------------------------------------------------------
+// Fake StorageService: records presigned PUTs, serves a versioned object map
+// ---------------------------------------------------------------------------
+
+interface StoredObjectVersion {
+  versionId: string | null;
+  bytes: Uint8Array;
+  contentType: string;
+}
+
+class FakeStorageService {
+  versioned = true;
+  private nextVersion = 0;
+  private readonly objects = new Map<string, StoredObjectVersion[]>();
+  readonly presigns: Array<{
+    key: string;
+    contentType: string;
+    expiresInSeconds: number;
+    contentLength?: number;
+    bindContentType: boolean;
+  }> = [];
+  counts = { heads: 0, gets: 0, puts: 0 };
+  readonly purges: string[] = [];
+
+  /** Presigned PUT for the API's storage service; the returned URL names the server-generated key it authorizes. */
+  async presignPut(
+    objectKey: string,
+    contentType: string,
+    expiresInSeconds = 900,
+    opts: { bindContentType?: boolean; contentLength?: number } = {},
+  ): Promise<string> {
+    const record: {
+      key: string;
+      contentType: string;
+      expiresInSeconds: number;
+      bindContentType: boolean;
+      contentLength?: number;
+    } = { key: objectKey, contentType, expiresInSeconds, bindContentType: opts.bindContentType === true };
+    if (opts.contentLength !== undefined) record.contentLength = opts.contentLength;
+    this.presigns.push(record);
+    const query = new URLSearchParams({ key: objectKey, ct: contentType });
+    return `https://fake-storage.test/upload?${query.toString()}`;
+  }
+
+  async putObjectBytesVersioned(objectKey: string, body: Uint8Array, contentType: string): Promise<string | null> {
+    this.counts.puts += 1;
+    let versionId: string | null = null;
+    if (this.versioned) {
+      this.nextVersion += 1;
+      versionId = `bucket-v${this.nextVersion}`;
+    }
+    const versions = this.objects.get(objectKey) ?? [];
+    versions.push({ versionId, bytes: Uint8Array.from(body), contentType });
+    this.objects.set(objectKey, versions);
+    return versionId;
+  }
+
+  async headObject(objectKey: string): Promise<{ contentLength: number; versionId: string | null; contentType: string | null } | null> {
+    this.counts.heads += 1;
+    const versions = this.objects.get(objectKey);
+    const latest = versions?.[versions.length - 1];
+    if (latest === undefined) return null;
+    return { contentLength: latest.bytes.length, versionId: latest.versionId, contentType: latest.contentType };
+  }
+
+  async getObjectBytes(objectKey: string, versionId?: string | null): Promise<Uint8Array> {
+    this.counts.gets += 1;
+    const versions = this.objects.get(objectKey);
+    if (versions === undefined || versions.length === 0) {
+      throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
+    }
+    if (versionId === undefined || versionId === null) {
+      const latest = versions[versions.length - 1];
+      if (latest === undefined) throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
+      return Uint8Array.from(latest.bytes);
+    }
+    const found = versions.find((item) => item.versionId === versionId);
+    if (found === undefined) throw Object.assign(new Error('NoSuchVersion'), { name: 'NoSuchVersion' });
+    return Uint8Array.from(found.bytes);
+  }
+
+  async purgePrefix(prefix: string): Promise<void> {
+    this.purges.push(prefix);
+    for (const key of [...this.objects.keys()]) {
+      if (key.startsWith(prefix)) this.objects.delete(key);
+    }
+  }
+
+  // Methods no manual-import path calls; a stub keeps an unrelated boot hook honest.
+  async presignGet(): Promise<string> {
+    throw new Error('unexpected presignGet');
+  }
+  async deleteObject(): Promise<void> {
+    throw new Error('unexpected deleteObject');
+  }
+  async purgeObjectVersions(): Promise<void> {
+    throw new Error('unexpected purgeObjectVersions');
+  }
+  async putObjectText(): Promise<string | null> {
+    throw new Error('unexpected putObjectText');
+  }
+  async getObjectText(): Promise<string> {
+    throw new Error('unexpected getObjectText');
+  }
+
+  resetCounts(): void {
+    this.counts = { heads: 0, gets: 0, puts: 0 };
+  }
+
+  keys(): string[] {
+    return [...this.objects.keys()].sort();
+  }
+
+  versionsOf(objectKey: string): StoredObjectVersion[] {
+    return [...(this.objects.get(objectKey) ?? [])];
+  }
+
+  /** Every stored object version across all keys: a finalize that writes none leaves this unchanged. */
+  totalVersions(): number {
+    let total = 0;
+    for (const versions of this.objects.values()) total += versions.length;
+    return total;
+  }
+}
+
+/** The HTTP app the way `main.ts` and e2e-app.ts build it, with the fake storage injected in place of MinIO. */
+async function createFakeStorageApp(fake: FakeStorageService): Promise<INestApplication> {
+  const [{ Test }, { ValidationPipe }, { WsAdapter }, { AppModule }, { StorageService }, { ApiExceptionFilter }, { SCIM_CONTENT_TYPE }, { validationExceptionFactory }] =
+    await Promise.all([
+      import('@nestjs/testing'),
+      import('@nestjs/common'),
+      import('@nestjs/platform-ws'),
+      import('../src/app.module.js'),
+      import('../src/storage/storage.service.js'),
+      import('../src/common/api-exception.filter.js'),
+      import('../src/common/scim-error-body.js'),
+      import('../src/common/validation.js'),
+    ]);
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(StorageService)
+    .useValue(fake)
+    .compile();
+  const app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true, logger: false });
+  app.useWebSocketAdapter(new WsAdapter(app));
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, exceptionFactory: validationExceptionFactory }));
+  app.useGlobalFilters(new ApiExceptionFilter());
+  const bodyLimit = app.get<ConfigService<Env, true>>(
+    (await import('@nestjs/config')).ConfigService,
+  ).get('HTTP_BODY_LIMIT', { infer: true });
+  app.useBodyParser('json', { limit: bodyLimit, type: ['application/json', SCIM_CONTENT_TYPE] });
+  app.useBodyParser('urlencoded', { limit: bodyLimit, extended: true });
+  await app.init();
+  return app;
+}
+
+type Person = { id: string; key: string };
+
+describe('manual skill imports (e2e, #1908)', () => {
+  const nonce = randomBytes(4).toString('hex');
+  const workspaceId = randomUUID();
+  const projectId = randomUUID();
+  const restrictedProjectId = randomUUID();
+  const fixture = fixtureFiles();
+
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let storage: FakeStorageService;
+  let admin: Person;
+  let editor: Person;
+  let other: Person;
+  let revoked: Person;
+  const personIds: string[] = [];
+
+  const http = () => request(app.getHttpServer());
+  const as = (p: Person) => ({ Authorization: `Bearer ${p.key}` });
+  const ok = (code: number) => (res: request.Response) => {
+    if (res.status !== code) throw new Error(`${res.status} (wanted ${code}): ${JSON.stringify(res.body)}`);
+  };
+
+  async function person(role: 'admin' | 'editor' | 'viewer', label: string): Promise<Person> {
+    const user = await prisma.user.create({
+      data: {
+        email: `skill-imports-${label}-${nonce}@example.test`,
+        displayName: `Skill imports ${label}`,
+        isAdmin: false,
+        emailVerifiedAt: new Date(),
+      },
+    });
+    personIds.push(user.id);
+    await prisma.workspaceMember.create({ data: { workspaceId, userId: user.id, role } });
+    const key = `kn_${randomBytes(24).toString('hex')}`;
+    await prisma.apiKey.create({
+      data: {
+        userId: user.id,
+        name: `skill imports e2e ${nonce}`,
+        keyHash: createHash('sha256').update(key).digest('hex'),
+        prefix: key.slice(0, 11),
+        scope: 'write',
+      },
+    });
+    return { id: user.id, key };
+  }
+
+  /** The storage key a presigned PUT authorizes — the only place a key ever appears on the wire. */
+  function targetKey(target: SkillManualUploadTarget): string {
+    const key = new URL(target.url).searchParams.get('key');
+    if (key === null) throw new Error(`the upload URL names no key: ${target.url}`);
+    return key;
+  }
+
+  /** Simulate the browser's PUT through the presigned URL: write the bytes the URL authorizes. */
+  async function putTarget(target: SkillManualUploadTarget, bytes: Uint8Array): Promise<void> {
+    expect(target.method).toBe('PUT');
+    await storage.putObjectBytesVersioned(targetKey(target), bytes, target.headers['Content-Type'] ?? '');
+  }
+
+  async function reserve(actor: Person, body: Record<string, unknown>): Promise<ReserveManualSkillImportResponse> {
+    const res = await http().post('/v1/skills/imports/manual').set(as(actor)).send(body).expect(ok(201));
+    return res.body as ReserveManualSkillImportResponse;
+  }
+
+  function reserveTextBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+      workspaceId,
+      target: { kind: 'workspace' },
+      taskRoles: ['documentation'],
+      form: 'text',
+      text: skillMdText,
+      ...overrides,
+    };
+  }
+
+  /** A text reservation whose package name is `name`, so a test can count installations for a fresh name. */
+  function textPackage(name: string, note: string): string {
+    return `---\nname: ${name}\ndescription: ${note}\n---\n# ${name}\n`;
+  }
+
+  async function finalize(actor: Person, importId: string): Promise<StagedSkillImportResponse> {
+    const res = await http()
+      .post(`/v1/skills/imports/${importId}/finalize`)
+      .set(as(actor))
+      .send({ workspaceId })
+      .expect(ok(201));
+    return res.body as StagedSkillImportResponse;
+  }
+
+  /** The parts of a refusal that must be indistinguishable between two refusals. */
+  function refusalShape(body: Record<string, unknown>): Record<string, unknown> {
+    return { statusCode: body.statusCode, code: body.code, message: body.message, details: body.details };
+  }
+
+  beforeAll(async () => {
+    process.env.AUTH_MODE = 'api-key';
+    // The access cache would keep a demoted admin's membership for its TTL; 0 loads fresh per check.
+    process.env.ACCESS_CACHE_TTL_MS = '0';
+    storage = new FakeStorageService();
+    app = await createFakeStorageApp(storage);
+    prisma = app.get((await import('../src/prisma/prisma.service.js')).PrismaService);
+
+    await prisma.workspace.create({ data: { id: workspaceId, name: `Skill imports ${nonce}` } });
+    await prisma.project.create({ data: { id: projectId, workspaceId, name: `Skill imports project ${nonce}` } });
+    await prisma.project.create({
+      data: { id: restrictedProjectId, workspaceId, name: `Restricted project ${nonce}`, restricted: true },
+    });
+    admin = await person('admin', 'admin');
+    editor = await person('editor', 'editor');
+    other = await person('viewer', 'other');
+    revoked = await person('admin', 'revoked');
+  }, 180_000);
+
+  afterAll(async () => {
+    if (app) {
+      await prisma?.skillImportJob.deleteMany({ where: { workspaceId } });
+      await prisma?.skillInstallation.deleteMany({ where: { workspaceId } });
+      await prisma?.project.deleteMany({ where: { workspaceId } });
+      await prisma?.auditLog.deleteMany({ where: { workspaceId } });
+      await prisma?.workspaceMember.deleteMany({ where: { workspaceId } });
+      if (personIds.length > 0) await prisma?.apiKey.deleteMany({ where: { userId: { in: personIds } } });
+      if (personIds.length > 0) await prisma?.user.deleteMany({ where: { id: { in: personIds } } });
+      await prisma?.workspace.deleteMany({ where: { id: workspaceId } });
+    }
+    await app?.close();
+  }, 60_000);
+
+  it('stages pasted SKILL.md text at a personal target; a staged replay reads nothing and returns the original handle', async () => {
+    const before = Date.now();
+    const reserved = await reserve(admin, {
+      workspaceId,
+      target: { kind: 'personal' },
+      taskRoles: ['documentation'],
+      form: 'text',
+      text: skillMdText,
+    });
+
+    expect(Object.keys(reserved).sort()).toEqual(['expiresAt', 'form', 'importId', 'status', 'target', 'uploads']);
+    expect(reserved).toMatchObject({
+      target: { kind: 'personal' },
+      form: 'text',
+      status: 'pending-upload',
+      uploads: [],
+    });
+    const expiry = Date.parse(reserved.expiresAt);
+    expect(expiry).toBeGreaterThanOrEqual(before + 900 * 1000);
+    expect(expiry).toBeLessThanOrEqual(Date.now() + 900 * 1000);
+
+    const job = await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } });
+    expect(job).toMatchObject({
+      targetKind: 'personal',
+      workspaceId,
+      ownerId: admin.id,
+      projectId: null,
+      sourceKind: 'manual',
+      sourceLocator: null,
+      sourceRevision: null,
+      status: 'pending-upload',
+      errorCode: null,
+      installationId: null,
+      stagedVersionId: null,
+      createdBy: admin.id,
+    });
+    expect(job.expiresAt?.toISOString()).toBe(reserved.expiresAt);
+    const snapshot = job.manualImport as {
+      form: string;
+      taskRoles: string[];
+      files: Array<{ path: string; sizeBytes: number; versionId?: string | null }>;
+    };
+    expect(snapshot).toMatchObject({ form: 'text', taskRoles: ['documentation'] });
+    expect(snapshot.files).toHaveLength(1);
+    expect(snapshot.files[0]).toMatchObject({ path: 'SKILL.md', sizeBytes: skillMdBytes.length });
+    expect(typeof snapshot.files[0]?.versionId).toBe('string');
+
+    // The server wrote the pasted bytes itself under the handle's staging prefix, at the recorded version.
+    const stagingKey = skillObjectKey(skillStagingPrefix(workspaceId, reserved.importId), 'SKILL.md');
+    expect(storage.keys()).toContain(stagingKey);
+    const storedText = await storage.getObjectBytes(stagingKey, snapshot.files[0]?.versionId ?? null);
+    expect(Buffer.from(storedText).equals(skillMdBytes)).toBe(true);
+    storage.resetCounts();
+
+    const staged = await finalize(admin, reserved.importId);
+    expect(Object.keys(staged).sort()).toEqual([
+      'digest',
+      'expiresAt',
+      'fileCount',
+      'importId',
+      'installationId',
+      'name',
+      'status',
+      'taskRoles',
+      'versionId',
+    ]);
+    expect(staged).toMatchObject({
+      importId: reserved.importId,
+      status: 'staged',
+      digest: SKILL_MD_DIGEST,
+      name: 'release-notes',
+      fileCount: 1,
+      taskRoles: ['documentation'],
+      expiresAt: reserved.expiresAt,
+    });
+    expect(JSON.stringify(staged)).not.toMatch(/objectPointers|manualImport|skills\/staging|workspaces\/|\/versions\//);
+
+    const installation = await prisma.skillInstallation.findUniqueOrThrow({ where: { id: staged.installationId } });
+    expect(installation).toMatchObject({
+      targetKind: 'personal',
+      workspaceId,
+      ownerId: admin.id,
+      projectId: null,
+      name: 'release-notes',
+      enabled: false,
+      activeVersionId: null,
+      activatedAt: null,
+      createdBy: admin.id,
+    });
+    expect(installation.taskRoles).toEqual(['documentation']);
+
+    const version = await prisma.skillPackageVersion.findUniqueOrThrow({ where: { id: staged.versionId } });
+    expect(version.digest).toBe(SKILL_MD_DIGEST);
+    expect(version.manifest).toEqual([skillMdDescriptor]);
+    expect(version.provenance).toMatchObject({ source: 'manual', locator: null, revision: null, root: null });
+    expect(typeof (version.provenance as { fetchedAt?: unknown }).fetchedAt).toBe('string');
+    const pointers = (version.objectPointers as { entries: Array<{ path: string; key: string; versionId: string | null }> }).entries;
+    expect(pointers).toHaveLength(1);
+    expect(pointers[0]?.path).toBe('SKILL.md');
+    expect(pointers[0]?.key).toBe(skillObjectKey(skillVersionPrefix(workspaceId, staged.installationId, staged.versionId), 'SKILL.md'));
+    expect(typeof pointers[0]?.versionId).toBe('string');
+    expect(await prisma.skillActivationEvent.count({ where: { installationId: staged.installationId } })).toBe(0);
+
+    // Replay after the staging object is overwritten with different bytes: the original handle comes back untouched.
+    await storage.putObjectBytesVersioned(
+      stagingKey,
+      utf8(textPackage('changed-skill', 'Bytes replaced after the first finalize.')),
+      'text/markdown',
+    );
+    storage.resetCounts();
+    const versionsBeforeReplay = storage.totalVersions();
+    const replay = await finalize(admin, reserved.importId);
+    expect(replay).toEqual(staged);
+    expect(storage.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+    expect(storage.totalVersions()).toBe(versionsBeforeReplay);
+    expect(await prisma.skillPackageVersion.count({ where: { installationId: staged.installationId } })).toBe(1);
+    expect(await prisma.skillInstallation.findUniqueOrThrow({ where: { id: staged.installationId } })).toMatchObject({
+      enabled: false,
+      activeVersionId: null,
+      activatedAt: null,
+    });
+  });
+
+  it('stages one uploaded SKILL.md at a project target with the same tree digest as the pasted text', async () => {
+    const reserved = await reserve(admin, {
+      workspaceId,
+      target: { kind: 'project', projectId },
+      taskRoles: ['handoff-backend', 'documentation'],
+      form: 'file',
+      files: [{ path: 'SKILL.md', sizeBytes: skillMdBytes.length }],
+    });
+    expect(reserved.target).toEqual({ kind: 'project', projectId });
+    expect(reserved.uploads).toHaveLength(1);
+    const target = reserved.uploads[0]!;
+    expect(target.path).toBe('SKILL.md');
+    expect(target.headers).toEqual({ 'Content-Type': 'text/markdown' });
+    expect(target.expiresAt).toBe(reserved.expiresAt);
+    expect(targetKey(target)).toBe(skillObjectKey(skillStagingPrefix(workspaceId, reserved.importId), 'SKILL.md'));
+    const presign = storage.presigns.find((entry) => entry.key === targetKey(target));
+    expect(presign).toMatchObject({
+      contentType: 'text/markdown',
+      expiresInSeconds: 900,
+      contentLength: skillMdBytes.length,
+    });
+
+    await putTarget(target, skillMdBytes);
+    const staged = await finalize(admin, reserved.importId);
+    expect(staged).toMatchObject({
+      status: 'staged',
+      digest: SKILL_MD_DIGEST,
+      name: 'release-notes',
+      fileCount: 1,
+      taskRoles: ['documentation', 'handoff-backend'],
+      expiresAt: reserved.expiresAt,
+    });
+
+    const installation = await prisma.skillInstallation.findUniqueOrThrow({ where: { id: staged.installationId } });
+    expect(installation).toMatchObject({
+      targetKind: 'project',
+      workspaceId,
+      projectId,
+      ownerId: null,
+      name: 'release-notes',
+      enabled: false,
+      activeVersionId: null,
+      activatedAt: null,
+      createdBy: admin.id,
+    });
+    expect(installation.taskRoles).toEqual(['documentation', 'handoff-backend']);
+    const version = await prisma.skillPackageVersion.findUniqueOrThrow({ where: { id: staged.versionId } });
+    expect(version.manifest).toEqual([skillMdDescriptor]);
+    expect(await prisma.skillActivationEvent.count({ where: { installationId: staged.installationId } })).toBe(0);
+  });
+
+  it('refuses a missing part, then stages a folder and ZIPs of the same fixture to equivalent trees and pinned digest', async () => {
+    const installationsBefore = await prisma.skillInstallation.count({
+      where: { workspaceId, name: 'release-notes', targetKind: 'workspace' },
+    });
+    const reserved = await reserve(admin, {
+      workspaceId,
+      target: { kind: 'workspace' },
+      taskRoles: ['documentation'],
+      form: 'folder',
+      files: fixture.map((file) => ({ path: file.path, sizeBytes: file.sizeBytes })),
+    });
+    expect(reserved.target).toEqual({ kind: 'workspace' });
+    expect(reserved.uploads.map((target) => target.path).sort()).toEqual(fixture.map((file) => file.path).sort());
+    const prefix = skillStagingPrefix(workspaceId, reserved.importId);
+    for (const target of reserved.uploads) {
+      const file = fixture.find((entry) => entry.path === target.path)!;
+      expect(target.headers['Content-Type']).toBe(mediaTypeForSkillPath(target.path));
+      expect(target.expiresAt).toBe(reserved.expiresAt);
+      expect(targetKey(target)).toBe(skillObjectKey(prefix, target.path));
+      expect(storage.presigns.find((entry) => entry.key === targetKey(target))).toMatchObject({
+        contentType: mediaTypeForSkillPath(target.path),
+        expiresInSeconds: 900,
+        contentLength: file.sizeBytes,
+      });
+    }
+
+    // Every declared file but one: finalize refuses the missing part and leaves the handle pending-upload.
+    const missingPath = 'templates/release-note.md';
+    for (const target of reserved.uploads) {
+      if (target.path === missingPath) continue;
+      await putTarget(target, fixture.find((file) => file.path === target.path)!.bytes);
+    }
+    const partial = await http()
+      .post(`/v1/skills/imports/${reserved.importId}/finalize`)
+      .set(as(admin))
+      .send({ workspaceId });
+    expect(partial.status).toBe(400);
+    expect(partial.body).toMatchObject({
+      statusCode: 400,
+      code: 'BAD_REQUEST',
+      message: message('uploadMissing', { path: missingPath }),
+    });
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+      status: 'pending-upload',
+      installationId: null,
+      stagedVersionId: null,
+    });
+    expect(
+      await prisma.skillInstallation.count({ where: { workspaceId, name: 'release-notes', targetKind: 'workspace' } }),
+    ).toBe(installationsBefore);
+
+    // Upload the missing part and finalize: the whole folder becomes one staged version.
+    const missingTarget = reserved.uploads.find((target) => target.path === missingPath)!;
+    await putTarget(missingTarget, fixture.find((file) => file.path === missingPath)!.bytes);
+    const folder = await finalize(admin, reserved.importId);
+    expect(folder).toMatchObject({
+      status: 'staged',
+      digest: V1_NONEXEC_DIGEST,
+      name: 'release-notes',
+      fileCount: fixture.length,
+      taskRoles: ['documentation'],
+    });
+    const folderVersion = await prisma.skillPackageVersion.findUniqueOrThrow({ where: { id: folder.versionId } });
+    expect(folderVersion.digest).toBe(V1_NONEXEC_DIGEST);
+    expect(folderVersion.manifest).toEqual(expectedV1NonExec);
+    const folderInstallation = await prisma.skillInstallation.findUniqueOrThrow({ where: { id: folder.installationId } });
+    expect(folderInstallation).toMatchObject({
+      targetKind: 'workspace',
+      workspaceId,
+      projectId: null,
+      ownerId: null,
+      name: 'release-notes',
+      enabled: false,
+      activeVersionId: null,
+      activatedAt: null,
+    });
+    expect(await prisma.skillActivationEvent.count({ where: { installationId: folder.installationId } })).toBe(0);
+
+    // A ZIP of the same files (all non-executable, as a folder upload records them) is the same tree.
+    const nonExecZip = fixtureZip(fixture, false);
+    const zipReserved = await reserve(admin, {
+      workspaceId,
+      target: { kind: 'workspace' },
+      taskRoles: ['documentation'],
+      form: 'zip',
+      files: [{ path: 'release-notes.zip', sizeBytes: nonExecZip.length }],
+    });
+    expect(zipReserved.uploads).toHaveLength(1);
+    const zipTarget = zipReserved.uploads[0]!;
+    expect(zipTarget.headers['Content-Type']).toBe('application/octet-stream');
+    await putTarget(zipTarget, nonExecZip);
+    const zipStaged = await finalize(admin, zipReserved.importId);
+    expect(zipStaged).toMatchObject({
+      status: 'staged',
+      digest: V1_NONEXEC_DIGEST,
+      name: 'release-notes',
+      fileCount: fixture.length,
+      taskRoles: ['documentation'],
+    });
+    // Same target and name resolves the same installation, and the identical tree is the same immutable version.
+    expect(zipStaged.installationId).toBe(folder.installationId);
+    expect(zipStaged.versionId).toBe(folder.versionId);
+    expect(await prisma.skillPackageVersion.count({ where: { installationId: folder.installationId } })).toBe(1);
+
+    // The same files archived with the fixture's on-disk mode bits give the shared fixture's pinned digest.
+    const modeZip = fixtureZip(fixture, true);
+    const modeReserved = await reserve(admin, {
+      workspaceId,
+      target: { kind: 'workspace' },
+      taskRoles: ['documentation'],
+      form: 'zip',
+      files: [{ path: 'release-notes-v1.zip', sizeBytes: modeZip.length }],
+    });
+    await putTarget(modeReserved.uploads[0]!, modeZip);
+    const modeStaged = await finalize(admin, modeReserved.importId);
+    expect(modeStaged).toMatchObject({
+      status: 'staged',
+      digest: V1_DIGEST,
+      name: 'release-notes',
+      fileCount: fixture.length,
+    });
+    const modeVersion = await prisma.skillPackageVersion.findUniqueOrThrow({ where: { id: modeStaged.versionId } });
+    expect(modeVersion.digest).toBe(V1_DIGEST);
+    expect(modeVersion.manifest).toEqual(expectedV1);
+    expect(modeStaged.installationId).toBe(folder.installationId);
+    expect(await prisma.skillPackageVersion.count({ where: { installationId: folder.installationId } })).toBe(2);
+    // The reused installation keeps its role assignment and stays disabled with no activation event.
+    const modeInstallation = await prisma.skillInstallation.findUniqueOrThrow({ where: { id: folder.installationId } });
+    expect(modeInstallation).toMatchObject({ enabled: false, activeVersionId: null, activatedAt: null });
+    expect(modeInstallation.taskRoles).toEqual(['documentation']);
+    expect(await prisma.skillActivationEvent.count({ where: { installationId: folder.installationId } })).toBe(0);
+    // The digest the equivalent trees share is exactly the tree manifest's own digest.
+    expect(skillTreeDigest(folderVersion.manifest as unknown as SkillFileDescriptor[])).toBe(V1_NONEXEC_DIGEST);
+  });
+
+  it('refuses an expired reservation with 410 and creates no installation or version', async () => {
+    const reserved = await reserve(
+      admin,
+      reserveTextBody({ text: textPackage('expired-skill', 'Reserved before the clock ran out.') }),
+    );
+    await prisma.skillImportJob.update({
+      where: { id: reserved.importId },
+      data: { expiresAt: new Date(Date.now() - 1_000) },
+    });
+    const versionsBefore = await prisma.skillPackageVersion.count();
+    storage.resetCounts();
+
+    const res = await http().post(`/v1/skills/imports/${reserved.importId}/finalize`).set(as(admin)).send({ workspaceId });
+    expect(res.status).toBe(410);
+    expect(res.body).toMatchObject({ statusCode: 410, message: message('expired') });
+    expect(storage.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+      status: 'pending-upload',
+      installationId: null,
+      stagedVersionId: null,
+    });
+    expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'expired-skill' } })).toBe(0);
+    expect(await prisma.skillPackageVersion.count()).toBe(versionsBefore);
+  });
+
+  it('answers another user finalizing a handle with the same 404 shape a missing handle gives', async () => {
+    const reserved = await reserve(
+      admin,
+      reserveTextBody({ text: textPackage('foreign-handle-skill', 'Only its creator may finalize this handle.') }),
+    );
+    const missingId = randomUUID();
+    const missing = await http()
+      .post(`/v1/skills/imports/${missingId}/finalize`)
+      .set(as(admin))
+      .send({ workspaceId });
+    expect(missing.status).toBe(404);
+    expect(missing.body).toMatchObject({ statusCode: 404, message: message('notFound') });
+
+    const versionsBeforeForeign = await prisma.skillPackageVersion.count();
+    storage.resetCounts();
+    const foreign = await http()
+      .post(`/v1/skills/imports/${reserved.importId}/finalize`)
+      .set(as(other))
+      .send({ workspaceId });
+    expect(foreign.status).toBe(404);
+    expect(refusalShape(foreign.body)).toEqual(refusalShape(missing.body));
+    expect(refusalShape(foreign.body)).toEqual({
+      statusCode: 404,
+      code: 'NOT_FOUND',
+      message: message('notFound'),
+      details: undefined,
+    });
+
+    // The refused attempt changed nothing on the creator's handle.
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+      status: 'pending-upload',
+      installationId: null,
+      stagedVersionId: null,
+      createdBy: admin.id,
+    });
+    expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'foreign-handle-skill' } })).toBe(0);
+    expect(await prisma.skillPackageVersion.count()).toBe(versionsBeforeForeign);
+    expect(storage.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+  });
+
+  it('refuses a caller without manage authority at reserve and re-checks it at finalize after a demotion', async () => {
+    const before = await prisma.skillImportJob.count();
+
+    const workspaceDenied = await http()
+      .post('/v1/skills/imports/manual')
+      .set(as(editor))
+      .send(reserveTextBody({ text: textPackage('workspace-denied', 'Editor cannot manage a workspace package.') }));
+    expect(workspaceDenied.status).toBe(403);
+    expect(workspaceDenied.body).toMatchObject({ statusCode: 403, code: 'FORBIDDEN', message: message('manageRequired') });
+
+    const projectDenied = await http()
+      .post('/v1/skills/imports/manual')
+      .set(as(editor))
+      .send(
+        reserveTextBody({
+          target: { kind: 'project', projectId },
+          text: textPackage('project-denied', 'Editor cannot manage a project package.'),
+        }),
+      );
+    expect(projectDenied.status).toBe(403);
+    expect(projectDenied.body).toMatchObject({ statusCode: 403, message: message('manageRequired') });
+    expect(await prisma.skillImportJob.count()).toBe(before);
+
+    // A restricted project the member cannot see answers like a missing handle.
+    const hidden = await http()
+      .post('/v1/skills/imports/manual')
+      .set(as(editor))
+      .send(
+        reserveTextBody({
+          target: { kind: 'project', projectId: restrictedProjectId },
+          text: textPackage('hidden-denied', 'Editor cannot see this project.'),
+        }),
+      );
+    expect(hidden.status).toBe(404);
+    expect(hidden.body).toMatchObject({ statusCode: 404, message: message('notFound') });
+    expect(await prisma.skillImportJob.count()).toBe(before);
+
+    // An admin reserves, then is demoted before finalize: authority is re-checked and refused.
+    const reserved = await reserve(
+      revoked,
+      reserveTextBody({ text: textPackage('revoked-skill', 'Reserved while still an admin.') }),
+    );
+    await prisma.workspaceMember.update({
+      where: { workspaceId_userId: { workspaceId, userId: revoked.id } },
+      data: { role: 'editor' },
+    });
+    const refused = await http()
+      .post(`/v1/skills/imports/${reserved.importId}/finalize`)
+      .set(as(revoked))
+      .send({ workspaceId });
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ statusCode: 403, code: 'FORBIDDEN', message: message('manageRequired') });
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+      status: 'pending-upload',
+      installationId: null,
+      stagedVersionId: null,
+    });
+    expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'revoked-skill' } })).toBe(0);
+  });
+});

@@ -9963,6 +9963,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/skills/imports/manual": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reserve a manual skill upload at a target: returns the handle and presigned PUTs for declared files, or stores the pasted SKILL.md and returns no uploads. Authorizes the target before anything is staged. */
+        post: operations["SkillImportsController_reserve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/skills/imports/{importId}/finalize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify the uploaded objects and package tree, store one immutable staged version and return its handle. Rechecks authority and expiry; a staged handle is an immutable replay. Never enables or activates. */
+        post: operations["SkillImportsController_finalize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -13903,6 +13937,32 @@ export interface components {
             /** Format: uuid */
             revisionId: string;
         };
+        ReserveManualSkillImportDto: {
+            /** Format: uuid */
+            workspaceId: string;
+            /** @description Install scope the installer picked: `{ kind: "workspace" }`, `{ kind: "project", projectId }` or `{ kind: "personal" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused. */
+            target: {
+                [key: string]: unknown;
+            };
+            /** @description Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui. */
+            taskRoles: string[];
+            /**
+             * @description text = pasted SKILL.md; file = one SKILL.md; folder = its files; zip = one .zip archive.
+             * @enum {string}
+             */
+            form: "text" | "file" | "folder" | "zip";
+            /** @description Form `text` only: the pasted SKILL.md, at most 262144 UTF-8 bytes. Forbidden for every other form. */
+            text?: string;
+            /** @description Forms `file`/`folder`: every package file (path relative to the package root and its exact byte size), which must include SKILL.md. Form `zip`: exactly one entry, the `.zip` archive itself. */
+            files?: {
+                path: string;
+                sizeBytes: number;
+            }[];
+        };
+        FinalizeSkillImportDto: {
+            /** Format: uuid */
+            workspaceId: string;
+        };
         ApiErrorResponse: {
             /**
              * @description HTTP status (0 is reserved for client-synthesized errors)
@@ -17127,6 +17187,7 @@ export interface components {
             "project:edit": boolean;
             "project:manage-access": boolean;
             "project:manage-settings": boolean;
+            "project:manage-skills": boolean;
             "project:manage-gates": boolean;
             "project:delete": boolean;
             "merge-request:contribute": boolean;
@@ -18617,6 +18678,8 @@ export interface components {
             "workspace:publish-direct": boolean;
             "api-test-suites:generate": boolean;
             "api-test-suites:run": boolean;
+            "skill:manage-workspace": boolean;
+            "skill:manage-personal": boolean;
         };
         MeResponse: {
             userId: string;
@@ -19254,6 +19317,7 @@ export interface components {
             "project:edit": boolean;
             "project:manage-access": boolean;
             "project:manage-settings": boolean;
+            "project:manage-skills": boolean;
             "project:manage-gates": boolean;
             "project:delete": boolean;
             "merge-request:contribute": boolean;
@@ -19888,6 +19952,7 @@ export interface components {
             "project:edit": boolean;
             "project:manage-access": boolean;
             "project:manage-settings": boolean;
+            "project:manage-skills": boolean;
             "project:manage-gates": boolean;
             "project:delete": boolean;
             "merge-request:contribute": boolean;
@@ -20470,6 +20535,15 @@ export interface components {
             alreadyVerified: boolean;
             debugToken?: string;
         };
+        ReserveManualSkillImportResponse: {
+            importId: string;
+            target: components["schemas"]["SkillTargetInput"];
+            form: components["schemas"]["SkillManualImportForm"];
+            /** @enum {string} */
+            status: "pending-upload";
+            expiresAt: string;
+            uploads: components["schemas"]["SkillManualUploadTarget"][];
+        };
         ResetPasswordResponse: {
             ok: boolean;
         };
@@ -20891,6 +20965,18 @@ export interface components {
         };
         /** @enum {string} */
         SkillLearningMode: "off" | "propose" | "auto";
+        /** @enum {string} */
+        SkillManualImportForm: "text" | "file" | "folder" | "zip";
+        SkillManualUploadTarget: {
+            path: string;
+            url: string;
+            /** @enum {string} */
+            method: "PUT";
+            headers: {
+                [key: string]: string;
+            };
+            expiresAt: string;
+        };
         SkillProposalSummary: {
             id: string;
             operationId: string;
@@ -20942,6 +21028,19 @@ export interface components {
                 toolset: components["schemas"]["McpToolset"];
             }[];
         };
+        SkillTargetInput: {
+            /** @enum {string} */
+            kind: "workspace";
+        } | {
+            /** @enum {string} */
+            kind: "project";
+            projectId: string;
+        } | {
+            /** @enum {string} */
+            kind: "personal";
+        };
+        /** @enum {string} */
+        SkillTaskRole: "documentation" | "handoff-backend" | "handoff-frontend" | "handoff-ui";
         SkillUsage: {
             uses: number;
             lastUsed: string | null;
@@ -21092,6 +21191,18 @@ export interface components {
             enabled: boolean;
             providers: components["schemas"]["SsoLoginProvider"][];
             passwordLogin: boolean;
+        };
+        StagedSkillImportResponse: {
+            importId: string;
+            /** @enum {string} */
+            status: "staged";
+            installationId: string;
+            versionId: string;
+            digest: string;
+            name: string;
+            fileCount: number;
+            taskRoles: components["schemas"]["SkillTaskRole"][];
+            expiresAt: string;
         };
         StaleReportResponse: {
             workspaceId: string;
@@ -55099,6 +55210,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillHistoryResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillImportsController_reserve: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReserveManualSkillImportDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReserveManualSkillImportResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillImportsController_finalize: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                /** @description The reservation handle the reserve route returned */
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinalizeSkillImportDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StagedSkillImportResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

@@ -5916,6 +5916,10 @@ model SkillPackageVersion {
 /// skill_import_jobs_staged_version_check refuses a staged version without an
 /// installation, and skill_import_jobs_unlink_staged clears both references
 /// and cancels staged work when the link goes.
+/// `manual_import` is the server-only manual-upload reservation snapshot
+/// (`{ form, taskRoles, files: [{ path, sizeBytes, versionId? }] }`, #1908):
+/// never echoed to a client, and only its own API writes it. A CHECK pins it to
+/// a JSON object when present (skill_import_jobs_manual_import_check).
 model SkillImportJob {
   id              String    @id @default(uuid()) @db.Uuid
   /// SKILL_TARGET_KINDS; skill_import_jobs_scope_check mirrors installations.
@@ -5935,6 +5939,8 @@ model SkillImportJob {
   status          String
   /// One of SKILL_PACKAGE_ERROR_CODES in practice (not checked in SQL).
   errorCode       String?   @map("error_code")
+  /// Manual-upload reservation snapshot: form, normalized taskRoles, declared files. Null for other sources.
+  manualImport    Json?     @map("manual_import")
   /// No FK (house policy).
   createdBy       String?   @map("created_by") @db.Uuid
   expiresAt       DateTime? @map("expires_at") @db.Timestamptz

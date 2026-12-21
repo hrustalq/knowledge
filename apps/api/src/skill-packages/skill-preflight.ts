@@ -1959,7 +1959,7 @@ function jsObjectProperties(objectText: string): string[] {
   const trimmed = objectText.trim();
   if (!trimmed.startsWith('{')) return [];
   const end = jsObjectLiteralEnd(trimmed, 0) ?? trimmed.length;
-  const inner = trimmed.slice(1, end - 1);
+  const inner = trimmed.slice(1, end);
   const properties: string[] = [];
   let start = 0;
   let quote: string | null = null;
@@ -1990,15 +1990,22 @@ function jsObjectProperties(objectText: string): string[] {
 }
 
 /**
- * Whether an object literal (quoted/unquoted `method`, spread of known POST
- * options, explicit later overrides) resolves to a POST-like request method.
+ * Resolve an object literal's request method in property order: `true` for
+ * POST/PUT/PATCH, `false` for another explicit method, `null` when no method
+ * property or known spread determines one. A spread of a known option object
+ * overrides an earlier method just as it does at runtime.
  */
-function jsObjectHasPostMethod(objectText: string, optionVariables: ReadonlySet<string>): boolean {
-  let hasPost = false;
+function jsObjectMethodValue(
+  objectText: string,
+  optionMethods: ReadonlyMap<string, boolean | null>,
+): boolean | null {
+  let method: boolean | null = null;
   for (const property of jsObjectProperties(objectText)) {
     if (property.startsWith('...')) {
       const spread = /^\.\.\.\s*([A-Za-z_$][\w$]*)\s*$/.exec(property);
-      if (spread !== null && optionVariables.has(spread[1])) hasPost = true;
+      if (spread === null) continue;
+      const spreadMethod = optionMethods.get(spread[1]);
+      if (spreadMethod !== undefined && spreadMethod !== null) method = spreadMethod;
       continue;
     }
     const keyed = /^(?:(["'`])([^"'`]*)\1|([A-Za-z_$][\w$]*))\s*:\s*([\s\S]*)$/.exec(property);
@@ -2007,23 +2014,21 @@ function jsObjectHasPostMethod(objectText: string, optionVariables: ReadonlySet<
     if (key !== 'method') continue;
     const value = keyed[4].trim();
     const literal = /^(["'`])([^"'`]*)\1/.exec(value);
-    hasPost = literal !== null && /^(?:POST|PUT|PATCH)$/i.test(literal[2]);
+    method = literal !== null && /^(?:POST|PUT|PATCH)$/i.test(literal[2]);
   }
-  return hasPost;
+  return method;
 }
 
 /** Count POST/PUT/PATCH method options bound to an actual request call (only inside its argument list). */
 function countMethodPostRequests(text: string, limit: number, strings: readonly StringSpan[] = []): number {
   let count = 0;
-  const optionVariables = new Set<string>();
+  const optionMethods = new Map<string, boolean | null>();
   for (const match of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\{/g)) {
     if (strings.length > 0 && isInsideString(match.index, strings)) continue;
     const openBrace = match.index + match[0].length - 1;
     const end = jsObjectLiteralEnd(text, openBrace);
     if (end === null) continue;
-    if (jsObjectHasPostMethod(text.slice(openBrace, end + 1), optionVariables)) {
-      optionVariables.add(match[1]);
-    }
+    optionMethods.set(match[1], jsObjectMethodValue(text.slice(openBrace, end + 1), optionMethods));
   }
   const callPatterns: readonly RegExp[] = [
     /\b(?:fetch|axios|got|ky|superagent|request|http|https)\s*(?:\.\s*\w+)?\s*\(/g,
@@ -2039,11 +2044,14 @@ function countMethodPostRequests(text: string, limit: number, strings: readonly 
       let hasPostMethod = false;
       for (const argument of args) {
         const trimmed = argument.trim();
-        if (trimmed.startsWith('{') && jsObjectHasPostMethod(trimmed, optionVariables)) {
-          hasPostMethod = true;
-          break;
+        if (trimmed.startsWith('{')) {
+          if (jsObjectMethodValue(trimmed, optionMethods) === true) {
+            hasPostMethod = true;
+            break;
+          }
+          continue;
         }
-        if (/^[A-Za-z_$][\w$]*$/.test(trimmed) && optionVariables.has(trimmed)) {
+        if (/^[A-Za-z_$][\w$]*$/.test(trimmed) && optionMethods.get(trimmed) === true) {
           hasPostMethod = true;
           break;
         }
@@ -2428,6 +2436,7 @@ interface PythonDefScope {
   id: number;
   start: number;
   end: number;
+  header: string;
 }
 
 /** Indentation-delimited `def` scopes so one function's local Path binding does not leak into another. */
@@ -2454,7 +2463,7 @@ function pythonDefScopes(code: string): PythonDefScope[] {
         break;
       }
     }
-    scopes.push({ id: scopes.length + 1, start: starts[lineIndex], end });
+    scopes.push({ id: scopes.length + 1, start: starts[lineIndex], end, header: lines[lineIndex] });
   }
   return scopes;
 }
@@ -2470,64 +2479,149 @@ function pythonScopeAt(scopes: readonly PythonDefScope[], index: number): { id: 
   return best ?? { id: 0, start: 0, end: Number.MAX_SAFE_INTEGER };
 }
 
-interface PythonPathBinding {
+interface PythonBindingEntry {
   variable: string;
-  specifier: string;
+  specifier: string | null;
   index: number;
   after: number;
   scope: { id: number; start: number; end: number };
 }
 
-/** Collect `name = Path("literal")` bindings with the function scope where they are bound. */
+/** Python bracket nesting depth at `index`, ignoring string spans (keyword args live inside `(`). */
+function pythonBracketDepthAt(code: string, strings: readonly StringSpan[], index: number): number {
+  let depth = 0;
+  for (let cursor = 0; cursor < index; cursor += 1) {
+    if (isInsideString(cursor, strings)) continue;
+    const char = code[cursor];
+    if (char === '(' || char === '[' || char === '{') depth += 1;
+    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1);
+  }
+  return depth;
+}
+
+/** Split a Python parameter list on top-level commas. */
+function splitPythonParameters(text: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let quote: string | null = null;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote !== null) {
+      if (char === '\\') {
+        index += 1;
+        continue;
+      }
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char === '(' || char === '[' || char === '{') depth += 1;
+    else if (char === ')' || char === ']' || char === '}') depth -= 1;
+    else if (char === ',' && depth === 0) {
+      parts.push(text.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+/** Parameter names declared by a function's signature (defaults, annotations and `*`/`**` stripped). */
+function pythonParameterNames(scope: PythonDefScope): string[] {
+  if (scope.header === '') return [];
+  const match = /^\s*def\s+[A-Za-z_][A-Za-z0-9_]*\s*\(([\s\S]*?)\)\s*(?:->[^:\n]+)?\s*:/.exec(scope.header);
+  if (match === null) return [];
+  const names: string[] = [];
+  for (const part of splitPythonParameters(match[1])) {
+    const trimmed = part.trim().replace(/^\*+/, '');
+    if (trimmed.length === 0 || trimmed === '/') continue;
+    const name = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(trimmed);
+    if (name !== null) names.push(name[1]);
+  }
+  return names;
+}
+
+/**
+ * Collect real Python assignments and function-parameter bindings with their
+ * scope. Keyword arguments/defaults (inside brackets) are not assignments; a
+ * non-Path assignment is kept as a null-specifier boundary that ends an earlier
+ * Path binding, and parameters shadow outer bindings from function entry.
+ */
 function collectPythonPathBindings(
   code: string,
   strings: readonly StringSpan[],
   scopes: readonly PythonDefScope[],
-): PythonPathBinding[] {
-  const bindings: PythonPathBinding[] = [];
-  for (const assignment of code.matchAll(
-    /\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*Path\s*\(\s*(['"])([^'"]+)\2\s*\)/g,
-  )) {
-    if (isInsideString(assignment.index, strings)) continue;
-    const specifier = assignment[3];
-    if (!isRelativeLiteral(specifier)) continue;
-    bindings.push({
-      variable: assignment[1],
+): PythonBindingEntry[] {
+  const entries: PythonBindingEntry[] = [];
+  for (const match of code.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[^=\n]+)?\s*=(?!=)/g)) {
+    const variableStart = match.index;
+    if (isInsideString(variableStart, strings)) continue;
+    if (variableStart > 0 && /[A-Za-z0-9_.]/.test(code[variableStart - 1])) continue;
+    if (pythonBracketDepthAt(code, strings, variableStart) > 0) continue;
+    const lineStart = Math.max(code.lastIndexOf('\n', variableStart) + 1, code.lastIndexOf(';', variableStart) + 1);
+    if (/\blambda\b[^:]*$/.test(code.slice(lineStart, variableStart))) continue;
+    const after = match.index + match[0].length;
+    const constructor = /^\s*(?:pathlib\s*\.\s*)?Path\s*\(\s*(['"])([^'"]+)\1\s*\)/.exec(code.slice(after));
+    let specifier: string | null = null;
+    if (constructor !== null && isRelativeLiteral(constructor[2])) specifier = constructor[2];
+    entries.push({
+      variable: match[1],
       specifier,
-      index: assignment.index,
-      after: assignment.index + assignment[0].length,
-      scope: pythonScopeAt(scopes, assignment.index),
+      index: variableStart,
+      after,
+      scope: pythonScopeAt(scopes, variableStart),
     });
   }
-  return bindings;
+  for (const scope of scopes) {
+    for (const name of pythonParameterNames(scope)) {
+      entries.push({
+        variable: name,
+        specifier: null,
+        index: scope.start,
+        after: scope.start,
+        scope: { id: scope.id, start: scope.start, end: scope.end },
+      });
+    }
+  }
+  return entries;
 }
 
-/** Resolve a Path variable read to its nearest visible binding (local first, then enclosing scopes). */
+/**
+ * Resolve a Path variable read to its nearest visible binding in the same scope
+ * or nearest enclosing scope; a null-specifier boundary (parameter or non-Path
+ * reassignment) shadows any outer Path binding.
+ */
 function resolvePythonPathBinding(
-  bindings: readonly PythonPathBinding[],
+  bindings: readonly PythonBindingEntry[],
   scopes: readonly PythonDefScope[],
   variable: string,
   usageIndex: number,
-): PythonPathBinding | null {
+): PythonBindingEntry | null {
   const usageScope = pythonScopeAt(scopes, usageIndex);
-  let sameScope: PythonPathBinding | null = null;
+  let sameScope: PythonBindingEntry | null = null;
   for (const binding of bindings) {
     if (binding.variable !== variable || binding.scope.id !== usageScope.id || binding.index >= usageIndex) continue;
     if (sameScope === null || binding.index > sameScope.index) sameScope = binding;
   }
-  if (sameScope !== null) return sameScope;
-  let ancestor: PythonPathBinding | null = null;
-  let ancestorSpan = Number.MAX_SAFE_INTEGER;
-  for (const binding of bindings) {
-    if (binding.variable !== variable || binding.scope.id === usageScope.id || binding.index >= usageIndex) continue;
-    if (binding.scope.start > usageScope.start || binding.scope.end < usageScope.end) continue;
-    const span = binding.scope.end - binding.scope.start;
-    if (ancestor === null || span < ancestorSpan || (span === ancestorSpan && binding.index > ancestor.index)) {
-      ancestor = binding;
-      ancestorSpan = span;
+  let chosen = sameScope;
+  if (chosen === null) {
+    let ancestorSpan = Number.MAX_SAFE_INTEGER;
+    for (const binding of bindings) {
+      if (binding.variable !== variable || binding.scope.id === usageScope.id || binding.index >= usageIndex) continue;
+      if (binding.scope.start > usageScope.start || binding.scope.end < usageScope.end) continue;
+      const span = binding.scope.end - binding.scope.start;
+      if (chosen === null || span < ancestorSpan || (span === ancestorSpan && binding.index > chosen.index)) {
+        chosen = binding;
+        ancestorSpan = span;
+      }
     }
   }
-  return ancestor;
+  if (chosen === null || chosen.specifier === null) return null;
+  return chosen;
 }
 
 interface JsModuleReference {
@@ -2659,10 +2753,11 @@ function countMissingFileLiterals(
   if (language === 'python') {
     const scopes = pythonDefScopes(code);
     const bindings = collectPythonPathBindings(code, scan.strings, scopes);
-    const reportedBindings = new Set<PythonPathBinding>();
-    const countMissingBinding = (binding: PythonPathBinding | null): void => {
+    const reportedBindings = new Set<PythonBindingEntry>();
+    const countMissingBinding = (binding: PythonBindingEntry | null): void => {
       if (
         binding !== null &&
+        binding.specifier !== null &&
         !reportedBindings.has(binding) &&
         !workingDirectoryLiteralInManifest(manifestPaths, binding.specifier)
       ) {
@@ -2675,10 +2770,13 @@ function countMissingFileLiterals(
       const args = splitCallArguments(code, match.index + match[0].length - 1);
       if (args === null || args.length === 0) continue;
       let specifier = pythonPathLiteral(args[0]);
-      let binding: PythonPathBinding | null = null;
+      let binding: PythonBindingEntry | null = null;
       if (specifier === null && /^[A-Za-z_][A-Za-z0-9_]*$/.test(args[0].trim())) {
         binding = resolvePythonPathBinding(bindings, scopes, args[0].trim(), match.index);
-        if (binding !== null) specifier = binding.specifier;
+        if (binding !== null) {
+          if (binding.specifier === null) continue;
+          specifier = binding.specifier;
+        }
       }
       if (specifier === null || !isRelativeLiteral(specifier)) continue;
       if (pythonOpenIsWrite(match[0], args)) continue;

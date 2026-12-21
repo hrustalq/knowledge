@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import type { SkillPackageErrorCode } from '@knowledge/contracts/ai/skills';
 import { readCapped } from '../common/read-capped.js';
 import { safeFetch } from '../common/safe-fetch.js';
-import { parseSkillManifest, type ParsedSkillManifest } from './skill-manifest.js';
+import { parseSkillManifest, SKILL_MD_MAX_BYTES, type ParsedSkillManifest } from './skill-manifest.js';
 import {
   SKILL_TREE_MAX_FILE_BYTES,
   SKILL_TREE_MAX_FILES,
@@ -133,7 +133,8 @@ export interface FetchedGitHubSkill {
 // Small shared helpers
 // ---------------------------------------------------------------------------
 
-const REPO_SEGMENT_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})$/;
+const OWNER_SEGMENT_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,99})$/;
+const REPO_NAME_PATTERN = /^[A-Za-z0-9._-]{1,100}$/;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 const MAX_PATH_SEGMENT_LENGTH = 255;
 const LFS_POINTER_HEADER = 'version https://git-lfs.github.com/spec/v1';
@@ -171,27 +172,57 @@ function hasWhitespace(value: string): boolean {
   return false;
 }
 
+/**
+ * Whether every UTF-16 code unit is part of a valid pair. A lone high or low
+ * surrogate cannot be percent-encoded (`encodeURIComponent` throws URIError),
+ * so a malformed ref is refused here before it reaches a URL.
+ */
+function isWellFormedUnicode(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      index += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function compareUtf8(a: string, b: string): number {
   return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 }
 
 /**
- * Validates one repository segment (`owner` or `repo`): `[A-Za-z0-9]` first,
- * then up to 99 of `[A-Za-z0-9._-]`, and never `.` or `..`. Case is preserved.
+ * Validates the owner segment: `[A-Za-z0-9]` first, then up to 99 of
+ * `[A-Za-z0-9._-]`, and never `.` or `..`. Case is preserved.
  */
-function isValidRepoSegment(value: string): boolean {
+function isValidOwnerSegment(value: string): boolean {
   if (value === '.' || value === '..') return false;
-  return REPO_SEGMENT_PATTERN.test(value);
+  return OWNER_SEGMENT_PATTERN.test(value);
 }
 
 /**
- * Normalizes an explicit or derived ref: non-empty, no whitespace, no control
- * character (NUL included) and no `..` (git's own ref rule). Returns null when
- * refused; the ref text is never trimmed or rewritten.
+ * Validates the repository name separately from the owner: 1–100 characters
+ * of `[A-Za-z0-9._-]`, so dot-prefixed names such as `.github` are valid,
+ * while empty segments, `.` and `..` are still refused. Case is preserved.
+ */
+function isValidRepoName(value: string): boolean {
+  if (value === '.' || value === '..') return false;
+  return REPO_NAME_PATTERN.test(value);
+}
+
+/**
+ * Normalizes an explicit or derived ref: non-empty, well-formed Unicode, no
+ * whitespace, no control character (NUL included) and no `..` (git's own ref
+ * rule). Returns null when refused; the ref text is never trimmed or
+ * rewritten.
  */
 function normalizeRefInput(value: unknown): string | null {
   if (typeof value !== 'string' || value.length === 0) return null;
-  if (hasWhitespace(value) || hasControlChar(value)) return null;
+  if (!isWellFormedUnicode(value) || hasWhitespace(value) || hasControlChar(value)) return null;
   if (value.includes('..')) return null;
   return value;
 }
@@ -306,9 +337,9 @@ function parseRepositoryInput(repository: string): GitHubSkillSourceResult<RawRe
 
     const owner = segments[0] ?? '';
     let repo = segments[1] ?? '';
-    if (!isValidRepoSegment(owner)) return failure('invalid-source', 'repository-invalid');
+    if (!isValidOwnerSegment(owner)) return failure('invalid-source', 'repository-invalid');
     if (repo.endsWith('.git')) repo = repo.slice(0, -4);
-    if (!isValidRepoSegment(repo)) return failure('invalid-source', 'repository-invalid');
+    if (!isValidRepoName(repo)) return failure('invalid-source', 'repository-invalid');
 
     if (segments.length === 2) {
       return { ok: true, value: { owner, repo, linkKind: 'repo', linkRefPath: null } };
@@ -330,8 +361,8 @@ function parseRepositoryInput(repository: string): GitHubSkillSourceResult<RawRe
   if (slugSegments.length !== 2) return failure('invalid-source', 'repository-invalid');
   const owner = slugSegments[0] ?? '';
   const repo = slugSegments[1] ?? '';
-  if (!isValidRepoSegment(owner)) return failure('invalid-source', 'repository-invalid');
-  if (!isValidRepoSegment(repo)) return failure('invalid-source', 'repository-invalid');
+  if (!isValidOwnerSegment(owner)) return failure('invalid-source', 'repository-invalid');
+  if (!isValidRepoName(repo)) return failure('invalid-source', 'repository-invalid');
   return { ok: true, value: { owner, repo, linkKind: 'repo', linkRefPath: null } };
 }
 
@@ -478,9 +509,23 @@ export function parseSkillGitHubLocator(input: {
 
 type NotFoundReason = 'repository-not-found' | 'ref-not-found' | 'path-not-found';
 
+interface GitHubJsonOptions {
+  /**
+   * On a commit endpoint, read GitHub's 422 `No commit found for SHA: …`
+   * refusal as the endpoint's not-found reason: an unknown ref comes back as
+   * 404 or as this 422 depending on the ref's shape, and both mean "no such
+   * commit". Every other 422 stays `source-refused-422`.
+   */
+  unknownCommit?: boolean;
+}
+
 interface GitHubClient {
   readonly limits: GitHubSkillLimits;
-  getJson(path: string, notFound: NotFoundReason): Promise<GitHubSkillSourceResult<unknown>>;
+  getJson(
+    path: string,
+    notFound: NotFoundReason,
+    options?: GitHubJsonOptions,
+  ): Promise<GitHubSkillSourceResult<unknown>>;
 }
 
 function decodeUtf8Strict(bytes: Uint8Array): string | null {
@@ -536,6 +581,24 @@ function isRateLimited(response: Response, bodyText: string): boolean {
 }
 
 /**
+ * Whether a 422 body is GitHub's unknown-commit refusal:
+ * `{"message":"No commit found for SHA: <ref>"}`. Commit endpoints answer an
+ * unknown ref this way (a ref containing slashes reaches them as one path
+ * segment), so probing reads it as "not this split"; no other 422 body
+ * matches and those stay `source-refused-422`.
+ */
+function isMissingCommitBody(bodyText: string): boolean {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(bodyText);
+  } catch {
+    return false;
+  }
+  if (!isRecord(payload) || typeof payload.message !== 'string') return false;
+  return payload.message.startsWith('No commit found for SHA:');
+}
+
+/**
  * Builds the single HTTP wrapper for one discovery/fetch call. Every request
  * is a GET with the fixed anonymous headers and `redirect: 'manual'`; at most
  * three redirect hops are followed by hand and only within
@@ -545,10 +608,11 @@ function isRateLimited(response: Response, bodyText: string): boolean {
  * AbortController linked to the caller's signal and a timer of
  * `min(timeoutMs, remaining totalDeadlineMs)`. Bodies are read only through
  * `readCapped`; a partial body is refused as `response-too-large`, never
- * parsed. Status mapping: 404 → the endpoint's not-found reason, 403/429 rate
- * limit → `limit-exceeded` `rate-limited`, other 4xx →
- * `source-refused-<status>`, 5xx / network failure / caller abort →
- * `source-unavailable`, and our own timeout → `limit-exceeded` `timeout`.
+ * parsed. Status mapping: 404 → the endpoint's not-found reason; on a commit
+ * endpoint a 422 whose JSON message is `No commit found for SHA: …` → that
+ * same not-found reason; 403/429 rate limit → `limit-exceeded` `rate-limited`,
+ * other 4xx → `source-refused-<status>`, 5xx / network failure / caller abort
+ * → `source-unavailable`, and our own timeout → `limit-exceeded` `timeout`.
  */
 function createClient(context?: GitHubSkillContext): GitHubClient {
   const limits: GitHubSkillLimits = { ...GITHUB_SKILL_LIMITS };
@@ -559,7 +623,11 @@ function createClient(context?: GitHubSkillContext): GitHubClient {
   const startedAt = now();
   let requestCount = 0;
 
-  async function send(url: string, notFound: NotFoundReason): Promise<GitHubSkillSourceResult<unknown>> {
+  async function send(
+    url: string,
+    notFound: NotFoundReason,
+    options?: GitHubJsonOptions,
+  ): Promise<GitHubSkillSourceResult<unknown>> {
     let currentUrl = url;
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
       const remainingMs = limits.totalDeadlineMs - (now() - startedAt);
@@ -645,6 +713,9 @@ function createClient(context?: GitHubSkillContext): GitHubClient {
           }
           return failure('invalid-source', `source-refused-${status}`);
         }
+        if (status === 422 && options?.unknownCommit === true && isMissingCommitBody(message)) {
+          return failure('invalid-source', notFound);
+        }
         if (status >= 500) return failure('invalid-source', 'source-unavailable');
         return failure('invalid-source', `source-refused-${status}`);
       } finally {
@@ -657,7 +728,7 @@ function createClient(context?: GitHubSkillContext): GitHubClient {
 
   return {
     limits,
-    getJson: (path, notFound) => send(`${GITHUB_SKILL_API_ORIGIN}${path}`, notFound),
+    getJson: (path, notFound, options) => send(`${GITHUB_SKILL_API_ORIGIN}${path}`, notFound, options),
   };
 }
 
@@ -676,9 +747,11 @@ interface TreeListingEntry {
 
 /**
  * `GET /repos/{owner}/{repo}/commits/{ref}` → the full 40-hex lowercase commit
- * SHA. A 404 is `invalid-source` `ref-not-found`; a missing or non-40-hex
- * `sha` is `invalid-source` `source-malformed`. The ref is percent-encoded, so
- * a ref containing `/` arrives as one path segment (`feature%2Fx`).
+ * SHA. A 404, or a 422 whose JSON message is `No commit found for SHA: …` for
+ * an unknown ref, is `invalid-source` `ref-not-found`; every other 422 stays
+ * `source-refused-422`. A missing or non-40-hex `sha` is `invalid-source`
+ * `source-malformed`. The ref is percent-encoded, so a ref containing `/`
+ * arrives as one path segment (`feature%2Fx`).
  */
 async function getCommitSha(
   client: GitHubClient,
@@ -686,7 +759,11 @@ async function getCommitSha(
   repo: string,
   ref: string,
 ): Promise<GitHubSkillSourceResult<string>> {
-  const response = await client.getJson(`/repos/${owner}/${repo}/commits/${encodeURIComponent(ref)}`, 'ref-not-found');
+  const response = await client.getJson(
+    `/repos/${owner}/${repo}/commits/${encodeURIComponent(ref)}`,
+    'ref-not-found',
+    { unknownCommit: true },
+  );
   if (!response.ok) return response;
   if (!isRecord(response.value)) return failure('invalid-source', 'source-malformed');
   const sha = response.value.sha;
@@ -698,9 +775,10 @@ async function getCommitSha(
 
 /**
  * `GET /repos/{owner}/{repo}/git/commits/{sha}` → the commit's root tree SHA.
- * The response `sha` must echo the requested commit or the result is
- * `digest-mismatch` `commit-sha-mismatch`; a missing or non-40-hex
- * `tree.sha` is `invalid-source` `source-malformed`.
+ * A 404, or a 422 whose JSON message is `No commit found for SHA: …`, is
+ * `invalid-source` `ref-not-found`. The response `sha` must echo the requested
+ * commit or the result is `digest-mismatch` `commit-sha-mismatch`; a missing
+ * or non-40-hex `tree.sha` is `invalid-source` `source-malformed`.
  */
 async function getCommitTreeSha(
   client: GitHubClient,
@@ -708,7 +786,11 @@ async function getCommitTreeSha(
   repo: string,
   sha: string,
 ): Promise<GitHubSkillSourceResult<string>> {
-  const response = await client.getJson(`/repos/${owner}/${repo}/git/commits/${sha}`, 'ref-not-found');
+  const response = await client.getJson(
+    `/repos/${owner}/${repo}/git/commits/${sha}`,
+    'ref-not-found',
+    { unknownCommit: true },
+  );
   if (!response.ok) return response;
   if (!isRecord(response.value)) return failure('invalid-source', 'source-malformed');
   const doc = response.value;
@@ -802,9 +884,13 @@ function gitBlobSha1(bytes: Uint8Array): string {
  * response `sha` must equal the requested blob, `encoding` must be `base64`
  * and `content` a strict base64 string, else `invalid-source`
  * `source-malformed`; the decoded bytes' git blob SHA-1 must equal the
- * requested blob or the result is `digest-mismatch` `blob-sha-mismatch`. When
- * `expectedSize` is given, a decoded length differing from it is
- * `invalid-source` `source-malformed` (checked before the SHA-1).
+ * requested blob or the result is `digest-mismatch` `blob-sha-mismatch`.
+ *
+ * Two decoded-length guards run before the SHA-1, in this order:
+ * `maxDecodedBytes` refuses bytes over a per-file ceiling with
+ * `limit-exceeded` `file-too-large` (so a lying listing cannot smuggle an
+ * oversized payload), and `expectedSize` refuses a decoded length that
+ * differs from the listed byte size with `invalid-source` `source-malformed`.
  */
 async function fetchBlobBytes(
   client: GitHubClient,
@@ -812,6 +898,7 @@ async function fetchBlobBytes(
   repo: string,
   expectedSha: string,
   expectedSize: number | null,
+  maxDecodedBytes: number | null,
 ): Promise<GitHubSkillSourceResult<Uint8Array>> {
   const response = await client.getJson(`/repos/${owner}/${repo}/git/blobs/${expectedSha}`, 'path-not-found');
   if (!response.ok) return response;
@@ -823,6 +910,9 @@ async function fetchBlobBytes(
   if (typeof doc.content !== 'string') return failure('invalid-source', 'source-malformed');
   const bytes = decodeBase64Strict(doc.content);
   if (bytes === null) return failure('invalid-source', 'source-malformed');
+  if (maxDecodedBytes !== null && bytes.length > maxDecodedBytes) {
+    return failure('limit-exceeded', 'file-too-large');
+  }
   if (expectedSize !== null && bytes.length !== expectedSize) {
     return failure('invalid-source', 'source-malformed');
   }
@@ -874,7 +964,8 @@ interface ProbedLinkRef {
  * SHA is reused, so the commit is not fetched twice); zero resolved prefixes
  * is `invalid-source` `ref-not-found`; two or more are `invalid-source`
  * `ambiguous-ref` — the adapter never guesses which prefix is the ref. A
- * probe answer other than 404 aborts the probe (only 404 means "no such ref").
+ * probe answer other than a not-found refusal (404, or the commit endpoint's
+ * 422 `No commit found for SHA: …`) aborts the probe.
  */
 async function probeLinkRef(
   client: GitHubClient,
@@ -936,10 +1027,13 @@ async function resolveDefaultBranch(
  * path when one was given (`missing-skill-md` when that leaves none); sort by
  * path and refuse more than `maxCandidates`; then fetch each candidate's
  * SKILL.md blob, verify its base64, listed size and git blob SHA-1, and parse
- * it with `parseSkillManifest`. A parser refusal keeps the candidate with
- * `name: null` and the parser's `reason`; a malformed or mismatched blob
- * fails the whole call. No other blob is fetched and the selected tree is not
- * snapshotted here.
+ * it with `parseSkillManifest`. A candidate the listing already reports over
+ * `SKILL_MD_MAX_BYTES` is not fetched: it is reported with `name: null` and
+ * `reason: 'skill-md-too-large'`, so one oversized manifest cannot starve the
+ * valid siblings behind the transport body cap. A parser refusal keeps the
+ * candidate with `name: null` and the parser's `reason`; a malformed or
+ * mismatched blob fails the whole call. No other blob is fetched and the
+ * selected tree is not snapshotted here.
  */
 export async function discoverGitHubSkill(
   input: { repository: string; ref?: string; path?: string },
@@ -1006,7 +1100,11 @@ export async function discoverGitHubSkill(
   for (const root of roots) {
     const entry = candidateEntries.get(root);
     if (entry === undefined) continue;
-    const blob = await fetchBlobBytes(client, owner, repo, entry.sha, entry.size);
+    if (entry.size !== null && entry.size > SKILL_MD_MAX_BYTES) {
+      candidates.push({ path: root, name: null, reason: 'skill-md-too-large' });
+      continue;
+    }
+    const blob = await fetchBlobBytes(client, owner, repo, entry.sha, entry.size, null);
     if (!blob.ok) return blob;
     const parsed = parseSkillManifest({ rootName: null, bytes: blob.value });
     if (parsed.ok) {
@@ -1047,12 +1145,16 @@ export async function discoverGitHubSkill(
  * (`entry-mode`) and unknown types (`entry-type`) are refused; only regular
  * blobs with modes `100644`/`100755` proceed. Count, single-file and total
  * caps are checked against the listing. Each blob is fetched, strict
- * base64-decoded, checked for the git blob SHA-1 and refused as
- * `entry-lfs-pointer` when its bytes are an unresolved LFS pointer or as
- * `file-too-large` when the decoded length exceeds `SKILL_TREE_MAX_FILE_BYTES`
- * (the listed size is not trusted). The sorted entries are validated with
- * `validateSkillTree` and their root `SKILL.md` parsed with
- * `parseSkillManifest`; a refusal from either is returned unchanged. A branch
+ * base64-decoded and checked against its listed byte size, the git blob SHA-1
+ * and the per-file cap (`file-too-large` from the decoded length, so a lying
+ * listing cannot smuggle an oversized payload); an unresolved LFS pointer is
+ * `entry-lfs-pointer`, and the decoded running total is re-checked before
+ * each entry is kept (`limit-exceeded` `total`). The sorted entries are
+ * validated with `validateSkillTree` and their root `SKILL.md` parsed with
+ * `parseSkillManifest`, whose physical folder name is the last segment of
+ * `path` for a non-root selection (`null` at the repository root) while the
+ * returned `path` keeps the full selected directory; a refusal from either is
+ * returned unchanged. A branch
  * that moved since discovery cannot change the result: no branch, tag or
  * repository endpoint is requested here.
  */
@@ -1092,7 +1194,7 @@ export async function fetchGitHubSkill(
   const listing = await listTree(client, owner, repo, currentTreeSha, true);
   if (!listing.ok) return listing;
 
-  const files: Array<{ path: string; sha: string; executable: boolean }> = [];
+  const files: Array<{ path: string; sha: string; size: number; executable: boolean }> = [];
   let listedTotal = 0;
   for (const entry of listing.value) {
     if (entry.type === 'tree') continue;
@@ -1109,18 +1211,20 @@ export async function fetchGitHubSkill(
     if (size > SKILL_TREE_MAX_FILE_BYTES) return failure('limit-exceeded', 'file-too-large');
     listedTotal += size;
     if (listedTotal > SKILL_TREE_MAX_TOTAL_BYTES) return failure('limit-exceeded', 'total');
-    files.push({ path: entry.path, sha: entry.sha, executable });
+    files.push({ path: entry.path, sha: entry.sha, size, executable });
   }
 
   files.sort((a, b) => compareUtf8(a.path, b.path));
 
   const entries: SkillTreeEntry[] = [];
+  let decodedTotal = 0;
   for (const file of files) {
-    const blob = await fetchBlobBytes(client, owner, repo, file.sha, null);
+    const blob = await fetchBlobBytes(client, owner, repo, file.sha, file.size, SKILL_TREE_MAX_FILE_BYTES);
     if (!blob.ok) return blob;
     const bytes = blob.value;
     if (isLfsPointer(bytes)) return failure('unsupported-entry', 'entry-lfs-pointer');
-    if (bytes.length > SKILL_TREE_MAX_FILE_BYTES) return failure('limit-exceeded', 'file-too-large');
+    decodedTotal += bytes.length;
+    if (decodedTotal > SKILL_TREE_MAX_TOTAL_BYTES) return failure('limit-exceeded', 'total');
     entries.push({ path: file.path, type: 'file', bytes, executable: file.executable });
   }
 
@@ -1131,7 +1235,8 @@ export async function fetchGitHubSkill(
   if (skillMd === undefined || skillMd.bytes === undefined) {
     return failure('missing-skill-md', 'skill-md-missing');
   }
-  const parsed = parseSkillManifest({ rootName: null, bytes: skillMd.bytes });
+  const rootName = path === '' ? null : path.slice(path.lastIndexOf('/') + 1);
+  const parsed = parseSkillManifest({ rootName, bytes: skillMd.bytes });
   if (!parsed.ok) return failure(parsed.code, parsed.reason);
 
   return {

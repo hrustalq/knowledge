@@ -16,6 +16,7 @@ import {
   type FetchedGitHubSkill,
   type ParsedGitHubLocator,
 } from '../src/skill-packages/skill-github.js';
+import { SKILL_MD_MAX_BYTES } from '../src/skill-packages/skill-manifest.js';
 import { SKILL_TREE_MAX_FILE_BYTES } from '../src/skill-packages/skill-tree.js';
 
 /**
@@ -295,6 +296,17 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
   });
 }
 
+/** GitHub's real 422 for an unknown ref on a commit endpoint. */
+function missingCommitResponse(ref: string): Response {
+  return jsonResponse(
+    {
+      message: `No commit found for SHA: ${ref}`,
+      documentation_url: 'https://docs.github.com/rest/commits/commits#get-a-commit',
+    },
+    422,
+  );
+}
+
 function defaultResponse(repo: FakeRepo, url: URL): Response {
   const match = /^\/repos\/([^/]+)\/([^/]+)(?:\/(.*))?$/.exec(url.pathname);
   if (match === null) return jsonResponse({ message: 'Not Found' }, 404);
@@ -492,6 +504,25 @@ describe('parseSkillGitHubLocator', () => {
       requestedRef: null,
       path: null,
     });
+    // Repository names validate separately from owners, so dot-prefixed names parse.
+    expect(expectLocator({ repository: 'github/.github' })).toEqual({
+      owner: 'github',
+      repo: '.github',
+      requestedRef: null,
+      path: null,
+    });
+    expect(expectLocator({ repository: 'https://github.com/github/.github' })).toEqual({
+      owner: 'github',
+      repo: '.github',
+      requestedRef: null,
+      path: null,
+    });
+    expect(expectLocator({ repository: 'https://github.com/github/.github.git' })).toEqual({
+      owner: 'github',
+      repo: '.github',
+      requestedRef: null,
+      path: null,
+    });
   });
 
   it('parses tree links into the ref and nested path, and a ref-only link to the root', () => {
@@ -599,6 +630,7 @@ describe('parseSkillGitHubLocator', () => {
       { repository: `https://github.com:8443/${SLUG}`, reason: 'repository-invalid' },
       { repository: `https://github.com:443/${SLUG}`, reason: 'repository-invalid' },
       { repository: 'acme', reason: 'repository-invalid' },
+      { repository: 'acme/', reason: 'repository-invalid' },
       { repository: 'acme/skills/extra', reason: 'repository-invalid' },
       { repository: '-bad/skills', reason: 'repository-invalid' },
       { repository: 'acme/..', reason: 'repository-invalid' },
@@ -627,10 +659,22 @@ describe('parseSkillGitHubLocator', () => {
   });
 
   it('rejects invalid explicit refs and paths', () => {
-    const badRefs = ['', 'has space', 'tab\tref', 'line\nref', 'nul\u0000ref', 'a..b'];
+    const badRefs = [
+      '',
+      'has space',
+      'tab\tref',
+      'line\nref',
+      'nul\u0000ref',
+      'a..b',
+      String.fromCharCode(0xd800),
+      String.fromCharCode(0xdc00),
+      `a${String.fromCharCode(0xd800)}b`,
+    ];
     for (const ref of badRefs) {
       expectFailure(parseSkillGitHubLocator({ repository: SLUG, ref }), 'invalid-source', 'ref-invalid');
     }
+    const emojiRef = 'feature/\u{1F600}';
+    expect(expectLocator({ repository: SLUG, ref: emojiRef }).requestedRef).toBe(emojiRef);
     const badPaths = [
       'skills/../a',
       'skills/./a',
@@ -706,6 +750,16 @@ describe('discoverGitHubSkill', () => {
     expect(result.sha).toBe(built.commitSha);
     expect(api.requests.some((request) => new URL(request.url).pathname === REPO_API_PREFIX)).toBe(false);
     expect(requestPaths(api)[0]).toBe(`${REPO_API_PREFIX}/commits/main`);
+  });
+
+  it('discovers in a dot-prefixed repository', async () => {
+    const { repo, built } = rootRepo('v1');
+    const api = createFakeApi(repo);
+    const result = expectSuccess(await discover(api, { repository: 'github/.github', ref: 'main' }));
+
+    expect(result.repository).toEqual({ owner: 'github', repo: '.github' });
+    expect(result.sha).toBe(built.commitSha);
+    expect(requestPaths(api)[0]).toBe('/repos/github/.github/commits/main');
   });
 
   it('uses the repository default branch when no ref was given', async () => {
@@ -911,6 +965,144 @@ describe('discoverGitHubSkill', () => {
       'ref-not-found',
     );
     expect(api.requests).toHaveLength(3);
+  });
+
+  it('probes past the GitHub 422 unknown-commit refusal on a tree link', async () => {
+    const { repo, built } = monorepoRepo();
+    const api = createFakeApi(repo, (url) => {
+      if (url.pathname === `${REPO_API_PREFIX}/commits/main%2Fskills%2Fa`) {
+        return missingCommitResponse('main/skills/a');
+      }
+      if (url.pathname === `${REPO_API_PREFIX}/commits/main%2Fskills`) {
+        return missingCommitResponse('main/skills');
+      }
+      return undefined;
+    });
+    const result = expectSuccess(await discover(api, { repository: `${REPO_URL}/tree/main/skills/a` }));
+
+    expect(result.requestedRef).toBe('main');
+    expect(result.ref).toBe('main');
+    expect(result.sha).toBe(built.commitSha);
+    expect(result.candidates).toEqual([{ path: 'skills/a', name: 'release-notes', reason: null }]);
+    const commitPaths = requestPaths(api).filter((path) => path.startsWith(`${REPO_API_PREFIX}/commits/`));
+    expect(commitPaths).toEqual([
+      `${REPO_API_PREFIX}/commits/main%2Fskills%2Fa`,
+      `${REPO_API_PREFIX}/commits/main%2Fskills`,
+      `${REPO_API_PREFIX}/commits/main`,
+    ]);
+  });
+
+  it('probes past the GitHub 422 unknown-commit refusal on a blob link', async () => {
+    const { repo, built } = monorepoRepo();
+    const api = createFakeApi(repo, (url) => {
+      if (url.pathname === `${REPO_API_PREFIX}/commits/main%2Fskills%2Fa`) {
+        return missingCommitResponse('main/skills/a');
+      }
+      if (url.pathname === `${REPO_API_PREFIX}/commits/main%2Fskills`) {
+        return missingCommitResponse('main/skills');
+      }
+      return undefined;
+    });
+    const result = expectSuccess(
+      await discover(api, { repository: `${REPO_URL}/blob/main/skills/a/SKILL.md` }),
+    );
+
+    expect(result.requestedRef).toBe('main');
+    expect(result.ref).toBe('main');
+    expect(result.sha).toBe(built.commitSha);
+    expect(result.candidates).toEqual([{ path: 'skills/a', name: 'release-notes', reason: null }]);
+    const commitPaths = requestPaths(api).filter((path) => path.startsWith(`${REPO_API_PREFIX}/commits/`));
+    expect(commitPaths).toEqual([
+      `${REPO_API_PREFIX}/commits/main%2Fskills%2Fa`,
+      `${REPO_API_PREFIX}/commits/main%2Fskills`,
+      `${REPO_API_PREFIX}/commits/main`,
+    ]);
+  });
+
+  it('reports ref-not-found when every probe split gets the 422 unknown-commit refusal', async () => {
+    const { repo } = monorepoRepo();
+    repo.refs.delete('main');
+    const api = createFakeApi(repo, (url) => {
+      if (url.pathname.startsWith(`${REPO_API_PREFIX}/commits/`)) {
+        const raw = url.pathname.slice(`${REPO_API_PREFIX}/commits/`.length);
+        return missingCommitResponse(decodeURIComponent(raw));
+      }
+      return undefined;
+    });
+    expectFailure(
+      await discover(api, { repository: `${REPO_URL}/tree/missing/skills/a` }),
+      'invalid-source',
+      'ref-not-found',
+    );
+    expect(api.requests).toHaveLength(3);
+  });
+
+  it('preserves other 422 refusals on commit and non-commit endpoints', async () => {
+    const { repo } = rootRepo('v1');
+    const validationApi = createFakeApi(repo, (url) => {
+      if (url.pathname === `${REPO_API_PREFIX}/commits/main`) {
+        return jsonResponse(
+          { message: 'Validation Failed', errors: [{ resource: 'Commit', field: 'sha' }] },
+          422,
+        );
+      }
+      return undefined;
+    });
+    expectFailure(
+      await discover(validationApi, { repository: SLUG, ref: 'main' }),
+      'invalid-source',
+      'source-refused-422',
+    );
+
+    const { repo: treeRepo } = rootRepo('v1');
+    const treeApi = createFakeApi(treeRepo, (url) => {
+      if (url.pathname.startsWith(`${REPO_API_PREFIX}/git/trees/`)) {
+        return missingCommitResponse('main');
+      }
+      return undefined;
+    });
+    expectFailure(
+      await discover(treeApi, { repository: SLUG, ref: 'main' }),
+      'invalid-source',
+      'source-refused-422',
+    );
+  });
+
+  it('refuses a malformed Unicode explicit ref with zero requests', async () => {
+    const { repo } = rootRepo('v1');
+    const api = createFakeApi(repo);
+    expectFailure(
+      await discover(api, { repository: SLUG, ref: String.fromCharCode(0xd800) }),
+      'invalid-source',
+      'ref-invalid',
+    );
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('reports an oversized manifest candidate without fetching it and keeps valid siblings', async () => {
+    const repo = newFakeRepo();
+    const built = addVersion(
+      repo,
+      [
+        { path: 'skills/bad/SKILL.md', bytes: syntheticSkill('bad-skill') },
+        { path: 'skills/good/SKILL.md', bytes: syntheticSkill('good-skill') },
+      ],
+      'oversized-manifest',
+    );
+    repo.refs.set('main', built.commitSha);
+    // 4 MiB: over the 256 KiB manifest cap, and its base64 would exceed the 4 MiB body cap.
+    editEntries(repo, (entry) => entry.path === 'skills/bad/SKILL.md', { size: SKILL_MD_MAX_BYTES * 16 });
+    const api = createFakeApi(repo);
+    const result = expectSuccess(await discover(api, { repository: SLUG }));
+
+    expect(result.candidates).toEqual([
+      { path: 'skills/bad', name: null, reason: 'skill-md-too-large' },
+      { path: 'skills/good', name: 'good-skill', reason: null },
+    ]);
+    const blobPaths = requestPaths(api).filter((path) => path.includes('/git/blobs/'));
+    expect(blobPaths).toEqual([
+      `${REPO_API_PREFIX}/git/blobs/${built.blobShaByPath.get('skills/good/SKILL.md') as string}`,
+    ]);
   });
 });
 
@@ -1219,6 +1411,8 @@ describe('fetchGitHubSkill', () => {
     expect(value.manifest.files).toHaveLength(7);
     expect(value.skill.metadata.name).toBe('release-notes');
     expect(value.skill.folderName).toBeNull();
+    expect(value.skill.virtualRoot).toBe('release-notes');
+    expect(value.skill.warnings.some((warning) => warning.code === 'folder-name-mismatch')).toBe(false);
 
     const bytesByPath = fixtureEntries('v1');
     const sortedPaths = [...bytesByPath.keys()].sort(compareUtf8);
@@ -1262,6 +1456,10 @@ describe('fetchGitHubSkill', () => {
     if (badge === undefined) throw new Error('expected assets/badge.png entry');
     expect(badge.bytes?.length).toBe(78);
     expect(value.skill.metadata.name).toBe('release-notes');
+    expect(value.skill.folderName).toBe('a');
+    expect(value.skill.virtualRoot).toBe('release-notes');
+    const mismatch = value.skill.warnings.find((warning) => warning.code === 'folder-name-mismatch');
+    expect(mismatch?.message).toContain('Folder "a" differs from the declared name "release-notes"');
 
     const paths = requestPaths(api);
     expect(paths[0]).toBe(`${REPO_API_PREFIX}/git/commits/${built.commitSha}`);
@@ -1321,6 +1519,9 @@ describe('fetchGitHubSkill', () => {
 
     expect(value.path).toBe('skills/b');
     expect(value.skill.metadata.name).toBe('other-skill');
+    expect(value.skill.folderName).toBe('b');
+    expect(value.skill.virtualRoot).toBe('other-skill');
+    expect(value.skill.warnings.some((warning) => warning.code === 'folder-name-mismatch')).toBe(true);
     expect(value.entries.map((entry) => entry.path)).toEqual(['SKILL.md', 'references/notes.md']);
   });
 
@@ -1330,6 +1531,7 @@ describe('fetchGitHubSkill', () => {
     const value = expectSuccess(await fetchPinned(api, { repository: SLUG, sha: built.commitSha, path: '/skills/a/' }));
     expect(value.path).toBe('skills/a');
     expect(value.digest).toBe(V1_DIGEST);
+    expect(value.skill.folderName).toBe('a');
   });
 
   it('stays pinned to the commit SHA when the branch moves between discovery and fetch', async () => {
@@ -1525,12 +1727,14 @@ describe('fetchGitHubSkill refusals', () => {
   it('refuses a blob whose decoded bytes do not hash to the entry sha', async () => {
     const { repo, built } = rootRepo('v1');
     const targetSha = built.blobShaByPath.get('scripts/format.py') as string;
+    const tampered = new Uint8Array(fixtureBytes('v1', 'scripts/format.py'));
+    tampered[0] = (tampered[0] as number) ^ 0xff;
     const api = createFakeApi(repo, (url) => {
       if (url.pathname === `${REPO_API_PREFIX}/git/blobs/${targetSha}`) {
         return jsonResponse({
           sha: targetSha,
           encoding: 'base64',
-          content: Buffer.from('tampered bytes').toString('base64'),
+          content: Buffer.from(tampered).toString('base64'),
         });
       }
       return undefined;
@@ -1568,6 +1772,36 @@ describe('fetchGitHubSkill refusals', () => {
       'limit-exceeded',
       'file-too-large',
     );
+  });
+
+  it('refuses a lying blob size at decode time and requests no further blobs', async () => {
+    const { repo, built } = rootRepo('v1');
+    const hugeShas: string[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      const sha = sha1Hex(`huge:${index}`);
+      hugeShas.push(sha);
+      appendRecursiveEntry(repo, built.rootTreeSha, {
+        path: `A-huge-${index}.bin`,
+        mode: '100644',
+        type: 'blob',
+        sha,
+        size: 1,
+      });
+    }
+    const payload = Buffer.alloc(SKILL_TREE_MAX_FILE_BYTES, 7).toString('base64');
+    const api = createFakeApi(repo, (url) => {
+      if (url.pathname === `${REPO_API_PREFIX}/git/blobs/${hugeShas[0]}`) {
+        return jsonResponse({ sha: hugeShas[0], encoding: 'base64', content: payload });
+      }
+      return undefined;
+    });
+    expectFailure(
+      await fetchPinned(api, { repository: SLUG, sha: built.commitSha, path: '' }),
+      'invalid-source',
+      'source-malformed',
+    );
+    const blobRequests = requestPaths(api).filter((path) => path.includes('/git/blobs/'));
+    expect(blobRequests).toEqual([`${REPO_API_PREFIX}/git/blobs/${hugeShas[0]}`]);
   });
 
   it('refuses a listing whose total listed size is over the tree total cap', async () => {

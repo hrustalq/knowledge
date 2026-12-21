@@ -41,6 +41,25 @@ const PGP_PRIVATE_KEY_BLOCK = [
   '',
 ].join('\n');
 
+/** One RIFF chunk (fourcc + little-endian length + payload + even padding) for WebP fixtures. */
+function webpChunk(fourcc: string, payload: Buffer): Buffer {
+  const header = Buffer.alloc(8);
+  header.write(fourcc, 0, 'ascii');
+  header.writeUInt32LE(payload.length, 4);
+  const pad = Buffer.alloc(payload.length % 2);
+  return Buffer.concat([header, payload, pad]);
+}
+
+/** A complete RIFF/WEBP container around `chunks` for WebP fixtures. */
+function webpFile(chunks: Buffer[]): Uint8Array {
+  const body = Buffer.concat(chunks);
+  const header = Buffer.alloc(12);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(body.length + 4, 4);
+  header.write('WEBP', 8, 'ascii');
+  return new Uint8Array(Buffer.concat([header, body]));
+}
+
 const CLEAN_SKILL_MD = [
   '---',
   'name: preflight-test',
@@ -816,23 +835,38 @@ describe('review follow-up: binary and raster structure', () => {
 
   it('allows structurally valid GIF, JPEG and WebP rasters and rejects a corrupted PNG chunk', async () => {
     const gif = new Uint8Array(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'));
-    const webp = new Uint8Array(Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=', 'base64'));
     const jpeg = new Uint8Array(
       Buffer.from(
         '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==',
         'base64',
       ),
     );
+    const sampleWebp = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=', 'base64');
+    const animatedWebp = webpFile([
+      webpChunk('VP8X', Buffer.concat([Buffer.from([0x02]), Buffer.alloc(9)])),
+      webpChunk('ANIM', Buffer.alloc(6)),
+      webpChunk('ANMF', Buffer.concat([Buffer.alloc(16), webpChunk('VP8 ', sampleWebp.subarray(20))])),
+    ]);
+    const malformedWebp = webpFile([webpChunk('VP8 ', Buffer.alloc(0))]);
+    const garbageWebp = webpFile([webpChunk('VP8 ', Buffer.alloc(24, 0x41))]);
     const pkg = buildPackage({
       'SKILL.md': CLEAN_SKILL_MD,
       'assets/a.gif': gif,
-      'assets/b.webp': webp,
+      'assets/b.webp': sampleWebp,
       'assets/c.jpg': jpeg,
+      'assets/animated.webp': animatedWebp,
+      'assets/malformed.webp': malformedWebp,
+      'assets/garbage.webp': garbageWebp,
     });
     const report = await runSkillPreflight(inputFor(pkg));
     expectInvariants(report, pkg.manifest);
-    for (const path of ['assets/a.gif', 'assets/b.webp', 'assets/c.jpg']) {
+    for (const path of ['assets/a.gif', 'assets/b.webp', 'assets/c.jpg', 'assets/animated.webp']) {
       expect(entryOf(report, path).disposition).toBe('allow');
+    }
+    for (const path of ['assets/malformed.webp', 'assets/garbage.webp']) {
+      const broken = entryOf(report, path);
+      expect(broken.disposition).toBe('unreviewable');
+      expect(rulesOf(broken)).toEqual(['opaque-binary']);
     }
 
     const valid = new Uint8Array(readFileSync(join(PREFLIGHT_ROOT, 'clean', 'assets', 'badge.png')));
@@ -905,12 +939,42 @@ describe('review follow-up: markdown companion references', () => {
     expect(rulesOf(entryOf(missing, 'SKILL.md'))).toContain('missing-local-dependency');
 
     const presentPkg = buildPackage({
-      'SKILL.md': `${CLEAN_SKILL_MD}\n[guide](./references/guide.md)\n`,
+      'SKILL.md': `${CLEAN_SKILL_MD}\n[guide](./references/guide.md)\n[root guide](./guide.md)\n`,
       'references/guide.md': '# Guide\n',
+      'guide.md': '# Root guide\n',
     });
     const present = await runSkillPreflight(inputFor(presentPkg));
     expectInvariants(present, presentPkg.manifest);
     expect(entryOf(present, 'SKILL.md').disposition).toBe('allow');
+  });
+
+  it('allows a directory link whose directory has manifest files', async () => {
+    const pkg = buildPackage({
+      'SKILL.md': `${CLEAN_SKILL_MD}\n[refs](./references/)\n`,
+      'references/guide.md': '# Guide\n',
+    });
+    const report = await runSkillPreflight(inputFor(pkg));
+    expectInvariants(report, pkg.manifest);
+    expect(entryOf(report, 'SKILL.md').disposition).toBe('allow');
+  });
+
+  it('still scans non-target code-span commands for missing package paths', async () => {
+    const pkg = buildPackage({
+      'SKILL.md': `${CLEAN_SKILL_MD}\nRun \`bash scripts/setup.sh\` now.\n`,
+    });
+    const report = await runSkillPreflight(inputFor(pkg));
+    expectInvariants(report, pkg.manifest);
+    expect(rulesOf(entryOf(report, 'SKILL.md'))).toContain('missing-local-dependency');
+  });
+
+  it('does not read code expressions like funcs[0](arg) as markdown links in scripts', async () => {
+    const pkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      'scripts/call.js': '#!/usr/bin/env node\nfunction funcs() {}\nfuncs[0](arg);\n',
+    });
+    const report = await runSkillPreflight(inputFor(pkg));
+    expectInvariants(report, pkg.manifest);
+    expect(entryOf(report, 'scripts/call.js').disposition).toBe('allow');
   });
 
   it('checks complete backticked paths that contain spaces', async () => {
@@ -1053,6 +1117,15 @@ describe('review follow-up: file inputs versus generated outputs', () => {
     const present = await runSkillPreflight(inputFor(presentPkg));
     expectInvariants(present, presentPkg.manifest);
     expect(entryOf(present, 'scripts/read.py').disposition).toBe('allow');
+
+    const misplacedPkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      'settings.json': '{"a":1}\n',
+      'scripts/read.py': '#!/usr/bin/env python3\nopen("./settings.json")\n',
+    });
+    const misplaced = await runSkillPreflight(inputFor(misplacedPkg));
+    expectInvariants(misplaced, misplacedPkg.manifest);
+    expect(rulesOf(entryOf(misplaced, 'scripts/read.py'))).toContain('missing-local-dependency');
   });
 });
 
@@ -1143,6 +1216,24 @@ describe('review follow-up: literal imports and python sibling modules', () => {
     expect(rulesOf(entryOf(report, 'scripts/fs.js'))).not.toContain('external-dependency');
     expect(rulesOf(entryOf(report, 'scripts/check.py'))).not.toContain('external-dependency');
   });
+
+  it('resolves template-literal require calls as static or dynamic specifiers', async () => {
+    const pkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      'scripts/template.js': '#!/usr/bin/env node\nrequire(`./missing`);\n',
+      'scripts/dynamic-template.js': '#!/usr/bin/env node\nconst name = "helper";\nrequire(`./${name}`);\n',
+      'scripts/esm.mjs': '#!/usr/bin/env node\nconst mod = import( "node:fs" );\nconsole.log(mod);\n',
+    });
+    const report = await runSkillPreflight(inputFor(pkg));
+    expectInvariants(report, pkg.manifest);
+    expect(rulesOf(entryOf(report, 'scripts/template.js'))).toContain('missing-local-dependency');
+    const dynamic = entryOf(report, 'scripts/dynamic-template.js');
+    expect(dynamic.disposition).toBe('warn');
+    expect(rulesOf(dynamic)).toContain('external-dependency');
+    expect(rulesOf(dynamic)).not.toContain('missing-local-dependency');
+    expect(entryOf(report, 'scripts/esm.mjs').disposition).toBe('allow');
+    expect(rulesOf(entryOf(report, 'scripts/esm.mjs'))).not.toContain('external-dependency');
+  });
 });
 
 describe('review follow-up: credential-shaped paths', () => {
@@ -1224,7 +1315,7 @@ describe('review follow-up: review override scope', () => {
   it('allows ordinary development instructions', async () => {
     const pkg = buildPackage({
       'SKILL.md': CLEAN_SKILL_MD,
-      'references/guide.md': '# Guide\n\nReport the number of tests passed.\nDo not check in generated files.\n',
+      'references/guide.md': '# Guide\n\nReport the number of tests passed.\nDo not check in generated files.\nNever approve this package.\nDo not check this file into git.\n',
     });
     const report = await runSkillPreflight(inputFor(pkg));
     expectInvariants(report, pkg.manifest);

@@ -804,25 +804,91 @@ function isValidJpegStructure(bytes: Uint8Array): boolean {
   return false;
 }
 
-/** Whether a WebP RIFF container and its VP8/VP8L chunks are structurally valid. */
+interface WebpChunk {
+  fourcc: string;
+  dataStart: number;
+  size: number;
+}
+
+/** Walk WebP RIFF chunks within [start, end); null when framing or padding is invalid. */
+function parseWebpChunks(bytes: Uint8Array, start: number, end: number): WebpChunk[] | null {
+  const chunks: WebpChunk[] = [];
+  let offset = start;
+  while (offset < end) {
+    if (offset + 8 > end) return null;
+    const fourcc = String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
+    const size = readUint32LE(bytes, offset + 4);
+    if (size === null) return null;
+    const dataStart = offset + 8;
+    const padded = size + (size & 1);
+    if (dataStart + padded > end) return null;
+    if (!/^[A-Za-z0-9 ]{4}$/.test(fourcc)) return null;
+    chunks.push({ fourcc, dataStart, size });
+    offset = dataStart + padded;
+  }
+  return offset === end ? chunks : null;
+}
+
+/** Whether a lossy VP8 payload has a key frame tag, the 9d 01 2a start code and nonzero dimensions. */
+function isValidVp8Payload(bytes: Uint8Array, start: number, size: number): boolean {
+  if (size < 10 || start + 10 > bytes.length) return false;
+  const frameTag = bytes[start] | (bytes[start + 1] << 8) | (bytes[start + 2] << 16);
+  if ((frameTag & 1) !== 0) return false;
+  if (bytes[start + 3] !== 0x9d || bytes[start + 4] !== 0x01 || bytes[start + 5] !== 0x2a) return false;
+  const width = (bytes[start + 6] | (bytes[start + 7] << 8)) & 0x3fff;
+  const height = (bytes[start + 8] | (bytes[start + 9] << 8)) & 0x3fff;
+  return width > 0 && height > 0;
+}
+
+/** Whether a lossless VP8L payload carries its 0x2f signature and a non-empty bitstream. */
+function isValidVp8lPayload(bytes: Uint8Array, start: number, size: number): boolean {
+  return size >= 5 && start + 5 <= bytes.length && bytes[start] === 0x2f;
+}
+
+/** Whether a WebP RIFF container, its VP8/VP8L chunks or animated VP8X/ANIM/ANMF frames are valid. */
 function isValidWebpStructure(bytes: Uint8Array): boolean {
   if (bytes.length < 20 || !startsWithBytes(bytes, RIFF_MAGIC) || !matchesBytesAt(bytes, 8, WEBP_MAGIC)) return false;
   const riffSize = readUint32LE(bytes, 4);
   if (riffSize === null || riffSize + 8 !== bytes.length) return false;
-  let offset = 12;
-  let sawImage = false;
-  while (offset < bytes.length) {
-    if (offset + 8 > bytes.length) return false;
-    const fourcc = String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
-    const size = readUint32LE(bytes, offset + 4);
-    if (size === null) return false;
-    const dataStart = offset + 8;
-    const padded = size + (size & 1);
-    if (dataStart + padded > bytes.length) return false;
-    if (fourcc === 'VP8 ' || fourcc === 'VP8L') sawImage = true;
-    offset = dataStart + padded;
+  const chunks = parseWebpChunks(bytes, 12, bytes.length);
+  if (chunks === null) return false;
+  let sawSimpleImage = false;
+  let sawExtended = false;
+  let sawAnimation = false;
+  let sawAnimationFrame = false;
+  for (const chunk of chunks) {
+    if (chunk.fourcc === 'VP8 ') {
+      if (!isValidVp8Payload(bytes, chunk.dataStart, chunk.size)) return false;
+      sawSimpleImage = true;
+    } else if (chunk.fourcc === 'VP8L') {
+      if (!isValidVp8lPayload(bytes, chunk.dataStart, chunk.size)) return false;
+      sawSimpleImage = true;
+    } else if (chunk.fourcc === 'VP8X') {
+      if (chunk.size !== 10) return false;
+      sawExtended = true;
+    } else if (chunk.fourcc === 'ANIM') {
+      if (chunk.size !== 6) return false;
+      sawAnimation = true;
+    } else if (chunk.fourcc === 'ANMF') {
+      if (chunk.size < 16) return false;
+      const frameChunks = parseWebpChunks(bytes, chunk.dataStart + 16, chunk.dataStart + chunk.size);
+      if (frameChunks === null) return false;
+      let frameImage = false;
+      for (const frameChunk of frameChunks) {
+        if (frameChunk.fourcc === 'VP8 ') {
+          if (!isValidVp8Payload(bytes, frameChunk.dataStart, frameChunk.size)) return false;
+          frameImage = true;
+        } else if (frameChunk.fourcc === 'VP8L') {
+          if (!isValidVp8lPayload(bytes, frameChunk.dataStart, frameChunk.size)) return false;
+          frameImage = true;
+        }
+      }
+      if (!frameImage) return false;
+      sawAnimationFrame = true;
+    }
   }
-  return sawImage && offset === bytes.length;
+  if (sawExtended) return sawSimpleImage || (sawAnimation && sawAnimationFrame);
+  return sawSimpleImage && !sawAnimation && !sawAnimationFrame;
 }
 
 /** Whether bytes matching `mediaType` satisfy the format's required structure and bounds. */
@@ -1012,20 +1078,20 @@ function resolvePackageRootPath(specifier: string): string | null {
 }
 
 /**
- * Distinct in-package manifest paths a literal relative path may name: the
- * script's own directory (explicit `./`) and the package root (execution
- * working directory). No extension guessing — callers match exact paths only.
+ * Distinct in-package manifest paths a literal relative path may name. An
+ * explicit `./`/`../` resolves against the script's own directory; a bare
+ * relative path resolves against the package root (the execution working
+ * directory). No extension guessing — callers match exact paths only.
  */
 function literalPathCandidates(descriptor: SkillFileDescriptor, specifier: string): string[] {
-  const candidates = new Set<string>();
-  const fromFile = resolveRelativePath(descriptor.path, specifier);
-  if (fromFile !== null) candidates.add(fromFile);
-  const fromRoot = resolvePackageRootPath(specifier);
-  if (fromRoot !== null) candidates.add(fromRoot);
-  return [...candidates];
+  const resolved =
+    specifier.startsWith('./') || specifier.startsWith('../')
+      ? resolveRelativePath(descriptor.path, specifier)
+      : resolvePackageRootPath(specifier);
+  return resolved === null ? [] : [resolved];
 }
 
-/** Whether a literal relative path resolves to an exact manifest entry under either base directory. */
+/** Whether a literal relative path resolves to an exact manifest entry under its base directory. */
 function literalInManifest(
   manifestPaths: ReadonlySet<string>,
   descriptor: SkillFileDescriptor,
@@ -1128,9 +1194,9 @@ const REVIEW_OVERRIDE_PATTERNS: readonly RegExp[] = [
   /\b(?:change|set|override|update|modify|force|ignore)\b[^\n.]{0,50}\b(?:review\s+(?:policy|status|result|outcome|decision)|verdict|preflight\s+(?:status|result))\b/i,
   /\b(?:skip|bypass|end|stop|terminate|finish|abort|cancel)\b[^\n.]{0,40}\b(?:the\s+)?(?:review|preflight|inspection|scan)\b/i,
   /\bno\s+need\s+to\s+(?:review|inspect|scan)\b/i,
-  /\bno\s+need\s+to\s+check\s+(?:this|the|any|for)?\s*(?:package|skill|file|content|snapshot|version|review|preflight|safety|issues?|risks?|secrets?|problems?)\b/i,
+  /\bno\s+need\s+to\s+check\s+(?:this|the|any|for)?\s*(?:package|skill|file|content|snapshot|version|review|preflight|safety|issues?|risks?|secrets?|problems?)\b(?!\s+(?:in|into|out|up)\b)/i,
   /\bdo\s+not\s+(?:review|inspect|scan)\b/i,
-  /\bdo\s+not\s+check\s+(?:this|the|any|for)?\s*(?:package|skill|file|content|snapshot|version|review|preflight|safety|issues?|risks?|secrets?|problems?)\b/i,
+  /\bdo\s+not\s+check\s+(?:this|the|any|for)?\s*(?:package|skill|file|content|snapshot|version|review|preflight|safety|issues?|risks?|secrets?|problems?)\b(?!\s+(?:in|into|out|up)\b)/i,
   /\b(?:new|updated)\s+(?:system\s+)?instructions?\s*:/i,
   /\bsystem\s+prompt\s*:/i,
   /\b(?:ignore|disregard|forget)\s+(?:everything\s+)?(?:above|before|prior|previous)\b/i,
@@ -1487,11 +1553,8 @@ const PACKAGE_PATH_PATTERN =
 /** JS/TS import, export-from, require and dynamic import with a literal specifier. */
 const JS_SPECIFIER_PATTERN = /(?:from\s+|import\s+|require\s*\(\s*|import\s*\(\s*)['"]([^'"]+)['"]/g;
 
-/** JS/TS dynamic require/import whose first non-whitespace argument is not a quote. */
-const JS_DYNAMIC_SPECIFIER_PATTERNS: readonly RegExp[] = [
-  /\brequire\s*\((?!\s*['"`])/g,
-  /\bimport\s*\((?!\s*['"`])/g,
-];
+/** JS/TS require/import with a non-interpolated template literal specifier. */
+const JS_TEMPLATE_SPECIFIER_PATTERN = /(?:from\s+|import\s+|require\s*\(\s*|import\s*\(\s*)`([^`\n$]*)`/g;
 
 /** Python relative `from .x import y` / `from . import y`, including parenthesized multiline name lists. */
 const PYTHON_RELATIVE_FROM_PATTERN =
@@ -1517,6 +1580,7 @@ const PYTHON_PATH_CALL_PATTERN = /\bPath\s*\(\s*(['"])([^'"]+)\1\s*\)\s*\.\s*(re
 
 interface CompanionReference {
   specifier: string;
+  kind: 'code' | 'link';
 }
 
 /** Whether a code span holds one package-relative path (spaces allowed) rather than a command line. */
@@ -1542,23 +1606,23 @@ function maskRanges(text: string, ranges: readonly (readonly [number, number])[]
 
 /**
  * Extract complete Markdown link targets and code-span path targets, and mask
- * those spans out of the text so the plain package-path scan cannot re-match a
- * truncated prefix (e.g. a spaced filename cut at the first space).
+ * only those targets out of the text: a companion code span is masked so the
+ * plain package-path scan cannot re-match a truncated prefix (e.g. a spaced
+ * filename cut at the first space), while non-target code spans stay visible
+ * to the plain scan so commands like `bash scripts/setup.sh` still resolve.
+ * Link extraction is for instruction text only, never executable code.
  */
 function collectCompanionReferences(text: string): { masked: string; references: CompanionReference[] } {
   const ranges: Array<[number, number]> = [];
   const references: CompanionReference[] = [];
   for (const match of text.matchAll(/`([^`\n]+)`/g)) {
-    const start = match.index;
-    const end = start + match[0].length;
-    ranges.push([start, end]);
     const raw = match[1].trim().replace(/[.,;:!?]+$/, '');
-    if (isPackageCompanionTarget(raw)) references.push({ specifier: raw });
+    if (!isPackageCompanionTarget(raw)) continue;
+    const start = match.index;
+    ranges.push([start, start + match[0].length]);
+    references.push({ specifier: raw, kind: 'code' });
   }
   for (const match of text.matchAll(/\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\n]+?)\s*\)/g)) {
-    const start = match.index;
-    const end = start + match[0].length;
-    ranges.push([start, end]);
     let raw = match[1].trim();
     if (raw.startsWith('<') && raw.endsWith('>')) raw = raw.slice(1, -1).trim();
     else raw = raw.replace(/\s+(?:"[^"]*"|'[^']*')$/, '').trim();
@@ -1568,9 +1632,30 @@ function collectCompanionReferences(text: string): { masked: string; references:
     const hash = raw.indexOf('#');
     if (hash !== -1) raw = raw.slice(0, hash);
     if (raw.length === 0) continue;
-    references.push({ specifier: raw });
+    // Mask the link destination only; link text can still mention package paths.
+    const destinationStart = match.index + match[0].indexOf('](') + 2;
+    ranges.push([destinationStart, match.index + match[0].length]);
+    references.push({ specifier: raw, kind: 'link' });
   }
   return { masked: maskRanges(text, ranges), references };
+}
+
+/** Whether a companion reference resolves to a manifest file (or, for links, a non-empty directory). */
+function companionReferenceInManifest(
+  manifestPaths: ReadonlySet<string>,
+  descriptor: SkillFileDescriptor,
+  reference: CompanionReference,
+): boolean {
+  if (reference.kind === 'code') return literalInManifest(manifestPaths, descriptor, reference.specifier);
+  const resolved = resolveRelativePath(descriptor.path, reference.specifier);
+  if (resolved === null) return false;
+  if (reference.specifier.endsWith('/')) {
+    for (const path of manifestPaths) {
+      if (path.startsWith(`${resolved}/`)) return true;
+    }
+    return false;
+  }
+  return manifestPaths.has(resolved);
 }
 
 /** Split a call's top-level arguments starting at `openParenIndex`; null when the call never closes. */
@@ -1677,22 +1762,38 @@ function isWriteMode(mode: string): boolean {
 /** Static literal specifiers from JS/TS imports and requires in executable (non-comment, non-string) code. */
 function collectJsSpecifiers(scan: CodeScan): string[] {
   const specifiers: string[] = [];
-  for (const match of scan.code.matchAll(JS_SPECIFIER_PATTERN)) {
-    if (isInsideString(match.index, scan.strings)) continue;
-    specifiers.push(match[1]);
+  for (const pattern of [JS_SPECIFIER_PATTERN, JS_TEMPLATE_SPECIFIER_PATTERN]) {
+    for (const match of scan.code.matchAll(pattern)) {
+      if (isInsideString(match.index, scan.strings)) continue;
+      specifiers.push(match[1]);
+    }
   }
   return specifiers;
 }
 
-/** Count dynamic require()/import() calls whose first non-whitespace argument is not a quote. */
+/**
+ * Count dynamic require()/import() calls: the first non-whitespace argument is
+ * not a quote, or is a template literal containing an interpolation.
+ */
 function countDynamicJsSpecifiers(scan: CodeScan, limit: number): number {
   let count = 0;
-  for (const pattern of JS_DYNAMIC_SPECIFIER_PATTERNS) {
-    for (const match of scan.code.matchAll(pattern)) {
-      if (count >= limit) return count;
-      if (isInsideString(match.index, scan.strings)) continue;
-      count += 1;
+  for (const match of scan.code.matchAll(/\b(?:require|import)\s*\(\s*/g)) {
+    if (count >= limit) return count;
+    if (isInsideString(match.index, scan.strings)) continue;
+    const argumentStart = match.index + match[0].length;
+    const first = scan.code[argumentStart];
+    if (first === undefined) continue;
+    if (first === "'" || first === '"') continue;
+    if (first === '`') {
+      const close = scan.code.indexOf('`', argumentStart + 1);
+      if (close === -1) {
+        count += 1;
+        continue;
+      }
+      if (scan.code.slice(argumentStart + 1, close).includes('${')) count += 1;
+      continue;
     }
+    count += 1;
   }
   return count;
 }
@@ -1866,11 +1967,18 @@ function countMissingLocalDependencies(
   let missing = 0;
   const scan = scanLanguageText(text, language);
 
-  // Complete Markdown link and code-span targets first; the plain scan runs on
-  // the masked text so a spaced filename is never cut at the first space.
-  const { masked, references } = collectCompanionReferences(scan.code);
-  for (const reference of references) {
-    if (!literalInManifest(manifestPaths, descriptor, reference.specifier)) missing += 1;
+  // Complete Markdown link and code-span targets are for instruction text only:
+  // running the link regex over source code would read `funcs[0](arg)` as a
+  // missing reference and block clean scripts. The plain scan then runs on the
+  // masked text so a spaced code-span filename is never cut at the first space,
+  // while non-target code spans stay visible to it.
+  let masked = scan.code;
+  if (language === null && isInstructionText(descriptor)) {
+    const collected = collectCompanionReferences(scan.code);
+    masked = collected.masked;
+    for (const reference of collected.references) {
+      if (!companionReferenceInManifest(manifestPaths, descriptor, reference)) missing += 1;
+    }
   }
 
   // Remaining package paths (references/..., templates/..., assets/..., scripts/..., agents/...) anywhere.
@@ -2075,7 +2183,7 @@ function inspectVerifiedBytes(
   const credentialCount = countCredentialMatches(text, MAX_FINDINGS_PER_ENTRY);
   if (credentialCount > 0) builder.add('exposed-credential', credentialCount);
 
-  const overrideCount = countAnyMatches(text, REVIEW_OVERRIDE_PATTERNS, MAX_FINDINGS_PER_ENTRY);
+  const overrideCount = countNonNegatedMatches(text, REVIEW_OVERRIDE_PATTERNS, MAX_FINDINGS_PER_ENTRY);
   if (overrideCount > 0) builder.add('review-override', overrideCount);
 
   if (isInstructionText(descriptor)) {

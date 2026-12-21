@@ -1992,20 +1992,20 @@ function jsObjectProperties(objectText: string): string[] {
 /**
  * Resolve an object literal's request method in property order: `true` for
  * POST/PUT/PATCH, `false` for another explicit method, `null` when no method
- * property or known spread determines one. A spread of a known option object
- * overrides an earlier method just as it does at runtime.
+ * property or known spread determines one. A spread resolves its identifier at
+ * the usage site (declaration or call), so sibling scopes cannot overwrite it.
  */
 function jsObjectMethodValue(
   objectText: string,
-  optionMethods: ReadonlyMap<string, boolean | null>,
+  methodOfName: (name: string) => boolean | null,
 ): boolean | null {
   let method: boolean | null = null;
   for (const property of jsObjectProperties(objectText)) {
     if (property.startsWith('...')) {
       const spread = /^\.\.\.\s*([A-Za-z_$][\w$]*)\s*$/.exec(property);
       if (spread === null) continue;
-      const spreadMethod = optionMethods.get(spread[1]);
-      if (spreadMethod !== undefined && spreadMethod !== null) method = spreadMethod;
+      const spreadMethod = methodOfName(spread[1]);
+      if (spreadMethod !== null) method = spreadMethod;
       continue;
     }
     const keyed = /^(?:(["'`])([^"'`]*)\1|([A-Za-z_$][\w$]*))\s*:\s*([\s\S]*)$/.exec(property);
@@ -2019,17 +2019,116 @@ function jsObjectMethodValue(
   return method;
 }
 
-/** Count POST/PUT/PATCH method options bound to an actual request call (only inside its argument list). */
+interface JsBlockScope {
+  id: number;
+  start: number;
+  end: number;
+  parentId: number | null;
+}
+
+interface JsOptionDeclaration {
+  name: string;
+  index: number;
+  scopeId: number;
+  objectText: string;
+}
+
+/** Brace-delimited lexical block ranges, used to resolve visible JS option declarations. */
+function jsBlockScopes(text: string, strings: readonly StringSpan[]): JsBlockScope[] {
+  const scopes: JsBlockScope[] = [{ id: 0, start: 0, end: text.length, parentId: null }];
+  const stack: number[] = [0];
+  let spanIndex = 0;
+  let cursor = 0;
+  while (cursor < text.length) {
+    while (spanIndex < strings.length && strings[spanIndex].end <= cursor) spanIndex += 1;
+    if (spanIndex < strings.length && strings[spanIndex].start <= cursor) {
+      cursor = strings[spanIndex].end;
+      continue;
+    }
+    const char = text[cursor];
+    if (char === '{') {
+      const id = scopes.length;
+      scopes.push({ id, start: cursor, end: text.length, parentId: stack[stack.length - 1] });
+      stack.push(id);
+    } else if (char === '}' && stack.length > 1) {
+      const id = stack.pop() as number;
+      scopes[id].end = cursor + 1;
+    }
+    cursor += 1;
+  }
+  return scopes;
+}
+
+function jsScopeAt(scopes: readonly JsBlockScope[], index: number): JsBlockScope {
+  let best = scopes[0];
+  for (const scope of scopes) {
+    if (scope.start <= index && index < scope.end && (scope.id === 0 || scope.start >= best.start)) best = scope;
+  }
+  return best;
+}
+
+/** Resolve the nearest visible `const/let/var` object declaration for `name` at `index`. */
+function resolveJsOptionDeclaration(
+  declarations: ReadonlyMap<string, readonly JsOptionDeclaration[]>,
+  scopes: readonly JsBlockScope[],
+  name: string,
+  index: number,
+): JsOptionDeclaration | null {
+  let scope: JsBlockScope | null = jsScopeAt(scopes, index);
+  while (scope !== null) {
+    const candidates = declarations.get(`${scope.id}\0${name}`);
+    if (candidates !== undefined) {
+      let found: JsOptionDeclaration | null = null;
+      for (const declaration of candidates) {
+        if (declaration.index >= index) break;
+        found = declaration;
+      }
+      if (found !== null) return found;
+    }
+    scope = scope.parentId === null ? null : scopes[scope.parentId];
+  }
+  return null;
+}
+
+/** Count POST/PUT/PATCH method options bound to an actual request call, resolving options at each call site. */
 function countMethodPostRequests(text: string, limit: number, strings: readonly StringSpan[] = []): number {
   let count = 0;
-  const optionMethods = new Map<string, boolean | null>();
+  const scopes = jsBlockScopes(text, strings);
+  const declarations = new Map<string, JsOptionDeclaration[]>();
   for (const match of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\{/g)) {
     if (strings.length > 0 && isInsideString(match.index, strings)) continue;
     const openBrace = match.index + match[0].length - 1;
     const end = jsObjectLiteralEnd(text, openBrace);
     if (end === null) continue;
-    optionMethods.set(match[1], jsObjectMethodValue(text.slice(openBrace, end + 1), optionMethods));
+    const declaration: JsOptionDeclaration = {
+      name: match[1],
+      index: match.index,
+      scopeId: jsScopeAt(scopes, match.index).id,
+      objectText: text.slice(openBrace, end + 1),
+    };
+    const key = `${declaration.scopeId}\0${declaration.name}`;
+    const bucket = declarations.get(key);
+    if (bucket === undefined) declarations.set(key, [declaration]);
+    else bucket.push(declaration);
   }
+  const methodCache = new Map<number, boolean | null>();
+  const evaluating = new Set<number>();
+  const methodOfDeclaration = (declaration: JsOptionDeclaration): boolean | null => {
+    const cached = methodCache.get(declaration.index);
+    if (cached !== undefined) return cached;
+    if (evaluating.has(declaration.index)) return null;
+    evaluating.add(declaration.index);
+    const method = jsObjectMethodValue(declaration.objectText, (name) =>
+      methodOfNameAt(name, declaration.index),
+    );
+    evaluating.delete(declaration.index);
+    methodCache.set(declaration.index, method);
+    return method;
+  };
+  const methodOfNameAt = (name: string, index: number): boolean | null => {
+    const declaration = resolveJsOptionDeclaration(declarations, scopes, name, index);
+    return declaration === null ? null : methodOfDeclaration(declaration);
+  };
   const callPatterns: readonly RegExp[] = [
     /\b(?:fetch|axios|got|ky|superagent|request|http|https)\s*(?:\.\s*\w+)?\s*\(/g,
     /\bnew\s+Request\s*\(/g,
@@ -2045,13 +2144,13 @@ function countMethodPostRequests(text: string, limit: number, strings: readonly 
       for (const argument of args) {
         const trimmed = argument.trim();
         if (trimmed.startsWith('{')) {
-          if (jsObjectMethodValue(trimmed, optionMethods) === true) {
+          if (jsObjectMethodValue(trimmed, (name) => methodOfNameAt(name, match.index)) === true) {
             hasPostMethod = true;
             break;
           }
           continue;
         }
-        if (/^[A-Za-z_$][\w$]*$/.test(trimmed) && optionMethods.get(trimmed) === true) {
+        if (/^[A-Za-z_$][\w$]*$/.test(trimmed) && methodOfNameAt(trimmed, match.index) === true) {
           hasPostMethod = true;
           break;
         }
@@ -2439,9 +2538,33 @@ interface PythonDefScope {
   header: string;
 }
 
-/** Indentation-delimited `def` scopes so one function's local Path binding does not leak into another. */
-function pythonDefScopes(code: string): PythonDefScope[] {
-  const scopes: PythonDefScope[] = [];
+/** Index of the `:` ending a def header, starting at its opening `(` (balanced across lines). */
+function pythonDefHeaderColon(
+  code: string,
+  strings: readonly StringSpan[],
+  openParenIndex: number,
+): number | null {
+  let depth = 0;
+  let closedParams = false;
+  for (let cursor = openParenIndex; cursor < code.length; cursor += 1) {
+    if (isInsideString(cursor, strings)) continue;
+    const char = code[cursor];
+    if (char === '(' || char === '[' || char === '{') {
+      depth += 1;
+      continue;
+    }
+    if (char === ')' || char === ']' || char === '}') {
+      depth = Math.max(0, depth - 1);
+      if (depth === 0 && char === ')') closedParams = true;
+      continue;
+    }
+    if (char === ':' && closedParams && depth === 0) return cursor;
+  }
+  return null;
+}
+
+/** Indentation-delimited `def`/`async def` scopes with balanced multiline signature headers. */
+function pythonDefScopes(code: string, strings: readonly StringSpan[]): PythonDefScope[] {
   const lines = code.split('\n');
   const starts: number[] = [];
   let offset = 0;
@@ -2449,23 +2572,66 @@ function pythonDefScopes(code: string): PythonDefScope[] {
     starts.push(offset);
     offset += line.length + 1;
   }
-  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
-    const match = /^([ \t]*)def\s+[A-Za-z_][A-Za-z0-9_]*\s*\(/.exec(lines[lineIndex]);
-    if (match === null) continue;
-    const indent = match[1].replace(/\t/g, '    ').length;
-    let end = code.length;
-    for (let nextIndex = lineIndex + 1; nextIndex < lines.length; nextIndex += 1) {
-      const nextLine = lines[nextIndex];
-      if (nextLine.trim().length === 0) continue;
-      const nextIndent = (nextLine.match(/^[ \t]*/)?.[0] ?? '').replace(/\t/g, '    ').length;
-      if (nextIndent <= indent) {
-        end = starts[nextIndex];
-        break;
-      }
-    }
-    scopes.push({ id: scopes.length + 1, start: starts[lineIndex], end, header: lines[lineIndex] });
+  interface DefEvent {
+    lineIndex: number;
+    headerEndLine: number;
+    indent: number;
+    header: string;
   }
-  return scopes;
+  const eventsByLine = new Map<number, DefEvent>();
+  const continuation = new Uint8Array(lines.length);
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    const match = /^([ \t]*)(?:async[ \t]+)?def[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\(/.exec(lines[lineIndex]);
+    if (match === null) continue;
+    const openParen = starts[lineIndex] + match[0].length - 1;
+    const colon = pythonDefHeaderColon(code, strings, openParen);
+    if (colon === null) continue;
+    let headerEndLine = lineIndex;
+    while (headerEndLine + 1 < starts.length && starts[headerEndLine + 1] <= colon) headerEndLine += 1;
+    for (let line = lineIndex + 1; line <= headerEndLine; line += 1) continuation[line] = 1;
+    eventsByLine.set(lineIndex, {
+      lineIndex,
+      headerEndLine,
+      indent: match[1].replace(/\t/g, '    ').length,
+      header: code.slice(starts[lineIndex], colon + 1),
+    });
+    lineIndex = headerEndLine;
+  }
+  interface OpenScope {
+    id: number;
+    start: number;
+    end: number;
+    indent: number;
+    header: string;
+  }
+  const open: OpenScope[] = [];
+  const completed: PythonDefScope[] = [];
+  let nextId = 1;
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+    if (continuation[lineIndex] === 1) continue;
+    const line = lines[lineIndex];
+    if (line.trim().length === 0) continue;
+    const indent = (line.match(/^[ \t]*/)?.[0] ?? '').replace(/\t/g, '    ').length;
+    while (open.length > 0 && indent <= open[open.length - 1].indent) {
+      const scope = open.pop() as OpenScope;
+      completed.push({ id: scope.id, start: scope.start, end: starts[lineIndex], header: scope.header });
+    }
+    const event = eventsByLine.get(lineIndex);
+    if (event !== undefined) {
+      open.push({
+        id: nextId,
+        start: starts[lineIndex],
+        end: code.length,
+        indent: event.indent,
+        header: event.header,
+      });
+      nextId += 1;
+    }
+  }
+  for (const scope of open) {
+    completed.push({ id: scope.id, start: scope.start, end: code.length, header: scope.header });
+  }
+  return completed;
 }
 
 /** Innermost `def` scope containing `index` (or a file-wide pseudo-scope id 0). */
@@ -2482,21 +2648,10 @@ function pythonScopeAt(scopes: readonly PythonDefScope[], index: number): { id: 
 interface PythonBindingEntry {
   variable: string;
   specifier: string | null;
+  /** Index at which the new binding becomes visible (after RHS evaluation / at function entry). */
   index: number;
   after: number;
   scope: { id: number; start: number; end: number };
-}
-
-/** Python bracket nesting depth at `index`, ignoring string spans (keyword args live inside `(`). */
-function pythonBracketDepthAt(code: string, strings: readonly StringSpan[], index: number): number {
-  let depth = 0;
-  for (let cursor = 0; cursor < index; cursor += 1) {
-    if (isInsideString(cursor, strings)) continue;
-    const char = code[cursor];
-    if (char === '(' || char === '[' || char === '{') depth += 1;
-    else if (char === ')' || char === ']' || char === '}') depth = Math.max(0, depth - 1);
-  }
-  return depth;
 }
 
 /** Split a Python parameter list on top-level commas. */
@@ -2530,10 +2685,10 @@ function splitPythonParameters(text: string): string[] {
   return parts;
 }
 
-/** Parameter names declared by a function's signature (defaults, annotations and `*`/`**` stripped). */
+/** Parameter names declared by a function's full signature (async/multiline, defaults, annotations, `*`/`**` stripped). */
 function pythonParameterNames(scope: PythonDefScope): string[] {
   if (scope.header === '') return [];
-  const match = /^\s*def\s+[A-Za-z_][A-Za-z0-9_]*\s*\(([\s\S]*?)\)\s*(?:->[^:\n]+)?\s*:/.exec(scope.header);
+  const match = /^\s*(?:async\s+)?def\s+[A-Za-z_][A-Za-z0-9_]*\s*\(([\s\S]*?)\)\s*(?:->[\s\S]*?)?\s*:/.exec(scope.header);
   if (match === null) return [];
   const names: string[] = [];
   for (const part of splitPythonParameters(match[1])) {
@@ -2545,11 +2700,33 @@ function pythonParameterNames(scope: PythonDefScope): string[] {
   return names;
 }
 
+/** Join a literal Python Path constructor with literal `/` segments, or null when the RHS is computed. */
+function pythonPathAssignmentSpecifier(rhs: string): string | null {
+  const trimmed = rhs.trim();
+  const constructor = /^(?:pathlib\s*\.\s*)?Path\s*\(\s*(['"])([^'"]+)\1\s*\)/.exec(trimmed);
+  if (constructor === null) return null;
+  let joined = constructor[2];
+  let rest = trimmed.slice(constructor[0].length);
+  while (rest.trim().length > 0) {
+    const join = /^\s*\/\s*(['"])([^'"]+)\1/.exec(rest);
+    if (join === null) return null;
+    const next = join[2];
+    if (next.startsWith('/')) joined = next;
+    else if (joined === '' || joined === '.') joined = next;
+    else if (joined.endsWith('/')) joined = `${joined}${next}`;
+    else joined = `${joined}/${next}`;
+    rest = rest.slice(join[0].length);
+  }
+  return isRelativeLiteral(joined) ? joined : null;
+}
+
 /**
- * Collect real Python assignments and function-parameter bindings with their
- * scope. Keyword arguments/defaults (inside brackets) are not assignments; a
- * non-Path assignment is kept as a null-specifier boundary that ends an earlier
- * Path binding, and parameters shadow outer bindings from function entry.
+ * Collect real Python assignments and function-parameter bindings in one
+ * forward pass with incrementally tracked bracket depth and statement state.
+ * Keyword arguments/defaults (inside brackets) are skipped; a binding becomes
+ * visible only after its assignment statement's RHS finishes evaluating; a
+ * non-Path assignment or parameter is kept as a null-specifier shadowing
+ * boundary.
  */
 function collectPythonPathBindings(
   code: string,
@@ -2557,25 +2734,82 @@ function collectPythonPathBindings(
   scopes: readonly PythonDefScope[],
 ): PythonBindingEntry[] {
   const entries: PythonBindingEntry[] = [];
-  for (const match of code.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[^=\n]+)?\s*=(?!=)/g)) {
-    const variableStart = match.index;
-    if (isInsideString(variableStart, strings)) continue;
-    if (variableStart > 0 && /[A-Za-z0-9_.]/.test(code[variableStart - 1])) continue;
-    if (pythonBracketDepthAt(code, strings, variableStart) > 0) continue;
-    const lineStart = Math.max(code.lastIndexOf('\n', variableStart) + 1, code.lastIndexOf(';', variableStart) + 1);
-    if (/\blambda\b[^:]*$/.test(code.slice(lineStart, variableStart))) continue;
-    const after = match.index + match[0].length;
-    const constructor = /^\s*(?:pathlib\s*\.\s*)?Path\s*\(\s*(['"])([^'"]+)\1\s*\)/.exec(code.slice(after));
-    let specifier: string | null = null;
-    if (constructor !== null && isRelativeLiteral(constructor[2])) specifier = constructor[2];
-    entries.push({
-      variable: match[1],
-      specifier,
-      index: variableStart,
-      after,
-      scope: pythonScopeAt(scopes, variableStart),
-    });
+  let depth = 0;
+  let atStatementStart = true;
+  let cursor = 0;
+  let spanIndex = 0;
+  let pending: { variable: string; rhsStart: number; scope: { id: number; start: number; end: number } } | null = null;
+  const assignmentPattern = /[ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?::[ \t]*[^=\n]+)?[ \t]*=(?!=)/y;
+  const finalize = (statementEnd: number): void => {
+    if (pending === null) return;
+    const { variable, rhsStart, scope } = pending;
+    const specifier = pythonPathAssignmentSpecifier(code.slice(rhsStart, statementEnd));
+    entries.push({ variable, specifier, index: statementEnd, after: statementEnd, scope });
+    pending = null;
+  };
+  while (cursor < code.length) {
+    while (spanIndex < strings.length && strings[spanIndex].end <= cursor) spanIndex += 1;
+    if (spanIndex < strings.length && strings[spanIndex].start <= cursor) {
+      cursor = strings[spanIndex].end;
+      atStatementStart = false;
+      continue;
+    }
+    const char = code[cursor];
+    const next = code[cursor + 1];
+    if (char === '\\' && (next === '\n' || (next === '\r' && code[cursor + 2] === '\n'))) {
+      cursor += next === '\r' ? 3 : 2;
+      continue;
+    }
+    if (char === '\n') {
+      if (depth === 0 && pending !== null) finalize(cursor);
+      if (depth === 0) atStatementStart = true;
+      cursor += 1;
+      continue;
+    }
+    if (char === '(' || char === '[' || char === '{') {
+      depth += 1;
+      atStatementStart = false;
+      cursor += 1;
+      continue;
+    }
+    if (char === ')' || char === ']' || char === '}') {
+      depth = Math.max(0, depth - 1);
+      atStatementStart = false;
+      cursor += 1;
+      continue;
+    }
+    if (char === ';' && depth === 0) {
+      if (pending !== null) finalize(cursor);
+      atStatementStart = true;
+      cursor += 1;
+      continue;
+    }
+    if (char === ':' && depth === 0) {
+      if (pending === null) atStatementStart = true;
+      cursor += 1;
+      continue;
+    }
+    if (char === ' ' || char === '\t' || char === '\r') {
+      cursor += 1;
+      continue;
+    }
+    if (atStatementStart && depth === 0) {
+      assignmentPattern.lastIndex = cursor;
+      const match = assignmentPattern.exec(code);
+      if (match !== null) {
+        const lead = /^[ \t]*/.exec(match[0])?.[0].length ?? 0;
+        const variableStart = cursor + lead;
+        const rhsStart = cursor + match[0].length;
+        pending = { variable: match[1], rhsStart, scope: pythonScopeAt(scopes, variableStart) };
+        atStatementStart = false;
+        cursor = rhsStart;
+        continue;
+      }
+    }
+    atStatementStart = false;
+    cursor += 1;
   }
+  if (pending !== null) finalize(code.length);
   for (const scope of scopes) {
     for (const name of pythonParameterNames(scope)) {
       entries.push({
@@ -2751,8 +2985,14 @@ function countMissingFileLiterals(
     return missing;
   }
   if (language === 'python') {
-    const scopes = pythonDefScopes(code);
+    const scopes = pythonDefScopes(code, scan.strings);
     const bindings = collectPythonPathBindings(code, scan.strings, scopes);
+    const bindingsByVariable = new Map<string, PythonBindingEntry[]>();
+    for (const binding of bindings) {
+      const list = bindingsByVariable.get(binding.variable);
+      if (list === undefined) bindingsByVariable.set(binding.variable, [binding]);
+      else list.push(binding);
+    }
     const reportedBindings = new Set<PythonBindingEntry>();
     const countMissingBinding = (binding: PythonBindingEntry | null): void => {
       if (
@@ -2772,7 +3012,8 @@ function countMissingFileLiterals(
       let specifier = pythonPathLiteral(args[0]);
       let binding: PythonBindingEntry | null = null;
       if (specifier === null && /^[A-Za-z_][A-Za-z0-9_]*$/.test(args[0].trim())) {
-        binding = resolvePythonPathBinding(bindings, scopes, args[0].trim(), match.index);
+        const candidates = bindingsByVariable.get(args[0].trim()) ?? [];
+        binding = resolvePythonPathBinding(candidates, scopes, args[0].trim(), match.index);
         if (binding !== null) {
           if (binding.specifier === null) continue;
           specifier = binding.specifier;
@@ -2795,20 +3036,19 @@ function countMissingFileLiterals(
       }
       if (!workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
     }
-    const variables = new Set(bindings.map((binding) => binding.variable));
-    for (const variable of variables) {
-      const readPattern = new RegExp(`\\b${variable}\\s*\\.\\s*(read_text|read_bytes|open)\\s*\\(`, 'g');
-      for (const usage of code.matchAll(readPattern)) {
-        if (isInsideString(usage.index, scan.strings)) continue;
-        if (usage[1] === 'open') {
-          const openParenIndex = usage.index + usage[0].length - 1;
-          const args = splitCallArguments(code, openParenIndex) ?? [];
-          const mode = pathOpenModeLiteral(args);
-          if (mode !== null && isWriteMode(mode)) continue;
-        }
-        const binding = resolvePythonPathBinding(bindings, scopes, variable, usage.index);
-        countMissingBinding(binding);
+    for (const usage of code.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*(read_text|read_bytes|open)\s*\(/g)) {
+      if (isInsideString(usage.index, scan.strings)) continue;
+      const variable = usage[1];
+      const candidates = bindingsByVariable.get(variable);
+      if (candidates === undefined) continue;
+      if (usage[2] === 'open') {
+        const openParenIndex = usage.index + usage[0].length - 1;
+        const args = splitCallArguments(code, openParenIndex) ?? [];
+        const mode = pathOpenModeLiteral(args);
+        if (mode !== null && isWriteMode(mode)) continue;
       }
+      const binding = resolvePythonPathBinding(candidates, scopes, variable, usage.index);
+      countMissingBinding(binding);
     }
     return missing;
   }

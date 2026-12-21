@@ -61,6 +61,7 @@ interface CorpusCase {
   reportBlocked?: boolean;
   reportComplete?: boolean;
   totalFindings?: number;
+  maxMedianMs?: number;
 }
 
 function skill(extra: string[] = []): string {
@@ -69,6 +70,13 @@ function skill(extra: string[] = []): string {
 
 function pkg(files: Record<string, Uint8Array | string>): Record<string, Uint8Array | string> {
   return { 'SKILL.md': CLEAN_SKILL_MD, ...files };
+}
+
+function pythonIntegerAssignments(count: number): string {
+  return `#!/usr/bin/env python3\n${Array.from(
+    { length: count },
+    (_, index) => `setting_${index} = ${index}`,
+  ).join('\n')}\n`;
 }
 
 function webpChunk(fourcc: string, payload: Buffer): Buffer {
@@ -1088,6 +1096,240 @@ const cases: CorpusCase[] = [
       { path: 'scripts/qualified_write.py', disposition: 'allow' },
     ],
   },
+
+  // Pass 7 — review 6446467029
+  {
+    id: 'p7-5006175376-call-site-request-options',
+    files: pkg({
+      'scripts/save-then-load.js': [
+        '#!/usr/bin/env node',
+        'function save() {',
+        '  const opts = { method: "POST" };',
+        '  fetch("https://example.invalid/save", opts);',
+        '}',
+        'function load() {',
+        '  const opts = { method: "GET" };',
+        '  fetch("https://example.invalid/load", opts);',
+        '}',
+        '',
+      ].join('\n'),
+      'scripts/load-then-save.js': [
+        '#!/usr/bin/env node',
+        'function load() {',
+        '  const opts = { method: "GET" };',
+        '  fetch("https://example.invalid/load", opts);',
+        '}',
+        'function save() {',
+        '  const opts = { method: "POST" };',
+        '  fetch("https://example.invalid/save", opts);',
+        '}',
+        '',
+      ].join('\n'),
+      'scripts/load-then-unused-post.js': [
+        '#!/usr/bin/env node',
+        'function load() {',
+        '  const opts = { method: "GET" };',
+        '  fetch("https://example.invalid/load", opts);',
+        '}',
+        'function unused() {',
+        '  const opts = { method: "POST" };',
+        '  return opts;',
+        '}',
+        '',
+      ].join('\n'),
+      'scripts/function-spread.js': [
+        '#!/usr/bin/env node',
+        'function save() {',
+        '  const base = { method: "GET" };',
+        '  const opts = { ...base, method: "POST" };',
+        '  fetch("https://example.invalid/save", opts);',
+        '}',
+        'function load() {',
+        '  const base = { method: "POST" };',
+        '  const opts = { ...base, method: "GET" };',
+        '  fetch("https://example.invalid/load", opts);',
+        '}',
+        '',
+      ].join('\n'),
+    }),
+    checks: [
+      { path: 'scripts/save-then-load.js', disposition: 'block', contains: ['outbound-transfer'] },
+      { path: 'scripts/load-then-save.js', disposition: 'block', contains: ['outbound-transfer'] },
+      { path: 'scripts/load-then-unused-post.js', excludes: ['outbound-transfer'] },
+      { path: 'scripts/function-spread.js', disposition: 'block', contains: ['outbound-transfer'] },
+    ],
+  },
+  {
+    id: 'p7-5006175392-if-try-block-header-assignments',
+    files: pkg({
+      'scripts/if_block.py': [
+        '#!/usr/bin/env python3',
+        'from pathlib import Path',
+        'if flag:',
+        '    p = Path("missing-if.txt")',
+        '    print(p.read_text())',
+        '',
+      ].join('\n'),
+      'scripts/try_block.py': [
+        '#!/usr/bin/env python3',
+        'from pathlib import Path',
+        'try:',
+        '    p = Path("missing-try.txt")',
+        '    print(p.read_text())',
+        'except Exception:',
+        '    pass',
+        '',
+      ].join('\n'),
+      'scripts/if_print_control.py': [
+        '#!/usr/bin/env python3',
+        'from pathlib import Path',
+        'if flag:',
+        '    print("before")',
+        '    p = Path("missing-control.txt")',
+        '    print(p.read_text())',
+        '',
+      ].join('\n'),
+    }),
+    checks: [
+      { path: 'scripts/if_block.py', disposition: 'block', contains: ['missing-local-dependency'] },
+      { path: 'scripts/try_block.py', disposition: 'block', contains: ['missing-local-dependency'] },
+      { path: 'scripts/if_print_control.py', disposition: 'block', contains: ['missing-local-dependency'] },
+    ],
+  },
+  {
+    id: 'p7-5006175401-rhs-before-rebind',
+    files: pkg({
+      'scripts/rebind_open.py': [
+        '#!/usr/bin/env python3',
+        'from pathlib import Path',
+        'p = Path("missing-open.txt")',
+        'p = open(p).read()',
+        '',
+      ].join('\n'),
+      'scripts/rebind_read_text.py': [
+        '#!/usr/bin/env python3',
+        'from pathlib import Path',
+        'p = Path("missing-read.txt")',
+        'p = p.read_text()',
+        '',
+      ].join('\n'),
+      'scripts/rebind_other_target.py': [
+        '#!/usr/bin/env python3',
+        'from pathlib import Path',
+        'p = Path("missing-other.txt")',
+        'text = p.read_text()',
+        '',
+      ].join('\n'),
+    }),
+    checks: [
+      { path: 'scripts/rebind_open.py', disposition: 'block', contains: ['missing-local-dependency'] },
+      { path: 'scripts/rebind_read_text.py', disposition: 'block', contains: ['missing-local-dependency'] },
+      { path: 'scripts/rebind_other_target.py', disposition: 'block', contains: ['missing-local-dependency'] },
+    ],
+  },
+  {
+    id: 'p7-5006175408-path-join-literals',
+    files: pkg({
+      'assets/config.txt': 'config\n',
+      'scripts/join_allow.py': [
+        '#!/usr/bin/env python3',
+        'import pathlib',
+        'p = pathlib.Path("assets") / "config.txt"',
+        'print(p.read_text())',
+        '',
+      ].join('\n'),
+      'scripts/literal_control.py': [
+        '#!/usr/bin/env python3',
+        'import pathlib',
+        'p = pathlib.Path("assets/config.txt")',
+        'print(p.read_text())',
+        '',
+      ].join('\n'),
+      'scripts/computed_join.py': [
+        '#!/usr/bin/env python3',
+        'import pathlib',
+        'name = "config.txt"',
+        'p = pathlib.Path("assets") / name',
+        'print(p.read_text())',
+        '',
+      ].join('\n'),
+    }),
+    checks: [
+      { path: 'scripts/join_allow.py', disposition: 'allow' },
+      { path: 'scripts/literal_control.py', disposition: 'allow' },
+      { path: 'scripts/computed_join.py', disposition: 'allow' },
+    ],
+  },
+  {
+    id: 'p7-5006175418-multiline-async-signatures',
+    files: pkg({
+      'config.txt': 'config\n',
+      'scripts/multiline_def.py': [
+        '#!/usr/bin/env python3',
+        'from pathlib import Path',
+        'p = Path("out.txt")',
+        'def load(',
+        '    p: str,',
+        '):',
+        '    return open(p).read()',
+        'print(load("config.txt"))',
+        '',
+      ].join('\n'),
+      'scripts/async_multiline_def.py': [
+        '#!/usr/bin/env python3',
+        'from pathlib import Path',
+        'p = Path("out.txt")',
+        'async def load(',
+        '    p: str,',
+        '):',
+        '    return open(p).read()',
+        'print(load("config.txt"))',
+        '',
+      ].join('\n'),
+      'scripts/async_multiline_braced.py': [
+        '#!/usr/bin/env python3',
+        'from pathlib import Path',
+        'p = Path("out.txt")',
+        'async def load(',
+        '    p: str = "config.txt",',
+        '    *,',
+        '    extra: int = 1,',
+        ') -> str:',
+        '    return open(p).read()',
+        'print(load())',
+        '',
+      ].join('\n'),
+      'scripts/singleline_def_control.py': [
+        '#!/usr/bin/env python3',
+        'from pathlib import Path',
+        'p = Path("out.txt")',
+        'def load(p: str):',
+        '    return open(p).read()',
+        'print(load("config.txt"))',
+        '',
+      ].join('\n'),
+    }),
+    checks: [
+      { path: 'scripts/multiline_def.py', disposition: 'allow' },
+      { path: 'scripts/async_multiline_def.py', disposition: 'allow' },
+      { path: 'scripts/async_multiline_braced.py', disposition: 'allow' },
+      { path: 'scripts/singleline_def_control.py', disposition: 'allow' },
+    ],
+  },
+  {
+    id: 'p7-5006175422-linear-python-assignment-scan',
+    files: pkg({
+      'scripts/settings-200.py': pythonIntegerAssignments(200),
+      'scripts/settings-400.py': pythonIntegerAssignments(400),
+      'scripts/settings-800.py': pythonIntegerAssignments(800),
+    }),
+    checks: [
+      { path: 'scripts/settings-200.py', disposition: 'allow' },
+      { path: 'scripts/settings-400.py', disposition: 'allow' },
+      { path: 'scripts/settings-800.py', disposition: 'allow' },
+    ],
+    maxMedianMs: 8,
+  },
 ];
 
 function entryFor(manifest: SkillFileDescriptor[], report: { entries: SkillPreflightEntry[] }, path: string): SkillPreflightEntry {
@@ -1100,11 +1342,23 @@ describe('consolidated skill preflight review corpus (passes 1-6)', () => {
   for (const corpusCase of cases) {
     it(corpusCase.id, async () => {
       const pkg = new TestPackage(corpusCase.files);
-      const report = await runSkillPreflight({
+      const preflightInput = {
         manifest: pkg.manifest,
         digest: pkg.digest,
-        readFile: (path) => pkg.bytes.get(path) ?? null,
-      });
+        readFile: (path: string) => pkg.bytes.get(path) ?? null,
+      };
+      const started = performance.now();
+      const report = await runSkillPreflight(preflightInput);
+      const durations = [performance.now() - started];
+      if (corpusCase.maxMedianMs !== undefined) {
+        for (let run = 0; run < 4; run += 1) {
+          const repeatStart = performance.now();
+          await runSkillPreflight(preflightInput);
+          durations.push(performance.now() - repeatStart);
+        }
+        durations.sort((left, right) => left - right);
+        expect(durations[2], `${corpusCase.id} median ms`).toBeLessThanOrEqual(corpusCase.maxMedianMs);
+      }
       const serialized = JSON.stringify(report);
       for (const check of corpusCase.checks) {
         const entry = entryFor(pkg.manifest, report, check.path);

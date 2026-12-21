@@ -1378,6 +1378,23 @@ describe('resolveSkillsHubSkill for a standalone SKILL.md', () => {
     expect(requestPaths(api)).toEqual([`/skills/${STANDALONE_SLUG}`, permalink]);
   });
 
+  it('reads a companion path inside a double-backtick code span', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const content =
+      '---\nname: release-notes\ndescription: Double-backtick companion.\n---\n\nRead ``references/guide.md`` first.\n';
+    const api = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+        if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+        return undefined;
+      },
+    });
+    const result = await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api));
+
+    expectFailure(result, 'invalid-source', 'missing-companions');
+    expectSafeRequests(api, ['skills-hub.ai']);
+  });
+
   it('refuses a listing that declares companion files as missing-companions without any GitHub request', async () => {
     const api = createApi({ hub: listingFixtureRoute(COMPANIONS_SLUG, 'missing-companions.html') });
     const result = await resolveSkillsHubSkill({ listingUrl: COMPANIONS_LISTING_URL }, fixContext(api));

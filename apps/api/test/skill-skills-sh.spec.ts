@@ -527,6 +527,24 @@ describe('parseSkillsShLocator', () => {
     expect(parsed.listingUrl).toBe(withQueryAndHash);
     expect(parsed.skill).toBe('release-notes');
 
+    // A `://` inside the query must not be read as the authority: the path is still the listing path.
+    const queryWithForeignUrl = `https://skills.sh/${SLUG}/release-notes?url=https://example.org/other/repo/second`;
+    expect(expectLocator({ listingUrl: queryWithForeignUrl })).toEqual({
+      listingUrl: queryWithForeignUrl,
+      owner: OWNER,
+      repo: REPO,
+      skill: 'release-notes',
+    });
+
+    // URL schemes are case-insensitive, so the anchored prefix check accepts an upper-case scheme too.
+    const upperScheme = 'HTTPS://skills.sh/acme/skills/release-notes';
+    expect(expectLocator({ listingUrl: upperScheme })).toEqual({
+      listingUrl: upperScheme,
+      owner: OWNER,
+      repo: REPO,
+      skill: 'release-notes',
+    });
+
     const withTrailingSlash = `https://skills.sh/${SLUG}/release-notes/`;
     expect(expectLocator({ listingUrl: withTrailingSlash })).toEqual({
       listingUrl: withTrailingSlash,
@@ -621,6 +639,8 @@ describe('parseSkillsShLocator', () => {
       'https://skills.sh/acme/skills/release%0Anotes',
       'https://skills.sh/acme/skills/release%5Cnotes',
       'skills.sh/acme/skills/release-notes',
+      // A single-slash scheme is not the anchored https:// prefix; the `://` in the query must not become the authority.
+      'https:/skills.sh/acme/skills/first?url=https://example.org/other/repo/second',
     ];
     for (const listingUrl of cases) {
       expectFailure(parseSkillsShLocator({ listingUrl }), 'invalid-source', 'locator-invalid');
@@ -740,6 +760,10 @@ describe('resolveSkillsShSkill input validation', () => {
       { input: { listingUrl: 'https://skills.sh/acme/skills/Release-Notes' }, reason: 'locator-invalid' },
       { input: { repository: `${REPO_URL}/tree/main/skills/some-dir`, skill: 'release-notes' }, reason: 'locator-invalid' },
       { input: { listingUrl: LISTING_URL, repository: 'other/repo', skill: 'release-notes' }, reason: 'input-conflict' },
+      {
+        input: { listingUrl: 'https:/skills.sh/acme/skills/first?url=https://example.org/other/repo/second' },
+        reason: 'locator-invalid',
+      },
       { input: {}, reason: 'locator-invalid' },
     ];
     for (const item of cases) {
@@ -973,6 +997,88 @@ describe('resolveSkillsShSkill', () => {
       `${REPO_API_PREFIX}/commits/main`,
     ]);
     expect(paths.some((path) => path.includes(second.commitSha))).toBe(false);
+  });
+
+  it('returns limit-exceeded timeout when discovery and fetch together exceed the default deadline', async () => {
+    const { repo } = differentFolderRepo();
+    const api = createFakeApi(repo);
+    const result = await resolve(
+      api,
+      { listingUrl: LISTING_URL },
+      { now: () => api.requests.length * 5000 },
+    );
+
+    expectFailure(result, 'limit-exceeded', 'timeout');
+    // The simulated clock reached the 60 s deadline during the pinned fetch: 12 requests, 60 s elapsed.
+    expect(api.requests.length).toBe(12);
+  });
+
+  it('returns limit-exceeded timeout without starting the pinned fetch when discovery used the whole deadline', async () => {
+    const { repo } = differentFolderRepo();
+    const api = createFakeApi(repo);
+    const result = await resolve(
+      api,
+      { listingUrl: LISTING_URL },
+      { now: () => api.requests.length * 13000 },
+    );
+
+    expectFailure(result, 'limit-exceeded', 'timeout');
+    // Discovery sent its five requests and returned at simulated t=65 s; no fetch request follows.
+    expect(api.requests.length).toBe(5);
+  });
+
+  it('returns limit-exceeded timeout before skill-not-found when discovery consumed the deadline', async () => {
+    const { repo } = differentFolderRepo();
+    const api = createFakeApi(repo);
+    const result = await resolve(
+      api,
+      { listingUrl: 'https://skills.sh/acme/skills/release-notez' },
+      { now: () => api.requests.length * 13000 },
+    );
+
+    expectFailure(result, 'limit-exceeded', 'timeout');
+    expect(api.requests.length).toBe(5);
+  });
+
+  it('honours a caller totalDeadlineMs override across discovery and fetch', async () => {
+    const { repo } = differentFolderRepo();
+    const api = createFakeApi(repo);
+    const result = await resolve(
+      api,
+      { listingUrl: LISTING_URL },
+      { limits: { totalDeadlineMs: 30_000 }, now: () => api.requests.length * 5000 },
+    );
+
+    expectFailure(result, 'limit-exceeded', 'timeout');
+    expect(api.requests.length).toBe(6);
+  });
+
+  it('returns limit-exceeded timeout when the pinned fetch completes after the deadline', async () => {
+    const { repo } = differentFolderRepo();
+    const api = createFakeApi(repo);
+    const result = await resolve(
+      api,
+      { listingUrl: LISTING_URL },
+      { now: () => api.requests.length * 3900 },
+    );
+
+    expectFailure(result, 'limit-exceeded', 'timeout');
+    // The last of the 16 requests started at 58.5 s; the fetch returned at 62.4 s, past the 60 s budget.
+    expect(api.requests.length).toBe(16);
+  });
+
+  it('resolves when the pinned fetch returns inside the deadline', async () => {
+    const { repo } = differentFolderRepo();
+    const api = createFakeApi(repo);
+    const result = await resolve(
+      api,
+      { listingUrl: LISTING_URL },
+      { now: () => api.requests.length * 3700 },
+    );
+
+    expectResolved(result);
+    // The same 16-request resolution returns at 59.2 s, inside the 60 s budget.
+    expect(api.requests.length).toBe(16);
   });
 
   it('returns a discovery refusal unchanged', async () => {

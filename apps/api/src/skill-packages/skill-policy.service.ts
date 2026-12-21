@@ -163,8 +163,9 @@ export class SkillPolicyService {
    * guest support, so key pins, the tombstone, sign-in policy and membership
    * still apply while a guest reaches the target's own rule), then the caller's
    * scope in the context workspace. A gate or `scopeFor` refusal reads as
-   * `scope: null` (the pure rule reports `not-member`, and an ID operation maps
-   * that to its hidden-id response), and the project row for a project target.
+   * `scope: null` (the pure rule then denies — `not-member` unless an earlier
+   * target or key rule wins — and an ID operation maps that to its hidden-id
+   * response), and the project row for a project target.
    */
   private async loadFacts(
     principal: Principal,

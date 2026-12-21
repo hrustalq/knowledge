@@ -50,7 +50,7 @@ export interface SkillPolicyFacts {
   scope: AccessScope | null;
   /** project row for a project target, read from storage; null when absent or in another workspace. */
   project: { id: string; workspaceId: string; restricted: boolean } | null;
-  /** requireProjectManage(principal, target.projectId) answer (project targets only; ignored otherwise). */
+  /** requireProjectManage answer for a project target (inspection asks it with requireWriteKey: false); ignored otherwise. */
   projectManage: boolean;
 }
 

@@ -786,6 +786,19 @@ describe('reserveManualImport request validation', () => {
       reason: 'text-too-large',
     });
 
+    // Multi-byte text under the character count but over the byte ceiling is refused too.
+    const multibyteOversized = await rejection(() =>
+      rig().service.reserveManualImport(
+        PRINCIPAL,
+        baseRequest({ text: '\u00e9'.repeat(SKILL_MANUAL_TEXT_MAX_BYTES / 2 + 1) }),
+      ),
+    );
+    expect(multibyteOversized).toEqual({
+      status: 400,
+      message: 'error.skill.import.textTooLarge',
+      reason: 'text-too-large',
+    });
+
     // Exact UTF-8 ceiling passes: 2 bytes per 'é'.
     const atCap = '\u00e9'.repeat(SKILL_MANUAL_TEXT_MAX_BYTES / 2);
     const { db, service } = rig();
@@ -845,6 +858,39 @@ describe('reserveManualImport request validation', () => {
       message: 'error.skill.import.invalidRequest',
       reason: 'too-many-files',
     });
+  });
+
+  it('accepts the exact declared count, per-file, total and archive byte ceilings', async () => {
+    const atCount = Array.from({ length: SKILL_TREE_MAX_FILES }, (_, index) => ({
+      path: index === 0 ? 'SKILL.md' : `files/${index}.md`,
+      sizeBytes: 1,
+    }));
+    const countRig = rig();
+    await countRig.service.reserveManualImport(PRINCIPAL, filesRequest({ form: 'folder', files: atCount }));
+    expect(countRig.db.jobs.size).toBe(1);
+
+    const atFileCap = rig();
+    await atFileCap.service.reserveManualImport(
+      PRINCIPAL,
+      filesRequest({ form: 'file', files: [{ path: 'SKILL.md', sizeBytes: SKILL_TREE_MAX_FILE_BYTES }] }),
+    );
+    expect(atFileCap.db.jobs.size).toBe(1);
+
+    const chunk = SKILL_TREE_MAX_FILE_BYTES;
+    const atTotal = Array.from({ length: SKILL_TREE_MAX_TOTAL_BYTES / chunk }, (_, index) => ({
+      path: index === 0 ? 'SKILL.md' : `chunk-${index}.bin`,
+      sizeBytes: chunk,
+    }));
+    const totalRig = rig();
+    await totalRig.service.reserveManualImport(PRINCIPAL, filesRequest({ form: 'folder', files: atTotal }));
+    expect(totalRig.db.jobs.size).toBe(1);
+
+    const zipRig = rig();
+    await zipRig.service.reserveManualImport(
+      PRINCIPAL,
+      filesRequest({ form: 'zip', files: [{ path: 'skill.zip', sizeBytes: SKILL_ZIP_MAX_ARCHIVE_BYTES }] }),
+    );
+    expect(zipRig.db.jobs.size).toBe(1);
   });
 
   it('validates every declared file strictly: shape, manifest path, duplicates and byte caps', async () => {

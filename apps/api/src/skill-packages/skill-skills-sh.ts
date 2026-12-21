@@ -145,25 +145,34 @@ function isValidRepoName(value: string): boolean {
 
 /**
  * The raw path text of a URL (`/...` before any `?` or `#`), read from the
- * input string before the URL parser can collapse `.`/`..` segments or
- * normalize backslashes. Returns `''` when the text has no `://` or no path.
+ * input string before the URL parser can collapse `.`/`..` segments. Mirrors
+ * the WHATWG special-scheme rules the URL parser uses: leading `/` and `\`
+ * after the scheme are skipped, the authority ends at the first `/`, `\`, `?`
+ * or `#` (so a backslash after the host keeps the following `@evil.com` in
+ * the path instead of reading past it), and backslashes inside the path act
+ * as `/`. Returns `''` when the text has no `://` or no path.
  */
 function rawPathOf(urlText: string): string {
   const scheme = urlText.indexOf('://');
   if (scheme === -1) return '';
-  const afterScheme = urlText.slice(scheme + 3);
-  let authorityEnd = afterScheme.length;
-  for (const delimiter of ['/', '?', '#']) {
-    const found = afterScheme.indexOf(delimiter);
+  let authorityStart = scheme + 3;
+  while (authorityStart < urlText.length) {
+    const char = urlText[authorityStart];
+    if (char !== '/' && char !== '\\') break;
+    authorityStart += 1;
+  }
+  let authorityEnd = urlText.length;
+  for (const delimiter of ['/', '\\', '?', '#']) {
+    const found = urlText.indexOf(delimiter, authorityStart);
     if (found !== -1 && found < authorityEnd) authorityEnd = found;
   }
-  const afterAuthority = afterScheme.slice(authorityEnd);
+  const afterAuthority = urlText.slice(authorityEnd);
   let pathEnd = afterAuthority.length;
   for (const delimiter of ['?', '#']) {
     const found = afterAuthority.indexOf(delimiter);
     if (found !== -1 && found < pathEnd) pathEnd = found;
   }
-  return afterAuthority.slice(0, pathEnd);
+  return afterAuthority.slice(0, pathEnd).replace(/\\/g, '/');
 }
 
 /**

@@ -526,6 +526,15 @@ describe('parseSkillsShLocator', () => {
     const parsed = expectLocator({ listingUrl: withQueryAndHash });
     expect(parsed.listingUrl).toBe(withQueryAndHash);
     expect(parsed.skill).toBe('release-notes');
+
+    // WHATWG treats a backslash as a path separator for https, so the aligned raw path is the same three segments.
+    const withBackslashPath = 'https://skills.sh\\acme\\skills\\release-notes';
+    expect(expectLocator({ listingUrl: withBackslashPath })).toEqual({
+      listingUrl: withBackslashPath,
+      owner: OWNER,
+      repo: REPO,
+      skill: 'release-notes',
+    });
   });
 
   it('preserves repository case from both the listing URL and the repository form', () => {
@@ -596,6 +605,8 @@ describe('parseSkillsShLocator', () => {
       'https://skills.sh/',
       'https://skills.sh/acme/../skills/release-notes',
       'https://skills.sh/../acme/skills/release-notes',
+      // A backslash ends the authority per WHATWG URL parsing, so the host followed by a backslash and userinfo leaves the userinfo in the path (four segments).
+      ['https://skills.sh', '\\', '@evil.com/acme/skills/release-notes'].join(''),
       'https://skills.sh/acme/skills/release%2Fnotes',
       'https://skills.sh/acme/skills/%2e%2e',
       'https://skills.sh/acme/skills/release%00notes',

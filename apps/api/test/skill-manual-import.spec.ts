@@ -647,6 +647,15 @@ describe('ReserveManualSkillImportDto', () => {
     const properties = (await validate(bad)).map((error) => error.property).sort();
     expect(properties).toEqual(['files', 'form', 'workspaceId']);
 
+    const badEntries = plainToInstance(ReserveManualSkillImportDto, {
+      workspaceId: WORKSPACE,
+      target: { kind: 'workspace' },
+      taskRoles: ['documentation', 7],
+      form: 'folder',
+      files: ['not-an-object'],
+    });
+    expect((await validate(badEntries)).map((error) => error.property).sort()).toEqual(['files', 'taskRoles']);
+
     const finalize = plainToInstance(FinalizeSkillImportDto, { workspaceId: 'nope' });
     expect((await validate(finalize)).map((error) => error.property)).toEqual(['workspaceId']);
   });

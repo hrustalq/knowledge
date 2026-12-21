@@ -44,6 +44,7 @@ export class ReserveManualSkillImportDto {
     description: 'Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui.',
   })
   @IsArray()
+  @IsString({ each: true })
   taskRoles!: string[];
 
   @ApiProperty({
@@ -74,6 +75,7 @@ export class ReserveManualSkillImportDto {
   })
   @IsOptional()
   @IsArray()
+  @IsObject({ each: true })
   files?: { path: string; sizeBytes: number }[];
 }
 

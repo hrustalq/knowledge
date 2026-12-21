@@ -224,6 +224,22 @@ const COMPANION_PATH_PATTERN = /^(?:scripts|references|assets|templates|agents)\
 const COMMAND_INTERPRETER_PATTERN =
   /^(?:python(?:\d+(?:\.\d+)?)?|node|npm|bun|deno|bash|sh|zsh|ruby|perl|php|pwsh|powershell|uv|poetry|pipenv|go|cargo|make|chmod)$/i;
 
+/** Script-like executable extensions that mark a direct invocation (with arguments). */
+const EXECUTABLE_SCRIPT_PATTERN = /\.(?:py|sh|bash|zsh|js|mjs|cjs|ts|rb|pl|php|ps1|bat|cmd)$/i;
+
+/** Command flags whose following operand is generated output, not a required companion input. */
+const OUTPUT_ARGUMENT_FLAGS: ReadonlySet<string> = new Set([
+  '--output',
+  '-o',
+  '--out',
+  '--out-dir',
+  '--out-file',
+  '--output-dir',
+  '--output-file',
+  '--dest',
+  '--destination',
+]);
+
 /** Leading scheme anchor required for a parsed Skills Hub listing URL. */
 const HTTPS_PREFIX_PATTERN = /^https:\/\//i;
 
@@ -710,11 +726,14 @@ function readSourceUrl(document: Document, listingUrl: string): GitHubSkillSourc
 
 /**
  * Normalizes one companion candidate to the package-relative path it names:
- * trimmed, within `SKILL_TREE_MAX_PATH_LENGTH`, no `..`, no leading `/`, no
- * control character, matching `COMPANION_PATH_PATTERN`. Link destinations are
- * stripped of a `?query`/`#fragment`, percent-decoded once per segment, and
- * leading `./` is dropped; code spans stay literal; run-command arguments may
- * carry a leading `./`. Returns null when the candidate names no companion.
+ * trimmed, within `SKILL_TREE_MAX_PATH_LENGTH`, no traversal escape, no
+ * leading `/`, no control character, matching `COMPANION_PATH_PATTERN`. Link
+ * destinations are stripped of a `?query`/`#fragment`, percent-decoded once
+ * per URL segment, and dot segments resolved within the package root (an
+ * escape above the root is refused); code spans stay literal; run-command
+ * arguments may carry a leading `./`. Ordinary names with consecutive dots
+ * inside a segment are preserved. Returns null when the candidate names no
+ * companion.
  */
 function normalizeCompanionPath(
   candidate: string,
@@ -726,7 +745,7 @@ function normalizeCompanionPath(
     const cut = [text.indexOf('?'), text.indexOf('#')].filter((index) => index !== -1);
     if (cut.length > 0) text = text.slice(0, Math.min(...cut)).trim();
     if (text.length === 0) return null;
-    const decoded: string[] = [];
+    const resolved: string[] = [];
     for (const segment of text.split('/')) {
       let value: string;
       try {
@@ -734,17 +753,26 @@ function normalizeCompanionPath(
       } catch {
         return null;
       }
-      if (value.includes('/') || value.includes('\\') || hasControlChar(value)) return null;
-      decoded.push(value);
+      if (value.length === 0 || value.includes('/') || value.includes('\\') || hasControlChar(value)) {
+        return null;
+      }
+      if (value === '.') continue;
+      if (value === '..') {
+        if (resolved.length === 0) return null;
+        resolved.pop();
+        continue;
+      }
+      resolved.push(value);
     }
-    while (decoded.length > 0 && decoded[0] === '.') decoded.shift();
-    text = decoded.join('/');
+    text = resolved.join('/');
   } else if (mode === 'commandArg') {
     while (text.startsWith('./')) text = text.slice(2);
   }
   if (text.length === 0 || text.length > SKILL_TREE_MAX_PATH_LENGTH) return null;
-  if (text.includes('..') || text.startsWith('./') || text.startsWith('/')) return null;
+  if (text.startsWith('./') || text.startsWith('/')) return null;
   if (hasControlChar(text)) return null;
+  const segments = text.split('/');
+  if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) return null;
   if (!COMPANION_PATH_PATTERN.test(text)) return null;
   return text;
 }
@@ -794,15 +822,34 @@ function splitCommandWords(text: string): string[] {
   return words;
 }
 
+/** Adds positional script arguments except operands of recognizable output flags. */
+function addCommandArgumentCompanions(paths: Set<string>, args: string[]): void {
+  for (let index = 0; index < args.length; index += 1) {
+    const word = args[index] as string;
+    if (word.startsWith('-')) {
+      const equals = word.indexOf('=');
+      const flag = equals === -1 ? word : word.slice(0, equals);
+      if (equals === -1 && OUTPUT_ARGUMENT_FLAGS.has(flag)) index += 1;
+      continue;
+    }
+    if (word.startsWith('<') || word.startsWith('>')) continue;
+    addCompanionPath(paths, word, 'commandArg');
+  }
+}
+
 /**
- * Extracts companion arguments from a literal run-command code span without
- * executing it (`python3 scripts/build.py`, `bash -e ./scripts/run.sh`, …):
- * the whole span is tried as a path first, then the words after a recognized
- * interpreter/runner are checked as literal package paths.
+ * Extracts the script operand (and positional inputs) from a literal command
+ * code span without executing it: recognized interpreters/runners
+ * (`python3 scripts/build.py`, `bash -e ./scripts/run.sh`), direct script
+ * invocations (`./scripts/build.py --help`, `scripts/format.py --output …`)
+ * and companion-space filenames such as `references/guide v1.md`. Output
+ * operands of identifiable output flags (`--output`, `-o`, …) are not
+ * required companions. Returns whether the span was recognized as a command
+ * so a spaced filename fallback is not applied to flags.
  */
-function addCommandCompanionPaths(paths: Set<string>, text: string): void {
+function addCommandCompanionPaths(paths: Set<string>, text: string): boolean {
   const words = splitCommandWords(text);
-  if (words.length < 2) return;
+  if (words.length === 0) return false;
   let commandIndex = 0;
   while (commandIndex < words.length) {
     const word = words[commandIndex] as string;
@@ -812,21 +859,45 @@ function addCommandCompanionPaths(paths: Set<string>, text: string): void {
     }
     break;
   }
-  if (commandIndex >= words.length - 1) return;
+  if (commandIndex >= words.length) return false;
   const command = words[commandIndex] as string;
   const basename = command.slice(command.lastIndexOf('/') + 1);
-  if (!COMMAND_INTERPRETER_PATTERN.test(basename)) return;
-  for (let index = commandIndex + 1; index < words.length; index += 1) {
-    const word = words[index] as string;
-    if (word.startsWith('-') || word.startsWith('<') || word.startsWith('>')) continue;
-    addCompanionPath(paths, word, 'commandArg');
+  const args = words.slice(commandIndex + 1);
+  if (COMMAND_INTERPRETER_PATTERN.test(basename)) {
+    let scriptIndex = -1;
+    for (let index = 0; index < args.length; index += 1) {
+      const word = args[index] as string;
+      if (word.startsWith('-') || word.startsWith('<') || word.startsWith('>')) continue;
+      if (normalizeCompanionPath(word, 'commandArg') !== null) {
+        scriptIndex = index;
+        break;
+      }
+    }
+    if (scriptIndex === -1) return true;
+    const script = args[scriptIndex] as string;
+    const scriptPath = normalizeCompanionPath(script, 'commandArg');
+    if (scriptPath !== null) paths.add(scriptPath);
+    addCommandArgumentCompanions(paths, args.slice(scriptIndex + 1));
+    return true;
   }
+  const directPath = normalizeCompanionPath(command, 'commandArg');
+  if (
+    directPath !== null &&
+    (command.startsWith('./') ||
+      EXECUTABLE_SCRIPT_PATTERN.test(command) ||
+      args.some((argument) => argument.startsWith('-')))
+  ) {
+    paths.add(directPath);
+    addCommandArgumentCompanions(paths, args);
+    return true;
+  }
+  return false;
 }
 
 function addCodeSpanCompanionPaths(paths: Set<string>, text: string, depth: number): void {
+  if (addCommandCompanionPaths(paths, text)) return;
   if (addCompanionPath(paths, text, 'literal')) return;
   if (!/\s/.test(text.trim()) && addCompanionPath(paths, text, 'commandArg')) return;
-  addCommandCompanionPaths(paths, text);
   if (depth < 2 && text.includes('`')) {
     walkMarkdownTokens(lexMarkdown(text), paths, depth + 1);
   }
@@ -834,18 +905,19 @@ function addCodeSpanCompanionPaths(paths: Set<string>, text: string, depth: numb
 
 /**
  * The companion file paths the listing declares: package-relative companion
- * paths named by rendered `<code>` spans (including run-command arguments) or
- * by link destinations inside the SKILL.md body (`scripts/…`, `references/…`,
- * `assets/…`, `templates/…`, `agents/…`). A link with a real destination uses
- * that destination, never its label — an external link whose label looks like
- * a path does not add a local requirement. Sorted, deduplicated, bounded by
- * path length (`SKILL_TREE_MAX_PATH_LENGTH`). The live listing has no file
- * tree, so this — the published SKILL.md text — is the only place it declares
- * companions.
+ * paths named by rendered `<code>` spans (inline commands only; code inside
+ * `<pre>` is a literal example), link destinations normalized against the
+ * package root, and local `img[src]` destinations — including images nested in
+ * external links. External link destinations are ignored and link labels —
+ * including nested code labels — never become local requirements. Sorted,
+ * deduplicated, bounded by path length (`SKILL_TREE_MAX_PATH_LENGTH`). The live
+ * listing has no file tree, so this — the published SKILL.md text — is the only
+ * place it declares companions.
  */
 function readCompanionPaths(instructions: Element): string[] {
   const paths = new Set<string>();
   for (const code of Array.from(instructions.querySelectorAll('code'))) {
+    if (code.closest('pre') !== null) continue;
     const anchor = code.closest('a');
     const href = anchor === null ? null : (anchor.getAttribute('href') ?? '').trim();
     if (href !== null && href.length > 0) continue;
@@ -859,6 +931,9 @@ function readCompanionPaths(instructions: Element): string[] {
       addCodeSpanCompanionPaths(paths, anchor.textContent ?? '', 2);
     }
   }
+  for (const image of Array.from(instructions.querySelectorAll('img[src]'))) {
+    addCompanionPath(paths, image.getAttribute('src') ?? '', 'link');
+  }
   return Array.from(paths).sort(compareUtf8);
 }
 
@@ -867,8 +942,9 @@ function readCompanionPaths(instructions: Element): string[] {
  * instructions: inline code spans (including run-command arguments) and
  * Markdown link/image destinations after `marked` resolves definition-style
  * links and balanced parentheses. Fenced code blocks are literal examples and
- * skipped, external destinations are ignored, and link labels are never turned
- * into local requirements. Sorted and deduplicated with the same rules as
+ * skipped, external destinations are ignored, local images inside links stay
+ * companions, and link labels are never turned into local requirements. Sorted
+ * and deduplicated with the same rules as
  * {@link readCompanionPaths}, so a standalone preview whose exact bytes name
  * companion files is refused as `missing-companions` rather than offered as one
  * complete file.
@@ -881,15 +957,33 @@ function lexMarkdown(text: string): Token[] {
   }
 }
 
+function walkMarkdownImages(tokens: Token[], paths: Set<string>): void {
+  for (const token of tokens) {
+    if (token.type === 'image') {
+      addCompanionPath(paths, token.href ?? '', 'link');
+      continue;
+    }
+    if ('tokens' in token) {
+      const children = token.tokens;
+      if (Array.isArray(children)) walkMarkdownImages(children as Token[], paths);
+    }
+  }
+}
+
 function walkMarkdownTokens(tokens: Token[], paths: Set<string>, depth: number): void {
   for (const token of tokens) {
     switch (token.type) {
       case 'codespan':
         addCodeSpanCompanionPaths(paths, token.text, depth);
         break;
-      case 'link':
       case 'image':
         addCompanionPath(paths, token.href ?? '', 'link');
+        break;
+      case 'link':
+        addCompanionPath(paths, token.href ?? '', 'link');
+        // Local images inside an external link are still companion files; a
+        // path-shaped textual label is not.
+        walkMarkdownImages(token.tokens ?? [], paths);
         break;
       case 'strong':
       case 'em':
@@ -1234,12 +1328,19 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
   };
   // Reconstruct active formatting elements the tree builder still expects
   // (e.g. after `</p>` closed a paragraph that contained an open `<b>`): each
-  // absent entry is re-inserted once before the next text/start token.
+  // active entry beyond the open stack's multiplicity is re-inserted once
+  // before the next text/start token.
   const reconstructFormatting = (): boolean => {
     if (activeFormatting.length === 0) return false;
+    const stackCounts = new Map<string, number>();
+    for (const tag of openTags) stackCounts.set(tag, (stackCounts.get(tag) ?? 0) + 1);
     let created = false;
     for (const tag of activeFormatting) {
-      if (openTags.includes(tag)) continue;
+      const available = stackCounts.get(tag) ?? 0;
+      if (available > 0) {
+        stackCounts.set(tag, available - 1);
+        continue;
+      }
       if (exceeded()) return true;
       openTags.push(tag);
       openNamespace.push('html');
@@ -1846,22 +1947,30 @@ export async function resolveSkillsHubChoice(
   if (!choice.candidates.some((candidate) => candidate.path === path)) {
     return failure('invalid-source', 'skill-not-found');
   }
+  const now = context?.now ?? Date.now;
+  const deadlineAt = now() + (context?.limits?.totalDeadlineMs ?? GITHUB_SKILL_LIMITS.totalDeadlineMs);
+  const budget: ResolveBudget = { now, remainingMs: () => deadlineAt - now() };
+  if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
+  const fetchContext = budgetedGitHubContext(context, budget);
+  if (fetchContext === null) return failure('limit-exceeded', 'timeout');
   const fetched = await fetchGitHubSkill(
     {
       repository: `${choice.repository.owner}/${choice.repository.repo}`,
       sha: choice.sha,
       path,
     },
-    context,
+    fetchContext,
   );
   if (!fetched.ok) return fetched;
+  if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
   const pkg = fetched.value;
   const mismatch = validateFetchedPackage(pkg, {
     skillName: choice.skillName,
     companionPaths: choice.companionPaths,
   });
   if (mismatch !== null) return mismatch;
-  const nowMs = (context?.now ?? Date.now)();
+  if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
+  const nowMs = budget.now();
   return {
     ok: true,
     value: {

@@ -896,6 +896,7 @@ describe('parseSkillsHubListing', () => {
       ['<p><caption></p>', 8],
       ['<p><html></p>', 8],
       ['<p><b>x</p>y</b>', 28],
+      ['<p><b><b>x</p>y</b></b>', 38],
       ['<table><colgroup><col></colgroup><col></table>', 28],
     ] as const) {
       const html = unit.repeat(5);
@@ -915,6 +916,14 @@ describe('parseSkillsHubListing', () => {
         'too-many-nodes',
       );
     }
+    expect(jsdomCalls.count).toBe(0);
+    const doubleBold = '<p><b><b>x</p>y</b></b>'.repeat(12);
+    expect(exceedsListingNodeLimit(doubleBold, 75)).toBe(true);
+    expectFailure(
+      parseSkillsHubListing({ html: doubleBold, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 75 }),
+      'limit-exceeded',
+      'too-many-nodes',
+    );
     expect(jsdomCalls.count).toBe(0);
   });
 
@@ -1187,6 +1196,22 @@ describe('resolveSkillsHubSkill from a GitHub source', () => {
     expect(requestPaths(picked).every((path) => !path.includes('skills/missing'))).toBe(true);
   });
 
+  it('enforces its own deadline after a selected folder has been fetched and validated', async () => {
+    const { repo } = ambiguousRepo();
+    const api = createApi({ repo, hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html') });
+    const value = expectSuccess(await resolveSkillsHubSkill({ slug: MULTI_SLUG }, fixContext(api)));
+    expect(value.status).toBe('choices');
+    if (value.status !== 'choices') return;
+    const picked = createApi({ repo });
+    const result = await resolveSkillsHubChoice(
+      value,
+      'skills/alpha',
+      fixContext(picked, { now: () => picked.requests.length * 5715 }),
+    );
+    expectFailure(result, 'limit-exceeded', 'timeout');
+    expect(picked.requests.length).toBeGreaterThanOrEqual(11);
+  });
+
   it('refuses an absent or typo name in a bare-repository source as skill-not-found', async () => {
     const { repo } = multiSkillRepo();
     const html = readHubFixture('multi-skill-repo.html').replace(
@@ -1346,6 +1371,81 @@ describe('resolveSkillsHubSkill from a GitHub source', () => {
     });
     const present = expectSuccess(await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(presentApi)));
     expect(present.status).toBe('resolved');
+  });
+
+  it('parses direct script invocations and checks the executable operand in both instruction forms', async () => {
+    for (const command of ['scripts/format.py --help', './scripts/format.py --help']) {
+      const presentRepo = repoWithSkillMd(skillMdWith(`Run \`${command}\` for usage.`));
+      const presentApi = createApi({
+        repo: presentRepo.repo,
+        hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html'),
+      });
+      const present = expectSuccess(await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(presentApi)));
+      expect(present.status).toBe('resolved');
+      const missingRepo = repoWithSkillMd(skillMdWith(`Run \`${command.replace('format.py', 'absent.py')}\` for usage.`));
+      const missingApi = createApi({
+        repo: missingRepo.repo,
+        hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html'),
+      });
+      expectFailure(
+        await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(missingApi)),
+        'invalid-source',
+        'missing-companions',
+      );
+    }
+  });
+
+  it('does not require generated output operands of run commands', async () => {
+    for (const body of [
+      'Run `python3 scripts/format.py --output assets/result.txt` to export.',
+      'Run `scripts/format.py --output=assets/result.txt` to export.',
+    ]) {
+      const repo = repoWithSkillMd(skillMdWith(body));
+      const api = createApi({ repo: repo.repo, hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html') });
+      const value = expectSuccess(await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(api)));
+      expect(value.status).toBe('resolved');
+    }
+    const missingRepo = repoWithSkillMd(
+      skillMdWith('Run `python3 scripts/missing.py --output assets/result.txt` to export.'),
+    );
+    const missingApi = createApi({
+      repo: missingRepo.repo,
+      hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html'),
+    });
+    expectFailure(
+      await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(missingApi)),
+      'invalid-source',
+      'missing-companions',
+    );
+  });
+
+  it('resolves dot segments and preserves consecutive dots in link destinations', async () => {
+    const dotRepo = repoWithSkillMd(skillMdWith('See [checklist](references/./release-checklist.md).'));
+    const dotApi = createApi({ repo: dotRepo.repo, hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html') });
+    const dot = expectSuccess(await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(dotApi)));
+    expect(dot.status).toBe('resolved');
+    const consecutiveRepo = repoWithSkillMd(
+      skillMdWith('See [release notes](references/release..notes.md).'),
+      [{ path: 'skills/a/references/release..notes.md', bytes: utf8('# Notes\n') }],
+    );
+    const consecutiveApi = createApi({
+      repo: consecutiveRepo.repo,
+      hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html'),
+    });
+    const consecutive = expectSuccess(
+      await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(consecutiveApi)),
+    );
+    expect(consecutive.status).toBe('resolved');
+  });
+
+  it('keeps local images inside external links as companions', async () => {
+    const repo = repoWithSkillMd(
+      skillMdWith('[![badge](assets/icon.png)](https://example.org/docs)'),
+      [{ path: 'skills/a/assets/icon.png', bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) }],
+    );
+    const api = createApi({ repo: repo.repo, hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html') });
+    const value = expectSuccess(await resolveSkillsHubSkill({ listingUrl: MULTI_LISTING_URL }, fixContext(api)));
+    expect(value.status).toBe('resolved');
   });
 
   it('refuses conflicting source links before any GitHub request', async () => {
@@ -1678,6 +1778,144 @@ describe('resolveSkillsHubSkill for a standalone SKILL.md', () => {
     const result = await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api));
 
     expectFailure(result, 'invalid-source', 'missing-companions');
+    expect(requestPaths(api)).toEqual([`/skills/${STANDALONE_SLUG}`]);
+  });
+
+  it('parses direct script invocations and skips preformatted code blocks in both instruction forms', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    const content = standaloneSkillMd('Run `./scripts/build.py --help` for usage.');
+    const api = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+        if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+        return undefined;
+      },
+    });
+    expectFailure(
+      await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)),
+      'invalid-source',
+      'missing-companions',
+    );
+    expectSafeRequests(api, ['skills-hub.ai']);
+
+    const base = readHubFixture('standalone-skill.html');
+    const paragraph =
+      '<p>Write release notes from a merged change list; run with <code>--dry-run</code> to preview.</p>';
+    const direct = expectSuccess(
+      parseSkillsHubListing({
+        html: base.replace(paragraph, '<p>Run <code>./scripts/build.py --help</code>.</p>'),
+        listingUrl: STANDALONE_LISTING_URL,
+      }),
+    );
+    expect(direct.companionPaths).toEqual(['scripts/build.py']);
+    const pre = base.replace(paragraph, '<pre><code>python3 scripts/example.py</code></pre>');
+    const fenced = expectSuccess(parseSkillsHubListing({ html: pre, listingUrl: STANDALONE_LISTING_URL }));
+    expect(fenced.companionPaths).toEqual([]);
+    const mixed = expectSuccess(
+      parseSkillsHubListing({
+        html: base.replace(
+          paragraph,
+          '<pre><code>python3 scripts/example.py</code></pre><p>Run <code>python3 scripts/build.py</code>.</p>',
+        ),
+        listingUrl: STANDALONE_LISTING_URL,
+      }),
+    );
+    expect(mixed.companionPaths).toEqual(['scripts/build.py']);
+
+    const preApi = createApi({
+      hub: (url) => {
+        if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(pre);
+        if (url.pathname === permalink) {
+          return jsonResponse({ relativePath: 'SKILL.md', content: Buffer.from(selfContainedSkillMd()).toString('utf8') });
+        }
+        return undefined;
+      },
+    });
+    const preview = expectSuccess(await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(preApi)));
+    expect(preview.status).toBe('standalone-preview');
+    expectSafeRequests(preApi, ['skills-hub.ai']);
+  });
+
+  it('normalizes dot-segment links, preserves consecutive dots and rejects traversal escapes', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    for (const body of [
+      'See [the guide](references/sub/../absent.md).',
+      'See [the notes](references/release..notes.md).',
+    ]) {
+      const content = standaloneSkillMd(body);
+      const api = createApi({
+        hub: (url) => {
+          if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+          if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+          return undefined;
+        },
+      });
+      expectFailure(
+        await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)),
+        'invalid-source',
+        'missing-companions',
+      );
+      expectSafeRequests(api, ['skills-hub.ai']);
+    }
+    for (const body of [
+      'See [outside](../references/absent.md).',
+      'See [outside](references/../../absent.md).',
+    ]) {
+      const content = standaloneSkillMd(body);
+      const api = createApi({
+        hub: (url) => {
+          if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+          if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+          return undefined;
+        },
+      });
+      const value = expectSuccess(await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)));
+      expect(value.status).toBe('standalone-preview');
+    }
+  });
+
+  it('keeps local image destinations inside external links and rendered bodies as companions', async () => {
+    const permalink = standalonePermalinkPath(STANDALONE_SLUG, '0.4.0');
+    for (const body of [
+      '[![badge](assets/icon.png)](https://example.org/docs)',
+      '![badge](assets/icon.png)',
+    ]) {
+      const content = standaloneSkillMd(body);
+      const api = createApi({
+        hub: (url) => {
+          if (url.pathname === `/skills/${STANDALONE_SLUG}`) return htmlResponse(readHubFixture('standalone-skill.html'));
+          if (url.pathname === permalink) return jsonResponse({ relativePath: 'SKILL.md', content });
+          return undefined;
+        },
+      });
+      expectFailure(
+        await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)),
+        'invalid-source',
+        'missing-companions',
+      );
+    }
+    const base = readHubFixture('standalone-skill.html');
+    const paragraph =
+      '<p>Write release notes from a merged change list; run with <code>--dry-run</code> to preview.</p>';
+    const html = base.replace(
+      paragraph,
+      '<p><a href="https://example.org/docs"><img src="assets/icon.png" alt="badge"></a></p>',
+    );
+    const listing = expectSuccess(parseSkillsHubListing({ html, listingUrl: STANDALONE_LISTING_URL }));
+    expect(listing.companionPaths).toEqual(['assets/icon.png']);
+    const externalImage = expectSuccess(
+      parseSkillsHubListing({
+        html: base.replace(paragraph, '<p><img src="https://example.org/icon.png" alt="badge"></p>'),
+        listingUrl: STANDALONE_LISTING_URL,
+      }),
+    );
+    expect(externalImage.companionPaths).toEqual([]);
+    const api = createApi({ hub: listingRoute(`/skills/${STANDALONE_SLUG}`, html) });
+    expectFailure(
+      await resolveSkillsHubSkill({ slug: STANDALONE_SLUG }, fixContext(api)),
+      'invalid-source',
+      'missing-companions',
+    );
     expect(requestPaths(api)).toEqual([`/skills/${STANDALONE_SLUG}`]);
   });
 

@@ -33,7 +33,10 @@ function invalidRole(reason: string): SkillRoleNormalization {
  * A plain JSON object and nothing else — the rule `connectors/plugins.ts`
  * holds: an array, a class instance, a `Date` or a prototype-carrying object
  * is refused, because `Object.keys` sees only own keys and an inherited key
- * would otherwise walk past the exact-key check.
+ * would otherwise walk past the exact-key check. Plain means
+ * `Object.prototype` or a `null` prototype, the same predicate the contracts
+ * validators and the sibling SKILL.md parser use — a null-prototype object
+ * cannot carry an inherited key.
  */
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;

@@ -196,6 +196,8 @@ describe('unknown input — normalization reasons', () => {
     ['an extra key', { taskRoles: ['documentation'], scope: 'workspace' }, 'assignment-shape'],
     ['a Date', new Date(), 'assignment-shape'],
     ['an inherited taskRoles', Object.create({ taskRoles: ['documentation'] }), 'assignment-shape'],
+    // Own key set is exactly taskRoles, so only the plain-object guard refuses this one.
+    ['a prototype-carrying object with own taskRoles', Object.assign(Object.create({}), { taskRoles: ['documentation'] }), 'assignment-shape'],
     ['a non-array taskRoles', { taskRoles: 'documentation' }, 'not-an-array'],
     ['an empty taskRoles', { taskRoles: [] }, 'roles-empty'],
     ['a wildcard taskRoles', { taskRoles: ['*'] }, 'role-wildcard'],
@@ -218,6 +220,8 @@ describe('unknown input — normalization reasons', () => {
     });
     const fromJson: unknown = JSON.parse(JSON.stringify({ taskRoles: ['handoff-frontend', 'handoff-backend'] }));
     expect(normalizeSkillRoleAssignment(fromJson)).toEqual({ ok: true, taskRoles: ['handoff-backend', 'handoff-frontend'] });
+    // A null-prototype object is plain under the contracts predicate (Object.prototype or null),
+    // so it carries no inherited key that could walk past the exact-key check.
     expect(normalizeSkillRoleAssignment(Object.assign(Object.create(null), { taskRoles: ['handoff-ui'] }))).toEqual({
       ok: true,
       taskRoles: ['handoff-ui'],
@@ -231,6 +235,11 @@ describe('unknown input — normalization reasons', () => {
     expect(input).toEqual(before);
     expect(result).toEqual({ ok: true, taskRoles: ['documentation', 'handoff-ui'] });
     if (result.ok) expect(result.taskRoles).not.toBe(input);
+
+    const assignment = { taskRoles: ['handoff-ui', 'documentation'] };
+    const assignmentBefore = [...assignment.taskRoles];
+    expect(normalizeSkillRoleAssignment(assignment)).toEqual({ ok: true, taskRoles: ['documentation', 'handoff-ui'] });
+    expect(assignment.taskRoles).toEqual(assignmentBefore);
   });
 
   const assignedRefusals: Array<[string, unknown]> = [

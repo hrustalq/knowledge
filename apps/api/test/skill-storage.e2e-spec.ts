@@ -302,7 +302,7 @@ describe('SkillStorageService.storeVersion and readFile', () => {
       expect(pointer).toBeDefined();
       expect(pointer?.key).toBe(skillObjectKey(prefix, file.path));
       expect(pointer?.key.startsWith(`${prefix}/`)).toBe(true);
-      expect(pointer?.versionId).not.toBeNull();
+      expect(pointer?.versionId).toEqual(expect.any(String));
     }
 
     for (const file of sortedFiles('v1')) {
@@ -507,9 +507,11 @@ describe('SkillStorageService.storeVersion and readFile', () => {
     await rejectsWith(() => service.readFile(installationId, row.id, 'SKILL.md'), SkillStorageCorruptError);
 
     const licensePointer = pointers['LICENSE'];
+    const licenseOriginal = v1.bytesByPath.get('LICENSE');
     expect(licensePointer).toBeDefined();
-    if (licensePointer === undefined) return;
-    store.tamperVersion(licensePointer.key, licensePointer.versionId, original.slice(0, 3));
+    expect(licenseOriginal).toBeDefined();
+    if (licensePointer === undefined || licenseOriginal === undefined) return;
+    store.tamperVersion(licensePointer.key, licensePointer.versionId, licenseOriginal.slice(0, 3));
     await rejectsWith(() => service.readFile(installationId, row.id, 'LICENSE'), SkillStorageCorruptError);
 
     // A descriptor whose sha256 is not lowercase hex cannot match the hex digest of the bytes.
@@ -547,6 +549,7 @@ describe('SkillStorageService.storeVersion and readFile', () => {
 
     const intact = await service.readFile(installationId, row.id, 'assets/badge.png');
     expect(intact.length).toBe(78);
+    expect(sameBytes(intact, v1.bytesByPath.get('assets/badge.png'))).toBe(true);
   });
 
   it('refuses malformed store input before writing any object or row', async () => {
@@ -610,9 +613,10 @@ describe('SkillStorageService.storeVersion and readFile', () => {
       SkillStorageCorruptError,
     );
 
+    // 64 characters long but not hex, so only the hex-shape check can refuse it.
     const badShaDescriptor = v1.manifest.map((file) => {
       if (file.path !== 'SKILL.md') return file;
-      return { ...file, sha256: 'not-a-digest' };
+      return { ...file, sha256: 'g'.repeat(64) };
     });
     await rejectsWith(() => service.storeVersion({ ...good, manifest: badShaDescriptor }), SkillStorageCorruptError);
 
@@ -693,26 +697,33 @@ describe('SkillStorageService.readFile verification', () => {
     const manifest = sortedFiles('v1');
 
     const corrupt: Error[] = [];
+    const skillBytes = fixture('v1').bytesByPath.get('SKILL.md');
+    expect(skillBytes).toBeDefined();
+    if (skillBytes === undefined) return;
+
+    // Both foreign-prefix keys hold bytes that would pass the size and digest
+    // checks for this manifest path, so only the pointer-prefix rule refuses them.
     const otherVersionId = randomUUID();
     const otherVersionKey = skillObjectKey(
       skillVersionPrefix(workspaceId, installationId, randomUUID()),
       'SKILL.md',
     );
-    await store.putObjectBytesVersioned(otherVersionKey, Uint8Array.from([1]), 'text/markdown');
+    const otherVersionObject = await store.putObjectBytesVersioned(otherVersionKey, skillBytes, 'text/markdown');
     await createVersionRow(installationId, {
       id: otherVersionId,
       manifest,
-      objectPointers: { 'SKILL.md': { key: otherVersionKey, versionId: 'v1' } },
+      objectPointers: { 'SKILL.md': { key: otherVersionKey, versionId: otherVersionObject } },
     });
     corrupt.push(await rejectsWith(() => service.readFile(installationId, otherVersionId, 'SKILL.md'), SkillStorageCorruptError));
 
     const foreignWorkspaceId = randomUUID();
     const foreignId = randomUUID();
     const foreignKey = skillObjectKey(skillVersionPrefix(foreignWorkspaceId, installationId, foreignId), 'SKILL.md');
+    const foreignObject = await store.putObjectBytesVersioned(foreignKey, skillBytes, 'text/markdown');
     await createVersionRow(installationId, {
       id: foreignId,
       manifest,
-      objectPointers: { 'SKILL.md': { key: foreignKey, versionId: 'v1' } },
+      objectPointers: { 'SKILL.md': { key: foreignKey, versionId: foreignObject } },
     });
     corrupt.push(await rejectsWith(() => service.readFile(installationId, foreignId, 'SKILL.md'), SkillStorageCorruptError));
 

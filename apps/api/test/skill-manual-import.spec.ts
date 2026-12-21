@@ -154,6 +154,7 @@ class FakePrisma {
   readonly versions = new Map<string, VersionRow>();
   readonly activationEvents = new Map<string, { versionId: string | null }>();
   readonly calls = {
+    jobFindFirst: 0,
     jobCreate: 0,
     jobUpdate: 0,
     jobUpdateMany: 0,
@@ -190,6 +191,7 @@ class FakePrisma {
       return { ...row };
     },
     findFirst: async ({ where }: { where: Record<string, unknown> }): Promise<JobRow | null> => {
+      this.calls.jobFindFirst += 1;
       for (const row of this.jobs.values()) {
         if (matchesWhere(row as unknown as Record<string, unknown>, where)) return { ...row };
       }
@@ -1306,11 +1308,6 @@ describe('finalizeManualImport', () => {
         () => service.finalizeManualImport(PRINCIPAL, staged.id, { workspaceId: OTHER_WORKSPACE }),
       ],
     ];
-    db.jobs.set('github-job', {
-      ...staged,
-      id: 'github-job',
-      sourceKind: 'manual',
-    });
     db.jobs.set('manual-null', { ...staged, id: 'manual-null', manualImport: null });
     db.jobs.set('manual-bad-form', {
       ...staged,
@@ -1331,6 +1328,15 @@ describe('finalizeManualImport', () => {
         files: [{ path: 'SKILL.md', sizeBytes: 1, extra: 1 }],
       },
     });
+    db.jobs.set('manual-four-file-keys', {
+      ...staged,
+      id: 'manual-four-file-keys',
+      manualImport: {
+        form: 'folder',
+        taskRoles: ['documentation'],
+        files: [{ path: 'SKILL.md', sizeBytes: 1, versionId: 'v1', extra: 1 }],
+      },
+    });
 
     // A non-manual source kind (own job so the field, not the creator, is the variable).
     db.jobs.set('source-job', { ...staged, id: 'source-job', sourceKind: 'github' });
@@ -1341,6 +1347,7 @@ describe('finalizeManualImport', () => {
       ['bad form', 'manual-bad-form'],
       ['bad files', 'manual-bad-files'],
       ['unexpected file key', 'manual-extra-file-key'],
+      ['four file keys', 'manual-four-file-keys'],
     ];
     for (const [label, id] of named) {
       cases.push([label, () => service.finalizeManualImport(PRINCIPAL, id, { workspaceId: WORKSPACE })]);
@@ -1356,14 +1363,18 @@ describe('finalizeManualImport', () => {
   });
 
   it('refuses a bad finalize workspaceId locally and re-checks manage authority before touching storage', async () => {
+    const badBodyRig = rig();
     const invalidBody = await rejection(() =>
-      rig().service.finalizeManualImport(PRINCIPAL, randomUUID(), { workspaceId: 'bad' }),
+      badBodyRig.service.finalizeManualImport(PRINCIPAL, randomUUID(), { workspaceId: 'bad' }),
     );
     expect(invalidBody).toEqual({
       status: 400,
       message: 'error.skill.import.invalidRequest',
       reason: 'workspaceId-invalid',
     });
+    expect(badBodyRig.db.calls.jobFindFirst).toBe(0);
+    expect(badBodyRig.bucket.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
+    expect(badBodyRig.skillStorage.calls).toEqual([]);
 
     const policy = policyByAction({ manage: { allowed: false, reason: 'not-admin' } });
     const { db, bucket, service, skillStorage } = rig(policy);
@@ -1372,6 +1383,8 @@ describe('finalizeManualImport', () => {
     expect(refused).toEqual({ status: 403, message: 'error.skill.import.manageRequired' });
     expect(bucket.counts).toEqual({ heads: 0, gets: 0, puts: 0 });
     expect(skillStorage.calls).toEqual([]);
+    expect(db.installations.size).toBe(0);
+    expect(db.versions.size).toBe(0);
     expect(db.jobs.get(job.id)?.status).toBe('pending-upload');
   });
 
@@ -1475,9 +1488,12 @@ describe('finalizeManualImport', () => {
       skillStorage.calls[0]!.manifest,
     );
     expect(manifest.map((file) => file.path)).toEqual(['SKILL.md', 'references/checklist.md']);
+    expect(manifest.map((file) => file.size)).toEqual([SKILL_MD.length, REFERENCE_MD.length]);
     expect(manifest.every((file) => file.executable === false)).toBe(true);
     expect(handle.digest).toBe(skillTreeDigest(manifest));
     expect([...skillStorage.calls[0]!.bytesByPath.keys()].sort()).toEqual(['SKILL.md', 'references/checklist.md']);
+    expect(skillStorage.calls[0]!.bytesByPath.get('SKILL.md')).toEqual(SKILL_MD);
+    expect(skillStorage.calls[0]!.bytesByPath.get('references/checklist.md')).toEqual(REFERENCE_MD);
     expect(skillStorage.calls[0]!.provenance).toMatchObject({
       source: 'manual',
       locator: null,

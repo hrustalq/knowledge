@@ -1,0 +1,4 @@
+interface:
+  display_name: "Preflight clean"
+  short_description: "Confirm a clean skill package passes the preflight"
+  default_prompt: "Use the preflight-clean skill to draft the note."

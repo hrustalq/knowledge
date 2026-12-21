@@ -1186,7 +1186,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
           nameEnd += 1;
         }
         const endTag = asciiLower(html.slice(at + 2, nameEnd));
-        if (endTag === 'form') {
+        if (endTag === 'form' && (currentNamespace() === 'html' || currentIsIntegration())) {
           if (!openTags.includes('template')) {
             while (openTags.length > 0 && IMPLIED_END_TAGS.has(openTags[openTags.length - 1] as string)) {
               popOpenTag();
@@ -1317,19 +1317,22 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
       }
     }
     at = cursor;
-    if (tagName === 'form') {
-      if (formPointerSet) {
-        // A second <form> while the form pointer is set is ignored entirely.
-        continue;
-      }
-      formPointerSet = true;
-    }
-    if (tagName === 'html' && mode !== 'before-html') continue;
-    if (tagName === 'head' && (sawHead || mode === 'in-document')) continue;
-    if (tagName === 'body' && (sawBody || mode === 'in-document')) continue;
-    if (tableContexts.length === 0 && HTML_IGNORED_TABLE_ONLY_START_TAGS.has(tagName)) continue;
     const preTokenNamespace = currentNamespace();
     const inIntegration = currentIsIntegration();
+    const preHtmlContext = preTokenNamespace === 'html' || inIntegration;
+    if (preHtmlContext) {
+      if (tagName === 'form') {
+        if (formPointerSet) {
+          // A second <form> while the form pointer is set is ignored entirely.
+          continue;
+        }
+        formPointerSet = true;
+      }
+      if (tagName === 'html' && mode !== 'before-html') continue;
+      if (tagName === 'head' && (sawHead || mode === 'in-document')) continue;
+      if (tagName === 'body' && (sawBody || mode === 'in-document')) continue;
+      if (tableContexts.length === 0 && HTML_IGNORED_TABLE_ONLY_START_TAGS.has(tagName)) continue;
+    }
     if (
       preTokenNamespace !== 'html' &&
       !inIntegration &&
@@ -1402,7 +1405,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
     textAdjacent = false;
     if (exceeded()) return true;
 
-    const rawTextEnabled = !selfClosed && !(createdNamespace !== 'html' && tagName === 'title');
+    const rawTextEnabled = !selfClosed && createdNamespace === 'html';
     if (tagName === 'plaintext' && rawTextEnabled) {
       if (at < length && exceeded()) return true;
       at = length;

@@ -995,6 +995,13 @@ describe('size limits and bounded inflate', () => {
     ]);
     expectRefusal(decodeSkillZip(lyingLarge), 'invalid-manifest', 'archive-size-mismatch');
   });
+
+  it('refuses a deflated entry whose declared payload has bytes after the DEFLATE stream', () => {
+    const data = minimalSkillMd();
+    const payload = concat([deflateSync(data), new Uint8Array([0xde, 0xad, 0xbe, 0xef])]);
+    const archive = buildZip([fileSpec('SKILL.md', data, { payload })]);
+    expectRefusal(decodeSkillZip(archive), 'invalid-manifest', 'archive-malformed');
+  });
 });
 
 describe('archive integrity: CRC-32, data descriptors and extra fields', () => {

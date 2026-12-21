@@ -28,8 +28,11 @@
 // refuses as a cap), so a lying header cannot make zlib allocate or produce
 // more than that ceiling; the exceeding-stream error becomes
 // `archive-size-mismatch`, and the final length must still equal the declared
-// length exactly. That is why `common/unzip-bounded.ts` (`unzipSync` with a
-// declared-size output buffer) is deliberately not reused for the inflate
+// length exactly. `info: true` also reports how many input bytes the stream
+// consumed, and that must equal the declared compressed payload length — a
+// stream that stops early and leaves trailing bytes unconsumed is refused as
+// `archive-malformed`. That is why `common/unzip-bounded.ts` (`unzipSync` with
+// a declared-size output buffer) is deliberately not reused for the inflate
 // pass: fflate truncates to that buffer silently and hides the mismatch.
 //
 // Every file's decoded bytes are verified against the CRC-32 in its central
@@ -294,29 +297,44 @@ function zipPathRefusal(path: string): string | null {
   return null;
 }
 
+/** Shape returned by `inflateRawSync` with `info: true` (`@types/node` omits this overload). */
+interface InflateInfo {
+  buffer: Buffer;
+  engine: { bytesWritten: number };
+}
+
 /**
  * A bounded deflate decode of one entry through Node's raw inflater: the
  * output ceiling is passed to zlib as `maxOutputLength` equal to the declared
  * uncompressed size (one byte for a declared zero, since Node refuses a zero
  * cap), so the inflater itself stops instead of expanding a lying stream into
- * memory. Node's `ERR_BUFFER_TOO_LARGE` means the stream exceeds the declared
- * size and is refused as `archive-size-mismatch`, as is any shorter output;
- * malformed deflate streams or an empty payload are `archive-malformed`.
- * Returns freshly allocated bytes on success; never touches the input buffer.
+ * memory. `info: true` exposes the engine's input counter, which must equal
+ * the declared compressed length — a complete DEFLATE stream followed by
+ * trailing bytes inside the declared payload is refused rather than accepted
+ * on the strength of the earlier output. Node's `ERR_BUFFER_TOO_LARGE` means
+ * the stream exceeds the declared size and is refused as
+ * `archive-size-mismatch`, as is any shorter output; malformed deflate
+ * streams, an empty payload or an incompletely consumed payload are
+ * `archive-malformed`. Returns freshly allocated bytes on success; never
+ * touches the input buffer.
  */
 function inflateBounded(compressed: Uint8Array, expectedBytes: number): { ok: true; bytes: Uint8Array } | Refusal {
   if (compressed.length === 0) return refuse('invalid-manifest', 'archive-malformed');
 
   const maxOutputLength = expectedBytes === 0 ? 1 : expectedBytes;
-  let inflated: Buffer;
+  let result: InflateInfo;
   try {
-    inflated = inflateRawSync(compressed, { maxOutputLength });
+    result = inflateRawSync(compressed, { maxOutputLength, info: true }) as unknown as InflateInfo;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
       return refuse('invalid-manifest', 'archive-size-mismatch');
     }
     return refuse('invalid-manifest', 'archive-malformed');
   }
+  if (result.engine.bytesWritten !== compressed.length) {
+    return refuse('invalid-manifest', 'archive-malformed');
+  }
+  const inflated = result.buffer;
   if (inflated.length !== expectedBytes) return refuse('invalid-manifest', 'archive-size-mismatch');
   const bytes = new Uint8Array(inflated.length);
   bytes.set(inflated);
@@ -499,8 +517,10 @@ function validateLocalHeaders(
  *    the buffer, past the central directory or overlapping (a data
  *    descriptor included) — `invalid-manifest` / `archive-malformed`;
  *    inflated length not equal to the declared size — `invalid-manifest` /
- *    `archive-size-mismatch`; decoded bytes whose CRC-32 differs from the
- *    central record — `invalid-manifest` / `archive-crc-mismatch`;
+ *    `archive-size-mismatch`; a DEFLATE stream that leaves declared payload
+ *    bytes unconsumed — `invalid-manifest` / `archive-malformed`; decoded
+ *    bytes whose CRC-32 differs from the central record — `invalid-manifest` /
+ *    `archive-crc-mismatch`;
  * 4. root resolution: no SKILL.md at the archive root or exactly one level
  *    deep — `missing-skill-md` / `skill-md-missing`; more than one candidate,
  *    or a root SKILL.md plus a nested one — `duplicate-skill-md` /

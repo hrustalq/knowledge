@@ -9,9 +9,10 @@
 // history (rollback) are untouched by construction. A job whose installation
 // or workspace id is null has no staging prefix and is still expired.
 //
-// The provider is not registered in any module yet (#1908/#1916 owns the
-// skill-package module), so no timer runs until a module owns it; `runOnce` is
-// directly callable by tests with an explicit clock.
+// `SkillImportsModule` registers the provider, so the upload routes and their
+// cleanup start together; `runOnce` stays directly callable by tests with an
+// explicit clock. The durable markers are exported because a failed text
+// reservation records the same cleanup obligation (#1908).
 // ---------------------------------------------------------------------------
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -25,10 +26,10 @@ export const SKILL_STAGING_SWEEP_INTERVAL_MS = 60_000;
 const SCANNED_STATUSES = ['pending-upload', 'staged'] as const;
 
 /** Durable marker for a claimed job whose staging purge has not completed yet. */
-const STAGING_CLEANUP_PENDING = 'staging-purge-pending';
+export const SKILL_STAGING_CLEANUP_PENDING = 'staging-purge-pending';
 
 /** Terminal marker once the staging prefix is purged (or was never present). */
-const STAGING_EXPIRED = 'staging-expired';
+export const SKILL_STAGING_EXPIRED = 'staging-expired';
 
 @Injectable()
 export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
@@ -107,8 +108,8 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
       const claim = await this.prisma.skillImportJob.updateMany({
         where: { id: job.id, status: job.status, expiresAt: { not: null, lt: now } },
         data: purgeNeeded
-          ? { status: 'cancelled', errorCode: STAGING_CLEANUP_PENDING }
-          : { status: 'cancelled', errorCode: STAGING_EXPIRED },
+          ? { status: 'cancelled', errorCode: SKILL_STAGING_CLEANUP_PENDING }
+          : { status: 'cancelled', errorCode: SKILL_STAGING_EXPIRED },
       });
       if (claim.count === 0) continue;
       if (purgeNeeded) await this.finishClaimed(job);
@@ -118,7 +119,7 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
     // Retry claims whose purge was interrupted (crash, lost update
     // acknowledgement or a failed purge): they still carry the pending marker.
     const pending = await this.prisma.skillImportJob.findMany({
-      where: { status: 'cancelled', errorCode: STAGING_CLEANUP_PENDING },
+      where: { status: 'cancelled', errorCode: SKILL_STAGING_CLEANUP_PENDING },
       select: { id: true, workspaceId: true },
     });
     for (const job of pending) {
@@ -139,8 +140,8 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
       await this.storage.purgePrefix(`${skillStagingPrefix(job.workspaceId, job.id)}/`);
     }
     const done = await this.prisma.skillImportJob.updateMany({
-      where: { id: job.id, status: 'cancelled', errorCode: STAGING_CLEANUP_PENDING },
-      data: { errorCode: STAGING_EXPIRED },
+      where: { id: job.id, status: 'cancelled', errorCode: SKILL_STAGING_CLEANUP_PENDING },
+      data: { errorCode: SKILL_STAGING_EXPIRED },
     });
     return done.count;
   }

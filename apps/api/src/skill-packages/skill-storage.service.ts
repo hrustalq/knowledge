@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { Prisma, SkillPackageVersion } from '@prisma/client';
 import type { SkillFileDescriptor, SkillProvenance } from '@knowledge/contracts/ai/skills';
+import { lockSubject } from '../common/subject-lock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { skillTreeDigest } from './skill-tree.js';
@@ -132,6 +133,21 @@ export class SkillStorageService {
    * different manifest is {@link SkillStorageCorruptError}. Never UPDATEs a
    * version row (the #1904 trigger refuses it).
    *
+   * The optional `attach` callback runs inside that same transaction, after
+   * the row is found or created and while the installation+digest advisory
+   * lock is held. Throwing aborts the transaction: a row created by this call
+   * is rolled back, this call's fresh candidate prefix is purged, and the
+   * callback's error is rethrown unchanged. An existing same-digest row is
+   * never deleted — another handle may already reference it — so a caller can
+   * make "find or create the version" and "record the caller's reference to
+   * it" one atomic decision (#1908).
+   *
+   * The transaction also re-locks the installation row under the
+   * `skill-installation:` subject lock: a failed finalize reclaiming an
+   * installation it created holds the same lock, so the check cannot pass on
+   * an installation deleted mid-flight (it answers
+   * {@link SkillStorageTargetError} instead).
+   *
    * Failed puts and uncertain database outcomes are handled separately. A
    * failed put happens before any row can reference this call's fresh prefix,
    * so its candidate objects are purged immediately. A rejected `$transaction`
@@ -148,6 +164,7 @@ export class SkillStorageService {
     manifest: readonly SkillFileDescriptor[];
     provenance: SkillProvenance;
     bytesByPath: ReadonlyMap<string, Uint8Array>;
+    attach?: (tx: Prisma.TransactionClient, version: SkillPackageVersionMetadata) => Promise<void>;
   }): Promise<SkillPackageVersionMetadata> {
     if (!skillStorageSegment(input.workspaceId) || !skillStorageSegment(input.installationId)) {
       throw new SkillStorageTargetError();
@@ -218,33 +235,70 @@ export class SkillStorageService {
     }
 
     // Phase two — the metadata row. A rejection here does not prove the row
-    // was rolled back, so cleanup waits for reconciliation.
+    // was rolled back, so cleanup waits for reconciliation. The attach
+    // callback is the one rejection that is unambiguous: it aborts the
+    // transaction from inside, so nothing this transaction wrote committed.
     let result: SkillPackageVersionMetadata;
+    let attachRejected = false;
     try {
       result = await this.prisma.$transaction(async (tx) => {
+        // Serialise with a failed finalize reclaiming an installation it
+        // created: both hold this subject lock, so the installation check
+        // below cannot race the reclaim's guarded delete (#1908).
+        await lockSubject(tx, `skill-installation:${input.installationId}`);
+        const installation = await tx.skillInstallation.findUnique({
+          where: { id: input.installationId },
+          select: { targetKind: true, workspaceId: true },
+        });
+        if (
+          installation === null ||
+          installation.targetKind === 'built-in' ||
+          installation.workspaceId !== input.workspaceId
+        ) {
+          throw new SkillStorageTargetError();
+        }
         const lockKey = `skill-version:${input.installationId}:${digest}`;
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
         const existing = await tx.skillPackageVersion.findFirst({
           where: { installationId: input.installationId, digest },
           select: VERSION_METADATA_SELECT,
         });
+        let row: SkillPackageVersionMetadata;
         if (existing !== null) {
           if (!sameSkillManifest(existing.manifest, sorted)) throw new SkillStorageCorruptError();
-          return existing;
+          row = existing;
+        } else {
+          row = await tx.skillPackageVersion.create({
+            data: {
+              id: versionId,
+              installationId: input.installationId,
+              digest,
+              manifest: sorted as unknown as Prisma.InputJsonValue,
+              provenance: input.provenance as unknown as Prisma.InputJsonValue,
+              objectPointers: { entries: pointers } as unknown as Prisma.InputJsonValue,
+            },
+            select: VERSION_METADATA_SELECT,
+          });
         }
-        return tx.skillPackageVersion.create({
-          data: {
-            id: versionId,
-            installationId: input.installationId,
-            digest,
-            manifest: sorted as unknown as Prisma.InputJsonValue,
-            provenance: input.provenance as unknown as Prisma.InputJsonValue,
-            objectPointers: { entries: pointers } as unknown as Prisma.InputJsonValue,
-          },
-          select: VERSION_METADATA_SELECT,
-        });
+        if (input.attach !== undefined) {
+          try {
+            await input.attach(tx, row);
+          } catch (attachError) {
+            attachRejected = true;
+            throw attachError;
+          }
+        }
+        return row;
       });
     } catch (error) {
+      if (attachRejected) {
+        // The callback threw before the transaction returned, so PostgreSQL
+        // rolled it back: a row created here is gone and this call's fresh
+        // candidate prefix is unreferenced. An existing row belongs to
+        // another handle and was never touched.
+        await this.purgeQuietly(`${versionPrefix}/`);
+        throw error;
+      }
       const reconciled = await this.reconcileVersion(input.installationId, digest, versionId, sorted);
       if (reconciled.status === 'committed') return reconciled.version;
       if (reconciled.status === 'absent') await this.purgeQuietly(`${versionPrefix}/`);

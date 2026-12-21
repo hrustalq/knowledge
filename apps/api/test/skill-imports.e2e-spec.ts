@@ -7,6 +7,7 @@ import { join, relative } from 'node:path';
 import { zipSync } from 'fflate';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SKILL_MANUAL_IMPORT_TTL_SECONDS } from '@knowledge/contracts/ai/skills';
 import type {
   ReserveManualSkillImportResponse,
   SkillFileDescriptor,
@@ -15,6 +16,7 @@ import type {
 } from '@knowledge/contracts/ai/skills';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import type { Env } from '../src/config/env.js';
+import { SkillStagingSweeper } from '../src/skill-packages/skill-staging.sweeper.js';
 import {
   mediaTypeForSkillPath,
   skillTreeDigest,
@@ -123,6 +125,8 @@ interface StoredObjectVersion {
 
 class FakeStorageService {
   versioned = true;
+  /** When true the next put stores its object and then fails, like a lost acknowledgement. */
+  failPutAfterSaveOnce = false;
   private nextVersion = 0;
   private readonly objects = new Map<string, StoredObjectVersion[]>();
   readonly presigns: Array<{
@@ -165,6 +169,10 @@ class FakeStorageService {
     const versions = this.objects.get(objectKey) ?? [];
     versions.push({ versionId, bytes: Uint8Array.from(body), contentType });
     this.objects.set(objectKey, versions);
+    if (this.failPutAfterSaveOnce) {
+      this.failPutAfterSaveOnce = false;
+      throw new Error('lost put acknowledgement');
+    }
     return versionId;
   }
 
@@ -536,9 +544,11 @@ describe('manual skill imports (e2e, #1908)', () => {
     const presign = storage.presigns.find((entry) => entry.key === targetKey(target));
     expect(presign).toMatchObject({
       contentType: 'text/markdown',
-      expiresInSeconds: 900,
       contentLength: skillMdBytes.length,
+      bindContentType: true,
     });
+    expect(presign?.expiresInSeconds).toBeGreaterThan(0);
+    expect(presign?.expiresInSeconds).toBeLessThanOrEqual(SKILL_MANUAL_IMPORT_TTL_SECONDS);
 
     await putTarget(target, skillMdBytes);
     const staged = await finalize(admin, reserved.importId);
@@ -588,11 +598,14 @@ describe('manual skill imports (e2e, #1908)', () => {
       expect(target.headers['Content-Type']).toBe(mediaTypeForSkillPath(target.path));
       expect(target.expiresAt).toBe(reserved.expiresAt);
       expect(targetKey(target)).toBe(skillObjectKey(prefix, target.path));
-      expect(storage.presigns.find((entry) => entry.key === targetKey(target))).toMatchObject({
+      const presign = storage.presigns.find((entry) => entry.key === targetKey(target));
+      expect(presign).toMatchObject({
         contentType: mediaTypeForSkillPath(target.path),
-        expiresInSeconds: 900,
         contentLength: file.sizeBytes,
+        bindContentType: true,
       });
+      expect(presign?.expiresInSeconds).toBeGreaterThan(0);
+      expect(presign?.expiresInSeconds).toBeLessThanOrEqual(SKILL_MANUAL_IMPORT_TTL_SECONDS);
     }
 
     // Every declared file but one: finalize refuses the missing part and leaves the handle pending-upload.
@@ -827,5 +840,147 @@ describe('manual skill imports (e2e, #1908)', () => {
       stagedVersionId: null,
     });
     expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'revoked-skill' } })).toBe(0);
+  });
+
+  it('refuses an unknown top-level key over HTTP before the validation whitelist can drop it', async () => {
+    const before = await prisma.skillImportJob.count({ where: { workspaceId } });
+    const res = await http()
+      .post('/v1/skills/imports/manual')
+      .set(as(admin))
+      .send(reserveTextBody({ ownerId: admin.id }));
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({
+      statusCode: 400,
+      code: 'BAD_REQUEST',
+      message: message('invalidRequest', { reason: 'unknown-key:ownerId' }),
+      details: { reason: 'unknown-key:ownerId' },
+    });
+    expect(await prisma.skillImportJob.count({ where: { workspaceId } })).toBe(before);
+  });
+
+  it('accepts uppercase workspace and project UUIDs and stores lowercase ids and keys', async () => {
+    const reserved = await reserve(admin, {
+      workspaceId: workspaceId.toUpperCase(),
+      target: { kind: 'project', projectId: projectId.toUpperCase() },
+      taskRoles: ['documentation'],
+      form: 'file',
+      files: [{ path: 'SKILL.md', sizeBytes: skillMdBytes.length }],
+    });
+    const target = reserved.uploads[0]!;
+    expect(targetKey(target)).toBe(skillObjectKey(skillStagingPrefix(workspaceId, reserved.importId), 'SKILL.md'));
+    const row = await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } });
+    expect(row.workspaceId).toBe(workspaceId);
+    expect(row.projectId).toBe(projectId);
+    expect(row.createdBy).toBe(admin.id);
+
+    await putTarget(target, skillMdBytes);
+    const res = await http()
+      .post(`/v1/skills/imports/${reserved.importId.toUpperCase()}/finalize`)
+      .set(as(admin))
+      .send({ workspaceId: workspaceId.toUpperCase() })
+      .expect(ok(201));
+    const staged = res.body as StagedSkillImportResponse;
+    expect(staged).toMatchObject({
+      status: 'staged',
+      digest: SKILL_MD_DIGEST,
+      name: 'release-notes',
+      taskRoles: ['documentation'],
+    });
+    const installation = await prisma.skillInstallation.findUniqueOrThrow({ where: { id: staged.installationId } });
+    expect(installation.workspaceId).toBe(workspaceId);
+    expect(installation.projectId).toBe(projectId);
+  });
+
+  it('reclaims an installation created by a failed finalization so a retry with other bytes starts clean', async () => {
+    const reserved = await reserve(
+      admin,
+      reserveTextBody({ text: textPackage('reclaim-first', 'First attempt.') }),
+    );
+    // The version object put fails after writing the candidate bytes.
+    storage.failPutAfterSaveOnce = true;
+    const failed = await http()
+      .post(`/v1/skills/imports/${reserved.importId}/finalize`)
+      .set(as(admin))
+      .send({ workspaceId });
+    expect(failed.status).toBe(500);
+    expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'reclaim-first' } })).toBe(0);
+    expect(
+      await prisma.skillPackageVersion.count({ where: { installation: { workspaceId, name: 'reclaim-first' } } }),
+    ).toBe(0);
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+      status: 'pending-upload',
+      installationId: null,
+      stagedVersionId: null,
+    });
+
+    const retried = await reserve(
+      admin,
+      reserveTextBody({ text: textPackage('reclaim-second', 'Second attempt.') }),
+    );
+    const staged = await finalize(admin, retried.importId);
+    expect(staged.name).toBe('reclaim-second');
+    expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'reclaim-first' } })).toBe(0);
+    expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'reclaim-second' } })).toBe(1);
+  });
+
+  it('records a durable cleanup obligation when a pasted text put loses its acknowledgement and the registered sweeper purges it', async () => {
+    const versionKeysBefore = storage.keys().filter((key) => key.includes('/versions/'));
+    storage.failPutAfterSaveOnce = true;
+    const res = await http()
+      .post('/v1/skills/imports/manual')
+      .set(as(admin))
+      .send(reserveTextBody({ text: textPackage('ambiguous-put-skill', 'Acknowledgement lost.') }));
+    expect(res.status).toBe(500);
+    const job = await prisma.skillImportJob.findFirstOrThrow({
+      where: { workspaceId, createdBy: admin.id, status: 'cancelled', errorCode: 'staging-purge-pending' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const stagingPrefix = skillStagingPrefix(workspaceId, job.id);
+    expect(storage.keys()).toContain(skillObjectKey(stagingPrefix, 'SKILL.md'));
+
+    const sweeper = app.get(SkillStagingSweeper);
+    await sweeper.runOnce(new Date());
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({
+      status: 'cancelled',
+      errorCode: 'staging-expired',
+    });
+    expect(storage.keys()).not.toContain(skillObjectKey(stagingPrefix, 'SKILL.md'));
+    expect(storage.purges).toContain(`${stagingPrefix}/`);
+    expect(storage.keys().filter((key) => key.includes('/versions/'))).toEqual(versionKeysBefore);
+  });
+
+  it('expires an overdue upload through the registered sweeper and purges only its staging prefix', async () => {
+    const reserved = await reserve(
+      admin,
+      reserveTextBody({ text: textPackage('sweeper-skill', 'Expired before finalize.') }),
+    );
+    const stagingPrefix = skillStagingPrefix(workspaceId, reserved.importId);
+    const stagingKey = skillObjectKey(stagingPrefix, 'SKILL.md');
+    expect(storage.keys()).toContain(stagingKey);
+    const versionKeysBefore = storage.keys().filter((key) => key.includes('/versions/'));
+    const purgesBefore = storage.purges.length;
+
+    const now = new Date(Date.now() + 1_000);
+    const overdue = new Date(now.getTime() - 60_000);
+    await prisma.skillImportJob.update({ where: { id: reserved.importId }, data: { expiresAt: overdue } });
+    // The pass scans the whole table: this spec's workspace owns every row here,
+    // so clear any other overdue row it could select before asserting the sweep.
+    const dueWhere = { status: { in: ['pending-upload', 'staged'] }, expiresAt: { not: null, lt: now } };
+    await prisma.skillImportJob.deleteMany({
+      where: { ...dueWhere, id: { not: reserved.importId } },
+    });
+    expect(
+      (await prisma.skillImportJob.findMany({ where: dueWhere, select: { id: true } })).map((row) => row.id),
+    ).toEqual([reserved.importId]);
+
+    const sweeper = app.get(SkillStagingSweeper);
+    expect(await sweeper.runOnce(now)).toBe(1);
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+      status: 'cancelled',
+      errorCode: 'staging-expired',
+    });
+    expect(storage.keys()).not.toContain(stagingKey);
+    expect(storage.purges.slice(purgesBefore)).toEqual([`${stagingPrefix}/`]);
+    expect(storage.keys().filter((key) => key.includes('/versions/'))).toEqual(versionKeysBefore);
   });
 });

@@ -9,8 +9,9 @@
 // uploads go straight to object storage through the presigned PUTs the
 // reservation returns.
 // ---------------------------------------------------------------------------
-import { Body, Controller, Param, Post } from '@nestjs/common';
+import { Body, Controller, Param, Post, Req } from '@nestjs/common';
 import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import type { ReserveManualSkillImportResponse, StagedSkillImportResponse } from '@knowledge/contracts/ai/skills';
 import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
@@ -40,13 +41,16 @@ export class SkillImportsController {
       'or stores the pasted SKILL.md and returns no uploads. Authorizes the target before anything is staged.',
   })
   reserve(
-    @Body() dto: ReserveManualSkillImportDto,
+    @Body() _dto: ReserveManualSkillImportDto,
     @CurrentPrincipal() principal: Principal,
+    @Req() req: Request,
   ): Promise<ReserveManualSkillImportResponse> {
-    // A shallow copy: the service validates a plain JSON object strictly (a DTO
-    // instance's prototype is not Object.prototype, and an inherited getter must
-    // never smuggle a field past the unknown-key check).
-    return this.imports.reserveManualImport(principal, { ...dto });
+    // The global ValidationPipe validates the DTO for Swagger and coarse shape,
+    // but its `whitelist` strips unknown top-level keys off the instance while
+    // the raw parsed body keeps them. The service contract refuses any key the
+    // route does not name, so hand it the raw body: an extra `ownerId` answers
+    // the same localized 400 over HTTP as from a direct service call (#1908).
+    return this.imports.reserveManualImport(principal, req.body);
   }
 
   @Post(':importId/finalize')

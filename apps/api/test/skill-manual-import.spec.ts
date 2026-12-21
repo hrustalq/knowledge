@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { zipSync } from 'fflate';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { describe, expect, it } from 'vitest';
+import type { Logger } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
+import { UUID_RE } from '@knowledge/contracts';
 import {
   SKILL_MANUAL_IMPORT_FORMS,
   SKILL_MANUAL_IMPORT_TTL_SECONDS,
@@ -13,9 +15,15 @@ import {
 import type { Principal } from '../src/auth/principal.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { ReserveManualSkillImportDto, FinalizeSkillImportDto } from '../src/skill-packages/skill-imports.dto.js';
+import { SkillImportsModule } from '../src/skill-packages/skill-imports.module.js';
 import { resolveSkillPackageRoot, SkillImportsService } from '../src/skill-packages/skill-imports.service.js';
 import { SKILL_MD_MAX_BYTES } from '../src/skill-packages/skill-manifest.js';
 import type { SkillPolicyService } from '../src/skill-packages/skill-policy.service.js';
+import {
+  SKILL_STAGING_CLEANUP_PENDING,
+  SKILL_STAGING_EXPIRED,
+  SkillStagingSweeper,
+} from '../src/skill-packages/skill-staging.sweeper.js';
 import type { SkillStorageService } from '../src/skill-packages/skill-storage.service.js';
 import {
   skillObjectKey,
@@ -29,7 +37,7 @@ import {
   skillTreeDigest,
 } from '../src/skill-packages/skill-tree.js';
 import { decodeSkillZip, SKILL_ZIP_MAX_ARCHIVE_BYTES } from '../src/skill-packages/skill-zip.js';
-import type { StorageService } from '../src/storage/storage.service.js';
+import { StorageService } from '../src/storage/storage.service.js';
 
 /**
  * Unit acceptance spec for the manual skill import adapter (#1908, milestone 17
@@ -44,9 +52,12 @@ import type { StorageService } from '../src/storage/storage.service.js';
  * strict request validation matrix with stable reasons, the shared root rule
  * against the ZIP adapter (both are table-tested), policy 403/404 answers, the
  * finalize state machine (missing/foreign/expired/replay/not-pending), staged
- * read verification (missing part, size mismatch, pinned text version), the
- * conditional-claim recovery path, and response shapes that never carry object
- * keys, object_pointers or manual_import.
+ * read verification (missing part, size mismatch, pinned version ids on every
+ * form, re-checked downloaded length), the atomic claim (expiry inside it,
+ * shared-version preservation, installation reclaim), presign signature and
+ * lifetime against the real offline presigner, UUID canonicalisation, the
+ * durable cleanup obligation for an ambiguous text put, and response shapes
+ * that never carry object keys, object_pointers or manual_import.
  */
 
 const WORKSPACE = '11111111-1111-4111-8111-111111111111';
@@ -133,36 +144,72 @@ interface VersionRow {
 }
 
 /**
- * Whether `row` satisfies every equality predicate in `where` (null matches
- * null). The service's queries filter on exact scalar values only — ids,
- * status, scope columns, version ids — so the fake supports no Prisma filter
- * operators; Dates compare by time so a timestamp predicate stays honest.
+ * Whether `actual` satisfies one Prisma predicate `expected`: an exact value
+ * (null matches null), a `Date` compared by time, or a filter object carrying
+ * the operators the service uses (`in`, `not`, `lt`, `lte`, `gt`, `gte`).
  */
-function sameValue(actual: unknown, expected: unknown): boolean {
-  if (actual instanceof Date && expected instanceof Date) return actual.getTime() === expected.getTime();
+function matchesValue(actual: unknown, expected: unknown): boolean {
+  if (expected instanceof Date) return actual instanceof Date && actual.getTime() === expected.getTime();
+  if (expected !== null && typeof expected === 'object' && !Array.isArray(expected)) {
+    return Object.entries(expected as Record<string, unknown>).every(([operator, operand]) => {
+      switch (operator) {
+        case 'in':
+          return Array.isArray(operand) && operand.some((item) => matchesValue(actual, item));
+        case 'not':
+          return operand === null ? actual !== null : !matchesValue(actual, operand);
+        case 'lt':
+          return actual instanceof Date && operand instanceof Date && actual.getTime() < operand.getTime();
+        case 'lte':
+          return actual instanceof Date && operand instanceof Date && actual.getTime() <= operand.getTime();
+        case 'gt':
+          return actual instanceof Date && operand instanceof Date && actual.getTime() > operand.getTime();
+        case 'gte':
+          return actual instanceof Date && operand instanceof Date && actual.getTime() >= operand.getTime();
+        default:
+          return false;
+      }
+    });
+  }
   return actual === expected;
 }
 
 function matchesWhere(row: Record<string, unknown>, where: Record<string, unknown> | undefined): boolean {
   if (where === undefined) return true;
-  return Object.entries(where).every(([key, value]) => sameValue(row[key], value));
+  return Object.entries(where).every(([key, value]) => matchesValue(row[key], value));
 }
 
 class FakePrisma {
   readonly jobs = new Map<string, JobRow>();
   readonly installations = new Map<string, InstallationRow>();
   readonly versions = new Map<string, VersionRow>();
-  readonly activationEvents = new Map<string, { versionId: string | null }>();
+  readonly activationEvents = new Map<
+    string,
+    { versionId: string | null; installationId?: string | null }
+  >();
   readonly calls = {
     jobFindFirst: 0,
     jobCreate: 0,
     jobUpdate: 0,
     jobUpdateMany: 0,
     installationCreate: 0,
+    installationDeleteMany: 0,
     versionDeleteMany: 0,
   };
+  /** Advisory-lock subject keys `lockSubject` was called with (inside $transaction). */
+  readonly lockedKeys: string[] = [];
   /** Test hook: runs right before the next `skillImportJob.updateMany` evaluates its `where`. */
   beforeUpdateMany: (() => void) | null = null;
+
+  /** A transaction seam for the guarded installation reclaim; the fake has no rollback log. */
+  async $transaction<T>(fn: (tx: FakePrisma) => Promise<T>): Promise<T> {
+    return fn(this);
+  }
+
+  /** Records the `lockSubject` advisory-lock key; no other raw statement is sent by the service. */
+  async $executeRaw(strings: TemplateStringsArray, ...values: unknown[]): Promise<number> {
+    if (strings.join('?').includes('pg_advisory_xact_lock')) this.lockedKeys.push(String(values[0]));
+    return 0;
+  }
 
   readonly skillImportJob = {
     create: async ({ data }: { data: Partial<JobRow> }): Promise<JobRow> => {
@@ -201,6 +248,18 @@ class FakePrisma {
       const row = this.jobs.get(where.id);
       if (row === undefined) return null;
       return { ...row };
+    },
+    findMany: async ({
+      where,
+    }: {
+      where?: Record<string, unknown>;
+      select?: Record<string, unknown>;
+    } = {}): Promise<JobRow[]> => {
+      const rows: JobRow[] = [];
+      for (const row of this.jobs.values()) {
+        if (matchesWhere(row as unknown as Record<string, unknown>, where)) rows.push({ ...row });
+      }
+      return rows;
     },
     update: async ({ where, data }: { where: { id: string }; data: Partial<JobRow> }): Promise<JobRow> => {
       this.calls.jobUpdate += 1;
@@ -285,6 +344,39 @@ class FakePrisma {
       }
       return count;
     },
+    deleteMany: async ({ where }: { where: Record<string, unknown> }): Promise<{ count: number }> => {
+      this.calls.installationDeleteMany += 1;
+      const { versions, importJobs, activationEvents, ...scalars } = where as {
+        versions?: { none?: Record<string, unknown> };
+        importJobs?: { none?: Record<string, unknown> };
+        activationEvents?: { none?: Record<string, unknown> };
+        [key: string]: unknown;
+      };
+      // Apply the relation filters the guarded reclaim relies on against this fake's tables.
+      const hasNoRelated = (row: InstallationRow): boolean => {
+        if (versions?.none !== undefined && [...this.versions.values()].some((v) => v.installationId === row.id)) {
+          return false;
+        }
+        if (importJobs?.none !== undefined && [...this.jobs.values()].some((j) => j.installationId === row.id)) {
+          return false;
+        }
+        if (
+          activationEvents?.none !== undefined &&
+          [...this.activationEvents.values()].some((e) => e.installationId === row.id)
+        ) {
+          return false;
+        }
+        return true;
+      };
+      let count = 0;
+      for (const [id, row] of [...this.installations]) {
+        if (!matchesWhere(row as unknown as Record<string, unknown>, scalars)) continue;
+        if (!hasNoRelated(row)) continue;
+        this.installations.delete(id);
+        count += 1;
+      }
+      return { count };
+    },
   };
 
   readonly skillPackageVersion = {
@@ -328,9 +420,16 @@ interface StoredVersion {
 
 class FakeBucket {
   versioned = true;
+  failPurge = false;
   private nextVersion = 0;
   private readonly objects = new Map<string, StoredVersion[]>();
-  readonly presigns: Array<{ key: string; contentType: string; expiresInSeconds: number; contentLength?: number }> = [];
+  readonly presigns: Array<{
+    key: string;
+    contentType: string;
+    expiresInSeconds: number;
+    bindContentType: boolean;
+    contentLength?: number;
+  }> = [];
   counts = { heads: 0, gets: 0, puts: 0 };
   readonly purges: string[] = [];
 
@@ -344,9 +443,15 @@ class FakeBucket {
     key: string,
     contentType: string,
     expiresInSeconds = 900,
-    opts: { contentLength?: number } = {},
+    opts: { bindContentType?: boolean; contentLength?: number } = {},
   ): Promise<string> {
-    this.presigns.push({ key, contentType, expiresInSeconds, contentLength: opts.contentLength });
+    this.presigns.push({
+      key,
+      contentType,
+      expiresInSeconds,
+      bindContentType: opts.bindContentType === true,
+      contentLength: opts.contentLength,
+    });
     return `https://bucket.test/${key}?sig=test`;
   }
 
@@ -382,6 +487,7 @@ class FakeBucket {
   }
 
   async purgePrefix(prefix: string): Promise<void> {
+    if (this.failPurge) throw new Error('simulated purge failure');
     this.purges.push(prefix);
     for (const key of [...this.objects.keys()]) {
       if (key.startsWith(prefix)) this.objects.delete(key);
@@ -401,6 +507,15 @@ class FakeBucket {
   }
 }
 
+interface StoredVersionMeta {
+  id: string;
+  installationId: string;
+  digest: string;
+  manifest: unknown;
+  provenance: unknown;
+  createdAt: Date;
+}
+
 class FakeSkillStorage {
   readonly calls: Array<{
     workspaceId: string;
@@ -408,6 +523,7 @@ class FakeSkillStorage {
     manifest: readonly SkillFileDescriptor[];
     provenance: unknown;
     bytesByPath: ReadonlyMap<string, Uint8Array>;
+    attach?: (tx: FakePrisma, version: StoredVersionMeta) => Promise<void>;
   }> = [];
   nextVersionId: string | null = null;
   private seq = 0;
@@ -417,20 +533,42 @@ class FakeSkillStorage {
     private readonly bucket: FakeBucket,
   ) {}
 
+  /**
+   * Mirrors `SkillStorageService.storeVersion`: candidate objects are written
+   * under a fresh version prefix, then one transaction dedupes by
+   * (installationId, digest) and runs the attach callback. An existing row is
+   * shared and never deleted; a row created here is rolled back when attach
+   * throws, and the candidate prefix is purged in every non-committed outcome.
+   */
   async storeVersion(input: {
     workspaceId: string;
     installationId: string;
     manifest: readonly SkillFileDescriptor[];
     provenance: unknown;
     bytesByPath: ReadonlyMap<string, Uint8Array>;
-  }): Promise<{ id: string; installationId: string; digest: string; manifest: unknown; provenance: unknown; createdAt: Date }> {
+    attach?: (tx: FakePrisma, version: StoredVersionMeta) => Promise<void>;
+  }): Promise<StoredVersionMeta> {
     this.calls.push(input);
     const digest = skillTreeDigest(input.manifest);
+    this.seq += 1;
+    const candidateId = this.nextVersionId ?? `version-${this.seq}`;
+    const candidatePrefix = skillVersionPrefix(input.workspaceId, input.installationId, candidateId);
+    for (const descriptor of input.manifest) {
+      const bytes = input.bytesByPath.get(descriptor.path);
+      if (bytes !== undefined) {
+        await this.bucket.putObjectBytesVersioned(
+          skillObjectKey(candidatePrefix, descriptor.path),
+          bytes,
+          descriptor.mediaType,
+        );
+      }
+    }
+
     const existing = [...this.db.versions.values()].find(
       (row) => row.installationId === input.installationId && row.digest === digest,
     );
     if (existing !== undefined) {
-      return {
+      const metadata: StoredVersionMeta = {
         id: existing.id,
         installationId: existing.installationId,
         digest: existing.digest,
@@ -438,31 +576,26 @@ class FakeSkillStorage {
         provenance: existing.provenance,
         createdAt: new Date(),
       };
+      try {
+        if (input.attach !== undefined) await input.attach(this.db, metadata);
+      } finally {
+        // The real transaction discards this call's own candidate prefix
+        // whether the attach succeeded (the row is reused) or threw.
+        await this.bucket.purgePrefix(`${candidatePrefix}/`);
+      }
+      return metadata;
     }
-    this.seq += 1;
-    const id = this.nextVersionId ?? `version-${this.seq}`;
+
     const row: VersionRow = {
-      id,
+      id: candidateId,
       installationId: input.installationId,
       digest,
       manifest: input.manifest,
       provenance: input.provenance,
       objectPointers: { entries: [] },
     };
-    this.db.versions.set(id, row);
-    // Mirror the real writer's bytes under the fresh version prefix so the
-    // prefix exists should a lost-claim cleanup purge it.
-    for (const descriptor of input.manifest) {
-      const bytes = input.bytesByPath.get(descriptor.path);
-      if (bytes !== undefined) {
-        await this.bucket.putObjectBytesVersioned(
-          skillObjectKey(skillVersionPrefix(input.workspaceId, input.installationId, id), descriptor.path),
-          bytes,
-          descriptor.mediaType,
-        );
-      }
-    }
-    return {
+    this.db.versions.set(candidateId, row);
+    const metadata: StoredVersionMeta = {
       id: row.id,
       installationId: row.installationId,
       digest: row.digest,
@@ -470,6 +603,15 @@ class FakeSkillStorage {
       provenance: row.provenance,
       createdAt: new Date(),
     };
+    try {
+      if (input.attach !== undefined) await input.attach(this.db, metadata);
+    } catch (error) {
+      // The transaction rolled back: the row is gone and the fresh prefix is unreferenced.
+      this.db.versions.delete(candidateId);
+      await this.bucket.purgePrefix(`${candidatePrefix}/`);
+      throw error;
+    }
+    return metadata;
   }
 }
 
@@ -523,6 +665,24 @@ function rig(policy: PolicyScript | null = null): Rig {
     skillStorage as unknown as SkillStorageService,
   );
   return { db, bucket, skillStorage, service };
+}
+
+/** A logger the sweeper's Ticker can call without printing. */
+const silentLogger = { log() {}, warn() {}, error() {} } as unknown as Logger;
+
+/** A real StorageService whose AWS presigner signs offline (no MinIO needed). */
+function offlineStorage(): StorageService {
+  const env: Record<string, unknown> = {
+    S3_ENDPOINT: 'http://minio:9000',
+    S3_PUBLIC_ENDPOINT: '',
+    S3_REGION: 'us-east-1',
+    S3_ACCESS_KEY: 'test-access',
+    S3_SECRET_KEY: 'test-secret',
+    S3_BUCKET: 'knowledge',
+    S3_FORCE_PATH_STYLE: true,
+    REVISION_MAX_BYTES: 52_428_800,
+  };
+  return new StorageService({ get: (key: string) => env[key] } as never);
 }
 
 /** Error payload a Nest HttpException carries (statusCode already on the exception). */
@@ -615,6 +775,64 @@ async function stagePackageBytes(bucket: FakeBucket, jobId: string, only?: reado
   bucket.resetCounts();
 }
 
+interface UploadFormCase {
+  label: 'file' | 'folder' | 'zip';
+  stagedPath: string;
+  snapshot: {
+    form: 'file' | 'folder' | 'zip';
+    taskRoles: string[];
+    files: Array<{ path: string; sizeBytes: number }>;
+  };
+  stage: (bucket: FakeBucket, jobId: string) => Promise<void>;
+}
+
+/** One job snapshot and staging write per non-text form, so a read-path guard is proven for file, folder and ZIP. */
+function uploadFormCases(): UploadFormCase[] {
+  const zipBytes = zipOf({ 'SKILL.md': { bytes: SKILL_MD } });
+  return [
+    {
+      label: 'file',
+      stagedPath: 'SKILL.md',
+      snapshot: {
+        form: 'file',
+        taskRoles: ['documentation'],
+        files: [{ path: 'SKILL.md', sizeBytes: SKILL_MD.length }],
+      },
+      stage: async (bucket, jobId) => {
+        await bucket.putObjectBytesVersioned(
+          skillObjectKey(skillStagingPrefix(WORKSPACE, jobId), 'SKILL.md'),
+          SKILL_MD,
+          'text/markdown',
+        );
+      },
+    },
+    {
+      label: 'folder',
+      stagedPath: 'SKILL.md',
+      snapshot: { form: 'folder', taskRoles: ['documentation'], files: twoFilePackage().files },
+      stage: async (bucket, jobId) => {
+        await stagePackageBytes(bucket, jobId);
+      },
+    },
+    {
+      label: 'zip',
+      stagedPath: 'skill.zip',
+      snapshot: {
+        form: 'zip',
+        taskRoles: ['documentation'],
+        files: [{ path: 'skill.zip', sizeBytes: zipBytes.length }],
+      },
+      stage: async (bucket, jobId) => {
+        await bucket.putObjectBytesVersioned(
+          skillObjectKey(skillStagingPrefix(WORKSPACE, jobId), 'skill.zip'),
+          zipBytes,
+          'application/octet-stream',
+        );
+      },
+    },
+  ];
+}
+
 const sortedDescriptors = (files: readonly SkillFileDescriptor[]): SkillFileDescriptor[] =>
   [...files].sort((a, b) => Buffer.compare(Buffer.from(a.path, 'utf8'), Buffer.from(b.path, 'utf8')));
 
@@ -637,6 +855,16 @@ describe('manual skill import contracts', () => {
     expect(SKILL_MANUAL_TEXT_MAX_BYTES).toBe(SKILL_MD_MAX_BYTES);
     expect(SKILL_MANUAL_IMPORT_TTL_SECONDS).toBe(900);
     expect(SKILL_MANUAL_IMPORT_FORMS).toEqual(['text', 'file', 'folder', 'zip']);
+  });
+
+  it('registers the staging sweeper in the module that mounts the upload routes', () => {
+    const providers = (Reflect.getMetadata('providers', SkillImportsModule) ?? []) as Array<unknown>;
+    const registered = providers.some((provider) =>
+      typeof provider === 'function'
+        ? provider === SkillStagingSweeper
+        : (provider as { provide?: unknown } | null)?.provide === SkillStagingSweeper,
+    );
+    expect(registered).toBe(true);
   });
 });
 
@@ -670,6 +898,23 @@ describe('ReserveManualSkillImportDto', () => {
 
     const finalize = plainToInstance(FinalizeSkillImportDto, { workspaceId: 'nope' });
     expect((await validate(finalize)).map((error) => error.property)).toEqual(['workspaceId']);
+  });
+
+  it('validates both workspace fields with the shared UUID_RE, not @IsUUID', async () => {
+    // A well-formed hex UUID whose version nibble is outside 1-8: UUID_RE accepts
+    // it (and the service does), while class-validator's @IsUUID() rejected it.
+    const versionNine = '12345678-1234-9123-8123-123456789012';
+    expect(UUID_RE.test(versionNine)).toBe(true);
+    expect(UUID_RE.test(versionNine.toUpperCase())).toBe(true);
+    expect(await validate(plainToInstance(ReserveManualSkillImportDto, baseRequest({ workspaceId: versionNine })))).toEqual(
+      [],
+    );
+    expect(await validate(plainToInstance(FinalizeSkillImportDto, { workspaceId: versionNine }))).toEqual([]);
+    expect(
+      (await validate(plainToInstance(ReserveManualSkillImportDto, baseRequest({ workspaceId: 7 })))).map(
+        (error) => error.property,
+      ),
+    ).toEqual(['workspaceId']);
   });
 });
 
@@ -1255,7 +1500,9 @@ describe('reserveManualImport', () => {
     }
     expect(bucket.presigns).toHaveLength(files.length);
     for (const presign of bucket.presigns) {
-      expect(presign.expiresInSeconds).toBe(900);
+      expect(presign.expiresInSeconds).toBeGreaterThan(0);
+      expect(presign.expiresInSeconds).toBeLessThanOrEqual(SKILL_MANUAL_IMPORT_TTL_SECONDS);
+      expect(presign.bindContentType).toBe(true);
       expect(presign.key.startsWith(`${prefix}/`)).toBe(true);
     }
     expect(bucket.presigns.map((presign) => presign.contentLength)).toEqual(files.map((file) => file.sizeBytes));
@@ -1269,17 +1516,144 @@ describe('reserveManualImport', () => {
     expect(JSON.stringify(withoutUrls)).not.toMatch(/skills\/staging|workspaces\//);
   });
 
-  it('marks the job failed and rethrows when the pasted text cannot be stored', async () => {
+  it('signs the declared content type and length and the remaining reservation lifetime with the real presigner', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-21T12:00:00.000Z'));
+      const real = offlineStorage();
+      const { bucket, db, service } = rig();
+      const signatures: Array<{
+        signedHeaders: string | null;
+        expires: string | null;
+        expiresInSeconds: number;
+        bindContentType: boolean;
+      }> = [];
+      let call = 0;
+      // The database insert takes 30 s before the first signature is made.
+      const create = db.skillImportJob.create;
+      db.skillImportJob.create = async (args) => {
+        const row = await create(args);
+        vi.setSystemTime(new Date('2026-12-21T12:00:30.000Z'));
+        return row;
+      };
+      bucket.presignPut = async (key, contentType, expiresInSeconds = 900, opts = {}) => {
+        call += 1;
+        // Another 15 s pass while the URLs are being signed.
+        if (call === 1) vi.setSystemTime(new Date('2026-12-21T12:00:45.000Z'));
+        const url = await real.presignPut(key, contentType, expiresInSeconds, opts);
+        const params = new URL(url).searchParams;
+        signatures.push({
+          signedHeaders: params.get('X-Amz-SignedHeaders'),
+          expires: params.get('X-Amz-Expires'),
+          expiresInSeconds,
+          bindContentType: opts.bindContentType === true,
+        });
+        return url;
+      };
+
+      const reserved = await service.reserveManualImport(
+        PRINCIPAL,
+        filesRequest({
+          form: 'folder',
+          files: [
+            { path: 'SKILL.md', sizeBytes: 11 },
+            { path: 'references/checklist.md', sizeBytes: 22 },
+          ],
+        }),
+      );
+
+      expect(reserved.expiresAt).toBe('2026-12-21T12:15:00.000Z');
+      expect(reserved.uploads.map((upload) => upload.expiresAt)).toEqual([reserved.expiresAt, reserved.expiresAt]);
+      expect(signatures).toEqual([
+        {
+          signedHeaders: 'content-length;content-type;host',
+          expires: '870',
+          expiresInSeconds: 870,
+          bindContentType: true,
+        },
+        {
+          signedHeaders: 'content-length;content-type;host',
+          expires: '855',
+          expiresInSeconds: 855,
+          bindContentType: true,
+        },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('canonicalizes uppercase workspace and project UUIDs before policy, staging keys and lookups', async () => {
+    const policy = policyAlways();
+    const { db, bucket, service } = rig(policy);
+    const reserved = await service.reserveManualImport(
+      PRINCIPAL,
+      filesRequest({
+        workspaceId: WORKSPACE.toUpperCase(),
+        target: { kind: 'project', projectId: PROJECT.toUpperCase() },
+        form: 'folder',
+        files: [{ path: 'SKILL.md', sizeBytes: SKILL_MD.length }],
+      }),
+    );
+
+    expect(policy.calls[0]?.target).toEqual({ kind: 'project', workspaceId: WORKSPACE, projectId: PROJECT });
+    expect(policy.calls[0]?.context).toEqual({ workspaceId: WORKSPACE });
+    // PostgreSQL round trip: UUID columns come back lowercase.
+    const row = db.jobs.get(reserved.importId)!;
+    row.workspaceId = row.workspaceId?.toLowerCase() ?? null;
+    row.projectId = row.projectId?.toLowerCase() ?? null;
+    const stagingPrefix = skillStagingPrefix(WORKSPACE, reserved.importId);
+    expect(bucket.presigns[0]?.key).toBe(skillObjectKey(stagingPrefix, 'SKILL.md'));
+
+    await bucket.putObjectBytesVersioned(
+      skillObjectKey(stagingPrefix, 'SKILL.md'),
+      SKILL_MD,
+      'text/markdown',
+    );
+    bucket.resetCounts();
+    const handle = await service.finalizeManualImport(PRINCIPAL, reserved.importId.toUpperCase(), {
+      workspaceId: WORKSPACE.toUpperCase(),
+    });
+    expect(handle).toMatchObject({ status: 'staged', name: 'release-notes', installationId: expect.any(String) });
+    expect(db.jobs.get(reserved.importId)).toMatchObject({
+      status: 'staged',
+      workspaceId: WORKSPACE,
+      projectId: PROJECT,
+    });
+  });
+
+  it('records a durable staging cleanup obligation for an ambiguous text put and the sweeper retries an interrupted purge', async () => {
     const { db, bucket, service } = rig();
     const original = bucket.putObjectBytesVersioned.bind(bucket);
-    bucket.putObjectBytesVersioned = async () => {
-      throw new Error('simulated storage outage');
+    // The object lands in the bucket, then its acknowledgement is lost.
+    bucket.putObjectBytesVersioned = async (key, bytes, contentType) => {
+      await original(key, bytes, contentType);
+      throw new Error('lost put acknowledgement');
     };
-    await expect(service.reserveManualImport(PRINCIPAL, baseRequest())).rejects.toThrow('simulated storage outage');
+    await expect(service.reserveManualImport(PRINCIPAL, baseRequest())).rejects.toThrow('lost put acknowledgement');
     bucket.putObjectBytesVersioned = original;
+
     const row = [...db.jobs.values()][0]!;
-    expect(row.status).toBe('failed');
-    expect(row.errorCode).toBeNull();
+    const stagingPrefix = skillStagingPrefix(WORKSPACE, row.id);
+    expect(row.status).toBe('cancelled');
+    expect(row.errorCode).toBe(SKILL_STAGING_CLEANUP_PENDING);
+    expect(bucket.keys()).toEqual([skillObjectKey(stagingPrefix, 'SKILL.md')]);
+
+    const sweeper = new SkillStagingSweeper(
+      db as unknown as PrismaService,
+      bucket as unknown as StorageService,
+      silentLogger,
+    );
+    bucket.failPurge = true;
+    await expect(sweeper.runOnce(new Date())).rejects.toThrow('simulated purge failure');
+    expect(db.jobs.get(row.id)?.errorCode).toBe(SKILL_STAGING_CLEANUP_PENDING);
+    expect(bucket.keys()).toEqual([skillObjectKey(stagingPrefix, 'SKILL.md')]);
+
+    bucket.failPurge = false;
+    await expect(sweeper.runOnce(new Date())).resolves.toBe(1);
+    expect(db.jobs.get(row.id)).toMatchObject({ status: 'cancelled', errorCode: SKILL_STAGING_EXPIRED });
+    expect(bucket.purges).toEqual([`${stagingPrefix}/`]);
+    expect(bucket.keys()).toEqual([]);
   });
 });
 
@@ -1438,6 +1812,50 @@ describe('finalizeManualImport', () => {
     expect(shortRig.skillStorage.calls).toEqual([]);
     expect(shortRig.db.jobs.get(shortJob.id)?.status).toBe('pending-upload');
     expect(shortRig.db.versions.size).toBe(0);
+  });
+
+  it('refuses an upload with no bucket version id for file, folder and ZIP reads', async () => {
+    const cases = uploadFormCases();
+    for (const item of cases) {
+      const { db, bucket, service, skillStorage } = rig();
+      bucket.versioned = false;
+      const job = seedJob(db, { manualImport: item.snapshot });
+      await item.stage(bucket, job.id);
+      bucket.resetCounts();
+
+      const refused = await rejection(() => service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE }));
+      expect(refused, item.label).toEqual({ status: 400, message: 'error.skill.import.uploadMissing' });
+      expect(bucket.counts.gets, item.label).toBe(0);
+      expect(skillStorage.calls, item.label).toEqual([]);
+      expect(db.jobs.get(job.id)?.status, item.label).toBe('pending-upload');
+      expect(db.versions.size, item.label).toBe(0);
+      expect(db.installations.size, item.label).toBe(0);
+    }
+  });
+
+  it('refuses an upload whose downloaded bytes differ from the declared size for file, folder and ZIP reads', async () => {
+    const cases = uploadFormCases();
+    for (const item of cases) {
+      const { db, bucket, service, skillStorage } = rig();
+      const job = seedJob(db, { manualImport: item.snapshot });
+      await item.stage(bucket, job.id);
+      const key = skillObjectKey(skillStagingPrefix(WORKSPACE, job.id), item.stagedPath);
+      const head = bucket.headObject.bind(bucket);
+      const get = bucket.getObjectBytes.bind(bucket);
+      // HEAD saw the declared length; the pinned GET returns different bytes.
+      bucket.headObject = async (objectKey) => head(objectKey);
+      bucket.getObjectBytes = async (objectKey, versionId) => {
+        const bytes = await get(objectKey, versionId);
+        return objectKey === key ? bytes.slice(0, 1) : bytes;
+      };
+
+      const refused = await rejection(() => service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE }));
+      expect(refused, item.label).toEqual({ status: 400, message: 'error.skill.import.sizeMismatch' });
+      expect(skillStorage.calls, item.label).toEqual([]);
+      expect(db.jobs.get(job.id)?.status, item.label).toBe('pending-upload');
+      expect(db.versions.size, item.label).toBe(0);
+      expect(db.installations.size, item.label).toBe(0);
+    }
   });
 
   it('stages a folder package, strips the enclosing folder, and keeps the installation disabled', async () => {
@@ -1668,7 +2086,7 @@ describe('finalizeManualImport', () => {
     expect(manifestRig.db.jobs.get(reservedBroken.importId)?.status).toBe('pending-upload');
   });
 
-  it('returns the winner handle when the conditional claim loses, discarding its own unreferenced version', async () => {
+  it('returns the winner handle when the atomic claim loses and rolls its own version back', async () => {
     const { db, bucket, service, skillStorage } = rig();
     const job = seedJob(db);
     await stagePackageBytes(bucket, job.id);
@@ -1721,72 +2139,141 @@ describe('finalizeManualImport', () => {
     expect(bucket.purges).toContain(`${skillVersionPrefix(WORKSPACE, handle.installationId, 'own-version')}/`);
   });
 
-  it('keeps its version row when another handle already references it', async () => {
+  it('keeps a shared version when a second handle reuses it and loses its own claim', async () => {
+    const { db, bucket, service } = rig();
+    const jobB = seedJob(db);
+    await stagePackageBytes(bucket, jobB.id);
+    const handleB = await service.finalizeManualImport(PRINCIPAL, jobB.id, { workspaceId: WORKSPACE });
+    const versionPrefixB = skillVersionPrefix(WORKSPACE, handleB.installationId, handleB.versionId);
+    const versionKeysB = bucket.keys().filter((key) => key.startsWith(`${versionPrefixB}/`));
+    expect(versionKeysB.length).toBeGreaterThan(0);
+    bucket.purges.length = 0;
+
+    // A second handle finalizes the same package and digest; its claim loses
+    // because the sweeper cancelled it after its status was read.
+    const jobA = seedJob(db);
+    await stagePackageBytes(bucket, jobA.id);
+    db.beforeUpdateMany = () => {
+      const row = db.jobs.get(jobA.id)!;
+      row.status = 'cancelled';
+      row.errorCode = SKILL_STAGING_CLEANUP_PENDING;
+    };
+    const refused = await rejection(() => service.finalizeManualImport(PRINCIPAL, jobA.id, { workspaceId: WORKSPACE }));
+    expect(refused).toEqual({ status: 409, message: 'error.skill.import.notPending' });
+
+    // B's version row, its bytes and its handle are untouched: a shared
+    // same-digest row is never deleted by the loser.
+    expect(db.versions.has(handleB.versionId)).toBe(true);
+    expect(db.versions.size).toBe(1);
+    expect(bucket.purges.filter((prefix) => prefix.startsWith(versionPrefixB))).toEqual([]);
+    for (const key of versionKeysB) expect(bucket.keys()).toContain(key);
+    const skillKeyB = skillObjectKey(versionPrefixB, 'SKILL.md');
+    const storedB = await bucket.getObjectBytes(skillKeyB, bucket.versionsOf(skillKeyB)[0]?.versionId ?? null);
+    expect(Buffer.from(storedB).equals(Buffer.from(SKILL_MD))).toBe(true);
+    const replayB = await service.finalizeManualImport(PRINCIPAL, jobB.id, { workspaceId: WORKSPACE });
+    expect(replayB).toEqual(handleB);
+  });
+
+  it('reclaims an installation it created when staging fails, so a retry with other bytes starts clean', async () => {
     const { db, bucket, service, skillStorage } = rig();
     const job = seedJob(db);
     await stagePackageBytes(bucket, job.id);
-    skillStorage.nextVersionId = 'own-version';
-
-    const winnerInstallationId = randomUUID();
-    db.installations.set(winnerInstallationId, {
-      id: winnerInstallationId,
-      targetKind: 'workspace',
-      workspaceId: WORKSPACE,
-      projectId: null,
-      ownerId: null,
-      name: 'release-notes',
-      enabled: false,
-      activeVersionId: null,
-      activatedAt: null,
-      taskRoles: ['documentation'],
-      createdBy: PRINCIPAL.userId,
-    });
-    const winnerVersionId = randomUUID();
-    db.versions.set(winnerVersionId, {
-      id: winnerVersionId,
-      installationId: winnerInstallationId,
-      digest: 'a'.repeat(64),
-      manifest: [],
-      provenance: {},
-      objectPointers: { entries: [] },
-    });
-    // The row 'own-version' is created by this finalize; a second job already names it.
-    db.beforeUpdateMany = () => {
-      const row = db.jobs.get(job.id)!;
-      row.status = 'staged';
-      row.installationId = winnerInstallationId;
-      row.stagedVersionId = winnerVersionId;
-    };
     const originalStore = skillStorage.storeVersion.bind(skillStorage);
-    skillStorage.storeVersion = async (input) => {
-      const stored = await originalStore(input);
-      db.jobs.set('other-handle', {
-        ...job,
-        id: 'other-handle',
-        installationId: stored.installationId,
-        stagedVersionId: stored.id,
-        status: 'staged',
-      });
-      return stored;
+    skillStorage.storeVersion = async () => {
+      throw new Error('storage unavailable');
     };
 
-    const handle = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
-    expect(handle).toEqual({
-      importId: job.id,
-      status: 'staged',
-      installationId: winnerInstallationId,
-      versionId: winnerVersionId,
-      digest: 'a'.repeat(64),
-      name: 'release-notes',
-      fileCount: 0,
+    await expect(service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE })).rejects.toThrow(
+      'storage unavailable',
+    );
+    expect(db.installations.size).toBe(0);
+    expect(db.versions.size).toBe(0);
+    expect(db.jobs.get(job.id)).toMatchObject({ status: 'pending-upload', installationId: null });
+    expect(db.calls.installationDeleteMany).toBe(1);
+    expect(db.lockedKeys.some((key) => key.startsWith('skill-installation:'))).toBe(true);
+
+    // Retry with different bytes: only the new name's installation exists.
+    skillStorage.storeVersion = originalStore;
+    const other = utf8('---\nname: other-skill\ndescription: A different package.\n---\n# Other\n');
+    await bucket.putObjectBytesVersioned(
+      skillObjectKey(skillStagingPrefix(WORKSPACE, job.id), 'SKILL.md'),
+      other,
+      'text/markdown',
+    );
+    db.jobs.get(job.id)!.manualImport = {
+      form: 'folder',
       taskRoles: ['documentation'],
-      expiresAt: job.expiresAt!.toISOString(),
+      files: [
+        { path: 'SKILL.md', sizeBytes: other.length },
+        { path: 'references/checklist.md', sizeBytes: REFERENCE_MD.length },
+      ],
+    };
+    const handle = await service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE });
+    expect(handle.name).toBe('other-skill');
+    expect([...db.installations.values()].map((row) => row.name)).toEqual(['other-skill']);
+  });
+
+  it('keeps an installation a concurrent finalize already used when reclaiming', async () => {
+    for (const reference of ['version', 'job'] as const) {
+      const { db, bucket, service, skillStorage } = rig();
+      const job = seedJob(db);
+      await stagePackageBytes(bucket, job.id);
+      skillStorage.storeVersion = async (input) => {
+        if (reference === 'version') {
+          db.versions.set('concurrent-version', {
+            id: 'concurrent-version',
+            installationId: input.installationId,
+            digest: 'b'.repeat(64),
+            manifest: [],
+            provenance: {},
+            objectPointers: { entries: [] },
+          });
+        } else {
+          db.jobs.set('other-handle', {
+            ...job,
+            id: 'other-handle',
+            installationId: input.installationId,
+            stagedVersionId: null,
+            status: 'pending-upload',
+          });
+        }
+        throw new Error('staging failed after a concurrent finalize committed');
+      };
+
+      await expect(service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE })).rejects.toThrow(
+        'staging failed after a concurrent finalize committed',
+      );
+      expect(db.installations.size, reference).toBe(1);
+      const installationId = [...db.installations.keys()][0]!;
+      expect(db.lockedKeys, reference).toContain(`skill-installation:${installationId}`);
+      expect(db.calls.installationDeleteMany, reference).toBe(1);
+      if (reference === 'version') expect(db.versions.has('concurrent-version')).toBe(true);
+      else expect(db.jobs.has('other-handle')).toBe(true);
+    }
+  });
+
+  it('refuses an expired handle with 410 when expiry passes during finalization and rolls back its candidate', async () => {
+    const { db, bucket, service, skillStorage } = rig();
+    const job = seedJob(db);
+    await stagePackageBytes(bucket, job.id);
+    db.beforeUpdateMany = () => {
+      db.jobs.get(job.id)!.expiresAt = new Date(Date.now() - 5_000);
+    };
+
+    const refused = await rejection(() => service.finalizeManualImport(PRINCIPAL, job.id, { workspaceId: WORKSPACE }));
+    expect(refused).toEqual({ status: 410, message: 'error.skill.import.expired' });
+    expect(skillStorage.calls).toHaveLength(1);
+    expect(db.versions.size).toBe(0);
+    expect(db.installations.size).toBe(0);
+    expect(db.jobs.get(job.id)).toMatchObject({
+      status: 'pending-upload',
+      installationId: null,
+      stagedVersionId: null,
     });
-    expect(db.versions.has('own-version')).toBe(true);
-    expect(db.versions.size).toBe(2);
-    const ownRow = db.versions.get('own-version')!;
-    expect(ownRow.installationId).toBe(winnerInstallationId);
-    // Nothing may be purged in this scenario: the row is referenced, so its prefix must stay intact.
-    expect(bucket.purges).toEqual([]);
+    const stagingPrefix = skillStagingPrefix(WORKSPACE, job.id);
+    expect(bucket.keys().every((key) => key.startsWith(`${stagingPrefix}/`))).toBe(true);
+    expect(
+      bucket.purges.some((prefix) => prefix.startsWith(`workspaces/${WORKSPACE}/skills/installations/`)),
+    ).toBe(true);
   });
 });

@@ -1,25 +1,8 @@
 /**
- * Consolidated review reproducer corpus for SKILLS HUB PR #1962 (issue #1911).
- *
- * Every reproducer from review passes 1-6 is recorded here as an input ->
- * expected verdict row so a later heuristic fix cannot silently regress an
- * earlier round. Groups:
- *   - rendered HTML companion extraction table (parseSkillsHubListing)
- *   - downloaded standalone SKILL.md table (resolveSkillsHubSkill)
- *   - resolver behaviour rows (choice, deadlines, registry records, locators)
- *   - HTML node pre-pass boundary table + construction spy + performance
- *
- * Pass 6 root-cause controls: double-bold reconstruction stays as the positive
- * control; local executables outrank interpreter basenames; command dot
- * segments normalize like links; spaced document filenames stay whole; equals
- * input flags and both redirect spellings are parsed; active-formatting counts
- * are maintained on stack changes.
+ * Skills Hub review regressions (#1962). Compare rendered listings, standalone
+ * previews and pinned packages, and verify parser limits before JSDOM runs.
  */
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { SkillPackageErrorCode } from '@knowledge/contracts/ai/skills';
 
 /**
  * Counts JSDOM constructions so a case can prove the bounded pre-parse pass
@@ -41,482 +24,45 @@ vi.mock('jsdom', async (importOriginal) => {
 });
 import {
   exceedsListingNodeLimit,
-  SKILLS_HUB_DEFAULT_ORIGIN,
   parseSkillsHubListing,
   resolveSkillsHubChoice,
   resolveSkillsHubSkill,
-  type SkillsHubResolveContext,
   type SkillsHubResolveValue,
 } from '../src/skill-packages/skill-skills-hub.js';
+import type { GitHubSkillSourceResult } from '../src/skill-packages/skill-github.js';
 import {
-  GITHUB_SKILL_API_ORIGIN,
-  type GitHubFetch,
-  type GitHubSkillSourceResult,
-} from '../src/skill-packages/skill-github.js';
-
-/**
- * Acceptance spec for the Skills Hub Agent Skill source adapter (#1911,
- * milestone 17 "Install and reuse Agent Skills across Knowledge agents",
- * Phase 2). Every request goes through one recording fake `fetchImpl` that
- * serves skills-hub.ai listing fixtures (and the same-host SKILL.md
- * permalink) plus an in-memory `api.github.com` repository with real git blob
- * SHA-1s, content-derived tree SHAs and commit refs. No test touches the
- * network, the database or Docker; each one asserts the approved hosts it was
- * allowed to call and that no request carried a credential header.
- */
-
-const OWNER = 'acme';
-const REPO = 'skills';
-const REPO_API_PREFIX = `/repos/${OWNER}/${REPO}`;
-
-const FIXTURE_ROOT = join(import.meta.dirname, 'fixtures', 'skills', 'release-notes');
-const HUB_FIXTURE_ROOT = join(import.meta.dirname, 'fixtures', 'skills', 'skills-hub');
-
-/** Fixed deadline clock: every resolve reports this as `provenance.fetchedAt`. */
-const CLOCK = 1_767_225_600_000;
-
-const MULTI_SLUG = 'alirezarezvani-release-notes';
-const MULTI_LISTING_URL = `${SKILLS_HUB_DEFAULT_ORIGIN}/skills/${MULTI_SLUG}`;
-const STANDALONE_SLUG = 'release-notes-standalone';
-const STANDALONE_LISTING_URL = `${SKILLS_HUB_DEFAULT_ORIGIN}/skills/${STANDALONE_SLUG}`;
-
-interface ExpectedFixture {
-  name: string;
-  versions: Record<'v1' | 'v2', { files: Array<{ path: string; executable: boolean; size: number; sha256: string }> }>;
-}
-
-const expected = JSON.parse(readFileSync(join(FIXTURE_ROOT, 'expected.json'), 'utf8')) as ExpectedFixture;
-
-const encoder = new TextEncoder();
-
-function utf8(value: string): Uint8Array {
-  return encoder.encode(value);
-}
-
-function sha1Hex(text: string): string {
-  return createHash('sha1').update(text).digest('hex');
-}
-
-function gitBlobSha1(bytes: Uint8Array): string {
-  const hash = createHash('sha1');
-  hash.update(`blob ${bytes.length}\0`);
-  hash.update(bytes);
-  return hash.digest('hex');
-}
-
-function readHubFixture(name: 'multi-skill-repo.html' | 'standalone-skill.html' | 'missing-companions.html' | 'layout-changed.html'): string {
-  return readFileSync(join(HUB_FIXTURE_ROOT, name), 'utf8');
-}
-
-// ---------------------------------------------------------------------------
-// Shared release-notes fixture bytes and the in-memory GitHub repository
-// ---------------------------------------------------------------------------
-
-interface RepoFile {
-  /** Repo-relative path, e.g. `skills/a/SKILL.md`. */
-  path: string;
-  bytes: Uint8Array;
-  executable?: boolean;
-}
-
-/** The shared release-notes fixture under an optional package directory prefix. */
-function fixtureFiles(version: 'v1' | 'v2', prefix = ''): RepoFile[] {
-  const root = join(FIXTURE_ROOT, version, 'release-notes');
-  const files: RepoFile[] = [];
-  for (const descriptor of expected.versions[version].files) {
-    const path = prefix === '' ? descriptor.path : `${prefix}/${descriptor.path}`;
-    files.push({ path, bytes: new Uint8Array(readFileSync(join(root, descriptor.path))), executable: descriptor.executable });
-  }
-  return files;
-}
-
-function fixtureBytes(version: 'v1' | 'v2', path: string): Uint8Array {
-  return new Uint8Array(readFileSync(join(FIXTURE_ROOT, version, 'release-notes', path)));
-}
-
-function skillMdText(version: 'v1' | 'v2' = 'v1'): string {
-  return Buffer.from(fixtureBytes(version, 'SKILL.md')).toString('utf8');
-}
-
-function syntheticSkill(name: string): Uint8Array {
-  return utf8(`---\nname: ${name}\ndescription: Synthetic skill for the Skills Hub source adapter spec.\n---\n# ${name}\n`);
-}
-
-/** A genuinely self-contained standalone SKILL.md: no instruction names a companion file. */
-function selfContainedSkillMd(): Uint8Array {
-  return utf8(
-    '---\nname: release-notes\ndescription: Write a short release note from a merged change list with no companion files.\n---\n\n# Release notes\n\nWrite one grouped note from the change list and keep the wording concrete.\n',
-  );
-}
-
-interface FakeBlobDoc {
-  sha: string;
-  encoding: string;
-  content: string;
-  size: number;
-}
-
-interface FakeTreeEntry {
-  path: string;
-  mode: string;
-  type: string;
-  sha: string;
-  size?: number;
-}
-
-interface FakeVersion {
-  commitSha: string;
-  rootTreeSha: string;
-  treeShaByDir: Map<string, string>;
-  blobShaByPath: Map<string, string>;
-}
-
-interface FakeRepo {
-  defaultBranch: string;
-  refs: Map<string, string>;
-  commitTrees: Map<string, string>;
-  flatTrees: Map<string, FakeTreeEntry[]>;
-  recursiveTrees: Map<string, FakeTreeEntry[]>;
-  blobs: Map<string, FakeBlobDoc>;
-}
-
-function newFakeRepo(): FakeRepo {
-  return {
-    defaultBranch: 'main',
-    refs: new Map(),
-    commitTrees: new Map(),
-    flatTrees: new Map(),
-    recursiveTrees: new Map(),
-    blobs: new Map(),
-  };
-}
-
-function parentDir(path: string): string {
-  const slash = path.lastIndexOf('/');
-  return slash === -1 ? '' : path.slice(0, slash);
-}
-
-function baseName(path: string): string {
-  const slash = path.lastIndexOf('/');
-  return slash === -1 ? path : path.slice(slash + 1);
-}
-
-function dirDepth(dir: string): number {
-  if (dir === '') return 0;
-  return dir.split('/').length;
-}
-
-function relativeToDir(dir: string, target: string): string | null {
-  if (dir === '') return target;
-  if (target.startsWith(`${dir}/`)) return target.slice(dir.length + 1);
-  return null;
-}
-
-/** Adds one commit-tree version built from `files` (same shape as `skill-github.spec.ts`). */
-function addVersion(repo: FakeRepo, files: readonly RepoFile[], label: string): FakeVersion {
-  const blobShaByPath = new Map<string, string>();
-  for (const file of files) {
-    const sha = gitBlobSha1(file.bytes);
-    blobShaByPath.set(file.path, sha);
-    repo.blobs.set(sha, {
-      sha,
-      encoding: 'base64',
-      content: Buffer.from(file.bytes).toString('base64'),
-      size: file.bytes.length,
-    });
-  }
-
-  const dirs = new Set<string>(['']);
-  for (const file of files) {
-    const segments = file.path.split('/');
-    for (let index = 1; index < segments.length; index += 1) {
-      dirs.add(segments.slice(0, index).join('/'));
-    }
-  }
-
-  const ordered = [...dirs].sort((a, b) => dirDepth(b) - dirDepth(a) || a.localeCompare(b));
-  const treeShaByDir = new Map<string, string>();
-
-  for (const dir of ordered) {
-    const flat: FakeTreeEntry[] = [];
-    for (const child of dirs) {
-      if (child === dir || parentDir(child) !== dir) continue;
-      const childSha = treeShaByDir.get(child);
-      if (childSha === undefined) continue;
-      flat.push({ path: baseName(child), mode: '040000', type: 'tree', sha: childSha });
-    }
-    for (const file of files) {
-      if (parentDir(file.path) !== dir) continue;
-      const blobSha = blobShaByPath.get(file.path) as string;
-      flat.push({
-        path: baseName(file.path),
-        mode: file.executable === true ? '100755' : '100644',
-        type: 'blob',
-        sha: blobSha,
-        size: file.bytes.length,
-      });
-    }
-    flat.sort((a, b) => a.path.localeCompare(b.path));
-
-    const treeSha = sha1Hex(JSON.stringify(flat));
-    treeShaByDir.set(dir, treeSha);
-    repo.flatTrees.set(treeSha, flat);
-
-    const recursive: FakeTreeEntry[] = [];
-    for (const child of dirs) {
-      if (child === dir) continue;
-      const relative = relativeToDir(dir, child);
-      if (relative === null) continue;
-      const childSha = treeShaByDir.get(child);
-      if (childSha === undefined) continue;
-      recursive.push({ path: relative, mode: '040000', type: 'tree', sha: childSha });
-    }
-    for (const file of files) {
-      const relative = relativeToDir(dir, file.path);
-      if (relative === null) continue;
-      const blobSha = blobShaByPath.get(file.path) as string;
-      recursive.push({
-        path: relative,
-        mode: file.executable === true ? '100755' : '100644',
-        type: 'blob',
-        sha: blobSha,
-        size: file.bytes.length,
-      });
-    }
-    recursive.sort((a, b) => a.path.localeCompare(b.path));
-    repo.recursiveTrees.set(treeSha, recursive);
-  }
-
-  const rootTreeSha = treeShaByDir.get('') as string;
-  const commitSha = sha1Hex(`commit:${label}`);
-  repo.commitTrees.set(commitSha, rootTreeSha);
-  return { commitSha, rootTreeSha, treeShaByDir, blobShaByPath };
-}
-
-// ---------------------------------------------------------------------------
-// Fake HTTP transport: skills-hub.ai listing routes + api.github.com repo
-// ---------------------------------------------------------------------------
-
-interface RecordedRequest {
-  url: string;
-  headers: Headers;
-  init: RequestInit;
-}
-
-interface FakeApi {
-  repo?: FakeRepo;
-  requests: RecordedRequest[];
-  fetchImpl: GitHubFetch;
-}
-
-type HubRoute = (url: URL) => Response | undefined;
-
-function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json', ...headers },
-  });
-}
-
-function htmlResponse(html: string): Response {
-  return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
-}
-
-function defaultResponse(repo: FakeRepo, url: URL): Response {
-  const match = /^\/repos\/([^/]+)\/([^/]+)(?:\/(.*))?$/.exec(url.pathname);
-  if (match === null) return jsonResponse({ message: 'Not Found' }, 404);
-  const rest = match[3] ?? '';
-  if (rest === '') return jsonResponse({ default_branch: repo.defaultBranch });
-  const parts = rest.split('/');
-
-  if (parts[0] === 'commits' && parts.length === 2) {
-    const ref = decodeURIComponent(parts[1] as string);
-    const sha = repo.refs.get(ref);
-    if (sha === undefined) return jsonResponse({ message: 'No commit found for ref' }, 404);
-    return jsonResponse({ sha });
-  }
-
-  if (parts[0] === 'git' && parts.length === 3) {
-    const kind = parts[1];
-    const sha = parts[2] as string;
-    if (kind === 'commits') {
-      const treeSha = repo.commitTrees.get(sha);
-      if (treeSha === undefined) return jsonResponse({ message: 'Not Found' }, 404);
-      return jsonResponse({ sha, tree: { sha: treeSha } });
-    }
-    if (kind === 'trees') {
-      const recursive = url.searchParams.get('recursive') === '1';
-      const entries = recursive ? repo.recursiveTrees.get(sha) : repo.flatTrees.get(sha);
-      if (entries === undefined) return jsonResponse({ message: 'Not Found' }, 404);
-      return jsonResponse({ sha, tree: entries, truncated: false });
-    }
-    if (kind === 'blobs') {
-      const blob = repo.blobs.get(sha);
-      if (blob === undefined) return jsonResponse({ message: 'Not Found' }, 404);
-      return jsonResponse(blob);
-    }
-  }
-
-  return jsonResponse({ message: 'Not Found' }, 404);
-}
-
-/**
- * One recording fetch for both approved hosts. An unknown host throws, so a
- * stray request fails the test with the destination it tried to reach.
- */
-function createApi(options: { repo?: FakeRepo; hub?: HubRoute } = {}): FakeApi {
-  const requests: RecordedRequest[] = [];
-  const fetchImpl: GitHubFetch = async (url, init) => {
-    const parsed = new URL(url);
-    requests.push({ url, headers: new Headers(init.headers), init });
-    if (parsed.hostname === 'skills-hub.ai' || parsed.hostname === 'www.skills-hub.ai') {
-      const response = options.hub?.(parsed);
-      if (response !== undefined) return response;
-      return new Response('missing fixture route', { status: 404 });
-    }
-    if (parsed.origin === GITHUB_SKILL_API_ORIGIN && options.repo !== undefined) {
-      return defaultResponse(options.repo, parsed);
-    }
-    throw new Error(`unexpected host requested: ${parsed.origin}`);
-  };
-  return { repo: options.repo, requests, fetchImpl };
-}
-
-/**
- * Asserts every request stayed on the hosts this scenario may reach, over
- * https with no credentials or port, carried the fixed anonymous headers of
- * its host — and never an authorization, cookie or proxy-authorization header.
- */
-
-function githubRequests(api: FakeApi): RecordedRequest[] {
-  return api.requests.filter((request) => new URL(request.url).hostname === 'api.github.com');
-}
-
-function requestPaths(api: FakeApi): string[] {
-  return api.requests.map((request) => {
-    const url = new URL(request.url);
-    return `${url.pathname}${url.search}`;
-  });
-}
-
-function expectSuccess<T>(result: GitHubSkillSourceResult<T>): T {
-  if (!result.ok) throw new Error(`expected success, got ${result.code} / ${result.reason}`);
-  return result.value;
-}
-
-function expectFailure<T>(
-  result: GitHubSkillSourceResult<T>,
-  code: SkillPackageErrorCode,
-  reason?: string | RegExp,
-): void {
-  expect(result.ok).toBe(false);
-  if (result.ok) return;
-  expect(result.code).toBe(code);
-  expect(result.reason.length).toBeGreaterThan(0);
-  if (typeof reason === 'string') expect(result.reason).toBe(reason);
-  else if (reason !== undefined) expect(result.reason).toMatch(reason);
-}
-
-
-/** A listing route that serves one HTML fixture at `path` and nothing else. */
-function listingRoute(path: string, html: string): HubRoute {
-  return (url) => {
-    if (url.pathname !== path) return undefined;
-    return htmlResponse(html);
-  };
-}
-
-function listingFixtureRoute(slug: string, fixture: Parameters<typeof readHubFixture>[0]): HubRoute {
-  return listingRoute(`/skills/${slug}`, readHubFixture(fixture));
-}
-
-function standalonePermalinkPath(slug: string, version: string): string {
-  return `/api/v1/skills/${slug}/versions/${version}/files/SKILL.md`;
-}
-
-/** Repo with `skills/a` = release-notes v1 and `skills/b` = a synthetic skill, on `main`. */
-function multiSkillRepo(): { repo: FakeRepo; built: FakeVersion } {
-  const repo = newFakeRepo();
-  const files: RepoFile[] = [
-    ...fixtureFiles('v1', 'skills/a'),
-    { path: 'skills/b/SKILL.md', bytes: syntheticSkill('other-skill') },
-    { path: 'skills/b/references/notes.md', bytes: utf8('# Notes\n') },
-  ];
-  const built = addVersion(repo, files, 'multi-skill');
-  repo.refs.set('main', built.commitSha);
-  return { repo, built };
-}
-
-/** Repo with `skills/a` = release-notes v1 (minus one relative file) and `skills/b` = a synthetic skill, on `main`. */
-function multiSkillRepoMissing(relativePath: string): { repo: FakeRepo; built: FakeVersion } {
-  const repo = newFakeRepo();
-  const files: RepoFile[] = [
-    ...fixtureFiles('v1', 'skills/a').filter((file) => file.path !== `skills/a/${relativePath}`),
-    { path: 'skills/b/SKILL.md', bytes: syntheticSkill('other-skill') },
-    { path: 'skills/b/references/notes.md', bytes: utf8('# Notes\n') },
-  ];
-  const built = addVersion(repo, files, `multi-skill-missing-${relativePath}`);
-  repo.refs.set('main', built.commitSha);
-  return { repo, built };
-}
-
-/** Repo with the release-notes package in two folders: an ambiguous listing name. */
-function ambiguousRepo(): { repo: FakeRepo; built: FakeVersion } {
-  const repo = newFakeRepo();
-  const files: RepoFile[] = [
-    ...fixtureFiles('v1', 'skills/alpha'),
-    ...fixtureFiles('v1', 'skills/beta'),
-    { path: 'skills/gamma/SKILL.md', bytes: syntheticSkill('unrelated-skill') },
-  ];
-  const built = addVersion(repo, files, 'ambiguous');
-  repo.refs.set('main', built.commitSha);
-  return { repo, built };
-}
-
-/** Same ambiguous repo, but `skills/beta` is missing one companion file. */
-function ambiguousRepoMissingBeta(relativePath: string): { repo: FakeRepo; built: FakeVersion } {
-  const repo = newFakeRepo();
-  const files: RepoFile[] = [
-    ...fixtureFiles('v1', 'skills/alpha'),
-    ...fixtureFiles('v1', 'skills/beta').filter((file) => file.path !== `skills/beta/${relativePath}`),
-    { path: 'skills/gamma/SKILL.md', bytes: syntheticSkill('unrelated-skill') },
-  ];
-  const built = addVersion(repo, files, `ambiguous-missing-${relativePath}`);
-  repo.refs.set('main', built.commitSha);
-  return { repo, built };
-}
-
-/** Repo with `skills/a` holding a custom SKILL.md body (plus optional extra files) and `skills/b` unrelated. */
-function repoWithSkillMd(skillBody: string, extraFiles: RepoFile[] = []): { repo: FakeRepo; built: FakeVersion } {
-  const repo = newFakeRepo();
-  const files: RepoFile[] = [
-    ...fixtureFiles('v1', 'skills/a').map((file) =>
-      file.path === 'skills/a/SKILL.md' ? { ...file, bytes: utf8(skillBody) } : file,
-    ),
-    ...extraFiles,
-    { path: 'skills/b/SKILL.md', bytes: syntheticSkill('other-skill') },
-    { path: 'skills/b/references/notes.md', bytes: utf8('# Notes\n') },
-  ];
-  const built = addVersion(repo, files, 'custom-skill-md');
-  repo.refs.set('main', built.commitSha);
-  return { repo, built };
-}
-
-/** The release-notes v1 SKILL.md body with one extra Markdown block appended. */
-function skillMdWith(extraMarkdown: string): string {
-  return `${skillMdText('v1')}\n\n${extraMarkdown}\n`;
-}
-
-/** Standalone SKILL.md bytes with the release-notes name/version and an arbitrary body. */
-function standaloneSkillMd(body: string): string {
-  return `---\nname: release-notes\ndescription: Standalone companion test body.\n---\n\n${body}\n`;
-}
-
-
-function fixContext(api: FakeApi, extra?: Partial<SkillsHubResolveContext>): SkillsHubResolveContext {
-  return { fetchImpl: api.fetchImpl, now: () => CLOCK, ...extra };
-}
-
+  REPO_API_PREFIX,
+  CLOCK,
+  MULTI_SLUG,
+  MULTI_LISTING_URL,
+  STANDALONE_SLUG,
+  STANDALONE_LISTING_URL,
+  utf8,
+  readHubFixture,
+  type RepoFile,
+  skillMdText,
+  syntheticSkill,
+  selfContainedSkillMd,
+  type FakeApi,
+  jsonResponse,
+  htmlResponse,
+  createApi,
+  githubRequests,
+  requestPaths,
+  expectSuccess,
+  expectFailure,
+  listingRoute,
+  listingFixtureRoute,
+  standalonePermalinkPath,
+  multiSkillRepo,
+  multiSkillRepoMissing,
+  ambiguousRepo,
+  ambiguousRepoMissingBeta,
+  repoWithSkillMd,
+  skillMdWith,
+  standaloneSkillMd,
+  fixContext,
+} from './skill-skills-hub.fixtures.js';
 
 // ---------------------------------------------------------------------------
 // Corpus helpers
@@ -945,5 +491,119 @@ describe('Skills Hub review corpus: HTML node pre-pass', () => {
     }
     times.sort((a, b) => a - b);
     expect(times[2]).toBeLessThan(30);
+  });
+});
+
+describe('Skills Hub package completeness across instruction formats', () => {
+  it.each([
+    ['bash <scripts/build.sh', ['scripts/build.sh']],
+    ['bash < scripts/build.sh', ['scripts/build.sh']],
+    ['python3 -m tool --input=assets/input.json', ['assets/input.json']],
+    ['python3 -m tool --input assets/input.json', ['assets/input.json']],
+    ['python3 -m tool --output assets/result.txt', []],
+    ['python3 scripts/format.py>assets/result.txt', ['scripts/format.py']],
+    ['python3 scripts/format.py&>assets/result.txt', ['scripts/format.py']],
+    ['python3 scripts/format.py 2>assets/result.txt', ['scripts/format.py']],
+    ['scripts/format.py --input=assets/input.json>>assets/out', ['assets/input.json', 'scripts/format.py']],
+    ['./scripts/build assets/source.txt', ['assets/source.txt', 'scripts/build']],
+    ['./scripts/build release', ['scripts/build']],
+    ['references/python guide.md', ['references/python guide.md']],
+    ['python3 scripts/format.py "assets/a>b.txt"', ['assets/a>b.txt', 'scripts/format.py']],
+  ] as const)('checks %s in the listing, standalone file and repository', async (command, paths) => {
+    const text = command.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    const html = renderedListing(`<p><code>${text}</code></p>`);
+    const listing = expectSuccess(parseSkillsHubListing({ html, listingUrl: STANDALONE_LISTING_URL }));
+    expect(listing.companionPaths).toEqual(paths);
+    const body = 'Use `' + command + '`.';
+    const preview = await resolveStandaloneContent(standaloneSkillMd(body));
+    if (paths.length === 0) expect(expectSuccess(preview).status).toBe('standalone-preview');
+    else expectFailure(preview, 'invalid-source', 'missing-companions');
+    const extras = paths.filter((path) => path !== 'scripts/format.py').map((path) => ({
+      path: 'skills/a/' + path,
+      executable: path.startsWith('scripts/'),
+      bytes: utf8('content'),
+    }));
+    if (extras.length > 0) {
+      expectFailure((await resolveRepoBody(body)).result, 'invalid-source', 'missing-companions');
+    }
+    expect(expectSuccess((await resolveRepoBody(body, extras)).result).status).toBe('resolved');
+  });
+
+  it.each([
+    '<img src="assets/icon.png">',
+    'Read <a href="assets/icon.png">the diagram</a>.',
+    '<a href="https://example.org"><img src="assets/icon.png"></a>',
+    '<div><code>assets/icon.png</code></div>',
+  ])('checks embedded HTML %s in downloaded instructions', async (body) => {
+    expectFailure(await resolveStandaloneContent(standaloneSkillMd(body)), 'invalid-source', 'missing-companions');
+    expectFailure((await resolveRepoBody(body)).result, 'invalid-source', 'missing-companions');
+    const present = await resolveRepoBody(body, [{ path: 'skills/a/assets/icon.png', bytes: utf8('icon') }]);
+    expect(expectSuccess(present.result).status).toBe('resolved');
+  });
+
+  it.each([
+    '<pre><code>assets/example.png</code></pre>',
+    '<a href="https://example.org"><code>assets/icon.png</code></a>',
+    'Example: `<img src="assets/example.png">`.',
+    '```html\n<img src="assets/example.png">\n```',
+  ])('ignores example markup and external labels in %s', async (body) => {
+    const preview = await resolveStandaloneContent(standaloneSkillMd(body));
+    expect(expectSuccess(preview).status).toBe('standalone-preview');
+  });
+
+  it('bounds HTML in downloaded instructions before constructing another DOM', async () => {
+    jsdomCalls.count = 0;
+    const preview = await resolveStandaloneContent(standaloneSkillMd('<br>'.repeat(20_001)));
+    expectFailure(preview, 'limit-exceeded', 'too-many-nodes');
+    expect(jsdomCalls.count).toBe(1); // Only the listing.
+  });
+
+  it('charges final validation to the unique-match deadline', async () => {
+    const { repo } = multiSkillRepo();
+    const api = createApi({ repo, hub: listingFixtureRoute(MULTI_SLUG, 'multi-skill-repo.html') });
+    // Request 18 completes the pinned fetch. The next clock read is still
+    // in budget, then the clock crosses the deadline during validation.
+    let afterFetch = false;
+    const now = () => {
+      if (afterFetch) return CLOCK + 61_000;
+      if (api.requests.length === 18) afterFetch = true;
+      return CLOCK;
+    };
+    const result = await resolveSkillsHubSkill({ slug: MULTI_SLUG }, fixContext(api, { now }));
+    expectFailure(result, 'limit-exceeded', 'timeout');
+  });
+});
+
+describe('Skills Hub pre-parse boundaries', () => {
+  it.each([
+    ['saved standalone listing', readHubFixture('standalone-skill.html')],
+    ['reconstructed bold', '<p><b>one</p><p>two</p><p>three</p>'],
+    ['empty paragraph', '<p><b>one</p><p></p>'],
+    ['foreign declaration', '<svg><![cdata[x]><rect/><rect/></svg>'],
+    ['adjacent text', '<svg><![CDATA[x]]>y</svg>'],
+    ['noscript', '<body><noscript><b>x</b></noscript>'],
+    ['table boundary', '<table><tr><td><b>x</td><td>y</td></tr></table>'],
+  ])('matches JSDOM for %s and refuses before construction', async (_, html) => {
+    const { JSDOM } = await vi.importActual<typeof import('jsdom')>('jsdom');
+    const { document } = new JSDOM(html).window;
+    const walker = document.createTreeWalker(document);
+    let count = 0;
+    while (walker.nextNode()) count += 1;
+    expect(exceedsListingNodeLimit(html, count)).toBe(false);
+    jsdomCalls.count = 0;
+    const result = parseSkillsHubListing({ html, listingUrl: STANDALONE_LISTING_URL }, { maxListingNodes: count - 1 });
+    expectFailure(result, 'limit-exceeded', 'too-many-nodes');
+    expect(jsdomCalls.count).toBe(0);
+  });
+
+  it('does not rescan all active formatting for each inline sibling', () => {
+    const depth = 3000;
+    const html = '<b>'.repeat(depth) + '<i>x</i>'.repeat(depth) + '</b>'.repeat(depth);
+    const times = Array.from({ length: 5 }, () => {
+      const start = performance.now();
+      expect(exceedsListingNodeLimit(html, 20_000)).toBe(false);
+      return performance.now() - start;
+    });
+    expect(times.sort((a, b) => a - b)[2]).toBeLessThan(60);
   });
 });

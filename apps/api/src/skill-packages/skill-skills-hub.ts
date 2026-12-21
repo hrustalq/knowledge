@@ -67,7 +67,8 @@
 // ---------------------------------------------------------------------------
 
 import { JSDOM } from 'jsdom';
-import { marked, type Token } from 'marked';
+import { defaultTreeAdapter, parse, type DefaultTreeAdapterMap, type TreeAdapter } from 'parse5';
+import { marked } from 'marked';
 import type { SkillPackageErrorCode, SkillProvenance } from '@knowledge/contracts/ai/skills';
 import { readCapped } from '../common/read-capped.js';
 import { safeFetch } from '../common/safe-fetch.js';
@@ -206,7 +207,13 @@ export type SkillsHubResolveContext = GitHubSkillContext & { listingLimits?: Par
 /** One resolve's clock and remaining whole-call budget, shared by every request it sends. */
 interface ResolveBudget {
   now: () => number;
-  remainingMs: () => number;
+  remainingMs: (at?: number) => number;
+}
+
+function createResolveBudget(context?: SkillsHubResolveContext): ResolveBudget {
+  const now = context?.now ?? Date.now;
+  const deadline = now() + (context?.limits?.totalDeadlineMs ?? GITHUB_SKILL_LIMITS.totalDeadlineMs);
+  return { now, remainingMs: (at = now()) => deadline - at };
 }
 
 // ---------------------------------------------------------------------------
@@ -250,9 +257,6 @@ const INPUT_ARGUMENT_FLAGS: ReadonlySet<string> = new Set([
   '--source-file',
   '--config',
 ]);
-
-/** A shell redirect token (`>`, `>>`, `<`, `2>`, `&>`), with any attached operand. */
-const REDIRECT_TOKEN_PATTERN = /^[&]?\d*(>>?|<)(.*)$/;
 
 /** Leading scheme anchor required for a parsed Skills Hub listing URL. */
 const HTTPS_PREFIX_PATTERN = /^https:\/\//i;
@@ -803,147 +807,97 @@ function addCompanionPath(
   return true;
 }
 
-/** Splits a shell-like command into words, honoring single/double quotes. */
+/**
+ * Split literal command words without invoking a shell. Unquoted redirects
+ * separate adjacent words just like whitespace. Represent them as input and
+ * output flags so all operands go through the same classification below.
+ */
 function splitCommandWords(text: string): string[] {
   const words: string[] = [];
-  let index = 0;
-  while (index < text.length && words.length < 64) {
-    const whitespace = /\s/.test(text.charAt(index));
-    if (whitespace) {
-      index += 1;
-      continue;
-    }
-    let word = '';
-    while (index < text.length && !/\s/.test(text.charAt(index))) {
-      const ch = text.charAt(index);
-      if (ch === '"' || ch === "'") {
-        const quote = ch;
-        index += 1;
-        while (index < text.length && text.charAt(index) !== quote) {
-          word += text.charAt(index);
-          index += 1;
-        }
-        if (index < text.length) index += 1;
-      } else if (ch === '\\' && index + 1 < text.length) {
-        word += text.charAt(index + 1);
-        index += 2;
-      } else {
-        word += ch;
-        index += 1;
-      }
-    }
-    words.push(word);
+  let word = '';
+  let quote = '';
+  let started = false;
+  function flush(): void {
+    if (started) words.push(word);
+    word = '';
+    started = false;
   }
+  for (let index = 0; index < text.length; index += 1) {
+    const ch = text.charAt(index);
+    if (ch === '\\' && quote !== "'" && index + 1 < text.length) {
+      word += text.charAt(++index);
+      started = true;
+    } else if (quote !== '') {
+      if (ch === quote) quote = '';
+      else word += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+      started = true;
+    } else if (/\s/.test(ch)) {
+      flush();
+    } else if (ch === '<' || ch === '>' || (ch === '&' && text.charAt(index + 1) === '>')) {
+      // A standalone descriptor (2>) or ampersand (&>) belongs to the redirect.
+      if (/^\d+$/.test(word)) started = false;
+      flush();
+      if (ch === '&') index += 1;
+      if (ch !== '<' && text.charAt(index + 1) === '>') index += 1;
+      words.push(ch === '<' ? '--input' : '--output');
+    } else {
+      word += ch;
+      started = true;
+    }
+  }
+  flush();
   return words;
 }
 
-/**
- * A package-local executable dependency the command word names (`scripts/uv`,
- * `./scripts/python`, `scripts/format.py`). A word that resolves under the
- * package directories takes precedence over an installed interpreter of the
- * same basename; ordinary spaced document names (references/guide v1.md) are
- * not executables and fall through to the whole-filename path rules.
- */
-function packageExecutablePath(command: string, args: readonly string[]): string | null {
-  const path = normalizeCompanionPath(command, 'commandArg');
-  if (path === null) return null;
-  const basename = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
-  const hasOption = args.some((argument) => argument.startsWith('-') && argument.length > 1);
-  if (EXECUTABLE_SCRIPT_PATTERN.test(basename)) return path;
-  if (COMMAND_INTERPRETER_PATTERN.test(basename)) return path;
-  if (path.startsWith('scripts/') && (hasOption || args.length === 0)) return path;
-  return null;
-}
-
-/** Adds positional script arguments, handling input flags and both redirect spellings. */
-function addCommandArgumentCompanions(paths: Set<string>, args: string[]): void {
-  for (let index = 0; index < args.length; index += 1) {
-    const word = args[index] as string;
-    const redirect = REDIRECT_TOKEN_PATTERN.exec(word);
-    if (redirect !== null) {
-      const operator = redirect[1] as string;
-      let operand = redirect[2] ?? '';
-      if (operand.length === 0 && index + 1 < args.length) {
-        index += 1;
-        operand = args[index] as string;
-      }
-      if (operator === '<') addCompanionPath(paths, operand, 'commandArg');
+/** Interpreter and direct invocations share the same positional, flag and redirect rules. */
+function addCommandArgumentCompanions(paths: Set<string>, words: string[], start: number): void {
+  for (let index = start; index < words.length; index += 1) {
+    const word = words[index] as string;
+    if (!word.startsWith('-')) {
+      addCompanionPath(paths, word, 'commandArg');
       continue;
     }
-    if (word.startsWith('-')) {
-      const equals = word.indexOf('=');
-      if (equals !== -1) {
-        const flag = word.slice(0, equals);
-        if (INPUT_ARGUMENT_FLAGS.has(flag)) {
-          addCompanionPath(paths, word.slice(equals + 1), 'commandArg');
-        }
-        continue;
-      }
+    const equals = word.indexOf('=');
+    if (equals === -1) {
       if (OUTPUT_ARGUMENT_FLAGS.has(word)) index += 1;
-      continue;
+    } else if (INPUT_ARGUMENT_FLAGS.has(word.slice(0, equals))) {
+      addCompanionPath(paths, word.slice(equals + 1), 'commandArg');
     }
-    if (word.startsWith('<') || word.startsWith('>')) continue;
-    addCompanionPath(paths, word, 'commandArg');
   }
 }
 
 /**
- * Extracts the script operand (and positional inputs) from a literal command
- * code span without executing it: package-local executables first (even when
- * their basename is a known runner), then recognized interpreters/runners,
- * then direct script invocations. Redirects are parsed with their operand,
- * output operands are excluded, and equals/space input options are inspected.
- * Returns whether the span was recognized as a command so the spaced-filename
- * fallback is not applied to flags.
+ * Recognize package scripts before installed runners. Other local paths can
+ * be spaced document names (for example "references/python guide.md"), so
+ * only apply the runner basename rule outside the package.
  */
 function addCommandCompanionPaths(paths: Set<string>, text: string): boolean {
   const words = splitCommandWords(text);
-  if (words.length === 0) return false;
-  let commandIndex = 0;
-  while (commandIndex < words.length) {
-    const word = words[commandIndex] as string;
-    if (word === '$' || word === '%' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) {
-      commandIndex += 1;
-      continue;
-    }
-    break;
+  const index = words.findIndex((word) => word !== '$' && word !== '%' && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word));
+  if (index === -1) return false;
+  const command = words[index] as string;
+  const local = normalizeCompanionPath(command, 'commandArg');
+  if (local !== null) {
+    if (!local.startsWith('scripts/') && !EXECUTABLE_SCRIPT_PATTERN.test(local)) return false;
+    paths.add(local);
+  } else if (!COMMAND_INTERPRETER_PATTERN.test(command.slice(command.lastIndexOf('/') + 1))) {
+    return false;
   }
-  if (commandIndex >= words.length) return false;
-  const command = words[commandIndex] as string;
-  const basename = command.slice(command.lastIndexOf('/') + 1);
-  const args = words.slice(commandIndex + 1);
-  const localExecutable = packageExecutablePath(command, args);
-  if (localExecutable !== null) {
-    paths.add(localExecutable);
-    addCommandArgumentCompanions(paths, args);
-    return true;
-  }
-  if (COMMAND_INTERPRETER_PATTERN.test(basename)) {
-    let scriptIndex = -1;
-    for (let index = 0; index < args.length; index += 1) {
-      const word = args[index] as string;
-      if (word.startsWith('-') || word.startsWith('<') || word.startsWith('>')) continue;
-      if (normalizeCompanionPath(word, 'commandArg') !== null) {
-        scriptIndex = index;
-        break;
-      }
-    }
-    if (scriptIndex === -1) return true;
-    const script = args[scriptIndex] as string;
-    const scriptPath = normalizeCompanionPath(script, 'commandArg');
-    if (scriptPath !== null) paths.add(scriptPath);
-    addCommandArgumentCompanions(paths, args.slice(scriptIndex + 1));
-    return true;
-  }
-  return false;
+  addCommandArgumentCompanions(paths, words, index + 1);
+  return true;
 }
 
-function addCodeSpanCompanionPaths(paths: Set<string>, text: string, depth: number): void {
+function addCodeSpanCompanionPaths(paths: Set<string>, text: string, depth = 0): void {
   if (addCommandCompanionPaths(paths, text)) return;
   if (addCompanionPath(paths, text, 'literal')) return;
   if (addCompanionPath(paths, text, 'commandArg')) return;
-  if (depth < 2 && text.includes('`')) {
-    walkMarkdownTokens(lexMarkdown(text), paths, depth + 1);
+  // A longer Markdown code delimiter can preserve an inner pair of ticks.
+  if (depth < 2 && text.startsWith('`') && text.endsWith('`')) {
+    for (const token of marked.Lexer.lexInline(text)) {
+      if (token.type === 'codespan') addCodeSpanCompanionPaths(paths, token.text, depth + 1);
+    }
   }
 }
 
@@ -965,14 +919,14 @@ function readCompanionPaths(instructions: Element): string[] {
     const anchor = code.closest('a');
     const href = anchor === null ? null : (anchor.getAttribute('href') ?? '').trim();
     if (href !== null && href.length > 0) continue;
-    addCodeSpanCompanionPaths(paths, code.textContent ?? '', 2);
+    addCodeSpanCompanionPaths(paths, code.textContent ?? '');
   }
   for (const anchor of Array.from(instructions.querySelectorAll('a'))) {
     const href = (anchor.getAttribute('href') ?? '').trim();
     if (href.length > 0) {
       addCompanionPath(paths, href, 'link');
     } else {
-      addCodeSpanCompanionPaths(paths, anchor.textContent ?? '', 2);
+      addCodeSpanCompanionPaths(paths, anchor.textContent ?? '');
     }
   }
   for (const image of Array.from(instructions.querySelectorAll('img[src]'))) {
@@ -982,82 +936,19 @@ function readCompanionPaths(instructions: Element): string[] {
 }
 
 /**
- * The companion file paths a downloaded SKILL.md declares in its own
- * instructions: inline code spans (including run-command arguments) and
- * Markdown link/image destinations after `marked` resolves definition-style
- * links and balanced parentheses. Fenced code blocks are literal examples and
- * skipped, external destinations are ignored, local images inside links stay
- * companions, and link labels are never turned into local requirements. Sorted
- * and deduplicated with the same rules as
- * {@link readCompanionPaths}, so a standalone preview whose exact bytes name
- * companion files is refused as `missing-companions` rather than offered as one
- * complete file.
+ * Render Markdown to inert markup so reference links, embedded HTML, inline
+ * commands and fenced examples use exactly the listing's extraction rules.
+ * Refuse a failed or excessive parse instead of assuming there are no files.
  */
-function lexMarkdown(text: string): Token[] {
+function readManifestCompanionPaths(body: string): GitHubSkillSourceResult<string[]> {
   try {
-    return marked.lexer(text);
+    const html = marked.parse(body, { async: false });
+    const page = boundedDocument(html, SKILLS_HUB_LISTING_LIMITS.maxListingNodes);
+    if (!page.ok) return page;
+    return { ok: true, value: readCompanionPaths(page.value.body) };
   } catch {
-    return [];
+    return failure('invalid-source', 'source-malformed');
   }
-}
-
-function walkMarkdownImages(tokens: Token[], paths: Set<string>): void {
-  for (const token of tokens) {
-    if (token.type === 'image') {
-      addCompanionPath(paths, token.href ?? '', 'link');
-      continue;
-    }
-    if ('tokens' in token) {
-      const children = token.tokens;
-      if (Array.isArray(children)) walkMarkdownImages(children as Token[], paths);
-    }
-  }
-}
-
-function walkMarkdownTokens(tokens: Token[], paths: Set<string>, depth: number): void {
-  for (const token of tokens) {
-    switch (token.type) {
-      case 'codespan':
-        addCodeSpanCompanionPaths(paths, token.text, depth);
-        break;
-      case 'image':
-        addCompanionPath(paths, token.href ?? '', 'link');
-        break;
-      case 'link':
-        addCompanionPath(paths, token.href ?? '', 'link');
-        // Local images inside an external link are still companion files; a
-        // path-shaped textual label is not.
-        walkMarkdownImages(token.tokens ?? [], paths);
-        break;
-      case 'strong':
-      case 'em':
-      case 'del':
-      case 'paragraph':
-      case 'heading':
-      case 'blockquote':
-      case 'text':
-        walkMarkdownTokens(token.tokens ?? [], paths, depth);
-        break;
-      case 'list':
-        for (const item of token.items) walkMarkdownTokens(item.tokens ?? [], paths, depth);
-        break;
-      case 'table':
-        for (const row of [token.header, ...token.rows]) {
-          for (const cell of row) walkMarkdownTokens(cell.tokens ?? [], paths, depth);
-        }
-        break;
-      default:
-        // Fenced code blocks, link definitions, HTML, spacing: no literal
-        // package requirement beyond resolved link destinations.
-        break;
-    }
-  }
-}
-
-function readManifestCompanionPaths(body: string): string[] {
-  const paths = new Set<string>();
-  walkMarkdownTokens(lexMarkdown(body), paths, 0);
-  return Array.from(paths).sort(compareUtf8);
 }
 
 /**
@@ -1077,726 +968,52 @@ function listingOffersStandalone(document: Document): boolean {
   return false;
 }
 
-/** Raw-text elements whose content the HTML tokenizer reads as one text node, never as markup. */
-const RAW_TEXT_ELEMENTS: ReadonlySet<string> = new Set([
-  'script',
-  'style',
-  'xmp',
-  'iframe',
-  'noembed',
-  'noframes',
-  'textarea',
-  'title',
-]);
-
 /**
- * Void elements: a start tag never stays open, so a matching end tag does not
- * close anything; HTML ignores it, except `</br>`, handled below as a `<br>`
- * start tag.
- */
-const VOID_ELEMENTS: ReadonlySet<string> = new Set([
-  'area',
-  'base',
-  'br',
-  'col',
-  'embed',
-  'hr',
-  'img',
-  'input',
-  'link',
-  'meta',
-  'param',
-  'source',
-  'track',
-  'wbr',
-]);
-
-/** Start tags that close an open p element in button scope (HTML "in body"). */
-const P_CLOSING_START_TAGS: ReadonlySet<string> = new Set([
-  'address',
-  'article',
-  'aside',
-  'blockquote',
-  'button',
-  'center',
-  'dd',
-  'details',
-  'dialog',
-  'dir',
-  'div',
-  'dl',
-  'dt',
-  'fieldset',
-  'figcaption',
-  'figure',
-  'footer',
-  'form',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'header',
-  'hgroup',
-  'hr',
-  'li',
-  'listing',
-  'main',
-  'menu',
-  'nav',
-  'ol',
-  'p',
-  'plaintext',
-  'pre',
-  'section',
-  'summary',
-  'table',
-  'ul',
-  'xmp',
-]);
-
-/** "Generate implied end tags" elements the tree builder auto-closes. */
-const IMPLIED_END_TAGS: ReadonlySet<string> = new Set([
-  'dd',
-  'dt',
-  'li',
-  'optgroup',
-  'option',
-  'p',
-  'rb',
-  'rp',
-  'rt',
-  'rtc',
-]);
-
-/** HTML formatting elements reconstructed when active but absent from the open stack. */
-const FORMATTING_ELEMENTS: ReadonlySet<string> = new Set([
-  'a',
-  'b',
-  'big',
-  'code',
-  'em',
-  'font',
-  'i',
-  'nobr',
-  's',
-  'small',
-  'strike',
-  'strong',
-  'tt',
-  'u',
-]);
-
-/** Elements that stop a button-scope search for an open p (HTML scoping boundaries). */
-const SCOPE_BOUNDARY_ELEMENTS: ReadonlySet<string> = new Set([
-  'applet',
-  'button',
-  'caption',
-  'html',
-  'marquee',
-  'object',
-  'table',
-  'td',
-  'th',
-]);
-
-/** Start tags that only exist inside a table; outside table context HTML ignores them. */
-const HTML_IGNORED_TABLE_ONLY_START_TAGS: ReadonlySet<string> = new Set([
-  'caption',
-  'col',
-  'colgroup',
-  'tbody',
-  'td',
-  'tfoot',
-  'th',
-  'thead',
-  'tr',
-]);
-
-/** SVG elements that are HTML integration points: their children parse as HTML. */
-const SVG_HTML_INTEGRATION_ELEMENTS: ReadonlySet<string> = new Set(['desc', 'foreignobject', 'title']);
-
-/** MathML text integration points: their children parse as HTML. */
-const MATHML_TEXT_INTEGRATION_ELEMENTS: ReadonlySet<string> = new Set(['mi', 'mn', 'mo', 'ms', 'mtext']);
-
-type ElementNamespace = 'html' | 'svg' | 'math';
-
-/** Whether a foreign element is an HTML/MathML integration point. */
-const isIntegrationPoint = (tagName: string, namespace: ElementNamespace): boolean =>
-  (namespace === 'svg' && SVG_HTML_INTEGRATION_ELEMENTS.has(tagName)) ||
-  (namespace === 'math' && (MATHML_TEXT_INTEGRATION_ELEMENTS.has(tagName) || tagName === 'annotation-xml'));
-
-/** HTML start tags that break out of SVG/MathML foreign content (HTML "in foreign content"). */
-const FOREIGN_BREAKOUT_START_TAGS: ReadonlySet<string> = new Set([
-  'b',
-  'big',
-  'blockquote',
-  'body',
-  'br',
-  'center',
-  'code',
-  'dd',
-  'div',
-  'dl',
-  'dt',
-  'em',
-  'embed',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'head',
-  'hr',
-  'i',
-  'img',
-  'li',
-  'listing',
-  'menu',
-  'meta',
-  'nobr',
-  'ol',
-  'p',
-  'pre',
-  'ruby',
-  's',
-  'small',
-  'span',
-  'strong',
-  'strike',
-  'sub',
-  'sup',
-  'table',
-  'tt',
-  'u',
-  'ul',
-  'var',
-]);
-
-/** Table-closure state for one open table, so implicit tbody/tr/colgroup nodes count. */
-interface TableContext {
-  tbody: boolean;
-  tr: boolean;
-  colgroup: boolean;
-}
-
-function isAsciiAlphaCode(code: number): boolean {
-  return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
-}
-
-/**
- * ASCII-only lowercase, never `String.prototype.toLowerCase`: `İ` (U+0130)
- * lowercases to two code units, which would shift every later index out of
- * line with the source text the scanner slices.
- */
-function asciiLower(value: string): string {
-  let lowered = '';
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    lowered += String.fromCharCode(code >= 0x41 && code <= 0x5a ? code + 0x20 : code);
-  }
-  return lowered;
-}
-
-function isHtmlWhitespaceCode(code: number): boolean {
-  return code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d || code === 0x20;
-}
-
-/** Whether `index` opens an HTML markup token (`<!`, `<?`, `</` or a start tag) rather than text. */
-function isHtmlMarkupStart(html: string, index: number): boolean {
-  if (html.charCodeAt(index) !== 0x3c) return false;
-  const next = html.charCodeAt(index + 1);
-  if (Number.isNaN(next)) return false;
-  return next === 0x21 || next === 0x3f || next === 0x2f || isAsciiAlphaCode(next);
-}
-
-/**
- * Bounded HTML node count used before jsdom builds a document: tokenizes the
- * source as the HTML tokenizer does (comments, declarations, start/end tags
- * with quoted attribute values, raw-text elements, text runs) and models the
- * nodes the tree builder creates or splits along the way — implicit p closure
- * and stray `</p>`/`</br>`, implicit table `tbody`/`tr`/`colgroup`, void end
- * tags, template content and foreign-content CDATA text — stopping the moment
- * the count passes `maxNodes`. Counts every element, text, comment and doctype
- * node, so a text- or comment-heavy page cannot pass the limit, and returns as
- * soon as the cap is crossed — jsdom never sees an over-limit body. Exported
- * so the spec can prove the pre-parse path itself, rather than only the exact
- * post-DOM walk, rejects an over-limit body.
+ * Run the same HTML tree builder as JSDOM with scripting disabled. Charge
+ * actual allocations, including implicit elements and template contents,
+ * before constructing the heavier DOM. Moving an existing node is free.
+ * parse5 merges adjacent text internally, so charge only a new child.
  */
 export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean {
-  const length = html.length;
-  let lowerHtml: string | null = null;
-  const lower = (): string => {
-    if (lowerHtml === null) lowerHtml = asciiLower(html);
-    return lowerHtml;
-  };
-  let nodes = 0;
-  let mode: 'before-html' | 'before-head' | 'in-document' = 'before-html';
-  let textAdjacent = false;
-  let sawHtml = false;
-  let sawHead = false;
-  let sawBody = false;
-  let formPointerSet = false;
-  const openTags: string[] = [];
-  const openTagCounts = new Map<string, number>();
-  const openNamespace: ElementNamespace[] = [];
-  const openIntegration: boolean[] = [];
-  const activeFormatting: string[] = [];
-  let formattingDirty = false;
-  const tableContexts: TableContext[] = [];
-  const currentNamespace = (): ElementNamespace =>
-    openNamespace.length === 0 ? 'html' : (openNamespace[openNamespace.length - 1] as ElementNamespace);
-  const currentIsIntegration = (): boolean =>
-    openIntegration.length > 0 && openIntegration[openIntegration.length - 1] === true;
-  const notePushedTag = (tag: string): void => {
-    openTagCounts.set(tag, (openTagCounts.get(tag) ?? 0) + 1);
-  };
-  const notePoppedTag = (tag: string): void => {
-    const count = openTagCounts.get(tag) ?? 0;
-    if (count <= 1) openTagCounts.delete(tag);
-    else openTagCounts.set(tag, count - 1);
-    if (FORMATTING_ELEMENTS.has(tag) && activeFormatting.length > 0) formattingDirty = true;
-  };
-  const popOpenTag = (): string | undefined => {
-    openIntegration.pop();
-    openNamespace.pop();
-    const tag = openTags.pop();
-    if (tag !== undefined) notePoppedTag(tag);
-    return tag;
-  };
-  const popOpenTags = (target: number): void => {
-    for (let index = openTags.length - 1; index >= target; index -= 1) {
-      notePoppedTag(openTags[index] as string);
-    }
-    openTags.length = target;
-    openNamespace.length = target;
-    openIntegration.length = target;
-  };
-  const pInButtonScope = (): number => {
-    for (let index = openTags.length - 1; index >= 0; index -= 1) {
-      const tag = openTags[index] as string;
-      if (tag === 'p') return index;
-      if (SCOPE_BOUNDARY_ELEMENTS.has(tag) || openIntegration[index] === true) return -1;
-    }
-    return -1;
-  };
-  const exceeded = (): boolean => {
-    nodes += 1;
-    return nodes > maxNodes;
-  };
-  // Reconstruct active formatting elements the tree builder still expects
-  // (e.g. after `</p>` closed a paragraph that contained an open `<b>`): only
-  // after stack changes that could displace active formatting, then each entry
-  // beyond the open stack's per-tag multiplicity is re-inserted once before
-  // the next text/start token. Counts are maintained on stack changes so the
-  // common token loop never rescans the open stack.
-  const reconstructFormatting = (): boolean => {
-    if (!formattingDirty || activeFormatting.length === 0) return false;
-    const used = new Map<string, number>();
-    let created = false;
-    for (const tag of activeFormatting) {
-      const available = openTagCounts.get(tag) ?? 0;
-      const usedCount = used.get(tag) ?? 0;
-      if (usedCount < available) {
-        used.set(tag, usedCount + 1);
-        continue;
-      }
-      if (exceeded()) return true;
-      openTags.push(tag);
-      openNamespace.push('html');
-      openIntegration.push(false);
-      notePushedTag(tag);
-      used.set(tag, usedCount + 1);
-      created = true;
-    }
-    formattingDirty = false;
-    if (created) textAdjacent = false;
-    return false;
-  };
-  let at = 0;
-  while (at < length) {
-    if (!isHtmlMarkupStart(html, at)) {
-      const textStart = at;
-      at += 1;
-      while (at < length && !isHtmlMarkupStart(html, at)) at += 1;
-      let whitespaceOnly = true;
-      for (let index = textStart; index < at; index += 1) {
-        if (!isHtmlWhitespaceCode(html.charCodeAt(index))) {
-          whitespaceOnly = false;
-          break;
-        }
-      }
-      // The HTML tree builder ignores whitespace before <html> and before <head>,
-      // and merges adjacent text tokens into one node; both only ever lower this
-      // tokenizer count, which is settled exactly by listingDomExceedsNodeLimit.
-      if (whitespaceOnly && (mode === 'before-html' || mode === 'before-head')) continue;
-      if (!whitespaceOnly) mode = 'in-document';
-      if (reconstructFormatting()) return true;
-      if (!textAdjacent) {
-        if (exceeded()) return true;
-        textAdjacent = true;
-      }
-      continue;
-    }
-    const next = html.charCodeAt(at + 1);
-    if (next === 0x21) {
-      if (currentNamespace() !== 'html' && asciiLower(html.slice(at, at + 9)) === '<![cdata[') {
-        // In SVG/MathML content `<![CDATA[…]]>` is a single text node, not a
-        // sequence of HTML elements.
-        const close = html.indexOf(']]>', at + 9);
-        const contentEnd = close === -1 ? length : close;
-        if (contentEnd > at + 9) {
-          textAdjacent = false;
-          if (exceeded()) return true;
-        }
-        at = close === -1 ? length : close + 3;
-        continue;
-      }
-      if (html.startsWith('<!--', at)) {
-        // `<!-->` and `<!--->` close an empty comment abruptly; otherwise the
-        // token runs to the first `-->` or `--!>` (or EOF).
-        const first = html.charCodeAt(at + 4);
-        if (first === 0x3e) {
-          at += 5;
-        } else if (first === 0x2d && html.charCodeAt(at + 5) === 0x3e) {
-          at += 6;
-        } else {
-          // Scan forward once to the first closing terminator (`-->` or
-          // `--!>`); searching the whole suffix twice per comment is quadratic.
-          let cursor = at + 4;
-          let end = length;
-          while (cursor < length) {
-            if (html.charCodeAt(cursor) === 0x2d && html.charCodeAt(cursor + 1) === 0x2d) {
-              if (html.charCodeAt(cursor + 2) === 0x3e) {
-                end = cursor + 3;
-                break;
-              }
-              if (html.charCodeAt(cursor + 2) === 0x21 && html.charCodeAt(cursor + 3) === 0x3e) {
-                end = cursor + 4;
-                break;
-              }
-            }
-            cursor += 1;
-          }
-          at = end;
-        }
-        textAdjacent = false;
-        if (exceeded()) return true;
-        continue;
-      }
-      // `<!…` other than a comment is a doctype or bogus comment; both close
-      // at the first `>`. A doctype citation with `>` inside quotes is the
-      // only case this ends early, and ending early only over-counts.
-      const gt = html.indexOf('>', at + 2);
-      at = gt === -1 ? length : gt + 1;
-      textAdjacent = false;
-      if (exceeded()) return true;
-      continue;
-    }
-    if (next === 0x3f) {
-      const gt = html.indexOf('>', at + 2);
-      at = gt === -1 ? length : gt + 1;
-      textAdjacent = false;
-      if (exceeded()) return true;
-      continue;
-    }
-    if (next === 0x2f) {
-      const afterSlash = html.charCodeAt(at + 2);
-      if (isAsciiAlphaCode(afterSlash)) {
-        let nameEnd = at + 2;
-        while (nameEnd < length) {
-          const code = html.charCodeAt(nameEnd);
-          if (isHtmlWhitespaceCode(code) || code === 0x2f || code === 0x3e) break;
-          nameEnd += 1;
-        }
-        const endTag = asciiLower(html.slice(at + 2, nameEnd));
-        if (
-          (endTag === 'p' || endTag === 'br') &&
-          currentNamespace() !== 'html' &&
-          !currentIsIntegration()
-        ) {
-          // In SVG/MathML content `</p>` and `</br>` pop the foreign stack and
-          // are then reprocessed with the HTML end-tag rules.
-          while (openTags.length > 0 && currentNamespace() !== 'html' && !currentIsIntegration()) {
-            popOpenTag();
-          }
-        }
-        if (endTag === 'form' && (currentNamespace() === 'html' || currentIsIntegration())) {
-          if (!openTags.includes('template')) {
-            while (openTags.length > 0 && IMPLIED_END_TAGS.has(openTags[openTags.length - 1] as string)) {
-              popOpenTag();
-            }
-            formPointerSet = false;
-            const formIndex = openTags.lastIndexOf('form');
-            if (formIndex !== -1) {
-              notePoppedTag(openTags[formIndex] as string);
-              openTags.splice(formIndex, 1);
-              openNamespace.splice(formIndex, 1);
-              openIntegration.splice(formIndex, 1);
-            }
-            textAdjacent = false;
-          }
-          const gt = html.indexOf('>', at + 3);
-          at = gt === -1 ? length : gt + 1;
-          continue;
-        }
-        if (endTag === 'p') {
-          const paragraph = pInButtonScope();
-          if (paragraph !== -1) {
-            popOpenTags(paragraph);
-            textAdjacent = false;
-          } else {
-            // `</p>` with no p in button scope inserts and closes an empty p.
-            textAdjacent = false;
-            if (exceeded()) return true;
-          }
-          const gt = html.indexOf('>', at + 3);
-          at = gt === -1 ? length : gt + 1;
-          continue;
-        }
-        const matched = endTag === 'br' ? -1 : openTags.lastIndexOf(endTag);
-        if (matched !== -1) {
-          popOpenTags(matched);
-          if (FORMATTING_ELEMENTS.has(endTag)) {
-            const activeIndex = activeFormatting.lastIndexOf(endTag);
-            if (activeIndex !== -1) activeFormatting.splice(activeIndex, 1);
-            if (activeFormatting.length === 0) formattingDirty = false;
-          }
-          // A closed element separates text tokens in the parent; closing
-          // body/html keeps the trailing whitespace merge HTML performs there.
-          if (endTag !== 'body' && endTag !== 'html') textAdjacent = false;
-        } else if (endTag === 'br') {
-          // `</br>` acts as a <br> start tag — it creates an element node.
-          textAdjacent = false;
-          if (exceeded()) return true;
-        } else if (FORMATTING_ELEMENTS.has(endTag)) {
-          // An end tag for an active formatting entry already popped from the
-          // open stack retires that entry; it must not be reconstructed later.
-          const activeIndex = activeFormatting.lastIndexOf(endTag);
-          if (activeIndex !== -1) activeFormatting.splice(activeIndex, 1);
-          if (activeFormatting.length === 0) formattingDirty = false;
-        }
-        if (tableContexts.length > 0) {
-          if (endTag === 'table') {
-            tableContexts.pop();
-          } else {
-            const context = tableContexts[tableContexts.length - 1] as TableContext;
-            if (endTag === 'tr') {
-              context.tr = false;
-            } else if (endTag === 'colgroup') {
-              context.colgroup = false;
-            } else if (endTag === 'tbody' || endTag === 'thead' || endTag === 'tfoot') {
-              context.tbody = false;
-              context.tr = false;
-            }
-          }
-        }
-        const gt = html.indexOf('>', at + 3);
-        at = gt === -1 ? length : gt + 1;
-        continue;
-      }
-      if (afterSlash === 0x3e) {
-        at += 3;
-        continue;
-      }
-      const gt = html.indexOf('>', at + 2);
-      at = gt === -1 ? length : gt + 1;
-      textAdjacent = false;
-      if (exceeded()) return true;
-      continue;
-    }
-
-    let cursor = at + 1;
-    const nameStart = cursor;
-    while (cursor < length) {
-      const code = html.charCodeAt(cursor);
-      if (isHtmlWhitespaceCode(code) || code === 0x2f || code === 0x3e) break;
-      cursor += 1;
-    }
-    const tagName = asciiLower(html.slice(nameStart, cursor));
-    let selfClosing = false;
-    let fontBreakoutAttr = false;
-    while (cursor < length) {
-      let code = html.charCodeAt(cursor);
-      if (isHtmlWhitespaceCode(code)) {
-        cursor += 1;
-        continue;
-      }
-      if (code === 0x3e) {
-        cursor += 1;
-        break;
-      }
-      if (code === 0x2f) {
-        if (html.charCodeAt(cursor + 1) === 0x3e) {
-          selfClosing = true;
-          cursor += 2;
-          break;
-        }
-        cursor += 1;
-        continue;
-      }
-      const attrStart = cursor;
-      while (cursor < length) {
-        code = html.charCodeAt(cursor);
-        if (isHtmlWhitespaceCode(code) || code === 0x3d || code === 0x3e || code === 0x2f) break;
-        cursor += 1;
-      }
-      if (tagName === 'font' && !fontBreakoutAttr) {
-        const attrName = asciiLower(html.slice(attrStart, cursor));
-        if (attrName === 'color' || attrName === 'face' || attrName === 'size') {
-          fontBreakoutAttr = true;
-        }
-      }
-      while (cursor < length && isHtmlWhitespaceCode(html.charCodeAt(cursor))) cursor += 1;
-      if (html.charCodeAt(cursor) === 0x3d) {
-        cursor += 1;
-        while (cursor < length && isHtmlWhitespaceCode(html.charCodeAt(cursor))) cursor += 1;
-        const quote = html.charCodeAt(cursor);
-        if (quote === 0x22 || quote === 0x27) {
-          cursor += 1;
-          while (cursor < length && html.charCodeAt(cursor) !== quote) cursor += 1;
-          if (cursor < length) cursor += 1;
-        } else {
-          while (cursor < length) {
-            const valueCode = html.charCodeAt(cursor);
-            if (isHtmlWhitespaceCode(valueCode) || valueCode === 0x3e) break;
-            cursor += 1;
-          }
-        }
-      }
-    }
-    at = cursor;
-    const preTokenNamespace = currentNamespace();
-    const inIntegration = currentIsIntegration();
-    const preHtmlContext = preTokenNamespace === 'html' || inIntegration;
-    if (preHtmlContext) {
-      if (tagName === 'form') {
-        if (formPointerSet) {
-          // A second <form> while the form pointer is set is ignored entirely.
-          continue;
-        }
-        formPointerSet = true;
-      }
-      if (tagName === 'html' && mode !== 'before-html') continue;
-      if (tagName === 'head' && (sawHead || mode === 'in-document')) continue;
-      if (tagName === 'body' && (sawBody || mode === 'in-document')) continue;
-      if (tableContexts.length === 0 && HTML_IGNORED_TABLE_ONLY_START_TAGS.has(tagName)) continue;
-    }
-    if (
-      preTokenNamespace !== 'html' &&
-      !inIntegration &&
-      (FOREIGN_BREAKOUT_START_TAGS.has(tagName) || (tagName === 'font' && fontBreakoutAttr))
-    ) {
-      while (openTags.length > 0 && currentNamespace() !== 'html' && !currentIsIntegration()) {
-        popOpenTag();
-      }
-      textAdjacent = false;
-    }
-    if ((preHtmlContext || currentNamespace() === 'html') && reconstructFormatting()) return true;
-    if (tagName === 'html') sawHtml = true;
-    else if (tagName === 'head') sawHead = true;
-    else if (tagName === 'body') sawBody = true;
-    if (mode === 'before-html') {
-      mode = tagName === 'html' ? 'before-head' : 'in-document';
-    } else if (mode === 'before-head' && tagName !== 'html') {
-      mode = 'in-document';
-    }
-    if (P_CLOSING_START_TAGS.has(tagName)) {
-      const paragraph = pInButtonScope();
-      if (paragraph !== -1) {
-        popOpenTags(paragraph);
-        textAdjacent = false;
-      }
-    }
-    if (tagName === 'table') {
-      tableContexts.push({ tbody: false, tr: false, colgroup: false });
-    } else if (tableContexts.length > 0) {
-      const context = tableContexts[tableContexts.length - 1] as TableContext;
-      if (tagName === 'tbody' || tagName === 'thead' || tagName === 'tfoot') {
-        context.tbody = true;
-        context.tr = false;
-      } else if (tagName === 'tr') {
-        if (!context.tbody) {
-          context.tbody = true;
-          if (exceeded()) return true;
-        }
-        context.tr = true;
-      } else if (tagName === 'td' || tagName === 'th') {
-        if (!context.tbody) {
-          context.tbody = true;
-          if (exceeded()) return true;
-        }
-        if (!context.tr) {
-          context.tr = true;
-          if (exceeded()) return true;
-        }
-      } else if (tagName === 'colgroup') {
-        context.colgroup = true;
-      } else if (tagName === 'col') {
-        if (!context.colgroup) {
-          context.colgroup = true;
-          if (exceeded()) return true;
-        }
-      }
-    }
-    const contextNamespace = currentNamespace();
-    const htmlContext = contextNamespace === 'html' || currentIsIntegration();
-    let createdNamespace: ElementNamespace;
-    if (!htmlContext) createdNamespace = contextNamespace;
-    else if (tagName === 'svg') createdNamespace = 'svg';
-    else if (tagName === 'math') createdNamespace = 'math';
-    else createdNamespace = 'html';
-    const selfClosed = selfClosing && createdNamespace !== 'html';
-    if (!VOID_ELEMENTS.has(tagName) && !selfClosed) {
-      openTags.push(tagName);
-      notePushedTag(tagName);
-      openNamespace.push(createdNamespace);
-      openIntegration.push(isIntegrationPoint(tagName, createdNamespace));
-      if (createdNamespace === 'html' && FORMATTING_ELEMENTS.has(tagName)) activeFormatting.push(tagName);
-    }
-    textAdjacent = false;
-    if (exceeded()) return true;
-
-    const rawTextEnabled = !selfClosed && createdNamespace === 'html';
-    if (tagName === 'plaintext' && rawTextEnabled) {
-      if (at < length && exceeded()) return true;
-      at = length;
-      continue;
-    }
-    if (RAW_TEXT_ELEMENTS.has(tagName) && rawTextEnabled) {
-      const needle = `</${tagName}`;
-      const lowerSource = lower();
-      let end = -1;
-      let searchFrom = at;
-      for (;;) {
-        const found = lowerSource.indexOf(needle, searchFrom);
-        if (found === -1) break;
-        const after = lowerSource.charCodeAt(found + needle.length);
-        if (Number.isNaN(after) || isHtmlWhitespaceCode(after) || after === 0x2f || after === 0x3e) {
-          end = found;
-          break;
-        }
-        searchFrom = found + 1;
-      }
-      const contentEnd = end === -1 ? length : end;
-      if (contentEnd > at && exceeded()) return true;
-      if (end === -1) {
-        at = length;
-      } else {
-        if (openTags[openTags.length - 1] === tagName) popOpenTag();
-        textAdjacent = false;
-        const gt = html.indexOf('>', end);
-        at = gt === -1 ? length : gt + 1;
-      }
-    }
+  let count = 0;
+  const limit = new Error('too-many-nodes');
+  function charge(): void {
+    count += 1;
+    if (count > maxNodes) throw limit;
   }
-  // The tree builder always supplies missing html/head/body elements.
-  if (!sawHtml && exceeded()) return true;
-  if (!sawHead && exceeded()) return true;
-  if (!sawBody && exceeded()) return true;
-  return false;
+
+  const treeAdapter: TreeAdapter<DefaultTreeAdapterMap> = {
+    ...defaultTreeAdapter,
+    createElement(...args) {
+      charge();
+      return defaultTreeAdapter.createElement(...args);
+    },
+    createCommentNode(data) {
+      charge();
+      return defaultTreeAdapter.createCommentNode(data);
+    },
+    setDocumentType(...args) {
+      charge();
+      defaultTreeAdapter.setDocumentType(...args);
+    },
+    insertText(parent, text) {
+      const before = parent.childNodes.length;
+      defaultTreeAdapter.insertText(parent, text);
+      if (parent.childNodes.length > before) charge();
+    },
+    insertTextBefore(parent, text, reference) {
+      const before = parent.childNodes.length;
+      defaultTreeAdapter.insertTextBefore(parent, text, reference);
+      if (parent.childNodes.length > before) charge();
+    },
+  };
+  try {
+    parse(html, { treeAdapter, scriptingEnabled: false });
+    return false;
+  } catch (error) {
+    if (error === limit) return true;
+    throw error;
+  }
 }
 
 /**
@@ -1834,6 +1051,18 @@ function listingDomExceedsNodeLimit(document: Document, maxNodes: number): boole
   return false;
 }
 
+/** Parse untrusted markup with resource loading and script execution disabled. */
+function boundedDocument(html: string, maxNodes: number, url?: string): GitHubSkillSourceResult<Document> {
+  try {
+    if (exceedsListingNodeLimit(html, maxNodes)) return failure('limit-exceeded', 'too-many-nodes');
+    const { document } = new JSDOM(html, { url }).window;
+    if (listingDomExceedsNodeLimit(document, maxNodes)) return failure('limit-exceeded', 'too-many-nodes');
+    return { ok: true, value: document };
+  } catch {
+    return failure('invalid-source', 'source-malformed');
+  }
+}
+
 /**
  * Parses one public skills-hub.ai listing page into what it declares. Pure:
  * no network. Reads only the documented markers of the live layout — the
@@ -1869,22 +1098,9 @@ export function parseSkillsHubListing(
   if (Buffer.byteLength(input.html, 'utf8') > merged.listingBytes) {
     return failure('limit-exceeded', 'response-too-large');
   }
-  if (exceedsListingNodeLimit(input.html, merged.maxListingNodes)) {
-    return failure('limit-exceeded', 'too-many-nodes');
-  }
-
-  let document: Document;
-  try {
-    // jsdom runs no scripts and loads no resources by default: the listing is
-    // untrusted HTML.
-    const dom = new JSDOM(input.html, { url: locator.value.listingUrl });
-    document = dom.window.document;
-  } catch {
-    return failure('invalid-source', 'source-malformed');
-  }
-  if (listingDomExceedsNodeLimit(document, merged.maxListingNodes)) {
-    return failure('limit-exceeded', 'too-many-nodes');
-  }
+  const page = boundedDocument(input.html, merged.maxListingNodes, locator.value.listingUrl);
+  if (!page.ok) return page;
+  const document = page.value;
 
   const recordResult = readSkillRecord(document, locator.value);
   if (!recordResult.ok) return recordResult;
@@ -1993,13 +1209,11 @@ function validateFetchedPackage(
   if (expected.skillName !== null && pkg.skill.metadata.name !== expected.skillName) {
     return failure('invalid-source', 'skill-name-mismatch');
   }
-  const declared = new Set<string>(expected.companionPaths);
-  for (const path of readManifestCompanionPaths(pkg.skill.body)) declared.add(path);
-  if (declared.size > 0) {
-    const present = new Set(pkg.manifest.files.map((file) => file.path));
-    for (const path of declared) {
-      if (!present.has(path)) return failure('invalid-source', 'missing-companions');
-    }
+  const declared = readManifestCompanionPaths(pkg.skill.body);
+  if (!declared.ok) return declared;
+  const present = new Set(pkg.manifest.files.map((file) => file.path));
+  for (const path of [...expected.companionPaths, ...declared.value]) {
+    if (!present.has(path)) return failure('invalid-source', 'missing-companions');
   }
   return null;
 }
@@ -2021,10 +1235,18 @@ export async function resolveSkillsHubChoice(
   if (!choice.candidates.some((candidate) => candidate.path === path)) {
     return failure('invalid-source', 'skill-not-found');
   }
-  const now = context?.now ?? Date.now;
-  const deadlineAt = now() + (context?.limits?.totalDeadlineMs ?? GITHUB_SKILL_LIMITS.totalDeadlineMs);
-  const budget: ResolveBudget = { now, remainingMs: () => deadlineAt - now() };
-  if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
+  return fetchPinnedSkill(choice, path, context, createResolveBudget(context));
+}
+
+type PinnedListing = Omit<SkillsHubChoices, 'status' | 'candidates'>;
+
+/** Automatic matches and explicit folder choices share one pinned fetch and final deadline check. */
+async function fetchPinnedSkill(
+  choice: PinnedListing,
+  path: string,
+  context: SkillsHubResolveContext | undefined,
+  budget: ResolveBudget,
+): Promise<GitHubSkillSourceResult<ResolvedSkillsHubSkill>> {
   const fetchContext = budgetedGitHubContext(context, budget);
   if (fetchContext === null) return failure('limit-exceeded', 'timeout');
   const fetched = await fetchGitHubSkill(
@@ -2038,13 +1260,10 @@ export async function resolveSkillsHubChoice(
   if (!fetched.ok) return fetched;
   if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
   const pkg = fetched.value;
-  const mismatch = validateFetchedPackage(pkg, {
-    skillName: choice.skillName,
-    companionPaths: choice.companionPaths,
-  });
-  if (mismatch !== null) return mismatch;
-  if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
+  const mismatch = validateFetchedPackage(pkg, choice);
   const nowMs = budget.now();
+  if (budget.remainingMs(nowMs) <= 0) return failure('limit-exceeded', 'timeout');
+  if (mismatch !== null) return mismatch;
   return {
     ok: true,
     value: {
@@ -2111,81 +1330,28 @@ async function resolveFromGitHub(
   if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
   const found = discovery.value;
 
-  let selectedPath: string;
-  if (sourceLocator.value.path !== null) {
-    if (found.candidates.length !== 1) return failure('invalid-source', 'skill-not-found');
-    selectedPath = (found.candidates[0] as GitHubSkillCandidate).path;
-  } else {
-    const wanted = listing.skillName ?? locator.slug;
-    const matches = found.candidates.filter((candidate) => candidate.name === wanted);
-    if (matches.length === 0) return failure('invalid-source', 'skill-not-found');
-    if (matches.length > 1) {
-      matches.sort((a, b) => compareUtf8(a.path, b.path));
-      return {
-        ok: true,
-        value: {
-          status: 'choices',
-          slug: locator.slug,
-          listingUrl: locator.listingUrl,
-          advertisedVersion: listing.advertisedVersion,
-          repository: found.repository,
-          requestedRef: found.requestedRef,
-          ref: found.ref,
-          sha: found.sha,
-          skillName: listing.skillName,
-          companionPaths: listing.companionPaths,
-          candidates: matches,
-        },
-      };
-    }
-    selectedPath = (matches[0] as GitHubSkillCandidate).path;
-  }
-
-  const fetchContext = budgetedGitHubContext(context, budget);
-  if (fetchContext === null) return failure('limit-exceeded', 'timeout');
-  const fetched = await fetchGitHubSkill(
-    {
-      repository: `${found.repository.owner}/${found.repository.repo}`,
-      sha: found.sha,
-      path: selectedPath,
-    },
-    fetchContext,
-  );
-  if (!fetched.ok) return fetched;
-  if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
-  const pkg = fetched.value;
-  const mismatch = validateFetchedPackage(pkg, {
+  const pinned: PinnedListing = {
+    ...locator,
+    advertisedVersion: listing.advertisedVersion,
+    repository: found.repository,
+    requestedRef: found.requestedRef,
+    ref: found.ref,
+    sha: found.sha,
     skillName: listing.skillName,
     companionPaths: listing.companionPaths,
-  });
-  if (mismatch !== null) return mismatch;
-  const nowMs = budget.now();
-  return {
-    ok: true,
-    value: {
-      status: 'resolved',
-      slug: locator.slug,
-      listingUrl: locator.listingUrl,
-      advertisedVersion: listing.advertisedVersion,
-      repository: pkg.repository,
-      requestedRef: found.requestedRef,
-      ref: found.ref,
-      sha: found.sha,
-      path: pkg.path,
-      name: pkg.skill.metadata.name,
-      entries: pkg.entries,
-      manifest: pkg.manifest,
-      digest: pkg.digest,
-      skill: pkg.skill,
-      provenance: {
-        source: 'skills-hub',
-        locator: locator.listingUrl,
-        revision: found.sha,
-        root: pkg.path,
-        fetchedAt: new Date(nowMs).toISOString(),
-      },
-    },
   };
+  let matches = found.candidates;
+  if (sourceLocator.value.path === null) {
+    const wanted = listing.skillName ?? locator.slug;
+    matches = matches.filter((candidate) => candidate.name === wanted);
+  }
+  if (matches.length === 0) return failure('invalid-source', 'skill-not-found');
+  if (matches.length > 1) {
+    if (sourceLocator.value.path !== null) return failure('invalid-source', 'skill-not-found');
+    matches.sort((a, b) => compareUtf8(a.path, b.path));
+    return { ok: true, value: { status: 'choices', ...pinned, candidates: matches } };
+  }
+  return fetchPinnedSkill(pinned, matches[0].path, context, budget);
 }
 
 /**
@@ -2230,9 +1396,7 @@ export async function resolveSkillsHubSkill(
   const locator = locatorResult.value;
 
   const limits: SkillsHubListingLimits = { ...SKILLS_HUB_LISTING_LIMITS, ...context?.listingLimits };
-  const now = context?.now ?? Date.now;
-  const deadlineAt = now() + (context?.limits?.totalDeadlineMs ?? GITHUB_SKILL_LIMITS.totalDeadlineMs);
-  const budget: ResolveBudget = { now, remainingMs: () => deadlineAt - now() };
+  const budget = createResolveBudget(context);
   const client = createSkillsHubClient(context, limits, budget.remainingMs);
   const html = await client.getText(locator.listingUrl, {
     notFound: 'listing-not-found',
@@ -2263,9 +1427,10 @@ export async function resolveSkillsHubSkill(
   if (listing.value.skillName !== null && parsed.manifest.metadata.name !== listing.value.skillName) {
     return failure('invalid-source', 'skill-name-mismatch');
   }
-  if (readManifestCompanionPaths(parsed.manifest.body).length > 0) {
-    return failure('invalid-source', 'missing-companions');
-  }
+  const declared = readManifestCompanionPaths(parsed.manifest.body);
+  if (budget.remainingMs() <= 0) return failure('limit-exceeded', 'timeout');
+  if (!declared.ok) return declared;
+  if (declared.value.length > 0) return failure('invalid-source', 'missing-companions');
   return {
     ok: true,
     value: {

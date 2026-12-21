@@ -77,6 +77,10 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Skills Hub imports check files named in commands and embedded HTML, skip
+  generated output files and enforce the same deadline after automatic or
+  manual folder selection. (#1911, #1962)
+
 - Assistant chat now distinguishes the current call’s estimate from the last
   completed call. The meter keeps the estimate label when the provider omits
   usage and shows the saved count again as soon as you press Stop. (#1873)

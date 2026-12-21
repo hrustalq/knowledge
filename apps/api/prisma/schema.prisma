@@ -5961,6 +5961,7 @@ model SkillImportJob {
 
   @@index([installationId, status])
   @@index([status, expiresAt])
+  @@index([status, errorCode, stagingRecheckAfter, id])
   @@map("skill_import_jobs")
 }
 

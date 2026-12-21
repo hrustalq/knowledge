@@ -32,6 +32,21 @@ export const SKILL_STAGING_SWEEP_INTERVAL_MS = 60_000;
 export const SKILL_STAGING_RECHECK_DELAY_MS = SKILL_STAGING_SWEEP_INTERVAL_MS;
 
 /**
+ * Maximum due late-write rechecks one pass claims and purges. A bounded,
+ * ordered batch keeps recurring maintenance from occupying a sweep tick or
+ * issuing unbounded serial storage calls; the next pass continues the rest.
+ */
+export const SKILL_STAGING_RECHECK_BATCH_SIZE = 100;
+
+/**
+ * Recoverable lease for one claimed recheck, one sweep tick. A claim advances
+ * `stagingRecheckAfter` to this deadline before calling storage, so another
+ * instance skips the row; a crash leaves it due again after the lease and a
+ * failed purge releases it back to its original due time immediately.
+ */
+export const SKILL_STAGING_RECHECK_LEASE_MS = SKILL_STAGING_SWEEP_INTERVAL_MS;
+
+/**
  * Follow-up recheck delays indexed by the incremented `stagingRecheckCount`
  * (1-based): three more one-minute follow-ups after the first delayed pass,
  * then 5 m, 15 m, 1 h, 6 h and a daily cadence forever. Advancing the marker
@@ -65,6 +80,12 @@ function nextStagingRecheckDelay(completedRechecks: number): number {
 
 const SCANNED_STATUSES = ['pending-upload', 'staged'] as const;
 
+/** Per-pass outcomes: newly expired/finished jobs and routine late-write rechecks stay separate. */
+interface StagingSweepPass {
+  expired: number;
+  rechecked: number;
+}
+
 /** Durable marker for a claimed job whose staging purge has not completed yet. */
 export const SKILL_STAGING_CLEANUP_PENDING = 'staging-purge-pending';
 
@@ -94,18 +115,44 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
   /** One ticked pass, serialised by the ticker's in-flight flag. */
   async sweep(): Promise<void> {
     return this.ticker.exclusive(async () => {
-      const expired = await this.runOnce();
+      const { expired, rechecked } = await this.runPass();
       if (expired > 0) this.logger.log(`expired ${expired} abandoned skill staging upload${expired === 1 ? '' : 's'}`);
+      if (rechecked > 0) {
+        this.logger.log(
+          `rechecked ${rechecked} expired skill staging prefix${rechecked === 1 ? '' : 'es'} for late uploads`,
+        );
+      }
     });
+  }
+
+  /**
+   * Run one pass and return only freshly expired/finished jobs, keeping
+   * routine rechecks out of the upsert log count. Tests and callers that only
+   * need the cancellation count use this; {@link runPass} returns both counts.
+   */
+  async runOnce(now?: Date): Promise<number> {
+    return (await this.runPass(now)).expired;
   }
 
   /**
    * Expire every `skill_import_jobs` row that is still `pending-upload` or
    * `staged` and whose `expiresAt` is strictly before the sweep clock (the
    * explicit `now`, or the pass start in production), finish any cleanup left
-   * pending by an interrupted pass, re-purge every workspace staging prefix
-   * whose durable late-write recheck is due, and return how many rows this
-   * pass cancelled or finished cleaning up.
+   * pending by an interrupted pass, re-purge a bounded, ordered batch of
+   * workspace staging prefixes whose recurring late-write recheck is due, and
+   * return the newly expired/finished count separately from routine rechecks.
+   *
+   * Late-write rechecks are claimed in one atomic `updateManyAndReturn` with a
+   * recoverable lease (one sweep tick) before any storage call: concurrent
+   * API instances see the leased marker and cannot purge the same prefix, and
+   * a crashed claim becomes due again once its lease expires. The batch is
+   * ordered by `(stagingRecheckAfter, id)`, limited to
+   * {@link SKILL_STAGING_RECHECK_BATCH_SIZE}, and backed by
+   * `skill_import_jobs_status_error_code_staging_recheck_after_id_idx`; later
+   * passes pick up the rest. A failed purge releases the lease back to the
+   * original due time, keeps that row eligible, continues the other rows, and
+   * is reported (alone, or with other failures in an `AggregateError`) only
+   * after the whole pass has run.
    *
    * The `findMany` is only a snapshot: an upload can move on (for example
    * `pending-upload` → `staged` with a renewed future expiry) before its turn.
@@ -141,7 +188,7 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
    * prefix and are never referenced by a version row. Jobs are never deleted,
    * and no version or installation row is read, updated or removed.
    */
-  async runOnce(now?: Date): Promise<number> {
+  private async runPass(now?: Date): Promise<StagingSweepPass> {
     const passAt = now ?? new Date();
     // The explicit clock is for deterministic callers/tests; production
     // samples the real completion time after each purge so the delay is
@@ -159,7 +206,10 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    let cancelled = 0;
+    let expired = 0;
+    let rechecked = 0;
+    const failures: unknown[] = [];
+    const failedDue = new Set<string>();
     for (const job of due) {
       const purgeNeeded = job.workspaceId !== null;
       const claim = await this.prisma.skillImportJob.updateMany({
@@ -169,8 +219,17 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
           : { status: 'cancelled', errorCode: SKILL_STAGING_EXPIRED },
       });
       if (claim.count === 0) continue;
-      if (purgeNeeded) await this.finishClaimed(job, completedAt);
-      cancelled += claim.count;
+      expired += claim.count;
+      if (purgeNeeded) {
+        try {
+          await this.finishClaimed(job, completedAt);
+        } catch (error) {
+          // The claim stays pending and eligible next pass; keep processing
+          // unrelated rows and report the failure at the end of the pass.
+          failedDue.add(job.id);
+          failures.push(error);
+        }
+      }
     }
 
     // Retry claims whose purge was interrupted (crash, lost update
@@ -180,43 +239,93 @@ export class SkillStagingSweeper implements OnModuleInit, OnModuleDestroy {
       select: { id: true, workspaceId: true },
     });
     for (const job of pending) {
-      cancelled += await this.finishClaimed(job, completedAt);
+      // A job whose first purge failed earlier in this pass waits for the next
+      // pass instead of being retried immediately after its failure.
+      if (failedDue.has(job.id)) continue;
+      try {
+        expired += await this.finishClaimed(job, completedAt);
+      } catch (error) {
+        failures.push(error);
+      }
     }
 
     // Recurring delayed rechecks for workspace prefixes: an upload started
-    // before its URL expired can finish after one or more purges. Purge again
-    // and advance the marker (never clear it) on the backoff schedule, so late
-    // writes however delayed are eventually removed while version prefixes
-    // stay untouched.
-    const recheck = await this.prisma.skillImportJob.findMany({
+    // before its URL expired can finish after one or more purges. Fetch an
+    // ordered, bounded batch, claim its rows with a recoverable lease before
+    // touching storage (so concurrent instances cannot purge the same prefix),
+    // then purge and advance each marker without clearing it.
+    const candidates = await this.prisma.skillImportJob.findMany({
       where: {
         status: 'cancelled',
         errorCode: SKILL_STAGING_EXPIRED,
+        workspaceId: { not: null },
         stagingRecheckAfter: { not: null, lte: passAt },
       },
-      select: { id: true, workspaceId: true, stagingRecheckCount: true },
+      select: { id: true, stagingRecheckAfter: true },
+      orderBy: [{ stagingRecheckAfter: 'asc' }, { id: 'asc' }],
+      take: SKILL_STAGING_RECHECK_BATCH_SIZE,
     });
-    for (const job of recheck) {
-      if (job.workspaceId !== null) {
-        await this.storage.purgePrefix(`${skillStagingPrefix(job.workspaceId, job.id)}/`);
-      }
-      const completedRechecks = job.stagingRecheckCount + 1;
-      const done = await this.prisma.skillImportJob.updateMany({
+    if (candidates.length > 0) {
+      const order = new Map(candidates.map((candidate, index) => [candidate.id, index]));
+      const originalDue = new Map(candidates.map((candidate) => [candidate.id, candidate.stagingRecheckAfter]));
+      const leaseUntil = new Date(completedAt().getTime() + SKILL_STAGING_RECHECK_LEASE_MS);
+      const claimed = await this.prisma.skillImportJob.updateManyAndReturn({
         where: {
-          id: job.id,
+          id: { in: candidates.map((candidate) => candidate.id) },
           status: 'cancelled',
           errorCode: SKILL_STAGING_EXPIRED,
-          stagingRecheckCount: job.stagingRecheckCount,
+          workspaceId: { not: null },
           stagingRecheckAfter: { not: null, lte: passAt },
         },
-        data: {
-          stagingRecheckAfter: new Date(completedAt().getTime() + nextStagingRecheckDelay(completedRechecks)),
-          stagingRecheckCount: completedRechecks,
-        },
+        data: { stagingRecheckAfter: leaseUntil },
+        select: { id: true, workspaceId: true, stagingRecheckCount: true },
       });
-      cancelled += done.count;
+      claimed.sort((left, right) => (order.get(left.id) ?? 0) - (order.get(right.id) ?? 0));
+      for (const job of claimed) {
+        if (job.workspaceId === null) continue;
+        try {
+          await this.storage.purgePrefix(`${skillStagingPrefix(job.workspaceId, job.id)}/`);
+        } catch (error) {
+          failures.push(error);
+          // Release the lease back to its original due time so the next pass
+          // retries this row instead of waiting out the lease; other rows in
+          // this batch were still processed.
+          try {
+            await this.prisma.skillImportJob.updateMany({
+              where: {
+                id: job.id,
+                status: 'cancelled',
+                errorCode: SKILL_STAGING_EXPIRED,
+                stagingRecheckCount: job.stagingRecheckCount,
+                stagingRecheckAfter: leaseUntil,
+              },
+              data: { stagingRecheckAfter: originalDue.get(job.id) ?? passAt },
+            });
+          } catch (releaseError) {
+            failures.push(releaseError);
+          }
+          continue;
+        }
+        const completedRechecks = job.stagingRecheckCount + 1;
+        const done = await this.prisma.skillImportJob.updateMany({
+          where: {
+            id: job.id,
+            status: 'cancelled',
+            errorCode: SKILL_STAGING_EXPIRED,
+            stagingRecheckCount: job.stagingRecheckCount,
+            stagingRecheckAfter: leaseUntil,
+          },
+          data: {
+            stagingRecheckAfter: new Date(completedAt().getTime() + nextStagingRecheckDelay(completedRechecks)),
+            stagingRecheckCount: completedRechecks,
+          },
+        });
+        rechecked += done.count;
+      }
     }
-    return cancelled;
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, `skill staging sweep failed for ${failures.length} rows`);
+    return { expired, rechecked };
   }
 
   /**

@@ -421,6 +421,8 @@ describe('manual skill imports (e2e, #1908)', () => {
     status?: 'pending-upload' | 'staged' | 'cancelled';
     expiresAt: Date;
     errorCode?: string | null;
+    stagingRecheckAfter?: Date | null;
+    stagingRecheckCount?: number;
   }): Promise<string> {
     const id = overrides.id ?? randomUUID();
     const scopedWorkspaceId = overrides.workspaceId === undefined ? workspaceId : overrides.workspaceId;
@@ -438,7 +440,8 @@ describe('manual skill imports (e2e, #1908)', () => {
         sourceRevision: null,
         status: overrides.status ?? 'pending-upload',
         errorCode: overrides.errorCode ?? null,
-        stagingRecheckAfter: null,
+        stagingRecheckAfter: overrides.stagingRecheckAfter ?? null,
+        stagingRecheckCount: overrides.stagingRecheckCount ?? 0,
         createdBy: admin.id,
         expiresAt: overrides.expiresAt,
       },
@@ -1272,7 +1275,7 @@ describe('manual skill imports (e2e, #1908)', () => {
       await storage.putObjectBytesVersioned(stagingKey, new TextEncoder().encode('late bytes'), 'text/markdown');
       expect(storage.keys()).toContain(stagingKey);
       const recheckAt = new Date(now.getTime() + SKILL_STAGING_RECHECK_DELAY_MS);
-      expect(await sweeper.runOnce(recheckAt)).toBe(1);
+      expect(await sweeper.runOnce(recheckAt)).toBe(0);
       expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
         status: 'cancelled',
         errorCode: 'staging-expired',
@@ -1288,7 +1291,7 @@ describe('manual skill imports (e2e, #1908)', () => {
       await storage.putObjectBytesVersioned(stagingKey, new TextEncoder().encode('later bytes'), 'text/markdown');
       expect(storage.keys()).toContain(stagingKey);
       const afterDelayed = new Date(recheckAt.getTime() + SKILL_STAGING_RECHECK_DELAY_MS);
-      expect(await sweeper.runOnce(afterDelayed)).toBe(1);
+      expect(await sweeper.runOnce(afterDelayed)).toBe(0);
       expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
         status: 'cancelled',
         errorCode: 'staging-expired',
@@ -1299,6 +1302,100 @@ describe('manual skill imports (e2e, #1908)', () => {
       expect(storage.keys().filter((key) => key.includes('/versions/'))).toEqual(versionKeysBefore);
     } finally {
       await prisma.skillImportJob.deleteMany({ where: { id: canaryId } });
+    }
+  });
+
+  it('continues other recheck prefixes when one purge fails and retries it next pass', async () => {
+    await resetSweepSchema();
+    const due = new Date('2026-12-21T12:00:00.000Z');
+    const failingId = randomUUID();
+    const healthyId = randomUUID();
+    const failingPrefix = skillStagingPrefix(workspaceId, failingId);
+    const healthyPrefix = skillStagingPrefix(workspaceId, healthyId);
+    const failingKey = skillObjectKey(failingPrefix, 'SKILL.md');
+    const healthyKey = skillObjectKey(healthyPrefix, 'SKILL.md');
+    await seedSweepJob({
+      id: failingId,
+      workspaceId,
+      status: 'cancelled',
+      errorCode: 'staging-expired',
+      expiresAt: new Date(due.getTime() - 60_000),
+      stagingRecheckAfter: new Date(due.getTime() - 1_000),
+      stagingRecheckCount: 0,
+    });
+    await seedSweepJob({
+      id: healthyId,
+      workspaceId,
+      status: 'cancelled',
+      errorCode: 'staging-expired',
+      expiresAt: new Date(due.getTime() - 60_000),
+      stagingRecheckAfter: due,
+      stagingRecheckCount: 0,
+    });
+    await storage.putObjectBytesVersioned(failingKey, new TextEncoder().encode('failing'), 'text/markdown');
+    await storage.putObjectBytesVersioned(healthyKey, new TextEncoder().encode('healthy'), 'text/markdown');
+    const purgesBefore = storage.purges.length;
+    const originalPurge = storage.purgePrefix.bind(storage);
+    let failOnce = true;
+    storage.purgePrefix = async (prefix) => {
+      if (failOnce && prefix === `${failingPrefix}/`) {
+        failOnce = false;
+        throw new Error('first prefix failed');
+      }
+      return originalPurge(prefix);
+    };
+    try {
+      const sweeper = isolatedSweeper();
+      await expect(sweeper.runOnce(due)).rejects.toThrow('first prefix failed');
+      expect(storage.keys()).not.toContain(healthyKey);
+      expect(storage.keys()).toContain(failingKey);
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: healthyId } })).toMatchObject({
+        stagingRecheckCount: 1,
+      });
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: failingId } })).toMatchObject({
+        stagingRecheckAfter: new Date(due.getTime() - 1_000),
+        stagingRecheckCount: 0,
+      });
+
+      expect(await sweeper.runOnce(due)).toBe(0);
+      expect(storage.keys()).not.toContain(failingKey);
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: failingId } })).toMatchObject({
+        stagingRecheckCount: 1,
+      });
+      expect(storage.purges.slice(purgesBefore)).toEqual([`${healthyPrefix}/`, `${failingPrefix}/`]);
+    } finally {
+      storage.purgePrefix = originalPurge;
+    }
+  });
+
+  it('leases due recheck rows so concurrent sweepers purge each prefix once', async () => {
+    await resetSweepSchema();
+    const due = new Date('2026-12-21T12:00:00.000Z');
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    for (const [index, id] of ids.entries()) {
+      await seedSweepJob({
+        id,
+        workspaceId,
+        status: 'cancelled',
+        errorCode: 'staging-expired',
+        expiresAt: new Date(due.getTime() - 60_000),
+        stagingRecheckAfter: new Date(due.getTime() - 3_000 + index * 1_000),
+        stagingRecheckCount: 0,
+      });
+      await storage.putObjectBytesVersioned(
+        skillObjectKey(skillStagingPrefix(workspaceId, id), 'SKILL.md'),
+        new TextEncoder().encode(`late-${index}`),
+        'text/markdown',
+      );
+    }
+    const purgesBefore = storage.purges.length;
+    await Promise.all([isolatedSweeper().runOnce(due), isolatedSweeper().runOnce(due)]);
+    const expected = ids.map((id) => `${skillStagingPrefix(workspaceId, id)}/`).sort();
+    expect(storage.purges.slice(purgesBefore).sort()).toEqual(expected);
+    for (const id of ids) {
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        stagingRecheckCount: 1,
+      });
     }
   });
 });

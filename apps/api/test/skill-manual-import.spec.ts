@@ -22,7 +22,9 @@ import type { SkillPolicyService } from '../src/skill-packages/skill-policy.serv
 import {
   SKILL_STAGING_CLEANUP_PENDING,
   SKILL_STAGING_EXPIRED,
+  SKILL_STAGING_RECHECK_BATCH_SIZE,
   SKILL_STAGING_RECHECK_DELAY_MS,
+  SKILL_STAGING_RECHECK_LEASE_MS,
   SkillStagingSweeper,
 } from '../src/skill-packages/skill-staging.sweeper.js';
 import type { SkillStorageService } from '../src/skill-packages/skill-storage.service.js';
@@ -280,14 +282,38 @@ class FakePrisma {
     },
     findMany: async ({
       where,
+      orderBy,
+      take,
     }: {
       where?: Record<string, unknown>;
       select?: Record<string, unknown>;
+      orderBy?: Array<Record<string, 'asc' | 'desc'>> | Record<string, 'asc' | 'desc'>;
+      take?: number;
     } = {}): Promise<JobRow[]> => {
-      const rows: JobRow[] = [];
+      let rows: JobRow[] = [];
       for (const row of this.jobs.values()) {
         if (matchesWhere(row as unknown as Record<string, unknown>, where)) rows.push({ ...row });
       }
+      if (orderBy !== undefined) {
+        const terms = Array.isArray(orderBy) ? orderBy : [orderBy];
+        rows = rows.sort((left, right) => {
+          for (const term of terms) {
+            const [field, direction] = Object.entries(term)[0]!;
+            const a = left[field as keyof JobRow];
+            const b = right[field as keyof JobRow];
+            if (a === b) continue;
+            const aValue = a instanceof Date ? a.getTime() : a;
+            const bValue = b instanceof Date ? b.getTime() : b;
+            if (aValue === bValue) continue;
+            if (aValue === null || aValue === undefined) return -1;
+            if (bValue === null || bValue === undefined) return 1;
+            const order = aValue < bValue ? -1 : 1;
+            return direction === 'desc' ? -order : order;
+          }
+          return 0;
+        });
+      }
+      if (take !== undefined) rows = rows.slice(0, take);
       return rows;
     },
     update: async ({ where, data }: { where: { id: string }; data: Partial<JobRow> }): Promise<JobRow> => {
@@ -322,6 +348,34 @@ class FakePrisma {
         count += 1;
       }
       return { count };
+    },
+    updateManyAndReturn: async ({
+      where,
+      data,
+      select,
+    }: {
+      where: Record<string, unknown>;
+      data: Partial<JobRow>;
+      select?: Partial<Record<keyof JobRow, boolean>>;
+    }): Promise<Array<Partial<JobRow>>> => {
+      this.calls.jobUpdateMany += 1;
+      const updated: Array<Partial<JobRow>> = [];
+      for (const row of this.jobs.values()) {
+        if (!matchesWhere(row as unknown as Record<string, unknown>, where)) continue;
+        Object.assign(row, data, { updatedAt: new Date() });
+        if (select === undefined) {
+          updated.push({ ...row });
+        } else {
+          const projected: Partial<JobRow> = {};
+          for (const [field, include] of Object.entries(select)) {
+            if (include === true) {
+              (projected as Record<string, unknown>)[field] = row[field as keyof JobRow];
+            }
+          }
+          updated.push(projected);
+        }
+      }
+      return updated;
     },
   };
 
@@ -803,6 +857,18 @@ function seedJob(db: FakePrisma, overrides: Partial<JobRow> = {}): JobRow {
   };
   db.jobs.set(row.id, row);
   return row;
+}
+
+/** A cancelled job whose recurring late-write recheck is due at `due`. */
+function seedRecheckJob(db: FakePrisma, due: Date, overrides: Partial<JobRow> = {}): JobRow {
+  return seedJob(db, {
+    status: 'cancelled',
+    errorCode: SKILL_STAGING_EXPIRED,
+    stagingRecheckAfter: due,
+    stagingRecheckCount: 0,
+    expiresAt: new Date(due.getTime() - 60_000),
+    ...overrides,
+  });
 }
 
 /** Stage the two-file package's bytes under a job's staging prefix (either all or a named subset). */
@@ -1829,7 +1895,7 @@ describe('reserveManualImport', () => {
     bucket.purges.length = 0;
 
     const later = new Date(now.getTime() + SKILL_STAGING_RECHECK_DELAY_MS);
-    expect(await sweeper.runOnce(later)).toBe(1);
+    expect(await sweeper.runOnce(later)).toBe(0);
     expect(db.jobs.get(job.id)).toMatchObject({
       status: 'cancelled',
       errorCode: SKILL_STAGING_EXPIRED,
@@ -1844,7 +1910,7 @@ describe('reserveManualImport', () => {
     await bucket.putObjectBytesVersioned(stagingKey, SKILL_MD, 'text/markdown');
     expect(bucket.keys()).toContain(stagingKey);
     const afterDelayed = new Date(later.getTime() + SKILL_STAGING_RECHECK_DELAY_MS);
-    expect(await sweeper.runOnce(afterDelayed)).toBe(1);
+    expect(await sweeper.runOnce(afterDelayed)).toBe(0);
     expect(db.jobs.get(job.id)).toMatchObject({
       status: 'cancelled',
       errorCode: SKILL_STAGING_EXPIRED,
@@ -1883,6 +1949,169 @@ describe('reserveManualImport', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('continues other rechecks when one purge fails and retries the failed prefix next pass', async () => {
+    const { db, bucket } = rig();
+    const due = new Date('2026-12-21T12:00:00.000Z');
+    const failing = seedRecheckJob(db, new Date(due.getTime() - 1_000));
+    const healthy = seedRecheckJob(db, due);
+    const failingKey = skillObjectKey(skillStagingPrefix(WORKSPACE, failing.id), 'SKILL.md');
+    const healthyKey = skillObjectKey(skillStagingPrefix(WORKSPACE, healthy.id), 'SKILL.md');
+    await bucket.putObjectBytesVersioned(failingKey, SKILL_MD, 'text/markdown');
+    await bucket.putObjectBytesVersioned(healthyKey, SKILL_MD, 'text/markdown');
+    const originalPurge = bucket.purgePrefix.bind(bucket);
+    let failOnce = true;
+    bucket.purgePrefix = async (prefix) => {
+      if (failOnce && prefix === `${skillStagingPrefix(WORKSPACE, failing.id)}/`) {
+        failOnce = false;
+        throw new Error('first prefix failed');
+      }
+      return originalPurge(prefix);
+    };
+    const sweeper = new SkillStagingSweeper(
+      db as unknown as PrismaService,
+      bucket as unknown as StorageService,
+      silentLogger,
+    );
+
+    await expect(sweeper.runOnce(due)).rejects.toThrow('first prefix failed');
+    expect(bucket.keys()).not.toContain(healthyKey);
+    expect(db.jobs.get(healthy.id)).toMatchObject({ stagingRecheckCount: 1 });
+    expect(bucket.keys()).toContain(failingKey);
+    expect(db.jobs.get(failing.id)).toMatchObject({
+      stagingRecheckAfter: new Date(due.getTime() - 1_000),
+      stagingRecheckCount: 0,
+    });
+
+    await expect(sweeper.runOnce(due)).resolves.toBe(0);
+    expect(bucket.keys()).not.toContain(failingKey);
+    expect(db.jobs.get(failing.id)).toMatchObject({ stagingRecheckCount: 1 });
+  });
+
+  it('leases due rechecks before storage so concurrent sweeps purge each prefix once', async () => {
+    const { db, bucket } = rig();
+    const due = new Date('2026-12-21T12:00:00.000Z');
+    const jobs = Array.from({ length: 4 }, (_, index) =>
+      seedRecheckJob(db, new Date(due.getTime() - 4_000 + index * 1_000)),
+    );
+    for (const job of jobs) {
+      await bucket.putObjectBytesVersioned(
+        skillObjectKey(skillStagingPrefix(WORKSPACE, job.id), 'SKILL.md'),
+        SKILL_MD,
+        'text/markdown',
+      );
+    }
+    bucket.purges.length = 0;
+    const observed: Array<{ lease: Date | null; count: number }> = [];
+    const originalPurge = bucket.purgePrefix.bind(bucket);
+    bucket.purgePrefix = async (prefix) => {
+      const job = jobs.find((candidate) => prefix === `${skillStagingPrefix(WORKSPACE, candidate.id)}/`);
+      if (job !== undefined) {
+        const row = db.jobs.get(job.id)!;
+        observed.push({ lease: row.stagingRecheckAfter, count: row.stagingRecheckCount });
+      }
+      return originalPurge(prefix);
+    };
+    const left = new SkillStagingSweeper(
+      db as unknown as PrismaService,
+      bucket as unknown as StorageService,
+      silentLogger,
+    );
+    const right = new SkillStagingSweeper(
+      db as unknown as PrismaService,
+      bucket as unknown as StorageService,
+      silentLogger,
+    );
+
+    await Promise.all([left.runOnce(due), right.runOnce(due)]);
+    expect([...bucket.purges].sort()).toEqual(
+      jobs.map((job) => `${skillStagingPrefix(WORKSPACE, job.id)}/`).sort(),
+    );
+    expect(observed).toHaveLength(jobs.length);
+    for (const entry of observed) {
+      expect(entry.lease?.getTime()).toBeGreaterThan(due.getTime());
+      expect(entry.count).toBe(0);
+    }
+    for (const job of jobs) expect(db.jobs.get(job.id)?.stagingRecheckCount).toBe(1);
+  });
+
+  it('bounds and orders each recheck batch, leaving the rest for later passes', async () => {
+    const { db, bucket } = rig();
+    const due = new Date('2026-12-21T12:00:00.000Z');
+    const total = SKILL_STAGING_RECHECK_BATCH_SIZE + 2;
+    const jobs = Array.from({ length: total }, (_, index) =>
+      seedRecheckJob(db, new Date(due.getTime() - (total - index) * 1_000)),
+    );
+    const sweeper = new SkillStagingSweeper(
+      db as unknown as PrismaService,
+      bucket as unknown as StorageService,
+      silentLogger,
+    );
+
+    await expect(sweeper.runOnce(due)).resolves.toBe(0);
+    expect(bucket.purges).toEqual(
+      jobs.slice(0, SKILL_STAGING_RECHECK_BATCH_SIZE).map((job) => `${skillStagingPrefix(WORKSPACE, job.id)}/`),
+    );
+    for (const job of jobs.slice(0, SKILL_STAGING_RECHECK_BATCH_SIZE)) {
+      expect(db.jobs.get(job.id)?.stagingRecheckCount).toBe(1);
+    }
+    for (const job of jobs.slice(SKILL_STAGING_RECHECK_BATCH_SIZE)) {
+      expect(db.jobs.get(job.id)?.stagingRecheckCount).toBe(0);
+    }
+
+    await expect(sweeper.runOnce(due)).resolves.toBe(0);
+    expect(bucket.purges).toHaveLength(total);
+    for (const job of jobs.slice(SKILL_STAGING_RECHECK_BATCH_SIZE)) {
+      expect(db.jobs.get(job.id)?.stagingRecheckCount).toBe(1);
+    }
+  });
+
+  it('recovers a recheck lease left by a crashed pass once the lease expires', async () => {
+    const { db, bucket } = rig();
+    const due = new Date('2026-12-21T12:00:00.000Z');
+    const leaseUntil = new Date(due.getTime() + SKILL_STAGING_RECHECK_LEASE_MS);
+    const job = seedRecheckJob(db, leaseUntil);
+    const sweeper = new SkillStagingSweeper(
+      db as unknown as PrismaService,
+      bucket as unknown as StorageService,
+      silentLogger,
+    );
+
+    await expect(sweeper.runOnce(due)).resolves.toBe(0);
+    expect(bucket.purges).toEqual([]);
+    expect(db.jobs.get(job.id)).toMatchObject({ stagingRecheckCount: 0, stagingRecheckAfter: leaseUntil });
+
+    await expect(sweeper.runOnce(leaseUntil)).resolves.toBe(0);
+    expect(bucket.purges).toEqual([`${skillStagingPrefix(WORKSPACE, job.id)}/`]);
+    expect(db.jobs.get(job.id)).toMatchObject({
+      stagingRecheckCount: 1,
+      stagingRecheckAfter: new Date(leaseUntil.getTime() + SKILL_STAGING_RECHECK_DELAY_MS),
+    });
+  });
+
+  it('logs routine rechecks separately from newly expired uploads', async () => {
+    const { db, bucket } = rig();
+    const now = new Date('2026-12-21T12:00:00.000Z');
+    seedJob(db, { status: 'pending-upload', expiresAt: new Date(now.getTime() - 1_000) });
+    seedRecheckJob(db, new Date(now.getTime() - 1_000));
+    const logs: string[] = [];
+    const logger = {
+      log: (line: string) => logs.push(line),
+      warn: () => undefined,
+      error: () => undefined,
+    } as unknown as Logger;
+    const sweeper = new SkillStagingSweeper(
+      db as unknown as PrismaService,
+      bucket as unknown as StorageService,
+      logger,
+    );
+
+    await sweeper.sweep();
+    expect(logs).toEqual([
+      'expired 1 abandoned skill staging upload',
+      'rechecked 1 expired skill staging prefix for late uploads',
+    ]);
   });
 });
 

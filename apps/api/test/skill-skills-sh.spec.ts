@@ -1053,6 +1053,34 @@ describe('resolveSkillsShSkill', () => {
     expect(api.requests.length).toBe(6);
   });
 
+  it('returns limit-exceeded timeout when the pinned fetch completes after the deadline', async () => {
+    const { repo } = differentFolderRepo();
+    const api = createFakeApi(repo);
+    const result = await resolve(
+      api,
+      { listingUrl: LISTING_URL },
+      { now: () => api.requests.length * 3900 },
+    );
+
+    expectFailure(result, 'limit-exceeded', 'timeout');
+    // The last of the 16 requests started at 58.5 s; the fetch returned at 62.4 s, past the 60 s budget.
+    expect(api.requests.length).toBe(16);
+  });
+
+  it('resolves when the pinned fetch returns inside the deadline', async () => {
+    const { repo } = differentFolderRepo();
+    const api = createFakeApi(repo);
+    const result = await resolve(
+      api,
+      { listingUrl: LISTING_URL },
+      { now: () => api.requests.length * 3700 },
+    );
+
+    expectResolved(result);
+    // The same 16-request resolution returns at 59.2 s, inside the 60 s budget.
+    expect(api.requests.length).toBe(16);
+  });
+
   it('returns a discovery refusal unchanged', async () => {
     const repo = newFakeRepo();
     const api = createFakeApi(repo);

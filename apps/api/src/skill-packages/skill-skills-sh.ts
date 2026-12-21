@@ -382,7 +382,8 @@ export function parseSkillsShLocator(input: {
  * One `totalDeadlineMs` deadline (the caller's `context.limits` override or
  * the GitHub adapter default) spans discovery and the pinned fetch; if
  * discovery leaves no time, the resolver returns `limit-exceeded` `timeout`
- * without starting the fetch.
+ * without starting the fetch, and a fetch that returns after the expiry is
+ * reported as `limit-exceeded` `timeout` instead of `resolved`.
  */
 export async function resolveSkillsShSkill(
   input: { listingUrl?: string; repository?: string; skill?: string },
@@ -440,6 +441,7 @@ export async function resolveSkillsShSkill(
     { ...context, limits: { ...context?.limits, totalDeadlineMs: remainingMs } },
   );
   if (!fetched.ok) return fetched;
+  if (expiry - now() <= 0) return failure('limit-exceeded', 'timeout');
 
   const value: ResolvedSkillsShSkill = {
     listingUrl,

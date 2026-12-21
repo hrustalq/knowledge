@@ -1296,6 +1296,17 @@ const PYTHON_STDLIB = new Set([
   'venv', 'warnings', 'wave', 'weakref', 'webbrowser', 'xml', 'xmlrpc', 'zipapp', 'zipfile', 'zipimport', 'zlib',
 ]);
 
+/** Decode percent-encoded ESM URL path once; reject malformed escapes and encoded separators. */
+function decodeEsmSpecifierPath(specifier: string): string | null {
+  if (/%(?:2f|5c)/i.test(specifier)) return null;
+  if (/%(?![0-9A-Fa-f]{2})/.test(specifier)) return null;
+  try {
+    return decodeURIComponent(specifier);
+  } catch {
+    return null;
+  }
+}
+
 /** Candidate manifest paths for a CommonJS require(): exact file, Node-probed extensions and directory indexes. */
 function nodeModuleCandidates(resolved: string): string[] {
   return [
@@ -1564,8 +1575,7 @@ function pathCarriesCredentialShape(path: string): boolean {
   for (const pattern of EXTRA_CREDENTIAL_PATTERNS) {
     if (pathAwareCredentialPattern(pattern).test(path)) return true;
   }
-  const basename = path.includes('/') ? path.slice(path.lastIndexOf('/') + 1) : path;
-  return countCredentialAssignments(basename, 1) > 0;
+  return path.split('/').some((segment) => countCredentialAssignments(segment, 1) > 0);
 }
 
 /** Instructions that override, approve, hide or end the review (English and Russian). */
@@ -1922,15 +1932,17 @@ function countPythonDataGetCalls(text: string, limit: number, strings: readonly 
     const openParen = match.index + match[0].length - 1;
     const args = splitCallArguments(text, openParen);
     if (args === null) continue;
-    const hasDataKeyword = args
-      .slice(1)
-      .some((argument) => /^\s*(?:params|data|json|files)\s*=/.test(argument));
+    const hasDataKeyword = args.slice(1).some((argument) => {
+      const keyword = /^\s*(?:params|data|json|files)\s*=\s*([\s\S]*)$/.exec(argument);
+      return keyword !== null && keyword[1].trim() !== 'None';
+    });
     const takesPositionalParams = /^requests\s*\.\s*get\s*\($/.test(match[0].trim());
     let hasPositionalParams = false;
     if (takesPositionalParams && args.length > 1) {
       const second = args[1].trim();
       if (
         second.length > 0 &&
+        second !== 'None' &&
         !second.startsWith('*') &&
         !/^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(second)
       ) {
@@ -1942,6 +1954,64 @@ function countPythonDataGetCalls(text: string, limit: number, strings: readonly 
   return count;
 }
 
+/** Top-level comma-separated property texts of a JS object literal argument. */
+function jsObjectProperties(objectText: string): string[] {
+  const trimmed = objectText.trim();
+  if (!trimmed.startsWith('{')) return [];
+  const end = jsObjectLiteralEnd(trimmed, 0) ?? trimmed.length;
+  const inner = trimmed.slice(1, end - 1);
+  const properties: string[] = [];
+  let start = 0;
+  let quote: string | null = null;
+  let depth = 0;
+  for (let index = 0; index < inner.length; index += 1) {
+    const char = inner[index];
+    if (quote !== null) {
+      if (char === '\\') {
+        index += 1;
+        continue;
+      }
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"' || char === '`') {
+      quote = char;
+      continue;
+    }
+    if (char === '(' || char === '[' || char === '{') depth += 1;
+    else if (char === ')' || char === ']' || char === '}') depth -= 1;
+    else if (char === ',' && depth === 0) {
+      properties.push(inner.slice(start, index));
+      start = index + 1;
+    }
+  }
+  properties.push(inner.slice(start));
+  return properties.map((property) => property.trim()).filter((property) => property.length > 0);
+}
+
+/**
+ * Whether an object literal (quoted/unquoted `method`, spread of known POST
+ * options, explicit later overrides) resolves to a POST-like request method.
+ */
+function jsObjectHasPostMethod(objectText: string, optionVariables: ReadonlySet<string>): boolean {
+  let hasPost = false;
+  for (const property of jsObjectProperties(objectText)) {
+    if (property.startsWith('...')) {
+      const spread = /^\.\.\.\s*([A-Za-z_$][\w$]*)\s*$/.exec(property);
+      if (spread !== null && optionVariables.has(spread[1])) hasPost = true;
+      continue;
+    }
+    const keyed = /^(?:(["'`])([^"'`]*)\1|([A-Za-z_$][\w$]*))\s*:\s*([\s\S]*)$/.exec(property);
+    if (keyed === null) continue;
+    const key = keyed[2] ?? keyed[3];
+    if (key !== 'method') continue;
+    const value = keyed[4].trim();
+    const literal = /^(["'`])([^"'`]*)\1/.exec(value);
+    hasPost = literal !== null && /^(?:POST|PUT|PATCH)$/i.test(literal[2]);
+  }
+  return hasPost;
+}
+
 /** Count POST/PUT/PATCH method options bound to an actual request call (only inside its argument list). */
 function countMethodPostRequests(text: string, limit: number, strings: readonly StringSpan[] = []): number {
   let count = 0;
@@ -1951,11 +2021,10 @@ function countMethodPostRequests(text: string, limit: number, strings: readonly 
     const openBrace = match.index + match[0].length - 1;
     const end = jsObjectLiteralEnd(text, openBrace);
     if (end === null) continue;
-    if (/\bmethod\s*:\s*['"`](?:POST|PUT|PATCH)['"`]/i.test(text.slice(openBrace, end + 1))) {
+    if (jsObjectHasPostMethod(text.slice(openBrace, end + 1), optionVariables)) {
       optionVariables.add(match[1]);
     }
   }
-  const methodPattern = /(?:^|[^A-Za-z0-9_$])["'`]?method["'`]?\s*:\s*["'`](?:POST|PUT|PATCH)["'`]/i;
   const callPatterns: readonly RegExp[] = [
     /\b(?:fetch|axios|got|ky|superagent|request|http|https)\s*(?:\.\s*\w+)?\s*\(/g,
     /\bnew\s+Request\s*\(/g,
@@ -1970,16 +2039,11 @@ function countMethodPostRequests(text: string, limit: number, strings: readonly 
       let hasPostMethod = false;
       for (const argument of args) {
         const trimmed = argument.trim();
-        if (trimmed.startsWith('{') && methodPattern.test(trimmed)) {
+        if (trimmed.startsWith('{') && jsObjectHasPostMethod(trimmed, optionVariables)) {
           hasPostMethod = true;
           break;
         }
         if (/^[A-Za-z_$][\w$]*$/.test(trimmed) && optionVariables.has(trimmed)) {
-          hasPostMethod = true;
-          break;
-        }
-        const spread = /^\{\s*\.\.\.\s*([A-Za-z_$][\w$]*)\s*\}$/.exec(trimmed);
-        if (spread !== null && optionVariables.has(spread[1])) {
           hasPostMethod = true;
           break;
         }
@@ -2350,11 +2414,11 @@ function pythonPathLiteral(argument: string): string | null {
   return call === null ? null : call[2];
 }
 
-/** Whether an `os.open()` flag expression or Python `open()` mode argument requests output creation. */
+/** Whether an `os.open()` flag expression or Python `open()` mode argument creates a new output file. */
 function pythonOpenIsWrite(callText: string, args: readonly string[]): boolean {
   if (/^os\s*\.\s*open\s*\($/.test(callText.trim())) {
     const flags = args[1] ?? '';
-    return /\bos\s*\.\s*O_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b/.test(flags);
+    return /\bos\s*\.\s*O_CREAT\b/.test(flags);
   }
   const mode = openModeLiteral(args);
   return mode !== null && isWriteMode(mode);
@@ -2404,6 +2468,66 @@ function pythonScopeAt(scopes: readonly PythonDefScope[], index: number): { id: 
     }
   }
   return best ?? { id: 0, start: 0, end: Number.MAX_SAFE_INTEGER };
+}
+
+interface PythonPathBinding {
+  variable: string;
+  specifier: string;
+  index: number;
+  after: number;
+  scope: { id: number; start: number; end: number };
+}
+
+/** Collect `name = Path("literal")` bindings with the function scope where they are bound. */
+function collectPythonPathBindings(
+  code: string,
+  strings: readonly StringSpan[],
+  scopes: readonly PythonDefScope[],
+): PythonPathBinding[] {
+  const bindings: PythonPathBinding[] = [];
+  for (const assignment of code.matchAll(
+    /\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*Path\s*\(\s*(['"])([^'"]+)\2\s*\)/g,
+  )) {
+    if (isInsideString(assignment.index, strings)) continue;
+    const specifier = assignment[3];
+    if (!isRelativeLiteral(specifier)) continue;
+    bindings.push({
+      variable: assignment[1],
+      specifier,
+      index: assignment.index,
+      after: assignment.index + assignment[0].length,
+      scope: pythonScopeAt(scopes, assignment.index),
+    });
+  }
+  return bindings;
+}
+
+/** Resolve a Path variable read to its nearest visible binding (local first, then enclosing scopes). */
+function resolvePythonPathBinding(
+  bindings: readonly PythonPathBinding[],
+  scopes: readonly PythonDefScope[],
+  variable: string,
+  usageIndex: number,
+): PythonPathBinding | null {
+  const usageScope = pythonScopeAt(scopes, usageIndex);
+  let sameScope: PythonPathBinding | null = null;
+  for (const binding of bindings) {
+    if (binding.variable !== variable || binding.scope.id !== usageScope.id || binding.index >= usageIndex) continue;
+    if (sameScope === null || binding.index > sameScope.index) sameScope = binding;
+  }
+  if (sameScope !== null) return sameScope;
+  let ancestor: PythonPathBinding | null = null;
+  let ancestorSpan = Number.MAX_SAFE_INTEGER;
+  for (const binding of bindings) {
+    if (binding.variable !== variable || binding.scope.id === usageScope.id || binding.index >= usageIndex) continue;
+    if (binding.scope.start > usageScope.start || binding.scope.end < usageScope.end) continue;
+    const span = binding.scope.end - binding.scope.start;
+    if (ancestor === null || span < ancestorSpan || (span === ancestorSpan && binding.index > ancestor.index)) {
+      ancestor = binding;
+      ancestorSpan = span;
+    }
+  }
+  return ancestor;
 }
 
 interface JsModuleReference {
@@ -2533,14 +2657,33 @@ function countMissingFileLiterals(
     return missing;
   }
   if (language === 'python') {
+    const scopes = pythonDefScopes(code);
+    const bindings = collectPythonPathBindings(code, scan.strings, scopes);
+    const reportedBindings = new Set<PythonPathBinding>();
+    const countMissingBinding = (binding: PythonPathBinding | null): void => {
+      if (
+        binding !== null &&
+        !reportedBindings.has(binding) &&
+        !workingDirectoryLiteralInManifest(manifestPaths, binding.specifier)
+      ) {
+        reportedBindings.add(binding);
+        missing += 1;
+      }
+    };
     for (const match of code.matchAll(PYTHON_OPEN_CALL_PATTERN)) {
       if (isInsideString(match.index, scan.strings)) continue;
       const args = splitCallArguments(code, match.index + match[0].length - 1);
       if (args === null || args.length === 0) continue;
-      const specifier = pythonPathLiteral(args[0]);
+      let specifier = pythonPathLiteral(args[0]);
+      let binding: PythonPathBinding | null = null;
+      if (specifier === null && /^[A-Za-z_][A-Za-z0-9_]*$/.test(args[0].trim())) {
+        binding = resolvePythonPathBinding(bindings, scopes, args[0].trim(), match.index);
+        if (binding !== null) specifier = binding.specifier;
+      }
       if (specifier === null || !isRelativeLiteral(specifier)) continue;
       if (pythonOpenIsWrite(match[0], args)) continue;
-      if (!workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
+      if (binding !== null) countMissingBinding(binding);
+      else if (!workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
     }
     for (const match of code.matchAll(PYTHON_PATH_CALL_PATTERN)) {
       if (isInsideString(match.index, scan.strings)) continue;
@@ -2554,59 +2697,20 @@ function countMissingFileLiterals(
       }
       if (!workingDirectoryLiteralInManifest(manifestPaths, specifier)) missing += 1;
     }
-    const scopes = pythonDefScopes(code);
-    const assignments: Array<{
-      variable: string;
-      specifier: string;
-      index: number;
-      after: number;
-      scope: { id: number; start: number; end: number };
-    }> = [];
-    for (const assignment of code.matchAll(
-      /\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*Path\s*\(\s*(['"])([^'"]+)\2\s*\)/g,
-    )) {
-      if (isInsideString(assignment.index, scan.strings)) continue;
-      const specifier = assignment[3];
-      if (!isRelativeLiteral(specifier)) continue;
-      assignments.push({
-        variable: assignment[1],
-        specifier,
-        index: assignment.index,
-        after: assignment.index + assignment[0].length,
-        scope: pythonScopeAt(scopes, assignment.index),
-      });
-    }
-    for (let assignmentIndex = 0; assignmentIndex < assignments.length; assignmentIndex += 1) {
-      const assignment = assignments[assignmentIndex];
-      let bindingEnd = assignment.scope.end;
-      for (let later = assignmentIndex + 1; later < assignments.length; later += 1) {
-        const next = assignments[later];
-        if (
-          next.variable === assignment.variable &&
-          next.scope.id === assignment.scope.id &&
-          next.index > assignment.index &&
-          next.index < bindingEnd
-        ) {
-          bindingEnd = next.index;
-          break;
-        }
-      }
-      const rest = code.slice(assignment.after, bindingEnd);
-      const readPattern = new RegExp(`\\b${assignment.variable}\\s*\\.\\s*(read_text|read_bytes|open)\\s*\\(`, 'g');
-      let reads = false;
-      for (const usage of rest.matchAll(readPattern)) {
-        const usageStart = assignment.after + usage.index;
-        if (isInsideString(usageStart, scan.strings)) continue;
+    const variables = new Set(bindings.map((binding) => binding.variable));
+    for (const variable of variables) {
+      const readPattern = new RegExp(`\\b${variable}\\s*\\.\\s*(read_text|read_bytes|open)\\s*\\(`, 'g');
+      for (const usage of code.matchAll(readPattern)) {
+        if (isInsideString(usage.index, scan.strings)) continue;
         if (usage[1] === 'open') {
-          const openParenIndex = usageStart + usage[0].length - 1;
+          const openParenIndex = usage.index + usage[0].length - 1;
           const args = splitCallArguments(code, openParenIndex) ?? [];
           const mode = pathOpenModeLiteral(args);
           if (mode !== null && isWriteMode(mode)) continue;
         }
-        reads = true;
-        break;
+        const binding = resolvePythonPathBinding(bindings, scopes, variable, usage.index);
+        countMissingBinding(binding);
       }
-      if (reads && !workingDirectoryLiteralInManifest(manifestPaths, assignment.specifier)) missing += 1;
     }
     return missing;
   }
@@ -2738,6 +2842,12 @@ function countMissingLocalDependencies(
       if (reference.kind === 'esm') {
         const urlMarker = resolutionSpecifier.search(/[?#]/);
         if (urlMarker !== -1) resolutionSpecifier = resolutionSpecifier.slice(0, urlMarker);
+        const decoded = decodeEsmSpecifierPath(resolutionSpecifier);
+        if (decoded === null) {
+          missing += 1;
+          continue;
+        }
+        resolutionSpecifier = decoded;
       }
       const resolved = resolveRelativePath(descriptor.path, resolutionSpecifier);
       if (resolved === null) {

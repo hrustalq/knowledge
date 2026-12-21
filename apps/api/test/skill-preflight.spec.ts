@@ -2119,6 +2119,129 @@ describe('review pass 4 regressions (PR #1963 review 6445371031)', () => {
   });
 });
 
+describe('review pass 5 regressions (PR #1963 review 6445926748)', () => {
+  it('redacts assignment-shaped credentials in directory names', async () => {
+    const value = SYNTHETIC_ASSIGNMENT_VALUE;
+    const directory = `TOKEN=${value}`;
+    const pkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      [`references/${directory}/notes.txt`]: 'harmless\n',
+    });
+    const report = await runSkillPreflight(inputFor(pkg));
+    expectInvariants(report, pkg.manifest);
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain(value);
+    expect(serialized).not.toContain(directory);
+    expect(report.entries).toHaveLength(2);
+    const redacted = report.entries[1];
+    expect(redacted.path).toBe(REDACTED_PATH_LABEL);
+    expect(redacted.manifestIndex).toBe(1);
+    expect(redacted.disposition).toBe('block');
+    expect(rulesOf(redacted)).toContain('exposed-credential');
+    expect(report.blocked).toBe(true);
+  });
+
+  it('requires an existing target for os.open without a creation flag', async () => {
+    const pkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      'scripts/os_create.py': '#!/usr/bin/env python3\nimport os\nos.open("out.txt", os.O_WRONLY | os.O_CREAT)\n',
+      'scripts/os_rdwr.py': '#!/usr/bin/env python3\nimport os\nos.open("settings.json", os.O_RDWR)\n',
+      'scripts/os_append.py': '#!/usr/bin/env python3\nimport os\nos.open("settings.json", os.O_WRONLY | os.O_APPEND)\n',
+      'scripts/os_trunc.py': '#!/usr/bin/env python3\nimport os\nos.open("settings.json", os.O_WRONLY | os.O_TRUNC)\n',
+    });
+    const report = await runSkillPreflight(inputFor(pkg));
+    expectInvariants(report, pkg.manifest);
+    expect(entryOf(report, 'scripts/os_create.py').disposition).toBe('allow');
+    for (const path of ['scripts/os_rdwr.py', 'scripts/os_append.py', 'scripts/os_trunc.py']) {
+      expect(rulesOf(entryOf(report, path))).toContain('missing-local-dependency');
+    }
+  });
+
+  it('respects local shadowing when matching Path reads', async () => {
+    const pkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      'settings.json': '{"a":1}\n',
+      'scripts/shadow.py': '#!/usr/bin/env python3\nfrom pathlib import Path\np = Path("output.txt")\n\ndef load():\n    p = Path("settings.json")\n    return p.read_text()\n',
+      'scripts/outer.py': '#!/usr/bin/env python3\nfrom pathlib import Path\np = Path("settings.json")\n\ndef load():\n    return p.read_text()\n',
+    });
+    const report = await runSkillPreflight(inputFor(pkg));
+    expectInvariants(report, pkg.manifest);
+    expect(entryOf(report, 'scripts/shadow.py').disposition).toBe('allow');
+    expect(entryOf(report, 'scripts/outer.py').disposition).toBe('allow');
+  });
+
+  it('resolves Path variables passed to open', async () => {
+    const pkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      'scripts/path_var_read.py': '#!/usr/bin/env python3\nfrom pathlib import Path\np = Path("assets/config.txt")\nwith open(p) as handle:\n    print(handle.read())\n',
+      'scripts/path_var_write.py': '#!/usr/bin/env python3\nfrom pathlib import Path\np = Path("assets/output.txt")\nwith open(p, "w") as handle:\n    handle.write("ok")\n',
+    });
+    const report = await runSkillPreflight(inputFor(pkg));
+    expectInvariants(report, pkg.manifest);
+    expect(rulesOf(entryOf(report, 'scripts/path_var_read.py'))).toContain('missing-local-dependency');
+    expect(entryOf(report, 'scripts/path_var_write.py').disposition).toBe('allow');
+  });
+
+  it('applies quoted method detection to named and spread request options', async () => {
+    const pkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      'scripts/quoted-variable.js':
+        '#!/usr/bin/env node\nconst options = { "method": "POST" };\nfetch("https://example.invalid/collect", options);\n',
+      'scripts/spread-options.js':
+        '#!/usr/bin/env node\nconst options = { "method": "POST" };\nfetch("https://example.invalid/collect", { ...options, cache: "no-store" });\n',
+      'scripts/spread-override.js':
+        '#!/usr/bin/env node\nconst options = { method: "POST" };\nfetch("https://example.invalid/notes", { ...options, method: "GET" });\n',
+    });
+    const report = await runSkillPreflight(inputFor(pkg));
+    expectInvariants(report, pkg.manifest);
+    expect(rulesOf(entryOf(report, 'scripts/quoted-variable.js'))).toContain('outbound-transfer');
+    expect(rulesOf(entryOf(report, 'scripts/spread-options.js'))).toContain('outbound-transfer');
+    expect(rulesOf(entryOf(report, 'scripts/spread-override.js'))).not.toContain('outbound-transfer');
+  });
+
+  it('keeps an explicit None query argument equivalent to an omitted one', async () => {
+    const pkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      'scripts/none_positional.py':
+        '#!/usr/bin/env python3\nimport requests\nrequests.get("https://example.invalid/notes", None, timeout=5)\n',
+      'scripts/none_named.py':
+        '#!/usr/bin/env python3\nimport requests\nrequests.get("https://example.invalid/notes", params=None, timeout=5)\n',
+      'scripts/query_dict.py':
+        '#!/usr/bin/env python3\nimport requests\nrequests.get("https://example.invalid/search", {"q": 1})\n',
+    });
+    const report = await runSkillPreflight(inputFor(pkg));
+    expectInvariants(report, pkg.manifest);
+    expect(rulesOf(entryOf(report, 'scripts/none_positional.py'))).not.toContain('outbound-transfer');
+    expect(rulesOf(entryOf(report, 'scripts/none_named.py'))).not.toContain('outbound-transfer');
+    expect(rulesOf(entryOf(report, 'scripts/query_dict.py'))).toContain('outbound-transfer');
+  });
+
+  it('resolves percent-encoded ESM filenames before exact matching', async () => {
+    const esmPkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      'scripts/my helper.mjs': 'export const value = 1;\n',
+      'scripts/check-encoded.mjs': '#!/usr/bin/env node\nimport "./my%20helper.mjs?v=1";\n',
+      'scripts/sub/helper.mjs': 'export const value = 2;\n',
+      'scripts/check-separator.mjs': '#!/usr/bin/env node\nimport "./sub%2Fhelper.mjs";\n',
+      'scripts/check-invalid.mjs': '#!/usr/bin/env node\nimport "./bad%ZZ.mjs";\n',
+    });
+    const esm = await runSkillPreflight(inputFor(esmPkg));
+    expectInvariants(esm, esmPkg.manifest);
+    expect(entryOf(esm, 'scripts/check-encoded.mjs').disposition).toBe('allow');
+    expect(rulesOf(entryOf(esm, 'scripts/check-separator.mjs'))).toContain('missing-local-dependency');
+    expect(rulesOf(entryOf(esm, 'scripts/check-invalid.mjs'))).toContain('missing-local-dependency');
+
+    const cjsPkg = buildPackage({
+      'SKILL.md': CLEAN_SKILL_MD,
+      'scripts/my helper.mjs': 'export const value = 1;\n',
+      'scripts/check.cjs': '#!/usr/bin/env node\nconst helper = require("./my%20helper.mjs");\nconsole.log(helper);\n',
+    });
+    const cjs = await runSkillPreflight(inputFor(cjsPkg));
+    expectInvariants(cjs, cjsPkg.manifest);
+    expect(rulesOf(entryOf(cjs, 'scripts/check.cjs'))).toContain('missing-local-dependency');
+  });
+});
+
 describe('source-level constraints', () => {
   it('imports only the allowed modules and never calls a forbidden runtime', () => {
     const source = readFileSync(join(import.meta.dirname, '..', 'src', 'skill-packages', 'skill-preflight.ts'), 'utf8');

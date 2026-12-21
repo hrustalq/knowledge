@@ -923,6 +923,7 @@ describe('resolveSkillsShSkill', () => {
     const { repo, built } = differentFolderRepo();
     const skillsApi = createFakeApi(repo);
     const resolved = expectResolved(await resolve(skillsApi, { listingUrl: LISTING_URL }));
+    expectSafeRequests(skillsApi);
 
     const directApi = createFakeApi(repo);
     const discovery = expectSuccess(await discoverGitHubSkill({ repository: SLUG }, { fetchImpl: directApi.fetchImpl }));
@@ -961,6 +962,8 @@ describe('resolveSkillsShSkill', () => {
     });
     const resolved = expectResolved(await resolve(api, { listingUrl: LISTING_URL }));
 
+    // The intercept fired during resolution: the default branch now names the second commit.
+    expect(repo.refs.get('main')).toBe(second.commitSha);
     expect(resolved.sha).toBe(first.commitSha);
     expect(resolved.digest).toBe(V1_DIGEST);
     expect(resolved.path).toBe('skills/some-dir');

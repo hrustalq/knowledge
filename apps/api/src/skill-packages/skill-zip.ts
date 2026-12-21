@@ -22,21 +22,32 @@
 // zero). Entry data ranges must stay inside the archive and before the
 // central directory, and must not overlap each other.
 //
-// Inflate is bounded in both directions: a deflated entry is fed to fflate's
-// streaming `Inflate` in small chunks and the output callback aborts the
-// moment the running output would exceed the declared uncompressed size
-// (never trusting that size as an allocation or a promise), and the final
-// length must equal the declared length exactly — a lying header is refused
-// rather than truncated. That is why `common/unzip-bounded.ts` (`unzipSync`
-// with a declared-size output buffer) is deliberately not reused for the
-// inflate pass: fflate truncates to that buffer silently and hides the
-// mismatch.
+// Inflate is bounded inside the inflater itself: each deflated payload is
+// handed to Node's raw inflate with `maxOutputLength` set to the declared
+// uncompressed size (a one-byte ceiling for a declared zero, which Node
+// refuses as a cap), so a lying header cannot make zlib allocate or produce
+// more than that ceiling; the exceeding-stream error becomes
+// `archive-size-mismatch`, and the final length must still equal the declared
+// length exactly. That is why `common/unzip-bounded.ts` (`unzipSync` with a
+// declared-size output buffer) is deliberately not reused for the inflate
+// pass: fflate truncates to that buffer silently and hides the mismatch.
+//
+// Every file's decoded bytes are verified against the CRC-32 in its central
+// directory record (`archive-crc-mismatch` on disagreement), and the local
+// header's CRC must equal that value unless the data-descriptor bit 3 is set.
+// With bit 3, the descriptor that follows the compressed payload — with or
+// without its optional `0x08074b50` signature — must carry the central CRC
+// and both sizes, and the descriptor is included in the entry's range so it
+// cannot be replaced by another header. Extra-field blocks that end in a
+// partial header or declare bytes past the block are refused as malformed.
 //
 // ZIP64 is refused (`archive-zip64-unsupported`), encryption is refused
 // (`archive-encrypted`), only stored (method 0) and deflate (method 8) are
 // accepted, and only names carrying the UTF-8 flag are decoded as UTF-8 — an
 // unflagged name with any byte >= 0x80 is refused (`path-non-utf8`) instead of
-// being guessed as CP437.
+// being guessed as CP437. The full original entry path is checked against the
+// shared path syntax rules (including `:` and non-NFC) before layout B strips
+// an enclosing folder or a directory entry is skipped.
 //
 // Root resolution accepts exactly two layouts: SKILL.md at the archive root
 // (`folderName` null), or SKILL.md directly inside the one enclosing directory
@@ -47,7 +58,7 @@
 // refusals pass through unchanged.
 // ---------------------------------------------------------------------------
 
-import { Inflate } from 'fflate';
+import { crc32, inflateRawSync } from 'node:zlib';
 import type { SkillPackageErrorCode } from '@knowledge/contracts/ai/skills';
 import { parseSkillManifest, type ParsedSkillManifest } from './skill-manifest.js';
 import {
@@ -97,6 +108,11 @@ const EOCD_SIGNATURE = 0x06054b50;
 const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const LOCAL_SIGNATURE = 0x04034b50;
+const DATA_DESCRIPTOR_SIGNATURE = 0x08074b50;
+
+/** Data-descriptor lengths: CRC-32 plus both 32-bit sizes, with or without the optional signature. */
+const DATA_DESCRIPTOR_BYTES = 12;
+const DATA_DESCRIPTOR_SIGNED_BYTES = 16;
 
 /** The only extra-field header id that marks ZIP64; refused rather than parsed. */
 const ZIP64_EXTRA_ID = 0x0001;
@@ -129,9 +145,6 @@ const TYPE_SYMLINK = 0o120000;
 /** Execute-bit mask inside the unix permission bits. */
 const EXECUTE_BITS = 0o111;
 
-/** Compressed bytes handed to the streaming inflater per push (bounds one push's worst-case expansion). */
-const INFLATE_INPUT_CHUNK_BYTES = 8192;
-
 /** Strict UTF-8 decoder for names; invalid bytes are refused, never replaced. `ignoreBOM` keeps a BOM literal. */
 const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -147,6 +160,8 @@ interface ZipRecord {
   flags: number;
   /** Stored (0) or deflate (8). */
   method: number;
+  /** CRC-32 of the uncompressed file bytes from the central record (authoritative). */
+  crc32: number;
   /** Declared compressed size from the central record (authoritative). */
   compressedSize: number;
   /** Declared uncompressed size from the central record (authoritative). */
@@ -190,21 +205,33 @@ function findEndOfCentralDirectory(view: DataView, length: number): number | nul
   return null;
 }
 
+/** Result of walking one extra-field block: clean, ZIP64-bearing or structurally incomplete. */
+type ExtraFieldStatus = 'ok' | 'zip64' | 'malformed';
+
 /**
- * Whether the extra-field block `[start, start + length)` carries a ZIP64
- * extra header (id `0x0001`) — refused rather than parsed. Walks each
- * `(id, size, data)` triple and stops when the block is exhausted or
- * malformed.
+ * Walks each `(id, size, data)` triple in the extra block `[start, start +
+ * length)`. A ZIP64 header (id `0x0001`) is reported `zip64` — refused rather
+ * than parsed; a trailing partial header or a payload that declares bytes past
+ * the end of the block is `malformed` instead of reading as a clean block.
  */
-function extraHasZip64(view: DataView, start: number, length: number): boolean {
+function extraFieldStatus(view: DataView, start: number, length: number): ExtraFieldStatus {
   let cursor = 0;
-  while (cursor + 4 <= length) {
+  while (cursor < length) {
+    if (cursor + 4 > length) return 'malformed';
     const id = view.getUint16(start + cursor, true);
     const size = view.getUint16(start + cursor + 2, true);
-    if (id === ZIP64_EXTRA_ID) return true;
+    if (id === ZIP64_EXTRA_ID) return 'zip64';
     cursor += 4 + size;
+    if (cursor > length) return 'malformed';
   }
-  return false;
+  return 'ok';
+}
+
+/** The refusal for a non-clean extra-field status, or `null` when the block is clean. */
+function extraFieldRefusal(status: ExtraFieldStatus): Refusal | null {
+  if (status === 'zip64') return refuse('invalid-manifest', 'archive-zip64-unsupported');
+  if (status === 'malformed') return refuse('invalid-manifest', 'archive-malformed');
+  return null;
 }
 
 /**
@@ -243,71 +270,91 @@ function hasControlChar(value: string): boolean {
  * The path-syntax refusal for one normalized ZIP entry name, or `null` when
  * the path is safe to hand to `validateSkillTree`. Check order is fixed so a
  * composite bad name reports one reason predictably: empty, leading `/`,
- * backslash, control character, length over 255, empty segment (`a//b`), `.`
- * or `..` segment, depth over 12. Non-NFC names and colons stay with
- * `validateSkillTree`, which reports its own reason unchanged.
+ * backslash, `:` (a Windows drive prefix or an alternate data stream, reported
+ * as `path-absolute`), control character, trailing slash, length over 255,
+ * empty segment (`a//b`), `.` or `..` segment, non-NFC, depth over 12. It
+ * mirrors the shared tree syntax rules so layout B's enclosing folder and
+ * skipped directory entries are checked on the full original path before any
+ * component is stripped or discarded; lone surrogates cannot reach here
+ * because the strict UTF-8 decoder refuses them first.
  */
 function zipPathRefusal(path: string): string | null {
   if (path === '') return 'path-empty';
   if (path.startsWith('/')) return 'path-absolute';
   if (path.includes('\\')) return 'path-backslash';
+  if (path.includes(':')) return 'path-absolute';
   if (hasControlChar(path)) return 'path-control';
+  if (path.endsWith('/')) return 'path-trailing-slash';
   if (path.length > SKILL_TREE_MAX_PATH_LENGTH) return 'path-too-long';
   const segments = path.split('/');
   if (segments.includes('')) return 'path-empty-segment';
   if (segments.some((segment) => segment === '.' || segment === '..')) return 'path-traversal';
+  if (path.normalize('NFC') !== path) return 'path-not-nfc';
   if (segments.length > SKILL_TREE_MAX_PATH_DEPTH) return 'path-too-deep';
   return null;
 }
 
 /**
- * A bounded deflate decode of one entry: feeds `compressed` to fflate's
- * streaming `Inflate` in {@link INFLATE_INPUT_CHUNK_BYTES} chunks and aborts
- * the moment the running output would exceed `expectedBytes` (a lying
- * uncompressed-size header can never allocate or decompress past the cap).
- *
- * Refusals: `archive-size-mismatch` when the inflated length differs from
- * `expectedBytes` (longer is aborted mid-stream, shorter is detected at the
- * end) and `archive-malformed` when the compressed stream is empty or fflate
- * rejects it. Returns freshly allocated bytes on success; never touches the
- * input buffer.
+ * A bounded deflate decode of one entry through Node's raw inflater: the
+ * output ceiling is passed to zlib as `maxOutputLength` equal to the declared
+ * uncompressed size (one byte for a declared zero, since Node refuses a zero
+ * cap), so the inflater itself stops instead of expanding a lying stream into
+ * memory. Node's `ERR_BUFFER_TOO_LARGE` means the stream exceeds the declared
+ * size and is refused as `archive-size-mismatch`, as is any shorter output;
+ * malformed deflate streams or an empty payload are `archive-malformed`.
+ * Returns freshly allocated bytes on success; never touches the input buffer.
  */
 function inflateBounded(compressed: Uint8Array, expectedBytes: number): { ok: true; bytes: Uint8Array } | Refusal {
   if (compressed.length === 0) return refuse('invalid-manifest', 'archive-malformed');
 
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  let overflowed = false;
-  const stream = new Inflate({}, (chunk) => {
-    if (chunk.length === 0) return;
-    total += chunk.length;
-    if (total > expectedBytes) {
-      overflowed = true;
-      // Thrown from fflate's callback to stop the current push immediately.
-      throw new Error('skill-zip-inflate-overflow');
-    }
-    chunks.push(chunk);
-  });
-
+  const maxOutputLength = expectedBytes === 0 ? 1 : expectedBytes;
+  let inflated: Buffer;
   try {
-    for (let position = 0; position < compressed.length; position += INFLATE_INPUT_CHUNK_BYTES) {
-      const end = Math.min(position + INFLATE_INPUT_CHUNK_BYTES, compressed.length);
-      const final = end === compressed.length;
-      stream.push(compressed.subarray(position, end), final);
+    inflated = inflateRawSync(compressed, { maxOutputLength });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+      return refuse('invalid-manifest', 'archive-size-mismatch');
     }
-  } catch {
-    if (overflowed) return refuse('invalid-manifest', 'archive-size-mismatch');
     return refuse('invalid-manifest', 'archive-malformed');
   }
-
-  if (total !== expectedBytes) return refuse('invalid-manifest', 'archive-size-mismatch');
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
+  if (inflated.length !== expectedBytes) return refuse('invalid-manifest', 'archive-size-mismatch');
+  const bytes = new Uint8Array(inflated.length);
+  bytes.set(inflated);
   return { ok: true, bytes };
+}
+
+/**
+ * Reads the data descriptor that follows a compressed payload when general
+ * purpose bit 3 is set: an optional `0x08074b50` signature followed by the
+ * CRC-32 and both 32-bit sizes (12 or 16 bytes, little-endian). The values
+ * must equal the central directory record — the authoritative copy — and the
+ * descriptor must fit before the central directory; a missing or truncated
+ * descriptor is `archive-malformed`, contradicting values (or bytes occupied
+ * by another header) are `archive-inconsistent-headers`.
+ */
+function parseDataDescriptor(
+  view: DataView,
+  start: number,
+  limit: number,
+  record: ZipRecord,
+): { ok: true; length: number } | Refusal {
+  const matches = (offset: number): boolean =>
+    view.getUint32(offset, true) === record.crc32 &&
+    view.getUint32(offset + 4, true) === record.compressedSize &&
+    view.getUint32(offset + 8, true) === record.uncompressedSize;
+
+  if (
+    start + DATA_DESCRIPTOR_SIGNED_BYTES <= limit &&
+    view.getUint32(start, true) === DATA_DESCRIPTOR_SIGNATURE &&
+    matches(start + 4)
+  ) {
+    return { ok: true, length: DATA_DESCRIPTOR_SIGNED_BYTES };
+  }
+  if (start + DATA_DESCRIPTOR_BYTES <= limit && matches(start)) {
+    return { ok: true, length: DATA_DESCRIPTOR_BYTES };
+  }
+  if (start + DATA_DESCRIPTOR_BYTES > limit) return refuse('invalid-manifest', 'archive-malformed');
+  return refuse('invalid-manifest', 'archive-inconsistent-headers');
 }
 
 /**
@@ -318,12 +365,16 @@ function inflateBounded(compressed: Uint8Array, expectedBytes: number): { ok: tr
  * Order per record: the header must sit wholly before the central directory
  * with the local signature; the local name must be byte-identical to the
  * central name; the flags must agree on encryption, data-descriptor and UTF-8
- * bits and the method must match; sizes must match unless bit 3 is set, where
- * the local sizes may be zero (or match) and the central sizes are
- * authoritative; the data range `[dataStart, dataStart + compressedSize)`
- * must end before the central directory. Any disagreement in names, flags,
- * method or sizes is `archive-inconsistent-headers`; a range or signature
- * outside the archive's local area is `archive-malformed`.
+ * bits and the method must match; local extra fields must be complete; CRC
+ * and sizes must match unless bit 3 is set, where the local CRC and sizes may
+ * be zero (or match) and the central values are authoritative; the compressed
+ * data range must end before the central directory, and a bit-3 entry's data
+ * descriptor must follow immediately and agree with the central record. The
+ * record's range includes its descriptor, so the overlap pass catches a next
+ * header sitting in descriptor bytes. Any disagreement in names, flags,
+ * method, CRC, sizes or descriptor values is `archive-inconsistent-headers`;
+ * a range, incomplete extra block or missing descriptor is
+ * `archive-malformed`.
  */
 function validateLocalHeaders(
   bytes: Uint8Array,
@@ -342,6 +393,7 @@ function validateLocalHeaders(
     }
     const localFlags = view.getUint16(offset + 6, true);
     const localMethod = view.getUint16(offset + 8, true);
+    const localCrc32 = view.getUint32(offset + 14, true);
     const localCompressedSize = view.getUint32(offset + 18, true);
     const localUncompressedSize = view.getUint32(offset + 22, true);
     const localNameLength = view.getUint16(offset + 26, true);
@@ -366,20 +418,21 @@ function validateLocalHeaders(
     if (localMethod !== record.method) {
       return refuse('invalid-manifest', 'archive-inconsistent-headers');
     }
-    if (extraHasZip64(view, localNameEnd, localExtraLength)) {
-      return refuse('invalid-manifest', 'archive-zip64-unsupported');
-    }
+    const localExtraRefusal = extraFieldRefusal(extraFieldStatus(view, localNameEnd, localExtraLength));
+    if (localExtraRefusal !== null) return localExtraRefusal;
 
     const dataDescriptor = (record.flags & FLAG_DATA_DESCRIPTOR) !== 0;
     if (dataDescriptor) {
       const compressedAgrees = localCompressedSize === 0 || localCompressedSize === record.compressedSize;
       const uncompressedAgrees = localUncompressedSize === 0 || localUncompressedSize === record.uncompressedSize;
-      if (!compressedAgrees || !uncompressedAgrees) {
+      const crcAgrees = localCrc32 === 0 || localCrc32 === record.crc32;
+      if (!compressedAgrees || !uncompressedAgrees || !crcAgrees) {
         return refuse('invalid-manifest', 'archive-inconsistent-headers');
       }
     } else if (
       localCompressedSize !== record.compressedSize ||
-      localUncompressedSize !== record.uncompressedSize
+      localUncompressedSize !== record.uncompressedSize ||
+      localCrc32 !== record.crc32
     ) {
       return refuse('invalid-manifest', 'archive-inconsistent-headers');
     }
@@ -388,8 +441,14 @@ function validateLocalHeaders(
     if (dataEnd > centralOffset || dataEnd > bytes.length) {
       return refuse('invalid-manifest', 'archive-malformed');
     }
+    let recordEnd = dataEnd;
+    if (dataDescriptor) {
+      const descriptor = parseDataDescriptor(view, dataEnd, centralOffset, record);
+      if (!descriptor.ok) return descriptor;
+      recordEnd = dataEnd + descriptor.length;
+    }
     record.dataStart = localHeaderEnd;
-    ranges.push({ start: offset, end: dataEnd });
+    ranges.push({ start: offset, end: recordEnd });
   }
 
   ranges.sort((a, b) => a.start - b.start);
@@ -412,15 +471,19 @@ function validateLocalHeaders(
  * 1. archive byte length over {@link SKILL_ZIP_MAX_ARCHIVE_BYTES} —
  *    `limit-exceeded` / `archive-too-large`; missing, misplaced or
  *    inconsistent End Of Central Directory, ZIP64 locator, ZIP64 sentinel
- *    fields or ZIP64 extra fields, or a multi-disk record — `invalid-manifest`
- *    / `archive-malformed` / `archive-zip64-unsupported`;
+ *    fields or ZIP64 extra fields, a malformed extra-field block, or a
+ *    multi-disk record — `invalid-manifest` / `archive-malformed` /
+ *    `archive-zip64-unsupported`;
  * 2. per central entry: more than 1000 files or 1100 entries in total —
  *    `limit-exceeded` / `too-many-entries`; encryption flags —
  *    `invalid-manifest` / `archive-encrypted`; any method but stored (0) and
  *    deflate (8) — `invalid-manifest` / `archive-method-unsupported`; name
- *    decoding and path rules — `invalid-path` (`path-non-utf8`, `path-empty`,
- *    `path-absolute`, `path-backslash`, `path-control`, `path-too-long`,
- *    `path-empty-segment`, `path-traversal`, `path-too-deep`); symlinks and
+ *    decoding and path rules (including `:` and non-NFC, checked on the full
+ *    original path before any enclosing folder is stripped or directory entry
+ *    skipped) — `invalid-path` (`path-non-utf8`, `path-empty`,
+ *    `path-absolute`, `path-backslash`, `path-control`, `path-trailing-slash`,
+ *    `path-too-long`, `path-empty-segment`, `path-traversal`, `path-not-nfc`,
+ *    `path-too-deep`); symlinks and
  *    special types —
  *    `unsupported-entry` / `entry-symlink` / `entry-special`, while directory
  *    entries (trailing `/` or `S_IFDIR`) are skipped and never emitted;
@@ -429,11 +492,15 @@ function validateLocalHeaders(
  *    over 2 MiB — `limit-exceeded` / `file-too-large`; a declared total over
  *    16 MiB — `limit-exceeded` / `archive-too-large`; a stored entry whose
  *    two sizes differ — `invalid-manifest` / `archive-size-mismatch`;
- * 3. local headers: name / flags / method / size disagreement —
- *    `invalid-manifest` / `archive-inconsistent-headers`; ranges outside the
- *    buffer, past the central directory or overlapping — `invalid-manifest` /
- *    `archive-malformed`; inflated length not equal to the declared size —
- *    `invalid-manifest` / `archive-size-mismatch`;
+ * 3. local headers: name / flags / method / size / CRC disagreement or a
+ *    descriptor whose values disagree with the central record —
+ *    `invalid-manifest` / `archive-inconsistent-headers`; an incomplete
+ *    extra-field block, a missing or truncated descriptor, or ranges outside
+ *    the buffer, past the central directory or overlapping (a data
+ *    descriptor included) — `invalid-manifest` / `archive-malformed`;
+ *    inflated length not equal to the declared size — `invalid-manifest` /
+ *    `archive-size-mismatch`; decoded bytes whose CRC-32 differs from the
+ *    central record — `invalid-manifest` / `archive-crc-mismatch`;
  * 4. root resolution: no SKILL.md at the archive root or exactly one level
  *    deep — `missing-skill-md` / `skill-md-missing`; more than one candidate,
  *    or a root SKILL.md plus a nested one — `duplicate-skill-md` /
@@ -507,6 +574,7 @@ export function decodeSkillZip(bytes: Uint8Array): SkillZipResult {
     }
     const flags = view.getUint16(cursor + 8, true);
     const method = view.getUint16(cursor + 10, true);
+    const centralCrc = view.getUint32(cursor + 16, true);
     const compressedSize = view.getUint32(cursor + 20, true);
     const uncompressedSize = view.getUint32(cursor + 24, true);
     const nameLength = view.getUint16(cursor + 28, true);
@@ -533,9 +601,8 @@ export function decodeSkillZip(bytes: Uint8Array): SkillZipResult {
     if (compressedSize === UINT32_MAX || uncompressedSize === UINT32_MAX) {
       return refuse('invalid-manifest', 'archive-zip64-unsupported');
     }
-    if (extraHasZip64(view, nameEnd, extraLength)) {
-      return refuse('invalid-manifest', 'archive-zip64-unsupported');
-    }
+    const centralExtraRefusal = extraFieldRefusal(extraFieldStatus(view, nameEnd, extraLength));
+    if (centralExtraRefusal !== null) return centralExtraRefusal;
 
     const nameBytes = bytes.subarray(nameStart, nameEnd);
     const decodedName = decodeEntryName(nameBytes, flags);
@@ -593,6 +660,7 @@ export function decodeSkillZip(bytes: Uint8Array): SkillZipResult {
       directory,
       flags,
       method,
+      crc32: centralCrc,
       compressedSize,
       uncompressedSize,
       localOffset,
@@ -631,6 +699,7 @@ export function decodeSkillZip(bytes: Uint8Array): SkillZipResult {
       data = inflated.bytes;
     }
     const executable = (record.mode & EXECUTE_BITS) !== 0;
+    if (crc32(data) !== record.crc32) return refuse('invalid-manifest', 'archive-crc-mismatch');
     files.push({ path: record.path, bytes: data, executable });
   }
 

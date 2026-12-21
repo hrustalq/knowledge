@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { deflateSync } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { crc32 } from 'node:zlib';
+import { deflateSync, zipSync } from 'fflate';
+import { describe, expect, it, vi } from 'vitest';
 import type { SkillFileDescriptor, SkillPackageErrorCode } from '@knowledge/contracts/ai/skills';
 import {
   decodeSkillZip,
@@ -17,6 +18,25 @@ import {
   SKILL_TREE_MAX_PATH_LENGTH,
   SKILL_TREE_MAX_TOTAL_BYTES,
 } from '../src/skill-packages/skill-tree.js';
+
+/**
+ * Records the `maxOutputLength` each inflate call received while delegating
+ * to Node's real `inflateRawSync`, so the spec proves the output ceiling is
+ * passed inside the inflater rather than only checked after expansion.
+ */
+const inflateLimits = vi.hoisted(() => [] as Array<number | undefined>);
+
+vi.mock('node:zlib', async () => {
+  const actual = await vi.importActual<typeof import('node:zlib')>('node:zlib');
+  return {
+    ...actual,
+    crc32: actual.crc32,
+    inflateRawSync: (buffer: Uint8Array, options?: { maxOutputLength?: number }) => {
+      inflateLimits.push(options?.maxOutputLength);
+      return actual.inflateRawSync(buffer, options);
+    },
+  };
+});
 
 /**
  * Acceptance spec for the bounded ZIP-to-skill-package adapter (#1907,
@@ -85,10 +105,18 @@ interface ZipEntrySpec {
   localName?: string;
   localFlags?: number;
   localMethod?: number;
+  localCrc32?: number;
   localCompressedSize?: number;
   localUncompressedSize?: number;
   localExtra?: Uint8Array;
   centralExtra?: Uint8Array;
+  /** Central-directory CRC-32 override (defaults to the real CRC-32 of `data`). */
+  crc32?: number;
+  /**
+   * Data-descriptor override for a bit-3 entry. Defaults to the signed form
+   * with the entry's real CRC and sizes; `false` omits the descriptor.
+   */
+  descriptor?: false | { crc32?: number; compressedSize?: number; uncompressedSize?: number; signed?: boolean };
   /** Pre-compressed payload override. */
   payload?: Uint8Array;
 }
@@ -100,10 +128,11 @@ interface BuildZipOptions {
 }
 
 /**
- * Writes a raw little-endian ZIP archive in memory: a local file header and
- * payload per entry, a central directory record per entry, then the End Of
- * Central Directory record. CRC fields stay zero — the adapter never trusts
- * or verifies them — and `local*` overrides let a case make the local header
+ * Writes a raw little-endian ZIP archive in memory: a local file header,
+ * payload and (when bit 3 is set) data descriptor per entry, a central
+ * directory record per entry, then the End Of Central Directory record. Both
+ * headers carry the real CRC-32 of the entry's data unless overridden, and
+ * `local*` / `descriptor` overrides let a case make a header or descriptor
  * disagree with the central record.
  */
 function buildZip(specs: readonly ZipEntrySpec[], options: BuildZipOptions = {}): Uint8Array {
@@ -112,6 +141,7 @@ function buildZip(specs: readonly ZipEntrySpec[], options: BuildZipOptions = {})
     nameBytes: Uint8Array;
     flags: number;
     method: number;
+    crc: number;
     compressedSize: number;
     uncompressedSize: number;
     localOffset: number;
@@ -126,16 +156,31 @@ function buildZip(specs: readonly ZipEntrySpec[], options: BuildZipOptions = {})
     const method = spec.method ?? 0;
     const payload = spec.payload ?? (method === 8 ? deflateSync(data) : data);
     const flags = spec.flags ?? 0;
+    const entryCrc = spec.crc32 ?? crc32(data);
     const uncompressedSize = spec.declaredUncompressedSize ?? data.length;
     const compressedSize = spec.declaredCompressedSize ?? payload.length;
 
     const localNameBytes = spec.localName === undefined ? nameBytes : utf8(spec.localName);
     const localFlags = spec.localFlags ?? flags;
     const localMethod = spec.localMethod ?? method;
+    const localCrc = spec.localCrc32 ?? ((flags & 0x0008) !== 0 ? 0 : entryCrc);
     const localCompressedSize = spec.localCompressedSize ?? compressedSize;
     const localUncompressedSize = spec.localUncompressedSize ?? uncompressedSize;
     const localExtra = spec.localExtra ?? new Uint8Array(0);
     const centralExtra = spec.centralExtra ?? new Uint8Array(0);
+
+    let descriptor: Uint8Array | undefined;
+    if ((flags & 0x0008) !== 0 && spec.descriptor !== false) {
+      const descriptorSpec = spec.descriptor ?? {};
+      const signed = descriptorSpec.signed ?? true;
+      descriptor = new Uint8Array(signed ? 16 : 12);
+      const dv = new DataView(descriptor.buffer);
+      if (signed) dv.setUint32(0, 0x08074b50, true);
+      const base = signed ? 4 : 0;
+      dv.setUint32(base, descriptorSpec.crc32 ?? entryCrc, true);
+      dv.setUint32(base + 4, descriptorSpec.compressedSize ?? compressedSize, true);
+      dv.setUint32(base + 8, descriptorSpec.uncompressedSize ?? uncompressedSize, true);
+    }
 
     let mode = spec.mode;
     if (mode === undefined) {
@@ -152,8 +197,7 @@ function buildZip(specs: readonly ZipEntrySpec[], options: BuildZipOptions = {})
     hv.setUint16(6, localFlags, true);
     hv.setUint16(8, localMethod, true);
     hv.setUint16(12, 0, true);
-    hv.setUint16(14, 0, true);
-    hv.setUint32(16, 0, true);
+    hv.setUint32(14, localCrc, true);
     hv.setUint32(18, localCompressedSize, true);
     hv.setUint32(22, localUncompressedSize, true);
     hv.setUint16(26, localNameBytes.length, true);
@@ -162,7 +206,21 @@ function buildZip(specs: readonly ZipEntrySpec[], options: BuildZipOptions = {})
     const localOffset = offset;
     locals.push(header, localNameBytes, localExtra, payload);
     offset += header.length + localNameBytes.length + localExtra.length + payload.length;
-    records.push({ nameBytes, flags, method, compressedSize, uncompressedSize, localOffset, externalAttrs, centralExtra });
+    if (descriptor !== undefined) {
+      locals.push(descriptor);
+      offset += descriptor.length;
+    }
+    records.push({
+      nameBytes,
+      flags,
+      method,
+      crc: entryCrc,
+      compressedSize,
+      uncompressedSize,
+      localOffset,
+      externalAttrs,
+      centralExtra,
+    });
   }
 
   const centralOffset = offset;
@@ -177,7 +235,7 @@ function buildZip(specs: readonly ZipEntrySpec[], options: BuildZipOptions = {})
     cv.setUint16(10, record.method, true);
     cv.setUint16(12, 0, true);
     cv.setUint16(14, 0, true);
-    cv.setUint32(16, 0, true);
+    cv.setUint32(16, record.crc, true);
     cv.setUint32(20, record.compressedSize, true);
     cv.setUint32(24, record.uncompressedSize, true);
     cv.setUint16(28, record.nameBytes.length, true);
@@ -677,23 +735,26 @@ describe('flags and compression methods', () => {
     expect(descriptorOf(pkg, 'assets/raw.bin').size).toBe(data.length);
   });
 
-  it('accepts a data-descriptor entry whose local sizes are zero and flags agree', () => {
+  it('accepts a data-descriptor entry whose local sizes are zero, with a signed or unsigned descriptor', () => {
     const data = minimalSkillMd();
-    const archive = buildZip([
-      {
-        name: 'SKILL.md',
-        data,
-        method: 8,
-        flags: 0x0808,
-        localCompressedSize: 0,
-        localUncompressedSize: 0,
-      },
-    ]);
-    const pkg = expectOk(decodeSkillZip(archive));
-    expect(pkg.rootName).toBe('sample-skill');
-    const entry = pkg.entries.find((item) => item.path === 'SKILL.md');
-    if (entry === undefined || entry.bytes === undefined) throw new Error('SKILL.md entry is missing');
-    expect(Buffer.from(entry.bytes).equals(Buffer.from(data))).toBe(true);
+    for (const signed of [true, false]) {
+      const archive = buildZip([
+        {
+          name: 'SKILL.md',
+          data,
+          method: 8,
+          flags: 0x0808,
+          localCompressedSize: 0,
+          localUncompressedSize: 0,
+          descriptor: { signed },
+        },
+      ]);
+      const pkg = expectOk(decodeSkillZip(archive));
+      expect(pkg.rootName).toBe('sample-skill');
+      const entry = pkg.entries.find((item) => item.path === 'SKILL.md');
+      if (entry === undefined || entry.bytes === undefined) throw new Error('SKILL.md entry is missing');
+      expect(Buffer.from(entry.bytes).equals(Buffer.from(data))).toBe(true);
+    }
   });
 
   it('refuses a data-descriptor entry whose local sizes disagree with the central sizes', () => {
@@ -933,6 +994,165 @@ describe('size limits and bounded inflate', () => {
       }),
     ]);
     expectRefusal(decodeSkillZip(lyingLarge), 'invalid-manifest', 'archive-size-mismatch');
+  });
+});
+
+describe('archive integrity: CRC-32, data descriptors and extra fields', () => {
+  it('refuses a stored archive with one flipped payload byte as archive-crc-mismatch (fflate.zipSync)', () => {
+    const logo = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xde, 0xad, 0xbe, 0xef]);
+    const archive = zipSync({ 'SKILL.md': minimalSkillMd(), 'assets/logo.png': logo }, { level: 0 });
+    expectOk(decodeSkillZip(archive));
+
+    const damaged = archive.slice();
+    const payloadAt = Buffer.from(damaged).indexOf(Buffer.from(logo));
+    expect(payloadAt).toBeGreaterThan(0);
+    damaged[payloadAt + 1] ^= 0xff;
+    expectRefusal(decodeSkillZip(damaged), 'invalid-manifest', 'archive-crc-mismatch');
+  });
+
+  it('verifies the CRC-32 of inflated bytes, not only stored bytes and header fields', () => {
+    // Same inflated length (5 bytes) so the size check passes and only the
+    // CRC-32 distinguishes the real payload from the declared bytes.
+    const deflated = rootArchive([
+      fileSpec('references/a.md', utf8('hello'), { payload: deflateSync(utf8('world')) }),
+    ]);
+    expectRefusal(decodeSkillZip(deflated), 'invalid-manifest', 'archive-crc-mismatch');
+
+    const storedZeroCrc = rootArchive([fileSpec('references/a.md', utf8('hello'), { method: 0, crc32: 0 })]);
+    expectRefusal(decodeSkillZip(storedZeroCrc), 'invalid-manifest', 'archive-crc-mismatch');
+  });
+
+  it('refuses a local header CRC that disagrees with the central record as archive-inconsistent-headers', () => {
+    const plain = rootArchive([fileSpec('references/a.md', utf8('x'), { localCrc32: 0 })]);
+    expectRefusal(decodeSkillZip(plain), 'invalid-manifest', 'archive-inconsistent-headers');
+
+    const bit3Wrong = rootArchive([
+      fileSpec('references/a.md', utf8('x'), {
+        flags: 0x0008,
+        localCrc32: 0xdeadbeef,
+        localCompressedSize: 0,
+        localUncompressedSize: 0,
+      }),
+    ]);
+    expectRefusal(decodeSkillZip(bit3Wrong), 'invalid-manifest', 'archive-inconsistent-headers');
+  });
+
+  it('refuses a bit-3 entry whose data descriptor is missing or replaced by the next header', () => {
+    const missingLast = buildZip([
+      {
+        name: 'SKILL.md',
+        data: minimalSkillMd(),
+        method: 8,
+        flags: 0x0008,
+        localCompressedSize: 0,
+        localUncompressedSize: 0,
+        descriptor: false,
+      },
+    ]);
+    expectRefusal(decodeSkillZip(missingLast), 'invalid-manifest', 'archive-malformed');
+
+    const occupiedByNextHeader = rootArchive([
+      {
+        name: 'references/a.md',
+        data: utf8('x'),
+        method: 8,
+        flags: 0x0008,
+        localCompressedSize: 0,
+        localUncompressedSize: 0,
+        descriptor: false,
+      },
+      fileSpec('references/b.md', utf8('y')),
+    ]);
+    expectRefusal(decodeSkillZip(occupiedByNextHeader), 'invalid-manifest', 'archive-inconsistent-headers');
+  });
+
+  it('refuses a data descriptor whose CRC or sizes contradict the central record', () => {
+    const base = { method: 8, flags: 0x0008, localCompressedSize: 0, localUncompressedSize: 0 };
+    for (const descriptor of [{ crc32: 0 }, { compressedSize: 1 }, { uncompressedSize: 1 }]) {
+      const archive = rootArchive([fileSpec('references/a.md', utf8('hello'), { ...base, descriptor })]);
+      expectRefusal(decodeSkillZip(archive), 'invalid-manifest', 'archive-inconsistent-headers');
+    }
+  });
+
+  it('refuses incomplete central or local extra fields as archive-malformed', () => {
+    const declaresMissingPayload = new Uint8Array([0x34, 0x12, 0x08, 0x00]);
+    const trailingPartialHeader = new Uint8Array([0x34, 0x12]);
+    for (const extra of [declaresMissingPayload, trailingPartialHeader]) {
+      const central = rootArchive([fileSpec('references/a.md', utf8('x'), { centralExtra: extra })]);
+      expectRefusal(decodeSkillZip(central), 'invalid-manifest', 'archive-malformed');
+      const local = rootArchive([fileSpec('references/a.md', utf8('x'), { localExtra: extra })]);
+      expectRefusal(decodeSkillZip(local), 'invalid-manifest', 'archive-malformed');
+    }
+  });
+
+  it('accepts a well-formed non-ZIP64 extra field in the central record and the local header', () => {
+    const extra = new Uint8Array([0x34, 0x12, 0x02, 0x00, 0xaa, 0xbb]);
+    expectOk(decodeSkillZip(rootArchive([fileSpec('references/a.md', utf8('x'), { centralExtra: extra })])));
+    expectOk(decodeSkillZip(rootArchive([fileSpec('references/a.md', utf8('x'), { localExtra: extra })])));
+  });
+});
+
+describe('bounded inflation', () => {
+  it('passes each declared uncompressed size as the inflater output ceiling', () => {
+    inflateLimits.length = 0;
+    const pkg = expectOk(
+      decodeSkillZip(rootArchive([fileSpec('references/notes.md', utf8('hello'))])),
+    );
+    expect(descriptorOf(pkg, 'references/notes.md').size).toBe(5);
+    expect(inflateLimits).toEqual([minimalSkillMd().length, 5]);
+  });
+
+  it('bounds a zero-byte declared entry to a one-byte ceiling and refuses a one-byte stream', () => {
+    inflateLimits.length = 0;
+    const empty = expectOk(
+      decodeSkillZip(rootArchive([fileSpec('references/empty.txt', new Uint8Array(0))])),
+    );
+    expect(descriptorOf(empty, 'references/empty.txt').size).toBe(0);
+    expect(inflateLimits).toEqual([minimalSkillMd().length, 1]);
+
+    const liar = rootArchive([
+      fileSpec('references/liar.txt', utf8('x'), { declaredUncompressedSize: 0, localUncompressedSize: 0 }),
+    ]);
+    expectRefusal(decodeSkillZip(liar), 'invalid-manifest', 'archive-size-mismatch');
+  });
+
+  it('stops inflation at the declared limit inside the inflater for a lying zip-bomb header', () => {
+    const zeros = new Uint8Array(4 * 1024 * 1024);
+    const compressed = deflateSync(zeros);
+    expect(compressed.length).toBeLessThan(8_192);
+
+    inflateLimits.length = 0;
+    const archive = rootArchive([
+      fileSpec('assets/bomb.bin', zeros, {
+        declaredUncompressedSize: 1024,
+        localUncompressedSize: 1024,
+        payload: compressed,
+      }),
+    ]);
+    expectRefusal(decodeSkillZip(archive), 'invalid-manifest', 'archive-size-mismatch');
+    expect(inflateLimits).toEqual([minimalSkillMd().length, 1024]);
+  });
+});
+
+describe('path syntax on the original entry name', () => {
+  it('refuses a drive-qualified enclosing folder (C:/SKILL.md) before layout B strips it', () => {
+    const archive = buildZip([fileSpec('C:/SKILL.md', minimalSkillMd())]);
+    expectRefusal(decodeSkillZip(archive), 'invalid-path', 'path-absolute');
+  });
+
+  it('refuses a non-NFC enclosing folder before layout B strips it', () => {
+    const archive = buildZip([fileSpec('e\u0301/SKILL.md', minimalSkillMd(), { flags: 0x0800 })]);
+    expectRefusal(decodeSkillZip(archive), 'invalid-path', 'path-not-nfc');
+  });
+
+  it('refuses colon and non-NFC explicit directory entries instead of silently skipping them', () => {
+    const colonDirectory = rootArchive([{ name: 'references/a:b/', method: 0, mode: 0o040755 }]);
+    expectRefusal(decodeSkillZip(colonDirectory), 'invalid-path', 'path-absolute');
+
+    const nonNfcDirectory = rootArchive([
+      { name: 'references/e\u0301/', method: 0, mode: 0o040755, flags: 0x0800 },
+    ]);
+    expectRefusal(decodeSkillZip(nonNfcDirectory), 'invalid-path', 'path-not-nfc');
   });
 });
 

@@ -10,7 +10,7 @@ import { isRecord } from '@knowledge/utils/is-record'
  * Only `#/…` pointers resolve. The server already refused anything else at
  * finalize, so a remote ref here is a corrupt spec, shown as unresolved.
  */
-import type { ApiOperationInfo } from '@knowledge/contracts'
+import type { ApiOperationInfo, ApiSpecDocumentResponse, ListApiOperationsResponse } from '@knowledge/contracts'
 
 type Json = Record<string, unknown>
 
@@ -442,6 +442,31 @@ export function statusTone(status: string): ApiTone | null {
 /** Two rows can share an entity key — an AsyncAPI channel's send and receive — so a row is key + method. */
 export function operationRowKey(o: { entityKey: string; method: string | null }): string {
   return `${o.entityKey} ${o.method ?? ''}`
+}
+
+export function findOperation(rows: ApiOperationInfo[], key: string | null) {
+  return key ? rows.find((o) => o.entityKey === key || operationRowKey(o) === key) : null
+}
+
+/** Resolve against the whole revision, never the sidebar's visible rows.
+ * A missing key is meaningful only once both reads agree and indexing is done. */
+export function openApiSelection(
+  spec: Pick<ApiSpecDocumentResponse, 'kind' | 'documentId' | 'revisionId'> | undefined,
+  list: ListApiOperationsResponse | undefined,
+  wanted: string | null,
+) {
+  if (
+    spec?.kind !== 'openapi' ||
+    list?.revisionStatus !== 'indexed' ||
+    list.documentId !== spec.documentId ||
+    list.revisionId !== spec.revisionId
+  ) return { operation: null, missingKey: null }
+
+  const hit = findOperation(list.operations, wanted)
+  return {
+    operation: hit ?? list.operations[0] ?? null,
+    missingKey: hit ? null : wanted,
+  }
 }
 
 /** A path as segments, so `{params}` can be set apart from the literal parts. */

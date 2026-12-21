@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ApiOperationInfo } from '@knowledge/contracts'
-import { SCHEMA_DEPTH, deref, expandRecursive, groupByTag, operationView, resolvePointer, schemaTree, serversOf, typeLabel } from './api-spec'
+import { operationEntityKey, type ApiOperationInfo } from '@knowledge/contracts'
+import { SCHEMA_DEPTH, deref, expandRecursive, groupByTag, openApiSelection, operationRowKey, operationView, resolvePointer, schemaTree, serversOf, typeLabel } from './api-spec'
 
 const doc = {
   openapi: '3.1.1',
@@ -52,6 +52,44 @@ const op = (o: Partial<ApiOperationInfo>): ApiOperationInfo => ({
   deprecated: false,
   pointer: '/paths/~1users~1{id}/get',
   ...o,
+})
+
+describe('OpenAPI selection', () => {
+  const spec = { kind: 'openapi', documentId: 'd', revisionId: 'r' } as const
+  const path = '/orders/{id}'
+  const row = (method: string) => op({ method, path, entityKey: operationEntityKey('orders', method, path) })
+  const get = row('GET')
+  const patch = row('PATCH')
+  const list = { ...spec, revisionStatus: 'indexed', operations: [get, patch] }
+  const key = operationRowKey(patch)
+
+  it('starts on the first row and resolves either link form without confusing methods on one path', () => {
+    expect(openApiSelection(spec, list, null)).toEqual({ operation: get, missingKey: null })
+    for (const wanted of [patch.entityKey, key]) {
+      expect(openApiSelection(spec, list, wanted)).toEqual({ operation: patch, missingKey: null })
+    }
+  })
+
+  it('retains the key but uses the new revision’s row, falling back only after indexing', () => {
+    const next = { ...spec, revisionId: 'next' }
+    const updated = { ...patch, revisionId: 'next', summary: 'Updated' }
+    const nextList = { ...list, revisionId: 'next', operations: [updated] }
+    expect(openApiSelection(next, nextList, key).operation).toBe(updated)
+    expect(openApiSelection(next, nextList, get.entityKey)).toEqual({ operation: updated, missingKey: get.entityKey })
+    expect(openApiSelection(next, { ...nextList, operations: [] }, key)).toEqual({ operation: null, missingKey: key })
+    expect(openApiSelection(next, { ...nextList, operations: [] }, null)).toEqual({ operation: null, missingKey: null })
+  })
+
+  it('never selects stale rows or reports a missing operation during loading, indexing or a failed read', () => {
+    for (const pending of [
+      undefined, { ...list, documentId: 'other' }, { ...list, revisionId: 'old' },
+      { ...list, revisionStatus: 'indexing' }, { ...list, revisionStatus: 'failed' },
+    ]) {
+      expect(openApiSelection(spec, pending, key)).toEqual({ operation: null, missingKey: null })
+    }
+    expect(openApiSelection(undefined, list, key).operation).toBeNull()
+    expect(openApiSelection({ ...spec, kind: 'asyncapi' }, list, key)).toEqual({ operation: null, missingKey: null })
+  })
 })
 
 describe('api-spec reading', () => {

@@ -221,6 +221,38 @@ function prismaWithTransactionFault(mode: 'after-commit' | 'before' | 'always'):
   }) as unknown as PrismaService;
 }
 
+/** `prisma` proxy that lets the first `skillImportJob.updateMany` commit, then throws (lost acknowledgement). */
+function prismaWithLostClaimAck(): PrismaService {
+  let loseNextAck = true;
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === 'skillImportJob') {
+        const model = Reflect.get(target, prop, target) as { updateMany: (args: unknown) => Promise<unknown> };
+        return new Proxy(model, {
+          get(modelTarget, modelProp) {
+            if (modelProp === 'updateMany') {
+              return async (args: unknown) => {
+                const result = await modelTarget.updateMany.call(modelTarget, args);
+                if (loseNextAck) {
+                  loseNextAck = false;
+                  throw new Error('simulated lost claim acknowledgement');
+                }
+                return result;
+              };
+            }
+            const value = Reflect.get(modelTarget, modelProp, modelTarget) as unknown;
+            return typeof value === 'function'
+              ? (value as (...args: unknown[]) => unknown).bind(modelTarget)
+              : value;
+          },
+        });
+      }
+      const value = Reflect.get(target, prop, target) as unknown;
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  }) as unknown as PrismaService;
+}
+
 /** `prisma` proxy that runs `before` once, just before the first `skillImportJob.updateMany`. */
 function prismaWithRenewalBeforeClaim(before: () => Promise<void>): PrismaService {
   let armed = true;
@@ -1475,7 +1507,7 @@ describe('SkillStagingSweeper.runOnce', () => {
     expect(row.errorCode).toBeNull();
   });
 
-  it('releases the claim when purging fails so the next pass retries the purge', async () => {
+  it('keeps a cleanup-pending marker when purging fails so the next pass retries the purge', async () => {
     const workspaceId = randomUUID();
     const installationId = await createInstallation('workspace', workspaceId);
     const store = new FakeObjectStore();
@@ -1505,16 +1537,108 @@ describe('SkillStagingSweeper.runOnce', () => {
     const sweeper = new SkillStagingSweeper(db, store as unknown as StorageService, silentLogger);
 
     await expect(sweeper.runOnce(now)).rejects.toThrow('simulated purge failure');
-    const released = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
-    expect(released.status).toBe('staged');
-    expect(released.expiresAt).toEqual(expiresAt);
-    expect(released.errorCode).toBeNull();
+    const pending = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(pending.status).toBe('cancelled');
+    expect(pending.errorCode).toBe('staging-purge-pending');
+    expect(pending.expiresAt).toEqual(expiresAt);
     expect(store.keys()).toHaveLength(7);
+    expect(store.purgeCalls).toEqual([`${skillStagingPrefix(workspaceId, installationId, jobId)}/`]);
 
     expect(await sweeper.runOnce(now)).toBe(1);
     const cancelled = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
     expect(cancelled.status).toBe('cancelled');
     expect(cancelled.errorCode).toBe('staging-expired');
     expect(store.keys()).toEqual([]);
+    expect(store.purgeCalls).toHaveLength(2);
+  });
+
+  it('recovers an interrupted purge claim left by a lost claim acknowledgement', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = serviceFor(store);
+    const now = new Date('2026-12-21T12:00:00.000Z');
+    const v1 = fixture('v1');
+    const jobId = await createJob({
+      targetKind: 'workspace',
+      workspaceId,
+      installationId,
+      status: 'staged',
+      expiresAt: new Date(now.getTime() - 60_000),
+    });
+    await service.stageFiles(
+      workspaceId,
+      installationId,
+      jobId,
+      sortedFiles('v1').map((file) => ({
+        path: file.path,
+        bytes: v1.bytesByPath.get(file.path) ?? new Uint8Array(),
+        mediaType: file.mediaType,
+      })),
+    );
+    store.purgeCalls.length = 0;
+
+    const faulted = new SkillStagingSweeper(
+      prismaWithLostClaimAck(),
+      store as unknown as StorageService,
+      silentLogger,
+    );
+    await expect(faulted.runOnce(now)).rejects.toThrow('simulated lost claim acknowledgement');
+    const claimed = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(claimed.status).toBe('cancelled');
+    expect(claimed.errorCode).toBe('staging-purge-pending');
+    expect(store.purgeCalls).toEqual([]);
+    expect(store.keys()).toHaveLength(7);
+
+    // A fresh sweeper an hour later retries the purge from the pending marker.
+    const later = new Date(now.getTime() + 60 * 60_000);
+    const sweeper = new SkillStagingSweeper(db, store as unknown as StorageService, silentLogger);
+    expect(await sweeper.runOnce(later)).toBe(1);
+    expect(store.purgeCalls).toEqual([`${skillStagingPrefix(workspaceId, installationId, jobId)}/`]);
+    expect(store.keys()).toEqual([]);
+    const done = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(done.status).toBe('cancelled');
+    expect(done.errorCode).toBe('staging-expired');
+  });
+
+  it('claims an overdue job whose database expiry has sub-millisecond precision', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = serviceFor(store);
+    const v1 = fixture('v1');
+    const jobId = await createJob({
+      targetKind: 'workspace',
+      workspaceId,
+      installationId,
+      status: 'pending-upload',
+      expiresAt: new Date('2025-01-01T09:00:00.000Z'),
+    });
+    await db.$executeRawUnsafe(
+      "UPDATE skill_import_jobs SET expires_at = '2025-01-01 10:00:00.123456+00'::timestamptz WHERE id = $1::uuid",
+      jobId,
+    );
+    const observed = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(observed.expiresAt?.getUTCMilliseconds()).toBe(123);
+    await service.stageFiles(
+      workspaceId,
+      installationId,
+      jobId,
+      sortedFiles('v1').map((file) => ({
+        path: file.path,
+        bytes: v1.bytesByPath.get(file.path) ?? new Uint8Array(),
+        mediaType: file.mediaType,
+      })),
+    );
+    store.purgeCalls.length = 0;
+
+    const sweeper = new SkillStagingSweeper(db, store as unknown as StorageService, silentLogger);
+    const now = new Date('2025-01-01T10:00:01.000Z');
+    expect(await sweeper.runOnce(now)).toBe(1);
+    expect(store.purgeCalls).toEqual([`${skillStagingPrefix(workspaceId, installationId, jobId)}/`]);
+    expect(store.keys()).toEqual([]);
+    const row = await db.skillImportJob.findUniqueOrThrow({ where: { id: jobId } });
+    expect(row.status).toBe('cancelled');
+    expect(row.errorCode).toBe('staging-expired');
   });
 });

@@ -777,6 +777,19 @@ describe('parseSkillsHubListing', () => {
     // Text after a matched end tag is a new node in the parent, not a merge.
     expect(exceedsListingNodeLimit('<b>x</b>y', 2)).toBe(true);
     expect(exceedsListingNodeLimit('<b>x</b>y', 3)).toBe(false);
+    // Stray </p> (empty p) and </br> (br start tag) create a node per repeat.
+    for (const stray of ['x</br>', 'x</p>']) {
+      const html = stray.repeat(50_000);
+      expect(exceedsListingNodeLimit(html, 64)).toBe(true);
+      expectFailure(
+        parseSkillsHubListing({ html, listingUrl: MULTI_LISTING_URL }, { maxListingNodes: 64 }),
+        'limit-exceeded',
+        'too-many-nodes',
+      );
+    }
+    // A void element is never open, so its end tag adds no node or text split:
+    // 100 images plus their merged text stay 200 explicit nodes.
+    expect(exceedsListingNodeLimit('<img>x</img>y'.repeat(100), 200)).toBe(false);
   });
 
   it('scopes the source lookup to the listing details, dedupes identical links and rejects distinct ones', () => {

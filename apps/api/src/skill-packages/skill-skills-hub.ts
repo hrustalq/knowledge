@@ -770,6 +770,24 @@ const RAW_TEXT_ELEMENTS: ReadonlySet<string> = new Set([
   'title',
 ]);
 
+/** Void elements: a start tag never stays open, so its end tag is ignored. */
+const VOID_ELEMENTS: ReadonlySet<string> = new Set([
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+]);
+
 function isAsciiAlphaCode(code: number): boolean {
   return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
 }
@@ -902,6 +920,11 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
           // A closed element separates text tokens in the parent; closing
           // body/html keeps the trailing whitespace merge HTML performs there.
           if (endTag !== 'body' && endTag !== 'html') textAdjacent = false;
+        } else if (endTag === 'p' || endTag === 'br') {
+          // `</p>` with no open p inserts and closes an empty p; `</br>` acts
+          // as a <br> start tag — both create an element node in the tree.
+          textAdjacent = false;
+          if (exceeded()) return true;
         }
         const gt = html.indexOf('>', at + 3);
         at = gt === -1 ? length : gt + 1;
@@ -973,7 +996,7 @@ export function exceedsListingNodeLimit(html: string, maxNodes: number): boolean
     } else if (mode === 'before-head' && tagName !== 'html') {
       mode = 'in-document';
     }
-    openTags.push(tagName);
+    if (!VOID_ELEMENTS.has(tagName)) openTags.push(tagName);
     textAdjacent = false;
     if (exceeded()) return true;
 

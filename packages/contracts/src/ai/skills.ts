@@ -339,8 +339,8 @@ export const SKILL_MANUAL_IMPORT_TTL_SECONDS = 900;
 
 /**
  * The largest pasted SKILL.md accepted, in UTF-8 bytes: 256 KiB. Must equal the
- * SKILL.md parser's own `SKILL_MD_MAX_BYTES` ceiling (an API spec asserts the
- * two agree; this package stays buildless and cannot import the parser).
+ * SKILL.md parser's own `SKILL_MD_MAX_BYTES` ceiling (the API's unit spec
+ * asserts the two agree; this package stays buildless and cannot import the parser).
  */
 export const SKILL_MANUAL_TEXT_MAX_BYTES = 262_144;
 

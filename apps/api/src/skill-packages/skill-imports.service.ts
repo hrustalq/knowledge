@@ -473,8 +473,8 @@ export class SkillImportsService {
    * the declared manifest path, never from a client-supplied key. One `now`
    * computes the single `expiresAt` for the handle and every upload target;
    * each presigned PUT takes one timestamp — used as its X-Amz-Date — and
-   * only the whole seconds left until that expiry, rounded down, so signing
-   * instant plus lifetime never passes the handle expiry; a reservation
+   * the exact remaining lifetime. Both instants use the whole-second
+   * precision of the signature. A reservation
    * already at expiry refuses to sign (#1908).
    * Form `text` writes its bytes after the row exists: a failed put records a
    * durable cleanup obligation (`cancelled` + `staging-purge-pending`) for the
@@ -497,6 +497,9 @@ export class SkillImportsService {
 
     const importId = randomUUID();
     const expiresAt = new Date(Date.now() + SKILL_MANUAL_IMPORT_TTL_SECONDS * 1000);
+    // X-Amz-Date and X-Amz-Expires have whole-second precision. Round the
+    // upload deadline down once so every URL expires exactly with the handle.
+    if (validated.form !== 'text') expiresAt.setUTCMilliseconds(0);
     const stagingPrefix = skillStagingPrefix(validated.workspaceId, importId);
 
     if (validated.form === 'text') {
@@ -555,12 +558,9 @@ export class SkillImportsService {
     const uploads: SkillManualUploadTarget[] = [];
     for (const file of files) {
       const mediaType = mediaTypeForSkillPath(file.path);
-      // One timestamp per URL drives both the signature (X-Amz-Date) and its
-      // lifetime: floor the whole seconds left until the reservation expires,
-      // and refuse to sign at or after expiry. A URL can then never outlive
-      // the handle, even if signing itself is slow (#1908).
       const signedAt = new Date();
-      const remainingSeconds = Math.floor((expiresAt.getTime() - signedAt.getTime()) / 1000);
+      signedAt.setUTCMilliseconds(0);
+      const remainingSeconds = (expiresAt.getTime() - signedAt.getTime()) / 1000;
       if (remainingSeconds < 1) throw reservationExpired();
       const url = await this.storage.presignPut(
         skillObjectKey(stagingPrefix, file.path),
@@ -750,6 +750,7 @@ export class SkillImportsService {
     manifest: readonly SkillFileDescriptor[],
     bytesByPath: ReadonlyMap<string, Uint8Array>,
   ): Promise<SkillPackageVersionMetadata> {
+    let attached: SkillPackageVersionMetadata | undefined;
     return this.skillStorage.storeVersion({
       workspaceId,
       installationId,
@@ -776,7 +777,19 @@ export class SkillImportsService {
           data: { status: 'staged', installationId, stagedVersionId: version.id },
         });
         if (claimed.count !== 1) throw new SkillImportClaimLost();
+        attached = version;
       },
+    }).catch(async (error: unknown) => {
+      // A lost COMMIT reply on a reused version cannot be reconciled by
+      // looking up the discarded candidate. Only this job's exact attachment
+      // proves the claim committed.
+      if (!attached) throw error;
+      const committed = await this.prisma.skillImportJob.findFirst({
+        where: { id: importId, workspaceId, status: 'staged', installationId, stagedVersionId: attached.id },
+        select: { id: true },
+      });
+      if (!committed) throw error;
+      return attached;
     });
   }
 
@@ -827,27 +840,19 @@ export class SkillImportsService {
   ): Promise<Uint8Array> {
     const key = skillObjectKey(stagingPrefix, file.path);
 
-    if (form === 'text') {
-      const recorded = file.versionId;
-      if (typeof recorded !== 'string' || recorded.length === 0) throw uploadMissing(file.path);
-      let bytes: Uint8Array;
-      try {
-        bytes = await this.storage.getObjectBytes(key, recorded);
-      } catch (error) {
-        if (isMissingObjectError(error)) throw uploadMissing(file.path);
-        throw error;
-      }
-      if (bytes.length !== file.sizeBytes) throw sizeMismatch(file.path, file.sizeBytes, bytes.length);
-      return bytes;
+    let versionId = file.versionId;
+    if (form !== 'text') {
+      const head = await this.storage.headObject(key);
+      if (head === null) throw uploadMissing(file.path);
+      if (head.contentLength !== file.sizeBytes) throw sizeMismatch(file.path, file.sizeBytes, head.contentLength);
+      versionId = head.versionId;
     }
-
-    const head = await this.storage.headObject(key);
-    if (head === null) throw uploadMissing(file.path);
-    if (head.contentLength !== file.sizeBytes) throw sizeMismatch(file.path, file.sizeBytes, head.contentLength);
-    if (typeof head.versionId !== 'string' || head.versionId.length === 0) throw uploadMissing(file.path);
+    // With bucket versioning suspended, a PUT can replace S3's literal
+    // "null" version without changing its id. It cannot pin a read.
+    if (!versionId || versionId === 'null') throw uploadMissing(file.path);
     let bytes: Uint8Array;
     try {
-      bytes = await this.storage.getObjectBytes(key, head.versionId);
+      bytes = await this.storage.getObjectBytes(key, versionId);
     } catch (error) {
       if (isMissingObjectError(error)) throw uploadMissing(file.path);
       throw error;

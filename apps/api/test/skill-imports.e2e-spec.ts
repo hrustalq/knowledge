@@ -17,7 +17,7 @@ import type {
 } from '@knowledge/contracts/ai/skills';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import type { Env } from '../src/config/env.js';
-import { SkillStagingSweeper, SKILL_STAGING_RECHECK_DELAY_MS } from '../src/skill-packages/skill-staging.sweeper.js';
+import { SkillStagingSweeper, SKILL_STAGING_RECHECK_DELAY_MS, SKILL_STAGING_RECHECK_LEASE_MS } from '../src/skill-packages/skill-staging.sweeper.js';
 import { SkillStorageService } from '../src/skill-packages/skill-storage.service.js';
 import type { StorageService } from '../src/storage/storage.service.js';
 import {
@@ -284,6 +284,8 @@ async function createFakeStorageApp(fake: FakeStorageService): Promise<INestAppl
   ).get('HTTP_BODY_LIMIT', { infer: true });
   app.useBodyParser('json', { limit: bodyLimit, type: ['application/json', SCIM_CONTENT_TYPE] });
   app.useBodyParser('urlencoded', { limit: bodyLimit, extended: true });
+  // Only the isolated schema may be swept with fake storage, even in a long test run.
+  app.get(SkillStagingSweeper).onModuleInit = () => undefined;
   await app.init();
   return app;
 }
@@ -336,6 +338,7 @@ describe('manual skill imports (e2e, #1908)', () => {
         keyHash: createHash('sha256').update(key).digest('hex'),
         prefix: key.slice(0, 11),
         scope: 'write',
+        workspaceId,
       },
     });
     return { id: user.id, key };
@@ -397,7 +400,7 @@ describe('manual skill imports (e2e, #1908)', () => {
     expect(presign?.signingDate).toBeInstanceOf(Date);
     const signedAt = presign?.signingDate?.getTime() ?? Number.POSITIVE_INFINITY;
     const lifetime = (presign?.expiresInSeconds ?? Number.POSITIVE_INFINITY) * 1000;
-    expect(signedAt + lifetime).toBeLessThanOrEqual(Date.parse(expiresAt));
+    expect(signedAt + lifetime).toBe(Date.parse(expiresAt));
   }
 
   /** The sweeper under test runs in its own schema in the disposable database. */
@@ -1330,7 +1333,7 @@ describe('manual skill imports (e2e, #1908)', () => {
       errorCode: 'staging-expired',
       expiresAt: new Date(due.getTime() - 60_000),
       stagingRecheckAfter: due,
-      stagingRecheckCount: 0,
+      stagingRecheckCount: 3,
     });
     await storage.putObjectBytesVersioned(failingKey, new TextEncoder().encode('failing'), 'text/markdown');
     await storage.putObjectBytesVersioned(healthyKey, new TextEncoder().encode('healthy'), 'text/markdown');
@@ -1350,14 +1353,14 @@ describe('manual skill imports (e2e, #1908)', () => {
       expect(storage.keys()).not.toContain(healthyKey);
       expect(storage.keys()).toContain(failingKey);
       expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: healthyId } })).toMatchObject({
-        stagingRecheckCount: 1,
+        stagingRecheckCount: 4,
       });
       expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: failingId } })).toMatchObject({
-        stagingRecheckAfter: new Date(due.getTime() - 1_000),
+        stagingRecheckAfter: new Date(due.getTime() + SKILL_STAGING_RECHECK_LEASE_MS),
         stagingRecheckCount: 0,
       });
 
-      expect(await sweeper.runOnce(due)).toBe(0);
+      expect(await sweeper.runOnce(new Date(due.getTime() + SKILL_STAGING_RECHECK_LEASE_MS))).toBe(0);
       expect(storage.keys()).not.toContain(failingKey);
       expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: failingId } })).toMatchObject({
         stagingRecheckCount: 1,

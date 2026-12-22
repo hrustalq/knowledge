@@ -246,17 +246,7 @@ export class SkillStorageService {
         // created: both hold this subject lock, so the installation check
         // below cannot race the reclaim's guarded delete (#1908).
         await lockSubject(tx, `skill-installation:${input.installationId}`);
-        const installation = await tx.skillInstallation.findUnique({
-          where: { id: input.installationId },
-          select: { targetKind: true, workspaceId: true },
-        });
-        if (
-          installation === null ||
-          installation.targetKind === 'built-in' ||
-          installation.workspaceId !== input.workspaceId
-        ) {
-          throw new SkillStorageTargetError();
-        }
+        await this.requireMutableInstallation(input.workspaceId, input.installationId, tx);
         const lockKey = `skill-version:${input.installationId}:${digest}`;
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
         const existing = await tx.skillPackageVersion.findFirst({
@@ -408,8 +398,12 @@ export class SkillStorageService {
    * bytes: a missing installation, a built-in target (no tenant) or an
    * installation owned by another workspace is {@link SkillStorageTargetError}.
    */
-  private async requireMutableInstallation(workspaceId: string, installationId: string): Promise<void> {
-    const installation = await this.prisma.skillInstallation.findUnique({
+  private async requireMutableInstallation(
+    workspaceId: string,
+    installationId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<void> {
+    const installation = await db.skillInstallation.findUnique({
       where: { id: installationId },
       select: { targetKind: true, workspaceId: true },
     });

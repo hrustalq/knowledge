@@ -258,7 +258,8 @@ export class AclGuard implements CanActivate {
   }
 
   private async resolveWorkspace(source: WorkspaceSource, req: Req): Promise<string> {
-    if (source === 'body') return this.uuid(req.body?.workspaceId, 'workspaceId');
+    // Match PostgreSQL's UUID spelling before comparing a workspace-pinned key.
+    if (source === 'body') return this.uuid(req.body?.workspaceId, 'workspaceId').toLowerCase();
     if (source === 'query') return this.uuid(req.query?.workspaceId, 'workspaceId');
     if (source === 'workspace') return this.access.workspaceExists(this.uuid(req.params?.id, 'workspace'));
     const row = WORKSPACE_SOURCES[source];

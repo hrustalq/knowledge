@@ -77,6 +77,10 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Manual skill imports now enforce the declared upload size, content type and
+  expiry. Retrying a failed import preserves shared versions, and cleanup
+  removes late uploads even when other staging prefixes fail. (#1908)
+
 - Assistant chat now distinguishes the current call’s estimate from the last
   completed call. The meter keeps the estimate label when the provider omits
   usage and shows the saved count again as soon as you press Stop. (#1873)

@@ -349,34 +349,6 @@ class FakePrisma {
       }
       return { count };
     },
-    updateManyAndReturn: async ({
-      where,
-      data,
-      select,
-    }: {
-      where: Record<string, unknown>;
-      data: Partial<JobRow>;
-      select?: Partial<Record<keyof JobRow, boolean>>;
-    }): Promise<Array<Partial<JobRow>>> => {
-      this.calls.jobUpdateMany += 1;
-      const updated: Array<Partial<JobRow>> = [];
-      for (const row of this.jobs.values()) {
-        if (!matchesWhere(row as unknown as Record<string, unknown>, where)) continue;
-        Object.assign(row, data, { updatedAt: new Date() });
-        if (select === undefined) {
-          updated.push({ ...row });
-        } else {
-          const projected: Partial<JobRow> = {};
-          for (const [field, include] of Object.entries(select)) {
-            if (include === true) {
-              (projected as Record<string, unknown>)[field] = row[field as keyof JobRow];
-            }
-          }
-          updated.push(projected);
-        }
-      }
-      return updated;
-    },
   };
 
   readonly skillInstallation = {
@@ -1630,7 +1602,7 @@ describe('reserveManualImport', () => {
   it('signs the declared content type and length and the remaining reservation lifetime with the real presigner', async () => {
     vi.useFakeTimers();
     try {
-      vi.setSystemTime(new Date('2026-12-21T12:00:00.000Z'));
+      vi.setSystemTime(new Date('2026-12-21T12:00:00.275Z'));
       const real = offlineStorage();
       const { bucket, db, service } = rig();
       const signatures: Array<{
@@ -1652,7 +1624,7 @@ describe('reserveManualImport', () => {
       bucket.presignPut = async (key, contentType, expiresInSeconds = 900, opts = {}) => {
         call += 1;
         // Another 15.5 s pass before the first real signature. The signature
-        // must still be dated 12:00:30 (the signedAt handed over with 869 s),
+        // must still be dated 12:00:30 (the signedAt handed over with 870 s),
         // so signed time + duration cannot pass the handle's 12:15:00 expiry.
         if (call === 1) vi.setSystemTime(new Date('2026-12-21T12:00:45.900Z'));
         const url = await real.presignPut(key, contentType, expiresInSeconds, opts);
@@ -1684,21 +1656,21 @@ describe('reserveManualImport', () => {
         {
           amzDate: '20261221T120030Z',
           signedHeaders: 'content-length;content-type;host',
-          expires: '869',
-          expiresInSeconds: 869,
+          expires: '870',
+          expiresInSeconds: 870,
           bindContentType: true,
         },
         {
           amzDate: '20261221T120045Z',
           signedHeaders: 'content-length;content-type;host',
-          expires: '854',
-          expiresInSeconds: 854,
+          expires: '855',
+          expiresInSeconds: 855,
           bindContentType: true,
         },
       ]);
       for (const signature of signatures) {
         const signedExpiry = parseAmzDate(signature.amzDate) + Number(signature.expires) * 1000;
-        expect(signedExpiry).toBeLessThanOrEqual(Date.parse(reserved.expiresAt));
+        expect(signedExpiry).toBe(Date.parse(reserved.expiresAt));
       }
     } finally {
       vi.useRealTimers();
@@ -1951,6 +1923,64 @@ describe('reserveManualImport', () => {
     }
   });
 
+  it('lets healthy prefixes past a full batch of persistent failures', async () => {
+    const { db, bucket } = rig();
+    const due = new Date();
+    for (let i = 0; i < SKILL_STAGING_RECHECK_BATCH_SIZE; i++) {
+      seedRecheckJob(db, new Date(due.getTime() - 1_000));
+    }
+    const healthy = seedRecheckJob(db, due);
+    const prefix = `${skillStagingPrefix(WORKSPACE, healthy.id)}/`;
+    const purge = bucket.purgePrefix.bind(bucket);
+    bucket.purgePrefix = async (key) => {
+      if (key !== prefix) throw new Error('persistent failure');
+      await purge(key);
+    };
+    const sweeper = new SkillStagingSweeper(db as unknown as PrismaService, bucket as unknown as StorageService, silentLogger);
+    await expect(sweeper.runOnce(due)).rejects.toThrow(AggregateError);
+    await expect(sweeper.runOnce(new Date(due.getTime() + SKILL_STAGING_RECHECK_LEASE_MS))).rejects.toThrow(AggregateError);
+    expect(bucket.purges).toEqual([prefix]);
+  });
+
+  it('keeps a slow purge leased and skips queued prefixes another instance finished', async () => {
+    vi.useFakeTimers();
+    try {
+      const { db, bucket } = rig();
+      const jobs = [seedRecheckJob(db, new Date(Date.now() - 1_000)), seedRecheckJob(db, new Date())];
+      const sweeper = () => new SkillStagingSweeper(db as unknown as PrismaService, bucket as unknown as StorageService, silentLogger);
+      const purge = bucket.purgePrefix.bind(bucket);
+      let slow = true;
+      bucket.purgePrefix = async (prefix) => {
+        if (slow) {
+          slow = false;
+          await vi.advanceTimersByTimeAsync(SKILL_STAGING_RECHECK_LEASE_MS + 1);
+          await sweeper().runOnce();
+        }
+        await purge(prefix);
+      };
+      await sweeper().runOnce();
+      expect(bucket.purges.sort()).toEqual(jobs.map((job) => `${skillStagingPrefix(WORKSPACE, job.id)}/`).sort());
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry another instance’s in-flight first purge as interrupted cleanup', async () => {
+    const { db, bucket } = rig();
+    const now = new Date();
+    const job = seedJob(db, { status: 'pending-upload', expiresAt: new Date(now.getTime() - 1_000) });
+    const sweeper = () => new SkillStagingSweeper(db as unknown as PrismaService, bucket as unknown as StorageService, silentLogger);
+    const purge = bucket.purgePrefix.bind(bucket);
+    bucket.purgePrefix = async (prefix) => {
+      bucket.purgePrefix = purge;
+      expect(await sweeper().runOnce(now)).toBe(0);
+      await purge(prefix);
+    };
+    expect(await sweeper().runOnce(now)).toBe(1);
+    expect(bucket.purges).toEqual([`${skillStagingPrefix(WORKSPACE, job.id)}/`]);
+  });
+
   it('continues other rechecks when one purge fails and retries the failed prefix next pass', async () => {
     const { db, bucket } = rig();
     const due = new Date('2026-12-21T12:00:00.000Z');
@@ -1980,11 +2010,11 @@ describe('reserveManualImport', () => {
     expect(db.jobs.get(healthy.id)).toMatchObject({ stagingRecheckCount: 1 });
     expect(bucket.keys()).toContain(failingKey);
     expect(db.jobs.get(failing.id)).toMatchObject({
-      stagingRecheckAfter: new Date(due.getTime() - 1_000),
+      stagingRecheckAfter: new Date(due.getTime() + SKILL_STAGING_RECHECK_LEASE_MS),
       stagingRecheckCount: 0,
     });
 
-    await expect(sweeper.runOnce(due)).resolves.toBe(0);
+    await expect(sweeper.runOnce(new Date(due.getTime() + SKILL_STAGING_RECHECK_LEASE_MS))).resolves.toBe(0);
     expect(bucket.keys()).not.toContain(failingKey);
     expect(db.jobs.get(failing.id)).toMatchObject({ stagingRecheckCount: 1 });
   });
@@ -2092,7 +2122,7 @@ describe('reserveManualImport', () => {
 
   it('logs routine rechecks separately from newly expired uploads', async () => {
     const { db, bucket } = rig();
-    const now = new Date('2026-12-21T12:00:00.000Z');
+    const now = new Date();
     seedJob(db, { status: 'pending-upload', expiresAt: new Date(now.getTime() - 1_000) });
     seedRecheckJob(db, new Date(now.getTime() - 1_000));
     const logs: string[] = [];
@@ -2272,11 +2302,15 @@ describe('finalizeManualImport', () => {
     expect(shortRig.db.versions.size).toBe(0);
   });
 
-  it('refuses an upload with no bucket version id for file, folder and ZIP reads', async () => {
+  it.each([null, 'null'])('refuses an unpinned version (%j) for file, folder and ZIP reads', async (versionId) => {
     const cases = uploadFormCases();
     for (const item of cases) {
       const { db, bucket, service, skillStorage } = rig();
-      bucket.versioned = false;
+      const head = bucket.headObject.bind(bucket);
+      bucket.headObject = async (key) => {
+        const result = await head(key);
+        return result && { ...result, versionId };
+      };
       const job = seedJob(db, { manualImport: item.snapshot });
       await item.stage(bucket, job.id);
       bucket.resetCounts();
@@ -2438,13 +2472,13 @@ describe('finalizeManualImport', () => {
     expect(handle.status).toBe('staged');
   });
 
-  it('refuses a text snapshot with no recorded bucket version instead of reading the latest object', async () => {
+  it.each([null, 'null'])('refuses an unpinned text snapshot (%j) before reading storage', async (versionId) => {
     const { db, bucket, service, skillStorage } = rig();
     const job = seedJob(db, {
       manualImport: {
         form: 'text',
         taskRoles: ['documentation'],
-        files: [{ path: 'SKILL.md', sizeBytes: SKILL_MD.length, versionId: null }],
+        files: [{ path: 'SKILL.md', sizeBytes: SKILL_MD.length, versionId }],
       },
     });
     await bucket.putObjectBytesVersioned(
@@ -2595,6 +2629,30 @@ describe('finalizeManualImport', () => {
     expect(db.versions.has('own-version')).toBe(false);
     expect(db.versions.size).toBe(1);
     expect(bucket.purges).toContain(`${skillVersionPrefix(WORKSPACE, handle.installationId, 'own-version')}/`);
+  });
+
+  it.each([true, false])('reconciles a lost acknowledgement for a reused version (committed: %s)', async (committed) => {
+    const { db, bucket, service, skillStorage } = rig();
+    const first = seedJob(db);
+    const second = seedJob(db);
+    await stagePackageBytes(bucket, first.id);
+    await stagePackageBytes(bucket, second.id);
+    const original = await service.finalizeManualImport(PRINCIPAL, first.id, { workspaceId: WORKSPACE });
+
+    const store = skillStorage.storeVersion.bind(skillStorage);
+    skillStorage.storeVersion = async (input) => {
+      const pending = { ...db.jobs.get(second.id)! };
+      await store(input);
+      if (!committed) db.jobs.set(second.id, pending);
+      throw new Error('lost commit acknowledgement');
+    };
+    const result = service.finalizeManualImport(PRINCIPAL, second.id, { workspaceId: WORKSPACE });
+    if (committed) {
+      await expect(result).resolves.toMatchObject({ importId: second.id, versionId: original.versionId });
+    } else {
+      await expect(result).rejects.toThrow('lost commit acknowledgement');
+    }
+    expect(db.versions.size).toBe(1);
   });
 
   it('keeps a shared version when a second handle reuses it and loses its own claim', async () => {

@@ -5937,12 +5937,10 @@ model SkillImportJob {
   sourceRevision  String?   @map("source_revision")
   /// 'pending-upload' | 'staged' | 'confirmed' | 'failed' | 'cancelled'.
   status          String
-  /// One of SKILL_PACKAGE_ERROR_CODES in practice (not checked in SQL).
+  /// Package error or internal staging-purge-pending / staging-expired marker.
   errorCode       String?   @map("error_code")
-  /// When a cancelled job's staging prefix is due for its next late-write
-  /// recheck. Set after each purge and advanced rather than cleared, so an
-  /// upload that started before its presigned URL expired and finishes after
-  /// any delayed pass is still purged by a later sweep (#1908).
+  /// Lease deadline during a staging purge, then the next late-write recheck.
+  /// A cancelled workspace job remains eligible for cleanup indefinitely.
   stagingRecheckAfter DateTime? @map("staging_recheck_after") @db.Timestamptz
   /// Completed delayed rechecks for this staging prefix; chooses the next
   /// recheck delay (one-minute follow-ups, then backoff to daily) while
@@ -5961,7 +5959,8 @@ model SkillImportJob {
 
   @@index([installationId, status])
   @@index([status, expiresAt])
-  @@index([status, errorCode, stagingRecheckAfter, id])
+  // PostgreSQL truncated the original 64-byte index name to 63 bytes.
+  @@index([status, errorCode, stagingRecheckAfter, id], map: "skill_import_jobs_status_error_code_staging_recheck_after_id_id")
   @@map("skill_import_jobs")
 }
 

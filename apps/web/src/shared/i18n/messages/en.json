@@ -7835,6 +7835,8 @@
       "schema": "Schema",
       "label": "Body view"
     },
+    "noExample": "No example provided",
+    "noBody": "No response body",
     "generatedExample": "Built from the schema — the spec gives no example.",
     "noSchema": "The spec describes no schema for this body.",
     "col": {

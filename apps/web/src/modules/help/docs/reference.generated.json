@@ -6752,6 +6752,46 @@
     },
     {
       "method": "GET",
+      "path": "/v1/skills/installations",
+      "tag": "skills",
+      "summary": "List eligible active skills or installations the caller can inspect.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/installations/{installationId}",
+      "tag": "skills",
+      "summary": "Get an eligible skill summary or inspect versions, file inventories and activation history.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/installations/{installationId}/confirm",
+      "tag": "skills",
+      "summary": "Activate a reviewed version with explicit task roles if the expected active pointer still matches.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills/versions/{versionId}/files/{index}",
+      "tag": "skills",
+      "summary": "Inspect a verified file by zero-based inventory index as bounded text or passive metadata.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "GET",
       "path": "/v1/skills/versions/{versionId}/review",
       "tag": "skills",
       "summary": "Inspect the current policy review of an immutable skill package version.",

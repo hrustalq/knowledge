@@ -91,18 +91,23 @@ export class AuditService {
 
   private async write(entry: AuditEntryInput): Promise<void> {
     try {
-      await this.prisma.auditLog.create({
-        data: {
-          ...entry,
-          error: entry.error?.slice(0, 2000),
-          params: cappedParams(redactParams(entry.params) as Record<string, unknown>),
-          ip: entry.ip ?? null,
-          target: entry.target ?? null,
-        },
-      });
+      await this.recordRequired(entry);
     } catch (e) {
       this.logger.error(`AUDIT WRITE FAILED (${entry.action} by ${entry.actor}): ${(e as Error).message}`);
     }
+  }
+
+  /** A required audit row joins the caller's transaction and fails the operation on error. */
+  async recordRequired(entry: AuditEntryInput): Promise<void> {
+    await this.prisma.auditLog.create({
+      data: {
+        ...entry,
+        error: entry.error?.slice(0, 2000),
+        params: cappedParams(redactParams(entry.params) as Record<string, unknown>),
+        ip: entry.ip ?? null,
+        target: entry.target ?? null,
+      },
+    });
   }
 
   /** One workspace's trail, newest first. */

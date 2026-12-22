@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Skill managers and personal owners can inspect staged files and confirm a
+  reviewed version with explicit task roles. The skill library shows consumers
+  only enabled versions that pass the current review policy. (#1916)
+
 - Staging a skill install or update queues a review of that exact version.
   Managers and personal owners can inspect findings and coverage and request
   a retry after a transient failure. Review never enables a skill. (#1915)

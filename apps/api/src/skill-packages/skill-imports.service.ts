@@ -48,15 +48,16 @@ import {
   type SkillTaskRole,
   type StagedSkillImportResponse,
 } from '@knowledge/contracts/ai/skills';
+import { escapeHtml } from '@knowledge/editor-schema/nodes';
 import type { Principal } from '../auth/principal.js';
 import { lockSubject } from '../common/subject-lock.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
-import { SKILL_PREFLIGHT_POLICY_VERSION } from './skill-preflight.js';
+import { pathCarriesCredentialShape, REDACTED_PATH_LABEL, SKILL_PREFLIGHT_POLICY_VERSION } from './skill-preflight.js';
 import { parseSkillManifest } from './skill-manifest.js';
 import { SkillPolicyService, targetOfInstallation } from './skill-policy.service.js';
-import { MAX_REVIEW_RUNS, outstandingReview } from './skill-review.js';
+import { MAX_REVIEW_RUNS, outstandingReview, reviewEvidence } from './skill-review.js';
 import { normalizeSkillTaskRoles } from './skill-roles.js';
 import { SkillStorageService, type SkillPackageVersionMetadata } from './skill-storage.service.js';
 import { isSkillManifestPath, skillObjectKey, skillStagingPrefix, SkillStorageTargetError } from './skill-storage.js';
@@ -453,6 +454,11 @@ export function serverTarget(input: SkillTargetInput, workspaceId: string, princ
   }
 }
 
+export function skillDisplayLabel(value: string) {
+  if (pathCarriesCredentialShape(value)) return REDACTED_PATH_LABEL;
+  return escapeHtml(value.replace(/[\p{Cc}\p{Cf}]/gu, '�'));
+}
+
 export const previewConflict = () => new ConflictException(t('error.skill.import.previewConflict'));
 
 interface PreviewClaim {
@@ -495,12 +501,16 @@ export class SkillImportsService {
     if (!row) throw new NotFoundException('Skill package version not found');
     // Only the worker writes these reports. Legacy findings have no trusted
     // preflight envelope and are never returned.
+    const evidence = row.actorId ? reviewEvidence.safeParse(row).data : undefined;
+    const preflight = evidence?.preflight ?? null;
     return {
       ...target,
       status: row.status as SkillPackageReviewResponse['status'],
-      preflight: row.preflight as unknown as SkillPackageReviewResponse['preflight'],
-      findings: row.preflight ? row.findings as SkillPackageReviewResponse['findings'] : [],
-      coverage: row.coverage as SkillPackageReviewResponse['coverage'],
+      preflight: preflight && {
+        ...preflight, entries: preflight.entries.map(entry => ({ ...entry, path: skillDisplayLabel(entry.path) })),
+      },
+      findings: evidence?.findings.map(f => ({ ...f, path: skillDisplayLabel(f.path) })) ?? [],
+      coverage: evidence?.coverage ?? null,
       runCount: row.runCount,
       retryAt: row.failureCode === 'transient' ? row.dueAt?.toISOString() ?? null : null,
     };

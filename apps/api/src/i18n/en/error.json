@@ -1158,6 +1158,9 @@
   "skill": {
     "import": {
       "notFound": "Skill import not found",
+      "installationChanged": "The installation or selected version has changed. Refresh the skill library and try again.",
+      "reviewRequired": "This version needs a complete, passing review under the current policy.",
+      "fileUnavailable": "The skill file is unavailable or failed verification.",
       "reviewNotRetryable": "This skill review is not eligible for retry.",
       "previewConflict": "This selection conflicts with the preview or an existing installation. Check the digest, update target and retry key.",
       "previewQuota": "Too many pending skill previews. Wait for one to finish or expire.",

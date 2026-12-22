@@ -8,6 +8,7 @@ import { SkillReviewProcessor } from '../src/skill-packages/skill-review.process
 import { SkillReviewProducer } from '../src/skill-packages/skill-review.producer.js';
 import { answer, offlineProvider } from './skill-review.fixtures.js';
 import * as transport from '../src/common/safe-fetch.js';
+import { AuditService } from '../src/auth/audit.service.js';
 import { AccessService } from '../src/auth/access.service.js';
 import { SkillPreviewProcessor } from '../src/skill-packages/skill-preview.processor.js';
 import { SkillPreviewService } from '../src/skill-packages/skill-preview.service.js';
@@ -1438,6 +1439,217 @@ describe('manual skill imports (e2e, #1908)', () => {
       return { ...provider, ...usage, process: (id: string) => processor.process({ data: { id } }) };
     }
 
+    const library = '/v1/skills/installations';
+    const list = (actor: Person, view = 'active') => http().get(library).set(as(actor)).query({ workspaceId, view });
+    const detail = (actor: Person, id: string, view = 'active') =>
+      http().get(library + '/' + id).set(as(actor)).query({ workspaceId, view });
+    const preview = (actor: Person, version: string, index = 0) =>
+      http().get(`/v1/skills/versions/${version}/files/${index}`).set(as(actor)).query({ workspaceId });
+    const confirm = (actor: Person, candidate: StagedSkillImportResponse, overrides: object = {}) =>
+      http().post(library + '/' + candidate.installationId + '/confirm').set(as(actor)).send({
+        workspaceId, target: { kind: 'workspace' }, versionId: candidate.versionId, digest: candidate.digest,
+        expectedActiveVersionId: null, taskRoles: ['documentation'], ...overrides,
+      });
+    const state = async (id: string) => ({
+      row: await prisma.skillInstallation.findUniqueOrThrow({ where: { id } }),
+      events: await prisma.skillActivationEvent.findMany({ where: { installationId: id }, orderBy: { createdAt: 'asc' } }),
+      audit: await prisma.auditLog.findMany({ where: { target: id }, orderBy: { createdAt: 'asc' } }),
+    });
+
+    it('confirms the full package for a project manager, with explicit roles, separate billing and private history', async () => {
+      const target = { kind: 'project', projectId: restrictedProjectId };
+      const manager = await person('editor', 'project-manager');
+      const grant = await prisma.accessGrant.create({
+        data: { workspaceId, resourceId: restrictedProjectId, resourceType: 'project', subjectId: manager.id, subjectType: 'user', level: 'manage' },
+      });
+      try {
+        const archive = fixtureZip(fixture, true);
+        const job = await reserve(admin, {
+          workspaceId, target, taskRoles: ['handoff-ui'], form: 'zip', files: [{ path: 'package.zip', sizeBytes: archive.length }],
+        });
+        await putTarget(job.uploads[0], archive);
+        const staged = await finalize(admin, job.importId);
+        const { installationId, versionId, digest } = staged;
+        await worker().process((await attempt(versionId)).id);
+        await detail(manager, installationId).expect(404);
+        expect((await list(manager, 'management').expect(200)).text).toContain(installationId);
+        const inspected = await detail(manager, installationId, 'management').expect(ok(200));
+        expect(inspected.body.versions[0]).toMatchObject({
+          digest, reviewPassed: true, reviewStatus: 'passed', provenance: { source: 'manual' }, files: expectedV1,
+        });
+        const image = expectedV1.findIndex(file => file.path === 'assets/badge.png');
+        expect((await preview(manager, versionId, image).expect(200)).body).toEqual({ file: expectedV1[image], text: null, truncated: false });
+        const taskRoles = ['documentation', 'handoff-backend'];
+        const result = await confirm(manager, staged, { target, taskRoles: ['handoff-backend', ...taskRoles] }).expect(ok(201));
+        expect(result.body).toMatchObject({ taskRoles, activeVersionId: versionId, activeDigest: digest, enabled: true });
+        expect((await detail(manager, installationId).expect(200)).body).toEqual(result.body);
+        const managed = await detail(manager, installationId, 'management').expect(200);
+        expect(managed.body.history).toMatchObject([{ actorId: manager.id, versionId, taskRoles }]);
+        expect(managed.body.taskRoles).toEqual(taskRoles);
+        expect(managed.text).not.toMatch(/objectPointers|workspaces\/|bucket-v|---\\nname:/);
+        expect((await attempt(versionId)).actorId).toBe(admin.id);
+        const confirmed = await state(installationId);
+        expect(confirmed.audit).toMatchObject([{ actor: manager.id, action: 'ai.skill.install.confirmed', ok: true }]);
+        expect(confirmed.audit[0].params).toEqual({
+          target: { ...target, workspaceId }, versionId, digest, decision: 'activated', taskRoles,
+        });
+        expect(JSON.stringify(confirmed.audit)).not.toContain(manager.key);
+        await detail(other, installationId).expect(404);
+        await preview(other, versionId).expect(404);
+        expect((await list(other).expect(200)).text).not.toContain(installationId);
+        await prisma.accessGrant.update({ where: { id: grant.id }, data: { level: 'view' } });
+        await detail(manager, installationId, 'management').expect(403);
+        await confirm(manager, staged, { target }).expect(403);
+        expect((await detail(manager, installationId).expect(200)).body).toEqual(result.body);
+        expect(await state(installationId)).toEqual(confirmed);
+      } finally {
+        await prisma.accessGrant.delete({ where: { id: grant.id } });
+      }
+    });
+
+    it('keeps pending and active personal packages private even from admins and accepts a viewer as owner', async () => {
+      const target = { kind: 'personal' };
+      const candidate = await stage('private-notes', other, 'Private instructions.', target);
+      const { installationId, versionId } = candidate;
+      await detail(other, installationId, 'management').expect(200);
+      await detail(other, installationId).expect(404);
+      await detail(admin, installationId, 'management').expect(404);
+      await preview(admin, versionId).expect(404);
+      await confirm(admin, candidate, { target }).expect(404);
+      expect((await list(admin, 'management').expect(200)).text).not.toContain(installationId);
+      await worker().process((await attempt(versionId)).id);
+      await prisma.skillImportJob.update({ where: { id: candidate.importId }, data: { status: 'cancelled', expiresAt: new Date(0) } });
+      const confirmed = await confirm(other, candidate, { target }).expect(ok(201));
+      expect(confirmed.body).toMatchObject({ taskRoles: ['documentation'], target: { ...target, workspaceId, ownerId: other.id } });
+      expect((await list(other).expect(200)).body.installations).toContainEqual(confirmed.body);
+      await detail(admin, installationId).expect(404);
+      expect((await list(admin).expect(200)).text).not.toContain(installationId);
+    });
+
+    it('serializes competing installs and upgrades, rejecting stale retries without any writes', async () => {
+      const a = await stage('race-notes');
+      const id = a.installationId;
+      await worker().process((await attempt(a.versionId)).id);
+      const results = await Promise.all([confirm(admin, a), confirm(admin, a)]);
+      expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+      const first = await state(id);
+      expect(first.events).toHaveLength(1);
+      expect(first.audit).toHaveLength(1);
+      await confirm(admin, a).expect(409);
+      await confirm(admin, a, { expectedActiveVersionId: a.versionId }).expect(409);
+      expect(await state(id)).toEqual(first);
+      const b = await stage('race-notes', admin, 'Candidate two.');
+      await worker().process((await attempt(b.versionId)).id);
+      const c = await stage('race-notes', admin, 'Candidate three.');
+      await worker().process((await attempt(c.versionId)).id);
+      const expected = { expectedActiveVersionId: a.versionId };
+      expect((await detail(other, id).expect(200)).body).toEqual(results.find(r => r.status === 201)!.body);
+      await preview(other, b.versionId).expect(403);
+      await detail(other, id, 'management').expect(403);
+      const updates = await Promise.all([confirm(admin, b, expected), confirm(admin, c, expected)]);
+      expect(updates.map(r => r.status).sort()).toEqual([201, 409]);
+      const second = await state(id);
+      expect(second.events).toHaveLength(2);
+      expect(second.audit.map(row => row.action)).toEqual(['ai.skill.install.confirmed', 'ai.skill.update.confirmed']);
+      expect(second.row.activatedAt!.getTime()).toBeGreaterThan(first.row.activatedAt!.getTime());
+      await confirm(admin, b, expected).expect(409);
+      await confirm(admin, c, expected).expect(409);
+      await confirm(admin, a, { expectedActiveVersionId: second.row.activeVersionId }).expect(409);
+      expect(await state(id)).toEqual(second);
+      await prisma.skillReviewAttempt.update({
+        where: { id: (await attempt(second.row.activeVersionId!)).id }, data: { policyVersion: 'obsolete' },
+      });
+      await detail(other, id).expect(404);
+      expect((await list(other).expect(200)).text).not.toContain(id);
+    });
+
+    it('refuses mismatched, incomplete and stale selections including admin requests, rolling back a failed audit', async () => {
+      const candidate = await stage('strict-install');
+      const { installationId, versionId } = candidate;
+      const before = await state(installationId);
+      await confirm(admin, candidate).expect(409);
+      await worker().process((await attempt(versionId)).id);
+      const row = await attempt(versionId);
+      expect(row.status).toBe('passed');
+      for (const taskRoles of [[], ['*'], ['any'], ['unknown'], undefined]) {
+        await confirm(admin, candidate, { taskRoles }).expect(400);
+      }
+      await confirm(admin, candidate, { expectedActiveVersionId: undefined }).expect(400);
+      await confirm(admin, candidate, { expectedActiveVersionId: randomUUID() }).expect(409);
+      await confirm(admin, candidate, { digest: '0'.repeat(64) }).expect(409);
+      await confirm(admin, candidate, { target: { kind: 'personal' } }).expect(409);
+      await confirm(admin, candidate, { target: { kind: 'workspace', ownerId: admin.id } }).expect(400);
+      const unrelated = await stage('different-install');
+      await confirm(admin, unrelated, { versionId, digest: candidate.digest }).expect(404);
+      for (const patch of [{ actorId: null }, { policyVersion: 'old' }, { coverage: { complete: true } }, { preflight: { blocked: false } }]) {
+        await prisma.skillReviewAttempt.update({ where: { id: row.id }, data: patch });
+        if (!('policyVersion' in patch)) {
+          expect((await status(versionId).expect(200)).body).toMatchObject({ preflight: null, coverage: null, findings: [] });
+        }
+        await confirm(admin, candidate).expect(409);
+        await prisma.skillReviewAttempt.update({ where: { id: row.id }, data: {
+          actorId: row.actorId, policyVersion: row.policyVersion, coverage: row.coverage!, preflight: row.preflight!,
+        } });
+      }
+      // A matching but truncated plan is only detectable against the verified UTF-16 text.
+      const partial = [{ manifestIndex: 0, start: 0, end: textPackage('strict-install', 'First candidate.').length - 1 }];
+      await prisma.skillReviewAttempt.update({
+        where: { id: row.id }, data: { coverage: { complete: true, passiveImages: [], planned: partial, reviewed: partial } },
+      });
+      await confirm(admin, candidate).expect(409);
+      await prisma.skillReviewAttempt.update({ where: { id: row.id }, data: { coverage: row.coverage! } });
+      const stale = await person('admin', 'revoked-key');
+      storage.beforeGetObjectBytes = async () => {
+        await prisma.apiKey.updateMany({ where: { userId: stale.id }, data: { revokedAt: new Date() } });
+      };
+      await confirm(stale, candidate).expect(403);
+      const actor = await person('admin', 'demoted-installer');
+      await detail(actor, installationId, 'management').expect(200);
+      storage.beforeGetObjectBytes = async () => {
+        await prisma.workspaceMember.update({
+          where: { workspaceId_userId: { workspaceId, userId: actor.id } }, data: { role: 'editor' },
+        });
+      };
+      await confirm(actor, candidate).expect(403);
+      expect(await state(installationId)).toEqual(before);
+      const audit = vi.spyOn(app.get(AuditService), 'recordRequired').mockRejectedValueOnce(new Error('offline'));
+      try {
+        await confirm(admin, candidate).expect(500);
+        expect(audit).toHaveBeenCalledOnce();
+        expect(await state(installationId)).toEqual(before);
+      } finally {
+        audit.mockRestore();
+      }
+    });
+
+    it('escapes hostile inventory labels and bounds verified text, even before review', async () => {
+      const file = 'references/<script>.txt';
+      const zip = zipSync({
+        'SKILL.md': utf8(textPackage('hostile-preview', 'Preview.')),
+        [file]: utf8('<img src=x onerror=alert(1)>' + 'x'.repeat(10000)),
+      });
+      const job = await reserve(admin, {
+        workspaceId, target: { kind: 'workspace' }, taskRoles: ['documentation'], form: 'zip',
+        files: [{ path: 'package.zip', sizeBytes: zip.length }],
+      });
+      await putTarget(job.uploads[0], zip);
+      const { installationId, versionId } = await finalize(admin, job.importId);
+      const inventory = await detail(admin, installationId, 'management').expect(200);
+      expect(inventory.text).toContain('&lt;script&gt;');
+      expect(inventory.text).not.toContain('<script>');
+      const response = await preview(admin, versionId, 1).expect(ok(200));
+      expect(response.body.truncated).toBe(true);
+      expect(response.body.text).toHaveLength(8192);
+      expect(response.body.text).toContain('&lt;img');
+      expect(response.text).not.toMatch(/<img|workspaces\/|bucket-v/);
+      await preview(admin, versionId, 2).expect(404);
+      await worker().process((await attempt(versionId)).id);
+      expect((await status(versionId).expect(200)).text).toContain('&lt;script&gt;');
+      const key = skillObjectKey(skillVersionPrefix(workspaceId, installationId, versionId), file);
+      storage.versionsOf(key)[0].bytes[0] = 0;
+      await preview(admin, versionId, 1).expect(409);
+    });
+
     it('delivers IDs through Redis after expiry and lost enqueue, without an HTTP consumer', async () => {
       expect(() => app.get(SkillReviewProcessor)).toThrow();
       expect(() => app.get(SkillReviewProducer)).toThrow();
@@ -1675,18 +1887,31 @@ describe('manual skill imports (e2e, #1908)', () => {
         const version = await prisma.skillPackageVersion.create({
           data: { id: randomUUID(), installationId: installation.id, digest: V1_DIGEST, manifest: [], provenance: {}, objectPointers: {} },
         });
+        await detail(admin, installation.id, 'management').expect(404);
+        await preview(admin, version.id).expect(404);
+        await http().post(library + '/' + installation.id + '/confirm').set(as(admin)).send({
+          workspaceId, versionId: version.id, digest: version.digest, target: { kind: 'workspace' },
+          taskRoles: ['documentation'], expectedActiveVersionId: null,
+        }).expect(404);
         await status(version.id).expect(404);
         await retry(version.id).expect(404);
       } finally {
         await prisma.skillInstallation.delete({ where: { id: installation.id } });
       }
       const actor = await person('admin', 'review-pinned');
-      const { versionId } = await stage('pinned', admin, 'Scoped candidate.', { kind: 'project', projectId });
+      const target = { kind: 'project', projectId };
+      const pinned = await stage('pinned', admin, 'Scoped candidate.', target);
+      const { versionId } = pinned;
       await prisma.apiKey.updateMany({ where: { userId: actor.id }, data: { scope: 'read' } });
       await status(versionId, actor).expect(200);
+      await confirm(actor, pinned, { target }).expect(403);
+      await preview(actor, versionId).expect(200);
       await retry(versionId, actor).expect(403);
       await prisma.apiKey.updateMany({ where: { userId: actor.id }, data: { scope: 'write', projectIds: [restrictedProjectId] } });
       await status(versionId, actor).expect(404);
+      await confirm(actor, pinned, { target }).expect(404);
+      await preview(actor, versionId).expect(404);
+      expect((await list(actor, 'management').expect(200)).text).not.toContain(pinned.installationId);
       await retry(versionId, actor).expect(404);
     });
   });

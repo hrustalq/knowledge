@@ -17,6 +17,8 @@ import type { Principal } from './principal.js';
  * ask PostgreSQL once (docs/features/90, phase 0).
  */
 export interface AccessContext {
+  /** Resolve permission facts from storage even if the process has a warm entry. */
+  readonly fresh?: boolean;
   readonly members: Map<string, Promise<WorkspaceMember | null>>;
   readonly scopes: Map<string, Promise<AccessScope>>;
 }

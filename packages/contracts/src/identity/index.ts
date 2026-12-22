@@ -225,6 +225,8 @@ export const AUDIT_ACTIONS = [
   'ai.skill.updated',
   'ai.skill.deleted',
   'ai.skill.imported',
+  'ai.skill.install.confirmed',
+  'ai.skill.update.confirmed',
   'ai.styleguide.updated',
   'ai.styleguide.deleted',
   'ai.lint-policy.updated',

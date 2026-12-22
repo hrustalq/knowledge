@@ -1,16 +1,5 @@
-// ---------------------------------------------------------------------------
-// Manual skill import request DTOs (#1908, milestone 17 "Install and reuse
-// Agent Skills across Knowledge agents", Phase 2 "Source adapters").
-//
-// The wire shape of the two manual-import routes. Coarse structural
-// validation lives here (uuid, enum, array/string types) so Swagger and the
-// global ValidationPipe carry the shape; the domain rules — target keys, role
-// normalization, declared file paths and byte caps, form-specific fields —
-// live in SkillImportsService so the HTTP route and any direct caller get the
-// same localized refusal.
-// ---------------------------------------------------------------------------
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsIn, IsObject, IsOptional, IsString, Matches } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
+import { IsArray, IsIn, IsObject, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { UUID_RE } from '@knowledge/contracts';
 import {
   SKILL_MANUAL_IMPORT_FORMS,
@@ -45,7 +34,8 @@ export class ReserveManualSkillImportDto {
 
   @ApiProperty({
     type: [String],
-    description: 'Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui.',
+    description:
+      'Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui.',
   })
   @IsArray()
   @IsString({ each: true })
@@ -93,4 +83,65 @@ export class FinalizeSkillImportDto {
   @IsString()
   @Matches(UUID_RE)
   workspaceId!: string;
+}
+
+export class PreviewSkillImportDto extends PickType(ReserveManualSkillImportDto, [
+  'workspaceId',
+  'target',
+  'taskRoles',
+]) {
+  @ApiProperty({ enum: ['github', 'skills-sh', 'skills-hub'] })
+  @IsIn(['github', 'skills-sh', 'skills-hub'])
+  source!: 'github' | 'skills-sh' | 'skills-hub';
+
+  @ApiProperty({
+    description: 'GitHub repository or URL, skills.sh listing or owner/repo with skill, or Skills Hub listing or slug.',
+  })
+  @IsString()
+  @MaxLength(2048)
+  locator!: string;
+
+  @ApiPropertyOptional({ description: 'Named skill for a skills.sh owner/repo.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  skill?: string;
+
+  @ApiPropertyOptional({ description: 'GitHub ref.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  ref?: string;
+
+  @ApiPropertyOptional({ description: 'GitHub package directory.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  path?: string;
+}
+
+export class SelectSkillImportDto extends FinalizeSkillImportDto {
+  @ApiProperty({ description: 'Exact root from choices, including the empty string for the repository root.' })
+  @IsString()
+  @MaxLength(2048)
+  root!: string;
+}
+
+export class StageSkillImportDto extends PickType(ReserveManualSkillImportDto, ['workspaceId', 'taskRoles']) {
+  @ApiProperty({ format: 'uuid', description: 'Unique per actor. Reuse for retries of this exact selection.' })
+  @IsString()
+  @Matches(UUID_RE)
+  idempotencyKey!: string;
+
+  @ApiProperty({ description: 'Tree digest returned by preview.' })
+  @Matches(/^[0-9a-f]{64}$/)
+  digest!: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Required to deliberately stage changed content for an existing installation.',
+  })
+  @IsOptional()
+  @Matches(UUID_RE)
+  updateInstallationId?: string;
 }

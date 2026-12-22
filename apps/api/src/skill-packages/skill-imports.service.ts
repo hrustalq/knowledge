@@ -29,7 +29,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma, type SkillImportJob } from '@prisma/client';
 import { UUID_RE } from '@knowledge/contracts';
 import {
   SKILL_MANUAL_IMPORT_FORMS,
@@ -38,6 +38,7 @@ import {
   validateSkillTargetInput,
   type ReserveManualSkillImportResponse,
   type SkillFileDescriptor,
+  type SkillProvenance,
   type SkillManualImportForm,
   type SkillManualUploadTarget,
   type SkillPackageErrorCode,
@@ -51,6 +52,7 @@ import { lockSubject } from '../common/subject-lock.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { SKILL_PREFLIGHT_POLICY_VERSION } from './skill-preflight.js';
 import { parseSkillManifest } from './skill-manifest.js';
 import { SkillPolicyService, targetOfInstallation } from './skill-policy.service.js';
 import { normalizeSkillTaskRoles } from './skill-roles.js';
@@ -188,13 +190,13 @@ type ValidatedReservation =
     };
 
 /** The 404 every missing, foreign or malformed manual handle answers with — one message, one shape. */
-const importNotFound = (): NotFoundException => new NotFoundException(t('error.skill.import.notFound'));
+export const importNotFound = (): NotFoundException => new NotFoundException(t('error.skill.import.notFound'));
 
 /** The 403 when the caller may see the target but not manage packages at it. */
-const manageRequired = (): ForbiddenException => new ForbiddenException(t('error.skill.import.manageRequired'));
+export const manageRequired = (): ForbiddenException => new ForbiddenException(t('error.skill.import.manageRequired'));
 
 /** 400 with the localized message and the stable machine reason in `details`. */
-function invalidRequest(reason: string): BadRequestException {
+export function invalidRequest(reason: string): BadRequestException {
   return new BadRequestException({
     statusCode: 400,
     message: t('error.skill.import.invalidRequest', { reason }),
@@ -210,7 +212,7 @@ function invalidTarget(reason: string): BadRequestException {
   });
 }
 
-function invalidTaskRoles(reason: string): BadRequestException {
+export function invalidTaskRoles(reason: string): BadRequestException {
   return new BadRequestException({
     statusCode: 400,
     message: t('error.skill.import.invalidTaskRoles', { reason }),
@@ -244,7 +246,7 @@ function notPending(status: string): ConflictException {
 }
 
 /** 410 when the handle outlived its expiry. */
-const reservationExpired = (): GoneException => new GoneException(t('error.skill.import.expired'));
+export const reservationExpired = (): GoneException => new GoneException(t('error.skill.import.expired'));
 
 /**
  * Validate one reservation body strictly and return its narrowed parts. A
@@ -423,7 +425,7 @@ function readManualSnapshot(value: unknown): ManualImportSnapshot | null {
  * Everything downstream of this call sees the same spelling the database
  * returns, including a direct caller whose principal carried uppercase hex.
  */
-function canonicalPrincipal(principal: Principal): Principal {
+export function canonicalPrincipal(principal: Principal): Principal {
   const userId = principal.userId.toLowerCase();
   return userId === principal.userId ? principal : { ...principal, userId };
 }
@@ -433,12 +435,12 @@ function canonicalPrincipal(principal: Principal): Principal {
  * finalize created the same installation between this call's lookup and its
  * create, so the bounded finalize retry must look the winner up again.
  */
-function isUniqueConflict(error: unknown): boolean {
+export function isUniqueConflict(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002';
 }
 
 /** The server-side scope shape of a validated target input: the owner of `personal` is always the caller. */
-function serverTarget(input: SkillTargetInput, workspaceId: string, principal: Principal): ManualTarget {
+export function serverTarget(input: SkillTargetInput, workspaceId: string, principal: Principal): ManualTarget {
   switch (input.kind) {
     case 'workspace':
       return { kind: 'workspace', workspaceId };
@@ -447,6 +449,15 @@ function serverTarget(input: SkillTargetInput, workspaceId: string, principal: P
     case 'personal':
       return { kind: 'personal', workspaceId, ownerId: principal.userId.toLowerCase() };
   }
+}
+
+export const previewConflict = () => new ConflictException(t('error.skill.import.previewConflict'));
+
+interface PreviewClaim {
+  key: string;
+  updateInstallationId: string | null;
+  provenance: SkillProvenance;
+  preview: Prisma.InputJsonValue;
 }
 
 @Injectable()
@@ -660,13 +671,23 @@ export class SkillImportsService {
     const expiresAt = job.expiresAt;
     if (expiresAt === null || expiresAt.getTime() <= Date.now()) throw reservationExpired();
 
+    if (job.previewState) throw previewConflict();
     if (job.status === 'staged') {
       if (job.installationId === null || job.stagedVersionId === null) throw notPending(job.status);
       return this.stagedHandle(job.id, snapshot, job.installationId, job.stagedVersionId, expiresAt);
     }
     if (job.status !== 'pending-upload') throw notPending(job.status);
 
-    const stagingPrefix = skillStagingPrefix(canonicalWorkspaceId, job.id);
+    const pkg = await this.readManualPackage(job);
+    return this.persist(caller, target, job.id, expiresAt, {
+      taskRoles: pkg.taskRoles, name: pkg.skill.virtualRoot, files: pkg.manifest.files, bytesByPath: pkg.bytesByPath,
+    });
+  }
+
+  async readManualPackage(job: SkillImportJob) {
+    const snapshot = readManualSnapshot(job.manualImport);
+    if (!snapshot || !job.workspaceId || job.sourceKind !== 'manual') throw importNotFound();
+    const stagingPrefix = skillStagingPrefix(job.workspaceId, job.id);
     const stagedFiles: Array<{ path: string; bytes: Uint8Array }> = [];
     for (const file of snapshot.files) {
       stagedFiles.push({ path: file.path, bytes: await this.readStagedFile(stagingPrefix, snapshot.form, file) });
@@ -680,12 +701,20 @@ export class SkillImportsService {
     const parsed = parseSkillManifest({ rootName: folderName, bytes: skillEntry.bytes });
     if (!parsed.ok) throw invalidPackage(parsed.code, parsed.reason);
 
-    const name = parsed.manifest.virtualRoot;
     const bytesByPath = new Map<string, Uint8Array>();
     for (const entry of entries) {
       if (entry.bytes !== undefined) bytesByPath.set(entry.path, entry.bytes);
     }
 
+    return { taskRoles: snapshot.taskRoles, manifest: tree.manifest, skill: parsed.manifest, bytesByPath };
+  }
+
+  async persist(
+    caller: Principal, target: ManualTarget, importId: string, expiresAt: Date,
+    pkg: { taskRoles: SkillTaskRole[]; name: string; files: SkillFileDescriptor[]; bytesByPath: ReadonlyMap<string, Uint8Array> },
+    claim?: PreviewClaim,
+  ): Promise<StagedSkillImportResponse> {
+    const { taskRoles, name, files, bytesByPath } = pkg;
     let installation: { id: string; name: string; created: boolean } | null = null;
     let storedVersion: SkillPackageVersionMetadata | null = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -695,19 +724,20 @@ export class SkillImportsService {
         // bounded retry: a P2002 whose creator was already reclaimed leaves
         // nothing to recover from, and storeVersion can see the installation
         // vanish between the check and its transaction (#1908).
-        installation = await this.resolveInstallation(caller, target, name, snapshot.taskRoles);
+        installation = await this.resolveInstallation(caller, target, name, taskRoles);
         storedVersion = await this.stageVersionAndClaim(
-          job.id,
-          canonicalWorkspaceId,
+          importId,
+          target,
           installation.id,
-          tree.manifest.files,
+          files,
           bytesByPath,
+          claim,
         );
         break;
       } catch (error) {
         if (installation?.created) await this.reclaimInstallation(installation.id, target, name);
         if (error instanceof SkillImportClaimLost) {
-          return this.resolveLostClaim(job.id, snapshot);
+          return this.resolveLostClaim(importId, { taskRoles });
         }
         if (attempt > 0 || !(error instanceof SkillStorageTargetError || isUniqueConflict(error))) throw error;
       }
@@ -715,14 +745,14 @@ export class SkillImportsService {
     if (installation === null || storedVersion === null) throw new SkillStorageTargetError();
 
     return {
-      importId: job.id,
+      importId,
       status: 'staged',
       installationId: installation.id,
       versionId: storedVersion.id,
       digest: storedVersion.digest,
       name: installation.name,
-      fileCount: tree.manifest.files.length,
-      taskRoles: snapshot.taskRoles,
+      fileCount: files.length,
+      taskRoles,
       expiresAt: expiresAt.toISOString(),
     };
   }
@@ -745,21 +775,23 @@ export class SkillImportsService {
    */
   private async stageVersionAndClaim(
     importId: string,
-    workspaceId: string,
+    target: ManualTarget,
     installationId: string,
     manifest: readonly SkillFileDescriptor[],
     bytesByPath: ReadonlyMap<string, Uint8Array>,
+    claim?: PreviewClaim,
   ): Promise<SkillPackageVersionMetadata> {
+    const { workspaceId } = target;
     let attached: SkillPackageVersionMetadata | undefined;
     return this.skillStorage.storeVersion({
       workspaceId,
       installationId,
       manifest,
-      provenance: { source: 'manual', locator: null, revision: null, root: null, fetchedAt: new Date().toISOString() },
+      provenance: claim?.provenance ?? { source: 'manual', locator: null, revision: null, root: null, fetchedAt: new Date().toISOString() },
       bytesByPath,
       attach: async (tx, version) => {
-        const [current] = await tx.$queryRaw<Array<{ id: string; status: string; expiresAt: Date | null }>>`
-          SELECT "id", "status", "expires_at" AS "expiresAt"
+        const [current] = await tx.$queryRaw<Array<{ status: string; expiresAt: Date | null; previewState: string | null }>>`
+          SELECT "status", "expires_at" AS "expiresAt", "preview_state" AS "previewState"
           FROM "skill_import_jobs"
           WHERE "id" = ${importId}::uuid
           FOR UPDATE`;
@@ -772,9 +804,45 @@ export class SkillImportsService {
         ) {
           throw new SkillImportClaimLost();
         }
+        if ((current.previewState ?? null) !== (claim ? 'ready' : null)) throw previewConflict();
+        if (claim) {
+          // The installation lock in storeVersion serializes first installs,
+          // including different digests racing for the same target and name.
+          const { source, locator, root } = claim.provenance;
+          if (locator) {
+            // Different names take different installation locks. Serialize
+            // the source as well so an upstream rename cannot fork an install.
+            const projectId = target.kind === 'project' ? target.projectId : null;
+            const ownerId = target.kind === 'personal' ? target.ownerId : null;
+            await lockSubject(tx, JSON.stringify(['skill-source', workspaceId, projectId, ownerId, source, locator, root]));
+            const conflict = await tx.skillImportJob.findFirst({
+              where: {
+                workspaceId, targetKind: target.kind, projectId, ownerId, sourceKind: source, sourceLocator: locator,
+                installationId: { not: installationId }, stagedVersionId: { not: null },
+                preview: { path: ['summary', 'provenance', 'root'], equals: root ?? Prisma.JsonNull },
+              },
+              select: { id: true },
+            });
+            if (conflict) throw previewConflict();
+          }
+          const origin = version.provenance as unknown as SkillProvenance;
+          const sameSource = origin.source === source && origin.locator === locator && origin.root === root;
+          const other = await tx.skillPackageVersion.findFirst({
+            where: { installationId, id: { not: version.id } }, select: { id: true },
+          });
+          if (claim.updateInstallationId && claim.updateInstallationId !== installationId) throw previewConflict();
+          if (!claim.updateInstallationId && (other || !sameSource)) throw previewConflict();
+          await tx.skillReviewAttempt.createMany({
+            data: [{ versionId: version.id, digest: version.digest, policyVersion: SKILL_PREFLIGHT_POLICY_VERSION, status: 'pending' }],
+            skipDuplicates: true,
+          });
+        }
         const claimed = await tx.skillImportJob.updateMany({
-          where: { id: importId, status: 'pending-upload', expiresAt: { not: null, gt: now } },
-          data: { status: 'staged', installationId, stagedVersionId: version.id },
+          where: { id: importId, status: 'pending-upload', expiresAt: { not: null, gt: new Date() } },
+          data: {
+            status: 'staged', installationId, stagedVersionId: version.id,
+            ...(claim && { stageKey: claim.key, preview: claim.preview }),
+          },
         });
         if (claimed.count !== 1) throw new SkillImportClaimLost();
         attached = version;
@@ -946,7 +1014,7 @@ export class SkillImportsService {
   /** Build the stored staged handle from the job, the staged version row and its installation — never a key or bucket version id. */
   private async stagedHandle(
     importId: string,
-    snapshot: ManualImportSnapshot,
+    snapshot: Pick<ManualImportSnapshot, 'taskRoles'>,
     installationId: string,
     versionId: string,
     expiresAt: Date,
@@ -987,7 +1055,7 @@ export class SkillImportsService {
    */
   private async resolveLostClaim(
     importId: string,
-    snapshot: ManualImportSnapshot,
+    snapshot: Pick<ManualImportSnapshot, 'taskRoles'>,
   ): Promise<StagedSkillImportResponse> {
     const current = await this.prisma.skillImportJob.findUnique({ where: { id: importId } });
     if (current === null) throw importNotFound();

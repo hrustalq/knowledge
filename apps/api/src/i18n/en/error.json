@@ -1158,6 +1158,8 @@
   "skill": {
     "import": {
       "notFound": "Skill import not found",
+      "previewConflict": "This selection conflicts with the preview or an existing installation. Check the digest, update target and retry key.",
+      "previewQuota": "Too many pending skill previews. Wait for one to finish or expire.",
       "manageRequired": "You cannot manage skill packages at this scope",
       "expired": "This skill import reservation has expired — reserve a new upload",
       "notPending": "This skill import is {status}; only a pending upload can be staged",

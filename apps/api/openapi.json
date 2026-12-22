@@ -54145,6 +54145,367 @@
           "skills"
         ]
       }
+    },
+    "/v1/skills/imports/preview": {
+      "post": {
+        "operationId": "SkillImportsController_reservePreview",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Queue a remote skill preview for this target and installer.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/{importId}/preview": {
+      "post": {
+        "operationId": "SkillImportsController_manualPreview",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinalizeSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Inspect a manual upload before staging.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/{importId}/select": {
+      "post": {
+        "operationId": "SkillImportsController_selectPreview",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Fetch one offered folder at its pinned revision.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/{importId}/stage": {
+      "post": {
+        "operationId": "SkillImportsController_stagePreview",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StageSkillImportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stage the previewed digest and explicit roles for review without activation.",
+        "tags": [
+          "skills"
+        ]
+      }
+    },
+    "/v1/skills/imports/{importId}": {
+      "get": {
+        "operationId": "SkillImportsController_statusPreview",
+        "parameters": [
+          {
+            "name": "importId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workspaceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "required": false,
+            "description": "Response language (docs/features/18). Supported: en, ru. Default: en.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "ru"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportStatusResponse"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "Error envelope — all non-2xx responses conform to ApiErrorResponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Read the original installer’s choices, preview or staging result.",
+        "tags": [
+          "skills"
+        ]
+      }
     }
   },
   "info": {
@@ -64530,6 +64891,111 @@
         },
         "required": [
           "workspaceId"
+        ]
+      },
+      "PreviewSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Install scope the installer picked: `{ kind: \"workspace\" }`, `{ kind: \"project\", projectId }` or `{ kind: \"personal\" }`. The server derives every other scope id (an owner is the caller); unknown keys such as `ownerId` or `workspaceId` inside the target are refused."
+          },
+          "taskRoles": {
+            "description": "Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "github",
+              "skills-sh",
+              "skills-hub"
+            ]
+          },
+          "locator": {
+            "type": "string",
+            "description": "GitHub repository or URL, skills.sh listing or owner/repo with skill, or Skills Hub listing or slug."
+          },
+          "skill": {
+            "type": "string",
+            "description": "Named skill for a skills.sh owner/repo."
+          },
+          "ref": {
+            "type": "string",
+            "description": "GitHub ref."
+          },
+          "path": {
+            "type": "string",
+            "description": "GitHub package directory."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "target",
+          "taskRoles",
+          "source",
+          "locator"
+        ]
+      },
+      "SelectSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "root": {
+            "type": "string",
+            "description": "Exact root from choices, including the empty string for the repository root."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "root"
+        ]
+      },
+      "StageSkillImportDto": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskRoles": {
+            "description": "Installation-level task roles: a non-empty subset of documentation, handoff-backend, handoff-frontend, handoff-ui.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Unique per actor. Reuse for retries of this exact selection."
+          },
+          "digest": {
+            "type": "string",
+            "description": "Tree digest returned by preview."
+          },
+          "updateInstallationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Required to deliberately stage changed content for an existing installation."
+          }
+        },
+        "required": [
+          "workspaceId",
+          "taskRoles",
+          "idempotencyKey",
+          "digest"
         ]
       },
       "ApiErrorResponse": {
@@ -94951,6 +95417,50 @@
           "archived"
         ]
       },
+      "SkillFileDescriptor": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SkillFileKind"
+          },
+          "size": {
+            "type": "number"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string"
+          },
+          "executable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "size",
+          "sha256",
+          "mediaType",
+          "executable"
+        ]
+      },
+      "SkillFileKind": {
+        "type": "string",
+        "enum": [
+          "skill-md",
+          "license",
+          "reference",
+          "template",
+          "asset",
+          "script",
+          "agent-config",
+          "other"
+        ]
+      },
       "SkillHistoryResponse": {
         "type": "object",
         "properties": {
@@ -94993,6 +95503,167 @@
           "currentRevision",
           "canRollback",
           "revisions"
+        ]
+      },
+      "SkillImportChoice": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "repository": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "repository",
+          "revision",
+          "root"
+        ]
+      },
+      "SkillImportPreview": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/SkillProvenance"
+          },
+          "repository": {
+            "type": "string",
+            "nullable": true
+          },
+          "advertisedVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "digest": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          },
+          "license": {
+            "type": "string",
+            "nullable": true
+          },
+          "compatibility": {
+            "type": "string",
+            "nullable": true
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillFileDescriptor"
+            }
+          },
+          "scripts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "provenance",
+          "repository",
+          "advertisedVersion",
+          "digest",
+          "sizeBytes",
+          "license",
+          "compatibility",
+          "warnings",
+          "files",
+          "scripts"
+        ]
+      },
+      "SkillImportStatusResponse": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SkillSourceKind"
+          },
+          "locator": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "choices",
+              "selected",
+              "ready",
+              "failed",
+              "staged"
+            ]
+          },
+          "taskRoles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillTaskRole"
+            }
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkillImportChoice"
+            }
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillImportPreview"
+              }
+            ],
+            "nullable": true
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "installationId": {
+            "type": "string",
+            "nullable": true
+          },
+          "versionId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "importId",
+          "source",
+          "locator",
+          "status",
+          "taskRoles",
+          "expiresAt",
+          "choices",
+          "preview",
+          "errorCode",
+          "installationId",
+          "versionId"
         ]
       },
       "SkillLearningMode": {
@@ -95178,6 +95849,37 @@
           "skillId"
         ]
       },
+      "SkillProvenance": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/SkillSourceKind"
+          },
+          "locator": {
+            "type": "string",
+            "nullable": true
+          },
+          "revision": {
+            "type": "string",
+            "nullable": true
+          },
+          "root": {
+            "type": "string",
+            "nullable": true
+          },
+          "fetchedAt": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "source",
+          "locator",
+          "revision",
+          "root",
+          "fetchedAt"
+        ]
+      },
       "SkillRevisionSummary": {
         "type": "object",
         "properties": {
@@ -95232,6 +95934,16 @@
           "agentKey",
           "proposalId",
           "restoredFrom"
+        ]
+      },
+      "SkillSourceKind": {
+        "type": "string",
+        "enum": [
+          "github",
+          "skills-sh",
+          "skills-hub",
+          "manual",
+          "bundled"
         ]
       },
       "SkillStackResponse": {

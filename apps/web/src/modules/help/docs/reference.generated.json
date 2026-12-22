@@ -6681,6 +6681,16 @@
       "platformAdmin": false
     },
     {
+      "method": "GET",
+      "path": "/v1/skills/imports/{importId}",
+      "tag": "skills",
+      "summary": "Read the original installer’s choices, preview or staging result.",
+      "role": "viewer",
+      "source": "query",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
       "method": "POST",
       "path": "/v1/skills/imports/{importId}/finalize",
       "tag": "skills",
@@ -6692,9 +6702,49 @@
     },
     {
       "method": "POST",
+      "path": "/v1/skills/imports/{importId}/preview",
+      "tag": "skills",
+      "summary": "Inspect a manual upload before staging.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/imports/{importId}/select",
+      "tag": "skills",
+      "summary": "Fetch one offered folder at its pinned revision.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/imports/{importId}/stage",
+      "tag": "skills",
+      "summary": "Stage the previewed digest and explicit roles for review without activation.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
       "path": "/v1/skills/imports/manual",
       "tag": "skills",
       "summary": "Reserve a manual skill upload at a target: returns the handle and presigned PUTs for declared files, or stores the pasted SKILL.md and returns no uploads. Authorizes the target before anything is staged.",
+      "role": "viewer",
+      "source": "body",
+      "public": false,
+      "platformAdmin": false
+    },
+    {
+      "method": "POST",
+      "path": "/v1/skills/imports/preview",
+      "tag": "skills",
+      "summary": "Queue a remote skill preview for this target and installer.",
       "role": "viewer",
       "source": "body",
       "public": false,

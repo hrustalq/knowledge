@@ -30355,6 +30355,50 @@
       "archived"
     ]
   },
+  "SkillFileDescriptor": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/SkillFileKind"
+      },
+      "size": {
+        "type": "number"
+      },
+      "sha256": {
+        "type": "string"
+      },
+      "mediaType": {
+        "type": "string"
+      },
+      "executable": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "path",
+      "kind",
+      "size",
+      "sha256",
+      "mediaType",
+      "executable"
+    ]
+  },
+  "SkillFileKind": {
+    "type": "string",
+    "enum": [
+      "skill-md",
+      "license",
+      "reference",
+      "template",
+      "asset",
+      "script",
+      "agent-config",
+      "other"
+    ]
+  },
   "SkillHistoryResponse": {
     "type": "object",
     "properties": {
@@ -30397,6 +30441,167 @@
       "currentRevision",
       "canRollback",
       "revisions"
+    ]
+  },
+  "SkillImportChoice": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "repository": {
+        "type": "string"
+      },
+      "revision": {
+        "type": "string"
+      },
+      "root": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "repository",
+      "revision",
+      "root"
+    ]
+  },
+  "SkillImportPreview": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "provenance": {
+        "$ref": "#/components/schemas/SkillProvenance"
+      },
+      "repository": {
+        "type": "string",
+        "nullable": true
+      },
+      "advertisedVersion": {
+        "type": "string",
+        "nullable": true
+      },
+      "digest": {
+        "type": "string"
+      },
+      "sizeBytes": {
+        "type": "number"
+      },
+      "license": {
+        "type": "string",
+        "nullable": true
+      },
+      "compatibility": {
+        "type": "string",
+        "nullable": true
+      },
+      "warnings": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillFileDescriptor"
+        }
+      },
+      "scripts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "name",
+      "provenance",
+      "repository",
+      "advertisedVersion",
+      "digest",
+      "sizeBytes",
+      "license",
+      "compatibility",
+      "warnings",
+      "files",
+      "scripts"
+    ]
+  },
+  "SkillImportStatusResponse": {
+    "type": "object",
+    "properties": {
+      "importId": {
+        "type": "string"
+      },
+      "source": {
+        "$ref": "#/components/schemas/SkillSourceKind"
+      },
+      "locator": {
+        "type": "string",
+        "nullable": true
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "choices",
+          "selected",
+          "ready",
+          "failed",
+          "staged"
+        ]
+      },
+      "taskRoles": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillTaskRole"
+        }
+      },
+      "expiresAt": {
+        "type": "string"
+      },
+      "choices": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillImportChoice"
+        }
+      },
+      "preview": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SkillImportPreview"
+          }
+        ],
+        "nullable": true
+      },
+      "errorCode": {
+        "type": "string",
+        "nullable": true
+      },
+      "installationId": {
+        "type": "string",
+        "nullable": true
+      },
+      "versionId": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "importId",
+      "source",
+      "locator",
+      "status",
+      "taskRoles",
+      "expiresAt",
+      "choices",
+      "preview",
+      "errorCode",
+      "installationId",
+      "versionId"
     ]
   },
   "SkillLearningMode": {
@@ -30582,6 +30787,37 @@
       "skillId"
     ]
   },
+  "SkillProvenance": {
+    "type": "object",
+    "properties": {
+      "source": {
+        "$ref": "#/components/schemas/SkillSourceKind"
+      },
+      "locator": {
+        "type": "string",
+        "nullable": true
+      },
+      "revision": {
+        "type": "string",
+        "nullable": true
+      },
+      "root": {
+        "type": "string",
+        "nullable": true
+      },
+      "fetchedAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "source",
+      "locator",
+      "revision",
+      "root",
+      "fetchedAt"
+    ]
+  },
   "SkillRevisionSummary": {
     "type": "object",
     "properties": {
@@ -30636,6 +30872,16 @@
       "agentKey",
       "proposalId",
       "restoredFrom"
+    ]
+  },
+  "SkillSourceKind": {
+    "type": "string",
+    "enum": [
+      "github",
+      "skills-sh",
+      "skills-hub",
+      "manual",
+      "bundled"
     ]
   },
   "SkillStackResponse": {

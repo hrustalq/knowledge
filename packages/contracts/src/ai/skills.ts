@@ -428,3 +428,39 @@ export interface StagedSkillImportResponse {
   /** ISO-8601 instant the handle stops being usable for a later confirm/activation. */
   expiresAt: string;
 }
+
+/** Public projection only. Neither upstream bodies nor private object versions leave the server. */
+export interface SkillImportPreview {
+  name: string;
+  provenance: SkillProvenance;
+  repository: string | null;
+  advertisedVersion: string | null;
+  digest: string;
+  sizeBytes: number;
+  license: string | null;
+  compatibility: string | null;
+  warnings: string[];
+  files: SkillFileDescriptor[];
+  scripts: string[];
+}
+
+export interface SkillImportChoice {
+  name: string;
+  repository: string;
+  revision: string;
+  root: string;
+}
+
+export interface SkillImportStatusResponse {
+  importId: string;
+  source: SkillSourceKind;
+  locator: string | null;
+  status: 'queued' | 'choices' | 'selected' | 'ready' | 'failed' | 'staged';
+  taskRoles: SkillTaskRole[];
+  expiresAt: string;
+  choices: SkillImportChoice[];
+  preview: SkillImportPreview | null;
+  errorCode: string | null;
+  installationId: string | null;
+  versionId: string | null;
+}

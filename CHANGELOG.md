@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Share the selected OpenAPI operation by copying the page URL. Reload,
+  Back and Forward restore your selection. If another revision omits the
+  operation, the reader offers one available in that revision. (#1993)
+
 - Search OpenAPI operations by method, path, tag or summary. Collapse tag
   groups or narrow the results while keeping the selected operation in view.
   Clearing the search restores your previous groups and scroll position. (#1992)

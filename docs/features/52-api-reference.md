@@ -32,7 +32,12 @@ declares.
   tag, with parameters, bodies, responses or messages, schemas as a field tree,
   examples, and the pages that link the operation. An **Operations** card in
   the rail indexes them. `?op=<entityKey>` lands on one operation. For OpenAPI,
-  search the rail or the inline list by method, path, summary or any tag.
+  choosing an operation in the index updates the URL and keeps the revision.
+  Reload, Back and Forward restore the selection. Older links with the method
+  appended to the key still work. If a revision drops the operation, the
+  reader waits for indexing, then offers the first available operation and
+  keeps the original link until you choose another.
+  Search the rail or the inline list by method, path, summary or any tag.
   Results stay under the first tag, with untagged operations last. A filter
   or collapsed group that hides the selection leaves a shortcut to it above
   the list. Clearing the filter restores the previous folds and scroll position.

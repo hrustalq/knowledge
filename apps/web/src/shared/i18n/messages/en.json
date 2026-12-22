@@ -7795,6 +7795,7 @@
     "servers": "Servers",
     "indexing": "Indexing this revision — operations appear when it finishes.",
     "empty": "This spec defines no operations.",
+    "openOperation": "Open {method} {path}",
     "missing": "This operation is not in the spec revision being shown.",
     "deprecated": "Deprecated",
     "operationId": "Operation ID",

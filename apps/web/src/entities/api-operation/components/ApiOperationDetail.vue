@@ -94,7 +94,7 @@ const fixtures = useSuiteFixtures(
     :data-op="operation.entityKey"
   >
     <template v-if="view">
-      <h3 class="kn-op-headrow m-0 focus-visible:-outline-offset-2" :tabindex="view.protocol === 'http' ? -1 : undefined">
+      <h3 class="kn-op-headrow m-0 focus-visible:outline-2 focus-visible:-outline-offset-2" :tabindex="view.protocol === 'http' ? -1 : undefined">
         <component
           :is="view.protocol === 'async' ? 'button' : 'span'"
           class="kn-op-head"
@@ -218,11 +218,11 @@ const fixtures = useSuiteFixtures(
           <section v-if="response" class="kn-op-section" :aria-label="t('apiRef.responses')">
             <h4 class="kn-op-section-title">{{ t('apiRef.responses') }}<span class="kn-op-count">{{ view.responses.length }}</span></h4>
             <div class="kn-op-pad space-y-3">
-              <div role="radiogroup" :aria-label="t('apiRef.col.code')" class="flex flex-wrap gap-x-1 border-b">
+              <div role="radiogroup" :aria-label="t('apiRef.responseStatus')" class="flex flex-wrap gap-x-1 border-b">
                 <label
                   v-for="r in view.responses"
                   :key="r.status"
-                  class="flex min-h-11 cursor-pointer items-center border-b-2 border-transparent px-1.5 hover:bg-accent has-checked:border-primary has-focus-visible:ring-2 has-focus-visible:ring-ring"
+                  class="relative flex min-h-11 cursor-pointer items-center border-b-2 border-transparent px-1.5 hover:bg-accent has-checked:border-primary has-focus-visible:ring-2 has-focus-visible:ring-ring"
                 >
                   <input v-model="status" type="radio" :name="`${uid}-status`" :value="r.status" class="sr-only" />
                   <ApiTone :tone="statusTone(r.status)">{{ r.status }}</ApiTone>

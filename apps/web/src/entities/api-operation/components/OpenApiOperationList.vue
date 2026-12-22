@@ -56,7 +56,7 @@ const hiddenSelection = computed(() => {
 </script>
 
 <template>
-  <nav class="flex min-h-0 flex-col gap-2" :aria-label="t('apiRef.nav')">
+  <nav :ref="drawer ? undefined : state.rail" class="flex min-h-0 flex-col gap-2" :aria-label="t('apiRef.nav')">
     <p v-if="state.feedback.value" role="status" class="text-ui text-muted-foreground">{{ t(state.feedback.value) }}</p>
     <template v-else>
       <Input v-model="filters.search" type="search" :aria-label="t('apiRef.search')" :placeholder="t('apiRef.search')" class="h-11 shrink-0 xl:h-9 pointer-coarse:min-h-11" />
@@ -64,7 +64,7 @@ const hiddenSelection = computed(() => {
         v-if="hiddenSelection"
         type="button"
         aria-current="location"
-        class="max-h-[25dvh] w-full shrink-0 space-y-1 overflow-y-auto rounded-md bg-primary/8 px-2 py-1.5 text-left hover:bg-accent"
+        class="max-h-[25dvh] w-full shrink-0 space-y-1 overflow-y-auto rounded-md bg-primary/8 px-2 py-1.5 text-left hover:bg-accent focus-visible:outline-2"
         @click="emit('select', hiddenSelection)"
       >
         <span class="text-ui font-medium">{{ t('apiRef.current') }}</span>
@@ -75,7 +75,7 @@ const hiddenSelection = computed(() => {
         <section v-for="g in groups" :key="g.tag ?? ''">
           <button
             type="button"
-            class="flex min-h-11 w-full items-center gap-2 rounded-md px-1 text-left text-ui font-semibold hover:bg-accent focus-visible:-outline-offset-2 xl:pointer-fine:min-h-8"
+            class="flex min-h-11 w-full items-center gap-2 rounded-md px-1 text-left text-ui font-semibold hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 xl:pointer-fine:min-h-8"
             :aria-expanded="!collapsed.has(g.tag)"
             @click="toggle(g.tag)"
           >
@@ -86,7 +86,7 @@ const hiddenSelection = computed(() => {
             <li v-for="op in g.operations" :key="operationRowKey(op)">
               <button
                 type="button"
-                class="min-h-11 w-full rounded-r-md px-2 py-1.5 text-left hover:bg-accent focus-visible:-outline-offset-2 xl:pointer-fine:min-h-8"
+                class="min-h-11 w-full rounded-r-md px-2 py-1.5 text-left hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 xl:pointer-fine:min-h-8"
                 :class="op === selected && 'bg-primary/8 ring-1 ring-primary/40 ring-inset'"
                 :aria-current="op === selected ? 'location' : undefined"
                 :title="op.summary ?? undefined"

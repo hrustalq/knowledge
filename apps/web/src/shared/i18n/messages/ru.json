@@ -7804,6 +7804,8 @@
     "params": "Параметры",
     "body": "Тело запроса",
     "responses": "Ответы",
+    "responseStatus": "Код ответа",
+    "responseMedia": "Тип содержимого ответа",
     "messages": "Сообщения",
     "message": "Сообщение {n}",
     "payload": "Полезная нагрузка",
@@ -7841,8 +7843,7 @@
     "noSchema": "Спецификация не описывает схему этого тела.",
     "col": {
       "name": "Имя",
-      "description": "Описание",
-      "code": "Код"
+      "description": "Описание"
     },
     "requiredMark": "* обязательный",
     "exampleLabel": "Пример:",

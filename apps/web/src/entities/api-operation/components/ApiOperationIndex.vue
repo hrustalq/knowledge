@@ -3,7 +3,7 @@
  * OpenAPI uses the Operations widget or a sheet above the detail.
  * AsyncAPI keeps the inline disclosure and follows the channel in view.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown, ListTree } from 'lucide-vue-next'
 import { Button } from '@knowledge/ui/button'
@@ -12,7 +12,7 @@ import type { ApiOperationInfo } from '@knowledge/contracts'
 import { methodTone, operationRowKey } from '@/entities/api-operation/model/api-spec'
 import OpenApiOperationList from './OpenApiOperationList.vue'
 import ApiTone from './ApiTone.vue'
-import { operationDomId, type ApiReferenceState } from '../model/use-api-reference'
+import type { ApiReferenceState } from '../model/use-api-reference'
 
 const props = defineProps<{ state: ApiReferenceState; inline?: boolean }>()
 const { t } = useI18n()
@@ -25,18 +25,19 @@ const activeOp = computed(() => openApi.value
   ? props.state.selected.value
   : props.state.operations.value.find((o) => operationRowKey(o) === activeKey.value))
 
+const currentId = useId()
 const open = ref(false)
 let chosen: ApiOperationInfo | null = null
 function choose(op: ApiOperationInfo) {
   chosen = op
   open.value = false
-  props.state.select(op)
 }
 
 function onClose(event: Event) {
   if (!chosen) return // Cancellation returns focus to the trigger.
   event.preventDefault()
-  document.getElementById(operationDomId(chosen))?.querySelector('h3')?.focus({ preventScroll: true })
+  // Let the sheet release its focus trap before revealing the heading.
+  props.state.select(chosen)
   chosen = null
 }
 
@@ -49,13 +50,19 @@ function go(o: ApiOperationInfo, event: Event) {
 <template>
   <Sheet v-if="inline && openApi" v-model:open="open">
     <SheetTrigger as-child>
-      <Button variant="outline" class="h-11 w-full justify-start gap-3" :aria-label="t('apiRef.nav')">
+      <Button variant="outline" class="h-11 w-full scroll-mt-28 justify-start gap-3" :aria-label="t('apiRef.nav')" :aria-describedby="activeOp ? currentId : undefined">
         <ListTree aria-hidden="true" />
         {{ t('apiRef.nav') }}
-        <span v-if="activeOp" class="min-w-0 truncate font-mono text-ui text-muted-foreground">{{ activeOp.method }} {{ activeOp.path }}</span>
+        <span v-if="activeOp" :id="currentId" class="min-w-0 truncate font-mono text-ui text-muted-foreground">{{ activeOp.method }} {{ activeOp.path }}</span>
       </Button>
     </SheetTrigger>
-    <SheetContent class="w-[min(92vw,28rem)] p-4 motion-reduce:animate-none sm:max-w-none" :aria-describedby="undefined" @close-auto-focus="onClose">
+    <!-- Escape dismisses the drawer without also clearing the native search input. -->
+    <SheetContent
+      class="w-[min(92vw,28rem)] p-4 motion-reduce:animate-none sm:max-w-none"
+      :aria-describedby="undefined"
+      @escape-key-down.prevent="open = false"
+      @close-auto-focus="onClose"
+    >
       <SheetTitle class="pr-10">{{ t('apiRef.nav') }}</SheetTitle>
       <OpenApiOperationList :state="state" drawer @select="choose" />
     </SheetContent>

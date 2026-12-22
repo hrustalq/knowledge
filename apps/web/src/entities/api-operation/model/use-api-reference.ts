@@ -58,6 +58,7 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
   })
   const groups = computed(() => groupByTag(operations.value))
   // The rail and sheet mount independently. Keep their filters for this document.
+  const rail = ref<HTMLElement | null>(null)
   const filters = ref(operationFilters())
   watch(documentId, () => { filters.value = operationFilters() })
 
@@ -103,7 +104,11 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
       active.value = operationRowKey(op)
       setOpen(op, true)
     }
-    void nextTick(() => document.getElementById(operationDomId(op))?.scrollIntoView({ behavior, block: 'start' }))
+    void nextTick(() => {
+      const card = document.getElementById(operationDomId(op))
+      card?.scrollIntoView({ behavior, block: 'start' })
+      if (op.protocol === 'http') card?.querySelector('h3')?.focus({ preventScroll: true })
+    })
   }
 
   function select(op: ApiOperationInfo) {
@@ -137,9 +142,11 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
 
   watch(
     [linkedKey, selected],
-    ([key, op], [previousKey]) => {
+    ([key, op], [previousKey, previous]) => {
       if (!op) return
       wanted.value ??= op.entityKey
+      // A background refresh of the same row must leave the reader typing.
+      if (key === previousKey && op.entityKey === previous?.entityKey && op.revisionId === previous.revisionId) return
       if (key || previousKey) reveal(op)
     },
     { immediate: true },
@@ -149,6 +156,7 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
     spec,
     operations,
     groups,
+    rail,
     filters,
     selection,
     selected,

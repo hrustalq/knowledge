@@ -1,5 +1,19 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { getOrderKey, patchOrderKey, seedOrders } from './fixtures/openapi-orders'
+
+async function tabTo(page: Page, target: Locator) {
+  for (let i = 0; i < 8 && !await target.evaluate(el => el === document.activeElement); i++) {
+    await page.keyboard.press('Tab')
+  }
+  await expect(target).toBeFocused()
+}
+
+async function skipToReader(page: Page, target: Locator) {
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main')).toBeFocused()
+  await tabTo(page, target)
+}
 
 function gate() {
   let release!: () => void
@@ -26,6 +40,133 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
   const ru = locale === 'ru'
   test.beforeEach(async ({ context, baseURL }) => {
     await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
+  })
+
+  const operations = ru ? 'Операции' : 'Operations'
+  const searchName = ru ? 'Поиск операций' : 'Search operations'
+  const mediaName = ru ? 'Тип содержимого ответа' : 'Response media type'
+
+  test('keyboard search, response selection and history keep the operation in focus', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`/documents/${fixture.documentId}`)
+    const nav = page.getByRole('navigation', { name: operations, exact: true })
+    const search = nav.getByRole('searchbox', { name: searchName })
+    const jump = page.getByRole('button', { name: searchName, exact: true })
+    const orders = nav.getByRole('button', { name: 'Orders', exact: true })
+    const get = nav.getByRole('button', { name: /^GET\s*\/orders\/\{id\}$/i })
+    const heading = page.locator('[data-op]').getByRole('heading', { level: 3 })
+    await expect(search).toBeVisible({ timeout: 30_000 })
+    await skipToReader(page, jump)
+    await page.keyboard.press('Enter')
+    await expect(search).toBeFocused()
+    await page.keyboard.type('Orders')
+    await expect(search).toHaveValue('Orders')
+    await expect(search).toBeFocused()
+    await page.keyboard.press('Tab')
+    const current = nav.getByRole('button', { name: ru ? /Текущая операция/ : /Current operation/ })
+    await expect(current).toBeFocused()
+    await expect(current).toHaveAttribute('aria-current', 'location')
+    await page.keyboard.press('Tab')
+    await expect(orders).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(orders).toHaveAttribute('aria-expanded', 'false')
+    await expect(get).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(orders).toHaveAttribute('aria-expanded', 'true')
+    await page.keyboard.press('Tab')
+    await expect(get).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(get).toHaveAttribute('aria-current', 'location')
+    await expect(heading).toBeFocused()
+    await expect(heading).toBeInViewport({ ratio: 1 })
+    await expect(heading).toContainText('/orders/{id}')
+
+    const statuses = page.getByRole('radiogroup', { name: ru ? 'Код ответа' : 'Response status' })
+    const ok = statuses.getByRole('radio', { name: '200', checked: true })
+    await tabTo(page, ok)
+    await expect(statuses.getByText('200', { exact: true })).toBeInViewport({ ratio: 1 })
+    const media = page.getByRole('combobox', { name: mediaName })
+    await page.keyboard.press('Tab')
+    await expect(media).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('option', { name: 'application/json', selected: true })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('option', { name: 'text/plain' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(media).toHaveAttribute('aria-expanded', 'false')
+    await expect(media).toBeFocused()
+    await expect(media).toHaveText('text/plain')
+    await page.keyboard.press('Shift+Tab')
+    await expect(ok).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(statuses.getByRole('radio', { name: '204', checked: true })).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(statuses.getByRole('radio', { name: '404', checked: true })).toBeFocused()
+    await expect(page.getByText(ru ? 'Пример не указан' : 'No example provided')).toBeVisible()
+    await expect(media).toHaveCount(0)
+
+    // Browser chrome owns Back and Forward. All reader interactions use the keyboard.
+    await page.goBack()
+    await expect(heading).toContainText('/catalog/items/0')
+    await expect(heading).toBeFocused()
+    await expect(current).toHaveAttribute('aria-current', 'location')
+    await page.goForward()
+    await expect(get).toHaveAttribute('aria-current', 'location')
+    await expect(heading).toBeFocused()
+    await expect(heading).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Shift+Tab')
+    await expect(jump).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('Orders')
+  })
+
+  test('keyboard drawer traps focus, restores the trigger on cancellation and focuses the chosen request', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`/documents/${fixture.documentId}`)
+    const trigger = page.getByRole('button', { name: operations, exact: true })
+    const drawer = page.getByRole('dialog', { name: operations })
+    const search = drawer.getByRole('searchbox', { name: searchName })
+    const close = drawer.getByRole('button', { name: ru ? 'Закрыть' : 'Close' })
+    await expect(trigger).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('searchbox', { name: searchName })).toHaveCount(0)
+    await skipToReader(page, trigger)
+    await page.keyboard.press('Enter')
+    await expect(drawer).toBeVisible()
+    await expect(search).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(close).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(search).toBeFocused()
+    await page.keyboard.type('Orders')
+    await expect(search).toHaveValue('Orders')
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeHidden()
+    await expect(trigger).toBeFocused()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    await page.keyboard.press('Space')
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('Orders')
+    await tabTo(page, drawer.getByRole('button', { name: /^GET\s*\/orders\/\{id\}$/i }))
+    await page.keyboard.press('Enter')
+    await expect(drawer).toBeHidden()
+    const heading = page.locator('[data-op]').getByRole('heading', { level: 3 })
+    await expect(heading).toBeFocused()
+    await expect(heading).toBeInViewport({ ratio: 1 })
+    await expect(trigger).toHaveAccessibleDescription('GET /orders/{id}')
+    await page.keyboard.press('Shift+Tab')
+    await expect(trigger).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(search).toBeFocused()
+    await expect(drawer.locator('[aria-current="location"]')).toContainText('GET')
+    await page.keyboard.press('Shift+Tab')
+    await expect(close).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(trigger).toBeFocused()
+    await expect(page).toHaveURL(url => url.searchParams.get('op') === getOrderKey)
+
+    await tabTo(page, page.getByRole('radio', { name: '200', checked: true }))
+    await expect(page.getByRole('radiogroup').getByText('200', { exact: true })).toBeInViewport({ ratio: 1 })
   })
 
   test('show the selected request, declared examples and effective authentication', async ({ page }) => {
@@ -85,7 +226,7 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await page.goto(`/documents/${fixture.documentId}?op=${encodeURIComponent(getOrderKey)}`)
     const responses = page.getByRole('region', { name: ru ? 'Ответы' : 'Responses', exact: true })
     const code = responses.locator('pre')
-    const media = responses.getByRole('combobox', { name: ru ? 'Тип содержимого тела' : 'Body content type' })
+    const media = responses.getByRole('combobox', { name: mediaName })
     const missing = ru ? 'Пример не указан' : 'No example provided'
     const status = (name: string) => responses.getByRole('radio', { name, exact: true })
     await expect(status('200')).toBeChecked({ timeout: 30_000 })
@@ -613,13 +754,17 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await expect(missing).toBeVisible({ timeout: 12_000 })
     await expect(page.locator('[data-op]')).toHaveCount(0)
     await expect(page).toHaveURL(url => url.searchParams.get('op') === getOrderKey)
-    await missing.getByRole('button', { name: ru ? /^Открыть / : /^Open / }).click()
+    await expect(missing).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(missing.getByRole('button', { name: ru ? /^Открыть / : /^Open / })).toBeFocused()
+    await page.keyboard.press('Enter')
     await expect(missing).toHaveCount(0)
     await expect(page).toHaveURL(url => url.searchParams.get('revision') === removedRevisionId &&
       url.searchParams.get('op') === 'op:orders:get-/catalog/items/0')
     await expect(page.locator('[data-op="op:orders:get-/catalog/items/0"]')).toHaveAttribute('data-state', 'open')
     await page.goBack()
     await expect(missing).toBeInViewport()
+    await expect(missing).toBeFocused()
     await page.goBack()
     await expect(get).toHaveAttribute('data-state', 'open')
     await page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })

@@ -51,6 +51,13 @@ declares.
   the OpenAPI list in a drawer above the selected request. Dismiss it to keep
   reading, or choose a request to jump to its heading. Search and tag choices
   survive resizing. Reopening the drawer brings the current row into view.
+  With the keyboard, use **Search operations** before the detail to jump
+  to the open rail. In the drawer, Tab stays inside and Escape returns to
+  **Operations**. Choosing a request or navigating Back or Forward focuses
+  its heading. Shift+Tab from there returns to the search shortcut or the
+  drawer button. Use the arrow keys to change response status. If a revision
+  removes the request, focus moves to the notice and Tab reaches the offered
+  replacement when one is available.
   Search by method, path, summary or any tag.
   Results stay under the first tag, with untagged operations last. A filter
   or collapsed group that hides the selection leaves a shortcut to it above

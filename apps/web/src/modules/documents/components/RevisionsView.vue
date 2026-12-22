@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { labelFor } from '@/shared/i18n/labels'
 import { formatDateTime } from '@/shared/utils/format'
 import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, type LocationQueryRaw } from 'vue-router'
 import { useQueryClient } from '@tanstack/vue-query'
 import type {
   CompareResponse,
@@ -37,7 +37,11 @@ const { t } = useI18n()
 
 // `sourceBacked` (#674): the page follows a source and the reader may act on
 // it, so an earlier revision offers Restore — which pauses the source.
-const props = defineProps<{ documentId: string; sourceBacked?: boolean }>()
+const props = defineProps<{ documentId: string; readerQuery?: LocationQueryRaw; sourceBacked?: boolean }>()
+const revisionLink = (revision: string) => ({
+  path: `/documents/${props.documentId}`,
+  query: { ...props.readerQuery, tab: 'revisions', revision },
+})
 const emit = defineEmits<{ restored: [] }>()
 const queryClient = useQueryClient()
 
@@ -219,7 +223,7 @@ watch(branchFilter, () => void load())
               <td class="px-3 py-2">
                 <RouterLink
                   v-if="r.contentHash"
-                  :to="`/documents/${documentId}?tab=revisions&revision=${r.revisionId}`"
+                  :to="revisionLink(r.revisionId)"
                   class="text-xs hover:underline"
                 >
                   {{ t('revisions.view') }}
@@ -273,7 +277,7 @@ watch(branchFilter, () => void load())
             <span class="ml-auto flex shrink-0 items-center gap-3">
               <RouterLink
                 v-if="r.contentHash"
-                :to="`/documents/${documentId}?tab=revisions&revision=${r.revisionId}`"
+                :to="revisionLink(r.revisionId)"
                 class="text-xs hover:underline"
               >
                 {{ t('revisions.view') }}

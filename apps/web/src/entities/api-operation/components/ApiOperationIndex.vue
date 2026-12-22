@@ -28,7 +28,7 @@ const activeOp = computed(() => openApi.value
 
 function go(o: ApiOperationInfo, event: Event) {
   ;(event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open')
-  props.state.scrollTo(o)
+  props.state.select(o)
 }
 </script>
 

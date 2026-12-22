@@ -1,24 +1,98 @@
 import { expect, test } from '@playwright/test'
 import { getOrderKey, patchOrderKey, seedOrders } from './fixtures/openapi-orders'
 
-test('the large Orders spec opens by operation key and a later revision removes only GET', async ({ request, page }) => {
-  const { documentId, removedRevisionId } = await seedOrders(request)
-  const reader = `/documents/${documentId}`
-  await page.goto(`${reader}?op=${encodeURIComponent(getOrderKey)}`)
-  const get = page.locator(`[data-op="${getOrderKey}"]`)
-  await expect(get).toContainText('Look up a purchase', { timeout: 30_000 })
-  await expect(get).toContainText('expand')
-  await page.goto(`${reader}?revision=${removedRevisionId}&op=${encodeURIComponent(patchOrderKey)}`)
-  await expect(page.locator(`[data-op="${patchOrderKey}"]`)).toContainText('Update a purchase', { timeout: 20_000 })
-  await expect(get).toHaveCount(0)
+// All six cases read the same immutable revisions in isolated browser contexts.
+let fixture: Awaited<ReturnType<typeof seedOrders>>
+test.beforeAll(async ({ request }) => {
+  fixture = await seedOrders(request)
 })
 
-for (const locale of ['en', 'ru']) {
-  test(`filter and select Orders without losing the current operation (${locale})`, async ({ request, page, context, baseURL }) => {
+for (const locale of ['en', 'ru']) test.describe(locale, () => {
+  const ru = locale === 'ru'
+  test.beforeEach(async ({ context, baseURL }) => {
     await context.addCookies([{ name: 'kn_lang', value: locale, url: baseURL! }])
-    const { documentId } = await seedOrders(request)
+  })
+
+  test('restore encoded row links and same-path selections through history', async ({ page }) => {
+    const { documentId, revisionId } = fixture
+    const rowKey = `${getOrderKey} GET`
+    await page.goto(`/documents/${documentId}?revision=${revisionId}&keep=a%2Bb&op=${encodeURIComponent(rowKey)}`)
+    const rail = page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })
+    const get = rail.getByRole('button', { name: /^GET\s*\/orders/i })
+    const patch = rail.getByRole('button', { name: /^PATCH\s*\/orders/i })
+    const getCard = page.locator(`[data-op="${getOrderKey}"]`)
+    const patchCard = page.locator(`[data-op="${patchOrderKey}"]`)
+    await expect(getCard).toContainText('expand', { timeout: 30_000 })
+    await expect(getCard).toBeInViewport()
+    const before = await page.evaluate(() => history.length)
+    await get.click()
+    await patch.click()
+    await expect(patch).toHaveAttribute('aria-current', 'location')
+    await patch.click()
+    await rail.getByRole('searchbox').fill('unmatched')
+    await expect(rail.locator('[aria-current]')).toContainText('PATCH')
+    await expect(page).toHaveURL(url => url.searchParams.get('op') === patchOrderKey &&
+      url.searchParams.get('revision') === revisionId && url.searchParams.get('keep') === 'a+b')
+    expect(await page.evaluate(() => history.length)).toBe(before + 1)
+
+    await page.reload()
+    await expect(patchCard).toContainText('Update a purchase', { timeout: 20_000 })
+    await expect(patch).toHaveAttribute('aria-current', 'location')
+    await page.goBack()
+    await expect(page).toHaveURL(url => url.searchParams.get('op') === rowKey)
+    await expect(get).toHaveAttribute('aria-current', 'location')
+    await expect(getCard).toContainText('Look up a purchase')
+    await page.goForward()
+    await expect(patch).toHaveAttribute('aria-current', 'location')
+    await expect(patchCard).toBeInViewport()
+    expect(await page.evaluate(() => history.length)).toBe(before + 1)
+  })
+
+  test('wait for indexing and restore preserved or removed operations across revisions', async ({ page }) => {
+    const { documentId, removedRevisionId } = fixture
+    await page.goto(`/documents/${documentId}?tab=revisions&op=${encodeURIComponent(getOrderKey)}`)
+    const get = page.locator(`[data-op="${getOrderKey}"]`)
+    const patch = page.locator(`[data-op="${patchOrderKey}"]`)
+    await expect(get).toContainText('Look up a purchase', { timeout: 30_000 })
+    // Keep real rows in the pending response to catch premature rendering.
+    await page.route(`**/api-specs/${documentId}/operations?revisionId=${removedRevisionId}`, async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), revisionStatus: 'indexing' } })
+    }, { times: 1 })
+    const revision = page.locator(`a[href*="revision=${removedRevisionId}"]:visible`)
+    await revision.click()
+    const missing = page.getByRole('status').filter({ hasText: getOrderKey })
+    await expect(page.getByText(ru ? 'Ревизия индексируется' : 'Indexing this revision').first()).toBeVisible()
+    await expect(missing).toHaveCount(0)
+    await expect(get).toHaveCount(0)
+    await expect(patch).toHaveCount(0)
+    await expect(missing).toBeVisible({ timeout: 12_000 })
+    await expect(get).toHaveCount(0)
+    await expect(page).toHaveURL(url => url.searchParams.get('op') === getOrderKey)
+    await missing.getByRole('button', { name: ru ? /^Открыть / : /^Open / }).click()
+    await expect(missing).toHaveCount(0)
+    await expect(page).toHaveURL(url => url.searchParams.get('revision') === removedRevisionId &&
+      url.searchParams.get('op') === 'op:orders:get-/catalog/items/0')
+    await expect(page.locator('[data-op="op:orders:get-/catalog/items/0"]')).toHaveAttribute('data-state', 'open')
+    await page.goBack()
+    await expect(missing).toBeInViewport()
+    await page.goBack()
+    await expect(get).toHaveAttribute('data-state', 'open')
+    await page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })
+      .getByRole('button', { name: /^PATCH\s*\/orders/i }).click()
+    await revision.click()
+    await expect(get).toHaveCount(0)
+    await expect(patch).toContainText('Update a purchase')
+    await expect(page).toHaveURL(url => url.searchParams.get('op') === patchOrderKey && url.searchParams.get('revision') === removedRevisionId)
+    await page.getByRole('link', { name: ru ? 'К последней ревизии' : 'Back to head' }).click()
+    await expect(page).toHaveURL(url => url.searchParams.get('op') === patchOrderKey && !url.searchParams.has('revision'))
+    await expect(get).toHaveCount(1)
+    await expect(patch).toHaveAttribute('data-state', 'open')
+  })
+
+  test('filter and select Orders without losing the current operation', async ({ page }) => {
+    const { documentId } = fixture
     await page.goto(`/documents/${documentId}`)
-    const ru = locale === 'ru'
     const rail = page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })
     const search = rail.getByRole('searchbox', { name: ru ? 'Поиск операций' : 'Search operations' })
     await expect(search).toBeVisible({ timeout: 30_000 })
@@ -72,5 +146,10 @@ for (const locale of ['en', 'ru']) {
     await orders.press('Space')
     await expect(get).toHaveAttribute('aria-current', 'location')
     await expect(patch).toBeVisible()
+    await page.goBack()
+    await expect(patch).toHaveAttribute('aria-current', 'location')
+    await page.goBack()
+    await expect(page).toHaveURL(url => !url.searchParams.has('op'))
+    await expect(current).toContainText('/catalog/items/0')
   })
-}
+})

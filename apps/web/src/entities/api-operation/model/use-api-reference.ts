@@ -1,5 +1,5 @@
 import { computed, nextTick, ref, watch, type Ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { operationAnchor, type ApiOperationInfo, type ApiSpecDocumentResponse, type ListApiOperationsResponse } from '@knowledge/contracts'
 import { apiQueryOptions } from '@/shared/api/queries'
@@ -13,13 +13,13 @@ export const operationDomId = operationAnchor
  * rail and the operations in the main column, which live in separate slots of
  * the document page.
  *
- * Every operation is on the page; the rail scrolls to one and the content
- * reports back which one is being read (`active`), the way "On this page" does
- * for a page's headings. `?op=<entityKey>` scrolls to that operation once on
- * arrival — an opening instruction, not two-way state.
+ * OpenAPI follows the route. Only an explicit choice writes it, so restoring
+ * a history entry, indexing and scrolling cannot add more history entries.
+ * AsyncAPI keeps its opening link and scroll-spy.
  */
 export function useApiReference(documentId: Ref<string>, revisionId: Ref<string | null>, enabled: Ref<boolean>) {
   const route = useRoute()
+  const router = useRouter()
   const query = computed(() => (revisionId.value ? { revisionId: revisionId.value } : {}))
 
   const specQuery = useQuery(
@@ -40,17 +40,25 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
 
   const spec = computed(() => {
     const data = specQuery.data.value as ApiSpecDocumentResponse | undefined
-    if (data?.documentId !== documentId.value || (revisionId.value && data.revisionId !== revisionId.value)) return
+    if (!enabled.value || data?.documentId !== documentId.value || (revisionId.value && data.revisionId !== revisionId.value)) return
     return data
   })
-  const list = computed(() => opsQuery.data.value as ListApiOperationsResponse | undefined)
-  const operations = computed<ApiOperationInfo[]>(() => list.value?.operations ?? [])
+  const list = computed(() => {
+    const data = opsQuery.data.value as ListApiOperationsResponse | undefined
+    if (!spec.value || data?.documentId !== spec.value.documentId || data.revisionId !== spec.value.revisionId) return
+    return data
+  })
+  const operations = computed<ApiOperationInfo[]>(() => {
+    if (spec.value?.kind === 'openapi' && list.value?.revisionStatus !== 'indexed') return []
+    return list.value?.operations ?? []
+  })
   const groups = computed(() => groupByTag(operations.value))
 
-  // Keep the intended operation through indexing, even if a revision loses it.
-  // The card observer tracks viewport position separately from explicit choices.
   const linkedKey = computed(() => typeof route.query.op === 'string' ? route.query.op || null : null)
+  // Keep an implicit first choice across a revision change, but reset it on
+  // Back to a URL without an operation or when leaving the document.
   const wanted = ref(linkedKey.value)
+  watch([documentId, linkedKey], ([, key]) => { wanted.value = key })
   const selection = computed(() => openApiSelection(spec.value, list.value, wanted.value))
 
   /** The operation being read, as the content's scroll-spy last saw it. */
@@ -76,41 +84,68 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
     expanded.value = open ? new Set(operations.value.map(operationRowKey)) : new Set()
   }
 
-  function scrollTo(op: ApiOperationInfo, behavior: ScrollBehavior = 'smooth') {
+  function reveal(op: ApiOperationInfo, behavior: ScrollBehavior = 'auto') {
     if (import.meta.env.SSR) return
     active.value = operationRowKey(op)
-    if (op.protocol === 'http') wanted.value = active.value
     setOpen(op, true)
-    // After the card has opened its first frame, so the scroll lands on its head.
     void nextTick(() => document.getElementById(operationDomId(op))?.scrollIntoView({ behavior, block: 'start' }))
   }
 
-  let arrived = false
-  watch([documentId, revisionId], ([id], [previousId]) => {
-    if (id !== previousId || linkedKey.value) wanted.value = linkedKey.value
+  function select(op: ApiOperationInfo) {
+    if (op.protocol !== 'http') return reveal(op, 'smooth')
+    const current = selection.value.operation === op && !selection.value.missingKey
+    if (current && linkedKey.value) return reveal(op)
+    void router.push({
+      query: { ...route.query, op: op.entityKey },
+      hash: route.hash,
+      replace: current,
+    })
+  }
+
+  watch([documentId, revisionId], () => {
     active.value = null
-    arrived = false
     seeded = false
     expanded.value = new Set()
   })
 
-  // The opening instruction, once the cards exist (and the spec they need).
   watch(
-    [operations, spec, selection],
-    async ([rows, s, selected]) => {
-      if (!seeded && rows.length > 0) {
-        seeded = true
-        if (rows.length <= 3) setAll(true)
+    operations,
+    (rows) => {
+      if (seeded || !rows.length) return
+      seeded = true
+      if (rows.length <= 3) setAll(true)
+      if (spec.value?.kind === 'asyncapi') {
+        const hit = findOperation(rows, linkedKey.value)
+        if (hit) reveal(hit)
       }
-      if (arrived || rows.length === 0 || !s) return
-      if (s.kind === 'openapi' && !selected.operation) return
-      if (selected.operation) wanted.value ??= operationRowKey(selected.operation)
-      arrived = true
-      if (!linkedKey.value || selected.missingKey) return
-      const hit = selected.operation ?? findOperation(rows, linkedKey.value)
-      if (!hit) return
-      await nextTick()
-      if (spec.value === s) scrollTo(hit, 'auto')
+    },
+    { immediate: true },
+  )
+
+  watch(
+    [linkedKey, () => selection.value.operation],
+    ([key, op], [previousKey, previous], onCleanup) => {
+      if (!op || selection.value.missingKey) return
+      wanted.value ??= op.entityKey
+      if (!key && !previousKey) return
+      reveal(op)
+
+      // On rapid Forward, the card above can still grow as it opens and
+      // loads links. Hold the destination only until the reader scrolls.
+      if (!previous || import.meta.env.SSR) return
+      const above = document.getElementById(operationDomId(previous))
+      const target = document.getElementById(operationDomId(op))
+      const main = target?.closest('main')
+      if (!above || !target || !main || !(above.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)) return
+      let top: number
+      const observer = new ResizeObserver(() => {
+        if (main.scrollTop !== top) return observer.disconnect()
+        target.scrollIntoView({ block: 'start' })
+        top = main.scrollTop
+      })
+      void nextTick(() => { top = main.scrollTop })
+      observer.observe(above)
+      onCleanup(() => observer.disconnect())
     },
     { immediate: true },
   )
@@ -121,13 +156,13 @@ export function useApiReference(documentId: Ref<string>, revisionId: Ref<string 
     groups,
     selection,
     active,
-    scrollTo,
+    select,
     isOpen,
     setOpen,
     allOpen,
     setAll,
     revisionStatus: computed(() => list.value?.revisionStatus ?? null),
-    error: computed(() => (specQuery.error.value as Error | null) ?? null),
+    error: computed(() => specQuery.error.value ?? opsQuery.error.value),
   }
 }
 

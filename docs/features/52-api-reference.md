@@ -214,7 +214,12 @@ proxy (`ApiTryService`) checks, in order:
 8. The audit row: method, host and path template. Never headers or bodies.
 
 It needs the editor role and is not an MCP tool: an agent must not be able to
-fire arbitrary HTTP through us. Credentials stay in the tab's `sessionStorage`.
+fire arbitrary HTTP through us. Only **Send request** starts a request.
+The selected operation holds its draft and credentials in memory. Selecting
+a different operation or revision discards them and the response, even on
+back or forward navigation. Leaving the console cancels the client wait for
+a pending request. A request that reached its server may still take effect.
+Opening a request panel or signing out clears legacy `kn_try:` session keys.
 
 **Linking writes an ordinary relation.** The picker adds an `IMPLEMENTS` row
 with the canonical key. A linked API block carries `data-kn-op`;
@@ -459,13 +464,12 @@ step in another spec is checked against that spec. It shares try-it's per-user
 rate limit; a 429 holds the row for `retryAfter` and sends again, so a long
 suite finishes. Revoking the capability mid-run fails the next proxied step.
 
-**Values never leave the run.** The form asks for what the plan lists: secrets
-and credential slots (a slot starts from that spec's Try-it value, read and
-never written back) and inputs (starting at the fixture's default). They live
-in the component for one run and are sent only in the requests using them.
-Each spec's requests go to the server picked in its Try-it console; the suite's
-own spec has a server select in the run form. Results — expected vs actual
-status, outcome, duration, captures with secret-like names masked
+**Values never leave the run.** The form asks for the values in the plan.
+Secrets and credential slots start blank. Inputs start at the fixture's default.
+The runner never reads Try-it credentials. Values live in the run form and
+are sent only in the requests using them. Its server selector applies to the
+suite's own spec. Steps in other specs keep their planned servers. Results
+— expected vs actual status, outcome, duration, captures with secret-like names masked
 (`isSecretName`) — are never stored.
 
 ### The QA view (#483, phase 4)

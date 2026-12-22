@@ -78,6 +78,10 @@ in the pull request that introduces them — see
 
 ### Changed
 
+- OpenAPI Try it clears credentials, drafts and responses when you switch
+  operations or revisions. Credentials stay out of browser storage and copied
+  samples. Enter credentials separately when running a test suite. (#1997)
+
 - OpenAPI documents show one operation at a time below the overview. Only
   the selected operation loads linked pages. If those links fail to load,
   you can retry without leaving the operation. (#1994)

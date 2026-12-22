@@ -102,14 +102,17 @@ export async function seedOrders(request: APIRequestContext) {
   })
   await expect(project).toBeOK()
   const { project: { projectId } } = await project.json()
-  const created = await request.post(`${api}/v1/documents`, {
-    data: {
-      workspaceId, projectId, title: 'Orders', visibility: 'workspace', kind: 'openapi',
-      content: { mode: 'inline', format: 'json', text: ordersSpec(true) },
-    },
-  })
-  await expect(created).toBeOK()
-  const { documentId, revisionId } = await created.json()
+  async function createSpec(kind: 'openapi' | 'asyncapi', title: string, text: string) {
+    const created = await request.post(`${api}/v1/documents`, {
+      data: {
+        workspaceId, projectId, title, visibility: 'workspace', kind,
+        content: { mode: 'inline', format: 'json', text },
+      },
+    })
+    await expect(created).toBeOK()
+    return created.json()
+  }
+  const { documentId, revisionId } = await createSpec('openapi', 'Orders', ordersSpec(true))
   const url = `${api}/v1/documents/${documentId}`
   const branch = 'without-get'
   await expect(await request.post(`${url}/branches`, { data: { name: branch } })).toBeOK()
@@ -137,5 +140,15 @@ export async function seedOrders(request: APIRequestContext) {
       return { status: list.revisionStatus, count: keys.length, get: keys.includes(getOrderKey), patch: keys.includes(patchOrderKey) }
     }, { timeout: 30_000 }).toEqual({ status: 'indexed', count: full ? 303 : 302, get: full, patch: true })
   }
-  return { documentId, revisionId, removedRevisionId }
+  const { documentId: eventsId } = await createSpec('asyncapi', 'Order events', JSON.stringify({
+    asyncapi: '2.6.0',
+    info: { title: 'Order events', version: '1' },
+    channels: {
+      'orders/created': { subscribe: { message: {
+        name: 'OrderCreated', payload: { type: 'object', properties: { orderId: { type: 'string' } } },
+      } } },
+      'orders/cancelled': { publish: { message: { name: 'OrderCancelled' } } },
+    },
+  }))
+  return { documentId, revisionId, removedRevisionId, eventsId }
 }

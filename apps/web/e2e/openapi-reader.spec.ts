@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test as base, type Locator, type Page } from '@playwright/test'
 import { getOrderKey, patchOrderKey, seedOrders } from './fixtures/openapi-orders'
 
 async function tabTo(page: Page, target: Locator) {
@@ -21,14 +21,18 @@ function gate() {
   return { promise, release }
 }
 
-async function blockSends(page: Page) {
-  const sends: string[] = []
-  await page.route(/orders\.example\.test|\/api-specs\/[^/]+\/try(?:\?|$)/, route => {
-    sends.push(route.request().url())
-    return route.abort()
-  })
-  return sends
-}
+// Explicit-send cases install their own routes last, so they take precedence.
+const test = base.extend({
+  page: async ({ page }, use) => {
+    const sends: string[] = []
+    await page.route(/orders\.example\.test|\/api-specs\/[^/]+\/try(?:\?|$)/, route => {
+      sends.push(route.request().url())
+      return route.abort()
+    })
+    await use(page)
+    expect(sends).toEqual([])
+  },
+})
 
 // All cases read the same immutable revisions in isolated browser contexts.
 let fixture: Awaited<ReturnType<typeof seedOrders>>
@@ -222,7 +226,6 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
 
   test('compare the selected response schema and declared example without sending a request', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
-    const sends = await blockSends(page)
     await page.goto(`/documents/${fixture.documentId}?op=${encodeURIComponent(getOrderKey)}`)
     const responses = page.getByRole('region', { name: ru ? 'Ответы' : 'Responses', exact: true })
     const code = responses.locator('pre')
@@ -290,19 +293,53 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await expect.poll(sameRow).toBe(false)
     await expect(code).toBeVisible()
-    expect(sends).toEqual([])
   })
 
   test.describe('responsive reader', () => {
     test.use({ hasTouch: true })
 
-    const name = ru ? 'Операции' : 'Operations'
+    test('inspect Orders by touch and restore the selection through history, reload and revision changes', async ({ page }) => {
+      const { documentId, removedRevisionId } = fixture
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto(`/documents/${documentId}?tab=revisions`)
+      const detail = page.locator('[data-op]')
+      const drawer = page.getByRole('dialog', { name: operations })
+      await expect(detail).toHaveAttribute('data-op', 'op:orders:get-/catalog/items/0', { timeout: 30_000 })
+      await page.getByRole('button', { name: operations, exact: true }).tap()
+      await drawer.getByRole('searchbox', { name: searchName }).fill('Orders')
+      await drawer.getByRole('button', { name: /^GET\s*\/orders/i }).tap()
+      await expect(drawer).toBeHidden()
+      await expect(detail).toHaveAttribute('data-op', getOrderKey)
+      await expect(detail.getByRole('table', { name: ru ? 'Параметры пути' : 'Path parameters' })).toContainText('ord-42')
+      const responses = detail.getByRole('region', { name: ru ? 'Ответы' : 'Responses' })
+      await expect(responses.getByRole('radio', { name: '200' })).toBeChecked()
+      await responses.getByRole('button', { name: 'lines' }).tap()
+      await expect(responses.getByText('quantity', { exact: true })).toBeVisible()
+      await expect(responses.locator('pre')).toContainText('ord-42')
+      await responses.getByText('404', { exact: true }).tap()
+      await expect(responses).toContainText(ru ? 'Пример не указан' : 'No example provided')
+      await expect(responses.locator('pre')).toHaveCount(0)
+
+      await page.goBack()
+      await expect(detail).toHaveAttribute('data-op', 'op:orders:get-/catalog/items/0')
+      await page.goForward()
+      await expect(detail).toHaveAttribute('data-op', getOrderKey)
+      await page.reload()
+      await expect(detail).toHaveAttribute('data-op', getOrderKey, { timeout: 20_000 })
+      await page.locator(`a[href*="revision=${removedRevisionId}"]:visible`).tap()
+      const missing = page.getByRole('status').filter({ hasText: getOrderKey })
+      await expect(missing).toContainText(ru ? 'Этой операции нет' : 'This operation is not in')
+      await expect(detail).toHaveCount(0)
+      await missing.getByRole('button').tap()
+      await expect(detail).toHaveAttribute('data-op', 'op:orders:get-/catalog/items/0')
+    })
+
     test('keep one list and its filters across touch selection, dismissal and resizing', async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 })
       await page.goto(`/documents/${fixture.documentId}?op=${encodeURIComponent(getOrderKey)}`)
-      const nav = page.getByRole('navigation', { name, exact: true })
-      const trigger = page.getByRole('button', { name, exact: true })
-      const drawer = page.getByRole('dialog', { name })
+      const nav = page.getByRole('navigation', { name: operations, exact: true })
+      const trigger = page.getByRole('button', { name: operations, exact: true })
+      const drawer = page.getByRole('dialog', { name: operations })
       const search = nav.getByRole('searchbox')
       const orders = nav.getByRole('button', { name: 'Orders', exact: true })
       const detail = page.locator('[data-op]')
@@ -399,8 +436,8 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
         )).toEqual([])
         expect(await code.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).overflowX === 'auto')).toBe(true)
       }
-      await page.getByRole('button', { name, exact: true }).tap()
-      const drawer = page.getByRole('dialog', { name })
+      await page.getByRole('button', { name: operations, exact: true }).tap()
+      const drawer = page.getByRole('dialog', { name: operations })
       await expect(drawer.getByRole('button', { name: label, exact: true })).toBeVisible()
       await expect(drawer.locator('[aria-current]')).toBeInViewport()
       expect(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
@@ -408,7 +445,6 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
   })
 
   test('keep credentials out of all four samples and copied text even when authentication is optional', async ({ page }) => {
-    const sends = await blockSends(page)
     await page.route('**/workspaces/*/api-settings', route => route.fulfill({
       json: { tryProxy: { effective: 'off' }, testRunner: { effective: 'off' } },
     }))
@@ -466,7 +502,6 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await expect(detail.getByLabel(/Authorization/)).toHaveValue('')
     await detail.locator('.kn-try [data-tab=params]').click()
     await expect(detail.getByLabel(/authKey/)).toHaveValue('')
-    expect(sends).toEqual([])
   })
 
   test('isolate explicit browser and proxy sends across history and revisions', async ({ page }) => {
@@ -631,7 +666,8 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
       if (key === getOrderKey) finished.release()
     })
 
-    await page.goto(`/documents/${documentId}?tab=revisions&op=${encodeURIComponent(getOrderKey)}`)
+    // A saved operation URL must still work if the key builder changes.
+    await page.goto(`/documents/${documentId}?tab=revisions&op=op%3Aorders%3Aget-%2Forders%2F%7B%7D`)
     const detail = page.locator('[data-op]')
     await expect(detail).toHaveCount(1, { timeout: 30_000 })
     await expect(detail).toHaveAttribute('data-op', getOrderKey)
@@ -840,5 +876,51 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await page.goBack()
     await expect(page).toHaveURL(url => !url.searchParams.has('op'))
     await expect(current).toContainText('/catalog/items/0')
+  })
+
+  test('filter platform help by tag and method while preserving endpoint access labels', async ({ page }) => {
+    await page.goto('/settings/docs/api-reference')
+    const article = page.getByRole('article')
+    const filter = article.getByPlaceholder(ru ? 'Фильтр по пути или описанию…' : 'Filter by path or summary…')
+    const row = (path: string) => article.getByRole('listitem').filter({ has: page.getByText(path, { exact: true }) })
+    const login = row('/v1/auth/login')
+    const list = row('/v1/api-specs/{id}/operations')
+    const send = row('/v1/api-specs/{id}/try')
+    await expect(login).toContainText('public', { timeout: 30_000 })
+    await article.getByRole('button', { name: 'api-specs', exact: true }).click()
+    await expect(login).toHaveCount(0)
+    await expect(list).toContainText('viewer (document)')
+    await expect(send).toContainText('editor (document)')
+    await filter.fill('POST')
+    await expect(list).toHaveCount(0)
+    await expect(send).toBeVisible()
+    await expect(login).toHaveCount(0)
+    await article.getByRole('button', { name: ru ? 'Все' : 'All', exact: true }).click()
+    await expect(login).toContainText('public')
+    await expect(list).toHaveCount(0)
+    await filter.clear()
+    await expect(list).toBeVisible()
+  })
+
+  test('keep AsyncAPI channel cards, message schemas and index navigation', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`/documents/${fixture.eventsId}`)
+    const cards = page.locator('[data-op]')
+    const created = cards.filter({ hasText: 'orders/created' })
+    const cancelled = cards.filter({ hasText: 'orders/cancelled' })
+    await expect(cards).toHaveCount(2, { timeout: 30_000 })
+    await expect(created.getByText('OrderCreated')).toBeVisible()
+    await expect(cancelled.getByText('OrderCancelled')).toBeVisible()
+    await expect(cards.getByRole('button', { name: ru ? 'Попробовать' : 'Try it' })).toHaveCount(0)
+    await page.getByRole('button', { name: ru ? 'Свернуть все' : 'Collapse all', exact: true }).click()
+    await expect(page.locator('[data-op][data-state="closed"]')).toHaveCount(2)
+    const nav = page.getByRole('navigation', { name: operations, exact: true })
+    await nav.getByRole('button', { name: /orders\/created/ }).click()
+    await expect(created).toHaveAttribute('data-state', 'open')
+    await expect(cancelled).toHaveAttribute('data-state', 'closed')
+    await page.getByRole('button', { name: ru ? 'Развернуть все' : 'Expand all', exact: true }).click()
+    await expect(cancelled.getByText('OrderCancelled')).toBeVisible()
+    await created.getByRole('tab', { name: ru ? 'Схема' : 'Schema' }).click()
+    await expect(created.getByText('orderId', { exact: true })).toBeVisible()
   })
 })

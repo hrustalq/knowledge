@@ -365,7 +365,7 @@ const shownBody = computed(() => {
                 :id="`${uid}-${p.in}-${p.name}`"
                 v-model="bucket(p.in as 'path')[p.name]"
                 class="kn-try-input h-9 font-mono"
-                :placeholder="p.example ?? p.type"
+                :placeholder="p.credential ? p.type : p.example ?? p.type"
                 :aria-required="p.required || undefined"
                 :aria-invalid="isMissing(p.name) || undefined"
                 autocomplete="off"

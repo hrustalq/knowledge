@@ -17,7 +17,10 @@ function ordersSpec(withGet: boolean) {
     tags: ['Orders', 'Fulfillment'],
     summary: 'Look up a purchase',
     description: 'Returns the order and its line items.',
-    parameters: [{ name: 'expand', in: 'query', schema: { type: 'string' }, example: 'lines' }],
+    parameters: [
+      { name: 'expand', in: 'query', description: 'Include related records.', schema: { type: 'string' }, example: 'lines' },
+      { name: 'X-Trace', in: 'header', schema: { type: 'string' }, examples: { trace: { $ref: '#/components/examples/Trace' } } },
+    ],
     responses: {
       200: ok,
       404: { description: 'Not found', content: { 'application/json': { schema: error } } },
@@ -31,31 +34,45 @@ function ordersSpec(withGet: boolean) {
     openapi: '3.1.0',
     info: { title: 'Orders', version: withGet ? '1' : '2', description: 'Manage purchases and line items.' },
     servers: [{ url: 'https://orders.example.test' }],
+    security: [{ bearer: [] }],
     paths: {
       ...paths,
       [path]: {
-        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' }, example: 'ord-42' }],
+        parameters: [{ $ref: '#/components/parameters/OrderId' }],
         ...(withGet ? { get } : {}),
         patch: {
           tags: ['Orders'],
           summary: 'Update a purchase',
-          security: [{ bearer: [] }],
-          requestBody: { required: true, content: { 'application/json': { schema: order, example } } },
+          requestBody: { $ref: '#/components/requestBodies/Update' },
           responses: {
             200: ok,
             404: { description: 'Not found', content: { 'application/json': { schema: error, example: { message: 'Unknown order' } } } },
           },
         },
       },
-      '/health': { get: { responses: { 204: { description: 'Healthy' } } } },
+      '/health': { get: { security: [], responses: { 204: { description: 'Healthy' } } } },
     },
     components: {
       securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
+      parameters: {
+        OrderId: { name: 'id', in: 'path', required: true, description: 'Order identifier.', schema: { type: 'string' }, example: 'ord-42' },
+      },
+      examples: { Trace: { value: '<b>trace</b>' }, Update: { value: { ...example, note: '<img src="invalid">' } } },
+      requestBodies: {
+        Update: {
+          required: true, description: 'Changes to apply.',
+          content: {
+            'application/json': { schema: order, examples: { WithNote: { $ref: '#/components/examples/Update' }, Minimal: { value: { id: 'ord-17' } } } },
+            'text/plain': { schema: { type: 'string' }, example: 'Packed' },
+          },
+        },
+      },
       schemas: {
         Order: {
           type: 'object', required: ['id'],
           properties: {
             id: { type: 'string' },
+            previous: order,
             lines: { type: 'array', items: { $ref: '#/components/schemas/Line' } },
           },
         },

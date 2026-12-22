@@ -43,7 +43,7 @@ function initialDraft(): TryDraft {
   const pick = (where: string, all: boolean) =>
     Object.fromEntries(
       props.view.parameters
-        .filter((p) => p.in === where && (all || p.required))
+        .filter((p) => p.in === where && (all || p.required) && !p.credential)
         .map((p) => [p.name, p.example ?? '']),
     )
   const sample = sampleRequestFor(props.document, props.operation)

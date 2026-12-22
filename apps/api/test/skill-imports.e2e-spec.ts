@@ -3,6 +3,7 @@ import { Queue, Worker } from 'bullmq';
 import type { Prisma } from '@prisma/client';
 import { redisConnectionFromUrl } from '../src/ingestion/redis.util.js';
 import { SkillPackageReviewerService } from '../src/skill-packages/skill-package-reviewer.service.js';
+import { SKILL_PREFLIGHT_POLICY_VERSION } from '../src/skill-packages/skill-preflight.js';
 import { SkillPolicyService } from '../src/skill-packages/skill-policy.service.js';
 import { SkillReviewProcessor } from '../src/skill-packages/skill-review.processor.js';
 import { SkillReviewProducer } from '../src/skill-packages/skill-review.producer.js';
@@ -29,10 +30,11 @@ import type {
   SkillFileDescriptor,
   SkillManualUploadTarget,
   StagedSkillImportResponse,
+  SkillInstallationSummary,
 } from '@knowledge/contracts/ai/skills';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import type { Env } from '../src/config/env.js';
-import { SkillStagingSweeper, SKILL_STAGING_RECHECK_DELAY_MS, SKILL_STAGING_RECHECK_LEASE_MS } from '../src/skill-packages/skill-staging.sweeper.js';
+import { SkillStagingSweeper, SKILL_STAGING_CLEANUP_PENDING, SKILL_STAGING_RECHECK_DELAY_MS, SKILL_STAGING_RECHECK_LEASE_MS } from '../src/skill-packages/skill-staging.sweeper.js';
 import { SkillStorageService } from '../src/skill-packages/skill-storage.service.js';
 import type { StorageService } from '../src/storage/storage.service.js';
 import {
@@ -393,11 +395,11 @@ describe('manual skill imports (e2e, #1908)', () => {
     return `---\nname: ${name}\ndescription: ${note}\n---\n# ${name}\n`;
   }
 
-  async function finalize(actor: Person, importId: string): Promise<StagedSkillImportResponse> {
+  async function finalize(actor: Person, importId: string, updateInstallationId?: string): Promise<StagedSkillImportResponse> {
     const res = await http()
       .post(`/v1/skills/imports/${importId}/finalize`)
       .set(as(actor))
-      .send({ workspaceId })
+      .send({ workspaceId, updateInstallationId })
       .expect(ok(201));
     return res.body as StagedSkillImportResponse;
   }
@@ -1423,9 +1425,9 @@ describe('manual skill imports (e2e, #1908)', () => {
     const retry = (id: string, actor = admin) => http().post(path(id) + '/retry').set(as(actor)).send({ workspaceId });
     const attempt = (versionId: string) => prisma.skillReviewAttempt.findFirstOrThrow({ where: { versionId } });
     const due = (id: string) => prisma.skillReviewAttempt.update({ where: { id }, data: { dueAt: new Date(0) } });
-    async function stage(name: string, actor = admin, note = 'First candidate.', target: { kind: string; projectId?: string } = { kind: 'workspace' }) {
+    async function stage(name: string, actor = admin, note = 'First candidate.', target: { kind: string; projectId?: string } = { kind: 'workspace' }, updateInstallationId?: string) {
       const job = await reserve(actor, reserveTextBody({ target, text: textPackage(name, note) }));
-      return finalize(actor, job.importId);
+      return finalize(actor, job.importId, updateInstallationId);
     }
 
     function worker(enabled = true) {
@@ -1448,7 +1450,7 @@ describe('manual skill imports (e2e, #1908)', () => {
     const confirm = (actor: Person, candidate: StagedSkillImportResponse, overrides: object = {}) =>
       http().post(library + '/' + candidate.installationId + '/confirm').set(as(actor)).send({
         workspaceId, target: { kind: 'workspace' }, versionId: candidate.versionId, digest: candidate.digest,
-        expectedActiveVersionId: null, taskRoles: ['documentation'], ...overrides,
+        expectedActiveVersionId: null, expectedActivatedAt: null, taskRoles: ['documentation'], ...overrides,
       });
     const state = async (id: string) => ({
       row: await prisma.skillInstallation.findUniqueOrThrow({ where: { id } }),
@@ -1538,11 +1540,11 @@ describe('manual skill imports (e2e, #1908)', () => {
       await confirm(admin, a).expect(409);
       await confirm(admin, a, { expectedActiveVersionId: a.versionId }).expect(409);
       expect(await state(id)).toEqual(first);
-      const b = await stage('race-notes', admin, 'Candidate two.');
+      const b = await stage('race-notes', admin, 'Candidate two.', undefined, id);
       await worker().process((await attempt(b.versionId)).id);
-      const c = await stage('race-notes', admin, 'Candidate three.');
+      const c = await stage('race-notes', admin, 'Candidate three.', undefined, id);
       await worker().process((await attempt(c.versionId)).id);
-      const expected = { expectedActiveVersionId: a.versionId };
+      const expected = { expectedActiveVersionId: a.versionId, expectedActivatedAt: first.row.activatedAt!.toISOString() };
       expect((await detail(other, id).expect(200)).body).toEqual(results.find(r => r.status === 201)!.body);
       await preview(other, b.versionId).expect(403);
       await detail(other, id, 'management').expect(403);
@@ -1619,6 +1621,280 @@ describe('manual skill imports (e2e, #1908)', () => {
         expect(await state(installationId)).toEqual(before);
       } finally {
         audit.mockRestore();
+      }
+    });
+
+    const guard = (live: SkillInstallationSummary) => ({
+      expectedActiveVersionId: live.activeVersionId, expectedActivatedAt: live.activatedAt,
+    });
+    const selection = ({ versionId, digest }: StagedSkillImportResponse) => ({ versionId, digest });
+    const action = (live: SkillInstallationSummary, route: string, extra = {}, actor = admin) =>
+      http().post(library + '/' + live.installationId + '/' + route).set(as(actor)).send({
+        workspaceId, target: { kind: 'workspace' }, ...guard(live), ...extra,
+      });
+    async function reviewed(name: string, note: string, id?: string, actor = admin) {
+      const staged = await stage(name, actor, note, undefined, id);
+      await worker().process((await attempt(staged.versionId)).id);
+      return staged;
+    }
+
+    it('preserves current roles on upgrades and rollback and refuses replay after a pointer cycle', async () => {
+      const name = 'role-cycle';
+      const a = await reviewed(name, 'First.');
+      const id = a.installationId;
+      const first = (await confirm(admin, a).expect(ok(201))).body;
+      const b = await reviewed(name, 'Second.', id);
+      const c = await reviewed(name, 'Third.', id);
+      const edit = { confirmed: true, taskRoles: ['handoff-ui', 'handoff-backend', 'handoff-ui'] };
+      await action(first, 'roles', { ...edit, confirmed: false }).expect(400);
+      await action(first, 'roles', { ...edit, taskRoles: ['*'] }).expect(400);
+      await action(first, 'roles', { ...edit, expectedActivatedAt: undefined }).expect(400);
+      const roles = (await action(first, 'roles', edit).expect(ok(201))).body;
+      const assignment = ['handoff-backend', 'handoff-ui'];
+      expect(roles.taskRoles).toEqual(assignment);
+      expect(roles.activatedAt > first.activatedAt).toBe(true);
+      expect((await state(id)).audit.at(-1)).toMatchObject({
+        action: 'ai.skill.install.roles_changed', params: { previousTaskRoles: ['documentation'], taskRoles: assignment },
+      });
+      await confirm(admin, b, guard(first)).expect(409);
+      await action(roles, 'rollback', selection(c)).expect(409);
+      const second = (await confirm(admin, b, guard(roles)).expect(ok(201))).body;
+      expect(second.taskRoles).toEqual(assignment);
+      const restored = (await action(second, 'rollback', selection(a)).expect(ok(201))).body;
+      expect(restored).toMatchObject({ activeVersionId: a.versionId, taskRoles: assignment });
+      expect(restored.activatedAt > second.activatedAt).toBe(true);
+      await confirm(admin, c, guard(roles)).expect(409);
+      await confirm(admin, b, guard(restored)).expect(409);
+      await action(roles, 'disable').expect(409);
+      expect((await state(id)).events.map(e => e.action)).toEqual(['activated', 'roles-changed', 'activated', 'rolled-back']);
+    });
+
+    it('serializes an upgrade, rollback and two role edits against the same stamp', async () => {
+      const name = 'stamp-race';
+      const a = await reviewed(name, 'First.');
+      const id = a.installationId;
+      const first = (await confirm(admin, a).expect(201)).body;
+      const b = await reviewed(name, 'Second.', id);
+      const second = (await confirm(admin, b, guard(first)).expect(201)).body;
+      const c = await reviewed(name, 'Third.', id);
+      const race = await Promise.all([
+        action(second, 'rollback', selection(a)), confirm(admin, c, guard(second)),
+        ...['handoff-ui', 'handoff-frontend'].map(role => action(second, 'roles', { confirmed: true, taskRoles: [role] })),
+      ]);
+      expect(race.map(r => r.status).sort()).toEqual([201, 409, 409, 409]);
+      expect((await detail(admin, id).expect(200)).body).toEqual(race.find(r => r.status === 201)!.body);
+      const final = await state(id);
+      expect(final.events).toHaveLength(3);
+      expect(final.audit).toHaveLength(3);
+    });
+
+    it('requests a current review from the original stager for rollback and re-enable, then waits for confirmation', async () => {
+      const name = 'old-policy';
+      const actor = await person('admin', 'old-stager');
+      const a = await reviewed(name, 'Original.', undefined, actor);
+      const id = a.installationId;
+      const first = (await confirm(admin, a).expect(201)).body;
+      const b = await reviewed(name, 'Updated.', id);
+      const live = (await confirm(admin, b, guard(first)).expect(201)).body;
+      for (const route of ['rollback', 'enable']) {
+        const current = route === 'rollback' ? live : (await action((await detail(admin, id)).body, 'disable').expect(201)).body;
+        const previous = await prisma.skillReviewAttempt.findFirstOrThrow({ where: { versionId: a.versionId, policyVersion: SKILL_PREFLIGHT_POLICY_VERSION, status: 'passed' } });
+        await prisma.skillReviewAttempt.update({ where: { id: previous.id }, data: { policyVersion: 'old-' + route } });
+        const restore = () => action(current, route, selection(a));
+        await restore().expect(409);
+        await restore().expect(409);
+        expect((await state(id)).row).toMatchObject({ activeVersionId: current.activeVersionId, enabled: current.enabled });
+        const pending = await prisma.skillReviewAttempt.findMany({ where: { versionId: a.versionId, status: 'pending' } });
+        expect(pending).toMatchObject([{ actorId: actor.id, runCount: 0 }]);
+        await worker().process(pending[0].id);
+        expect((await state(id)).row.activatedAt!.toISOString()).toBe(current.activatedAt);
+        expect((await restore().expect(ok(201))).body).toMatchObject({ enabled: true, activeVersionId: a.versionId });
+      }
+      expect((await state(id)).audit.filter(e => e.action === 'ai.skill.install.review_requested')).toHaveLength(2);
+    });
+
+    it('keeps the staging actor across policy changes and supports recovery while disabled', async () => {
+      const name = 'disabled-replacement';
+      const actor = await person('admin', 'billing-owner');
+      const a = await reviewed(name, 'First.', undefined, actor);
+      const id = a.installationId;
+      const live = (await confirm(admin, a).expect(201)).body;
+      const disabled = (await action(live, 'disable').expect(201)).body;
+      const b = await reviewed(name, 'Second.', id);
+      const replaced = (await confirm(admin, b, guard(disabled)).expect(201)).body;
+      expect(replaced.enabled).toBe(false);
+      await detail(admin, id).expect(404);
+      await prisma.skillReviewAttempt.update({
+        where: { id: (await attempt(a.versionId)).id }, data: { policyVersion: 'obsolete' },
+      });
+      expect((await stage(name, admin, 'First.', undefined, id)).versionId).toBe(a.versionId);
+      const pending = await prisma.skillReviewAttempt.findFirstOrThrow({
+        where: { versionId: a.versionId, policyVersion: SKILL_PREFLIGHT_POLICY_VERSION },
+      });
+      expect(pending.actorId).toBe(actor.id);
+      await worker().process(pending.id);
+      const rolled = (await action(replaced, 'rollback', selection(a)).expect(201)).body;
+      expect(rolled.enabled).toBe(false);
+      await action(rolled, 'enable', selection(a)).expect(201);
+    });
+
+    it('fences a scan on disable, rejects unauthorized mutations and never reuses removed pins', async () => {
+      const name = 'disable-scan';
+      const a = await reviewed(name, 'Original.');
+      const id = a.installationId;
+      const live = (await confirm(admin, a).expect(201)).body;
+      const job = await reserve(admin, reserveTextBody({ text: textPackage(name, 'Second.') + 'Safe notes. '.repeat(1500) }));
+      const pending = await finalize(admin, job.importId, id);
+      const before = await state(id);
+      for (const route of ['disable', 'remove', 'roles', 'rollback', 'enable']) {
+        await action(live, route, { ...selection(a), confirmed: true, taskRoles: ['handoff-ui'] }, other).expect(403);
+      }
+      expect(await state(id)).toEqual(before);
+      const f = worker();
+      f.create.mockImplementationOnce(async request => {
+        await action(live, 'disable').expect(ok(201));
+        return answer(request);
+      });
+      await f.process((await attempt(pending.versionId)).id);
+      expect(f.create).toHaveBeenCalledOnce();
+      expect(await attempt(pending.versionId)).toMatchObject({ status: 'inconclusive', failureCode: 'superseded' });
+      await detail(admin, id).expect(404);
+      await retry(pending.versionId).expect(409);
+      const disabled = (await detail(admin, id, 'management').expect(200)).body;
+      expect(disabled.enabled).toBe(false);
+      await action(disabled, 'enable', selection(pending)).expect(409);
+      await action(live, 'remove').expect(409);
+      const audit = vi.spyOn(app.get(AuditService), 'recordRequired').mockRejectedValueOnce(new Error('offline'));
+      try {
+        await action(disabled, 'remove').expect(500);
+        expect((await detail(admin, id, 'management').expect(200)).body).toEqual(disabled);
+      } finally {
+        audit.mockRestore();
+      }
+      await action(disabled, 'remove').expect(ok(201));
+      expect(await prisma.auditLog.count({ where: { target: id, action: 'ai.skill.install.removed' } })).toBe(1);
+      const key = skillObjectKey(skillVersionPrefix(workspaceId, id, a.versionId), 'SKILL.md');
+      expect(storage.versionsOf(key)).toHaveLength(0);
+      expect(await prisma.skillImportJob.findUnique({ where: { id: pending.importId } })).toMatchObject({
+        status: 'cancelled', installationId: null, stagedVersionId: null, errorCode: SKILL_STAGING_CLEANUP_PENDING,
+      });
+      const fresh = await reviewed(name, 'Original.');
+      expect(fresh.digest).toBe(a.digest);
+      expect(fresh.installationId).not.toBe(id);
+      expect(fresh.versionId).not.toBe(a.versionId);
+      await confirm(admin, fresh).expect(201);
+      await action(disabled, 'enable', selection(a)).expect(404);
+      await preview(admin, a.versionId).expect(404);
+      await detail(admin, id, 'management').expect(404);
+    });
+
+    it('requires deliberate manual replacement and leaves a pending review alone on identical live bytes', async () => {
+      const name = 'manual-update';
+      const a = await reviewed(name, 'First.');
+      const live = (await confirm(admin, a).expect(201)).body;
+      const job = await reserve(admin, reserveTextBody({ text: textPackage(name, 'Second.') }));
+      const url = '/v1/skills/imports/' + job.importId + '/finalize';
+      for (const updateInstallationId of [undefined, randomUUID()]) {
+        await http().post(url).set(as(admin)).send({ workspaceId, updateInstallationId }).expect(409);
+      }
+      const b = await finalize(admin, job.importId, a.installationId);
+      const pending = await attempt(b.versionId);
+      expect((await stage(name, admin, 'First.')).versionId).toBe(a.versionId);
+      expect(await attempt(b.versionId)).toEqual(pending);
+      const f = worker();
+      f.create.mockImplementationOnce(async request => answer(request, {
+        verdict: 'block', findings: [{ path: 'SKILL.md', reason: 'Unsafe execution', severity: 'block' }],
+      }));
+      await f.process(pending.id);
+      expect((await attempt(b.versionId)).status).toBe('blocked');
+      await confirm(admin, b, guard(live)).expect(409);
+      expect((await detail(admin, a.installationId).expect(200)).body).toEqual(live);
+    });
+
+    it('compares raw paths and mode bits, bounds escaped text and rejects cross-install comparisons', async () => {
+      const name = 'diff-notes';
+      const upload = async (files: FixtureFile[]) => {
+        const archive = fixtureZip(files, true);
+        const job = await reserve(admin, {
+          workspaceId, target: { kind: 'workspace' }, taskRoles: ['documentation'], form: 'zip',
+          files: [{ path: 'package.zip', sizeBytes: archive.length }],
+        });
+        await putTarget(job.uploads[0], archive);
+        return finalize(admin, job.importId);
+      };
+      const file = (path: string, text: string, executable = false) =>
+        ({ path, bytes: utf8(text), sizeBytes: utf8(text).length, executable });
+      const md = file('SKILL.md', textPackage(name, 'Compare.'));
+      const script = file('scripts/tool.py', 'print(1)');
+      const a = await upload([md, script, fixture.find(f => f.path === 'assets/badge.png')!]);
+      const b = await upload([md, { ...script, executable: true }, file('references/<test>.md', '<a>'.repeat(5000))]);
+      const diff = (actor = admin, toVersionId = b.versionId) =>
+        http().get(library + '/' + a.installationId + '/diff').set(as(actor)).query({
+          workspaceId, fromVersionId: a.versionId, toVersionId,
+        });
+      await diff(other).expect(403);
+      await diff(admin, (await stage('unrelated-diff')).versionId).expect(404);
+      expect((await diff(admin, a.versionId).expect(200)).body.changes).toEqual([]);
+      const result = await diff().expect(ok(200));
+      expect(result.body.changes).toMatchObject([
+        { path: 'assets/badge.png', status: 'removed', before: { text: null }, after: null },
+        { path: 'references/&lt;test&gt;.md', status: 'added', before: null, after: { truncated: true } },
+        { path: script.path, status: 'changed', before: { file: { executable: false } }, after: { file: { executable: true } } },
+      ]);
+      expect(result.body.changes[1].after.text).toHaveLength(8192);
+      expect(result.body.changes[2].before.file.sha256).toEqual(result.body.changes[2].after.file.sha256);
+      expect(result.text).not.toMatch(/<a>|<test>|objectPointers|workspaces\/|bucket-v/);
+    });
+
+    it('reviews a script-only GitHub update and keeps the live package when upstream disappears', async () => {
+      const actor = await person('editor', 'upstream');
+      const target = { kind: 'personal' };
+      const { repo } = multiSkillRepo();
+      const fetch = vi.spyOn(transport, 'safeFetch').mockImplementation(createApi({ repo }).fetchImpl);
+      const processor = new SkillPreviewProcessor(prisma, app.get(SkillPreviewService), app.get(AccessService), storage as unknown as StorageService);
+      const post = (route: string, extra: object) =>
+        http().post('/v1/skills/imports/' + route).set(as(actor)).send({ workspaceId, ...extra });
+      const load = (id: string) => http().get('/v1/skills/imports/' + id).set(as(actor)).query({ workspaceId });
+      const discover = async () => {
+        const { importId: id } = (await post('preview', {
+          source: 'github', locator: REPO_SLUG, taskRoles: ['documentation'], target,
+        }).expect(201)).body;
+        await processor.process({ name: 'queued', data: { id } });
+        return id;
+      };
+      const remoteStage = async (updateInstallationId?: string) => {
+        const id = await discover();
+        await post(id + '/select', { root: 'skills/a' }).expect(201);
+        await processor.process({ name: 'selected', data: { id } });
+        const { digest } = (await load(id).expect(200)).body.preview;
+        const body = { digest, idempotencyKey: randomUUID(), taskRoles: ['handoff-ui'] };
+        if (updateInstallationId) await post(id + '/stage', body).expect(409);
+        const staged = await post(id + '/stage', { ...body, updateInstallationId }).expect(201);
+        return { ...staged.body, digest };
+      };
+      try {
+        const a = await remoteStage();
+        await worker().process((await attempt(a.versionId)).id);
+        const live = (await confirm(actor, a, { target }).expect(201)).body;
+        const script = 'scripts/format.py';
+        const next = addVersion(repo, fixture.map(file => ({
+          path: 'skills/a/' + file.path, executable: file.executable,
+          bytes: file.path === script ? utf8('print(2)') : file.bytes,
+        })), 'script-only');
+        repo.refs.set('main', next.commitSha);
+        const b = await remoteStage(a.installationId);
+        expect(b.versionId).not.toBe(a.versionId);
+        expect(await attempt(b.versionId)).toMatchObject({ status: 'pending', digest: b.digest });
+        const diff = await http().get(library + '/' + a.installationId + '/diff').set(as(actor)).query({
+          workspaceId, fromVersionId: a.versionId, toVersionId: b.versionId,
+        }).expect(200);
+        expect(diff.body.changes).toMatchObject([{ path: script, status: 'changed', after: { text: 'print(2)' } }]);
+        repo.refs.clear();
+        const removed = await discover();
+        expect((await load(removed).expect(200)).body.status).toBe('failed');
+        expect((await detail(actor, a.installationId).expect(200)).body).toEqual(live);
+      } finally {
+        fetch.mockRestore();
       }
     });
 
@@ -1714,8 +1990,8 @@ describe('manual skill imports (e2e, #1908)', () => {
         data: { workspaceId, key: 'reviewer', builtIn: true, instructions: 'private reviewer prompt', skillIds: ['original'] },
       });
       try {
-        const { versionId } = await stage(name, actor, 'Second candidate.');
-        expect((await stage(name, admin, 'Second candidate.')).versionId).toBe(versionId);
+        const { versionId } = await stage(name, actor, 'Second candidate.', undefined, installation.id);
+        expect((await stage(name, admin, 'Second candidate.', undefined, installation.id)).versionId).toBe(versionId);
         const { id, actorId } = await attempt(versionId);
         expect(actorId).toBe(actor.id);
         const f = worker();
@@ -1891,7 +2167,7 @@ describe('manual skill imports (e2e, #1908)', () => {
         await preview(admin, version.id).expect(404);
         await http().post(library + '/' + installation.id + '/confirm').set(as(admin)).send({
           workspaceId, versionId: version.id, digest: version.digest, target: { kind: 'workspace' },
-          taskRoles: ['documentation'], expectedActiveVersionId: null,
+          taskRoles: ['documentation'], expectedActiveVersionId: null, expectedActivatedAt: null,
         }).expect(404);
         await status(version.id).expect(404);
         await retry(version.id).expect(404);

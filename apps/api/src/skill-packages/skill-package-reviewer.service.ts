@@ -49,7 +49,7 @@ export class SkillPackageReviewerService {
    * shared deliveries and retries. A stale or absent target has no recordable result.
    * The worker must compare this identity again in its result transaction.
    */
-  async review(attemptId: string, userId: string) {
+  async review(attemptId: string, userId: string, stillOwned: () => Promise<boolean>) {
     const attempt = await this.prisma.skillReviewAttempt.findUnique({
       where: { id: attemptId },
       select: {
@@ -117,6 +117,8 @@ export class SkillPackageReviewerService {
         const messages = passageMessages(RULES, wrapUntrusted(JSON.stringify(evidence), 'skill-package-review', 'repo'),
           'What is the security verdict for these ranges?');
         await this.usage.assertWithinBudget(workspaceId, userId);
+        // A disable, removal or replacement can arrive while the previous batch is in flight.
+        if (!(await stillOwned())) return null;
         const raw = await this.client.chat(
           { config, userId, projectId, locale: 'source', operation: 'skill-package-review' }, messages, { json: true },
         );

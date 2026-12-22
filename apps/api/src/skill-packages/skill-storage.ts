@@ -156,6 +156,12 @@ export function skillStagingPrefix(workspaceId: string, uploadId: string): strin
   return `workspaces/${workspaceId}/skills/staging/${uploadId}`;
 }
 
+/** All immutable versions of one installation. Purge only after removal commits. */
+export function skillVersionsPrefix(workspaceId: string, installationId: string): string {
+  if (!skillStorageSegment(workspaceId) || !skillStorageSegment(installationId)) throw new SkillStorageTargetError();
+  return `workspaces/${workspaceId}/skills/installations/${installationId}/versions`;
+}
+
 /**
  * Immutable final snapshot prefix:
  * `workspaces/{workspaceId}/skills/installations/{installationId}/versions/{versionId}`.
@@ -164,10 +170,8 @@ export function skillStagingPrefix(workspaceId: string, uploadId: string): strin
  * so the boundary is part of the match.
  */
 export function skillVersionPrefix(workspaceId: string, installationId: string, versionId: string): string {
-  if (!skillStorageSegment(workspaceId) || !skillStorageSegment(installationId) || !skillStorageSegment(versionId)) {
-    throw new SkillStorageTargetError();
-  }
-  return `workspaces/${workspaceId}/skills/installations/${installationId}/versions/${versionId}`;
+  if (!skillStorageSegment(versionId)) throw new SkillStorageTargetError();
+  return `${skillVersionsPrefix(workspaceId, installationId)}/${versionId}`;
 }
 
 /**

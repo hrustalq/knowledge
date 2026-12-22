@@ -16,6 +16,26 @@ export const outstandingReview = {
   OR: [{ status: { in: ['pending', 'reviewing'] } }, { status: 'inconclusive', failureCode: 'transient' }],
 } satisfies Prisma.SkillReviewAttemptWhereInput;
 
+/** A new policy must not transfer billing to whoever restaged or restored these bytes. */
+export async function originalReviewActor(
+  db: Prisma.TransactionClient, versionId: string, digest: string, claim?: { importId: string; actorId: string },
+) {
+  const actors = await db.skillReviewAttempt.findMany({
+    where: { versionId, digest }, distinct: ['actorId'], select: { actorId: true },
+  });
+  if (actors.length === 1) return actors[0].actorId;
+  if (actors.length || !claim) return null;
+  // A stored but unclaimed tree can still have a first stager. Never guess on legacy history.
+  const first = await db.skillPackageVersion.findFirst({
+    where: {
+      id: versionId, activationEvents: { none: {} }, reviewAttempts: { none: {} },
+      stagedJobs: { none: { id: { not: claim.importId } } },
+    },
+    select: { id: true },
+  });
+  return first ? claim.actorId : null;
+}
+
 export const reviewRange = z.strictObject({
   manifestIndex: z.int().nonnegative(), start: z.int().nonnegative(), end: z.int().nonnegative(),
 });

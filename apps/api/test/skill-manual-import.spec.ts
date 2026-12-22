@@ -241,6 +241,7 @@ class FakePrisma {
   }
 
   readonly skillReviewAttempt = {
+    findMany: vi.fn().mockResolvedValue([{ actorId: 'original-stager' }]),
     createMany: vi.fn().mockResolvedValue({ count: 1 }),
     updateMany: vi.fn().mockResolvedValue({ count: 0 }),
   };
@@ -583,7 +584,7 @@ class FakeSkillStorage {
     manifest: readonly SkillFileDescriptor[];
     provenance: unknown;
     bytesByPath: ReadonlyMap<string, Uint8Array>;
-    attach?: (tx: FakePrisma, version: StoredVersionMeta) => Promise<void>;
+    attach?: (tx: FakePrisma, version: StoredVersionMeta, created: boolean) => Promise<void>;
   }> = [];
   nextVersionId: string | null = null;
   private seq = 0;
@@ -606,7 +607,7 @@ class FakeSkillStorage {
     manifest: readonly SkillFileDescriptor[];
     provenance: unknown;
     bytesByPath: ReadonlyMap<string, Uint8Array>;
-    attach?: (tx: FakePrisma, version: StoredVersionMeta) => Promise<void>;
+    attach?: (tx: FakePrisma, version: StoredVersionMeta, created: boolean) => Promise<void>;
   }): Promise<StoredVersionMeta> {
     this.calls.push(input);
     const digest = skillTreeDigest(input.manifest);
@@ -637,7 +638,7 @@ class FakeSkillStorage {
         createdAt: new Date(),
       };
       try {
-        if (input.attach !== undefined) await input.attach(this.db, metadata);
+        if (input.attach !== undefined) await input.attach(this.db, metadata, false);
       } finally {
         // The real transaction discards this call's own candidate prefix
         // whether the attach succeeded (the row is reused) or threw.
@@ -664,7 +665,7 @@ class FakeSkillStorage {
       createdAt: new Date(),
     };
     try {
-      if (input.attach !== undefined) await input.attach(this.db, metadata);
+      if (input.attach !== undefined) await input.attach(this.db, metadata, true);
     } catch (error) {
       // The transaction rolled back: the row is gone and the fresh prefix is unreferenced.
       this.db.versions.delete(candidateId);

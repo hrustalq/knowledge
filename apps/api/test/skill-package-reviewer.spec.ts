@@ -63,7 +63,7 @@ function setup(files: Record<string, string | Buffer> = { 'SKILL.md': marker }) 
   const { client, create, warn } = offlineProvider(usage);
   const service = new SkillPackageReviewerService(db as never, { readFile } as never, agents, config, usage as never, client);
   return {
-    run: () => service.review(attempt.id, actor), attempt, settings, reviewer, model, db,
+    run: () => service.review(attempt.id, actor, async () => true), attempt, settings, reviewer, model, db,
     readFile, create, warn, ...usage,
   };
 }

@@ -723,6 +723,18 @@ describe('SkillPolicyService.requireInstallation', () => {
 });
 
 describe('SkillPolicyService.requireVersion', () => {
+  it.each(['load', 'read-file', 'execute'] as const)('refuses %s on disabled installations and stale version pins', async action => {
+    const version = versionRow();
+    const row = { ...installationRow(), activeVersionId: version.id, enabled: false };
+    const rig = serviceRig({ installations: [row], versions: [version], scope: platformScope });
+    await expect(rig.service.requireInstallation(platformAdmin, action, row.id)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(rig.service.requireVersion(platformAdmin, action, version.id)).rejects.toBeInstanceOf(NotFoundException);
+    row.enabled = true;
+    await expect(rig.service.requireVersion(platformAdmin, action, version.id)).resolves.toBe(version);
+    row.activeVersionId = 'new-version';
+    await expect(rig.service.requireVersion(platformAdmin, action, version.id)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('a missing version is NotFound, and a hidden one is the same NotFound shape', async () => {
     const missing = await errorOf(serviceRig().service.requireVersion(viewer, 'discover', 'missing-ver'));
 

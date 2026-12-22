@@ -1,9 +1,12 @@
 import { ApiProperty, ApiPropertyOptional, PickType } from '@nestjs/swagger';
-import { IsArray, IsIn, IsObject, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { IsArray, IsDateString, IsIn, IsObject, IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { UUID_RE } from '@knowledge/contracts';
 import {
   SKILL_MANUAL_IMPORT_FORMS,
+  type ChangeSkillRolesRequest,
   type ConfirmSkillInstallationRequest,
+  type SkillInstallationGuard,
+  type SkillVersionSelection,
   type SkillManualImportForm,
   type SkillTargetInput,
 } from '@knowledge/contracts/ai/skills';
@@ -147,9 +150,23 @@ export class StageSkillImportDto extends PickType(ReserveManualSkillImportDto, [
   updateInstallationId?: string;
 }
 
-export class ConfirmSkillInstallationDto extends PickType(ReserveManualSkillImportDto, [
-  'workspaceId', 'target', 'taskRoles',
-]) implements ConfirmSkillInstallationRequest {
+export class FinalizeManualSkillImportDto extends PickType(StageSkillImportDto, ['workspaceId', 'updateInstallationId']) {}
+
+export class SkillInstallationGuardDto extends PickType(ReserveManualSkillImportDto, [
+  'workspaceId', 'target',
+]) implements SkillInstallationGuard {
+  @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'Send null for a first install.' })
+  @ValidateIf((_object, value) => value !== null)
+  @Matches(UUID_RE)
+  expectedActiveVersionId!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Exact activatedAt from the library. Send null before first activation.' })
+  @ValidateIf((_object, value) => value !== null)
+  @IsDateString()
+  expectedActivatedAt!: string | null;
+}
+
+export class SkillVersionSelectionDto extends SkillInstallationGuardDto implements SkillVersionSelection {
   @ApiProperty({ format: 'uuid' })
   @Matches(UUID_RE)
   versionId!: string;
@@ -157,11 +174,39 @@ export class ConfirmSkillInstallationDto extends PickType(ReserveManualSkillImpo
   @ApiProperty({ description: 'Exact reviewed tree digest.' })
   @Matches(/^[0-9a-f]{64}$/)
   digest!: string;
+}
 
-  @ApiProperty({ type: String, format: 'uuid', nullable: true, description: 'Send null for a first install.' })
-  @ValidateIf((_object, value) => value !== null)
+export class ConfirmSkillInstallationDto extends SkillVersionSelectionDto implements ConfirmSkillInstallationRequest {
+  @ApiProperty({ type: [String], description: 'Assign on first install. Upgrades preserve current roles.' })
+  @IsArray()
+  @IsString({ each: true })
+  taskRoles!: string[];
+}
+
+export class ChangeSkillRolesDto extends SkillInstallationGuardDto implements ChangeSkillRolesRequest {
+  @ApiProperty({ type: Boolean, description: 'Explicitly confirm this role change.' })
+  @IsIn([true])
+  confirmed!: true;
+
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @IsString({ each: true })
+  taskRoles!: string[];
+}
+
+export class SkillDiffQueryDto extends FinalizeSkillImportDto {
+  @ApiProperty({ format: 'uuid' })
   @Matches(UUID_RE)
-  expectedActiveVersionId!: string | null;
+  fromVersionId!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  @Matches(UUID_RE)
+  toVersionId!: string;
+
+  @ApiPropertyOptional({ description: 'Zero-based offset into the changed paths.' })
+  @IsOptional()
+  @Matches(/^\d{1,4}$/)
+  offset?: string;
 }
 
 export class SkillLibraryQueryDto extends FinalizeSkillImportDto {

@@ -30751,6 +30751,17 @@
       "taskRoles"
     ]
   },
+  "SkillInstallationRemoval": {
+    "type": "object",
+    "properties": {
+      "installationId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "installationId"
+    ]
+  },
   "SkillInstallationSummary": {
     "type": "object",
     "properties": {
@@ -31534,6 +31545,68 @@
       "failed",
       "unknown",
       "corrections"
+    ]
+  },
+  "SkillVersionDiff": {
+    "type": "object",
+    "properties": {
+      "fromVersionId": {
+        "type": "string"
+      },
+      "toVersionId": {
+        "type": "string"
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "added",
+                "removed",
+                "changed"
+              ]
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SkillFilePreview"
+                }
+              ],
+              "nullable": true
+            },
+            "after": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SkillFilePreview"
+                }
+              ],
+              "nullable": true
+            }
+          },
+          "required": [
+            "path",
+            "status",
+            "before",
+            "after"
+          ]
+        }
+      },
+      "nextOffset": {
+        "type": "number",
+        "nullable": true
+      }
+    },
+    "required": [
+      "fromVersionId",
+      "toVersionId",
+      "changes",
+      "nextOffset"
     ]
   },
   "SourceCheckFailure": {

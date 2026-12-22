@@ -409,11 +409,13 @@ import type {
   SkillHistoryResponse,
   SkillImportStatusResponse,
   SkillInstallationDetail,
+  SkillInstallationRemoval,
   SkillInstallationSummary,
   SkillLibraryResponse,
   SkillPackageReviewResponse,
   SkillProposalSummary,
   SkillStackResponse,
+  SkillVersionDiff,
   SourcePolicy,
   SourceRecipePreview,
   SourceSettingsResponse,
@@ -872,11 +874,13 @@ export interface ContractResponses {
   SkillHistoryResponse: SkillHistoryResponse;
   SkillImportStatusResponse: SkillImportStatusResponse;
   SkillInstallationDetail: SkillInstallationDetail;
+  SkillInstallationRemoval: SkillInstallationRemoval;
   SkillInstallationSummary: SkillInstallationSummary;
   SkillLibraryResponse: SkillLibraryResponse;
   SkillPackageReviewResponse: SkillPackageReviewResponse;
   SkillProposalSummary: SkillProposalSummary;
   SkillStackResponse: SkillStackResponse;
+  SkillVersionDiff: SkillVersionDiff;
   SourcePolicy: SourcePolicy;
   SourceRecipePreview: SourceRecipePreview;
   SourceSettingsResponse: SourceSettingsResponse;

@@ -473,6 +473,8 @@ export interface ReserveManualSkillImportResponse {
 /** Finalize a manual import handle: the workspace the reservation was made in (a mismatch answers like a missing handle). */
 export interface FinalizeSkillImportRequest {
   workspaceId: string;
+  /** Required for changed bytes on a live installation. */
+  updateInstallationId?: string;
 }
 
 /**
@@ -532,13 +534,30 @@ export interface SkillImportStatusResponse {
   versionId: string | null;
 }
 
-// Reviewed installations (#1916). The expected pointer is mandatory even on first install.
-export interface ConfirmSkillInstallationRequest {
+/** Copy both values from the same library snapshot. Both are null before first activation. */
+export interface SkillInstallationGuard {
   workspaceId: string;
   target: SkillTargetInput;
+  expectedActiveVersionId: string | null;
+  expectedActivatedAt: string | null;
+}
+
+export interface SkillVersionSelection extends SkillInstallationGuard {
   versionId: string;
   digest: string;
-  expectedActiveVersionId: string | null;
+}
+
+export interface ChangeSkillRolesRequest extends SkillInstallationGuard {
+  confirmed: true;
+  taskRoles: string[];
+}
+
+export interface SkillInstallationRemoval {
+  installationId: string;
+}
+
+export interface ConfirmSkillInstallationRequest extends SkillVersionSelection {
+  /** First activation assigns roles. Upgrades retain the installation's current roles. */
   taskRoles: string[];
 }
 
@@ -583,4 +602,16 @@ export interface SkillFilePreview {
   /** Escaped plain text. Binary files have no inline representation. */
   text: string | null;
   truncated: boolean;
+}
+
+export interface SkillVersionDiff {
+  fromVersionId: string;
+  toVersionId: string;
+  changes: {
+    path: string;
+    status: 'added' | 'removed' | 'changed';
+    before: SkillFilePreview | null;
+    after: SkillFilePreview | null;
+  }[];
+  nextOffset: number | null;
 }

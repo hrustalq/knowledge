@@ -1158,6 +1158,8 @@
   "skill": {
     "import": {
       "notFound": "Skill import not found",
+      "installationNotFound": "Skill installation not found",
+      "versionNotFound": "Skill package version not found",
       "installationChanged": "The installation or selected version has changed. Refresh the skill library and try again.",
       "reviewRequired": "This version needs a complete, passing review under the current policy.",
       "fileUnavailable": "The skill file is unavailable or failed verification.",

@@ -9,9 +9,7 @@
 // and re-verifies the file's length and SHA-256. Staging objects live under a
 // structurally disjoint prefix so staging cleanup can never touch a version.
 //
-// No method returns a key, version id or tenant id in an error message. The
-// public surface is exactly stageFiles, storeVersion, readFile and
-// discardStaging; the module wiring for skill packages arrives with #1908/#1916.
+// No method returns a key, version id or tenant id in an error message.
 // ---------------------------------------------------------------------------
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
@@ -32,6 +30,7 @@ import {
   skillStagingPrefix,
   skillStorageSegment,
   skillVersionPrefix,
+  skillVersionsPrefix,
   sortSkillManifest,
   SkillStorageCorruptError,
   SkillStorageMissingError,
@@ -164,7 +163,7 @@ export class SkillStorageService {
     manifest: readonly SkillFileDescriptor[];
     provenance: SkillProvenance;
     bytesByPath: ReadonlyMap<string, Uint8Array>;
-    attach?: (tx: Prisma.TransactionClient, version: SkillPackageVersionMetadata) => Promise<void>;
+    attach?: (tx: Prisma.TransactionClient, version: SkillPackageVersionMetadata, created: boolean) => Promise<void>;
   }): Promise<SkillPackageVersionMetadata> {
     if (!skillStorageSegment(input.workspaceId) || !skillStorageSegment(input.installationId)) {
       throw new SkillStorageTargetError();
@@ -272,7 +271,7 @@ export class SkillStorageService {
         }
         if (input.attach !== undefined) {
           try {
-            await input.attach(tx, row);
+            await input.attach(tx, row, existing === null);
           } catch (attachError) {
             attachRejected = true;
             throw attachError;
@@ -393,6 +392,11 @@ export class SkillStorageService {
     await this.storage.purgePrefix(`${skillStagingPrefix(workspaceId, uploadId)}/`);
   }
 
+  /** Only after the database commits removal. An installation ID is never reused. */
+  discardRemovedVersions(workspaceId: string, installationId: string) {
+    return this.purgeQuietly(`${skillVersionsPrefix(workspaceId, installationId)}/`);
+  }
+
   /**
    * Require an installation that exists in `workspaceId` and may hold private
    * bytes: a missing installation, a built-in target (no tenant) or an
@@ -428,18 +432,12 @@ export class SkillStorageService {
     return installation.workspaceId;
   }
 
-  /**
-   * Best-effort purge of a candidate version prefix (with its trailing `/`
-   * key boundary) this call created. A failed cleanup leaves only unreferenced
-   * objects under a fresh random prefix; the durable row is the source of
-   * truth, so the swallow must never mask the original failure or fail an
-   * idempotent retry.
-   */
+  /** Best-effort cleanup of unreferenced versions. Never mask a transaction outcome. */
   private async purgeQuietly(keyPrefix: string): Promise<void> {
     try {
       await this.storage.purgePrefix(keyPrefix);
     } catch {
-      // Unreferenced candidate objects; nothing points at them.
+      // Workspace teardown can still reclaim these objects.
     }
   }
 }

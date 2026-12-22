@@ -15,6 +15,7 @@ import type { SkillInstallation, SkillPackageVersion } from '@prisma/client';
 import type { SkillTarget } from '@knowledge/contracts/ai/skills';
 import { AccessService } from '../auth/access.service.js';
 import type { Principal } from '../auth/principal.js';
+import { t } from '../i18n/t.js';
 import type { AccessScope } from '../permissions/access-scope.js';
 import { PermissionService } from '../permissions/permission.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -27,9 +28,9 @@ import {
 } from './skill-policy.js';
 
 /** A miss on an installation, and a row the caller may not discover, answer with this same error. */
-export const installationNotFound = (): NotFoundException => new NotFoundException('Skill installation not found');
+export const installationNotFound = (): NotFoundException => new NotFoundException(t('error.skill.import.installationNotFound'));
 /** A miss on a version, and a version the caller may not discover, answer with this same error. */
-const versionNotFound = (): NotFoundException => new NotFoundException('Skill package version not found');
+export const versionNotFound = (): NotFoundException => new NotFoundException(t('error.skill.import.versionNotFound'));
 /** A stored row whose scope ids do not match its target kind, or a built-in with no context workspace. */
 const invalidTarget = (): ForbiddenException =>
   new ForbiddenException({ statusCode: 403, message: 'invalid-target', reason: 'invalid-target' });
@@ -123,7 +124,7 @@ export class SkillPolicyService {
     if (!version) throw versionNotFound();
     const row = await this.prisma.skillInstallation.findUnique({ where: { id: version.installationId } });
     if (!row) throw versionNotFound();
-    await this.authorize(principal, action, row, options, versionNotFound());
+    await this.authorize(principal, action, row, options, versionNotFound(), version.id);
     return version;
   }
 
@@ -134,6 +135,7 @@ export class SkillPolicyService {
     row: SkillInstallation,
     options: { shared?: boolean; workspaceId?: string },
     hidden: NotFoundException,
+    versionId?: string,
   ): Promise<void> {
     const target = targetOfInstallation(row);
     if (!target) throw invalidTarget();
@@ -151,10 +153,15 @@ export class SkillPolicyService {
     const discover = await this.evaluate(principal, 'discover', target, context, loaded);
     if (!discover.allowed) throw hidden;
     if (action === 'discover') return;
+    if (target.kind !== 'built-in' && (action === 'load' || action === 'read-file' || action === 'execute')) {
+      if (!row.enabled || !row.activeVersionId || (versionId && versionId !== row.activeVersionId)) throw hidden;
+    }
 
     const decision = await this.evaluate(principal, action, target, context, loaded);
     if (!decision.allowed) {
-      throw new ForbiddenException({ statusCode: 403, message: decision.reason, reason: decision.reason });
+      const message = action === 'manage' || action === 'inspect-candidate'
+        ? t('error.skill.import.manageRequired') : decision.reason;
+      throw new ForbiddenException({ statusCode: 403, message, reason: decision.reason });
     }
   }
 

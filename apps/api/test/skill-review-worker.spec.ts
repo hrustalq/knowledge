@@ -33,7 +33,7 @@ describe('skill package review delivery', () => {
     'discards a stale result %#', async result => {
       const f = worker(result);
       await f.run();
-      expect(f.review).toHaveBeenCalledWith('attempt', 'stager');
+      expect(f.review).toHaveBeenCalledWith('attempt', 'stager', expect.any(Function));
       expect(f.updateMany).toHaveBeenCalledTimes(1);
     });
 

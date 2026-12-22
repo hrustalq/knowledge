@@ -4,7 +4,10 @@ import { Access, CurrentPrincipal } from '../auth/access.decorator.js';
 import type { Principal } from '../auth/principal.js';
 import { Returns } from '../common/returns.decorator.js';
 import { ParseUuidPipe } from '../common/validation.js';
-import { ConfirmSkillInstallationDto, FinalizeSkillImportDto, SkillLibraryQueryDto } from './skill-imports.dto.js';
+import {
+  ChangeSkillRolesDto, ConfirmSkillInstallationDto, FinalizeSkillImportDto, SkillDiffQueryDto,
+  SkillInstallationGuardDto, SkillLibraryQueryDto, SkillVersionSelectionDto,
+} from './skill-imports.dto.js';
 import { SkillLibraryService } from './skill-library.service.js';
 
 @ApiTags('skills')
@@ -48,12 +51,84 @@ export class SkillLibraryController {
   @Post('installations/:installationId/confirm')
   @Access('viewer', 'body')
   @Returns('SkillInstallationSummary')
-  @ApiOperation({ summary: 'Activate a reviewed version with explicit task roles if the expected active pointer still matches.' })
+  @ApiOperation({ summary: 'Confirm a reviewed install or upgrade against the current activation stamp. Upgrades retain existing roles.' })
   confirm(
     @Param('installationId', ParseUuidPipe) id: string,
     @Body() dto: ConfirmSkillInstallationDto,
     @CurrentPrincipal() principal: Principal,
   ) {
     return this.library.confirm(principal, id, dto);
+  }
+
+  @Get('installations/:installationId/diff')
+  @Access('viewer', 'query')
+  @Returns('SkillVersionDiff')
+  @ApiOperation({ summary: 'Compare two stored versions by path, digest and executable mode with bounded text.' })
+  diff(
+    @Param('installationId', ParseUuidPipe) id: string,
+    @Query() dto: SkillDiffQueryDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.library.diff(principal, id, dto);
+  }
+
+  @Post('installations/:installationId/rollback')
+  @Access('viewer', 'body')
+  @Returns('SkillInstallationSummary')
+  @ApiOperation({ summary: 'Restore an exact previously activated version or request current review.' })
+  rollback(
+    @Param('installationId', ParseUuidPipe) id: string,
+    @Body() dto: SkillVersionSelectionDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.library.activate(principal, id, dto, 'rollback');
+  }
+
+  @Post('installations/:installationId/enable')
+  @Access('viewer', 'body')
+  @Returns('SkillInstallationSummary')
+  @ApiOperation({ summary: 'Re-enable the current version after checking its review.' })
+  enable(
+    @Param('installationId', ParseUuidPipe) id: string,
+    @Body() dto: SkillVersionSelectionDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.library.activate(principal, id, dto, 'enable');
+  }
+
+  @Post('installations/:installationId/disable')
+  @Access('viewer', 'body')
+  @Returns('SkillInstallationSummary')
+  @ApiOperation({ summary: 'Disable this installation and cancel outstanding reviews.' })
+  disable(
+    @Param('installationId', ParseUuidPipe) id: string,
+    @Body() dto: SkillInstallationGuardDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.library.disable(principal, id, dto);
+  }
+
+  @Post('installations/:installationId/roles')
+  @Access('viewer', 'body')
+  @Returns('SkillInstallationSummary')
+  @ApiOperation({ summary: 'Confirm a new task role assignment without changing the version.' })
+  roles(
+    @Param('installationId', ParseUuidPipe) id: string,
+    @Body() dto: ChangeSkillRolesDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.library.roles(principal, id, dto);
+  }
+
+  @Post('installations/:installationId/remove')
+  @Access('viewer', 'body')
+  @Returns('SkillInstallationRemoval')
+  @ApiOperation({ summary: 'Remove this installation and its version history. The audit trail is retained.' })
+  remove(
+    @Param('installationId', ParseUuidPipe) id: string,
+    @Body() dto: SkillInstallationGuardDto,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.library.remove(principal, id, dto);
   }
 }

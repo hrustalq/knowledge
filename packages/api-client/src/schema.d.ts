@@ -10082,6 +10082,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/skills/versions/{versionId}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect the current policy review of an immutable skill package version. */
+        get: operations["SkillReviewsController_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/skills/versions/{versionId}/review/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a transiently failed review within its existing backoff and run limit. */
+        post: operations["SkillReviewsController_retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -21149,6 +21183,51 @@ export interface components {
             };
             expiresAt: string;
         };
+        SkillPackageReviewResponse: {
+            versionId: string;
+            digest: string;
+            policyVersion: string;
+            status: components["schemas"]["SkillReviewStatus"];
+            preflight: components["schemas"]["SkillPreflightReport"] | null;
+            findings: {
+                path: string;
+                /** @enum {string} */
+                severity: "warning" | "block";
+                reason: string;
+            }[];
+            coverage: {
+                passiveImages: number[];
+                planned: components["schemas"]["SkillReviewRange"][];
+                reviewed: components["schemas"]["SkillReviewRange"][];
+                complete: boolean;
+            } | null;
+            runCount: number;
+            retryAt: string | null;
+        };
+        /** @enum {string} */
+        SkillPreflightDisposition: "allow" | "warn" | "block" | "unreviewable";
+        SkillPreflightEntry: {
+            path: string;
+            manifestIndex: number;
+            kind: components["schemas"]["SkillFileKind"];
+            disposition: components["schemas"]["SkillPreflightDisposition"];
+            findings: components["schemas"]["SkillPreflightFinding"][];
+        };
+        SkillPreflightFinding: {
+            rule: string;
+            severity: components["schemas"]["SkillPreflightSeverity"];
+            message: string;
+        };
+        SkillPreflightReport: {
+            policyVersion: string;
+            digest: string;
+            complete: boolean;
+            blocked: boolean;
+            entries: components["schemas"]["SkillPreflightEntry"][];
+            reportFindings: components["schemas"]["SkillPreflightFinding"][];
+        };
+        /** @enum {string} */
+        SkillPreflightSeverity: "warning" | "block";
         SkillProposalSummary: {
             id: string;
             operationId: string;
@@ -21186,6 +21265,13 @@ export interface components {
             root: string | null;
             fetchedAt: string | null;
         };
+        SkillReviewRange: {
+            manifestIndex: number;
+            start: number;
+            end: number;
+        };
+        /** @enum {string} */
+        SkillReviewStatus: "pending" | "reviewing" | "passed" | "blocked" | "inconclusive";
         SkillRevisionSummary: {
             usage: components["schemas"]["SkillUsage"];
             id: string;
@@ -55708,6 +55794,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillImportStatusResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillReviewsController_status: {
+        parameters: {
+            query: {
+                workspaceId: string;
+            };
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                versionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPackageReviewResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    SkillReviewsController_retry: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Response language (docs/features/18). Supported: en, ru. Default: en. */
+                "Accept-Language"?: "en" | "ru";
+            };
+            path: {
+                versionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinalizeSkillImportDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillPackageReviewResponse"];
                 };
             };
             /** @description Error envelope — all non-2xx responses conform to ApiErrorResponse */

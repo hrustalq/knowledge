@@ -5987,6 +5987,15 @@ model SkillReviewAttempt {
   status        String
   /// jsonb array (default `[]`).
   findings      Json     @default("[]")
+  /// Winning staging actor (no FK). Legacy rows with unknown attribution cannot run.
+  actorId       String?   @map("actor_id") @db.Uuid
+  preflight     Json?
+  coverage      Json?
+  /// Monotonic claim generation, including abandoned runs.
+  runCount      Int       @default(0) @map("run_count")
+  /// Outbox delivery time or reviewing lease expiry. Null after terminal decisions.
+  dueAt         DateTime? @default(now()) @map("due_at") @db.Timestamptz
+  failureCode   String?   @map("failure_code")
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -5994,6 +6003,7 @@ model SkillReviewAttempt {
 
   @@unique([versionId, digest, policyVersion], map: "skill_review_attempts_version_digest_policy")
   @@index([status])
+  @@index([policyVersion, dueAt, id], map: "skill_review_attempts_due")
   @@map("skill_review_attempts")
 }
 

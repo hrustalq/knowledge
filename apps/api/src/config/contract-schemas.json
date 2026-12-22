@@ -30655,6 +30655,214 @@
       "expiresAt"
     ]
   },
+  "SkillPackageReviewResponse": {
+    "type": "object",
+    "properties": {
+      "versionId": {
+        "type": "string"
+      },
+      "digest": {
+        "type": "string"
+      },
+      "policyVersion": {
+        "type": "string"
+      },
+      "status": {
+        "$ref": "#/components/schemas/SkillReviewStatus"
+      },
+      "preflight": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SkillPreflightReport"
+          }
+        ],
+        "nullable": true
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "warning",
+                "block"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "severity",
+            "reason"
+          ]
+        }
+      },
+      "coverage": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "passiveImages": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "planned": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SkillReviewRange"
+                }
+              },
+              "reviewed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SkillReviewRange"
+                }
+              },
+              "complete": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "passiveImages",
+              "planned",
+              "reviewed",
+              "complete"
+            ]
+          }
+        ],
+        "nullable": true
+      },
+      "runCount": {
+        "type": "number"
+      },
+      "retryAt": {
+        "type": "string",
+        "nullable": true
+      }
+    },
+    "required": [
+      "versionId",
+      "digest",
+      "policyVersion",
+      "status",
+      "preflight",
+      "findings",
+      "coverage",
+      "runCount",
+      "retryAt"
+    ]
+  },
+  "SkillPreflightDisposition": {
+    "type": "string",
+    "enum": [
+      "allow",
+      "warn",
+      "block",
+      "unreviewable"
+    ]
+  },
+  "SkillPreflightEntry": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "manifestIndex": {
+        "type": "number"
+      },
+      "kind": {
+        "$ref": "#/components/schemas/SkillFileKind"
+      },
+      "disposition": {
+        "$ref": "#/components/schemas/SkillPreflightDisposition"
+      },
+      "findings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillPreflightFinding"
+        }
+      }
+    },
+    "required": [
+      "path",
+      "manifestIndex",
+      "kind",
+      "disposition",
+      "findings"
+    ]
+  },
+  "SkillPreflightFinding": {
+    "type": "object",
+    "properties": {
+      "rule": {
+        "type": "string"
+      },
+      "severity": {
+        "$ref": "#/components/schemas/SkillPreflightSeverity"
+      },
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "rule",
+      "severity",
+      "message"
+    ]
+  },
+  "SkillPreflightReport": {
+    "type": "object",
+    "properties": {
+      "policyVersion": {
+        "type": "string"
+      },
+      "digest": {
+        "type": "string"
+      },
+      "complete": {
+        "type": "boolean"
+      },
+      "blocked": {
+        "type": "boolean"
+      },
+      "entries": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillPreflightEntry"
+        }
+      },
+      "reportFindings": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/SkillPreflightFinding"
+        }
+      }
+    },
+    "required": [
+      "policyVersion",
+      "digest",
+      "complete",
+      "blocked",
+      "entries",
+      "reportFindings"
+    ]
+  },
+  "SkillPreflightSeverity": {
+    "type": "string",
+    "enum": [
+      "warning",
+      "block"
+    ]
+  },
   "SkillProposalSummary": {
     "type": "object",
     "properties": {
@@ -30817,6 +31025,35 @@
       "revision",
       "root",
       "fetchedAt"
+    ]
+  },
+  "SkillReviewRange": {
+    "type": "object",
+    "properties": {
+      "manifestIndex": {
+        "type": "number"
+      },
+      "start": {
+        "type": "number"
+      },
+      "end": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "manifestIndex",
+      "start",
+      "end"
+    ]
+  },
+  "SkillReviewStatus": {
+    "type": "string",
+    "enum": [
+      "pending",
+      "reviewing",
+      "passed",
+      "blocked",
+      "inconclusive"
     ]
   },
   "SkillRevisionSummary": {

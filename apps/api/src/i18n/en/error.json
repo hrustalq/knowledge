@@ -1158,6 +1158,7 @@
   "skill": {
     "import": {
       "notFound": "Skill import not found",
+      "reviewNotRetryable": "This skill review is not eligible for retry.",
       "previewConflict": "This selection conflicts with the preview or an existing installation. Check the digest, update target and retry key.",
       "previewQuota": "Too many pending skill previews. Wait for one to finish or expire.",
       "manageRequired": "You cannot manage skill packages at this scope",

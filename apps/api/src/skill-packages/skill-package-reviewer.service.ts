@@ -5,7 +5,7 @@ import { AgentRegistryService } from '../agents/agent-registry.service.js';
 import { capabilitiesFor } from '../agents/model-capabilities.js';
 import { AiConfigService } from '../ai/ai-config.service.js';
 import { AiUsageService } from '../ai/ai-usage.service.js';
-import { AssistantClient } from '../assistant/assistant.client.js';
+import { AssistantClient, TransientSkillReviewError } from '../assistant/assistant.client.js';
 import { passageMessages } from '../common/passage-prompt.js';
 import { wrapUntrusted } from '../common/untrusted.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -132,7 +132,8 @@ export class SkillPackageReviewerService {
     });
     const findings: z.infer<typeof finding>[] = [];
     const coverage = { passiveImages: [] as number[], planned: [] as Range[], reviewed: [] as Range[] };
-    const result = (status: 'passed' | 'blocked' | 'inconclusive') => ({
+    const result = (status: 'passed' | 'blocked' | 'inconclusive', transient = false) => ({
+      transient,
       ...identity, ...preflightReviewStatus(preflight, status), preflight, findings,
       coverage: { ...coverage, complete: coverage.planned.length > 0 && coverage.reviewed.length === coverage.planned.length },
     });
@@ -183,9 +184,9 @@ export class SkillPackageReviewerService {
         }
       }
       return result('passed');
-    } catch {
+    } catch (error) {
       // No raw provider errors, parse errors or evidence in results, exceptions or logs.
-      return result('inconclusive');
+      return result('inconclusive', error instanceof TransientSkillReviewError);
     }
   }
 }

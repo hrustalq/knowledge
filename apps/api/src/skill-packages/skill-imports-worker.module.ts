@@ -7,6 +7,8 @@ import { StorageModule } from '../storage/storage.module.js';
 import { SkillImportsCoreModule } from './skill-imports-core.module.js';
 import { SKILL_PREVIEW_QUEUE, SkillPreviewProducer } from './skill-preview.producer.js';
 import { SkillPreviewProcessor } from './skill-preview.processor.js';
+import { SkillReviewProcessor } from './skill-review.processor.js';
+import { SKILL_REVIEW_QUEUE, SkillReviewProducer } from './skill-review.producer.js';
 
 @Module({
   imports: [
@@ -16,7 +18,8 @@ import { SkillPreviewProcessor } from './skill-preview.processor.js';
     SkillImportsCoreModule,
     IngestionModule,
     BullModule.registerQueue({ name: SKILL_PREVIEW_QUEUE }),
+    BullModule.registerQueue({ name: SKILL_REVIEW_QUEUE }),
   ],
-  providers: [SkillPreviewProducer, SkillPreviewProcessor],
+  providers: [SkillPreviewProducer, SkillPreviewProcessor, SkillReviewProducer, SkillReviewProcessor],
 })
 export class SkillImportsWorkerModule {}

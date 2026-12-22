@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Staging a skill install or update queues a review of that exact version.
+  Managers and personal owners can inspect findings and coverage and request
+  a retry after a transient failure. Review never enables a skill. (#1915)
+
 - Imported skill packages can now be checked with a workspace reviewer pin or
   review route that supports JSON. Incomplete reviews cannot pass. Usage appears
   under `skill-package-review` for the actor who staged the attempt. (#1914)
@@ -106,6 +110,12 @@ in the pull request that introduces them — see
   ArcadeDB ran out of heap and blocked deployment before migrations. (#1827)
 
 ### Operations
+
+- Apply the additive skill review migration before restarting the API and
+  worker. Existing staged packages enter review only when linked imports
+  identify one actor. Ambiguous packages remain unavailable. Each review
+  allows three runs in total, with 30-second and two-minute retry delays.
+  Previous images can run with these columns in place. (#1915)
 
 - Apply the additive skill import preview migration before restarting the API
   and worker. The worker picks up queued fetches from PostgreSQL after a Redis

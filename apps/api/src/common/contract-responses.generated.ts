@@ -407,6 +407,7 @@ import type {
   SiteVisitorSecretResponse,
   SkillHistoryResponse,
   SkillImportStatusResponse,
+  SkillPackageReviewResponse,
   SkillProposalSummary,
   SkillStackResponse,
   SourcePolicy,
@@ -865,6 +866,7 @@ export interface ContractResponses {
   SiteVisitorSecretResponse: SiteVisitorSecretResponse;
   SkillHistoryResponse: SkillHistoryResponse;
   SkillImportStatusResponse: SkillImportStatusResponse;
+  SkillPackageReviewResponse: SkillPackageReviewResponse;
   SkillProposalSummary: SkillProposalSummary;
   SkillStackResponse: SkillStackResponse;
   SourcePolicy: SourcePolicy;

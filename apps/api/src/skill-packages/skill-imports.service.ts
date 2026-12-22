@@ -42,6 +42,7 @@ import {
   type SkillManualImportForm,
   type SkillManualUploadTarget,
   type SkillPackageErrorCode,
+  type SkillPackageReviewResponse,
   type SkillTarget,
   type SkillTargetInput,
   type SkillTaskRole,
@@ -55,6 +56,7 @@ import { StorageService } from '../storage/storage.service.js';
 import { SKILL_PREFLIGHT_POLICY_VERSION } from './skill-preflight.js';
 import { parseSkillManifest } from './skill-manifest.js';
 import { SkillPolicyService, targetOfInstallation } from './skill-policy.service.js';
+import { MAX_REVIEW_RUNS, outstandingReview } from './skill-review.js';
 import { normalizeSkillTaskRoles } from './skill-roles.js';
 import { SkillStorageService, type SkillPackageVersionMetadata } from './skill-storage.service.js';
 import { isSkillManifestPath, skillObjectKey, skillStagingPrefix, SkillStorageTargetError } from './skill-storage.js';
@@ -469,6 +471,41 @@ export class SkillImportsService {
     private readonly skillStorage: SkillStorageService,
   ) {}
 
+  async packageReview(
+    principal: Principal, workspaceId: string, versionId: string, operation: 'status' | 'retry',
+  ): Promise<SkillPackageReviewResponse> {
+    const action = operation === 'retry' ? 'manage' : 'inspect-candidate';
+    const version = await this.policy.requireVersion(canonicalPrincipal(principal), action, versionId, {
+      workspaceId: workspaceId.toLowerCase(),
+    });
+    const target = { versionId: version.id, digest: version.digest, policyVersion: SKILL_PREFLIGHT_POLICY_VERSION };
+    if (operation === 'retry') {
+      const queued = await this.prisma.skillReviewAttempt.updateMany({
+        where: {
+          ...target, status: 'inconclusive', failureCode: 'transient', runCount: { lt: MAX_REVIEW_RUNS },
+          actorId: { not: null }, dueAt: { not: null },
+        },
+        data: { status: 'pending' },
+      });
+      if (!queued.count) throw new ConflictException(t('error.skill.import.reviewNotRetryable'));
+    }
+    const row = await this.prisma.skillReviewAttempt.findUnique({
+      where: { versionId_digest_policyVersion: target },
+    });
+    if (!row) throw new NotFoundException('Skill package version not found');
+    // Only the worker writes these reports. Legacy findings have no trusted
+    // preflight envelope and are never returned.
+    return {
+      ...target,
+      status: row.status as SkillPackageReviewResponse['status'],
+      preflight: row.preflight as unknown as SkillPackageReviewResponse['preflight'],
+      findings: row.preflight ? row.findings as SkillPackageReviewResponse['findings'] : [],
+      coverage: row.coverage as SkillPackageReviewResponse['coverage'],
+      runCount: row.runCount,
+      retryAt: row.failureCode === 'transient' ? row.dueAt?.toISOString() ?? null : null,
+    };
+  }
+
   /**
    * Reserve one manual upload: validate the request strictly, authorize the
    * resolved target through `SkillPolicyService.decide(principal, 'manage', …)`,
@@ -790,8 +827,8 @@ export class SkillImportsService {
       provenance: claim?.provenance ?? { source: 'manual', locator: null, revision: null, root: null, fetchedAt: new Date().toISOString() },
       bytesByPath,
       attach: async (tx, version) => {
-        const [current] = await tx.$queryRaw<Array<{ status: string; expiresAt: Date | null; previewState: string | null }>>`
-          SELECT "status", "expires_at" AS "expiresAt", "preview_state" AS "previewState"
+        const [current] = await tx.$queryRaw<Array<{ status: string; expiresAt: Date | null; previewState: string | null; createdBy: string | null }>>`
+          SELECT "status", "expires_at" AS "expiresAt", "preview_state" AS "previewState", "created_by" AS "createdBy"
           FROM "skill_import_jobs"
           WHERE "id" = ${importId}::uuid
           FOR UPDATE`;
@@ -799,6 +836,7 @@ export class SkillImportsService {
         if (
           current === undefined ||
           current.status !== 'pending-upload' ||
+          !current.createdBy ||
           current.expiresAt === null ||
           current.expiresAt.getTime() <= now.getTime()
         ) {
@@ -832,10 +870,6 @@ export class SkillImportsService {
           });
           if (claim.updateInstallationId && claim.updateInstallationId !== installationId) throw previewConflict();
           if (!claim.updateInstallationId && (other || !sameSource)) throw previewConflict();
-          await tx.skillReviewAttempt.createMany({
-            data: [{ versionId: version.id, digest: version.digest, policyVersion: SKILL_PREFLIGHT_POLICY_VERSION, status: 'pending' }],
-            skipDuplicates: true,
-          });
         }
         const claimed = await tx.skillImportJob.updateMany({
           where: { id: importId, status: 'pending-upload', expiresAt: { not: null, gt: new Date() } },
@@ -845,6 +879,23 @@ export class SkillImportsService {
           },
         });
         if (claimed.count !== 1) throw new SkillImportClaimLost();
+        const review = { versionId: version.id, digest: version.digest, policyVersion: SKILL_PREFLIGHT_POLICY_VERSION };
+        const inserted = await tx.skillReviewAttempt.createMany({
+          data: [{ ...review, actorId: current.createdBy, status: 'pending' }],
+          skipDuplicates: true,
+        });
+        // The installation lock serializes replacements. Keep the due time so
+        // returning to a superseded digest cannot bypass backoff or a live lease.
+        await tx.skillReviewAttempt.updateMany({
+          where: { ...outstandingReview, version: { installationId }, NOT: review },
+          data: { status: 'inconclusive', failureCode: 'superseded' },
+        });
+        if (!inserted.count) {
+          await tx.skillReviewAttempt.updateMany({
+            where: { ...review, status: 'inconclusive', failureCode: 'superseded', runCount: { lt: MAX_REVIEW_RUNS } },
+            data: { status: 'pending', failureCode: null },
+          });
+        }
         attached = version;
       },
     }).catch(async (error: unknown) => {

@@ -256,6 +256,73 @@ export interface SkillFileDescriptor {
 export const SKILL_REVIEW_STATUSES = ['pending', 'reviewing', 'passed', 'blocked', 'inconclusive'] as const;
 export type SkillReviewStatus = (typeof SKILL_REVIEW_STATUSES)[number];
 
+/** One entry's coverage verdict: a clean file, warnings only, a hard block, or incomplete coverage. */
+export type SkillPreflightDisposition = 'allow' | 'warn' | 'block' | 'unreviewable';
+
+/** Finding severity; `block` makes the package unavailable, `warning` leaves it reviewable. */
+export type SkillPreflightSeverity = 'warning' | 'block';
+
+/** A finding names a rule and a fixed message template — never a source excerpt, matched value or secret. */
+export interface SkillPreflightFinding {
+  rule: string;
+  severity: SkillPreflightSeverity;
+  message: string;
+}
+
+export interface SkillPreflightEntry {
+  /**
+   * The manifest path, or `redacted` when the path itself carried
+   * a credential shape; use {@link manifestIndex} to map a redacted entry back
+   * to its manifest descriptor.
+   */
+  path: string;
+  /** 0-based index into the input manifest; keeps coverage one-to-one when a path is redacted. */
+  manifestIndex: number;
+  kind: SkillFileKind;
+  /** Exactly one disposition per manifest entry. 'unreviewable' = coverage incomplete. */
+  disposition: SkillPreflightDisposition;
+  findings: SkillPreflightFinding[];
+}
+
+export interface SkillPreflightReport {
+  policyVersion: string;
+  /** The tree digest the report was produced for. */
+  digest: string;
+  /** False when any entry could not be fully inspected (missing/unreadable/opaque/unreviewable/corrupt). */
+  complete: boolean;
+  /** True when any hard block, any unreviewable entry, or any report-level block finding exists. */
+  blocked: boolean;
+  /** One per manifest entry, manifest order. */
+  entries: SkillPreflightEntry[];
+  /** Report-level findings such as digest-mismatch or manifest-duplicate. */
+  reportFindings: SkillPreflightFinding[];
+}
+
+/** UTF-16 offsets within one manifest entry, end exclusive. */
+export interface SkillReviewRange {
+  manifestIndex: number;
+  start: number;
+  end: number;
+}
+
+export interface SkillPackageReviewResponse {
+  versionId: string;
+  digest: string;
+  policyVersion: string;
+  status: SkillReviewStatus;
+  preflight: SkillPreflightReport | null;
+  findings: { path: string; severity: 'warning' | 'block'; reason: string }[];
+  coverage: {
+    passiveImages: number[];
+    planned: SkillReviewRange[];
+    reviewed: SkillReviewRange[];
+    complete: boolean;
+  } | null;
+  runCount: number;
+  /** Earliest automatic retry. An explicit retry keeps this deadline. */
+  retryAt: string | null;
+}
+
 // ---------------------------------------------------------------------------
 // Task roles
 // ---------------------------------------------------------------------------

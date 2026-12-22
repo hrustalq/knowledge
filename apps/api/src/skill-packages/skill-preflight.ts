@@ -49,6 +49,9 @@
 // ---------------------------------------------------------------------------
 import { createHash } from 'node:crypto';
 import type { SkillFileDescriptor, SkillFileKind, SkillReviewStatus } from '@knowledge/contracts/ai/skills';
+import type {
+  SkillPreflightDisposition, SkillPreflightSeverity, SkillPreflightFinding, SkillPreflightEntry, SkillPreflightReport,
+} from '@knowledge/contracts/ai/skills';
 import { SECRET_PATTERNS } from '../common/secret-scan.js';
 import { SKILL_TREE_MAX_FILE_BYTES, skillTreeDigest } from './skill-tree.js';
 
@@ -58,47 +61,7 @@ export const REDACTED_PATH_LABEL = 'redacted';
 /** Shared staging, review and confirmation revision. Bump for preflight, prompt or model-policy changes. */
 export const SKILL_PREFLIGHT_POLICY_VERSION = 'skill-preflight/1';
 
-/** One entry's coverage verdict: a clean file, warnings only, a hard block, or incomplete coverage. */
-export type SkillPreflightDisposition = 'allow' | 'warn' | 'block' | 'unreviewable';
-
-/** Finding severity; `block` makes the package unavailable, `warning` leaves it reviewable. */
-export type SkillPreflightSeverity = 'warning' | 'block';
-
-/** A finding names a rule and a fixed message template — never a source excerpt, matched value or secret. */
-export interface SkillPreflightFinding {
-  rule: string;
-  severity: SkillPreflightSeverity;
-  message: string;
-}
-
-export interface SkillPreflightEntry {
-  /**
-   * The manifest path, or [[REDACTED_PATH_LABEL]] when the path itself carried
-   * a credential shape; use {@link manifestIndex} to map a redacted entry back
-   * to its manifest descriptor.
-   */
-  path: string;
-  /** 0-based index into the input manifest; keeps coverage one-to-one when a path is redacted. */
-  manifestIndex: number;
-  kind: SkillFileKind;
-  /** Exactly one disposition per manifest entry. 'unreviewable' = coverage incomplete. */
-  disposition: SkillPreflightDisposition;
-  findings: SkillPreflightFinding[];
-}
-
-export interface SkillPreflightReport {
-  policyVersion: string;
-  /** The tree digest the report was produced for. */
-  digest: string;
-  /** False when any entry could not be fully inspected (missing/unreadable/opaque/unreviewable/corrupt). */
-  complete: boolean;
-  /** True when any hard block, any unreviewable entry, or any report-level block finding exists. */
-  blocked: boolean;
-  /** One per manifest entry, manifest order. */
-  entries: SkillPreflightEntry[];
-  /** Report-level findings such as digest-mismatch or manifest-duplicate. */
-  reportFindings: SkillPreflightFinding[];
-}
+export type { SkillPreflightDisposition, SkillPreflightSeverity, SkillPreflightFinding, SkillPreflightEntry, SkillPreflightReport } from '@knowledge/contracts/ai/skills';
 
 export interface SkillPreflightInput {
   manifest: readonly SkillFileDescriptor[];

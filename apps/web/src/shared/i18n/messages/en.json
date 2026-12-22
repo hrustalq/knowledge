@@ -7785,6 +7785,9 @@
     }
   },
   "apiRef": {
+    "search": "Search operations",
+    "current": "Current operation",
+    "noMatches": "No matching operations. Try another method, path, tag or summary.",
     "nav": "Operations",
     "untagged": "Other operations",
     "untaggedChannels": "Channels",

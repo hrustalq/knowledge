@@ -3,24 +3,28 @@
  * A spec's operations as its table of contents (#78): the body of the
  * Operations widget in the page rail, and — below `lg`, where the rail falls
  * under the content — a disclosure above the operations. A row scrolls to its
- * operation's card; the row being read carries the active trail, fed by the
- * content's scroll-spy, the same way "On this page" tracks headings.
+ * operation's card; OpenAPI follows the revision's selection,
+ * while the AsyncAPI channel index follows the content's scroll-spy.
  */
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ChevronDown } from 'lucide-vue-next'
 import type { ApiOperationInfo } from '@knowledge/contracts'
 import { methodTone, operationRowKey } from '@/entities/api-operation/model/api-spec'
+import OpenApiOperationList from './OpenApiOperationList.vue'
 import ApiTone from './ApiTone.vue'
 import type { ApiReferenceState } from '../model/use-api-reference'
 
 const props = defineProps<{ state: ApiReferenceState; inline?: boolean }>()
 const { t } = useI18n()
 
+const openApi = computed(() => props.state.spec.value?.kind === 'openapi')
 const activeKey = computed(() => props.state.active.value)
 const tagLabel = (tag: string | null) =>
   tag ?? t(props.state.spec.value?.kind === 'asyncapi' ? 'apiRef.untaggedChannels' : 'apiRef.untagged')
-const activeOp = computed(() => props.state.operations.value.find((o) => operationRowKey(o) === activeKey.value) ?? null)
+const activeOp = computed(() => openApi.value
+  ? props.state.selection.value.operation
+  : props.state.operations.value.find((o) => operationRowKey(o) === activeKey.value))
 
 function go(o: ApiOperationInfo, event: Event) {
   ;(event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open')
@@ -37,7 +41,8 @@ function go(o: ApiOperationInfo, event: Event) {
       </span>
       <ChevronDown class="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
     </summary>
-    <div class="max-h-[60vh] overflow-y-auto border-t px-2 py-2">
+    <OpenApiOperationList v-if="openApi" :key="state.spec.value?.documentId" :state="state" class="border-t p-2" @select="go" />
+    <div v-else class="max-h-[60vh] overflow-y-auto border-t px-2 py-2">
       <template v-for="g in state.groups.value" :key="g.tag ?? ''">
         <p class="px-2 pt-2 pb-1 text-ui font-medium">{{ tagLabel(g.tag) }}</p>
         <button
@@ -55,6 +60,9 @@ function go(o: ApiOperationInfo, event: Event) {
     </div>
   </details>
 
+  <nav v-else-if="openApi" :aria-label="t('apiRef.nav')">
+    <OpenApiOperationList :key="state.spec.value?.documentId" :state="state" @select="go" />
+  </nav>
   <nav v-else :aria-label="t('apiRef.nav')" class="max-h-[26rem] space-y-3 overflow-y-auto text-sm lg:max-h-[32rem]">
     <section v-for="g in state.groups.value" :key="g.tag ?? ''">
       <p class="mb-1.5 text-ui font-semibold">{{ tagLabel(g.tag) }}</p>

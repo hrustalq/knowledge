@@ -77,6 +77,10 @@ in the pull request that introduces them — see
 
 ### Fixed
 
+- Manual skill imports now enforce the declared upload size, content type and
+  expiry. Retrying a failed import preserves shared versions, and cleanup
+  removes late uploads even when other staging prefixes fail. (#1908)
+
 - Skills Hub imports check files named in commands and embedded HTML, skip
   generated output files and enforce the same deadline after automatic or
   manual folder selection. (#1911, #1962)

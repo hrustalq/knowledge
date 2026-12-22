@@ -10,7 +10,8 @@
 // same localized refusal.
 // ---------------------------------------------------------------------------
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsIn, IsObject, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsArray, IsIn, IsObject, IsOptional, IsString, Matches } from 'class-validator';
+import { UUID_RE } from '@knowledge/contracts';
 import {
   SKILL_MANUAL_IMPORT_FORMS,
   type SkillManualImportForm,
@@ -21,11 +22,14 @@ import {
  * Body of `POST /v1/skills/imports/manual`: reserve a manual skill package at
  * a target and get the presigned uploads (none for pasted text). The field
  * name `workspaceId` is fixed — `@Access('viewer', 'body')` resolves the
- * caller's workspace role through it.
+ * caller's workspace role through it. UUID fields follow the shared
+ * `UUID_RE` (the repository convention), not `@IsUUID()`: the route and the
+ * service accept the same spellings, case-insensitive.
  */
 export class ReserveManualSkillImportDto {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @IsString()
+  @Matches(UUID_RE)
   workspaceId!: string;
 
   @ApiProperty({
@@ -86,6 +90,7 @@ export class ReserveManualSkillImportDto {
  */
 export class FinalizeSkillImportDto {
   @ApiProperty({ format: 'uuid' })
-  @IsUUID()
+  @IsString()
+  @Matches(UUID_RE)
   workspaceId!: string;
 }

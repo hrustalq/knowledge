@@ -1,12 +1,14 @@
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { PrismaClient } from '@prisma/client';
 import { zipSync } from 'fflate';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SKILL_MANUAL_IMPORT_TTL_SECONDS } from '@knowledge/contracts/ai/skills';
 import type {
   ReserveManualSkillImportResponse,
   SkillFileDescriptor,
@@ -15,9 +17,13 @@ import type {
 } from '@knowledge/contracts/ai/skills';
 import type { PrismaService } from '../src/prisma/prisma.service.js';
 import type { Env } from '../src/config/env.js';
+import { SkillStagingSweeper, SKILL_STAGING_RECHECK_DELAY_MS, SKILL_STAGING_RECHECK_LEASE_MS } from '../src/skill-packages/skill-staging.sweeper.js';
+import { SkillStorageService } from '../src/skill-packages/skill-storage.service.js';
+import type { StorageService } from '../src/storage/storage.service.js';
 import {
   mediaTypeForSkillPath,
   skillTreeDigest,
+  validateSkillTree,
 } from '../src/skill-packages/skill-tree.js';
 import { skillObjectKey, skillStagingPrefix, skillVersionPrefix } from '../src/skill-packages/skill-storage.js';
 
@@ -123,6 +129,10 @@ interface StoredObjectVersion {
 
 class FakeStorageService {
   versioned = true;
+  /** When true the next put stores its object and then fails, like a lost acknowledgement. */
+  failPutAfterSaveOnce = false;
+  /** Runs once right before the next getObjectBytes reads (e.g. a concurrent cancellation mid-finalize). */
+  beforeGetObjectBytes: ((objectKey: string) => Promise<void> | void) | null = null;
   private nextVersion = 0;
   private readonly objects = new Map<string, StoredObjectVersion[]>();
   readonly presigns: Array<{
@@ -131,6 +141,7 @@ class FakeStorageService {
     expiresInSeconds: number;
     contentLength?: number;
     bindContentType: boolean;
+    signingDate?: Date;
   }> = [];
   counts = { heads: 0, gets: 0, puts: 0 };
   readonly purges: string[] = [];
@@ -140,7 +151,7 @@ class FakeStorageService {
     objectKey: string,
     contentType: string,
     expiresInSeconds = 900,
-    opts: { bindContentType?: boolean; contentLength?: number } = {},
+    opts: { bindContentType?: boolean; contentLength?: number; signingDate?: Date } = {},
   ): Promise<string> {
     const record: {
       key: string;
@@ -148,8 +159,10 @@ class FakeStorageService {
       expiresInSeconds: number;
       bindContentType: boolean;
       contentLength?: number;
+      signingDate?: Date;
     } = { key: objectKey, contentType, expiresInSeconds, bindContentType: opts.bindContentType === true };
     if (opts.contentLength !== undefined) record.contentLength = opts.contentLength;
+    if (opts.signingDate !== undefined) record.signingDate = opts.signingDate;
     this.presigns.push(record);
     const query = new URLSearchParams({ key: objectKey, ct: contentType });
     return `https://fake-storage.test/upload?${query.toString()}`;
@@ -165,6 +178,10 @@ class FakeStorageService {
     const versions = this.objects.get(objectKey) ?? [];
     versions.push({ versionId, bytes: Uint8Array.from(body), contentType });
     this.objects.set(objectKey, versions);
+    if (this.failPutAfterSaveOnce) {
+      this.failPutAfterSaveOnce = false;
+      throw new Error('lost put acknowledgement');
+    }
     return versionId;
   }
 
@@ -178,6 +195,11 @@ class FakeStorageService {
 
   async getObjectBytes(objectKey: string, versionId?: string | null): Promise<Uint8Array> {
     this.counts.gets += 1;
+    const before = this.beforeGetObjectBytes;
+    if (before !== null) {
+      this.beforeGetObjectBytes = null;
+      await before(objectKey);
+    }
     const versions = this.objects.get(objectKey);
     if (versions === undefined || versions.length === 0) {
       throw Object.assign(new Error('NoSuchKey'), { name: 'NoSuchKey' });
@@ -262,11 +284,16 @@ async function createFakeStorageApp(fake: FakeStorageService): Promise<INestAppl
   ).get('HTTP_BODY_LIMIT', { infer: true });
   app.useBodyParser('json', { limit: bodyLimit, type: ['application/json', SCIM_CONTENT_TYPE] });
   app.useBodyParser('urlencoded', { limit: bodyLimit, extended: true });
+  // Only the isolated schema may be swept with fake storage, even in a long test run.
+  app.get(SkillStagingSweeper).onModuleInit = () => undefined;
   await app.init();
   return app;
 }
 
 type Person = { id: string; key: string };
+
+/** Logger `SkillStagingSweeper` can write through without printing in tests. */
+const silentLogger = { log() {}, warn() {}, error() {} } as unknown as Logger;
 
 describe('manual skill imports (e2e, #1908)', () => {
   const nonce = randomBytes(4).toString('hex');
@@ -278,6 +305,8 @@ describe('manual skill imports (e2e, #1908)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let storage: FakeStorageService;
+  let sweepSchema: string;
+  let sweepPrisma: PrismaClient;
   let admin: Person;
   let editor: Person;
   let other: Person;
@@ -309,6 +338,7 @@ describe('manual skill imports (e2e, #1908)', () => {
         keyHash: createHash('sha256').update(key).digest('hex'),
         prefix: key.slice(0, 11),
         scope: 'write',
+        workspaceId,
       },
     });
     return { id: user.id, key };
@@ -362,6 +392,66 @@ describe('manual skill imports (e2e, #1908)', () => {
     return { statusCode: body.statusCode, code: body.code, message: body.message, details: body.details };
   }
 
+  /** Assert a presigned PUT's own signing instant plus lifetime never passes the handle expiry. */
+  function expectPresignWithinHandle(
+    presign: { signingDate?: Date; expiresInSeconds: number } | undefined,
+    expiresAt: string,
+  ): void {
+    expect(presign?.signingDate).toBeInstanceOf(Date);
+    const signedAt = presign?.signingDate?.getTime() ?? Number.POSITIVE_INFINITY;
+    const lifetime = (presign?.expiresInSeconds ?? Number.POSITIVE_INFINITY) * 1000;
+    expect(signedAt + lifetime).toBe(Date.parse(expiresAt));
+  }
+
+  /** The sweeper under test runs in its own schema in the disposable database. */
+  function isolatedSweeper(): SkillStagingSweeper {
+    return new SkillStagingSweeper(
+      sweepPrisma as unknown as PrismaService,
+      storage as unknown as StorageService,
+      silentLogger,
+    );
+  }
+
+  /** Reset the isolated sweeper schema's only table so each sweep test owns its rows. */
+  async function resetSweepSchema(): Promise<void> {
+    await sweepPrisma.$executeRawUnsafe(`TRUNCATE TABLE "${sweepSchema}"."skill_import_jobs"`);
+  }
+
+  /** Insert one job fixture into the isolated sweeper schema. */
+  async function seedSweepJob(overrides: {
+    id?: string;
+    workspaceId?: string | null;
+    status?: 'pending-upload' | 'staged' | 'cancelled';
+    expiresAt: Date;
+    errorCode?: string | null;
+    stagingRecheckAfter?: Date | null;
+    stagingRecheckCount?: number;
+  }): Promise<string> {
+    const id = overrides.id ?? randomUUID();
+    const scopedWorkspaceId = overrides.workspaceId === undefined ? workspaceId : overrides.workspaceId;
+    await sweepPrisma.skillImportJob.create({
+      data: {
+        id,
+        targetKind: scopedWorkspaceId === null ? 'built-in' : 'workspace',
+        workspaceId: scopedWorkspaceId,
+        projectId: null,
+        ownerId: null,
+        installationId: null,
+        stagedVersionId: null,
+        sourceKind: 'manual',
+        sourceLocator: null,
+        sourceRevision: null,
+        status: overrides.status ?? 'pending-upload',
+        errorCode: overrides.errorCode ?? null,
+        stagingRecheckAfter: overrides.stagingRecheckAfter ?? null,
+        stagingRecheckCount: overrides.stagingRecheckCount ?? 0,
+        createdBy: admin.id,
+        expiresAt: overrides.expiresAt,
+      },
+    });
+    return id;
+  }
+
   beforeAll(async () => {
     process.env.AUTH_MODE = 'api-key';
     // The access cache would keep a demoted admin's membership for its TTL; 0 loads fresh per check.
@@ -379,10 +469,32 @@ describe('manual skill imports (e2e, #1908)', () => {
     editor = await person('editor', 'editor');
     other = await person('viewer', 'other');
     revoked = await person('admin', 'revoked');
+
+    // Dedicated schema for the staging sweeper tests: cloning the migrated
+    // skill_import_jobs table means the global sweeper only ever selects rows
+    // these tests seeded, never another suite's overdue job (#1908 pass 3).
+    sweepSchema = `skill_sweep_${nonce}`;
+    const [{ current_schema: currentSchema }] = await prisma.$queryRawUnsafe<Array<{ current_schema: string }>>(
+      'SELECT current_schema()',
+    );
+    await prisma.$executeRawUnsafe(`CREATE SCHEMA "${sweepSchema}"`);
+    await prisma.$executeRawUnsafe(
+      `CREATE TABLE "${sweepSchema}"."skill_import_jobs" (LIKE "${currentSchema}"."skill_import_jobs" INCLUDING ALL)`,
+    );
+    const databaseUrl = process.env.DATABASE_URL;
+    if (databaseUrl === undefined) throw new Error('skill-imports e2e requires DATABASE_URL');
+    const sweepUrl = new URL(databaseUrl);
+    sweepUrl.searchParams.set('schema', sweepSchema);
+    sweepPrisma = new PrismaClient({ datasources: { db: { url: sweepUrl.toString() } } });
+    await sweepPrisma.$connect();
   }, 180_000);
 
   afterAll(async () => {
+    await sweepPrisma?.$disconnect().catch(() => undefined);
     if (app) {
+      if (prisma && sweepSchema) {
+        await prisma.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${sweepSchema}" CASCADE`).catch(() => undefined);
+      }
       await prisma?.skillImportJob.deleteMany({ where: { workspaceId } });
       await prisma?.skillInstallation.deleteMany({ where: { workspaceId } });
       await prisma?.project.deleteMany({ where: { workspaceId } });
@@ -536,9 +648,12 @@ describe('manual skill imports (e2e, #1908)', () => {
     const presign = storage.presigns.find((entry) => entry.key === targetKey(target));
     expect(presign).toMatchObject({
       contentType: 'text/markdown',
-      expiresInSeconds: 900,
       contentLength: skillMdBytes.length,
+      bindContentType: true,
     });
+    expect(presign?.expiresInSeconds).toBeGreaterThan(0);
+    expect(presign?.expiresInSeconds).toBeLessThanOrEqual(SKILL_MANUAL_IMPORT_TTL_SECONDS);
+    expectPresignWithinHandle(presign, reserved.expiresAt);
 
     await putTarget(target, skillMdBytes);
     const staged = await finalize(admin, reserved.importId);
@@ -588,11 +703,15 @@ describe('manual skill imports (e2e, #1908)', () => {
       expect(target.headers['Content-Type']).toBe(mediaTypeForSkillPath(target.path));
       expect(target.expiresAt).toBe(reserved.expiresAt);
       expect(targetKey(target)).toBe(skillObjectKey(prefix, target.path));
-      expect(storage.presigns.find((entry) => entry.key === targetKey(target))).toMatchObject({
+      const presign = storage.presigns.find((entry) => entry.key === targetKey(target));
+      expect(presign).toMatchObject({
         contentType: mediaTypeForSkillPath(target.path),
-        expiresInSeconds: 900,
         contentLength: file.sizeBytes,
+        bindContentType: true,
       });
+      expect(presign?.expiresInSeconds).toBeGreaterThan(0);
+      expect(presign?.expiresInSeconds).toBeLessThanOrEqual(SKILL_MANUAL_IMPORT_TTL_SECONDS);
+      expectPresignWithinHandle(presign, reserved.expiresAt);
     }
 
     // Every declared file but one: finalize refuses the missing part and leaves the handle pending-upload.
@@ -827,5 +946,459 @@ describe('manual skill imports (e2e, #1908)', () => {
       stagedVersionId: null,
     });
     expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'revoked-skill' } })).toBe(0);
+  });
+
+  it('refuses an unknown top-level key over HTTP before the validation whitelist can drop it', async () => {
+    const before = await prisma.skillImportJob.count({ where: { workspaceId } });
+    const res = await http()
+      .post('/v1/skills/imports/manual')
+      .set(as(admin))
+      .send(reserveTextBody({ ownerId: admin.id }));
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({
+      statusCode: 400,
+      code: 'BAD_REQUEST',
+      message: message('invalidRequest', { reason: 'unknown-key:ownerId' }),
+      details: { reason: 'unknown-key:ownerId' },
+    });
+    expect(await prisma.skillImportJob.count({ where: { workspaceId } })).toBe(before);
+  });
+
+  it('accepts uppercase workspace and project UUIDs and stores lowercase ids and keys', async () => {
+    const reserved = await reserve(admin, {
+      workspaceId: workspaceId.toUpperCase(),
+      target: { kind: 'project', projectId: projectId.toUpperCase() },
+      taskRoles: ['documentation'],
+      form: 'file',
+      files: [{ path: 'SKILL.md', sizeBytes: skillMdBytes.length }],
+    });
+    const target = reserved.uploads[0]!;
+    expect(targetKey(target)).toBe(skillObjectKey(skillStagingPrefix(workspaceId, reserved.importId), 'SKILL.md'));
+    const row = await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } });
+    expect(row.workspaceId).toBe(workspaceId);
+    expect(row.projectId).toBe(projectId);
+    expect(row.createdBy).toBe(admin.id);
+
+    await putTarget(target, skillMdBytes);
+    const res = await http()
+      .post(`/v1/skills/imports/${reserved.importId.toUpperCase()}/finalize`)
+      .set(as(admin))
+      .send({ workspaceId: workspaceId.toUpperCase() })
+      .expect(ok(201));
+    const staged = res.body as StagedSkillImportResponse;
+    expect(staged).toMatchObject({
+      status: 'staged',
+      digest: SKILL_MD_DIGEST,
+      name: 'release-notes',
+      taskRoles: ['documentation'],
+    });
+    const installation = await prisma.skillInstallation.findUniqueOrThrow({ where: { id: staged.installationId } });
+    expect(installation.workspaceId).toBe(workspaceId);
+    expect(installation.projectId).toBe(projectId);
+  });
+
+  it('reclaims an installation created by a failed finalization so a retry with other bytes starts clean', async () => {
+    const reserved = await reserve(
+      admin,
+      reserveTextBody({ text: textPackage('reclaim-first', 'First attempt.') }),
+    );
+    // The version object put fails after writing the candidate bytes.
+    storage.failPutAfterSaveOnce = true;
+    const failed = await http()
+      .post(`/v1/skills/imports/${reserved.importId}/finalize`)
+      .set(as(admin))
+      .send({ workspaceId });
+    expect(failed.status).toBe(500);
+    expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'reclaim-first' } })).toBe(0);
+    expect(
+      await prisma.skillPackageVersion.count({ where: { installation: { workspaceId, name: 'reclaim-first' } } }),
+    ).toBe(0);
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+      status: 'pending-upload',
+      installationId: null,
+      stagedVersionId: null,
+    });
+
+    const retried = await reserve(
+      admin,
+      reserveTextBody({ text: textPackage('reclaim-second', 'Second attempt.') }),
+    );
+    const staged = await finalize(admin, retried.importId);
+    expect(staged.name).toBe('reclaim-second');
+    expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'reclaim-first' } })).toBe(0);
+    expect(await prisma.skillInstallation.count({ where: { workspaceId, name: 'reclaim-second' } })).toBe(1);
+  });
+
+  it('keeps a shared unclaimed version when a second handle loses its claim before staging', async () => {
+    const name = `lost-claim-${nonce}`;
+    const text = textPackage(name, 'Two handles share one version.');
+    const bytes = new TextEncoder().encode(text);
+    const reservedB = await reserve(admin, reserveTextBody({ text }));
+    const reservedA = await reserve(admin, reserveTextBody({ text }));
+
+    // B is paused right after storeVersion and before its claim: its job is
+    // still pending-upload with no staged version, exactly the window the old
+    // discardOwnVersion path could not see.
+    const installation = await prisma.skillInstallation.create({
+      data: {
+        id: randomUUID(),
+        targetKind: 'workspace',
+        workspaceId,
+        projectId: null,
+        ownerId: null,
+        name,
+        enabled: false,
+        activeVersionId: null,
+        activatedAt: null,
+        taskRoles: ['documentation'],
+        createdBy: admin.id,
+      },
+    });
+    const tree = validateSkillTree([{ path: 'SKILL.md', bytes }]);
+    if (!tree.ok) throw new Error('lost-claim test package tree invalid');
+    const skillStorage = new SkillStorageService(
+      storage as unknown as StorageService,
+      prisma as unknown as PrismaService,
+    );
+    const version = await skillStorage.storeVersion({
+      workspaceId,
+      installationId: installation.id,
+      manifest: tree.manifest.files,
+      provenance: { source: 'manual', locator: null, revision: null, root: null, fetchedAt: new Date().toISOString() },
+      bytesByPath: new Map([['SKILL.md', bytes]]),
+    });
+    const versionPrefix = skillVersionPrefix(workspaceId, installation.id, version.id);
+    const versionKeys = storage.keys().filter((key) => key.startsWith(`${versionPrefix}/`));
+    expect(versionKeys).toEqual([skillObjectKey(versionPrefix, 'SKILL.md')]);
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reservedB.importId } })).toMatchObject({
+      status: 'pending-upload',
+      installationId: null,
+      stagedVersionId: null,
+    });
+
+    // A finalizes the same package while B has not claimed the version yet;
+    // its own job is cancelled during the staging read so its atomic claim loses.
+    storage.beforeGetObjectBytes = async () => {
+      await prisma.skillImportJob.update({
+        where: { id: reservedA.importId },
+        data: { status: 'cancelled', errorCode: 'staging-purge-pending' },
+      });
+    };
+    const refused = await http()
+      .post(`/v1/skills/imports/${reservedA.importId}/finalize`)
+      .set(as(admin))
+      .send({ workspaceId });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({
+      statusCode: 409,
+      message: message('notPending', { status: 'cancelled' }),
+    });
+
+    // The lost claim must not delete B's unclaimed version or purge its bytes.
+    expect(await prisma.skillPackageVersion.findUnique({ where: { id: version.id } })).not.toBeNull();
+    expect(storage.keys()).toEqual(expect.arrayContaining(versionKeys));
+    expect(storage.purges.filter((prefix) => prefix.startsWith(versionPrefix))).toEqual([]);
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reservedB.importId } })).toMatchObject({
+      status: 'pending-upload',
+      stagedVersionId: null,
+    });
+
+    // B resumes: it claims and stages the shared version, and its bytes remain readable.
+    const stagedB = await finalize(admin, reservedB.importId);
+    expect(stagedB).toMatchObject({
+      status: 'staged',
+      installationId: installation.id,
+      versionId: version.id,
+      digest: version.digest,
+      name,
+    });
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reservedB.importId } })).toMatchObject({
+      status: 'staged',
+      installationId: installation.id,
+      stagedVersionId: version.id,
+    });
+    expect(storage.keys()).toEqual(expect.arrayContaining(versionKeys));
+    const stored = storage.versionsOf(skillObjectKey(versionPrefix, 'SKILL.md'));
+    expect(stored.length).toBeGreaterThan(0);
+    expect(Buffer.from(stored[stored.length - 1]!.bytes).equals(Buffer.from(bytes))).toBe(true);
+
+    // Leave no cancelled cleanup-pending row for the sweeper tests below.
+    await prisma.skillImportJob.delete({ where: { id: reservedA.importId } });
+  });
+
+  it('refuses a claim whose job row stays locked until after reservation expiry', async () => {
+    const name = `lock-race-${nonce}`;
+    const reserved = await reserve(admin, reserveTextBody({ text: textPackage(name, 'Row lock outlives expiry.') }));
+    const expiresAt = new Date(Date.now() + 1_600);
+    await prisma.skillImportJob.update({ where: { id: reserved.importId }, data: { expiresAt } });
+
+    const lockClient = new PrismaClient();
+    await lockClient.$connect();
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let markLocked!: () => void;
+    const lockAcquired = new Promise<void>((resolve) => {
+      markLocked = resolve;
+    });
+    const holder = lockClient.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "skill_import_jobs" WHERE "id" = ${reserved.importId}::uuid FOR UPDATE`;
+        markLocked();
+        await released;
+      },
+      { timeout: 20_000 },
+    );
+    try {
+      await lockAcquired;
+      const putsBefore = storage.counts.puts;
+      const pending = (async () =>
+        http()
+          .post(`/v1/skills/imports/${reserved.importId}/finalize`)
+          .set(as(admin))
+          .send({ workspaceId }))();
+      try {
+        // Wait until finalize wrote its candidate version object and is held on the claim lock.
+        const waitUntil = Date.now() + 5_000;
+        while (storage.counts.puts <= putsBefore) {
+          if (Date.now() > waitUntil) throw new Error('finalize never reached version staging');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        const wait = expiresAt.getTime() + 300 - Date.now();
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+        release();
+        await holder;
+        const res = await pending;
+        expect(res.status).toBe(410);
+        expect(res.body).toMatchObject({ statusCode: 410, message: message('expired') });
+      } finally {
+        release();
+        await holder.catch(() => undefined);
+      }
+    } finally {
+      release();
+      await holder.catch(() => undefined);
+      await lockClient.$disconnect();
+    }
+    expect(await prisma.skillInstallation.count({ where: { workspaceId, name } })).toBe(0);
+    expect(await prisma.skillPackageVersion.count({ where: { installation: { workspaceId, name } } })).toBe(0);
+    expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+      status: 'pending-upload',
+      installationId: null,
+      stagedVersionId: null,
+    });
+  }, 15_000);
+
+  it('records a durable cleanup obligation when a pasted text put loses its acknowledgement and the isolated sweeper purges it', async () => {
+    await resetSweepSchema();
+    const versionKeysBefore = storage.keys().filter((key) => key.includes('/versions/'));
+    storage.failPutAfterSaveOnce = true;
+    const res = await http()
+      .post('/v1/skills/imports/manual')
+      .set(as(admin))
+      .send(reserveTextBody({ text: textPackage('ambiguous-put-skill', 'Acknowledgement lost.') }));
+    expect(res.status).toBe(500);
+    const job = await prisma.skillImportJob.findFirstOrThrow({
+      where: { workspaceId, createdBy: admin.id, status: 'cancelled', errorCode: 'staging-purge-pending' },
+      orderBy: { createdAt: 'desc' },
+    });
+    const stagingPrefix = skillStagingPrefix(workspaceId, job.id);
+    expect(storage.keys()).toContain(skillObjectKey(stagingPrefix, 'SKILL.md'));
+
+    // The sweeper runs in its own schema and processes a copy of the obligation.
+    await seedSweepJob({
+      id: job.id,
+      workspaceId,
+      status: 'cancelled',
+      errorCode: 'staging-purge-pending',
+      expiresAt: job.expiresAt ?? new Date(),
+    });
+    const sweeper = isolatedSweeper();
+    expect(await sweeper.runOnce(new Date())).toBe(1);
+    expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: job.id } })).toMatchObject({
+      status: 'cancelled',
+      errorCode: 'staging-expired',
+    });
+    expect(storage.keys()).not.toContain(skillObjectKey(stagingPrefix, 'SKILL.md'));
+    expect(storage.purges).toContain(`${stagingPrefix}/`);
+    expect(storage.keys().filter((key) => key.includes('/versions/'))).toEqual(versionKeysBefore);
+  });
+
+  it('expires an overdue upload in an isolated schema, leaves other rows alone, and retains cleanup after the delayed pass', async () => {
+    await resetSweepSchema();
+    const reserved = await reserve(admin, reserveTextBody({ text: textPackage('sweeper-skill', 'Expired before finalize.') }));
+    const stagingPrefix = skillStagingPrefix(workspaceId, reserved.importId);
+    const stagingKey = skillObjectKey(stagingPrefix, 'SKILL.md');
+    expect(storage.keys()).toContain(stagingKey);
+    const versionKeysBefore = storage.keys().filter((key) => key.includes('/versions/'));
+    const purgesBefore = storage.purges.length;
+
+    const now = new Date(Date.now() + 1_000);
+    const overdue = new Date(now.getTime() - 60_000);
+    await seedSweepJob({ id: reserved.importId, workspaceId, status: 'pending-upload', expiresAt: overdue });
+    // The shared database row is outside the isolated sweeper's reach; an
+    // unrelated overdue job there is a canary that a global sweep would cancel.
+    await prisma.skillImportJob.delete({ where: { id: reserved.importId } });
+    const canaryId = randomUUID();
+    await prisma.skillImportJob.create({
+      data: {
+        id: canaryId,
+        targetKind: 'workspace',
+        workspaceId: randomUUID(),
+        projectId: null,
+        ownerId: null,
+        sourceKind: 'manual',
+        status: 'pending-upload',
+        errorCode: null,
+        createdBy: admin.id,
+        expiresAt: overdue,
+      },
+    });
+
+    try {
+      const sweeper = isolatedSweeper();
+      expect(app.get(SkillStagingSweeper)).toBeInstanceOf(SkillStagingSweeper);
+      expect(await sweeper.runOnce(now)).toBe(1);
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+        status: 'cancelled',
+        errorCode: 'staging-expired',
+        stagingRecheckAfter: new Date(now.getTime() + SKILL_STAGING_RECHECK_DELAY_MS),
+        stagingRecheckCount: 0,
+      });
+      expect(storage.keys()).not.toContain(stagingKey);
+      expect(storage.purges.slice(purgesBefore)).toEqual([`${stagingPrefix}/`]);
+      expect(storage.keys().filter((key) => key.includes('/versions/'))).toEqual(versionKeysBefore);
+      expect(await prisma.skillImportJob.findUniqueOrThrow({ where: { id: canaryId } })).toMatchObject({
+        status: 'pending-upload',
+        errorCode: null,
+      });
+
+      // The in-flight upload lands after the first purge; the delayed recheck removes it once.
+      await storage.putObjectBytesVersioned(stagingKey, new TextEncoder().encode('late bytes'), 'text/markdown');
+      expect(storage.keys()).toContain(stagingKey);
+      const recheckAt = new Date(now.getTime() + SKILL_STAGING_RECHECK_DELAY_MS);
+      expect(await sweeper.runOnce(recheckAt)).toBe(0);
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+        status: 'cancelled',
+        errorCode: 'staging-expired',
+        stagingRecheckAfter: new Date(recheckAt.getTime() + SKILL_STAGING_RECHECK_DELAY_MS),
+        stagingRecheckCount: 1,
+      });
+      expect(storage.keys()).not.toContain(stagingKey);
+      expect(storage.purges.slice(purgesBefore)).toEqual([`${stagingPrefix}/`, `${stagingPrefix}/`]);
+      expect(storage.keys().filter((key) => key.includes('/versions/'))).toEqual(versionKeysBefore);
+
+      // Another upload can finish after the delayed pass too; cleanup
+      // eligibility is retained (marker advanced, never cleared) and the next pass purges it.
+      await storage.putObjectBytesVersioned(stagingKey, new TextEncoder().encode('later bytes'), 'text/markdown');
+      expect(storage.keys()).toContain(stagingKey);
+      const afterDelayed = new Date(recheckAt.getTime() + SKILL_STAGING_RECHECK_DELAY_MS);
+      expect(await sweeper.runOnce(afterDelayed)).toBe(0);
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: reserved.importId } })).toMatchObject({
+        status: 'cancelled',
+        errorCode: 'staging-expired',
+        stagingRecheckCount: 2,
+      });
+      expect(storage.keys()).not.toContain(stagingKey);
+      expect(storage.purges.slice(purgesBefore)).toEqual([`${stagingPrefix}/`, `${stagingPrefix}/`, `${stagingPrefix}/`]);
+      expect(storage.keys().filter((key) => key.includes('/versions/'))).toEqual(versionKeysBefore);
+    } finally {
+      await prisma.skillImportJob.deleteMany({ where: { id: canaryId } });
+    }
+  });
+
+  it('continues other recheck prefixes when one purge fails and retries it next pass', async () => {
+    await resetSweepSchema();
+    const due = new Date('2026-12-21T12:00:00.000Z');
+    const failingId = randomUUID();
+    const healthyId = randomUUID();
+    const failingPrefix = skillStagingPrefix(workspaceId, failingId);
+    const healthyPrefix = skillStagingPrefix(workspaceId, healthyId);
+    const failingKey = skillObjectKey(failingPrefix, 'SKILL.md');
+    const healthyKey = skillObjectKey(healthyPrefix, 'SKILL.md');
+    await seedSweepJob({
+      id: failingId,
+      workspaceId,
+      status: 'cancelled',
+      errorCode: 'staging-expired',
+      expiresAt: new Date(due.getTime() - 60_000),
+      stagingRecheckAfter: new Date(due.getTime() - 1_000),
+      stagingRecheckCount: 0,
+    });
+    await seedSweepJob({
+      id: healthyId,
+      workspaceId,
+      status: 'cancelled',
+      errorCode: 'staging-expired',
+      expiresAt: new Date(due.getTime() - 60_000),
+      stagingRecheckAfter: due,
+      stagingRecheckCount: 3,
+    });
+    await storage.putObjectBytesVersioned(failingKey, new TextEncoder().encode('failing'), 'text/markdown');
+    await storage.putObjectBytesVersioned(healthyKey, new TextEncoder().encode('healthy'), 'text/markdown');
+    const purgesBefore = storage.purges.length;
+    const originalPurge = storage.purgePrefix.bind(storage);
+    let failOnce = true;
+    storage.purgePrefix = async (prefix) => {
+      if (failOnce && prefix === `${failingPrefix}/`) {
+        failOnce = false;
+        throw new Error('first prefix failed');
+      }
+      return originalPurge(prefix);
+    };
+    try {
+      const sweeper = isolatedSweeper();
+      await expect(sweeper.runOnce(due)).rejects.toThrow('first prefix failed');
+      expect(storage.keys()).not.toContain(healthyKey);
+      expect(storage.keys()).toContain(failingKey);
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: healthyId } })).toMatchObject({
+        stagingRecheckCount: 4,
+      });
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: failingId } })).toMatchObject({
+        stagingRecheckAfter: new Date(due.getTime() + SKILL_STAGING_RECHECK_LEASE_MS),
+        stagingRecheckCount: 0,
+      });
+
+      expect(await sweeper.runOnce(new Date(due.getTime() + SKILL_STAGING_RECHECK_LEASE_MS))).toBe(0);
+      expect(storage.keys()).not.toContain(failingKey);
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id: failingId } })).toMatchObject({
+        stagingRecheckCount: 1,
+      });
+      expect(storage.purges.slice(purgesBefore)).toEqual([`${healthyPrefix}/`, `${failingPrefix}/`]);
+    } finally {
+      storage.purgePrefix = originalPurge;
+    }
+  });
+
+  it('leases due recheck rows so concurrent sweepers purge each prefix once', async () => {
+    await resetSweepSchema();
+    const due = new Date('2026-12-21T12:00:00.000Z');
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    for (const [index, id] of ids.entries()) {
+      await seedSweepJob({
+        id,
+        workspaceId,
+        status: 'cancelled',
+        errorCode: 'staging-expired',
+        expiresAt: new Date(due.getTime() - 60_000),
+        stagingRecheckAfter: new Date(due.getTime() - 3_000 + index * 1_000),
+        stagingRecheckCount: 0,
+      });
+      await storage.putObjectBytesVersioned(
+        skillObjectKey(skillStagingPrefix(workspaceId, id), 'SKILL.md'),
+        new TextEncoder().encode(`late-${index}`),
+        'text/markdown',
+      );
+    }
+    const purgesBefore = storage.purges.length;
+    await Promise.all([isolatedSweeper().runOnce(due), isolatedSweeper().runOnce(due)]);
+    const expected = ids.map((id) => `${skillStagingPrefix(workspaceId, id)}/`).sort();
+    expect(storage.purges.slice(purgesBefore).sort()).toEqual(expected);
+    for (const id of ids) {
+      expect(await sweepPrisma.skillImportJob.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        stagingRecheckCount: 1,
+      });
+    }
   });
 });

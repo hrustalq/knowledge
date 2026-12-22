@@ -37,6 +37,7 @@ import {
   SKILL_MANUAL_TEXT_MAX_BYTES,
   validateSkillTargetInput,
   type ReserveManualSkillImportResponse,
+  type SkillFileDescriptor,
   type SkillManualImportForm,
   type SkillManualUploadTarget,
   type SkillPackageErrorCode,
@@ -46,14 +47,16 @@ import {
   type StagedSkillImportResponse,
 } from '@knowledge/contracts/ai/skills';
 import type { Principal } from '../auth/principal.js';
+import { lockSubject } from '../common/subject-lock.js';
 import { t } from '../i18n/t.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { parseSkillManifest } from './skill-manifest.js';
 import { SkillPolicyService, targetOfInstallation } from './skill-policy.service.js';
 import { normalizeSkillTaskRoles } from './skill-roles.js';
-import { SkillStorageService } from './skill-storage.service.js';
-import { isSkillManifestPath, skillObjectKey, skillStagingPrefix, skillVersionPrefix } from './skill-storage.js';
+import { SkillStorageService, type SkillPackageVersionMetadata } from './skill-storage.service.js';
+import { isSkillManifestPath, skillObjectKey, skillStagingPrefix, SkillStorageTargetError } from './skill-storage.js';
+import { SKILL_STAGING_CLEANUP_PENDING } from './skill-staging.sweeper.js';
 import {
   SKILL_TREE_MAX_FILE_BYTES,
   SKILL_TREE_MAX_FILES,
@@ -66,6 +69,18 @@ import { decodeSkillZip, SKILL_ZIP_MAX_ARCHIVE_BYTES } from './skill-zip.js';
 
 /** A resolved manual-import target: the three scopes a client may pick (built-in is never one). */
 type ManualTarget = Extract<SkillTarget, { workspaceId: string }>;
+
+/**
+ * Internal signal from the version transaction's `attach` callback: the atomic
+ * claim matched no pending, unexpired job. Throwing it rolls back the version
+ * insertion and lets the caller reconcile against the job's current row.
+ */
+class SkillImportClaimLost extends Error {
+  constructor() {
+    super('skill-import-claim-lost');
+    this.name = 'SkillImportClaimLost';
+  }
+}
 
 /** The keys a manual reservation request may carry at its top level. */
 const RESERVE_KEYS: readonly string[] = ['workspaceId', 'target', 'taskRoles', 'form', 'text', 'files'];
@@ -262,9 +277,17 @@ function validateReservation(input: unknown): ValidatedReservation {
 
   const workspaceId = input.workspaceId;
   if (typeof workspaceId !== 'string' || !UUID_RE.test(workspaceId)) throw invalidRequest('workspaceId-invalid');
+  // PostgreSQL stores UUID columns lowercase and returns them lowercase, while
+  // object keys are case-sensitive: every id reaching policy, storage or a
+  // comparison is canonicalised here before it is used (#1908).
+  const canonicalWorkspaceId = workspaceId.toLowerCase();
 
   const parsedTarget = validateSkillTargetInput(input.target);
   if (!parsedTarget.ok) throw invalidTarget(parsedTarget.reason);
+  const target: SkillTargetInput =
+    parsedTarget.target.kind === 'project'
+      ? { kind: 'project', projectId: parsedTarget.target.projectId.toLowerCase() }
+      : parsedTarget.target;
 
   const roles = normalizeSkillTaskRoles(input.taskRoles);
   if (!roles.ok) throw invalidTaskRoles(roles.reason);
@@ -286,7 +309,7 @@ function validateReservation(input: unknown): ValidatedReservation {
         reason: 'text-too-large',
       });
     }
-    return { workspaceId, target: parsedTarget.target, taskRoles: roles.taskRoles, form: 'text', textBytes };
+    return { workspaceId: canonicalWorkspaceId, target, taskRoles: roles.taskRoles, form: 'text', textBytes };
   }
 
   if (input.text !== undefined) throw invalidRequest('text-not-allowed');
@@ -332,8 +355,8 @@ function validateReservation(input: unknown): ValidatedReservation {
   }
 
   return {
-    workspaceId,
-    target: parsedTarget.target,
+    workspaceId: canonicalWorkspaceId,
+    target,
     taskRoles: roles.taskRoles,
     form,
     files,
@@ -392,15 +415,37 @@ function readManualSnapshot(value: unknown): ManualImportSnapshot | null {
   return { form, taskRoles: roles.taskRoles, files };
 }
 
+/**
+ * Canonicalise the caller's user id before any policy check, target
+ * derivation or row filter: PostgreSQL stores UUID columns lowercase and
+ * returns them lowercase, and `decideSkillPolicy` compares the principal's
+ * user id against a personal target's lowercase owner id verbatim (#1908).
+ * Everything downstream of this call sees the same spelling the database
+ * returns, including a direct caller whose principal carried uppercase hex.
+ */
+function canonicalPrincipal(principal: Principal): Principal {
+  const userId = principal.userId.toLowerCase();
+  return userId === principal.userId ? principal : { ...principal, userId };
+}
+
+/**
+ * Whether `error` is Prisma's unique-constraint conflict (P2002): another
+ * finalize created the same installation between this call's lookup and its
+ * create, so the bounded finalize retry must look the winner up again.
+ */
+function isUniqueConflict(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2002';
+}
+
 /** The server-side scope shape of a validated target input: the owner of `personal` is always the caller. */
 function serverTarget(input: SkillTargetInput, workspaceId: string, principal: Principal): ManualTarget {
   switch (input.kind) {
     case 'workspace':
       return { kind: 'workspace', workspaceId };
     case 'project':
-      return { kind: 'project', workspaceId, projectId: input.projectId };
+      return { kind: 'project', workspaceId, projectId: input.projectId.toLowerCase() };
     case 'personal':
-      return { kind: 'personal', workspaceId, ownerId: principal.userId };
+      return { kind: 'personal', workspaceId, ownerId: principal.userId.toLowerCase() };
   }
 }
 
@@ -426,25 +471,35 @@ export class SkillImportsService {
    * so the staging prefix `skillStagingPrefix(workspaceId, importId)` exists
    * before any byte is written; every object key is built from that prefix and
    * the declared manifest path, never from a client-supplied key. One `now`
-   * computes the single `expiresAt` for the handle and every upload target.
-   * Form `text` writes its bytes after the row exists: a failed put marks the
-   * job `failed` and rethrows; a failed snapshot update leaves it
+   * computes the single `expiresAt` for the handle and every upload target;
+   * each presigned PUT takes one timestamp — used as its X-Amz-Date — and
+   * the exact remaining lifetime. Both instants use the whole-second
+   * precision of the signature. A reservation
+   * already at expiry refuses to sign (#1908).
+   * Form `text` writes its bytes after the row exists: a failed put records a
+   * durable cleanup obligation (`cancelled` + `staging-purge-pending`) for the
+   * staging sweeper and rethrows — the acknowledgement may have been lost
+   * after the object was stored; a failed snapshot update leaves the job
    * `pending-upload` so the staging sweeper expires and purges it.
    */
   async reserveManualImport(principal: Principal, input: unknown): Promise<ReserveManualSkillImportResponse> {
     const validated = validateReservation(input);
-    const target = serverTarget(validated.target, validated.workspaceId, principal);
+    const caller = canonicalPrincipal(principal);
+    const target = serverTarget(validated.target, validated.workspaceId, caller);
     const context = { workspaceId: validated.workspaceId };
 
-    const decision = await this.policy.decide(principal, 'manage', target, context);
+    const decision = await this.policy.decide(caller, 'manage', target, context);
     if (!decision.allowed) {
-      const discover = await this.policy.decide(principal, 'discover', target, context);
+      const discover = await this.policy.decide(caller, 'discover', target, context);
       if (!discover.allowed) throw importNotFound();
       throw manageRequired();
     }
 
     const importId = randomUUID();
     const expiresAt = new Date(Date.now() + SKILL_MANUAL_IMPORT_TTL_SECONDS * 1000);
+    // X-Amz-Date and X-Amz-Expires have whole-second precision. Round the
+    // upload deadline down once so every URL expires exactly with the handle.
+    if (validated.form !== 'text') expiresAt.setUTCMilliseconds(0);
     const stagingPrefix = skillStagingPrefix(validated.workspaceId, importId);
 
     if (validated.form === 'text') {
@@ -454,7 +509,7 @@ export class SkillImportsService {
         taskRoles: validated.taskRoles,
         files: [{ path: 'SKILL.md', sizeBytes: textBytes.length }],
       };
-      await this.createJob(importId, target, principal, expiresAt, reserved);
+      await this.createJob(importId, target, caller, expiresAt, reserved);
 
       let versionId: string | null;
       try {
@@ -464,7 +519,13 @@ export class SkillImportsService {
           mediaTypeForSkillPath('SKILL.md'),
         );
       } catch (error) {
-        await this.prisma.skillImportJob.update({ where: { id: importId }, data: { status: 'failed' } }).catch(() => undefined);
+        // The put may have stored the object before its acknowledgement was
+        // lost: leave a durable cleanup obligation the staging sweeper retries
+        // instead of stranding staging bytes under a `failed` row it never
+        // scans (#1908).
+        await this.prisma.skillImportJob
+          .update({ where: { id: importId }, data: { status: 'cancelled', errorCode: SKILL_STAGING_CLEANUP_PENDING } })
+          .catch(() => undefined);
         throw error;
       }
       const stored: ManualImportSnapshot = {
@@ -492,16 +553,20 @@ export class SkillImportsService {
       taskRoles: validated.taskRoles,
       files: files.map((file) => ({ path: file.path, sizeBytes: file.sizeBytes })),
     };
-    await this.createJob(importId, target, principal, expiresAt, reserved);
+    await this.createJob(importId, target, caller, expiresAt, reserved);
 
     const uploads: SkillManualUploadTarget[] = [];
     for (const file of files) {
       const mediaType = mediaTypeForSkillPath(file.path);
+      const signedAt = new Date();
+      signedAt.setUTCMilliseconds(0);
+      const remainingSeconds = (expiresAt.getTime() - signedAt.getTime()) / 1000;
+      if (remainingSeconds < 1) throw reservationExpired();
       const url = await this.storage.presignPut(
         skillObjectKey(stagingPrefix, file.path),
         mediaType,
-        SKILL_MANUAL_IMPORT_TTL_SECONDS,
-        { contentLength: file.sizeBytes },
+        remainingSeconds,
+        { bindContentType: true, contentLength: file.sizeBytes, signingDate: signedAt },
       );
       uploads.push({
         path: file.path,
@@ -538,19 +603,28 @@ export class SkillImportsService {
    *    `pending-upload` proceeds;
    * 5. every declared file is head-checked (missing → 400, job stays
    *    `pending-upload`), its length compared to the declared size (mismatch →
-   *    400) and read pinned to the observed object version; a `text` job reads
-   *    the recorded bucket version id instead;
+   *    400) and read pinned to the observed object version — a missing version
+   *    id is refused like a missing object — and the downloaded length is
+   *    checked again; a `text` job reads the recorded bucket version id instead;
    * 6. all four forms run `validateSkillTree` and `parseSkillManifest`; a
    *    `text` package is one root `SKILL.md` (`rootName: null`), a ZIP is
    *    decoded only through `decodeSkillZip`, and `file`/`folder` declared
    *    paths take {@link resolveSkillPackageRoot} — refusals are a localized
    *    400 carrying the validator's code and reason;
    * 7. the installation is resolved by its target tuple + declared name or
-   *    created disabled (the reservation's normalized roles), the version is
-   *    stored through `SkillStorageService.storeVersion`, and one conditional
-   *    `updateMany` claims the job (`status: 'pending-upload'`). A lost claim
-   *    returns the winner's staged handle and discards this call's own
-   *    unreferenced version row and prefix best-effort.
+   *    created disabled (the reservation's normalized roles), then
+   *    `SkillStorageService.storeVersion` finds or creates the version and
+   *    claims the job in the same transaction after locking the job row and
+   *    sampling the clock only once that lock is held (`status:
+   *    'pending-upload'` and `expiresAt > now` are part of the claim). A claim
+   *    that matches nothing rolls the version back, reclaims an installation
+   *    this call created while it is still unused, and reconciles against the
+   *    job's current row: expired → 410, staged winner → its handle, otherwise
+   *    409. The installation lookup/create and the version write share one
+   *    bounded retry, covering a target reclaimed concurrently and a
+   *    uniqueness conflict whose apparent winner was reclaimed before its
+   *    recovery read. An existing same-digest version is shared, never
+   *    deleted.
    *
    * Never enables, activates, confirms or executes anything; `enabled` stays
    * false and no `skill_activation_events` row is written.
@@ -563,19 +637,24 @@ export class SkillImportsService {
     const workspaceId = isPlainRecord(input) ? input.workspaceId : undefined;
     if (typeof workspaceId !== 'string' || !UUID_RE.test(workspaceId)) throw invalidRequest('workspaceId-invalid');
     if (!UUID_RE.test(importId)) throw importNotFound();
+    const caller = canonicalPrincipal(principal);
+    const canonicalWorkspaceId = workspaceId.toLowerCase();
+    const canonicalImportId = importId.toLowerCase();
 
     const job = await this.prisma.skillImportJob.findFirst({
-      where: { id: importId, workspaceId, createdBy: principal.userId },
+      where: { id: canonicalImportId, workspaceId: canonicalWorkspaceId, createdBy: caller.userId },
     });
     if (job === null || job.sourceKind !== 'manual') throw importNotFound();
     const snapshot = readManualSnapshot(job.manualImport);
     if (snapshot === null) throw importNotFound();
 
     const target = targetOfInstallation(job);
-    if (target === null || target.kind === 'built-in' || target.workspaceId !== workspaceId) throw importNotFound();
+    if (target === null || target.kind === 'built-in' || target.workspaceId !== canonicalWorkspaceId) {
+      throw importNotFound();
+    }
 
-    const context = { workspaceId };
-    const decision = await this.policy.decide(principal, 'manage', target, context);
+    const context = { workspaceId: canonicalWorkspaceId };
+    const decision = await this.policy.decide(caller, 'manage', target, context);
     if (!decision.allowed) throw manageRequired();
 
     const expiresAt = job.expiresAt;
@@ -587,7 +666,7 @@ export class SkillImportsService {
     }
     if (job.status !== 'pending-upload') throw notPending(job.status);
 
-    const stagingPrefix = skillStagingPrefix(workspaceId, job.id);
+    const stagingPrefix = skillStagingPrefix(canonicalWorkspaceId, job.id);
     const stagedFiles: Array<{ path: string; bytes: Uint8Array }> = [];
     for (const file of snapshot.files) {
       stagedFiles.push({ path: file.path, bytes: await this.readStagedFile(stagingPrefix, snapshot.form, file) });
@@ -602,27 +681,39 @@ export class SkillImportsService {
     if (!parsed.ok) throw invalidPackage(parsed.code, parsed.reason);
 
     const name = parsed.manifest.virtualRoot;
-    const installation = await this.resolveInstallation(principal, target, name, snapshot.taskRoles);
     const bytesByPath = new Map<string, Uint8Array>();
     for (const entry of entries) {
       if (entry.bytes !== undefined) bytesByPath.set(entry.path, entry.bytes);
     }
 
-    const storedVersion = await this.skillStorage.storeVersion({
-      workspaceId,
-      installationId: installation.id,
-      manifest: tree.manifest.files,
-      provenance: { source: 'manual', locator: null, revision: null, root: null, fetchedAt: new Date().toISOString() },
-      bytesByPath,
-    });
-
-    const claimed = await this.prisma.skillImportJob.updateMany({
-      where: { id: job.id, status: 'pending-upload' },
-      data: { status: 'staged', installationId: installation.id, stagedVersionId: storedVersion.id },
-    });
-    if (claimed.count === 0) {
-      return this.resolveLostClaim(job.id, snapshot, storedVersion.id, installation.id, workspaceId, expiresAt);
+    let installation: { id: string; name: string; created: boolean } | null = null;
+    let storedVersion: SkillPackageVersionMetadata | null = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      installation = null;
+      try {
+        // Both the lookup/create and the version+claim transaction share one
+        // bounded retry: a P2002 whose creator was already reclaimed leaves
+        // nothing to recover from, and storeVersion can see the installation
+        // vanish between the check and its transaction (#1908).
+        installation = await this.resolveInstallation(caller, target, name, snapshot.taskRoles);
+        storedVersion = await this.stageVersionAndClaim(
+          job.id,
+          canonicalWorkspaceId,
+          installation.id,
+          tree.manifest.files,
+          bytesByPath,
+        );
+        break;
+      } catch (error) {
+        if (installation?.created) await this.reclaimInstallation(installation.id, target, name);
+        if (error instanceof SkillImportClaimLost) {
+          return this.resolveLostClaim(job.id, snapshot);
+        }
+        if (attempt > 0 || !(error instanceof SkillStorageTargetError || isUniqueConflict(error))) throw error;
+      }
     }
+    if (installation === null || storedVersion === null) throw new SkillStorageTargetError();
+
     return {
       importId: job.id,
       status: 'staged',
@@ -634,6 +725,72 @@ export class SkillImportsService {
       taskRoles: snapshot.taskRoles,
       expiresAt: expiresAt.toISOString(),
     };
+  }
+
+  /**
+   * Store (or reuse) the package version and claim the import job in the same
+   * transaction: `storeVersion`'s `attach` callback runs under the
+   * installation+digest advisory lock, so two handles finalizing the same
+   * digest can never observe each other's unclaimed version row and delete it
+   * (#1908).
+   *
+   * The claim locks the job row first (`SELECT … FOR UPDATE`) and samples the
+   * clock only after the lock is held: an updateMany bound to a Date captured
+   * before waiting on another transaction's row lock could compare expiry
+   * against a stale instant and stage an already expired handle. Eligibility
+   * (still `pending-upload`, non-null expiry in the future) is checked against
+   * the post-lock instant, then the guarded update records `staged`. A failed
+   * claim throws {@link SkillImportClaimLost}, rolling the transaction back
+   * and purging this call's candidate objects.
+   */
+  private async stageVersionAndClaim(
+    importId: string,
+    workspaceId: string,
+    installationId: string,
+    manifest: readonly SkillFileDescriptor[],
+    bytesByPath: ReadonlyMap<string, Uint8Array>,
+  ): Promise<SkillPackageVersionMetadata> {
+    let attached: SkillPackageVersionMetadata | undefined;
+    return this.skillStorage.storeVersion({
+      workspaceId,
+      installationId,
+      manifest,
+      provenance: { source: 'manual', locator: null, revision: null, root: null, fetchedAt: new Date().toISOString() },
+      bytesByPath,
+      attach: async (tx, version) => {
+        const [current] = await tx.$queryRaw<Array<{ id: string; status: string; expiresAt: Date | null }>>`
+          SELECT "id", "status", "expires_at" AS "expiresAt"
+          FROM "skill_import_jobs"
+          WHERE "id" = ${importId}::uuid
+          FOR UPDATE`;
+        const now = new Date();
+        if (
+          current === undefined ||
+          current.status !== 'pending-upload' ||
+          current.expiresAt === null ||
+          current.expiresAt.getTime() <= now.getTime()
+        ) {
+          throw new SkillImportClaimLost();
+        }
+        const claimed = await tx.skillImportJob.updateMany({
+          where: { id: importId, status: 'pending-upload', expiresAt: { not: null, gt: now } },
+          data: { status: 'staged', installationId, stagedVersionId: version.id },
+        });
+        if (claimed.count !== 1) throw new SkillImportClaimLost();
+        attached = version;
+      },
+    }).catch(async (error: unknown) => {
+      // A lost COMMIT reply on a reused version cannot be reconciled by
+      // looking up the discarded candidate. Only this job's exact attachment
+      // proves the claim committed.
+      if (!attached) throw error;
+      const committed = await this.prisma.skillImportJob.findFirst({
+        where: { id: importId, workspaceId, status: 'staged', installationId, stagedVersionId: attached.id },
+        select: { id: true },
+      });
+      if (!committed) throw error;
+      return attached;
+    });
   }
 
   /** Insert the `pending-upload` handle; `manualImport` stays server-only and is never selected into a response. */
@@ -659,7 +816,7 @@ export class SkillImportsService {
         status: 'pending-upload',
         errorCode: null,
         manualImport: snapshot as unknown as Prisma.InputJsonValue,
-        createdBy: principal.userId,
+        createdBy: principal.userId.toLowerCase(),
         expiresAt,
       },
     });
@@ -669,8 +826,11 @@ export class SkillImportsService {
    * Read one declared upload from the staging prefix and return its bytes:
    * a `text` job reads the recorded bucket version id (no head), every other
    * form head-checks the key, requires the length to equal the declared size
-   * and reads the observed version so a later overwrite cannot change what is
-   * finalized. Missing and length-mismatched uploads are localized 400s; the
+   * and reads the observed version — a HEAD without a version id is refused
+   * like a missing object, because an unpinned read would take whatever is
+   * latest at the key — and the downloaded bytes are length-checked again so a
+   * concurrent rewrite between HEAD and GET cannot slip past the declared size
+   * (#1908). Missing and length-mismatched uploads are localized 400s; the
    * job has not been written yet, so it stays `pending-upload` for a retry.
    */
   private async readStagedFile(
@@ -680,29 +840,25 @@ export class SkillImportsService {
   ): Promise<Uint8Array> {
     const key = skillObjectKey(stagingPrefix, file.path);
 
-    if (form === 'text') {
-      const recorded = file.versionId;
-      if (typeof recorded !== 'string' || recorded.length === 0) throw uploadMissing(file.path);
-      let bytes: Uint8Array;
-      try {
-        bytes = await this.storage.getObjectBytes(key, recorded);
-      } catch (error) {
-        if (isMissingObjectError(error)) throw uploadMissing(file.path);
-        throw error;
-      }
-      if (bytes.length !== file.sizeBytes) throw sizeMismatch(file.path, file.sizeBytes, bytes.length);
-      return bytes;
+    let versionId = file.versionId;
+    if (form !== 'text') {
+      const head = await this.storage.headObject(key);
+      if (head === null) throw uploadMissing(file.path);
+      if (head.contentLength !== file.sizeBytes) throw sizeMismatch(file.path, file.sizeBytes, head.contentLength);
+      versionId = head.versionId;
     }
-
-    const head = await this.storage.headObject(key);
-    if (head === null) throw uploadMissing(file.path);
-    if (head.contentLength !== file.sizeBytes) throw sizeMismatch(file.path, file.sizeBytes, head.contentLength);
+    // With bucket versioning suspended, a PUT can replace S3's literal
+    // "null" version without changing its id. It cannot pin a read.
+    if (!versionId || versionId === 'null') throw uploadMissing(file.path);
+    let bytes: Uint8Array;
     try {
-      return await this.storage.getObjectBytes(key, head.versionId);
+      bytes = await this.storage.getObjectBytes(key, versionId);
     } catch (error) {
       if (isMissingObjectError(error)) throw uploadMissing(file.path);
       throw error;
     }
+    if (bytes.length !== file.sizeBytes) throw sizeMismatch(file.path, file.sizeBytes, bytes.length);
+    return bytes;
   }
 
   /**
@@ -743,14 +899,15 @@ export class SkillImportsService {
    * unique partial indexes per target kind are the arbiter, so a concurrent
    * create that hits the unique constraint is re-read rather than failing the
    * finalize. A reused installation keeps its own role assignment — only a
-   * freshly created one carries the reservation's normalized roles.
+   * freshly created one carries the reservation's normalized roles; `created`
+   * tells the caller whether a failure later in finalize may reclaim it.
    */
   private async resolveInstallation(
     principal: Principal,
     target: ManualTarget,
     name: string,
     taskRoles: readonly SkillTaskRole[],
-  ): Promise<{ id: string; name: string }> {
+  ): Promise<{ id: string; name: string; created: boolean }> {
     const scope = {
       workspaceId: target.workspaceId,
       projectId: target.kind === 'project' ? target.projectId : null,
@@ -758,10 +915,10 @@ export class SkillImportsService {
     };
     const where = { targetKind: target.kind, ...scope, name };
     const existing = await this.prisma.skillInstallation.findFirst({ where, select: { id: true, name: true } });
-    if (existing !== null) return existing;
+    if (existing !== null) return { ...existing, created: false };
 
     try {
-      return await this.prisma.skillInstallation.create({
+      const created = await this.prisma.skillInstallation.create({
         data: {
           id: randomUUID(),
           targetKind: target.kind,
@@ -773,14 +930,15 @@ export class SkillImportsService {
           activeVersionId: null,
           activatedAt: null,
           taskRoles: taskRoles as unknown as Prisma.InputJsonValue,
-          createdBy: principal.userId,
+          createdBy: principal.userId.toLowerCase(),
         },
         select: { id: true, name: true },
       });
+      return { ...created, created: true };
     } catch (error) {
-      if ((error as { code?: unknown }).code !== 'P2002') throw error;
+      if (!isUniqueConflict(error)) throw error;
       const raced = await this.prisma.skillInstallation.findFirst({ where, select: { id: true, name: true } });
-      if (raced !== null) return raced;
+      if (raced !== null) return { ...raced, created: false };
       throw error;
     }
   }
@@ -819,63 +977,60 @@ export class SkillImportsService {
   }
 
   /**
-   * The conditional claim lost the race: re-read the job and answer from what
-   * won. When another finalize staged a version first, this call's own version
-   * row is discarded (only if no job, installation or activation event
-   * references it) and its prefix purged best-effort, then the winner's handle
-   * is returned. A job that is no longer pending and names no staged version
-   * (the sweeper cancelled it, or it failed) discards this call's version and
-   * answers the localized 409.
+   * The atomic claim matched nothing: re-read the job and answer from its
+   * current row. The version this call wrote was rolled back inside
+   * `storeVersion` (a shared same-digest row is never deleted), and an
+   * installation this call created was already reclaimed when unused. An
+   * expired handle is the localized 410 — even when the sweeper has not
+   * cancelled the row yet; a staged winner returns its handle; anything else
+   * is the localized 409.
    */
   private async resolveLostClaim(
     importId: string,
     snapshot: ManualImportSnapshot,
-    ownVersionId: string,
-    ownInstallationId: string,
-    workspaceId: string,
-    expiresAt: Date,
   ): Promise<StagedSkillImportResponse> {
     const current = await this.prisma.skillImportJob.findUnique({ where: { id: importId } });
-    if (current === null) {
-      await this.discardOwnVersion(workspaceId, ownInstallationId, ownVersionId);
-      throw importNotFound();
-    }
+    if (current === null) throw importNotFound();
+    const expiresAt = current.expiresAt;
+    if (expiresAt === null || expiresAt.getTime() <= Date.now()) throw reservationExpired();
     if (current.status === 'staged' && current.installationId !== null && current.stagedVersionId !== null) {
-      if (current.stagedVersionId !== ownVersionId) {
-        await this.discardOwnVersion(workspaceId, ownInstallationId, ownVersionId);
-      }
       return this.stagedHandle(current.id, snapshot, current.installationId, current.stagedVersionId, expiresAt);
     }
-    await this.discardOwnVersion(workspaceId, ownInstallationId, ownVersionId);
     throw notPending(current.status);
   }
 
   /**
-   * Best-effort removal of a candidate version row this finalize stored but
-   * no handle references: only when no import job, installation's active
-   * version or activation event names it (the composite FK refuses the delete
-   * otherwise). The row goes first — and only a single-row delete lets the
-   * version prefix be purged — so no committed row is ever pointing at bytes
-   * this method removed.
+   * Best-effort removal of an installation this finalize created but staged
+   * nothing into (#1908). The guarded delete is the concurrency guard: it
+   * matches only while the row is still disabled, inactive, unreferenced by
+   * any import job or activation event and carries no version row — a
+   * concurrent finalize that staged into it makes one of those true and keeps
+   * it. The `skill-installation:` subject lock serialises the delete with
+   * `SkillStorageService.storeVersion`'s transaction, which holds the same
+   * lock and re-checks the installation before inserting a version.
    */
-  private async discardOwnVersion(workspaceId: string, installationId: string, versionId: string): Promise<void> {
+  private async reclaimInstallation(installationId: string, target: ManualTarget, name: string): Promise<void> {
     try {
-      const [jobRefs, installationRefs, eventRefs] = await Promise.all([
-        this.prisma.skillImportJob.count({ where: { stagedVersionId: versionId } }),
-        this.prisma.skillInstallation.count({ where: { activeVersionId: versionId } }),
-        this.prisma.skillActivationEvent.count({ where: { versionId } }),
-      ]);
-      if (jobRefs > 0 || installationRefs > 0 || eventRefs > 0) return;
-      const removed = await this.prisma.skillPackageVersion.deleteMany({ where: { id: versionId, installationId } });
-      if (removed.count !== 1) return;
+      await this.prisma.$transaction(async (tx) => {
+        await lockSubject(tx, `skill-installation:${installationId}`);
+        await tx.skillInstallation.deleteMany({
+          where: {
+            id: installationId,
+            workspaceId: target.workspaceId,
+            targetKind: target.kind,
+            projectId: target.kind === 'project' ? target.projectId : null,
+            ownerId: target.kind === 'personal' ? target.ownerId : null,
+            name,
+            enabled: false,
+            activeVersionId: null,
+            versions: { none: {} },
+            importJobs: { none: {} },
+            activationEvents: { none: {} },
+          },
+        });
+      });
     } catch {
-      // An unreferenced candidate row stays; nothing points at its bytes.
-      return;
-    }
-    try {
-      await this.storage.purgePrefix(`${skillVersionPrefix(workspaceId, installationId, versionId)}/`);
-    } catch {
-      // Unreferenced objects; the durable row is gone and nothing can read them.
+      // An installation left behind is inert (disabled, unversioned); never mask the finalize failure.
     }
   }
 }

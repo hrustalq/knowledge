@@ -707,6 +707,89 @@ describe('SkillStorageService.storeVersion and readFile', () => {
     expect(sameBytes(await service.readFile(installationId, first.id, 'SKILL.md'), v1.bytesByPath.get('SKILL.md'))).toBe(true);
   });
 
+  it('rolls back a created version row and purges its candidate prefix when attach throws', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = serviceFor(store);
+    const { manifest, bytesByPath } = fixture('v1');
+    const attachedIds: string[] = [];
+
+    const failure = await rejectsWith(
+      () =>
+        service.storeVersion({
+          workspaceId,
+          installationId,
+          manifest,
+          provenance: PROVENANCE,
+          bytesByPath,
+          attach: async (_tx, version) => {
+            attachedIds.push(version.id);
+            throw new Error('simulated lost claim');
+          },
+        }),
+      Error,
+    );
+
+    expect(failure.message).toBe('simulated lost claim');
+    expect(attachedIds).toHaveLength(1);
+    expect(await db.skillPackageVersion.count({ where: { installationId } })).toBe(0);
+    expect(store.keys()).toEqual([]);
+    expect(store.objectCount()).toBe(0);
+    expect(store.purgeCalls).toHaveLength(1);
+    expect(store.purgeCalls[0]).toMatch(
+      new RegExp(`^workspaces/${workspaceId}/skills/installations/${installationId}/versions/[0-9a-f-]+/$`),
+    );
+  });
+
+  it('keeps an existing shared version and its objects when attach throws during a later storeVersion', async () => {
+    const workspaceId = randomUUID();
+    const installationId = await createInstallation('workspace', workspaceId);
+    const store = new FakeObjectStore();
+    const service = serviceFor(store);
+    const { manifest, bytesByPath } = fixture('v1');
+    const input = { workspaceId, installationId, manifest, provenance: PROVENANCE, bytesByPath };
+
+    const first = await service.storeVersion(input);
+    const sharedPrefix = skillVersionPrefix(workspaceId, installationId, first.id);
+    const keysBefore = store.keys();
+    expect(keysBefore).toHaveLength(7);
+    expect(keysBefore.every((key) => key.startsWith(`${sharedPrefix}/`))).toBe(true);
+    store.purgeCalls.length = 0;
+
+    const attachedIds: string[] = [];
+    const failure = await rejectsWith(
+      () =>
+        service.storeVersion({
+          ...input,
+          manifest: [...manifest].reverse().map((file) => ({ ...file })),
+          bytesByPath: new Map(bytesByPath),
+          attach: async (_tx, version) => {
+            attachedIds.push(version.id);
+            throw new Error('simulated lost claim');
+          },
+        }),
+      Error,
+    );
+
+    expect(failure.message).toBe('simulated lost claim');
+    // The shared row was found and offered to attach; the failure rolled back
+    // nothing this call owned except its own fresh candidate prefix.
+    expect(attachedIds).toEqual([first.id]);
+    expect(await db.skillPackageVersion.count({ where: { installationId, digest: V1_DIGEST } })).toBe(1);
+    expect(await db.skillPackageVersion.findUnique({ where: { id: first.id } })).not.toBeNull();
+    expect(store.keys()).toEqual(keysBefore);
+    expect(store.objectCount()).toBe(7);
+    expect(store.purgeCalls).toHaveLength(1);
+    expect(store.purgeCalls[0]).toMatch(
+      new RegExp(`^workspaces/${workspaceId}/skills/installations/${installationId}/versions/[0-9a-f-]+/$`),
+    );
+    expect(store.purgeCalls[0]!.startsWith(`${sharedPrefix}/`)).toBe(false);
+    expect(sameBytes(await service.readFile(installationId, first.id, 'SKILL.md'), bytesByPath.get('SKILL.md'))).toBe(
+      true,
+    );
+  });
+
   it('refuses an existing same-digest row whose manifest differs and purges the candidate', async () => {
     const workspaceId = randomUUID();
     const installationId = await createInstallation('workspace', workspaceId);

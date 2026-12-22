@@ -11,7 +11,13 @@ export const patchOrderKey = operationEntityKey('orders', 'PATCH', path)
 function ordersSpec(withGet: boolean) {
   const order = { $ref: '#/components/schemas/Order' }
   const example = { id: 'ord-42', lines: [{ sku: 'pen', quantity: 2 }] }
-  const ok = { description: 'Order', content: { 'application/json': { schema: order, example } } }
+  const ok = {
+    description: 'Order details',
+    content: {
+      'application/json': { schema: order, example },
+      'text/plain': { schema: { type: 'string' }, example: 'Order summary' },
+    },
+  }
   const error = { type: 'object', properties: { message: { type: 'string' } } }
   const get = {
     tags: ['Orders', 'Fulfillment'],
@@ -23,6 +29,13 @@ function ordersSpec(withGet: boolean) {
     ],
     responses: {
       200: ok,
+      204: { description: 'No changes' },
+      default: {
+        description: 'Other result',
+        content: { 'application/json': { examples: {
+          Disabled: { value: false }, Zero: { value: 0 }, Empty: { value: '' }, Missing: { value: null },
+        } } },
+      },
       404: { description: 'Not found', content: { 'application/json': { schema: error } } },
     },
   }

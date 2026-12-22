@@ -15,6 +15,7 @@ const doc = {
         parameters: [{ $ref: '#/components/parameters/Expand' }],
         responses: {
           '200': { description: 'ok', content: { 'application/json': { schema: { $ref: '#/components/schemas/User' } } } },
+          'x-note': 'Not a status',
           '404': { $ref: '#/components/responses/NotFound' },
         },
       },

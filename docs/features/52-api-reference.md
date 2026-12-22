@@ -35,7 +35,10 @@ declares.
   Authentication lists alternatives and scopes, including anonymous access
   when an operation clears inherited security. Request bodies show declared
   examples by media type. Selecting an example leaves the Try draft alone.
-  Only that operation loads linked pages. Changing the operation
+  Select a response status and media type to compare the schema with the
+  declared example. The reader distinguishes a missing example from a
+  response without a body. Changing status resets the media type.
+  Only the selected operation loads linked pages. Changing the operation
   or revision replaces the detail and keeps late results out of the new view.
   AsyncAPI keeps expandable channel cards grouped by tag, with their messages.
   The **Operations** widget indexes both formats. For OpenAPI, `?op=<entityKey>`

@@ -31,6 +31,10 @@ in the pull request that introduces them — see
 
 ### Added
 
+- Choose an OpenAPI response status and media type to compare its schema
+  with the example from the spec. The reader now says when an example is
+  missing or the response has no body. (#1996)
+
 - OpenAPI operations group request parameters by location and show which
   authentication options apply, including when a request needs no credentials.
   Choose a body format to inspect its schema and declared examples. (#1995)

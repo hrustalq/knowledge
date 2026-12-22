@@ -13,7 +13,7 @@ import { MarkdownView } from '@/entities/document'
 import { Collapse } from '@knowledge/ui/collapse'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@knowledge/ui/dropdown-menu'
 import { usePermission } from '@/stores/permissions'
-import { operationView, statusTone, type ResponseView } from '@/entities/api-operation/model/api-spec'
+import { operationView, statusTone } from '@/entities/api-operation/model/api-spec'
 import { operationDomId } from '../model/use-api-reference'
 import { useCopy } from '@/shared/composables/use-copy'
 import ApiEndpoint from './ApiEndpoint.vue'
@@ -59,8 +59,9 @@ const auth = computed(() => {
   return { label: required ? schemes : `${t('apiRef.optional')} (${schemes})`, required }
 })
 
-/** Successful responses with a body start open; the rest wait to be asked. */
-const openResponses = ref(new Set((view.value?.responses ?? []).filter((r) => r.status.startsWith('2') && r.contents.length).map((r) => r.status)))
+const status = ref(view.value?.responses.find(r => r.status.startsWith('2'))?.status ?? view.value?.responses[0]?.status)
+const response = computed(() => view.value?.responses.find(r => r.status === status.value))
+
 // QA switched off in the workspace (#604): no suite read, nothing to generate or run.
 const qaOn = computed(() => useFeaturesStore().isOn('qa'))
 const mayGenerate = usePermission('api-test-suites:generate')
@@ -82,13 +83,6 @@ const fixtures = useSuiteFixtures(
   readSuite,
   tests.queryKey,
 )
-
-function toggleResponse(r: ResponseView) {
-  const next = new Set(openResponses.value)
-  if (next.has(r.status)) next.delete(r.status)
-  else next.add(r.status)
-  openResponses.value = next
-}
 </script>
 
 <template>
@@ -217,40 +211,26 @@ function toggleResponse(r: ResponseView) {
             </h4>
             <div class="kn-op-pad space-y-3">
               <MarkdownView v-if="view.requestBody.description" :markdown="view.requestBody.description" />
-              <ApiMediaContent request :document="document" :contents="view.requestBody.contents" />
+              <ApiMediaContent kind="request" :document="document" :contents="view.requestBody.contents" />
             </div>
           </section>
 
-          <section v-if="view.responses.length" class="kn-op-section">
+          <section v-if="response" class="kn-op-section" :aria-label="t('apiRef.responses')">
             <h4 class="kn-op-section-title">{{ t('apiRef.responses') }}<span class="kn-op-count">{{ view.responses.length }}</span></h4>
-            <div class="kn-op-table" role="table" :aria-label="t('apiRef.responses')">
-              <div class="kn-op-thead kn-op-thead--code" role="row">
-                <span role="columnheader">{{ t('apiRef.col.code') }}</span>
-                <span role="columnheader">{{ t('apiRef.col.description') }}</span>
+            <div class="kn-op-pad space-y-3">
+              <div role="radiogroup" :aria-label="t('apiRef.col.code')" class="flex flex-wrap gap-x-1 border-b">
+                <label
+                  v-for="r in view.responses"
+                  :key="r.status"
+                  class="flex min-h-11 cursor-pointer items-center border-b-2 border-transparent px-1.5 hover:bg-accent has-checked:border-primary has-focus-visible:ring-2 has-focus-visible:ring-ring"
+                >
+                  <input v-model="status" type="radio" :name="`${uid}-status`" :value="r.status" class="sr-only" />
+                  <ApiTone :tone="statusTone(r.status)">{{ r.status }}</ApiTone>
+                </label>
               </div>
-              <div v-for="r in view.responses" :key="r.status" class="kn-op-row kn-op-row--code" role="row">
-                <div role="cell"><ApiTone :tone="statusTone(r.status)">{{ r.status }}</ApiTone></div>
-                <div role="cell" class="kn-op-desc min-w-0">
-                  <button
-                    v-if="r.contents.length"
-                    type="button"
-                    class="kn-op-response-toggle"
-                    :aria-expanded="openResponses.has(r.status)"
-                    :aria-controls="`${uid}-r-${r.status}`"
-                    @click="toggleResponse(r)"
-                  >
-                    <span class="min-w-0 flex-1 text-start">{{ r.description || t('apiRef.noDescription') }}</span>
-                    <span v-if="!openResponses.has(r.status)" class="font-mono text-xs text-muted-foreground">{{ r.contents.map((c) => c.mediaType).join(', ') }}</span>
-                    <ChevronDown class="kn-op-chevron size-4" aria-hidden="true" />
-                  </button>
-                  <p v-else>{{ r.description || t('apiRef.noDescription') }}</p>
-                  <Collapse v-if="r.contents.length" :open="openResponses.has(r.status)">
-                    <div :id="`${uid}-r-${r.status}`" class="pt-2.5 pb-1">
-                      <ApiMediaContent :document="document" :contents="r.contents" />
-                    </div>
-                  </Collapse>
-                </div>
-              </div>
+              <p class="kn-op-desc wrap-anywhere text-sm">{{ response.description || t('apiRef.noDescription') }}</p>
+              <ApiMediaContent v-if="response.contents.length" :key="response.status" kind="response" :document="document" :contents="response.contents" />
+              <p v-else class="text-sm text-muted-foreground">{{ t('apiRef.noBody') }}</p>
             </div>
           </section>
 
@@ -261,7 +241,7 @@ function toggleResponse(r: ResponseView) {
                 <p class="text-sm font-semibold">{{ m.name ?? t('apiRef.message', { n: i + 1 }) }}</p>
                 <p v-if="m.summary" class="text-sm text-muted-foreground">{{ m.summary }}</p>
                 <MarkdownView v-if="m.description" :markdown="m.description" />
-                <ApiMediaContent :document="document" :contents="[{ mediaType: t('apiRef.payload'), schema: m.payload, examples: [] }]" />
+                <ApiMediaContent kind="message" :document="document" :contents="[{ mediaType: t('apiRef.payload'), schema: m.payload, examples: [] }]" />
               </div>
             </div>
           </section>
@@ -380,9 +360,6 @@ span.kn-op-head .kn-op-summary {
 .kn-op[data-state='closed'] .kn-op-head .kn-op-chevron {
   transform: rotate(-90deg);
 }
-.kn-op-response-toggle[aria-expanded='false'] .kn-op-chevron {
-  transform: rotate(-90deg);
-}
 
 .kn-op-body {
   padding-bottom: 1.25rem;
@@ -499,10 +476,6 @@ span.kn-op-head .kn-op-summary {
   grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr);
   column-gap: 1.5rem;
 }
-.kn-op-thead--code,
-.kn-op-row--code {
-  grid-template-columns: 4.5rem minmax(0, 1fr);
-}
 .kn-op-thead {
   padding-bottom: 0.4rem;
   font-size: var(--kn-text-xs);
@@ -545,24 +518,6 @@ span.kn-op-head .kn-op-summary {
   font-size: var(--kn-text-xs);
   color: var(--foreground);
 }
-.kn-op-response-toggle {
-  display: flex;
-  width: calc(100% + 0.8rem);
-  align-items: center;
-  gap: 0.6rem;
-  margin: -0.2rem -0.4rem;
-  padding: 0.2rem 0.4rem;
-  border-radius: 6px;
-  transition: background-color 120ms ease-out;
-}
-.kn-op-response-toggle:hover {
-  background: color-mix(in oklab, var(--kn-accent) 7%, transparent);
-}
-.kn-op-response-toggle:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 0;
-}
-
 @container kn-op (max-width: 34rem) {
   .kn-op-thead {
     display: none;
@@ -570,7 +525,7 @@ span.kn-op-head .kn-op-summary {
   .kn-op-thead + .kn-op-row {
     border-top: 0;
   }
-  .kn-op-row:not(.kn-op-row--code) {
+  .kn-op-row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0.35rem;
   }

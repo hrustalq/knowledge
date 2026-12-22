@@ -300,7 +300,7 @@ export function operationView(doc: Json, op: ApiOperationInfo): OperationView | 
   }))
   const body = deref(doc, raw.requestBody).node
   const responses = isRecord(raw.responses)
-    ? Object.entries(raw.responses).map(([status, r]) => {
+    ? Object.entries(raw.responses).filter(([status]) => !status.startsWith('x-')).map(([status, r]) => {
         const res = deref(doc, r).node
         return {
           status,

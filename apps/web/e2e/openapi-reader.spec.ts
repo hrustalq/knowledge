@@ -70,6 +70,83 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await expect(body).toHaveCount(0)
   })
 
+  test('compare the selected response schema and declared example without sending a request', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const sends: string[] = []
+    await page.route(/orders\.example\.test|\/api-specs\/[^/]+\/try(?:\?|$)/, route => {
+      sends.push(route.request().url())
+      return route.abort()
+    })
+    await page.goto(`/documents/${fixture.documentId}?op=${encodeURIComponent(getOrderKey)}`)
+    const responses = page.getByRole('region', { name: ru ? 'Ответы' : 'Responses', exact: true })
+    const code = responses.locator('pre')
+    const media = responses.getByRole('combobox', { name: ru ? 'Тип содержимого тела' : 'Body content type' })
+    const missing = ru ? 'Пример не указан' : 'No example provided'
+    const status = (name: string) => responses.getByRole('radio', { name, exact: true })
+    await expect(status('200')).toBeChecked({ timeout: 30_000 })
+    await expect(responses).toContainText('Order details')
+    const headings = responses.getByRole('heading', { level: 5 })
+    const sameRow = () => headings.evaluateAll(([schema, example]) => schema.getBoundingClientRect().top === example.getBoundingClientRect().top)
+    await expect(headings).toHaveCount(2)
+    expect(await sameRow()).toBe(true)
+    await expect(media).toHaveText('application/json')
+    await expect(code).toContainText('ord-42')
+    await responses.getByRole('button', { name: 'lines' }).click()
+    await expect(responses.getByText('quantity', { exact: true })).toBeVisible()
+    await expect(code).toBeVisible()
+    await responses.getByRole('button', { name: 'previous' }).click()
+    await expect(responses.getByRole('button', { name: 'previous' })).toHaveCount(2)
+
+    await media.click()
+    await page.getByRole('option', { name: 'text/plain' }).click()
+    await expect(code).toHaveText('Order summary')
+    await expect(responses.getByText('string', { exact: true })).toBeVisible()
+    await expect(responses.getByRole('button', { name: 'previous' })).toHaveCount(0)
+
+    await responses.getByText('404', { exact: true }).click()
+    await expect(status('404')).toBeChecked()
+    await expect(responses).toContainText('Not found')
+    await expect(responses).toContainText('application/json')
+    await expect(responses).toContainText('message')
+    await expect(responses).toContainText(missing)
+    await expect(code).toHaveCount(0)
+    await expect(media).toHaveCount(0)
+    await status('404').press('ArrowLeft')
+    await expect(status('204')).toBeChecked()
+    await expect(responses).toContainText('No changes')
+    await expect(responses).toContainText(ru ? 'Ответ без тела' : 'No response body')
+    await expect(responses).not.toContainText(missing)
+    await expect(headings).toHaveCount(0)
+    await expect(code).toHaveCount(0)
+
+    await responses.getByText('default', { exact: true }).click()
+    await expect(responses).toContainText('Other result')
+    await expect(code).toHaveText('false')
+    for (const [name, value] of [['Zero', '0'], ['Empty', '""'], ['Missing', 'null']]) {
+      await responses.getByRole('combobox', { name: ru ? 'Пример' : 'Example' }).click()
+      await page.getByRole('option', { name }).click()
+      await expect(code).toHaveText(value)
+    }
+    await responses.getByText('200', { exact: true }).click()
+    await expect(media).toHaveText('application/json')
+    await expect(code).toContainText('ord-42')
+    await expect(responses.getByRole('button', { name: 'lines' })).toHaveAttribute('aria-expanded', 'false')
+    await responses.getByText('404', { exact: true }).click()
+
+    const rail = page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })
+    await rail.getByRole('button', { name: /^PATCH\s*\/orders/i }).click()
+    await expect(status('200')).toBeChecked()
+    await expect(media).toHaveText('application/json')
+    await expect(code).toContainText('ord-42')
+    await responses.getByText('404', { exact: true }).click()
+    await expect(code).toContainText('Unknown order')
+    await expect(responses).not.toContainText(missing)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(sameRow).toBe(false)
+    await expect(code).toBeVisible()
+    expect(sends).toEqual([])
+  })
+
   test('keep credential examples out of Try fields even when authentication is optional', async ({ page }) => {
     await page.route(`**/api-specs/${fixture.documentId}?*`, async route => {
       const response = await route.fetch()
@@ -126,7 +203,10 @@ for (const locale of ['en', 'ru']) test.describe(locale, () => {
     await expect(overview).toContainText('OpenAPI 3.1.0')
     await expect(overview.getByText('https://orders.example.test', { exact: true })).toBeVisible()
     await expect(overview.getByText(ru ? '303 операции' : '303 operations', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: ru ? 'Развернуть все' : 'Expand all' })).toHaveCount(0)
+    // Only the visible schema can expand all fields. There is no operation-wide toggle.
+    const expandAll = ru ? 'Развернуть все' : 'Expand all'
+    await expect(page.getByRole('button', { name: expandAll })).toHaveCount(1)
+    await expect(detail.getByRole('region', { name: ru ? 'Ответы' : 'Responses' }).getByRole('button', { name: expandAll })).toBeVisible()
     expect(keys).toEqual([getOrderKey])
 
     const rail = page.getByRole('navigation', { name: ru ? 'Операции' : 'Operations', exact: true })
